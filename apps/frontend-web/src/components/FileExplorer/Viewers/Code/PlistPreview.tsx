@@ -186,6 +186,16 @@ const parseXmlPlist = (text: string): PlistValue => {
 
 // ── Tree rendering ──────────────────────────────────────────────────────────
 
+/**
+ * One row of the tree.
+ *
+ * A plist is the file speaking, so the spans below name a SYNTAX ROLE and
+ * never a color: the key is an attribute, a string value is a string, and
+ * everything else printed through `String()` (numbers, booleans, null, the
+ * `<data …>` and `<uid …>` placeholders the parsers synthesise) is a
+ * literal. That is the same split the hand-written VS Code Dark+ literals
+ * made, only now it has a light half as well.
+ */
 const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }> = ({ data, label, isRoot }) => {
     const [expanded, setExpanded] = useState(isRoot || false);
     const isObject = data !== null && typeof data === 'object';
@@ -193,8 +203,8 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
     if (!isObject) {
         return (
             <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
-                <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', wordBreak: 'break-all' }}>
+                <span className="vw-syn-key">{label}:</span>
+                <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'} style={{ wordBreak: 'break-all' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -206,16 +216,25 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
         <div style={{ margin: 'var(--space-1) 0' }}>
             <div
                 onClick={() => setExpanded(!expanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', color: '#569cd6' }}
+                className="vw-syn-keyword"
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
             >
+                {/* The role here is the chevron's: both spans set their own, so
+                    the only thing the row's color reaches is the disclosure
+                    triangle, which stood at the tag/keyword color before. */}
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: 'var(--text-2)' }}>
+                <span className="vw-syn-key">{label}:</span>
+                {/* "Array(3)" / "Dict" is the viewer annotating the tree rather
+                    than anything the plist contains, which is why it takes the
+                    comment role instead of one of the value roles. A later
+                    reader could just as well argue for `--text-muted`; the two
+                    sit within a shade of each other in both themes. */}
+                <span className="vw-syn-comment" style={{ fontSize: 'var(--text-2)' }}>
                     {isArray ? `Array(${(data as PlistValue[]).length})` : 'Dict'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
+                <div className="vw-tree-children">
                     {Object.entries(data as Record<string, PlistValue>).map(([key, value]) => (
                         <PlistNode key={key} label={key} data={value} />
                     ))}
@@ -275,17 +294,21 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#252526' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-canvas)', color: '#fff' }}>
+        <div className="vw-shell">
+            <div className="vw-bar">
                 <ListTree size={16} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>
+                <span className="vw-bar-title">{filename}</span>
+                <span className="vw-bar-note">
                     {format === 'binary'
                         ? t('preview.plist.binaryFormat', 'バイナリ形式')
                         : t('preview.plist.xmlFormat', 'XML 形式')}
                 </span>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)', color: '#ccc' }}>
+            {/* `.vw-code` supplies the mono face and the plain ink the syntax
+                roles sit in; the size stays at the reading step this viewer
+                chose rather than the denser one the class defaults to, because
+                the tree is the whole content here and not a listing beside it. */}
+            <div className="vw-code vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)', fontSize: 'var(--text-3)' }}>
                 <PlistNode data={data} label="root" isRoot />
             </div>
         </div>

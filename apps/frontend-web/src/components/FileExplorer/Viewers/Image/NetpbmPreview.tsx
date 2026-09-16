@@ -3,6 +3,7 @@ import { apiClient } from '../../../../lib/api';
 import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import StatusPane from '../../../common/StatusPane';
 
 interface NetpbmPreviewProps {
     fileUuid: string;
@@ -222,20 +223,19 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
         setZoom(prev => Math.min(Math.max(prev * delta, 0.1), 100));
     };
 
-    if (loading) return <div className="status-pane status-pane--filled">{t('common.loading')}</div>;
-    if (error) return <div className="status-pane status-pane--filled status-pane--error">{error}</div>;
+    if (loading) return <StatusPane tone="loading">{t('common.loading')}</StatusPane>;
+    if (error) return <StatusPane tone="error">{error}</StatusPane>;
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#000', position: 'relative' }}>
+        // The bitmap is judged against a constant ground, so the stage and the
+        // plates floating on it come from the `--on-media-*` family and do not
+        // move with the theme. `.vw-stage--grab` owns the grab/grabbing cursor,
+        // which is why no `cursor` is passed in - an inline one would beat the
+        // class's own `:active` rule.
+        <div className="vw-shell">
             <div
                 ref={containerRef}
-                style={{
-                    flex: 1,
-                    position: 'relative',
-                    overflow: 'hidden',
-                    cursor: isDragging ? 'grabbing' : 'grab',
-                    background: 'repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px'
-                }}
+                className="vw-stage vw-stage--checker vw-stage--grab"
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -254,22 +254,9 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 </div>
             </div>
 
-            <div style={{
-                position: 'absolute',
-                bottom: '20px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                background: 'rgba(0,0,0,0.6)',
-                backdropFilter: 'blur(10px)',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-2)',
-                display: 'flex',
-                gap: 'var(--space-2)',
-                border: '1px solid var(--border-color)',
-                zIndex: 10
-            }}>
-                <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
-                <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
+            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} className="vw-media-btn"><ZoomIn size={18} /></button>
+                <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} className="vw-media-btn"><ZoomOut size={18} /></button>
                 <button onClick={() => {
                     if (containerRef.current) {
                         const cw = containerRef.current.clientWidth;
@@ -278,23 +265,11 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                         setZoom(scale > 0 ? scale : 1);
                         setOffset({ x: 0, y: 0 });
                     }
-                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><RotateCcw size={18} /></button>
+                }} className="vw-media-btn"><Maximize size={18} /></button>
+                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn"><RotateCcw size={18} /></button>
             </div>
 
-            <div style={{
-                position: 'absolute',
-                top: '20px',
-                right: '20px',
-                background: 'rgba(0,0,0,0.6)',
-                backdropFilter: 'blur(10px)',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-4) var(--space-5)',
-                color: '#fff',
-                fontSize: 'var(--text-2)',
-                border: '1px solid var(--border-color)',
-                pointerEvents: 'none'
-            }}>
+            <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none' }}>
                 {headerInfo} • {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)
             </div>
         </div>

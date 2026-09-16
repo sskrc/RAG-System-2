@@ -51,28 +51,39 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
     }
 
     return (
-        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+        /* This viewer scrolls at its outermost element, which is also the one
+           that owns the ground, so it can take neither `.vw-shell` (which
+           hides overflow) nor `.vw-scroll`: pairing the scroll skin with an
+           inline `background` is what `styleConventions.test.ts` reads as an
+           inline value shadowing the thumb's `:hover`. The ground and the base
+           ink are the same two tokens `.vw-shell` would have supplied. */
+        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)' }}>
+            {/* The viewer apologising for its own limits, not the file speaking,
+                so this is `.vw-note` rather than anything in the syntax family. */}
             {(totalLines > MAX_ROWS || invalidLines > 0) && (
-                <div style={{ padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                <div className="vw-note vw-note--ruled">
                     {totalLines > MAX_ROWS && t('preview.jsonl.truncated', '先頭 {{max}} 行のみ表示 (全 {{total}} 行)', { max: MAX_ROWS, total: totalLines })}
                     {invalidLines > 0 && ` · ${t('preview.jsonl.invalidLines', '{{count}} 行をパースできませんでした', { count: invalidLines })}`}
                 </div>
             )}
-            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)' }}>
+            {/* Same grid as the parquet viewer: `.vw-table` owns the sticky
+                head, the zebra and the cell padding, and only the row-number
+                column and the per-value width cap stay here. */}
+            <table className="vw-table vw-table--numeric" style={{ minWidth: '100%' }}>
                 <thead>
-                    <tr style={{ position: 'sticky', top: 0, background: '#2d2d3a', zIndex: 1 }}>
-                        <th style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', borderBottom: '1px solid #444' }}>#</th>
+                    <tr>
+                        <th style={{ textAlign: 'right' }}>#</th>
                         {columns.map(col => (
-                            <th key={col} style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'left', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
+                            <th key={col}>{col}</th>
                         ))}
                     </tr>
                 </thead>
                 <tbody>
                     {rows.map((row, i) => (
-                        <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
-                            <td style={{ padding: 'var(--space-3) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>{i + 1}</td>
+                        <tr key={i}>
+                            <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{i + 1}</td>
                             {columns.map(col => (
-                                <td key={col} className="ui-text-ellipsis" style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
+                                <td key={col} className="ui-text-ellipsis" style={{ maxWidth: '400px' }}>
                                     {formatCell(row[col])}
                                 </td>
                             ))}

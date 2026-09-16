@@ -507,8 +507,8 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
         : null;
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#d1d5db', fontFamily: 'monospace', textAlign: 'left' }}>
-            <div style={{ height: '40px', borderBottom: '1px solid #333', display: 'flex', alignItems: 'center', padding: '0 var(--space-6)', gap: 'var(--space-4)', background: '#252526' }}>
+        <div className="vw-shell" style={{ textAlign: 'left' }}>
+            <div className="vw-bar">
                 <ViewModeTabs
                     active={viewMode}
                     onChange={(key) => setViewMode(key as 'hex' | 'disasm')}
@@ -519,13 +519,20 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 />
             </div>
 
-            <div onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: 'var(--space-8)' }}>
+            <div className="vw-scroll" onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: 'var(--space-8)' }}>
                 {loading ? (
                     <StatusPane tone="loading">{t('preview.binary.processing')}</StatusPane>
                 ) : error ? (
                     <StatusPane tone="error" stacked={false} padded={false} icon={<AlertCircle size={24} />}>{error}</StatusPane>
                 ) : viewMode === 'hex' ? (
-                    <div style={{ fontSize: 'var(--text-3)', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
+                    /* The dump's three columns are OUR rendering of the bytes, not
+                       anything the file says about its own colors, so they take the
+                       syntax roles: the offset is the key that addresses the row,
+                       the bytes are the plain ink `.vw-code` supplies, and the ASCII
+                       gutter is the dim one. The font size stays at --text-3 rather
+                       than the class's --text-2 because HEX_ROW_HEIGHT and the 720px
+                       minimum are measured against it. */
+                    <div className="vw-code" style={{ fontSize: 'var(--text-3)', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
                         <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
                             {hexDumpRows.map((row) => (
                                 <div
@@ -540,9 +547,9 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                                         whiteSpace: 'pre',
                                     }}
                                 >
-                                    <span style={{ color: 'var(--accent-primary)', opacity: 0.8 }}>{row.address}</span>
-                                    <span style={{ color: '#fff' }}>{row.hex.padEnd(47, ' ')}</span>
-                                    <span style={{ color: '#888' }}>{row.ascii}</span>
+                                    <span className="vw-syn-key">{row.address}</span>
+                                    <span>{row.hex.padEnd(47, ' ')}</span>
+                                    <span className="vw-syn-comment">{row.ascii}</span>
                                 </div>
                             ))}
                         </div>
@@ -559,7 +566,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                         )}
                     </div>
                 ) : (
-                    <div style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', color: '#e5e7eb', textAlign: 'left' }}>
+                    <div className="vw-code" style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', textAlign: 'left' }}>
                         <div style={{ whiteSpace: 'pre-wrap', textAlign: 'left' }}>
                             {disasmText}
                         </div>
@@ -578,21 +585,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                                         setMaxInsns(prev => prev + 2000);
                                     }}
                                     disabled={loadingMore}
-                                    style={{
-                                        padding: 'var(--space-4) var(--space-8)',
-                                        borderRadius: 'var(--radius-2)',
-                                        background: 'var(--accent-primary)',
-                                        color: '#fff',
-                                        border: 'none',
-                                        cursor: loadingMore ? 'not-allowed' : 'pointer',
-                                        fontSize: 'var(--text-3)',
-                                        fontWeight: 'var(--weight-medium)',
-                                        boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
-                                        opacity: loadingMore ? 0.7 : 1,
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-4)'
-                                    }}
+                                    className="ui-primary-action"
                                 >
                                     {loadingMore ? (
                                         <>

@@ -294,6 +294,19 @@
      dark-on-dark. Caught in the light theme by the class gallery, where the
      selected speed in the video player's menu became unreadable. */
   --on-media-accent: #a5b4fc;
+  /* Status ON a plate. The chrome --danger / --warning invert to a dark red
+     and a dark brown, which a near-black plate swallows; these are the tints
+     that stay readable on one. Fixed across themes like the rest of the
+     family. */
+  --on-media-danger: #ffb3b3;
+  --on-media-warning: #ffd9a3;
+  /* A wash that DIMS the frame without hiding it (a "loading the original"
+     state). --on-media-scrim is 0.8 and exists to make glyphs legible; this
+     one has to leave the picture visible. */
+  --on-media-dim: rgba(0, 0, 0, 0.35);
+  /* The mirror image: a wash over somebody else's WHITE page, for a document
+     that is re-rendering. --overlay-scrim would black the page out. */
+  --paper-scrim: rgba(255, 255, 255, 0.72);
 
   /* Viewer chrome the app shell has no equivalent for. --viewer-bar is the
      strip lifted one step off --viewer-canvas; it cannot borrow --code-bg
@@ -429,6 +442,19 @@
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
   --on-media-accent: #a5b4fc;
+  /* Status ON a plate. The chrome --danger / --warning invert to a dark red
+     and a dark brown, which a near-black plate swallows; these are the tints
+     that stay readable on one. Fixed across themes like the rest of the
+     family. */
+  --on-media-danger: #ffb3b3;
+  --on-media-warning: #ffd9a3;
+  /* A wash that DIMS the frame without hiding it (a "loading the original"
+     state). --on-media-scrim is 0.8 and exists to make glyphs legible; this
+     one has to leave the picture visible. */
+  --on-media-dim: rgba(0, 0, 0, 0.35);
+  /* The mirror image: a wash over somebody else's WHITE page, for a document
+     that is re-rendering. --overlay-scrim would black the page out. */
+  --paper-scrim: rgba(255, 255, 255, 0.72);
 
   /* White, because elevation in this theme runs up toward white: a bar tinted
      darker than the canvas reads as a hole rather than as a bar. */
@@ -3501,6 +3527,17 @@ input:checked+.slider:before {
 /* A destructive row action (delete the selection) tints toward danger instead
    of firming up to the body color. Without this the only way to make the icon
    red was an inline `color`, which then also outranked the hover above. */
+/**
+ * A toggle that stays lit. Without it the only way to hold an icon button "on"
+ * was an inline `background`, which outranks the hover above and left the
+ * button unresponsive for as long as it was on -- five viewers did exactly
+ * that (transcript, EQ, subtitles, the two image BG switches).
+ */
+.ui-icon-button.is-active {
+    background: var(--accent-soft);
+    color: var(--accent-primary);
+}
+
 .ui-icon-button--danger {
     color: var(--danger);
 }

@@ -70,6 +70,11 @@ const TrackClipPreview: React.FC<{
                 const w = Math.max(0.7, ((t.end - t.start) / duration) * W);
                 const y = H - ((note.key - 24) / (96 - 24)) * H;
 
+                // Drawing data: the note marks carry the track's own hue (or the
+                // red that means "this note failed to synthesise"), and the
+                // playhead below is the same fixed red the piano roll uses. None
+                // of it is re-tinted with the chrome, and a canvas cannot read a
+                // custom property in any case.
                 const status = statuses[idx];
                 if (status === 'failed') {
                     ctx.fillStyle = '#ef4444';
@@ -644,6 +649,11 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
 
             const align = (v: number) => Math.round(v * dpr) / dpr;
 
+            // Everything painted from here down is drawing data on a fixed
+            // `--media-ground` floor: the octave grid, each track's hue, the
+            // lyric ink, the cyan pitch bend curve and the red playhead. They
+            // are light-on-dark in both themes on purpose, and a canvas cannot
+            // read a custom property anyway.
             // Draw Grid (viewport culled)
             ctx.strokeStyle = 'rgba(255,255,255,0.06)';
             ctx.lineWidth = 1 / dpr;
@@ -774,35 +784,29 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     if (isLoading) {
         return (
             <div className="status-pane status-pane--filled status-pane--stacked">
-                <div style={{ width: 40, height: 40, border: '4px solid #333', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+                <div className="animate-spin" style={{ width: 40, height: 40, border: '4px solid var(--surface-active)', borderTopColor: 'var(--accent-primary)', borderRadius: '50%' }} />
                 <p style={{ marginTop: 'var(--space-6)' }}>{t('preview.audio.vocaloidLoading')}</p>
-                <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
         );
     }
 
     return (
-        <div style={{
-            display: 'flex', flexDirection: 'column', height: '100%',
-            backgroundColor: '#0d0d14', color: 'white', overflow: 'hidden',
-            fontFamily: 'sans-serif', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.08)'
+        <div className="vw-shell" style={{
+            fontFamily: 'sans-serif', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)'
         }}>
             {/* Toolbar */}
-            <div style={{
-                padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid #333',
-                display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: '#1a1a24'
-            }}>
-                <button onClick={isPlaying ? stopPlayback : () => startPlayback()} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', padding: 'var(--space-2)' }}>
-                    {isPlaying ? <Pause size={20} /> : <Play size={20} fill="white" />}
+            <div className="vw-bar">
+                <button onClick={isPlaying ? stopPlayback : () => startPlayback()} className="ui-icon-button">
+                    {isPlaying ? <Pause size={20} /> : <Play size={20} fill="currentColor" />}
                 </button>
                 {isBuffering && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--warning)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
-                        <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                        <Loader2 size={14} className="animate-spin" />
                         {t('preview.audio.synthesizing')}
                     </div>
                 )}
                 <div style={{ flexGrow: 1 }} />
-                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'monospace', minWidth: 100, color: '#6366f1', fontWeight: 'var(--weight-bold)' }}>
+                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', minWidth: 100, color: 'var(--accent-primary)', fontWeight: 'var(--weight-bold)' }}>
                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </div>
             </div>
@@ -811,13 +815,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 {/* Tracks Pane Header */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-2) var(--space-4)' }}>
-                    <Music size={14} color="#6366f1" />
-                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
+                    <Music size={14} color="var(--accent-primary)" />
+                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
                 </div>
                 <div style={{
-                    height: '180px', overflowY: 'auto', borderBottom: '2px solid #000',
-                    padding: 'var(--space-4)', background: '#12121a'
-                }} className="hide-scrollbar">
+                    height: '180px', overflowY: 'auto', borderBottom: '2px solid var(--border-color)',
+                    padding: 'var(--space-4)', background: 'var(--bar-sunken)'
+                }} className="scrollbar-hidden">
                     {/* Pre-existing: `times` below reads noteTimesRef during render.
                         The synthesis loop fills that ref and also sets the note-status
                         state this list re-renders on, so it works — but the times
@@ -827,12 +831,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         <div
                             key={idx}
                             onClick={() => setSelectedTrackIndex(idx)}
+                            // `.vw-row` owns the resting fill, the selected fill
+                            // and - new here - the hover: the hand-written row had
+                            // none, because every one of its colours was inline.
+                            className={`vw-row${selectedTrackIndex === idx ? ' is-active' : ''}`}
                             style={{
-                                marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', height: 44,
-                                background: selectedTrackIndex === idx ? '#1e1e2d' : '#161620',
-                                borderRadius: 'var(--radius-2)', padding: '0 var(--space-5)', position: 'relative',
-                                border: selectedTrackIndex === idx ? '1px solid #6366f166' : '1px solid rgba(255,255,255,0.05)',
-                                cursor: 'pointer', transition: 'all var(--duration-base)'
+                                marginBottom: 'var(--space-3)', height: 44,
+                                borderRadius: 'var(--radius-2)', padding: '0 var(--space-5)', position: 'relative'
                             }}
                         >
                             <button
@@ -858,7 +863,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                         }
                                     }
                                 }}
-                                style={{ background: 'none', border: 'none', color: trackEnabled[idx] ? '#6366f1' : '#444', cursor: 'pointer', padding: 0 }}
+                                // Not `.ui-icon-button`: the colour here reports
+                                // whether the track is in play, and an inline
+                                // colour would outrank that class's hover.
+                                style={{ background: 'none', border: 'none', color: trackEnabled[idx] ? 'var(--accent-primary)' : 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
                             >
                                 {trackEnabled[idx] ? <CheckCircle2 size={18} /> : <Circle size={18} />}
                             </button>
@@ -869,10 +877,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             </div>
 
                             {/* Clip Preview */}
+                            {/* A miniature stage: the clip canvas draws the track's
+                                own notes on it, so the ground and the frame come
+                                from the media family and stay put in both themes. */}
                             <div style={{
-                                flexGrow: 1, height: '32px', background: '#08080c',
+                                flexGrow: 1, height: '32px', background: 'var(--media-ground)',
                                 borderRadius: 'var(--radius-1)', overflow: 'hidden', position: 'relative',
-                                border: '1px solid var(--surface-color)'
+                                border: '1px solid var(--on-media-border)'
                             }}>
                                 <TrackClipPreview
                                     notes={track.notes}
@@ -890,10 +901,16 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
 
                 {/* Piano Roll Area */}
                 <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
-                    {/* Piano Keys Sidebar */}
+                    {/* Piano Keys Sidebar.
+
+                        Left as literals on purpose: this column is a drawing of a
+                        keyboard, and a keyboard's keys are white and black in any
+                        room. It is furniture of the roll beside it, not chrome, so
+                        it does not follow the theme - the same judgement as the
+                        note colours the canvas paints. */}
                     <div
                         ref={pianoRef}
-                        className="hide-scrollbar"
+                        className="scrollbar-hidden"
                         style={{
                             width: 50, flexShrink: 0, background: '#151520',
                             borderRight: '1px solid #000', overflowY: 'auto'
@@ -916,10 +933,14 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         ))}
                     </div>
 
-                    {/* Scrollable Viewport */}
-                    <div style={{ flex: 1, position: 'relative', background: '#08080c', overflow: 'hidden' }}>
+                    {/* Scrollable Viewport. `--media-ground` for the same reason
+                        the video stage uses it: the notes and the playhead drawn
+                        over it are the file speaking, so the floor they are judged
+                        against is a constant. */}
+                    <div style={{ flex: 1, position: 'relative', background: 'var(--media-ground)', overflow: 'hidden' }}>
                         <div
                             ref={scrollRef}
+                            className="vw-scroll"
                             style={{ position: 'absolute', inset: 0, overflow: 'auto' }}
                             onScroll={() => {
                                 if (pianoRef.current && scrollRef.current) {
@@ -946,31 +967,6 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 </div>
             </div>
 
-            <style>{`
-                .hide-scrollbar::-webkit-scrollbar { display: none; }
-                .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-                @keyframes spin { to { transform: rotate(360deg); } }
-
-                /* Custom Scrollbar for DAW aesthetic */
-                ::-webkit-scrollbar {
-                    width: 10px;
-                    height: 10px;
-                }
-                ::-webkit-scrollbar-track {
-                    background: #0d0d14;
-                }
-                ::-webkit-scrollbar-thumb {
-                    background: #333345;
-                    border-radius: 5px;
-                    border: 2px solid #0d0d14;
-                }
-                ::-webkit-scrollbar-thumb:hover {
-                    background: #444460;
-                }
-                ::-webkit-scrollbar-corner {
-                    background: #0d0d14;
-                }
-            `}</style>
         </div>
     );
 };

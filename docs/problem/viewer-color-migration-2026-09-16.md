@@ -65,58 +65,58 @@
 
 **共有**
 
-- [ ] `Common/previewPanelStyles.ts`
-- [ ] `Specialized/XschemPreview.tsx`
-- [ ] `Specialized/ScratchPreview.tsx`
-- [ ] `Specialized/VensimPreview.tsx`
-- [ ] `Specialized/EcadPreview.tsx`
-- [ ] `Specialized/EdaSchematicPreview.tsx`
-- [ ] `Specialized/IcLayoutPreview.tsx`
+- [x] ✅ `Common/previewPanelStyles.ts` — **削除** (21 export → 0、最後に残った numberInputStyle も `.vw-field` に)
+- [x] ✅ `Specialized/XschemPreview.tsx`
+- [x] ✅ `Specialized/ScratchPreview.tsx`
+- [x] ✅ `Specialized/VensimPreview.tsx`
+- [x] ✅ `Specialized/EcadPreview.tsx`
+- [x] ✅ `Specialized/EdaSchematicPreview.tsx`
+- [x] ✅ `Specialized/IcLayoutPreview.tsx`
 
 **Common**
 
-- [ ] `Common/TranscriptPanel.tsx`
-- [ ] `Common/PreviewSourceMenu.tsx`
-- [ ] `Common/MediaInfoPanel.tsx`
-- [ ] `Common/ViewModeTabs.tsx`
-- [ ] `ArchiveViewer.tsx`
+- [x] ✅ `Common/TranscriptPanel.tsx`
+- [x] ✅ `Common/PreviewSourceMenu.tsx`
+- [x] ✅ `Common/MediaInfoPanel.tsx`
+- [-] ⏸ `Common/ViewModeTabs.tsx` — 生の色リテラルが無く、すでにクラスとトークンだけ
+- [x] ✅ `ArchiveViewer.tsx`
 
 **Video / Audio**
 
-- [ ] `Video/VideoPlayer.tsx`
-- [ ] `Video/MpegtsPlayer.tsx`
-- [ ] `Audio/MidiDAWPlayer.tsx`
-- [ ] `Audio/VocaloidPreview.tsx`
-- [ ] `Audio/AudioAnalysisPlayer.tsx`
-- [ ] `Audio/TrackerPlayer.tsx`
+- [x] ✅ `Video/VideoPlayer.tsx`
+- [x] ✅ `Video/MpegtsPlayer.tsx`
+- [x] ✅ `Audio/MidiDAWPlayer.tsx`
+- [x] ✅ `Audio/VocaloidPreview.tsx`
+- [x] ✅ `Audio/AudioAnalysisPlayer.tsx`
+- [x] ✅ `Audio/TrackerPlayer.tsx`
 
 **Code**
 
-- [ ] `Code/TextEditor.tsx`
-- [ ] `Code/DatabasePreview.tsx`
-- [ ] `Code/IpynbPreview.tsx`
-- [ ] `Code/AsciidocPreview.tsx`
-- [ ] `Code/LatexPreview.tsx`
-- [ ] `Code/ParquetPreview.tsx`
-- [ ] `Code/JsonlPreview.tsx`
-- [ ] `Code/PlistPreview.tsx`
-- [ ] `Code/HarPreview.tsx`
-- [ ] `Code/BinaryPreview.tsx`
-- [ ] `Code/SubtitlePreview.tsx`
-- [ ] `Code/DiffPreview.tsx`
-- [ ] `Code/GraphvizPreview.tsx`
-- [ ] `Code/EditorShortcutHelp.tsx`
-- [ ] `Code/EditorLanguagePicker.tsx`
-- [ ] `Code/CollaborativeMonacoEditor.tsx`
+- [x] ✅ `Code/TextEditor.tsx`
+- [x] ✅ `Code/DatabasePreview.tsx`
+- [x] ✅ `Code/IpynbPreview.tsx`
+- [x] ✅ `Code/AsciidocPreview.tsx`
+- [x] ✅ `Code/LatexPreview.tsx`
+- [x] ✅ `Code/ParquetPreview.tsx`
+- [x] ✅ `Code/JsonlPreview.tsx`
+- [x] ✅ `Code/PlistPreview.tsx`
+- [x] ✅ `Code/HarPreview.tsx`
+- [x] ✅ `Code/BinaryPreview.tsx`
+- [x] ✅ `Code/SubtitlePreview.tsx`
+- [x] ✅ `Code/DiffPreview.tsx`
+- [x] ✅ `Code/GraphvizPreview.tsx`
+- [x] ✅ `Code/EditorShortcutHelp.tsx`
+- [x] ✅ `Code/EditorLanguagePicker.tsx`
+- [x] ✅ `Code/CollaborativeMonacoEditor.tsx`
 
 **Image**
 
-- [ ] `Image/PsdPreview.tsx`
-- [ ] `Image/XcfPreview.tsx`
-- [ ] `Image/XpmPreview.tsx`
-- [ ] `Image/XbmPreview.tsx`
-- [ ] `Image/NetpbmPreview.tsx`
-- [ ] `Image/EmbeddedImagePreview.tsx`
+- [x] ✅ `Image/PsdPreview.tsx`
+- [x] ✅ `Image/XcfPreview.tsx`
+- [x] ✅ `Image/XpmPreview.tsx`
+- [x] ✅ `Image/XbmPreview.tsx`
+- [x] ✅ `Image/NetpbmPreview.tsx`
+- [x] ✅ `Image/EmbeddedImagePreview.tsx`
 
 **文書系**
 

@@ -25,11 +25,15 @@ interface HarEntry {
     response: { status: number; statusText?: string; content?: { size?: number; mimeType?: string }; headers?: HarHeader[] };
 }
 
+// The HTTP status class is a STATUS the app is reporting about the capture,
+// not a color the file carries, so it reads from the status tokens rather than
+// the hand-picked red/amber/sky/green it used to. 3xx lands on --info because
+// a redirect is informational rather than a success the user asked for.
 const statusColor = (status: number): string => {
-    if (status >= 500) return '#ef4444';
-    if (status >= 400) return '#f59e0b';
-    if (status >= 300) return '#38bdf8';
-    if (status >= 200) return '#4ade80';
+    if (status >= 500) return 'var(--danger)';
+    if (status >= 400) return 'var(--warning)';
+    if (status >= 300) return 'var(--info)';
+    if (status >= 200) return 'var(--success)';
     return 'var(--text-muted)';
 };
 
@@ -108,14 +112,19 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
         );
     }
 
+    // The header list is the capture speaking, so it takes the syntax roles
+    // rather than the chrome text colors: the name is the key of a key/value
+    // pair (`.vw-syn-key`, the old #9cdcfe) and the value is the plain ink
+    // `.vw-code` already supplies. The grid geometry stays inline because the
+    // 140px minimum on the name column is not something `.vw-kv` expresses.
     const headerBlock = (title: string, headers?: HarHeader[]) => headers && headers.length > 0 ? (
         <div style={{ marginTop: 'var(--space-4)' }}>
-            <div style={{ color: '#fff', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{title}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: 'var(--space-1) var(--space-5)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>
+            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{title}</div>
+            <div className="vw-code" style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: 'var(--space-1) var(--space-5)' }}>
                 {headers.map((header, i) => (
                     <React.Fragment key={i}>
-                        <span style={{ color: '#9cdcfe', wordBreak: 'break-all' }}>{header.name}</span>
-                        <span style={{ color: '#ccc', wordBreak: 'break-all' }}>{header.value}</span>
+                        <span className="vw-syn-key" style={{ wordBreak: 'break-all' }}>{header.name}</span>
+                        <span style={{ wordBreak: 'break-all' }}>{header.value}</span>
                     </React.Fragment>
                 ))}
             </div>
@@ -123,18 +132,21 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#ddd' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#252533', color: '#fff' }}>
+        <div className="vw-shell">
+            <div className="vw-bar">
                 <Activity size={16} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
+                <span className="vw-bar-title">{filename}</span>
+                <span className="vw-bar-note">
                     {t('preview.har.requestCount', '{{count}} リクエスト', { count: entries.length })}
                 </span>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-2)' }}>
+            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+                {/* `.vw-table` is the shared grid for exactly this kind of
+                    capture: it owns the sticky head, the cell rules and the
+                    zebra, so the head row no longer sticks itself. */}
+                <table className="vw-table">
                     <thead>
-                        <tr style={{ position: 'sticky', top: 0, background: '#252533', zIndex: 1 }}>
+                        <tr>
                             {[
                                 t('preview.har.name', '名前'),
                                 t('preview.har.method', 'メソッド'),
@@ -144,9 +156,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 t('preview.har.time', '時間'),
                                 t('preview.har.waterfall', 'ウォーターフォール'),
                             ].map((label, i) => (
-                                <th key={i} style={{ textAlign: 'left', padding: 'var(--space-4) var(--space-5)', color: 'var(--text-muted)', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
-                                    {label}
-                                </th>
+                                <th key={i}>{label}</th>
                             ))}
                         </tr>
                     </thead>
@@ -164,25 +174,35 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                         className={`ui-state-row${expanded ? ' is-inert' : ''}`}
                                         style={{
                                             cursor: 'pointer',
-                                            '--row-base': expanded ? 'rgba(255,255,255,0.05)' : 'transparent',
-                                            '--row-hover': 'rgba(255,255,255,0.03)',
+                                            // A custom property, not `background`: an inline fill
+                                            // would outrank the class's own :hover. The expanded
+                                            // row rests one step below the hover tint so the two
+                                            // stay distinguishable.
+                                            //
+                                            // `.vw-table`'s zebra is the more specific selector,
+                                            // so on an even row the stripe shows instead of this
+                                            // resting fill. The expansion is still legible - the
+                                            // chevron turns and the detail row opens underneath -
+                                            // so it is left to the shared layer rather than
+                                            // fought with a local override.
+                                            '--row-base': expanded ? 'var(--surface-hover)' : 'transparent',
                                         }}
                                     >
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', maxWidth: '340px' }}>
+                                        <td style={{ maxWidth: '340px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                 {expanded ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
-                                                <span className="ui-text-ellipsis" style={{ color: '#eee' }} title={entry.request.url}>{path}</span>
+                                                <span className="ui-text-ellipsis" title={entry.request.url}>{path}</span>
                                             </div>
                                             {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', paddingLeft: 'var(--space-6)' }}>{host}</div>}
                                         </td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
+                                        <td style={{ fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
+                                        <td style={{ color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
                                             {entry.response.status || '—'}
                                         </td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', minWidth: '160px' }}>
+                                        <td style={{ color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
+                                        <td style={{ whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
+                                        <td style={{ whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
+                                        <td style={{ minWidth: '160px' }}>
                                             <div style={{ position: 'relative', height: '8px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
                                                 <div style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, background: statusColor(entry.response.status), borderRadius: 'var(--radius-1)', opacity: 0.85 }} />
                                             </div>
@@ -190,8 +210,11 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                     </tr>
                                     {expanded && (
                                         <tr>
-                                            <td colSpan={7} style={{ padding: 'var(--space-4) var(--space-8) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.2)' }}>
-                                                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', color: '#ccc', wordBreak: 'break-all', marginBottom: 'var(--space-2)' }}>
+                                            {/* The detail well is sunken rather than lifted: it is
+                                                a block opened inside the table, which is what
+                                                --bg-inset names in either theme. */}
+                                            <td colSpan={7} style={{ padding: 'var(--space-4) var(--space-8) var(--space-6)', background: 'var(--bg-inset)' }}>
+                                                <div className="vw-code" style={{ wordBreak: 'break-all', marginBottom: 'var(--space-2)' }}>
                                                     {entry.request.url}
                                                 </div>
                                                 {headerBlock(t('preview.har.requestHeaders', 'リクエストヘッダー'), entry.request.headers)}
@@ -204,8 +227,12 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                         })}
                         {entries.length === 0 && (
                             <tr>
-                                <td colSpan={7} style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                    {t('preview.har.empty', 'エントリがありません')}
+                                {/* `filled={false}`: the pane sits inside a table that is
+                                    already on the viewer canvas, so it has nothing to cover. */}
+                                <td colSpan={7}>
+                                    <StatusPane tone="info" filled={false} padded>
+                                        {t('preview.har.empty', 'エントリがありません')}
+                                    </StatusPane>
                                 </td>
                             </tr>
                         )}

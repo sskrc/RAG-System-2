@@ -87,13 +87,19 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
             const header = cells[0];
             const bodyRows = cells.slice(1);
 
+            // The markup below is injected into `containerRef`, i.e. into OUR
+            // document rather than into an iframe, so a `var()` here resolves
+            // against the `data-theme="light"` wrapper the container sits in.
+            // `--border-strong` and not `--border-color`: this is a full grid
+            // drawn on every cell, and at the weaker weight the rules all but
+            // vanish on white paper.
             return `
                 <table style="border-collapse:collapse;width:100%;margin:12px 0;">
                     <thead>
-                        <tr>${header.map((c) => `<th style="border:1px solid #bbb;padding:6px 10px;background:#f3f3f3;">${c}</th>`).join('')}</tr>
+                        <tr>${header.map((c) => `<th style="border:1px solid var(--border-strong);padding:6px 10px;background:var(--bg-inset);">${c}</th>`).join('')}</tr>
                     </thead>
                     <tbody>
-                        ${bodyRows.map((row) => `<tr>${row.map((c) => `<td style="border:1px solid #bbb;padding:6px 10px;">${c}</td>`).join('')}</tr>`).join('')}
+                        ${bodyRows.map((row) => `<tr>${row.map((c) => `<td style="border:1px solid var(--border-strong);padding:6px 10px;">${c}</td>`).join('')}</tr>`).join('')}
                     </tbody>
                 </table>
             `;
@@ -109,7 +115,7 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         // Render figure include as a lightweight placeholder.
         source = source.replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}/g, (_m, path) => {
             return stashHtml(
-                `<div style="margin:12px 0;padding:10px 12px;border:1px solid #bbb;border-radius:6px;background:#fafafa;color:#444;">[image: ${escapeInline(path)}]</div>`,
+                `<div style="margin:12px 0;padding:10px 12px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-inset);color:var(--text-secondary);">[image: ${escapeInline(path)}]</div>`,
             );
         });
 
@@ -142,7 +148,7 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         html = html.replace(/\\begin\{figure\}(?:\[[^\]]*\])?/g, '');
         html = html.replace(/\\end\{figure\}/g, '');
         html = html.replace(/\\centering/g, '');
-        html = html.replace(/\\caption\{([^}]*)\}/g, '<div style="margin:6px 0 14px;color:#555;font-style:italic;">$1</div>');
+        html = html.replace(/\\caption\{([^}]*)\}/g, '<div style="margin:6px 0 14px;color:var(--text-muted);font-style:italic;">$1</div>');
 
         // Restore pre-rendered HTML blocks.
         html = html.replace(/@@HTML_BLOCK_(\d+)@@/g, (_m, idx) => blocks[Number(idx)] || '');
@@ -169,13 +175,17 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         }
     }, [renderedHtml]);
 
+    // We are the ones typesetting this document, so the page is a light theme
+    // island rather than a second hand-written palette: `data-theme="light"`
+    // makes every token inside - the paper and ink of `.vw-paper`, and the
+    // rules and fills in the generated markup above - resolve to its light
+    // value. A LaTeX source is a white page with dark ink whatever the app
+    // chrome around it is doing.
     return (
-        <div style={{
+        <div className="vw-paper vw-scroll" data-theme="light" style={{
             height: '100%',
             overflowY: 'auto',
             padding: 'var(--space-9) var(--space-12)',
-            background: '#fff',
-            color: '#333',
             lineHeight: 'var(--leading-normal)',
             fontSize: 'var(--text-4)'
         }}>

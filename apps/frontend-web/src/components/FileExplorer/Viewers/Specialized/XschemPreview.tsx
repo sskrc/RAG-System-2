@@ -1,15 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, CircuitBoard, Loader2, Maximize2, PanelRight } from 'lucide-react';
+import { AlertCircle, CircuitBoard, Maximize2, PanelRight } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import {
-    centerMessageStyle, checkLabelStyle, drawerPanelStyle, headerActionsStyle, headerBarStyle, hintStyle, hintTextStyle, narrowHeaderStyle, overlayBadgeStyle, scrimStyle,
-    rowCountStyle, rowNameStyle, rowStyle, sectionTitleStyle, sidePanelStyle, smallButtonActiveStyle,
-    smallButtonStyle, swatchStyle, TEXT_DIM,
-} from '../Common/previewPanelStyles';
-import { drawSch, IC_BG, symDisplayName } from './ic/icDraw';
+import StatusPane from '../../../common/StatusPane';
+import { drawSch, symDisplayName } from './ic/icDraw';
 import { baseName, bboxSch, looksLikeXschem, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
@@ -157,93 +153,90 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
     if (notXschem !== null) {
         return (
-            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: IC_BG, color: '#e6edf3' }}>
-                <div style={{ ...headerBarStyle, color: '#ffb74d' }}>
+            <div className="vw-shell">
+                {/* The viewer apologising for the file rather than titling it. */}
+                <div className="vw-bar" style={{ color: 'var(--warning)' }}>
                     <AlertCircle size={15} /> {t('preview.ic.notXschem')}
                 </div>
-                <pre style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM, whiteSpace: 'pre' }}>{notXschem}</pre>
+                <pre className="vw-code vw-scroll" style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre' }}>{notXschem}</pre>
             </div>
         );
     }
 
     return (
-        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: IC_BG, color: '#e6edf3', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
             {!compact && (
-                <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
-                    <CircuitBoard size={15} color="#4fe07a" />
-                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>{filename}</span>
-                    {loaded && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>xschem {loaded.doc.version}</span>}
-                    <div style={{ flex: 1 }} />
-                    <div style={headerActionsStyle}>
-                    <button onClick={fitNow} title={t('preview.fitToScreen')} style={smallButtonStyle}>
+                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                    <CircuitBoard size={15} />
+                    <span className="vw-bar-title">{filename}</span>
+                    {loaded && !narrow && <span className="vw-bar-note">xschem {loaded.doc.version}</span>}
+                    <div className="vw-bar-actions">
+                    <button onClick={fitNow} title={t('preview.fitToScreen')} className="ui-tab-btn">
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(panel.open ? smallButtonActiveStyle : {}) }}>
+                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                         <PanelRight size={13} />
                     </button>
                     </div>
                 </div>
             )}
             <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-                <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+                {/* The schematic is drawn in xschem's own colours, so the
+                    rectangle it occupies is a media stage: its ground and
+                    everything floating on it stay fixed across themes. */}
+                <div className="vw-stage">
                     <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }} />
-                    {loading && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(11,14,19,0.85)', color: 'rgba(255,255,255,0.7)' }}>
-                            <Loader2 size={28} color="#4fe07a" className="animate-spin" />
-                            <span>{t('preview.loadingPreview')}</span>
-                        </div>
-                    )}
-                    {error && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(11,14,19,0.92)', color: '#fca5a5' }}>
-                            <AlertCircle size={32} color="#ef4444" />
-                            <span>{error}</span>
-                        </div>
-                    )}
+                    {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
+                    {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
                     {!loading && !error && loaded && !compact && !narrow && (
-                        <div style={{ ...overlayBadgeStyle, bottom: '12px', left: '12px' }}>
+                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
                             <span>{t('preview.ic.wires', { count: loaded.doc.wires.length })}</span>
                             <span>{t('preview.ic.components', { count: loaded.doc.comps.length })}</span>
                             {status && <span>X {status.x.toFixed(1)}</span>}
                             {status && <span>Y {status.y.toFixed(1)}</span>}
                         </div>
                     )}
-                    {!loading && !error && !narrow && <div style={hintStyle}>{t('preview.ic.panZoomHint')}</div>}
+                    {!loading && !error && !narrow && <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.ic.panZoomHint')}</div>}
                     {!compact && !loading && !error && (
-                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
-                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>−</button>
+                        <div className="vw-plate" style={{ position: 'absolute', bottom: '40px', right: '12px', flexDirection: 'column', padding: 'var(--space-2)' }}>
+                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>+</button>
+                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>−</button>
                         </div>
                     )}
                 </div>
 
                 {panel.open && loaded && (
                     <>
-                    {narrow && <div style={scrimStyle} onClick={panel.close} />}
-                    <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
-                        <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.display')}</div>
-                        <label style={checkLabelStyle}>
+                    {narrow && <div className="vw-scrim" onClick={panel.close} />}
+                    <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                        <div className="vw-section">{t('preview.ic.display')}</div>
+                        <label className="vw-row">
                             <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
                             {t('preview.ic.showNetLabels')}
                         </label>
 
-                        <div style={sectionTitleStyle}>{t('preview.ic.instances')}<span style={{ flex: 1 }} /><span>{loaded.doc.comps.length}</span></div>
+                        <div className="vw-section">{t('preview.ic.instances')}<span style={{ flex: 1 }} /><span>{loaded.doc.comps.length}</span></div>
                         {loaded.doc.comps.map((c, i) => (
-                            <div key={i} style={{ ...rowStyle, cursor: 'default' }}>
-                                <span style={rowNameStyle}>
-                                    {c.p.name || '?'} <span style={{ color: TEXT_DIM }}>{symDisplayName(c.sym)}</span>
+                            <div key={i} className="vw-row" style={{ cursor: 'default' }}>
+                                <span className="vw-row-name">
+                                    {c.p.name || '?'} <span style={{ color: 'var(--text-muted)' }}>{symDisplayName(c.sym)}</span>
                                 </span>
-                                <span style={rowCountStyle}>{c.p.w ? `W=${c.p.w}` : (c.p.lab || '')}</span>
+                                <span className="vw-row-count">{c.p.w ? `W=${c.p.w}` : (c.p.lab || '')}</span>
                             </div>
                         ))}
 
                         {nets.length > 0 && (
                             <>
-                                <div style={sectionTitleStyle}>{t('preview.ic.nets')}<span style={{ flex: 1 }} /><span>{nets.length}</span></div>
+                                <div className="vw-section">{t('preview.ic.nets')}<span style={{ flex: 1 }} /><span>{nets.length}</span></div>
                                 {nets.map(([n, ct]) => (
-                                    <div key={n} style={{ ...rowStyle, cursor: 'default' }}>
-                                        <span style={swatchStyle(xcol(11))} />
-                                        <span style={rowNameStyle}>{n}</span>
-                                        <span style={rowCountStyle}>{ct}</span>
+                                    <div key={n} className="vw-row" style={{ cursor: 'default' }}>
+                                        {/* Drawing data: xschem colour 11 is the
+                                            one the canvas paints net labels in,
+                                            so the chip has to say the same thing
+                                            the picture does. */}
+                                        <span className="vw-swatch" style={{ background: xcol(11) }} />
+                                        <span className="vw-row-name">{n}</span>
+                                        <span className="vw-row-count">{ct}</span>
                                     </div>
                                 ))}
                             </>
@@ -251,10 +244,10 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
                         {missing.length > 0 && (
                             <>
-                                <div style={sectionTitleStyle}>{t('preview.ic.missingSymbols')}</div>
-                                <div style={hintTextStyle}>
+                                <div className="vw-section">{t('preview.ic.missingSymbols')}</div>
+                                <div className="vw-note">
                                     {t('preview.ic.missingSymbolsNote')}
-                                    <div style={{ color: '#ffb74d', marginTop: 'var(--space-2)' }}>
+                                    <div style={{ color: 'var(--warning)', marginTop: 'var(--space-2)' }}>
                                         {missing.map(m => <div key={m}>{m}</div>)}
                                     </div>
                                 </div>

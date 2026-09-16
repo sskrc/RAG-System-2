@@ -46,6 +46,18 @@ const EQ_BANDS = [
     { freq: 24000, label: '24k' }
 ];
 
+/**
+ * The trace colour of the oscilloscope and of the compact line spectrum.
+ *
+ * A canvas context takes a parsed colour, so `ctx.strokeStyle =
+ * 'var(--accent-primary)'` is silently ignored - which is why the compact
+ * spectrum was being drawn in the default black. Written out once here
+ * instead, and deliberately fixed across themes: the trace sits on
+ * `--media-ground`, which does not move with the theme either. This is
+ * indigo-500, between the two themes' accents.
+ */
+const TRACE_COLOR = '#6366f1';
+
 const getFreqMagnitude = (
     data: Uint8Array,
     freq: number,
@@ -361,7 +373,9 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         const barHeight = (mag / 255) * h;
                         const x = i * barWidth;
 
-                        // Gradient-like color
+                        // Drawing data: the ramp maps a bar's position in the
+                        // spectrum to a hue, so it describes the audio and is not
+                        // re-tinted with the chrome.
                         const hue = (i / barCount) * 300 + 200; // Blue-ish to Purple
                         ctx.fillStyle = `hsla(${hue}, 80%, 60%, 0.8)`;
                         ctx.fillRect(x, h - barHeight, Math.max(1, barWidth - 1), barHeight);
@@ -373,7 +387,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     analyser.getByteTimeDomainData(dataArray);
 
                     ctx.lineWidth = 2;
-                    ctx.strokeStyle = '#6366f1'; // Accent color
+                    ctx.strokeStyle = TRACE_COLOR;
                     ctx.beginPath();
 
                     const sliceWidth = w * 1.0 / bufferLength;
@@ -408,7 +422,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
                 // Draw line spectrum
                 ctx.beginPath();
-                ctx.strokeStyle = 'var(--accent-primary)';
+                ctx.strokeStyle = TRACE_COLOR;
                 ctx.lineWidth = 1;
 
                 const minFreq = 20;
@@ -498,7 +512,9 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     const segDB = - (i / segmentCount) * 60;
 
                     if (segY >= currentY) {
-                        // Color based on height (dB)
+                        // Drawing data, not status: a level meter's red / amber /
+                        // green ladder is how the instrument reads, and it is drawn
+                        // on a canvas the token layer cannot reach in any case.
                         if (segDB > -6) mCtx.fillStyle = '#f87171'; // Red
                         else if (segDB > -18) mCtx.fillStyle = '#fbbf24'; // Yellow
                         else mCtx.fillStyle = '#34d399'; // Green
@@ -695,24 +711,25 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         <div
             ref={rootRef}
             {...MEDIA_SHORTCUT_ROOT_PROPS}
+            // `.vw-shell` owns the ground, the column layout and the positioning
+            // context the transcript panel and the hint badge are anchored to. The
+            // spread already carries a className (`no-preview-key-nav`, which tells
+            // the shortcut dispatcher to leave Space and the volume keys to us), so
+            // the shell is joined onto it rather than replacing it.
+            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-shell`}
             onKeyDown={handleShortcutKey}
             onPointerDown={(event) => focusMediaPlayerRootOnPress(rootRef.current, event.target)}
-            style={{
-                width: '100%', height: '100%',
-                background: '#0d0d14',
-                display: 'flex', flexDirection: 'column',
-                position: 'relative',
-                overflow: 'hidden',
-                // no-outline: focusable only to receive media keys; the transport bar shows the state
-                outline: 'none',
-                minWidth: 0
-            }}
+            // no-outline: focusable only to receive media keys; the transport bar shows the state
+            style={{ outline: 'none' }}
         >
             {/* Shortcut feedback */}
             {!compact && shortcutHint && (
                 <div
                     key={shortcutHint.id}
                     aria-live="polite"
+                    className="vw-plate"
+                    // Placed inline rather than with a `.vw-plate--*` modifier:
+                    // there is no top-centre variant.
                     style={{
                         position: 'absolute',
                         top: 16,
@@ -720,13 +737,9 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         transform: 'translateX(-50%)',
                         padding: 'var(--space-3) var(--space-5)',
                         borderRadius: 'var(--radius-pill)',
-                        background: 'rgba(0, 0, 0, 0.66)',
-                        border: '1px solid rgba(255, 255, 255, 0.08)',
-                        color: '#fff',
                         fontSize: 'var(--text-3)',
                         fontWeight: 'var(--weight-semibold)',
                         letterSpacing: '0.02em',
-                        whiteSpace: 'nowrap',
                         pointerEvents: 'none',
                         zIndex: 30
                     }}
@@ -738,15 +751,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
             {/* VISUALIZER AREA - Only in full mode */}
             {!compact && (
-                <div style={{
-                    flex: 1,
-                    position: 'relative',
-                    background: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    minHeight: 0 // Allow shrinking
-                }}>
+                // `.vw-stage`: the visualiser and the embedded artwork are the
+                // file's own pixels, so the ground under them stays fixed in
+                // every theme rather than lightening with the chrome.
+                <div className="vw-stage">
                     {/* Main Canvas (Spectrum/Scope) */}
                     <canvas
                         ref={canvasRef}
@@ -789,12 +797,15 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     />
 
                     {/* VIS SWITCHER */}
+                    {/* The switcher floats on the stage, so it is a plate of
+                        `.vw-media-btn`s rather than app chrome: `.glass` and a
+                        grey `#aaa` here both invert to dark-on-dark the moment
+                        the app is in the light theme. */}
                     <div
-                        className="glass"
+                        className="vw-plate"
                         style={{
                             position: 'absolute', top: 16, right: 16,
-                            display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-2)',
-                            borderRadius: 'var(--radius-2)', backdropFilter: 'blur(4px)'
+                            gap: 'var(--space-2)', padding: 'var(--space-2)'
                         }}
                     >
                         <button
@@ -802,13 +813,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 setVisChangedByUser(true);
                                 setVisType('spectrum');
                             }}
-                            style={{
-                                background: visType === 'spectrum' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
-                                cursor: 'pointer',
-                                color: visType === 'spectrum' ? 'var(--accent-primary)' : '#aaa',
-                                width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}
+                            className={`vw-media-btn${visType === 'spectrum' ? ' is-active' : ''}`}
+                            style={{ width: 32, height: 32 }}
                             title={t('preview.audio.spectrumAnalyzer')}
                         >
                             <Activity size={16} />
@@ -818,13 +824,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 setVisChangedByUser(true);
                                 setVisType('scope');
                             }}
-                            style={{
-                                background: visType === 'scope' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
-                                cursor: 'pointer',
-                                color: visType === 'scope' ? 'var(--accent-primary)' : '#aaa',
-                                width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}
+                            className={`vw-media-btn${visType === 'scope' ? ' is-active' : ''}`}
+                            style={{ width: 32, height: 32 }}
                             title={t('preview.audio.oscilloscope')}
                         >
                             <Waves size={16} />
@@ -835,13 +836,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                     setVisChangedByUser(true);
                                     setVisType('artwork');
                                 }}
-                                style={{
-                                    background: visType === 'artwork' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                    border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
-                                    cursor: 'pointer',
-                                    color: visType === 'artwork' ? 'var(--accent-primary)' : '#aaa',
-                                    width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                }}
+                                className={`vw-media-btn${visType === 'artwork' ? ' is-active' : ''}`}
+                                style={{ width: 32, height: 32 }}
                                 title={t('preview.audio.artwork')}
                             >
                                 <ImageIcon size={16} />
@@ -851,19 +847,24 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
                     {/* EQ Overlay Panel */}
                     {showEq && !isSlimTransport && (
+                        // The equaliser covers the stage, artwork included, so it
+                        // is an on-media plate: `--on-media-*` holds the same
+                        // values in every theme, which is what keeps the labels
+                        // legible over whatever is behind them.
                         <div style={{
                             position: 'absolute', inset: 0,
-                            background: 'rgba(13, 13, 20, 0.85)',
+                            background: 'var(--on-media-plate-strong)',
                             backdropFilter: 'blur(10px)',
                             padding: 'var(--space-8)',
                             display: 'flex', flexDirection: 'column',
+                            color: 'var(--on-media-text)',
                             zIndex: 10
                         }}>
                             {/* EQ Controls (Existing code) ... */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-6)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                                    <span style={{ fontWeight: 'var(--weight-bold)', color: '#fff' }}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', fontSize: 'var(--text-2)', color: '#ccc' }}>
+                                    <span style={{ fontWeight: 'var(--weight-bold)' }}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', fontSize: 'var(--text-2)' }}>
                                         <div className="switch">
                                             <input
                                                 type="checkbox"
@@ -875,9 +876,9 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                         {t('preview.audio.enable')}
                                     </label>
                                 </div>
-                                <button onClick={resetEQ} style={{
-                                    background: 'transparent', border: '1px solid #444', color: '#ccc',
-                                    borderRadius: 'var(--radius-1)', padding: 'var(--space-1) var(--space-4)', fontSize: 'var(--text-2)', cursor: 'pointer'
+                                <button onClick={resetEQ} className="vw-media-btn" style={{
+                                    border: '1px solid var(--on-media-border)',
+                                    padding: 'var(--space-1) var(--space-4)', fontSize: 'var(--text-2)'
                                 }}>{t('preview.reset')}</button>
                             </div>
                             <div style={{
@@ -913,7 +914,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                             <div style={{ fontSize: 'var(--text-1)', color: 'var(--accent-primary)', marginBottom: 'var(--space-1)' }}>
                                                 {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
                                             </div>
-                                            <div style={{ fontSize: 'var(--text-1)', color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
+                                            <div style={{ fontSize: 'var(--text-1)', color: 'var(--on-media-text-muted)', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
                                                 {band.label}
                                             </div>
                                         </div>
@@ -926,25 +927,24 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             )}
 
             {/* CONTROLS BAR */}
-            <div style={{
+            <div className="vw-bar vw-bar--bottom" style={{
                 height: controlsBarHeight,
-                background: '#11111a',
-                borderTop: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'center',
                 padding: isSlimTransport ? '0 var(--space-5)' : '0 var(--space-8)',
-                gap: isSlimTransport ? 'var(--space-5)' : 'var(--space-8)',
-                minWidth: 0
+                gap: isSlimTransport ? 'var(--space-5)' : 'var(--space-8)'
             }}>
+                {/* The meter is a little instrument screen: it draws its own
+                    fixed red / amber / green ladder (see `drawMeterBar`), so its
+                    ground and frame stay on the media family and do not lighten
+                    with the bar around them. */}
                 <canvas
                     ref={meterCanvasRef}
                     width={60}
                     height={isSlimTransport ? 40 : 50}
                     style={{
-                        background: 'rgba(0, 0, 0, 0.25)',
+                        background: 'var(--media-ground)',
                         borderRadius: 'var(--radius-1)',
                         flexShrink: 0,
-                        border: '1px solid var(--border-hairline)',
+                        border: '1px solid var(--on-media-border)',
                         display: isSlimTransport ? 'none' : 'block'
                     }}
                 />
@@ -963,7 +963,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         iconSize={isSlimTransport ? 16 : 24}
                         style={{
                             flexShrink: 0,
-                            boxShadow: isSlimTransport ? '0 4px 16px rgba(99,102,241,0.35)' : undefined
+                            boxShadow: isSlimTransport ? '0 4px 16px var(--accent-border)' : undefined
                         }}
                     />
 
@@ -972,12 +972,11 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             <div className="ui-text-ellipsis" style={{
                                 fontSize: 'var(--text-3)',
                                 fontWeight: 'var(--weight-semibold)',
-                                color: '#fff',
                                 maxWidth: 220,
 }}>
                                 {filename}
                             </div>
-                            <div style={{ fontSize: 'var(--text-2)', color: '#888', fontFamily: 'monospace' }}>
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                                 {formatTime(currentTime)} / {formatTime(duration)}
                                 {playbackRate !== 1 && (
                                     <span style={{ color: 'var(--accent-primary)' }}>
@@ -1003,15 +1002,14 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
                         title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        className="ui-icon-button ui-icon-button--bordered"
+                        // The "open" fill and tint are passed only in that branch
+                        // and left `undefined` otherwise, so the class keeps its
+                        // hover while the panel is closed.
                         style={{
-                            background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-1)',
+                            background: showTranscript ? 'var(--accent-soft)' : undefined,
+                            color: showTranscript ? 'var(--accent-primary)' : undefined,
                             padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
-                            cursor: 'pointer',
-                            color: showTranscript ? 'var(--accent-primary)' : '#aaa',
-                            display: 'flex',
-                            alignItems: 'center',
                             flexShrink: 0
                         }}
                     >
@@ -1022,7 +1020,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 {!isSlimTransport && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-7)', flexShrink: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                            <button onClick={toggleMute} style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer' }}>
+                            <button onClick={toggleMute} className="ui-icon-button">
                                 {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                             </button>
                             <input
@@ -1039,7 +1037,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                     setVolume(1.0);
                                     setIsMuted(false);
                                 }}
-                                style={{ width: 80, height: 4, accentColor: '#aaa', cursor: 'pointer' }}
+                                style={{ width: 80, height: 4, accentColor: 'var(--text-secondary)', cursor: 'pointer' }}
                             />
                         </div>
 
@@ -1050,15 +1048,11 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 }
                                 setShowEq(!showEq);
                             }}
+                            className="ui-icon-button ui-icon-button--bordered"
                             style={{
-                                background: showEq ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: '1px solid var(--border-color)',
-                                borderRadius: 'var(--radius-1)',
+                                background: showEq ? 'var(--accent-soft)' : undefined,
+                                color: showEq ? 'var(--accent-primary)' : undefined,
                                 padding: 'var(--space-4)',
-                                cursor: 'pointer',
-                                color: showEq ? 'var(--accent-primary)' : '#aaa',
-                                display: 'flex',
-                                alignItems: 'center',
                                 gap: 'var(--space-3)'
                             }}
                         >

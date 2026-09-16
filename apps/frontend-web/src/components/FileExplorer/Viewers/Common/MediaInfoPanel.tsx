@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Info, Loader2 } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib
 // (WASM). Only the head of the file is fetched; that is enough for most
@@ -156,11 +157,13 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
     }, [fileUuid, shareToken, fileSizeBytes, t]);
 
     if (loading) {
+        // `filled={false}`: this panel is nested inside the "cannot play this
+        // file" card, which already paints its own surface -- the pane's
+        // --viewer-canvas fill would punch a hole in it.
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-6)' }}>
-                <Loader2 size={16} className="animate-spin" />
-                <span>{t('preview.mediaInfoPanel.analyzing', 'メディア情報を解析中…')}</span>
-            </div>
+            <StatusPane tone="loading" filled={false} padded>
+                {t('preview.mediaInfoPanel.analyzing', 'メディア情報を解析中…')}
+            </StatusPane>
         );
     }
 
@@ -171,7 +174,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
     return (
         <div style={{ width: '100%', textAlign: 'left' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: '#fff', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}>
                 <Info size={14} />
                 {t('preview.mediaInfoPanel.title2', 'メディア情報')}
                 {typeof fileSizeBytes === 'number' && fileSizeBytes > 0 && (
@@ -180,15 +183,22 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {tracks.map((track, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4) var(--space-5)' }}>
-                        <div style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-3)' }}>
+                    <div key={index} className="vw-card">
+                        {/* The track kind keeps the accent rather than
+                            `.vw-card-label`'s muted grey: it is the only thing
+                            distinguishing one of these cards from the next when
+                            a file carries three audio streams. */}
+                        <div className="vw-card-label" style={{ color: 'var(--accent-primary)' }}>
                             {track.type}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: 'var(--space-1) var(--space-5)', fontSize: 'var(--text-2)' }}>
+                        {/* The label column is pinned so the same field lines up
+                            across the track cards below each other; `.vw-kv` shrinks
+                            to fit by default, which is right for a lone card. */}
+                        <div className="vw-kv" style={{ '--kv-key': '110px' }}>
                             {track.rows.map(([label, value], rowIndex) => (
                                 <React.Fragment key={rowIndex}>
-                                    <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-                                    <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{value}</span>
+                                    <span className="vw-kv-key">{label}</span>
+                                    <span className="vw-kv-value">{value}</span>
                                 </React.Fragment>
                             ))}
                         </div>

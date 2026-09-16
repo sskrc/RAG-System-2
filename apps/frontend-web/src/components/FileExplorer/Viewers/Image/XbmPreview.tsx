@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiClient } from '../../../../lib/api';
-import { ZoomIn, ZoomOut, RefreshCw, Maximize2 } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import StatusPane from '../../../common/StatusPane';
 
 interface XbmPreviewProps {
     fileUuid: string;
@@ -172,30 +173,27 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
         });
     };
 
-    if (loading) return (
-        <div className="status-pane status-pane--filled">
-            <RefreshCw className="animate-spin" size={24} />
-        </div>
-    );
+    if (loading) return <StatusPane tone="loading" />;
 
-    if (error) return (
-        <div className="status-pane status-pane--filled status-pane--error">
-            {error}
-        </div>
-    );
+    if (error) return <StatusPane tone="error">{error}</StatusPane>;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', background: '#111', overflow: 'hidden' }}>
+        // A bitmap is judged against a constant ground, so the stage and the
+        // plate floating on it come from the `--on-media-*` family and do not
+        // move with the theme. `.vw-stage--grab` owns the grab/grabbing cursor,
+        // which is why no `cursor` is passed in - an inline one would beat the
+        // class's own `:active` rule.
+        <div className="vw-shell">
             <div
                 ref={containerRef}
+                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'}`}
                 style={{
-                    flex: 1,
-                    position: 'relative',
-                    overflow: 'hidden',
-                    cursor: isDragging ? 'grabbing' : 'grab',
-                    background: whiteBg
-                        ? '#ffffff'
-                        : 'repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px'
+                    // CONTENT, not chrome: an XBM is a 1-bit stencil drawn in
+                    // black, and the white toggle is the sheet it is judged
+                    // against. It stays white in the light theme too rather
+                    // than following --bg-elevated. Off, the checker class
+                    // shows the transparent half instead.
+                    background: whiteBg ? '#ffffff' : undefined
                 }}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
@@ -212,34 +210,13 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                     <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)' }} />
                 </div>
 
-                <div style={{
-                    position: 'absolute',
-                    bottom: '24px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    display: 'flex',
-                    gap: 'var(--space-4)',
-                    padding: 'var(--space-4)',
-                    borderRadius: 'var(--radius-3)',
-                    background: 'rgba(0,0,0,0.6)',
-                    backdropFilter: 'blur(8px)',
-                    border: '1px solid var(--border-color)',
-                    zIndex: 10
-                }}>
-                    <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
+                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                    <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
+                    <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
                     <button
                         onClick={() => setWhiteBg(v => !v)}
-                        style={{
-                            background: whiteBg ? 'rgba(255,255,255,0.2)' : 'none',
-                            border: 'none',
-                            color: '#fff',
-                            cursor: 'pointer',
-                            padding: 'var(--space-4)',
-                            borderRadius: 'var(--radius-1)',
-                            fontSize: 'var(--text-2)',
-                            fontWeight: 'var(--weight-semibold)'
-                        }}
+                        className={`vw-media-btn${whiteBg ? ' is-active' : ''}`}
+                        style={{ fontWeight: 'var(--weight-semibold)' }}
                         title={whiteBg ? 'Use checker background' : 'Use white background'}
                     >
                         BG
@@ -251,8 +228,11 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                             const scale = computeAutoZoom(cw, ch, dimensions.width, dimensions.height);
                             setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
                         }
-                    }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><Maximize2 size={18} /></button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--border-color)' }}>
+                    }} className="vw-media-btn"><Maximize2 size={18} /></button>
+                    <span
+                        className="vw-plate-dim"
+                        style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
+                    >
                         {dimensions.width} x {dimensions.height}
                     </span>
                 </div>

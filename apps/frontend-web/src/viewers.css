@@ -77,6 +77,20 @@
 }
 
 /**
+ * The viewer's ground and ink, without the layout.
+ *
+ * `.vw-shell` is the common case, but it also imposes `display: flex` and
+ * `overflow: hidden`, which a viewer whose single element is BOTH the ground
+ * and its own scroll container cannot take. Those three (the archive listing,
+ * the JSONL stream, the subtitle list) were writing the background inline and
+ * therefore could not wear `.vw-scroll` either.
+ */
+.vw-ground {
+  background: var(--viewer-canvas);
+  color: var(--text-primary);
+}
+
+/**
  * The strip across the top of a viewer: format mark, filename, a dim caption,
  * then actions pushed to the trailing edge.
  *
@@ -141,11 +155,20 @@
   margin-left: auto;
 }
 
-/** Tab strip that drops to its own full-width row once the bar has wrapped. */
+/**
+ * The tab strip inside a bar. It keeps its width in the wide layout and drops
+ * to its own full-width row once the bar has wrapped, rather than squeezing
+ * its buttons to nothing.
+ */
+.vw-bar-tabs {
+  display: flex;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
 .vw-bar--wrap .vw-bar-tabs {
   order: 5;
   width: 100%;
-  min-width: 0;
 }
 
 /**
@@ -162,6 +185,11 @@
 
 .vw-note--ruled {
   border-bottom: 1px solid var(--border-hairline);
+}
+
+/** Same note, trailing the thing it qualifies rather than heading it. */
+.vw-note--ruled-top {
+  border-top: 1px solid var(--border-hairline);
 }
 
 /* ---------------------------------------------------------------------------
@@ -188,6 +216,25 @@
 .vw-panel--left {
   border-left: none;
   border-right: 1px solid var(--border-color);
+}
+
+/** Layer trees need the extra room: a layer name is not a label. */
+.vw-panel--wide {
+  flex-basis: 300px;
+  width: 300px;
+}
+
+/**
+ * The panel as a three-band column - pinned header, scrolling body, footer -
+ * rather than one scrolling well. Six call sites were overriding `display`,
+ * `flex-direction`, `padding` and `overflow` inline to get here; the bands
+ * inside carry their own padding.
+ */
+.vw-panel--stack {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 /**
@@ -342,9 +389,19 @@
  * than a table so a long value wraps under its own column instead of widening
  * the key column for every row.
  */
+/**
+ * `--kv-key` pins the key column so labels line up across sibling cards. Left
+ * at `min-content` by default, because most of these blocks are a single card
+ * where the shrink-to-fit column reads better.
+ */
 .vw-kv {
+  /* Declared here rather than only read through a fallback: a `var()` whose
+     fallback carries the real value hides a dead token name, which is what
+     `tokens.test.ts` refuses. `.ui-state-row`'s `--row-base` is the same
+     shape. */
+  --kv-key: min-content;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(var(--kv-key), auto) 1fr;
   gap: var(--space-2) var(--space-5);
   font-size: var(--text-2);
   min-width: 0;
@@ -399,6 +456,20 @@
 
 .vw-table--numeric td {
   font-variant-numeric: tabular-nums;
+}
+
+/**
+ * Vertical rules as well as horizontal ones. A log or a record list reads
+ * fine with rows alone; a spreadsheet does not - the eye needs the column.
+ */
+.vw-table--grid th,
+.vw-table--grid td {
+  border-right: 1px solid var(--border-hairline);
+}
+
+.vw-table--grid th:last-child,
+.vw-table--grid td:last-child {
+  border-right: none;
 }
 
 /**
@@ -497,6 +568,31 @@
   white-space: nowrap;
 }
 
+/**
+ * A plate that holds more than one line: a hover readout, a multi-line notice.
+ * The base is a single-line pill, which is right for a badge and wrong here.
+ */
+.vw-plate--block {
+  display: block;
+  white-space: normal;
+  padding: var(--space-4) var(--space-5);
+  line-height: var(--leading-normal);
+}
+
+/** Status on a plate, in the two tints that survive a near-black ground. */
+.vw-plate-danger {
+  color: var(--on-media-danger);
+}
+
+.vw-plate-warning {
+  color: var(--on-media-warning);
+}
+
+/** A wash that dims the picture without hiding it. */
+.vw-media-dim {
+  background: var(--on-media-dim);
+}
+
 /** Opaque enough to read a menu against arbitrary picture content. */
 .vw-plate--menu {
   background: var(--on-media-plate-strong);
@@ -505,6 +601,7 @@
 }
 
 /** Positioned variants, so a call site places a plate without inline offsets. */
+.vw-plate--top,
 .vw-plate--top-left,
 .vw-plate--top-right,
 .vw-plate--bottom-left,
@@ -518,10 +615,17 @@
 .vw-plate--bottom-left { bottom: var(--space-5); left: var(--space-5); }
 .vw-plate--bottom-right { bottom: var(--space-5); right: var(--space-5); }
 .vw-plate--bottom { bottom: var(--space-5); left: 50%; transform: translateX(-50%); }
+.vw-plate--top { top: var(--space-5); left: 50%; transform: translateX(-50%); }
 
 /** Secondary text inside a plate: the dim half of a readout. */
 .vw-plate-dim {
   color: var(--on-media-text-muted);
+}
+
+/** Divider between two groups inside one plate. */
+.vw-plate-sep {
+  align-self: stretch;
+  border-left: 1px solid var(--on-media-border);
 }
 
 /**
@@ -552,13 +656,26 @@
   color: var(--on-media-text);
   font: inherit;
   cursor: pointer;
+  transition: background var(--duration-fast);
+}
+
+/** A framed variant, for a control that has to read as a button on busy pixels. */
+.vw-media-btn--framed {
+  border: 1px solid var(--on-media-border);
 }
 
 .vw-media-btn:hover {
   background: var(--on-media-track);
 }
 
+/**
+ * A toggle that is on is FILLED as well as tinted. Recolouring the glyph alone
+ * turned out to be a much weaker signal than the hand-written buttons had, and
+ * a call site cannot add the fill itself without an inline `background`, which
+ * would outrank the hover above.
+ */
 .vw-media-btn.is-active {
+  background: var(--on-media-track);
   color: var(--on-media-accent);
 }
 
@@ -602,12 +719,49 @@
   color: var(--text-primary);
 }
 
-/** A sandboxed frame showing somebody else's document. */
+/**
+ * A sandboxed frame showing somebody else's document.
+ *
+ * No height: a notebook's output frames are sized from their content, and a
+ * base `height: 100%` had those call sites overriding it inline. `--fill` is
+ * the frame that fills a viewer.
+ */
 .vw-paper-frame {
   width: 100%;
-  height: 100%;
   border: none;
   background: var(--bg-elevated);
+}
+
+.vw-paper-frame--fill {
+  height: 100%;
+}
+
+/** A document re-rendering: a wash over its page, not a scrim over the app. */
+.vw-paper-dim {
+  background: var(--paper-scrim);
+}
+
+/**
+ * A field dense enough to sit in a 250px panel row: the layer stack's Z and
+ * thickness columns, Vensim's INITIAL TIME / FINAL TIME / TIME STEP boxes.
+ *
+ * `.glass-input` is the app's text field, and its `var(--space-5)` padding
+ * leaves no room for digits at this width. Sunken because it is a well cut
+ * into a panel that is itself already sunken.
+ */
+.vw-field {
+  background: var(--bar-sunken);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-2);
+}
+
+.vw-field--numeric {
+  width: 54px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 /** The reading column a document is laid out in. */
@@ -632,10 +786,20 @@
    not the app.
    --------------------------------------------------------------------------- */
 
+/**
+ * `--text-3`, not the `--text-2` a table cell gets: this is prose the reader
+ * parses character by character, and every one of these viewers was already at
+ * 14px. `.vw-code--pane` adds the ground, for a listing that fills its own
+ * region rather than sitting inside one.
+ */
 .vw-code {
   font-family: var(--font-mono);
-  font-size: var(--text-2);
+  font-size: var(--text-3);
   color: var(--syntax-plain);
+}
+
+.vw-code--pane {
+  background: var(--code-bg);
 }
 
 .vw-syn-comment { color: var(--syntax-comment); }
@@ -657,7 +821,7 @@
 
 .vw-diff {
   font-family: var(--font-mono);
-  font-size: var(--text-2);
+  font-size: var(--text-3);
   line-height: var(--leading-normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

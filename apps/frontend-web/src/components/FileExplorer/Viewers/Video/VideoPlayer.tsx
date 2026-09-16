@@ -815,11 +815,17 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         <div
             ref={wrapperRef}
             {...MEDIA_SHORTCUT_ROOT_PROPS}
+            // `.vw-stage` owns the ground, the clipping and the positioning
+            // context every overlay below is anchored to. The spread already
+            // carries a className (`no-preview-key-nav`, which is what tells the
+            // shortcut dispatcher to leave Space and the volume keys to us), so
+            // the stage is joined onto it rather than replacing it.
+            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-stage`}
             onKeyDown={handleShortcutKey}
             onMouseMove={showControls}
             onTouchStart={showControls}
             // no-outline: focusable only to receive media keys; the transport bar shows the state
-            style={{ width: '100%', height: '100%', position: 'relative', background: '#000', overflow: 'hidden', outline: 'none' }}
+            style={{ width: '100%', height: '100%', outline: 'none' }}
         >
             <PreviewSourceMenu
                 visible={isPreview && Boolean(onLoadOriginal) && !loadOriginalRequested}
@@ -904,17 +910,23 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            background: 'rgba(0, 0, 0, 0.36)',
+                            // Deliberately not `.status-pane--overlay`: that one is chrome and
+                            // colours its message with `--text-muted`, which inverts to a dark
+                            // grey over the picture as soon as the app is in the light theme.
+                            // This wash sits on the file's own pixels, so it takes an on-media
+                            // colour, which is fixed in every theme. A touch denser than the
+                            // 0.36 written here by hand - the frame still reads through it.
+                            background: 'var(--on-media-plate)',
                             backdropFilter: 'blur(2px)',
                             pointerEvents: 'none',
                             zIndex: 2,
                         }}
                         >
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', color: '#fff' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', color: 'var(--on-media-text)' }}>
                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.1, ease: 'linear' }}>
                                 <Loader2 size={28} />
                             </motion.div>
-                            <span style={{ fontSize: 'var(--text-2)', letterSpacing: '0.02em', color: 'rgba(255,255,255,0.78)' }}>
+                            <span style={{ fontSize: 'var(--text-2)', letterSpacing: '0.02em', color: 'var(--on-media-text-muted)' }}>
                                 {t('preview.loadingOriginal', 'Loading original')}
                             </span>
                         </div>
@@ -925,6 +937,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Long-press speed badge */}
             <div
                 aria-live="polite"
+                className="vw-plate"
+                // Placed inline rather than with a `.vw-plate--*` modifier: there is
+                // no top-centre variant, and the offset is animated here anyway.
                 style={{
                     position: 'absolute',
                     top: 16,
@@ -934,19 +949,15 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     transition: 'opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)',
                     pointerEvents: 'none',
                     zIndex: 12,
-                    display: 'flex',
-                    alignItems: 'center',
                     gap: 'var(--space-3)',
                     padding: 'var(--space-3) var(--space-5)',
                     borderRadius: 'var(--radius-pill)',
-                    background: 'rgba(0,0,0,0.6)',
-                    color: '#fff',
                     fontSize: 'var(--text-3)',
                     fontWeight: 'var(--weight-semibold)',
                     letterSpacing: '0.02em',
                 }}
             >
-                <FastForward size={16} fill="#fff" />
+                <FastForward size={16} fill="currentColor" />
                 <span>{formatPlaybackRate(LONG_PRESS_RATE)}</span>
             </div>
 
@@ -957,6 +968,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     initial={{ opacity: 0, scale: 0.8 }}
                     animate={{ opacity: [0, 1, 1, 0], scale: [0.8, 1, 1, 1.05] }}
                     transition={{ duration: SKIP_FEEDBACK_MS / 1000, times: [0, 0.2, 0.7, 1], ease: 'easeOut' }}
+                    className="vw-plate"
                     style={{
                         position: 'absolute',
                         top: '50%',
@@ -966,11 +978,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         width: 72,
                         height: 72,
                         borderRadius: '50%',
-                        background: 'rgba(0,0,0,0.55)',
-                        color: '#fff',
-                        display: 'flex',
+                        padding: 0,
+                        // A plate stacked rather than laid out in a row: icon over caption.
                         flexDirection: 'column',
-                        alignItems: 'center',
                         justifyContent: 'center',
                         gap: 'var(--space-1)',
                         pointerEvents: 'none',
@@ -985,10 +995,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             )}
 
             {/* Controls Overlay */}
-            <div ref={controlsRef} style={{
+            <div ref={controlsRef} className="vw-media-scrim" style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
                 padding: isSlimTransport ? 'var(--space-5)' : 'var(--space-7)',
-                background: 'linear-gradient(transparent, rgba(0,0,0,0.8))',
                 opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
                 transition: 'opacity var(--duration-slow) var(--ease-standard)',
                 pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none',
@@ -1004,17 +1013,20 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     onChange={(e) => {
                         if (videoRef.current) videoRef.current.currentTime = parseFloat(e.target.value);
                     }}
-                    style={{ width: '100%', accentColor: 'var(--accent-primary)', height: '4px', cursor: 'pointer' }}
+                    // On the scrim, over the frame: `--accent-primary` inverts to a dark
+                    // indigo in the light theme, which is what `--on-media-accent` exists
+                    // for. The unfilled half is the browser's own, not `.vw-media-track`.
+                    style={{ width: '100%', accentColor: 'var(--on-media-accent)', height: '4px', cursor: 'pointer' }}
                 />
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: isSlimTransport ? 'var(--space-3)' : 'var(--space-6)', minWidth: 0 }}>
-                    <button onClick={togglePlay} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', flexShrink: 0, padding: 0, display: 'flex' }}>
-                        {playing ? <Pause size={24} /> : <Play size={24} fill="#fff" />}
+                    <button onClick={togglePlay} className="vw-media-btn">
+                        {playing ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                     </button>
 
                     <div style={{
                         fontSize: isSlimTransport ? 'var(--text-2)' : 'var(--text-3)',
-                        color: '#fff',
+                        color: 'var(--on-media-text)',
                         fontFamily: 'monospace',
                         minWidth: isSlimTransport ? 0 : '100px',
                         whiteSpace: 'nowrap',
@@ -1029,16 +1041,17 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
                         title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        className={`vw-media-btn${showTranscript ? ' is-active' : ''}`}
                         style={{
-                            background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
-                            border: '1px solid rgba(255,255,255,0.12)',
-                            color: showTranscript ? 'var(--accent-primary)' : '#fff',
-                            cursor: 'pointer',
+                            // Framed, unlike the transport's bare glyph buttons, so the two
+                            // toggles that hold a state read as a pair. `.vw-media-btn` is
+                            // borderless by default because most of its call sites already sit
+                            // inside a plate; the "on" state is the class's accent colour, the
+                            // fill this used to carry cannot be inlined without making the
+                            // class's own hover inert.
+                            border: '1px solid var(--on-media-border)',
                             borderRadius: 'var(--radius-2)',
                             padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            flexShrink: 0,
                         }}
                     >
                         <FileText size={18} />
@@ -1053,15 +1066,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             aria-expanded={speedMenuOpen}
                             aria-label={t('preview.playbackSpeed', 'Playback speed')}
                             title={t('preview.playbackSpeed', 'Playback speed')}
+                            className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''}`}
                             style={{
-                                background: speedMenuOpen ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: '1px solid rgba(255,255,255,0.12)',
-                                color: playbackRate !== 1 ? 'var(--accent-primary)' : '#fff',
-                                cursor: 'pointer',
+                                border: '1px solid var(--on-media-border)',
                                 borderRadius: 'var(--radius-2)',
                                 padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
-                                display: 'flex',
-                                alignItems: 'center',
                                 gap: isSlimTransport ? 'var(--space-2)' : 'var(--space-3)',
                             }}
                         >
@@ -1075,22 +1084,22 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             <div
                                 role="menu"
                                 aria-label={t('preview.playbackSpeed', 'Playback speed')}
+                                className="vw-plate vw-plate--menu"
                                 style={{
                                     position: 'absolute',
                                     bottom: 'calc(100% + 8px)',
                                     right: 0,
+                                    // A plate is a row by default; a menu is a stack of rows,
+                                    // each of which brings its own padding.
+                                    flexDirection: 'column',
+                                    alignItems: 'stretch',
+                                    gap: 0,
                                     minWidth: '160px',
                                     padding: 'var(--space-3)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                                    background: 'rgba(16, 16, 24, 0.96)',
-                                    backdropFilter: 'blur(16px)',
-                                    WebkitBackdropFilter: 'blur(16px)',
-                                    boxShadow: 'var(--shadow-lg)',
                                     zIndex: 30,
                                 }}
                             >
-                                <div style={{ padding: 'var(--space-3) var(--space-5) var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>
+                                <div className="vw-plate-dim" style={{ padding: 'var(--space-3) var(--space-5) var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                                     {t('preview.playbackSpeed', 'Playback speed')}
                                 </div>
                                 {PLAYBACK_RATE_OPTIONS.map((rate) => {
@@ -1133,16 +1142,10 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             title={isSlimTransport
                                 ? t('preview.volume', 'Volume')
                                 : (volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute'))}
-                            style={{
-                                background: volumeMenuOpen ? 'rgba(255,255,255,0.1)' : 'none',
-                                border: 'none',
-                                borderRadius: 'var(--radius-2)',
-                                padding: isSlimTransport ? 'var(--space-2)' : 0,
-                                color: '#fff',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                            }}
+                            // The open popover used to be signalled by a fill, which an inline
+                            // `background` would now take away from the class's hover; the
+                            // accent colour of `.is-active` says the same thing.
+                            className={`vw-media-btn${volumeMenuOpen ? ' is-active' : ''}`}
                         >
                             {volume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
                         </button>
@@ -1156,7 +1159,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 value={volume}
                                 aria-label={t('preview.volume', 'Volume')}
                                 onChange={(e) => applyVolume(parseFloat(e.target.value))}
-                                style={{ width: '80px', accentColor: '#fff', height: '4px', cursor: 'pointer' }}
+                                style={{ width: '80px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}
                             />
                         )}
 
@@ -1164,20 +1167,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             <div
                                 role="dialog"
                                 aria-label={t('preview.volume', 'Volume')}
+                                className="vw-plate vw-plate--menu"
                                 style={{
                                     position: 'absolute',
                                     bottom: 'calc(100% + 8px)',
                                     right: 0,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-4)',
-                                    padding: 'var(--space-4) var(--space-5)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                                    background: 'rgba(16, 16, 24, 0.96)',
-                                    backdropFilter: 'blur(16px)',
-                                    WebkitBackdropFilter: 'blur(16px)',
-                                    boxShadow: 'var(--shadow-lg)',
                                     zIndex: 30,
                                 }}
                             >
@@ -1186,15 +1180,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     onClick={toggleMute}
                                     aria-label={volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute')}
                                     title={volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute')}
-                                    style={{
-                                        background: 'none',
-                                        border: 'none',
-                                        color: '#fff',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        padding: 0,
-                                    }}
+                                    className="vw-media-btn"
                                 >
                                     {volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                                 </button>
@@ -1207,7 +1193,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     aria-label={t('preview.volume', 'Volume')}
                                     autoFocus
                                     onChange={(e) => applyVolume(parseFloat(e.target.value))}
-                                    style={{ width: '120px', accentColor: '#fff', height: '4px', cursor: 'pointer' }}
+                                    style={{ width: '120px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}
                                 />
                             </div>
                         )}
@@ -1217,7 +1203,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         onClick={toggleFullscreen}
                         aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                         title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                        style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', flexShrink: 0, padding: 0, display: 'flex' }}
+                        className="vw-media-btn"
                     >
                         {isFullscreen ? <Minimize2 size={20} /> : <Maximize size={20} />}
                     </button>

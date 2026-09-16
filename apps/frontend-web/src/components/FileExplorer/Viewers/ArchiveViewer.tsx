@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
+import StatusPane from '../../common/StatusPane';
 
 export interface ArchiveEntry {
     name: string;
@@ -97,9 +98,21 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
     const breadcrumbs = currentPath.replace(/\/$/, '').split('/').filter(Boolean);
 
     return (
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
+        /* An archive listing is chrome all the way down - a directory table the
+           app draws about the file, with none of the file's own pixels in it -
+           so every colour below is an ordinary semantic token.
+
+           The root keeps its inline ground rather than taking `.vw-shell` +
+           `.vw-scroll`: the shell is a flex column, and the 1000px column
+           inside centres itself with `margin: 0 auto`, which in a flex
+           container stops it stretching and leaves the table hugging its
+           widest filename. `.vw-scroll` on its own is out for the other
+           reason - pairing the scroll skin with an inline `background` is what
+           `styleConventions.test.ts` reads as shadowing the thumb's `:hover`.
+           The two tokens the shell would have supplied are set here instead. */
+        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
             <div style={{ paddingBottom: 'var(--space-10)', maxWidth: '1000px', margin: '0 auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)', color: '#fff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)' }}>
                     <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', margin: 0 }}>{t('preview.archive.title')}</h2>
                     <span style={{ color: 'var(--text-muted)' }}>|</span>
                     
@@ -109,9 +122,9 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                             onClick={() => handleNavigateToBreadcrumb(-1)}
                             className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
                             style={{ 
-                                border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
+                                border: 'none', color: breadcrumbs.length === 0 ? 'var(--text-primary)' : 'var(--accent-primary)', 
                                 cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background var(--duration-base)'
+                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                             }}
                         >
                             {t('preview.archive.root')}
@@ -126,9 +139,9 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         onClick={() => !isLast && handleNavigateToBreadcrumb(idx)}
                                         className={`ui-state-row${isLast ? ' is-inert' : ''}`}
                                         style={{ 
-                                            border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
+                                            border: 'none', color: isLast ? 'var(--text-primary)' : 'var(--accent-primary)', 
                                             cursor: isLast ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background var(--duration-base)'
+                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                                         }}
                                     >
                                         {crumb}
@@ -139,13 +152,13 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     </div>
                 </div>
 
-                <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                     {entries.length === 0 ? (
-                        <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyArchive')}</div>
+                        <StatusPane tone="info" filled={false} padded>{t('preview.archive.emptyArchive')}</StatusPane>
                     ) : (
                         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--text-3)' }}>
                             <thead>
-                                <tr style={{ background: 'rgba(0,0,0,0.2)', color: 'var(--text-muted)' }}>
+                                <tr style={{ background: 'var(--bar-sunken)', color: 'var(--text-muted)' }}>
                                     <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)' }}>{t('preview.archive.name')}</th>
                                     <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.size')}</th>
                                     <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.modified')}</th>
@@ -156,7 +169,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <tr
                                         className="ui-hover-soft" 
                                         onClick={handleNavigateUp}
-                                        style={{ borderTop: '1px solid var(--border-hairline)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background var(--duration-base)' }}
+                                        style={{ borderTop: '1px solid var(--border-hairline)', color: 'var(--accent-primary)', cursor: 'pointer' }}
                                     >
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             <CornerLeftUp size={16} />
@@ -180,9 +193,9 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
                                         style={{ 
                                             borderTop: '1px solid var(--border-hairline)', 
-                                            color: entry.is_dir ? 'var(--accent-primary)' : '#d1d5db',
+                                            color: entry.is_dir ? 'var(--accent-primary)' : 'var(--text-primary)',
                                             cursor: entry.is_dir ? 'pointer' : 'default',
-                                            '--row-hover': 'rgba(255,255,255,0.05)',
+                                            '--row-hover': 'var(--surface-hover)',
                                         }}
                                     >
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>

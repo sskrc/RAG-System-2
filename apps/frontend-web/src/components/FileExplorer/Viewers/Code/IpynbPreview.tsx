@@ -2,7 +2,9 @@ import React from 'react';
 import Editor from '@monaco-editor/react';
 import { useTranslation } from 'react-i18next';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
+import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
+import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 
 interface IpynbCell {
@@ -48,27 +50,30 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, share
         fetchContent();
     }, [contentUrl, fileUuid]);
 
+    // The wait and the failure are the application speaking about its own
+    // fetch, not the notebook, so they stay on the ordinary chrome pane and
+    // follow the theme - only the page below is pinned light.
     if (loading) {
-        return (
-            <div className="h-full flex items-center justify-center text-muted">
-                {t('preview.loadingPreview')}
-            </div>
-        );
+        return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     }
 
     if (error) {
-        return (
-            <div className="h-full flex items-center justify-center p-4" style={{ color: '#ff4b2b' }}>
-                {t('common.error')}: {error}
-            </div>
-        );
+        return <StatusPane tone="error">{t('common.error')}: {error}</StatusPane>;
     }
 
     if (!data || !data.cells) return null;
 
+    // A notebook is a printed page: white paper, dark ink, whatever the app
+    // chrome around it is set to. Rather than write out a second light palette
+    // here, the page carries `data-theme="light"`, which makes every token
+    // below it - `.vw-paper`'s own paper and ink, the cell frames, the output
+    // blocks - resolve to its light value. The markdown cells are told the same
+    // thing explicitly through `variant="light"`, because GrowiMarkdownPreview
+    // chooses its highlight and mermaid palettes in JS, where a CSS island is
+    // invisible.
     return (
-        <div className="h-full overflow-auto" style={{ background: '#fff', color: '#313131' }}>
-            <div className="max-w-4xl mx-auto" style={{ padding: 'var(--space-10) var(--space-7)' }}>
+        <div className="vw-paper vw-scroll h-full overflow-auto" data-theme="light">
+            <div className="vw-paper-column">
                 {data.cells.map((cell, idx) => (
                     <NotebookCell key={idx} cell={cell} />
                 ))}
@@ -92,13 +97,21 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
         return (
             <div style={{ marginBottom: 'var(--space-8)' }}>
                 <div className="flex gap-2">
+                    {/* The execution-count gutter is chrome rather than part of the
+                        page, so it takes `--text-muted` and not a literal. It still
+                        resolves to the light value, because it sits inside the page's
+                        light island - which is what it should be doing standing next
+                        to white paper. */}
                     <div className="text-muted" style={{ width: '40px', fontSize: 'var(--text-2)', textAlign: 'right', paddingTop: 'var(--space-4)', fontFamily: 'monospace' }}>
                         In [{cell.execution_count || ' '}]
                     </div>
-                    <div style={{ flex: 1, borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid #ddd', background: '#f8f8f8' }}>
+                    <div style={{ flex: 1, borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid var(--border-color)', background: 'var(--code-bg)' }}>
                         <Editor
                             height={`${Math.max(1, source.split('\n').length) * 20 + 20}px`}
                             language="python"
+                            // Monaco paints its own ground and cannot read a custom property, so
+                            // it is pinned to the light theme the way the page around it is. This
+                            // is the one place the notebook's light island has to be restated.
                             theme="vs-light"
                             value={source}
                             options={{
@@ -141,7 +154,13 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
     const iframeRef = React.useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = React.useState(0);
-    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:2px 0;font-family:system-ui,sans-serif;font-size:13px;color:#222;background:#fff;}table{border-collapse:collapse;}img{max-width:100%;}</style></head><body>${html}</body></html>`;
+    // The page inside the frame is written with PAPER's plain strings, not with
+    // the tokens: custom properties do not cross a document boundary, so
+    // `var(--text-primary)` resolves to nothing in here however the sandbox is
+    // configured. PAPER carries the light theme's values token by token, which
+    // is what keeps this page in step with the `data-theme="light"` island it
+    // is embedded in.
+    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:2px 0;font-family:system-ui,sans-serif;font-size:13px;color:${PAPER.ink};background:${PAPER.bg};}table{border-collapse:collapse;}img{max-width:100%;}</style></head><body>${html}</body></html>`;
     const handleLoad = () => {
         try {
             const body = iframeRef.current?.contentDocument?.body;
@@ -153,11 +172,12 @@ const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
     return (
         <iframe
             ref={iframeRef}
+            className="vw-paper-frame"
             title="notebook-output"
             sandbox="allow-same-origin"
             srcDoc={srcDoc}
             onLoad={handleLoad}
-            style={{ width: '100%', height: height ? `${height + 4}px` : '60px', border: 'none', margin: 'var(--space-4) 0', background: '#fff' }}
+            style={{ height: height ? `${height + 4}px` : '60px', margin: 'var(--space-4) 0' }}
         />
     );
 };
@@ -168,7 +188,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
     if (outputType === 'stream') {
         const text = Array.isArray(output.text) ? output.text.join('') : output.text;
         return (
-            <pre style={{ margin: 0, padding: 'var(--space-4)', background: '#f0f0f0', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #ddd' }}>
+            <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', background: 'var(--bg-inset)', whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--border-color)' }}>
                 {text}
             </pre>
         );
@@ -195,7 +215,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
         if (data['text/plain']) {
             const text = Array.isArray(data['text/plain']) ? data['text/plain'].join('') : data['text/plain'];
             return (
-                <pre style={{ margin: 0, padding: 'var(--space-4)', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', whiteSpace: 'pre-wrap' }}>
                     {text}
                 </pre>
             );
@@ -204,8 +224,12 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
 
     if (outputType === 'error') {
         const traceback = output.traceback ? output.traceback.join('\n') : '';
+        // The red is ours, not the file's: an `.ipynb` records the traceback as
+        // plain text and says nothing about how to colour it, so this is the
+        // viewer reporting a failure and takes the danger tokens. The inline
+        // colour deliberately outranks `.vw-code`'s `--syntax-plain` ink.
         return (
-            <pre style={{ margin: 0, padding: 'var(--space-4)', background: '#fff5f5', color: '#c53030', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #fc8181' }}>
+            <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', background: 'var(--danger-soft)', color: 'var(--danger)', whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--danger-border)' }}>
                 {traceback}
             </pre>
         );

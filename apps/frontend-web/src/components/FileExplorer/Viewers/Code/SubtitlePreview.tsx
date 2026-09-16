@@ -136,9 +136,17 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
     }
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+        // The cue list is chrome, not paper: the file carries no styling of its
+        // own that survives parsing (ASS override tags are stripped above), so
+        // the whole pane follows the theme off the ordinary viewer tokens.
+        //
+        // This stays a plain block rather than becoming `.vw-shell` + `.vw-scroll`:
+        // the shell is a flex column, and the reading column below centres itself
+        // with `margin: 0 auto`, which in a flex container stops it stretching and
+        // leaves it hugging its text instead of filling the 820px measure.
+        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                     <Captions size={18} />
                     <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.subtitle.title', '字幕 / 歌詞')}</span>
                     <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
@@ -154,7 +162,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
                             key={index}
                             style={{
                                 display: 'flex', gap: 'var(--space-6)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)',
-                                background: index % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent',
+                                background: index % 2 === 0 ? 'var(--row-stripe)' : 'transparent',
                             }}
                         >
                             <div style={{ flexShrink: 0, width: '110px', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', paddingTop: 'var(--space-1)' }}>
@@ -162,7 +170,11 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
                                 {cue.end != null && <span style={{ color: 'var(--text-muted)' }}> → {formatMediaTime(cue.end)}</span>}
                             </div>
                             <div style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
-                                {cue.speaker && <span style={{ color: '#f59e0b', fontWeight: 'var(--weight-semibold)', marginRight: 'var(--space-4)' }}>{cue.speaker}:</span>}
+                                {/* The amber this used to be was our own highlight, not the
+                                    cue's: an ASS speaker name carries no color once the style
+                                    override tags are stripped. So it becomes the app's second
+                                    accent, which keeps it distinct from the timecode's. */}
+                                {cue.speaker && <span style={{ color: 'var(--accent-secondary)', fontWeight: 'var(--weight-semibold)', marginRight: 'var(--space-4)' }}>{cue.speaker}:</span>}
                                 {cue.text}
                             </div>
                         </div>

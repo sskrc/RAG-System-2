@@ -74,7 +74,9 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex' }}>
+        // `.vw-stage` for the ground and the centring: the native <video> controls
+        // are the browser's, so this viewer has nothing of its own on the frame.
+        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
             <video
                 ref={videoRef}
                 controls

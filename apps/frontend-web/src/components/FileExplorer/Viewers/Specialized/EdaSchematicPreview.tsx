@@ -1,16 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
-import { centerMessageStyle, headerBarStyle, TEXT_DIM, TEXT_MAIN } from '../Common/previewPanelStyles';
+import StatusPane from '../../../common/StatusPane';
 import { looksLikeXschem } from './ic/xschemParser';
 import { looksBinary, looksLikeEagle, looksLikeEagleBin, sniffKicad } from './ic/ecadSniff';
 import { apiFetch } from '../../../../lib/api';
-
-// Both viewers paint on near-black; repeated here rather than imported so the
-// dispatcher does not drag a renderer into its own chunk before it knows which
-// one the file needs.
-const SHELL_BG = '#0b0e13';
 
 // `.sch`, `.sym`, `.lib`, `.net` and `.brd` are claimed by several EDA tools at
 // once — xschem, KiCad (both the legacy EESchema text format and the
@@ -80,52 +75,36 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
     const verdict = current?.verdict ?? null;
     const error = current?.error ?? null;
 
-    const shell = (children: React.ReactNode) => (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: SHELL_BG, color: TEXT_MAIN }}>
-            {children}
-        </div>
-    );
-
+    // The three states below were a hand-written centred box on a hand-written
+    // near-black ground; `.status-pane--filled` already paints `--viewer-canvas`
+    // over the whole slot, so the wrapper it needed is gone with it.
     if (error) {
-        return shell(
-            <div style={{ ...centerMessageStyle, color: '#fca5a5' }}>
-                <AlertCircle size={32} color="#ef4444" />
-                <span>{error}</span>
-            </div>
-        );
+        return <StatusPane tone="error">{error}</StatusPane>;
     }
 
     if (!verdict) {
-        return shell(
-            <div style={{ ...centerMessageStyle, color: 'rgba(255,255,255,0.7)' }}>
-                <Loader2 size={28} color="#4fc3f7" className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
-        );
+        return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     }
 
     if (verdict.tool === 'raw') {
         return (
-            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: SHELL_BG, color: TEXT_MAIN }}>
-                <div style={{ ...headerBarStyle, color: '#ffb74d' }}>
+            <div className="vw-shell">
+                {/* The bar is the viewer apologising for the file, not a title:
+                    `--warning` rather than the bar's ordinary ink. */}
+                <div className="vw-bar" style={{ color: 'var(--warning)' }}>
                     <AlertCircle size={15} /> {verdict.binary ? t('preview.kicad.notEdaBinary') : t('preview.kicad.notEda')}
                 </div>
                 {!verdict.binary && (
-                    <pre style={{
+                    <pre className="vw-code vw-scroll" style={{
                         flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto',
-                        fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM, whiteSpace: 'pre',
+                        lineHeight: 'var(--leading-normal)', whiteSpace: 'pre',
                     }}>{verdict.text}</pre>
                 )}
             </div>
         );
     }
 
-    const fallback = shell(
-        <div style={{ ...centerMessageStyle, color: 'rgba(255,255,255,0.7)' }}>
-            <Loader2 size={28} color="#4fc3f7" className="animate-spin" />
-            <span>{t('preview.loadingPreview')}</span>
-        </div>
-    );
+    const fallback = <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
 
     return (
         <React.Suspense fallback={fallback}>

@@ -10,14 +10,19 @@ interface EditorShortcutHelpProps {
     onClose: () => void;
 }
 
+// Deliberately the same chip as the app-wide sheet in
+// `src/shortcuts/ShortcutHelp.tsx`: the two are read side by side (that one
+// points at this one in its footer note), so a drift between them reads as a
+// bug. Kept as a local object rather than a shared class because those two
+// files are the only callers.
 const keyChipStyle: React.CSSProperties = {
     display: 'inline-block',
     padding: 'var(--space-1) var(--space-3)',
     borderRadius: 'var(--radius-1)',
-    background: 'rgba(255, 255, 255, 0.08)',
-    border: '1px solid rgba(255, 255, 255, 0.16)',
+    background: 'var(--surface-hover)',
+    border: '1px solid var(--border-strong)',
     borderBottomWidth: '2px',
-    color: '#e5e7eb',
+    color: 'var(--text-primary)',
     fontFamily: 'var(--font-mono)',
     fontSize: 'var(--text-2)',
     whiteSpace: 'nowrap',
@@ -33,10 +38,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
             {/* Takes the keyboard from everything underneath -- the preview
                 overlay included -- and wires Escape to close. */}
             <ShortcutModalScope onClose={onClose} />
-            <div
-                onClick={onClose}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)', zIndex: 'var(--z-overlay-backdrop)' }}
-            />
+            <div className="modal-backdrop" onClick={onClose} />
             <div
                 role="dialog"
                 aria-modal="true"
@@ -46,41 +48,33 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                     alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', pointerEvents: 'none',
                 }}
             >
-                <div style={{
+                {/* This sheet is application chrome, not a view of the file, so
+                    it takes the app's dialog shape and follows the theme even
+                    though the editor behind it is still pinned dark. */}
+                <div className="modal-sheet" style={{
                     pointerEvents: 'auto',
                     width: '100%',
                     maxWidth: '900px',
                     maxHeight: '86vh',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    background: 'var(--viewer-canvas)',
-                    borderRadius: 'var(--radius-4)',
-                    border: '1px solid var(--border-color)',
-                    boxShadow: 'var(--shadow-lg)',
-                    overflow: 'hidden',
                 }}>
                     <div style={{
                         display: 'flex', alignItems: 'center', gap: 'var(--space-4)',
-                        padding: 'var(--space-6) var(--space-7)', borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                        padding: 'var(--space-6) var(--space-7)', borderBottom: '1px solid var(--border-color)',
                     }}>
-                        <Keyboard size={18} color="#93c5fd" />
+                        <Keyboard size={18} color="var(--info)" />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: '#f3f4f6', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
+                            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
                                 {t('editorShortcuts.title', 'キーボードショートカット')}
                             </div>
-                            <div style={{ color: '#9ca3af', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
+                            <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
                                 {t('editorShortcuts.subtitle', 'VS Code 準拠。★ はこのアプリ独自の割り当てです。')}
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={onClose}
+                            className="ui-icon-button ui-icon-button--framed"
                             aria-label={t('common.close', '閉じる')}
-                            style={{
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                width: '30px', height: '30px', borderRadius: 'var(--radius-2)', cursor: 'pointer',
-                                background: 'var(--surface-hover)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#d1d5db',
-                            }}
                         >
                             <X size={15} />
                         </button>
@@ -91,7 +85,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                             {EDITOR_SHORTCUT_GROUPS.map((group) => (
                                 <section key={group.titleKey} style={{ breakInside: 'avoid', marginBottom: 'var(--space-7)' }}>
                                     <h3 style={{
-                                        margin: '0 0 var(--space-4)', color: '#93c5fd', fontSize: 'var(--text-2)',
+                                        margin: '0 0 var(--space-4)', color: 'var(--info)', fontSize: 'var(--text-2)',
                                         fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase',
                                     }}>
                                         {t(group.titleKey, group.fallback)}
@@ -108,7 +102,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                                 <dt style={{ flex: '0 0 auto' }}>
                                                     <kbd style={keyChipStyle}>{formatShortcutKeys(row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: '#d1d5db', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
                                                     {row.custom && <span style={{ color: 'var(--warning)', marginRight: 'var(--space-2)' }}>★</span>}
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
@@ -118,7 +112,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: 'var(--space-2) 0 0', color: '#6b7280', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                        <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
                             {t('editorShortcuts.browserNote', 'Ctrl+W / Ctrl+N / Ctrl+T / Ctrl+Tab などはブラウザが予約しているため割り当てできません。ファイルの移動は Shift+N / Shift+P（エディタの外）を使ってください。')}
                         </p>
                     </div>

@@ -88,10 +88,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
     return createPortal(
         <>
             <ShortcutModalScope onClose={onClose} />
-            <div
-                onClick={onClose}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.45)', zIndex: 'var(--z-overlay-backdrop)' }}
-            />
+            <div className="modal-backdrop" onClick={onClose} />
             <div
                 role="dialog"
                 aria-modal="true"
@@ -102,17 +99,14 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                     alignItems: 'flex-start', justifyContent: 'center', padding: '12vh var(--space-6) var(--space-6)', pointerEvents: 'none',
                 }}
             >
-                <div style={{
+                {/* A command palette is application chrome -- it names Monaco's
+                    language modes, not anything in the file -- so it takes the
+                    app's dialog shape and follows the theme even while the
+                    editor behind it is still pinned dark. */}
+                <div className="modal-sheet" style={{
                     pointerEvents: 'auto',
                     width: '100%',
                     maxWidth: '520px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    background: 'var(--viewer-canvas)',
-                    borderRadius: 'var(--radius-3)',
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    boxShadow: 'var(--shadow-lg)',
-                    overflow: 'hidden',
                 }}>
                     <input
                         autoFocus
@@ -127,7 +121,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                             background: 'transparent',
                             border: 'none',
                             borderBottom: '1px solid var(--border-color)',
-                            color: '#f3f4f6',
+                            color: 'var(--text-primary)',
                             fontSize: 'var(--text-3)',
                             // no-outline: autoFocus filter inside an open menu; the menu itself is the focus context
                             outline: 'none',
@@ -140,28 +134,38 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     type="button"
                                     onMouseEnter={() => setActiveIndex(index)}
                                     onClick={() => onSelect(language.id)}
+                                    // `.ui-state-row` rather than an inline fill: the
+                                    // highlight is state-driven (the arrow keys move it
+                                    // as well as the pointer), so it goes in as
+                                    // `--row-base`. `--row-hover` is pinned to the same
+                                    // wash because the pointer entering a row also makes
+                                    // it the active one -- two different tints here would
+                                    // read as two different kinds of selection.
+                                    className="ui-state-row"
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: '100%',
                                         padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-2)', cursor: 'pointer', textAlign: 'left',
                                         border: 'none',
-                                        background: index === activeIndex ? 'rgba(59, 130, 246, 0.22)' : 'transparent',
-                                        color: '#e5e7eb', fontSize: 'var(--text-3)',
+                                        '--row-base': index === activeIndex ? 'var(--accent-soft)' : 'transparent',
+                                        '--row-hover': 'var(--accent-soft)',
+                                        color: index === activeIndex ? 'var(--accent-on-soft)' : 'var(--text-primary)',
+                                        fontSize: 'var(--text-3)',
                                     }}
                                 >
                                     <span style={{ width: '14px', flex: '0 0 auto' }}>
-                                        {language.id === currentLanguage && <Check size={14} color="#4ade80" />}
+                                        {language.id === currentLanguage && <Check size={14} color="var(--success)" />}
                                     </span>
                                     <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
                                         {language.label}
                                     </span>
-                                    <span style={{ color: '#6b7280', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' }}>
+                                    <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' }}>
                                         {language.extensions}
                                     </span>
                                 </button>
                             </li>
                         ))}
                         {matches.length === 0 && (
-                            <li style={{ padding: 'var(--space-5)', color: '#9ca3af', fontSize: 'var(--text-2)' }}>
+                            <li className="status-pane status-pane--padded" style={{ fontSize: 'var(--text-2)' }}>
                                 {t('editorShortcuts.languagePickerEmpty', '一致する言語モードがありません')}
                             </li>
                         )}

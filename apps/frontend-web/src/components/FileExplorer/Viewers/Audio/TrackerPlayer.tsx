@@ -175,11 +175,15 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
         <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--viewer-canvas)', overflowY: 'auto' }}>
             <div style={{ width: '100%', maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
-                    <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-3)', background: 'linear-gradient(135deg, #7c3aed, #db2777)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Music2 size={28} color="#fff" />
+                    {/* A stand-in cover: the module carries no artwork, so this is
+                        decoration rather than anything the file said. The gradient
+                        stays a literal in both themes because it is a picture, and
+                        the glyph on it takes the label colour of a solid fill. */}
+                    <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-3)', background: 'linear-gradient(135deg, #7c3aed, #db2777)', color: 'var(--on-solid)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Music2 size={28} />
                     </div>
                     <div style={{ minWidth: 0 }}>
-                        <div className="ui-text-ellipsis" style={{ color: '#fff', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-4)' }}>{title}</div>
+                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-4)' }}>{title}</div>
                         <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
                             {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile', 'トラッカーモジュール')}
                         </div>
@@ -221,20 +225,22 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                             <button
                                 onClick={handleStop}
                                 disabled={!started}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', cursor: started ? 'pointer' : 'default', opacity: started ? 1 : 0.4 }}
+                                className="ui-icon-button ui-icon-button--round"
+                                style={{ width: '40px', height: '40px', cursor: started ? 'pointer' : 'default', opacity: started ? 1 : 0.4 }}
                             >
                                 <Square size={16} />
                             </button>
                             <button
                                 onClick={handlePlayPause}
-                                style={{ background: 'var(--accent-primary)', border: 'none', borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', cursor: 'pointer' }}
+                                className="ui-playback-toggle"
+                                style={{ width: '56px', height: '56px' }}
                             >
                                 {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: 'var(--space-1)' }} />}
                             </button>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <button
                                     onClick={() => applyVolume(volume, !muted)}
-                                    style={{ background: 'transparent', border: 'none', color: '#ccc', cursor: 'pointer', display: 'flex' }}
+                                    className="ui-icon-button"
                                 >
                                     {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                                 </button>
@@ -251,11 +257,15 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                         </div>
 
                         {!compact && meta?.message?.trim() && (
-                            <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-2)', padding: 'var(--space-5)', maxHeight: '180px', overflowY: 'auto' }}>
-                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginBottom: 'var(--space-4)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            <div className="vw-card vw-scroll" style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                                <div className="vw-card-label">
                                     {t('preview.tracker.songMessage', 'ソングメッセージ')}
                                 </div>
-                                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#bbb', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>{meta.message}</pre>
+                                {/* `.vw-code`: the song message is the module author
+                                    talking, often as ASCII art, so it wants the
+                                    monospaced plain ink a listing gets rather than
+                                    the app's body colour. */}
+                                <pre className="vw-code" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{meta.message}</pre>
                             </div>
                         )}
                     </>

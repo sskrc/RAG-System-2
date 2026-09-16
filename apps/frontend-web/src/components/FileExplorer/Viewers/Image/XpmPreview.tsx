@@ -3,6 +3,7 @@ import { apiClient } from '../../../../lib/api';
 import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import StatusPane from '../../../common/StatusPane';
 
 interface XpmPreviewProps {
     fileUuid: string;
@@ -235,21 +236,26 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
         setZoom(prev => Math.min(Math.max(prev * factor, 0.1), 50));
     };
 
-    if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'center', height: '100%', color: 'var(--text-muted)' }}>{t('common.loading')}</div>;
-    if (error) return <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'center', height: '100%', color: 'var(--danger)' }}>{error}</div>;
+    if (loading) return <StatusPane tone="loading">{t('common.loading')}</StatusPane>;
+    if (error) return <StatusPane tone="error">{error}</StatusPane>;
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#000', position: 'relative' }}>
+        // The pixmap is judged against a constant ground, so the stage and the
+        // plates floating on it come from the `--on-media-*` family and do not
+        // move with the theme. `.vw-stage--grab` owns the grab/grabbing cursor,
+        // which is why no `cursor` is passed in - an inline one would beat the
+        // class's own `:active` rule.
+        <div className="vw-shell">
             <div
                 ref={containerRef}
+                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'}`}
                 style={{
-                    flex: 1,
-                    position: 'relative',
-                    overflow: 'hidden',
-                    cursor: isDragging ? 'grabbing' : 'grab',
-                    background: whiteBg
-                        ? '#ffffff'
-                        : 'repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px'
+                    // CONTENT, not chrome: the white toggle is a judging surface
+                    // for the artwork (an icon drawn for a light desktop), so it
+                    // stays white in the light theme too rather than following
+                    // --bg-elevated. Off, the checker class shows the alpha
+                    // instead.
+                    background: whiteBg ? '#ffffff' : undefined
                 }}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
@@ -269,34 +275,13 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 </div>
             </div>
 
-            <div style={{
-                position: 'absolute',
-                bottom: '20px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                background: 'rgba(0,0,0,0.6)',
-                backdropFilter: 'blur(10px)',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-2)',
-                display: 'flex',
-                gap: 'var(--space-2)',
-                border: '1px solid var(--border-color)',
-                zIndex: 10
-            }}>
-                <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
-                <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
+            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn" title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
+                <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn" title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
                 <button
                     onClick={() => setWhiteBg(v => !v)}
-                    style={{
-                        background: whiteBg ? 'rgba(255,255,255,0.2)' : 'none',
-                        border: 'none',
-                        color: '#fff',
-                        cursor: 'pointer',
-                        padding: 'var(--space-4)',
-                        borderRadius: 'var(--radius-1)',
-                        fontSize: 'var(--text-2)',
-                        fontWeight: 'var(--weight-semibold)'
-                    }}
+                    className={`vw-media-btn${whiteBg ? ' is-active' : ''}`}
+                    style={{ fontWeight: 'var(--weight-semibold)' }}
                     title={whiteBg ? 'Use checker background' : 'Use white background'}
                 >
                     BG
@@ -309,23 +294,11 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                         setZoom(scale > 0 ? scale : 1);
                         setOffset({ x: 0, y: 0 });
                     }
-                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.fitToScreen')}><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.reset')}><RotateCcw size={18} /></button>
+                }} className="vw-media-btn" title={t('preview.fitToScreen')}><Maximize size={18} /></button>
+                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn" title={t('preview.reset')}><RotateCcw size={18} /></button>
             </div>
 
-            <div style={{
-                position: 'absolute',
-                top: '20px',
-                right: '20px',
-                background: 'rgba(0,0,0,0.6)',
-                backdropFilter: 'blur(10px)',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-4) var(--space-5)',
-                color: '#fff',
-                fontSize: 'var(--text-2)',
-                border: '1px solid var(--border-color)',
-                pointerEvents: 'none'
-            }}>
+            <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none' }}>
                 {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)
             </div>
         </div>

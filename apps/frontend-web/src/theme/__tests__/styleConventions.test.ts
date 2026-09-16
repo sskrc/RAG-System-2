@@ -95,9 +95,20 @@ const definedClasses = new Set(rules.flatMap((rule) => classesIn(rule.selectors)
 
 const INTERACTIVE = /:(hover|focus-visible|focus|active)\b/;
 
-/** Splits on descendant / child / sibling combinators, keeping the last part. */
-const subjectOf = (selector: string): string =>
-    selector.split(/\s*[>+~]\s*|\s+/).filter(Boolean).slice(-1)[0] ?? '';
+/**
+ * Splits on descendant / child / sibling combinators, keeping the last part.
+ *
+ * A `::pseudo-element` subject is dropped: `.vw-scroll::-webkit-scrollbar-thumb:hover`
+ * restyles the scrollbar's THUMB, not the element, so an inline `background` on
+ * the element shadows nothing. Keeping it attributed the thumb's hover to
+ * `.vw-scroll` and made the class unusable on any scroller that paints its own
+ * ground - which is most of them. Three viewers dropped the scrollbar skin to
+ * get past it before the cause was found.
+ */
+const subjectOf = (selector: string): string => {
+    const last = selector.split(/\s*[>+~]\s*|\s+/).filter(Boolean).slice(-1)[0] ?? '';
+    return last.includes('::') ? '' : last;
+};
 
 /**
  * `.ui-selectable-row:not(.is-selected):hover` restyles the row, not the

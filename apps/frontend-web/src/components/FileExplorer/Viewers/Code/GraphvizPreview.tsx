@@ -49,9 +49,22 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
     }, [value]);
 
     return (
-        <div style={{ height: '100%', overflow: 'auto', background: '#fff', position: 'relative' }}>
+        // The pane around the drawing is chrome and follows the theme. What
+        // Graphviz hands back is a page of its own: its SVG renderer writes the
+        // graph's background polygon into the document (white, its default
+        // `bgcolor`), and every stroke and label in it is the layout engine's
+        // choice, i.e. content this viewer must not re-tint. So the SVG stays
+        // exactly as rendered and `--viewer-canvas` is only the mat it sits on.
+        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', position: 'relative' }}>
             {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888', background: 'rgba(255,255,255,0.7)', zIndex: 1 }}>
+                // A LIGHT wash, deliberately not `--overlay-scrim` and not
+                // `.status-pane--filled`: this covers the white SVG above while
+                // the next layout runs, and a scrim that darkens to near-black
+                // in the dark theme would blank the drawing out rather than dim
+                // it. No token names "a wash over somebody else's paper" - the
+                // `--on-media-*` family is the opposite case, light ink on a
+                // darkening plate - so the value is written out here.
+                <div className="status-pane status-pane--overlay" style={{ background: 'rgba(255, 255, 255, 0.7)', zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                 </div>
             )}

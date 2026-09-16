@@ -148,16 +148,27 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
     }
 
     if (isPdf) {
+        // `.vw-paper-frame` is the frame class for somebody else's document: it
+        // carries the size, the missing border and the page ground, all of
+        // which Chrome's own viewer then paints over anyway.
+        //
+        // The justification below has to stay on the line directly above the
+        // frame: `iframeSandbox.test.ts` reads `lines[line - 1]`, so a comment
+        // slipped in between silently unjustifies it.
         // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. docs/problem/remaining.md 21.
-        return <iframe src={previewUrl} title={filename} style={{ width: '100%', height: '100%', border: 'none', background: '#333' }} />;
+        return <iframe src={previewUrl} title={filename} className="vw-paper-frame" />;
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e1e' }}>
+        // The bar naming the extracted entry is app chrome and follows the
+        // theme; the stage below it holds the file's own pixels on the fixed
+        // media ground, with the checker for the transparency a flattened
+        // painting usually still carries. `.vw-bar-title` grows, which is what
+        // the spacer div next to the download link used to do.
+        <div className="vw-shell">
             {!compact && (
-                <div style={{ height: '36px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: '0 var(--space-5)', borderBottom: '1px solid #333', background: '#252526', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
-                    <span>{t('preview.embedded.flattenedPreview', '統合プレビュー')}: {entryName}</span>
-                    <div style={{ flex: 1 }} />
+                <div className="vw-bar">
+                    <span className="vw-bar-title">{t('preview.embedded.flattenedPreview', '統合プレビュー')}: {entryName}</span>
                     <a
                         href={previewUrl}
                         download={`${filename}.png`}
@@ -168,7 +179,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                     </a>
                 </div>
             )}
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', backgroundImage: 'repeating-conic-gradient(#2a2a2a 0% 25%, #222 0% 50%)', backgroundSize: '24px 24px' }}>
+            <div className="vw-stage vw-stage--checker" style={{ padding: 'var(--space-6)' }}>
                 <img src={previewUrl} alt={filename} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
         </div>

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, FileText, X, Captions } from 'lucide-react';
+import { FileText, X, Captions } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 type TranscriptChunk = {
     text: string;
@@ -304,6 +305,19 @@ const groupTranscriptChunks = (chunks: TranscriptChunk[], transcriptText = ''): 
     return segments;
 };
 
+/**
+ * The panel's own surface.
+ *
+ * A transcript is text the application is showing about the file, not part of
+ * the file's pixels, so this is chrome and follows the theme even in the video
+ * variant where the panel is parked over the frame. Only the caption overlay
+ * further down is genuinely on-media, and that one takes `--on-media-*`.
+ *
+ * The three grounds were hand-mixed near-blacks; each maps onto the token the
+ * app already has for that job -- `--panel-bg` for a blurred surface with
+ * content behind it, and the `--sheet-top`/`--sheet-bottom` pair for the
+ * gradient the audio player docks.
+ */
 const transcriptPanelBaseStyle = (
     variant: 'audio' | 'video' = 'audio',
     compact = false,
@@ -312,8 +326,8 @@ const transcriptPanelBaseStyle = (
     if (placement === 'right') {
         return {
             padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5)',
-            borderLeft: '1px solid rgba(255,255,255,0.08)',
-            background: variant === 'video' ? 'rgba(6, 8, 14, 0.88)' : 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
+            borderLeft: '1px solid var(--border-color)',
+            background: variant === 'video' ? 'var(--panel-bg)' : 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
             backdropFilter: 'blur(12px)',
             boxShadow: 'var(--shadow-lg)',
             display: 'flex',
@@ -337,8 +351,8 @@ const transcriptPanelBaseStyle = (
             marginTop: 'var(--space-5)',
             padding: 'var(--space-5)',
             borderRadius: 'var(--radius-4)',
-            border: '1px solid rgba(255,255,255,0.08)',
-            background: 'rgba(6, 8, 14, 0.82)',
+            border: '1px solid var(--border-color)',
+            background: 'var(--panel-bg)',
             backdropFilter: 'blur(12px)',
             boxShadow: 'var(--shadow-lg)',
             display: 'flex',
@@ -351,8 +365,8 @@ const transcriptPanelBaseStyle = (
 
     return {
         padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5) var(--space-6) var(--space-6)',
-        borderTop: '1px solid var(--surface-hover)',
-        background: 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
+        borderTop: '1px solid var(--border-color)',
+        background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
         display: 'flex',
         flexDirection: 'column',
         gap: 'var(--space-4)',
@@ -491,17 +505,22 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     ...subtitleStyle,
                 }}
             >
+                {/* Drawn over the video frame, so it takes the `--on-media-*`
+                    family rather than `.vw-plate` itself: a caption has to wrap
+                    and the plate is `white-space: nowrap`. The text shadow is
+                    `--on-media-scrim` for the same reason the scrim exists --
+                    light glyphs have to survive whatever the next frame is. */}
                 <div style={{
                     maxWidth: 'min(760px, 100%)',
                     padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-4) var(--space-6)',
                     borderRadius: 'var(--radius-2)',
-                    background: 'rgba(0, 0, 0, 0.62)',
-                    color: '#fff',
+                    background: 'var(--on-media-plate)',
+                    color: 'var(--on-media-text)',
                     fontSize: compact ? 'var(--text-3)' : 'var(--text-4)',
                     fontWeight: 'var(--weight-semibold)',
                     lineHeight: 'var(--leading-normal)',
                     textAlign: 'center',
-                    textShadow: '0 1px 2px rgba(0,0,0,0.8)',
+                    textShadow: '0 1px 2px var(--on-media-scrim)',
                     whiteSpace: 'pre-wrap',
                     wordBreak: 'break-word',
                 }}>
@@ -514,18 +533,22 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     if (!open) return subtitleOverlay;
 
     const panelStyle = transcriptPanelBaseStyle(variant, compact, placement);
-    const headerButtonStyle: React.CSSProperties = {
-        width: '28px',
-        height: '28px',
-        borderRadius: 'var(--radius-pill)',
-        border: '1px solid rgba(255,255,255,0.12)',
-        background: 'rgba(255,255,255,0.04)',
-        color: 'var(--text-muted)',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        cursor: 'pointer',
-        flexShrink: 0,
+    /**
+     * "Transcript unavailable" and "no transcript" are the same quiet card
+     * inside the list. `.status-pane` owns the centring and the muted ink;
+     * `height: auto` is here because the class fills its container, and a
+     * one-line notice stretched down a 600px docked panel reads as a bug.
+     */
+    const noticeStyle: React.CSSProperties = {
+        minHeight: '88px',
+        height: 'auto',
+        padding: 'var(--space-5)',
+        borderRadius: 'var(--radius-3)',
+        background: 'var(--surface-color)',
+        border: '1px solid var(--border-color)',
+        fontSize: 'var(--text-2)',
+        lineHeight: 'var(--leading-normal)',
+        textAlign: 'center',
     };
 
     return (
@@ -554,8 +577,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     <div style={{
                         padding: 'var(--space-2) var(--space-4)',
                         borderRadius: 'var(--radius-pill)',
-                        background: 'var(--border-hairline)',
-                        border: '1px solid rgba(255,255,255,0.08)',
+                        background: 'var(--surface-color)',
+                        border: '1px solid var(--border-color)',
                         color: 'var(--text-muted)',
                         fontSize: 'var(--text-1)',
                         fontWeight: 'var(--weight-bold)',
@@ -571,11 +594,15 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             aria-pressed={subtitles}
                             aria-label={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
                             title={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
+                            className="ui-icon-button ui-icon-button--round"
+                            // Only the "on" branch is written, so while the
+                            // toggle is off React sets nothing and the class
+                            // keeps its own hover; an unconditional fill here
+                            // would outrank it and leave the button inert.
                             style={{
-                                ...headerButtonStyle,
-                                color: subtitles ? 'var(--accent-primary)' : headerButtonStyle.color,
-                                borderColor: subtitles ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.12)',
-                                background: subtitles ? 'rgba(99,102,241,0.16)' : headerButtonStyle.background,
+                                color: subtitles ? 'var(--accent-primary)' : undefined,
+                                borderColor: subtitles ? 'var(--accent-border)' : undefined,
+                                background: subtitles ? 'var(--accent-soft)' : undefined,
                             }}
                         >
                             <Captions size={15} />
@@ -587,7 +614,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             onClick={onClose}
                             aria-label={t('common.close', 'Close')}
                             title={t('common.close', 'Close')}
-                            style={headerButtonStyle}
+                            className="ui-icon-button ui-icon-button--round"
                         >
                             <X size={14} />
                         </button>
@@ -606,53 +633,21 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 paddingRight: 'var(--space-1)',
             }} ref={transcriptScrollRef}>
                 {loading && (
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        minHeight: '88px',
-                        color: 'var(--text-muted)',
-                        gap: 'var(--space-4)',
-                    }}>
-                        <Loader2 size={15} className="animate-spin" />
-                        <span>{t('preview.transcriptLoading', 'Loading transcript...')}</span>
-                    </div>
+                    // `filled={false}`: the panel already paints its own
+                    // ground, and the pane's --viewer-canvas would cover it.
+                    <StatusPane tone="loading" filled={false}>
+                        {t('preview.transcriptLoading', 'Loading transcript...')}
+                    </StatusPane>
                 )}
 
                 {!loading && error && (
-                    <div style={{
-                        minHeight: '88px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        textAlign: 'center',
-                        color: 'var(--text-muted)',
-                        fontSize: 'var(--text-2)',
-                        lineHeight: 'var(--leading-normal)',
-                        padding: 'var(--space-5)',
-                        borderRadius: 'var(--radius-3)',
-                        background: 'var(--surface-color)',
-                        border: '1px solid var(--surface-hover)',
-                    }}>
+                    <div className="status-pane" style={noticeStyle}>
                         {error}
                     </div>
                 )}
 
                 {!loading && !error && segments.length === 0 && (
-                    <div style={{
-                        minHeight: '88px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        textAlign: 'center',
-                        color: 'var(--text-muted)',
-                        fontSize: 'var(--text-2)',
-                        lineHeight: 'var(--leading-normal)',
-                        padding: 'var(--space-5)',
-                        borderRadius: 'var(--radius-3)',
-                        background: 'var(--surface-color)',
-                        border: '1px solid var(--surface-hover)',
-                    }}>
+                    <div className="status-pane" style={noticeStyle}>
                         {t('preview.transcriptEmpty', 'No transcript available.')}
                     </div>
                 )}
@@ -669,11 +664,18 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                                 onSeek(Math.max(0, segment.start));
                             }}
                             disabled={!onSeek}
+                            // The line being spoken is a state-driven resting
+                            // fill, which is what `.ui-state-row` is for: the
+                            // background goes in as `--row-base` so the class
+                            // keeps the hover the inline fill used to swallow.
+                            // `is-inert` covers the no-seek case, where a
+                            // hover would promise something that cannot happen.
+                            className={`ui-state-row${onSeek ? '' : ' is-inert'}`}
                             style={{
                                 appearance: 'none',
+                                '--row-base': isActive ? 'var(--accent-soft)' : 'var(--surface-color)',
                                 border: '1px solid',
-                                borderColor: isActive ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.08)',
-                                background: isActive ? 'rgba(99,102,241,0.16)' : 'rgba(255,255,255,0.03)',
+                                borderColor: isActive ? 'var(--accent-border)' : 'var(--border-color)',
                                 color: 'inherit',
                                 borderRadius: 'var(--radius-3)',
                                 padding: 'var(--space-4) var(--space-5)',
@@ -683,7 +685,6 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                                 alignItems: 'flex-start',
                                 gap: 'var(--space-5)',
                                 minWidth: 0,
-                                transition: 'background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard)',
                             }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >
@@ -691,9 +692,13 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                                 minWidth: '54px',
                                 padding: 'var(--space-2) var(--space-4)',
                                 borderRadius: 'var(--radius-pill)',
-                                background: isActive ? 'rgba(99,102,241,0.24)' : 'rgba(255,255,255,0.05)',
-                                border: '1px solid rgba(255,255,255,0.08)',
-                                color: isActive ? '#c7d2fe' : 'var(--text-muted)',
+                                // Stronger than the row's own `--accent-soft`
+                                // so the timestamp stays legible as a chip on
+                                // top of it; `--accent-on-soft` is the label
+                                // color that tint was measured against.
+                                background: isActive ? 'var(--accent-border)' : 'var(--surface-hover)',
+                                border: '1px solid var(--border-color)',
+                                color: isActive ? 'var(--accent-on-soft)' : 'var(--text-muted)',
                                 fontSize: 'var(--text-2)',
                                 fontWeight: 'var(--weight-bold)',
                                 textAlign: 'center',

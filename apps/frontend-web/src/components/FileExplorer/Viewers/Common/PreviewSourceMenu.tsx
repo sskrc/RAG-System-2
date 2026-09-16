@@ -67,8 +67,14 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                 zIndex: 5,
             }}
         >
+            {/* The badge and its menu float on the photo itself, so both draw
+                from the `--on-media-*` family through `.vw-plate`: the pixels
+                behind them are the user's file and do not lighten because the
+                app theme did. Only the pill shape is left inline -- the plate
+                is square-cornered by default and this one reads as a chip. */}
             <button
                 type="button"
+                className="vw-plate"
                 aria-haspopup="menu"
                 aria-expanded={open}
                 title={badgeTooltip}
@@ -78,20 +84,13 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                     setOpen((current) => !current);
                 }}
                 style={{
-                    padding: 'var(--space-2) var(--space-4)',
                     borderRadius: 'var(--radius-pill)',
-                    background: 'rgba(0, 0, 0, 0.55)',
-                    border: '1px solid rgba(255, 255, 255, 0.14)',
-                    color: 'rgba(255, 255, 255, 0.92)',
-                    fontSize: 'var(--text-2)',
                     fontWeight: 'var(--weight-semibold)',
                     lineHeight: 'var(--leading-none)',
                     letterSpacing: '0.02em',
                     userSelect: 'none',
                     pointerEvents: 'auto',
                     cursor: 'pointer',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
                 }}
             >
                 {t('preview.media.previewBadge')}
@@ -100,18 +99,13 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
             {open && (
                 <div
                     role="menu"
+                    className="vw-plate vw-plate--menu"
                     style={{
                         position: 'absolute',
                         top: 'calc(100% + 8px)',
                         left: 0,
                         minWidth: '176px',
                         padding: 'var(--space-3)',
-                        borderRadius: 'var(--radius-2)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        background: 'rgba(16, 16, 24, 0.96)',
-                        backdropFilter: 'blur(16px)',
-                        WebkitBackdropFilter: 'blur(16px)',
-                        boxShadow: 'var(--shadow-lg)',
                     }}
                 >
                     <button

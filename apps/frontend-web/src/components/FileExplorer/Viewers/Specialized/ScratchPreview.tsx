@@ -4,15 +4,6 @@ import { AlertCircle, Loader2, Save } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useElementWidth } from '../Common/useElementWidth';
-import {
-    headerBarStyle,
-    headerActionsStyle,
-    narrowHeaderStyle,
-    narrowTabRowStyle,
-    tabRowStyle,
-    TEXT_DIM,
-    TEXT_MAIN,
-} from '../Common/previewPanelStyles';
 import { api, apiFetch } from '../../../../lib/api';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
@@ -224,9 +215,9 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     else statusText = '';
 
     return (
-        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#0b0e13', color: TEXT_MAIN, position: 'relative' }}>
-            <div style={{ ...headerBarStyle, ...(narrow ? narrowHeaderStyle : {}) }}>
-                <div style={narrow ? narrowTabRowStyle : tabRowStyle}>
+        <div ref={rootRef} className="vw-shell">
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
                     <ViewModeTabs<Mode>
                         active={mode}
                         stretch={narrow}
@@ -242,7 +233,10 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                         title={statusText}
                         className="ui-text-ellipsis"
                         style={{
-                            color: saveError ? '#f87171' : (dirty && !saving ? '#fbbf24' : TEXT_DIM),
+                            // A save failure and unsaved work are states the app
+                            // is reporting about itself, so they follow the
+                            // theme through the status tokens.
+                            color: saveError ? 'var(--danger)' : (dirty && !saving ? 'var(--warning)' : 'var(--text-muted)'),
                             minWidth: 0,
                             flex: '1 1 auto',
                         }}
@@ -251,21 +245,22 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                     </span>
                 )}
                 {!readOnly && (
-                    <div style={headerActionsStyle}>
+                    <div className="vw-bar-actions">
                         <button
                             type="button"
                             onClick={() => { void save(); }}
                             disabled={saving || status !== 'ready' || !dirty}
                             title={t('preview.scratch.shortcutHint')}
-                            className="ui-tab-btn"
+                            className="ui-secondary-action ui-brighten-hover"
                             style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-3)',
-                                background: dirty && !saving ? 'var(--accent-primary)' : undefined,
-                                color: dirty && !saving ? '#fff' : undefined,
-                                opacity: saving || status !== 'ready' || !dirty ? 0.6 : 1,
-                                cursor: saving || status !== 'ready' || !dirty ? 'default' : 'pointer',
+                                // The fill states whether the project is dirty,
+                                // so it goes in as `--action-bg`: an inline
+                                // `background` would outrank the class's own
+                                // :hover and leave the button unresponsive.
+                                '--action-bg': dirty && !saving ? 'var(--accent-primary)' : undefined,
+                                color: dirty && !saving ? 'var(--text-on-accent)' : undefined,
+                                fontSize: 'var(--text-2)',
+                                padding: 'var(--space-2) var(--space-5)',
                             }}
                         >
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
@@ -275,7 +270,12 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 )}
             </div>
 
-            <div style={{ flex: 1, position: 'relative', minHeight: 0, background: '#fff' }}>
+            {/* The editor is somebody else's document and renders itself as a
+                white page with dark ink, so this half of the viewer is PAPER:
+                `data-theme="light"` pins the subtree to the light palette
+                instead of inventing a second one, which is also what keeps the
+                status pane below legible over it in either app theme. */}
+            <div data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0 }}>
                 {iframeSrc && (
                     // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content. docs/problem/remaining.md 21.
                     <iframe
@@ -288,20 +288,13 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                     />
                 )}
                 {status !== 'ready' && (
-                    <div style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 'var(--space-5)',
-                        padding: 'var(--space-8)',
-                        textAlign: 'center',
-                        background: status === 'error' ? '#1e1e2e' : 'rgba(30,30,46,0.92)',
-                        color: 'var(--text-muted)',
-                        zIndex: 2,
-                    }}>
+                    // `.status-pane` directly rather than <StatusPane>: this one
+                    // carries its own two-branch content and needs to clear the
+                    // iframe, which a class cannot express.
+                    <div
+                        className={`status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded${status === 'error' ? ' status-pane--error' : ''}`}
+                        style={{ zIndex: 2 }}
+                    >
                         {status === 'error' ? (
                             <>
                                 <AlertCircle size={32} />

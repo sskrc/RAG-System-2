@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Table2 } from 'lucide-react';
+import { Table2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
@@ -112,30 +112,34 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
     const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
+        <div className="vw-shell">
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: '0 var(--space-5)', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: 'var(--text-3)' }}>
+                <div className="vw-bar">
                     <Table2 size={16} />
-                    <span className="ui-text-ellipsis" >{filename}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>
+                    <span className="vw-bar-title">{filename}</span>
+                    <span className="vw-bar-note">
                         {t('preview.parquet.stats', '{{rows}} 行 × {{cols}} 列', { rows: totalRows.toLocaleString(), cols: columns.length })}
                         {fileSizeBytes ? ` · ${formatSize(fileSizeBytes)}` : ''}
                     </span>
-                    <div style={{ flex: 1 }} />
                     {totalPages > 1 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                        /* `.vw-bar-actions` carries the `margin-left: auto` that the
+                           spacer <div> used to provide, so the group is the last
+                           child rather than a flex filler plus a group. */
+                        <div className="vw-bar-actions">
                             <button
+                                className="ui-icon-button"
                                 onClick={() => setPage(p => Math.max(0, p - 1))}
                                 disabled={page === 0}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 'var(--radius-1)', color: '#ccc', cursor: page === 0 ? 'default' : 'pointer', padding: 'var(--space-1) var(--space-4)', opacity: page === 0 ? 0.4 : 1 }}
+                                style={{ cursor: page === 0 ? 'default' : 'pointer', opacity: page === 0 ? 0.4 : 1 }}
                             >
                                 ←
                             </button>
-                            <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{page + 1} / {totalPages}</span>
+                            <span className="vw-bar-note">{page + 1} / {totalPages}</span>
                             <button
+                                className="ui-icon-button"
                                 onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
                                 disabled={page >= totalPages - 1}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 'var(--radius-1)', color: '#ccc', cursor: page >= totalPages - 1 ? 'default' : 'pointer', padding: 'var(--space-1) var(--space-4)', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
+                                style={{ cursor: page >= totalPages - 1 ? 'default' : 'pointer', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
                             >
                                 →
                             </button>
@@ -143,29 +147,29 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                     )}
                 </div>
             )}
-            <div style={{ flex: 1, overflow: 'auto', minHeight: 0, position: 'relative' }}>
-                {loading && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', background: 'rgba(30,30,46,0.7)', zIndex: 1 }}>
-                        <Loader2 size={24} className="animate-spin" />
-                    </div>
-                )}
-                <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)', color: '#ddd' }}>
+            <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', minHeight: 0, position: 'relative' }}>
+                {loading && <StatusPane tone="loading" overlay />}
+                {/* `.vw-table` brings the sticky head, the zebra and the cell
+                    rules, so the only thing left per cell is what is specific to
+                    this grid: the right-aligned row-number column and the cap on
+                    how wide one value may grow. */}
+                <table className="vw-table vw-table--numeric" style={{ minWidth: '100%' }}>
                     <thead>
-                        <tr style={{ position: 'sticky', top: 0, background: '#2d2d3a', zIndex: 1 }}>
-                            <th style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', borderBottom: '1px solid #444' }}>#</th>
+                        <tr>
+                            <th style={{ textAlign: 'right' }}>#</th>
                             {columns.map(col => (
-                                <th key={col} style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'left', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
+                                <th key={col}>{col}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody>
                         {rows.map((row, i) => (
-                            <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
-                                <td style={{ padding: 'var(--space-3) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>
+                            <tr key={i}>
+                                <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>
                                     {page * PAGE_SIZE + i + 1}
                                 </td>
                                 {row.map((cell, j) => (
-                                    <td key={j} className="ui-text-ellipsis" style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
+                                    <td key={j} className="ui-text-ellipsis" style={{ maxWidth: '400px' }}>
                                         {formatCell(cell)}
                                     </td>
                                 ))}

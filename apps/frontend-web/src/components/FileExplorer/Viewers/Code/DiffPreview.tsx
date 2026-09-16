@@ -15,12 +15,25 @@ const classifyLine = (line: string): DiffKind => {
     return 'ctx';
 };
 
-const styles: Record<DiffKind, React.CSSProperties> = {
-    meta: { background: 'rgba(99, 102, 241, 0.12)', color: '#c7d2fe' },
-    hunk: { background: 'rgba(56, 189, 248, 0.12)', color: '#bae6fd' },
-    add: { background: 'rgba(74, 222, 128, 0.14)', color: '#bbf7d0' },
-    del: { background: 'var(--danger-soft)', color: '#fecaca' },
-    ctx: { background: 'transparent', color: '#d1d5db' },
+/**
+ * Added / removed / hunk / file header is what the DIFF says, not a state the
+ * app is reporting, so the four washes come from the `--diff-*` family through
+ * `.vw-diff-line--*` rather than from the status colors. The removed line used
+ * to reach for `--danger-soft` directly, which is precisely the borrowing the
+ * family was given its own name to end: the two are byte-identical in the dark
+ * theme today, so nothing looked wrong, and they part company the moment the
+ * app's red moves for a reason that has nothing to do with patches.
+ *
+ * A context line gets no modifier - it is the plain ink of `.vw-code`, which is
+ * `--syntax-plain` rather than `--text-primary` because a listing is the file
+ * speaking rather than the application.
+ */
+const lineClass: Record<DiffKind, string> = {
+    meta: 'vw-diff-line vw-diff-line--meta',
+    hunk: 'vw-diff-line vw-diff-line--hunk',
+    add: 'vw-diff-line vw-diff-line--add',
+    del: 'vw-diff-line vw-diff-line--del',
+    ctx: 'vw-diff-line',
 };
 
 const markerFor = (kind: DiffKind, line: string): string => {
@@ -37,13 +50,11 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
 
     return (
         <div
+            className="vw-code vw-diff"
             style={{
                 height: '100%',
                 overflow: 'auto',
-                background: '#111827',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--text-3)',
-                lineHeight: 'var(--leading-normal)',
+                background: 'var(--viewer-canvas)',
             }}
         >
             {lines.map((line, i) => {
@@ -52,18 +63,24 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                 return (
                     <div
                         key={i}
+                        className={lineClass[kind]}
                         style={{
                             display: 'grid',
                             gridTemplateColumns: '34px 1fr',
-                            borderBottom: '1px solid var(--surface-color)',
-                            ...styles[kind],
+                            borderBottom: '1px solid var(--border-hairline)',
                         }}
                     >
                         <div
                             style={{
                                 textAlign: 'center',
-                                color: 'rgba(255,255,255,0.6)',
-                                borderRight: '1px solid var(--surface-hover)',
+                                // The marker gutter is the viewer's own furniture,
+                                // not part of the patch: it repeats the +/-/@ the
+                                // line already starts with so the text column can
+                                // be read straight. So it takes a chrome text token
+                                // instead of the line's diff ink, and stays legible
+                                // on all four washes in both themes.
+                                color: 'var(--text-secondary)',
+                                borderRight: '1px solid var(--border-hairline)',
                                 userSelect: 'none',
                                 padding: 'var(--space-1) 0',
                             }}

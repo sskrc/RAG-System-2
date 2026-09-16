@@ -111,6 +111,15 @@ const hashString = (input: string) => {
     return Math.abs(hash);
 };
 
+/**
+ * A peer's color, derived from who they are rather than picked by the app.
+ *
+ * The hue IS the identity -- it is what lets two people recognise each other's
+ * caret across a reload, and it is stable because the hash is -- so it is
+ * CONTENT and deliberately not tokenized. Only the saturation and lightness
+ * are ours: held high and mid so that whichever hue the hash lands on is still
+ * legible as a two-pixel caret against the editor's ground.
+ */
 const colorFromId = (input: string) => {
     const hue = hashString(input) % 360;
     return `hsl(${hue} 84% 60%)`;
@@ -263,6 +272,13 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         const session = sessionRef.current;
         if (!session) return;
 
+        // The name tag floats directly on the text being edited, on whatever
+        // ground Monaco's own theme paints, so it takes the `--on-media-*`
+        // family: a dark plate with light ink that stays readable whichever way
+        // that ground goes. `--text-primary` here would invert to near-black
+        // the moment the editor follows the app theme. The rules go into
+        // document.head, not into a sandboxed frame, so the custom properties
+        // resolve from :root as usual.
         const states = session.awareness.getStates() as Map<number, unknown>;
         const entries: string[] = [];
         states.forEach((state, clientKey) => {
@@ -297,9 +313,9 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
   transform: translateX(-2px);
   padding: 3px 7px;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--on-media-plate-strong);
   border: 1px solid ${remoteColor};
-  color: white;
+  color: var(--on-media-text);
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
@@ -513,13 +529,23 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                     gap: 'var(--space-3)',
                     pointerEvents: 'none',
                 }}>
+                    {/* These two are the app reporting on its own connection,
+                        not a badge over the user's pixels, so they are chrome
+                        and follow the theme: `--panel-strong` is the opaque
+                        plate the editor's text cannot bleed through, and the
+                        tint is the ordinary warning / danger pair. A reader
+                        could reasonably argue for `--on-media-*` here instead,
+                        since the plate does sit on the editing surface -- but
+                        that family has no warning or danger member, and
+                        inventing the two reds by hand is what this pass is
+                        removing. */}
                     {statusLabel && (
                         <div style={{
                             padding: 'var(--space-3) var(--space-4)',
                             borderRadius: 'var(--radius-1)',
-                            background: 'rgba(15, 23, 42, 0.9)',
-                            border: '1px solid rgba(251, 191, 36, 0.6)',
-                            color: '#fde68a',
+                            background: 'var(--panel-strong)',
+                            border: '1px solid var(--warning-border)',
+                            color: 'var(--warning)',
                             fontSize: 'var(--text-2)',
                         }}>
                             {statusLabel}
@@ -529,9 +555,9 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                         <div style={{
                             padding: 'var(--space-3) var(--space-4)',
                             borderRadius: 'var(--radius-1)',
-                            background: 'rgba(15, 23, 42, 0.9)',
-                            border: '1px solid rgba(248, 113, 113, 0.65)',
-                            color: '#fecaca',
+                            background: 'var(--panel-strong)',
+                            border: '1px solid var(--danger-border)',
+                            color: 'var(--danger)',
                             fontSize: 'var(--text-2)',
                         }}>
                             {errorMessage}

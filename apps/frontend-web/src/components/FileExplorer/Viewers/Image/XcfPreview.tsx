@@ -6,6 +6,7 @@ import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import { useFileUrls } from '../Common/ShareContext';
+import StatusPane from '../../../common/StatusPane';
 
 // xcfreader decodes every string with TextDecoder('utf-8'). An XCF written by an
 // older GIMP on Windows can carry Shift-JIS strings, which that decoder mangles
@@ -307,7 +308,9 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     style={{
                         height: '100%',
                         background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))',
-                        boxShadow: '0 0 10px rgba(129, 140, 248, 0.5)'
+                        // The glow was the dark theme's --accent-primary written out at 0.5;
+                        // --accent-border is that same halo strength in both themes.
+                        boxShadow: '0 0 10px var(--accent-border)'
                     }}
                 />
             </div>
@@ -320,23 +323,19 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         </div>
     );
 
-    if (error) return (
-        <div className="status-pane status-pane--filled status-pane--error">
-            {error}
-        </div>
-    );
+    if (error) return <StatusPane tone="error">{error}</StatusPane>;
 
     return (
-        <div style={{ display: 'flex', height: '100%', background: '#111', overflow: 'hidden', position: 'relative' }}>
+        // The flattened image sits on the fixed media ground with the alpha
+        // checker behind it: an XCF is judged against a constant, so the stage
+        // and the controls floating on it stay put while the layer panel beside
+        // them follows the theme. `.vw-stage--grab` owns the grab/grabbing
+        // cursor, which is why no `cursor` is passed in - an inline one would
+        // beat the class's own `:active` rule.
+        <div className="vw-shell vw-shell--row">
             <div
                 ref={containerRef}
-                style={{
-                    flex: 1,
-                    position: 'relative',
-                    overflow: 'hidden',
-                    cursor: isDragging ? 'grabbing' : 'grab',
-                    background: 'repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px'
-                }}
+                className="vw-stage vw-stage--checker vw-stage--grab"
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -353,53 +352,34 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)', maxWidth: 'none' }} />
                 </div>
 
-                <div style={{
-                    position: 'absolute',
-                    bottom: '24px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    display: 'flex',
-                    gap: 'var(--space-4)',
-                    padding: 'var(--space-4)',
-                    borderRadius: 'var(--radius-3)',
-                    background: 'rgba(0,0,0,0.6)',
-                    backdropFilter: 'blur(8px)',
-                    border: '1px solid var(--border-color)',
-                    zIndex: 10
-                }}>
-                    <button onClick={() => handleZoomAction(1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
-                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="glass-button" style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)' }}>1:1</button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--border-color)' }}>
+                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                    <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
+                    <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
+                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="vw-media-btn">1:1</button>
+                    <span
+                        className="vw-plate-dim"
+                        style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
+                    >
                         {filename}
                     </span>
                 </div>
             </div>
 
-            <div style={{
-                width: '300px',
-                background: 'rgba(20, 20, 25, 0.95)',
-                borderLeft: '1px solid var(--border-color)',
-                display: 'flex',
-                flexDirection: 'column',
-                zIndex: 20
-            }}>
-                <div style={{
-                    padding: 'var(--space-7) var(--space-8)',
-                    borderBottom: '1px solid var(--border-hairline)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: 'rgba(255,255,255,0.02)',
-                    position: 'relative'
-                }}>
+            {/* This panel sits BESIDE the pixels rather than on them, so it is
+                app chrome and follows the theme - which is the whole reason the
+                stage next to it does not. `.vw-panel` owns its own vertical
+                scroll and padding; this one is a three-band column (header,
+                scrolling tree, footer) whose middle band scrolls instead, so
+                only those two declarations are overridden. */}
+            <div className="vw-panel" style={{ display: 'flex', flexDirection: 'column', padding: 0, zIndex: 20 }}>
+                <div className="vw-bar" style={{ justifyContent: 'space-between', position: 'relative' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                         <Layers size={18} style={{ color: 'var(--accent-primary)' }} />
                         <span style={{ fontWeight: 'var(--weight-bold)', letterSpacing: '0.05em', fontSize: 'var(--text-3)', textTransform: 'uppercase' }}>{t('preview.layers', 'Layers')}</span>
                     </div>
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
                     <LayerTree
                         nodes={layerTree}
                         expandedNodes={expandedNodes}
@@ -416,7 +396,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     />
                 </div>
 
-                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid var(--border-hairline)', background: 'rgba(0,0,0,0.2)' }}>
+                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid var(--border-hairline)', background: 'var(--bar-sunken)' }}>
                     <button
                         onClick={() => {
                             const link = document.createElement('a');

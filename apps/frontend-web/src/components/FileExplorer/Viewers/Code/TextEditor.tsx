@@ -35,6 +35,8 @@ import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
+import { PAPER } from '../Common/viewerPalette';
+import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
@@ -320,15 +322,33 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                 jsxFragmentPragma: 'React.Fragment',
             }).code;
 
+            // Every color below is written out as a string rather than taken
+            // from a token, and it has to be: the frame is sandboxed without
+            // `allow-same-origin`, so its document has an opaque origin and a
+            // custom property declared out here does not resolve inside it at
+            // all. `viewerPalette.ts`'s PAPER exists for exactly this - it
+            // carries the light theme's values, because the thing in the frame
+            // is a rendered page and the app has no business repainting a page
+            // just because its own chrome went dark. PAPER is a module-level
+            // constant, so this document still does not depend on the theme
+            // and switching themes does not rebuild (and therefore reload) the
+            // frame.
+            //
+            // The two failure boxes are the exception. They are the app
+            // apologising, not the page, but PAPER has no warning or danger
+            // entry to lend them, so their amber and red are the LIGHT theme's
+            // `--warning` / `--warning-soft` / `--warning-border` and
+            // `--danger` / `--danger-soft` / `--danger-border`, copied by
+            // hand. Nothing checks that copy; see the gap noted for this file.
             return `
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8" />
     <style>
-        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #fff; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: ${PAPER.bg}; }
         #root { padding: 20px; }
-        .preview-runtime-error { color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 16px; line-height: 1.6; }
+        .preview-runtime-error { color: #b45309; background: rgba(180, 83, 9, 0.1); border: 1px solid rgba(180, 83, 9, 0.3); border-radius: 8px; padding: 16px; line-height: 1.6; }
     </style>
     <script type="importmap">
     {
@@ -378,10 +398,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                 const root = ReactDOM.createRoot(document.getElementById('root'));
                 root.render(React.createElement(Component));
             } else {
-                document.getElementById('root').innerHTML = '<div style="color:#666;text-align:center;margin-top:50px;">Component not found. Please export default or define an "App" component.</div>';
+                document.getElementById('root').innerHTML = '<div style="color:${PAPER.inkMuted};text-align:center;margin-top:50px;">Component not found. Please export default or define an "App" component.</div>';
             }
         } catch (e) {
-            document.getElementById('root').innerHTML = '<pre style="color:red;padding:20px;background:#fff5f5;border:1px solid #ffc1c1;border-radius:8px;">' + e.stack + '</pre>';
+            document.getElementById('root').innerHTML = '<pre style="color:#dc2626;padding:20px;background:rgba(220, 38, 38, 0.1);border:1px solid rgba(220, 38, 38, 0.3);border-radius:8px;">' + e.stack + '</pre>';
         }
     </script>
 </body>
@@ -389,7 +409,9 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             `;
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
-            return `<html><body><pre style="color:red">${message}</pre></body></html>`;
+            // Same constraint, same reason: the light theme's `--danger`, by
+            // hand, because no token reaches inside an opaque origin.
+            return `<html><body><pre style="color:#dc2626">${message}</pre></body></html>`;
         }
     }, [value, isTsx, runtimeErrorMessage]);
 
@@ -607,17 +629,35 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             // app's cookies/localStorage or make authenticated same-origin requests.
             sandbox="allow-scripts allow-popups"
             srcDoc={value}
-            style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
+            // The document in here draws its own page, so the frame around it
+            // is PAPER: pinned to the light theme rather than following the
+            // chrome. `data-theme` is matched at any depth, including on the
+            // element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
+            // resolves white whichever theme the app is in.
+            className="vw-paper-frame"
+            data-theme="light"
         />
     ) : isMarkdown ? (
-        <div style={{
-            height: '100%',
-            overflowY: 'auto',
-            padding: 'clamp(16px, 4vw, 32px)',
-            background: '#fff',
-            color: '#333',
-            lineHeight: 'var(--leading-normal)'
-        }}>
+        // A rendered markdown document is a page we lay out ourselves, which
+        // is the other half of PAPER: instead of a second hand-written light
+        // palette, the wrapper pins the subtree to the light theme and the
+        // ordinary classes resolve light inside it.
+        //
+        // `variant="light"` stays on the preview on purpose. The wrapper's
+        // attribute already re-points every token in the subtree, but mermaid
+        // lays its diagrams out in JS and reads the variant prop directly,
+        // because it cannot see a `data-theme` attribute at all - dropping the
+        // prop would leave a dark diagram on a white page.
+        <div
+            className="vw-paper"
+            data-theme="light"
+            style={{
+                height: '100%',
+                overflowY: 'auto',
+                padding: 'clamp(16px, 4vw, 32px)',
+                lineHeight: 'var(--leading-normal)'
+            }}
+        >
             <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview content={value} variant="light" />
             </div>
@@ -627,7 +667,8 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             title={t('preview.tsxPreview', { defaultValue: 'TSX Preview' })}
             sandbox="allow-scripts allow-popups"
             srcDoc={tsxPreviewContent}
-            style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
+            className="vw-paper-frame"
+            data-theme="light"
         />
     ) : isLatex ? (
         <LatexPreview value={value} />
@@ -643,8 +684,14 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         <AsciidocPreview value={value} />
     ) : (isMermaid || isPlantUml) ? (
         // Standalone diagram sources reuse the markdown pipeline's mermaid /
-        // PlantUML fence renderers by wrapping the file in a code fence.
-        <div style={{ height: '100%', overflowY: 'auto', padding: 'clamp(16px, 4vw, 32px)', background: '#fff', color: '#333' }}>
+        // PlantUML fence renderers by wrapping the file in a code fence. Same
+        // page as the markdown pane above, so the same light island and the
+        // same reason for keeping `variant="light"`.
+        <div
+            className="vw-paper"
+            data-theme="light"
+            style={{ height: '100%', overflowY: 'auto', padding: 'clamp(16px, 4vw, 32px)' }}
+        >
             <div style={{ maxWidth: '900px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview
                     content={'```' + (isMermaid ? 'mermaid' : 'plantuml') + '\n' + value.replace(/```/g, '') + '\n```'}
@@ -653,13 +700,19 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             </div>
         </div>
     ) : isCsv ? (
-        <div style={{ height: '100%', overflow: 'auto', background: '#fff', padding: 'var(--space-6)' }}>
-            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)', color: '#333' }}>
+        // Unlike the panes above this is NOT paper. A CSV has no page of its
+        // own: the grid is the app tabulating rows, so it is ordinary chrome
+        // and follows the theme. It was drawn white next to a dark editor
+        // before, which is the mismatch this is fixing - in dark it now reads
+        // as a dark table, and that is the intended change. `.vw-table` is the
+        // same grid the parquet, database and HAR viewers use.
+        <div style={{ height: '100%', overflow: 'auto', color: 'var(--text-primary)', padding: 'var(--space-6)' }}>
+            <table className="vw-table" style={{ minWidth: '100%' }}>
                 <tbody>
                     {csvData.map((row, i) => (
-                        <tr key={i} style={{ borderBottom: '1px solid #eee' }}>
+                        <tr key={i}>
                             {row.map((cell, j) => (
-                                <td key={j} style={{ padding: 'var(--space-4) var(--space-5)', border: '1px solid #ddd', minWidth: '100px', whiteSpace: 'nowrap' }}>
+                                <td key={j} style={{ minWidth: '100px', whiteSpace: 'nowrap' }}>
                                     {cell}
                                 </td>
                             ))}
@@ -695,11 +748,15 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             shareSubPath={shareSubPath}
         />
     ) : structuredData !== null && structuredData !== undefined ? (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#252526', color: '#ccc', padding: 'var(--space-6)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)' }}>
+        // A structure tree is a code listing, not app text: `.vw-code` carries
+        // the mono face and `--syntax-plain` as its ink, and the ground is
+        // `--code-bg` - the same ground the editor beside it sits on - rather
+        // than the near-black this had written out by hand.
+        <div className="vw-code" style={{ height: '100%', overflowY: 'auto', background: 'var(--code-bg)', padding: 'var(--space-6)' }}>
             <JsonNode data={structuredData} label="root" isRoot={true} />
         </div>
     ) : (
-        <div style={{ color: '#f44', padding: 'var(--space-7)' }}>{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</div>
+        <StatusPane tone="error">{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</StatusPane>
     );
 
     // The editor pane stays mounted in every view mode (edit / preview /
@@ -812,11 +869,16 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
     const isObject = data !== null && typeof data === 'object';
     const isArray = Array.isArray(data);
 
+    // The spans below name the ROLE each piece of the tree plays and never a
+    // color. What they replace was VS Code Dark+ written out literally - the
+    // key in #9cdcfe, strings in #ce9178, everything else in #b5cea8, the
+    // collapsible header in #569cd6 - which is what kept this tree unreadable
+    // on anything but a near-black ground.
     if (!isObject) {
         return (
             <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
-                <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8' }}>
+                <span className="vw-syn-key">{label}:</span>
+                <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -825,18 +887,28 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
 
     return (
         <div style={{ margin: 'var(--space-1) 0' }}>
+            {/* The keyword color is on the row rather than on the chevron so
+                the icon picks it up through `currentColor`, which is how it
+                already worked. */}
             <div
                 onClick={() => setExpanded(!expanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', color: '#569cd6' }}
+                className="vw-syn-keyword"
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: 'var(--text-2)' }}>
+                <span className="vw-syn-key">{label}:</span>
+                {/* "Object" / "Array(3)" is this viewer annotating the data,
+                    not anything the file says, so it is arguably chrome and a
+                    later reader could reasonably reach for --text-muted. It
+                    takes the syntax family's dim role instead because it sits
+                    inside ink that family owns, and an app grey dropped into a
+                    code listing is the mixture this pass is undoing. */}
+                <span className="vw-syn-comment" style={{ fontSize: 'var(--text-2)' }}>
                     {isArray ? `Array(${data.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
+                <div className="vw-tree-children">
                     {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

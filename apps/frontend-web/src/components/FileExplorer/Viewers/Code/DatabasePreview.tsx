@@ -69,18 +69,20 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     if (error) {
         return (
             <div className="status-pane status-pane--stacked status-pane--padded status-pane--error">
-                <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <AlertCircle size={32} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                    <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-5)', color: '#fca5a5' }}>{t('preview.database.error')}</span>
+                    {/* No colour of its own: `.status-pane--error` already paints the
+                        whole pane `--danger`, and the heading used to restate it as a
+                        second, lighter red that only worked on a dark ground. */}
+                    <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-5)' }}>{t('preview.database.error')}</span>
                     <span style={{ fontSize: 'var(--text-3)', opacity: 0.8, maxWidth: '400px', lineHeight: 'var(--leading-normal)' }}>{error}</span>
                 </div>
                 <button
                     onClick={fetchTables}
-                    style={{ marginTop: 'var(--space-4)', padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', transition: 'all var(--duration-base)', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
-                    onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
-                    onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
+                    className="ui-primary-action"
+                    style={{ marginTop: 'var(--space-4)' }}
                 >
                     <RefreshCw size={14} />
                     {t('preview.database.retry')}
@@ -90,65 +92,39 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     }
 
     return (
-        <div style={{ height: '100%', width: '100%', display: 'flex', background: '#0a0a0a', overflow: 'hidden' }}>
+        <div className="vw-shell vw-shell--row">
             {/* Sidebar (Tables) */}
-            <div style={{
-                width: '240px',
-                borderRight: '1px solid var(--border-hairline)',
-                display: 'flex',
-                flexDirection: 'column',
-                background: '#111',
-                zIndex: 2,
-                boxShadow: '4px 0 10px rgba(0,0,0,0.2)'
-            }}>
-                <div style={{
-                    padding: 'var(--space-7) var(--space-8)',
-                    fontSize: 'var(--text-2)',
-                    fontWeight: 'var(--weight-bold)',
-                    color: '#555',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.12em',
-                    borderBottom: '1px solid var(--surface-color)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)'
-                }}>
+            <div
+                className="vw-panel vw-panel--left"
+                /* `.vw-panel` scrolls itself and pads its own contents, which is the
+                   right shape for a plain list. Here the "TABLES (n)" header stays
+                   pinned while only the list under it travels, so the scroll and the
+                   padding move one level in; the well's ground, its width and its
+                   divider are still the shared panel's.
+
+                   `zIndex` keeps the panel over the content column, which is
+                   positioned for the sake of its own loading overlay. */
+                style={{ display: 'flex', flexDirection: 'column', overflowY: 'hidden', padding: 0, zIndex: 2 }}
+            >
+                <div className="vw-section" style={{ margin: 0, padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid var(--border-hairline)' }}>
                     <Database size={14} />
                     {t('preview.database.tables', { count: tables.length })}
                 </div>
-                <div className="db-sidebar-scrollable" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-4)' }}>
                     {tables.map(table => (
                         <button
                             key={table}
                             onClick={() => handleTableSelect(table)}
+                            className={`vw-row${selectedTable === table ? ' is-active' : ''}`}
                             style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-5)',
-                                padding: 'var(--space-5)',
-                                border: 'none',
-                                borderRadius: 'var(--radius-2)',
-                                background: selectedTable === table ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
-                                color: selectedTable === table ? '#60a5fa' : '#888',
-                                cursor: 'pointer',
-                                textAlign: 'left',
-                                fontSize: 'var(--text-3)',
-                                transition: 'all var(--duration-fast) var(--ease-standard)',
                                 marginBottom: 'var(--space-2)',
-                                fontWeight: selectedTable === table ? 'var(--weight-semibold)' : 'var(--weight-normal)',
-                            }}
-                            onMouseOver={(e) => {
-                                if (selectedTable !== table) {
-                                    e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
-                                    e.currentTarget.style.color = '#ccc';
-                                }
-                            }}
-                            onMouseOut={(e) => {
-                                if (selectedTable !== table) {
-                                    e.currentTarget.style.background = 'transparent';
-                                    e.currentTarget.style.color = '#888';
-                                }
+                                /* The selected table is the one being read, so it is
+                                   named in the accent; the rest inherit the panel's
+                                   ink and are distinguished by `.vw-row`'s hover
+                                   instead of by the two greys the handlers used to
+                                   swap between. */
+                                color: selectedTable === table ? 'var(--accent-primary)' : undefined,
+                                fontWeight: selectedTable === table ? 'var(--weight-semibold)' : undefined,
                             }}
                         >
                             <Table size={16} style={{
@@ -156,11 +132,11 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)',
                                 transition: 'transform var(--duration-base)'
                             }} />
-                            <span className="ui-text-ellipsis" >{table}</span>
+                            <span className="vw-row-name">{table}</span>
                         </button>
                     ))}
                     {tables.length === 0 && (
-                        <div style={{ padding: 'var(--space-12) var(--space-7)', textAlign: 'center', color: '#444', fontSize: 'var(--text-3)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-6)' }}>
+                        <div className="status-pane status-pane--stacked status-pane--padded">
                             <AlertCircle size={32} opacity={0.1} />
                             <span>{t('preview.database.noTables')}</span>
                         </div>
@@ -169,63 +145,46 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             </div>
 
             {/* Content area */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', background: '#050505' }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
                 {dataLoading && (
-                    <div style={{
-                        position: 'absolute',
-                        inset: 0,
-                        background: 'rgba(5, 5, 5, 0.6)',
-                        backdropFilter: 'blur(4px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 10,
-                        transition: 'opacity var(--duration-base)'
-                    }}>
-                        <Loader2 className="animate-spin" size={32} style={{ color: '#3b82f6' }} />
+                    <div
+                        className="status-pane status-pane--overlay"
+                        /* A scrim over the grid that is already on screen rather than
+                           `--filled`, which would hide it: the point is that the
+                           previous table is still there, greyed, while the next one
+                           loads. `--overlay-scrim` is app chrome dimming app chrome,
+                           not a plate over the file's pixels. */
+                        style={{
+                            background: 'var(--overlay-scrim)',
+                            backdropFilter: 'blur(4px)',
+                            zIndex: 10,
+                            transition: 'opacity var(--duration-base)'
+                        }}
+                    >
+                        <Loader2 className="animate-spin" size={32} style={{ color: 'var(--info)' }} />
                     </div>
                 )}
 
                 {data && (
-                    <div className="db-preview-scrollable" style={{ flex: 1, overflow: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 'var(--text-3)', color: '#ccc' }}>
+                    <div className="vw-scroll" style={{ flex: 1, overflow: 'auto' }}>
+                        <table className="vw-table">
                             <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
-                                <tr style={{ background: '#111' }}>
+                                <tr>
                                     {data.columns.map(col => (
-                                        <th key={col} style={{
-                                            padding: 'var(--space-6) var(--space-7)',
-                                            textAlign: 'left',
-                                            borderBottom: '1px solid rgba(59, 130, 246, 0.2)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            color: 'var(--info)',
-                                            whiteSpace: 'nowrap',
-                                            fontSize: 'var(--text-2)',
-                                            textTransform: 'uppercase',
-                                            letterSpacing: '0.1em'
-                                        }}>
-                                            {col}
-                                        </th>
+                                        <th key={col}>{col}</th>
                                     ))}
                                 </tr>
                             </thead>
                             <tbody>
                                 {data.rows.map((row, i) => (
-                                    <tr
-                                        key={i}
-                                        style={{
-                                            background: i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)',
-                                            transition: 'background var(--duration-fast)'
-                                        }}
-                                        onMouseOver={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)'}
-                                        onMouseOut={(e) => e.currentTarget.style.background = i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)'}
-                                    >
+                                    /* The zebra comes from `.vw-table` (every even row)
+                                       and the hover from `.ui-state-row`, which is more
+                                       specific than the stripe and so survives it. Both
+                                       used to be inline, which is why the row hover was
+                                       a pair of JS handlers in the first place. */
+                                    <tr key={i} className="ui-state-row">
                                         {row.map((cell, j) => (
-                                            <td key={j} className="ui-text-ellipsis" style={{
-                                                padding: 'var(--space-5) var(--space-7)',
-                                                maxWidth: '450px',
-                                                borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
-                                                color: cell === null ? '#555' : '#aaa',
-}}>
+                                            <td key={j} className="ui-text-ellipsis" style={{ maxWidth: '450px' }}>
                                                 {cell === null ? <span style={{ color: 'var(--danger)', fontStyle: 'italic', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)' }}>NULL</span> : String(cell)}
                                             </td>
                                         ))}
@@ -233,13 +192,13 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 ))}
                                 {data.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={data.columns.length} style={{ padding: 'var(--space-12) var(--space-10)', textAlign: 'center', color: '#333' }}>
-                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-7)' }}>
+                                        <td colSpan={data.columns.length} style={{ padding: 'var(--space-12) var(--space-10)' }}>
+                                            <div className="status-pane status-pane--stacked">
                                                 <div style={{
                                                     width: '80px',
                                                     height: '80px',
                                                     borderRadius: '50%',
-                                                    background: 'rgba(255,255,255,0.02)',
+                                                    background: 'var(--surface-color)',
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     justifyContent: 'center'
@@ -254,62 +213,23 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                             </tbody>
                         </table>
                         {data.rows.length === 100 && (
-                            <div style={{
-                                padding: 'var(--space-9)',
-                                textAlign: 'center',
-                                color: '#444',
-                                fontSize: 'var(--text-2)',
-                                fontWeight: 'var(--weight-semibold)',
-                                borderTop: '1px solid var(--border-hairline)',
-                                background: 'transparent',
-                                letterSpacing: '0.05em'
-                            }}>
+                            /* The viewer apologising for its own row cap, which is what
+                               `.vw-note` is for. The rule goes on top here because the
+                               note trails the grid instead of heading it, which is the
+                               one thing `.vw-note--ruled` cannot express. */
+                            <div className="vw-note" style={{ textAlign: 'center', borderTop: '1px solid var(--border-hairline)' }}>
                                 {t('preview.database.firstRows')}
                             </div>
                         )}
                     </div>
                 )}
                 {!selectedTable && !dataLoading && !error && (
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#222', gap: 'var(--space-7)' }}>
+                    <div className="status-pane status-pane--stacked">
                         <Database size={64} opacity={0.05} />
                         <span style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.05em' }}>{t('preview.database.selectTable')}</span>
                     </div>
                 )}
             </div>
-
-            <style dangerouslySetInnerHTML={{
-                __html: `
-                .db-preview-scrollable::-webkit-scrollbar {
-                    width: 10px;
-                    height: 10px;
-                }
-                .db-preview-scrollable::-webkit-scrollbar-track {
-                    background: transparent;
-                }
-                .db-preview-scrollable::-webkit-scrollbar-thumb {
-                    background: rgba(255, 255, 255, 0.05);
-                    border-radius: 5px;
-                    border: 2px solid #0a0a0a;
-                }
-                .db-preview-scrollable::-webkit-scrollbar-thumb:hover {
-                    background: rgba(255, 255, 255, 0.1);
-                }
-                .db-preview-scrollable::-webkit-scrollbar-corner {
-                    background: transparent;
-                }
-
-                /* Sidebar specific scrollbar */
-                .db-sidebar-scrollable::-webkit-scrollbar {
-                    width: 4px;
-                }
-                .db-sidebar-scrollable::-webkit-scrollbar-track {
-                    background: transparent;
-                }
-                .db-sidebar-scrollable::-webkit-scrollbar-thumb {
-                    background: rgba(255, 255, 255, 0.03);
-                    border-radius: 2px;
-                }
-            `}} />
         </div>
     );
 };

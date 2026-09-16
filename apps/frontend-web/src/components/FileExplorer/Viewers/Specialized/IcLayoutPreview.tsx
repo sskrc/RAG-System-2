@@ -2,21 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
-import { AlertCircle, Box, CircuitBoard, Loader2, Maximize2, PanelRight, RotateCcw } from 'lucide-react';
+import { Box, CircuitBoard, Maximize2, PanelRight, RotateCcw } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import {
-    checkLabelStyle, drawerPanelStyle, headerBarStyle, hintStyle, hintTextStyle, headerActionsStyle, narrowHeaderStyle, narrowTabRowStyle, numberInputStyle, tabRowStyle, overlayBadgeStyle, scrimStyle,
-    rowActiveStyle, rowCountStyle, rowNameStyle, rowStyle, sectionTitleStyle, sidePanelStyle,
-    smallButtonActiveStyle, smallButtonStyle, swatchStyle, TEXT_DIM, centerMessageStyle,
-} from '../Common/previewPanelStyles';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
+import StatusPane from '../../../common/StatusPane';
 import {
     bboxGDS, bucketShapes, buildLayers, flattenGDS, parseGDS, pickDefaultTop, topCells,
     type FlatShape, type GdsLayerInfo, type GdsLibrary,
 } from './ic/gdsParser';
-import { drawLayout, IC_BG } from './ic/icDraw';
+import { drawLayout } from './ic/icDraw';
 import { buildLayerMeshes, defaultStack, disposeMeshes, type StackEntry } from './ic/gdsThree';
 import { apiFetch } from '../../../../lib/api';
 
@@ -263,7 +260,11 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, r = Math.max(b[2] - b[0], b[3] - b[1], 1);
         s.floor.position.set(cx, cy, -0.05 * exag);
         s.floor.scale.set(r * 3, r * 3, 1);
-        const grid = new THREE.GridHelper(r * 2, 24, 0x2a323d, 0x1a2027);
+        // The floor grid is scene furniture rather than part of the layout, so
+        // it takes the shared pair from `viewerPalette` instead of a sixth
+        // hand-picked one. A THREE.Color cannot read a custom property, which
+        // is why those constants exist at all.
+        const grid = new THREE.GridHelper(r * 2, 24, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         grid.rotation.x = Math.PI / 2;
         grid.position.set(cx, cy, -0.048 * exag);
         s.scene.add(grid);
@@ -290,7 +291,10 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         setGlError(null);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(Math.max(host.clientWidth, 1), Math.max(host.clientHeight, 1));
-        renderer.setClearColor(0x0b0e13, 1);
+        // The same ground `.vw-stage` paints behind the 2D canvas, so switching
+        // tabs does not switch floors. Fixed in every theme for the reason the
+        // whole `--on-media-*` family is: the model is judged against a constant.
+        renderer.setClearColor(hexToInt(STAGE.ground), 1);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         host.appendChild(renderer.domElement);
@@ -300,6 +304,9 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         const ocam = new THREE.OrthographicCamera(-1, 1, 1, -1, -10000, 10000);
         pcam.up.set(0, 0, 1);
         ocam.up.set(0, 0, 1);
+        // Lighting and the floor material below are the look of the rendered
+        // model itself — a sky/ground bounce, a warm key, a cool fill — so they
+        // are drawing data and do not follow the app's theme.
         scene.add(new THREE.HemisphereLight(0x9fb8d8, 0x0d1016, 0.78));
         const key = new THREE.DirectionalLight(0xfff2e0, 2.1);
         key.castShadow = true;
@@ -429,25 +436,24 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     ];
 
     return (
-        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: IC_BG, color: '#e6edf3', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
             {!compact && (
-                <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
-                    <CircuitBoard size={15} color="#4fc3f7" />
-                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>{filename}</span>
+                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                    <CircuitBoard size={15} />
+                    <span className="vw-bar-title">{filename}</span>
                     {gds && !narrow && (
-                        <span className="ui-text-ellipsis" style={{ color: TEXT_DIM }}>
+                        <span className="vw-bar-note ui-text-ellipsis">
                             {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
                         </span>
                     )}
-                    <div style={{ flex: 1 }} />
-                    <div style={narrow ? narrowTabRowStyle : tabRowStyle}>
+                    <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
                         <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                     </div>
-                    <div style={headerActionsStyle}>
-                    <button onClick={fitCurrent} title={t('preview.fitToScreen')} style={smallButtonStyle}>
+                    <div className="vw-bar-actions">
+                    <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(panel.open ? smallButtonActiveStyle : {}) }}>
+                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                         <PanelRight size={13} />
                     </button>
                     </div>
@@ -455,7 +461,10 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
             )}
 
             <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-                <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+                {/* Both tabs paint the layout in the GDS layers' own colours, so
+                    this rectangle is a media stage: its ground stays fixed
+                    across themes, and so does everything floating on it. */}
+                <div className="vw-stage">
                     <canvas
                         ref={canvasRef}
                         style={{ width: '100%', height: '100%', display: tab === 'layout' ? 'block' : 'none', cursor: 'grab', touchAction: 'none' }}
@@ -465,27 +474,14 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                         style={{ width: '100%', height: '100%', display: tab === '3d' ? 'block' : 'none', cursor: 'grab', overflow: 'hidden' }}
                     />
 
-                    {loading && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(11,14,19,0.85)', color: 'rgba(255,255,255,0.7)' }}>
-                            <Loader2 size={28} color="#4fc3f7" className="animate-spin" />
-                            <span>{t('preview.ic.parsingGds')}</span>
-                        </div>
-                    )}
-                    {error && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(11,14,19,0.92)', color: '#fca5a5' }}>
-                            <AlertCircle size={32} color="#ef4444" />
-                            <span>{error === 'NO_CELLS' ? t('preview.ic.noCells') : error}</span>
-                        </div>
-                    )}
+                    {loading && <StatusPane tone="loading" overlay>{t('preview.ic.parsingGds')}</StatusPane>}
+                    {error && <StatusPane tone="error" overlay>{error === 'NO_CELLS' ? t('preview.ic.noCells') : error}</StatusPane>}
                     {tab === '3d' && glError && (
-                        <div style={{ ...centerMessageStyle, color: TEXT_DIM }}>
-                            <Box size={28} />
-                            <span>{glError}</span>
-                        </div>
+                        <StatusPane overlay filled={false} stacked padded icon={<Box size={28} />}>{glError}</StatusPane>
                     )}
 
                     {!loading && !error && gds && !compact && !narrow && (
-                        <div style={{ ...overlayBadgeStyle, bottom: '12px', left: '12px' }}>
+                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
                             {tab === 'layout' ? (
                                 <>
                                     <span>{t('preview.ic.shapes', { count: gds.flat.length })}</span>
@@ -497,94 +493,101 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                 <>
                                     <span>{t('preview.ic.exaggeration')} ×{exag}</span>
                                     {meshInfo && <span>{t('preview.ic.triangles', { count: meshInfo.triangles })}</span>}
+                                    {/* Fixed amber: this warning sits on the plate
+                                        over the model, and there is no on-media
+                                        warning token — `--warning` inverts to a
+                                        dark brown that a dark plate swallows. */}
                                     {meshInfo?.clipped && <span style={{ color: '#ffb74d' }}>{t('preview.ic.clipped')}</span>}
                                 </>
                             )}
                         </div>
                     )}
                     {!loading && !error && !narrow && (
-                        <div style={hintStyle}>
+                        <div className="vw-plate vw-plate--bottom-right vw-hint">
                             {tab === 'layout' ? t('preview.ic.panZoomHint') : t('preview.ic.orbitHint')}
                         </div>
                     )}
                     {!compact && tab === 'layout' && !loading && !error && (
-                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
-                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>−</button>
+                        <div className="vw-plate" style={{ position: 'absolute', bottom: '40px', right: '12px', flexDirection: 'column', padding: 'var(--space-2)' }}>
+                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>+</button>
+                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>−</button>
                         </div>
                     )}
                     {compact && !loading && !error && (
-                        <button onClick={fitCurrent} title={t('preview.fitToScreen')} style={{ ...smallButtonStyle, position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.5)' }}>
-                            <RotateCcw size={13} />
-                        </button>
+                        <div className="vw-plate" style={{ position: 'absolute', top: '10px', right: '10px', padding: 'var(--space-2)' }}>
+                            <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="vw-media-btn">
+                                <RotateCcw size={13} />
+                            </button>
+                        </div>
                     )}
                 </div>
 
                 {panel.open && gds && (
                     <>
-                    {narrow && <div style={scrimStyle} onClick={panel.close} />}
-                    <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
+                    {narrow && <div className="vw-scrim" onClick={panel.close} />}
+                    <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
                         {tab === 'layout' ? (
                             <>
-                                <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.cells')}<span style={{ flex: 1 }} /><span>{gds.lib.cells.size}</span></div>
+                                <div className="vw-section">{t('preview.ic.cells')}<span style={{ flex: 1 }} /><span>{gds.lib.cells.size}</span></div>
                                 {gds.lib.order.filter(n => !n.startsWith('$$$')).map(name => (
                                     <div
                                         key={name}
-                                        style={{ ...rowStyle, ...(name === gds.top ? rowActiveStyle : {}) }}
+                                        className={`vw-row${name === gds.top ? ' is-active' : ''}`}
                                         onClick={() => applyTop(gds.lib, name, gds.layers)}
                                     >
-                                        <span style={rowNameStyle}>
+                                        <span className="vw-row-name">
                                             {name}
-                                            {tops.has(name) && <span style={{ marginLeft: 'var(--space-3)', fontSize: 'var(--text-1)', color: TEXT_DIM, border: '1px solid rgba(255,255,255,0.15)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>top</span>}
+                                            {tops.has(name) && <span style={{ marginLeft: 'var(--space-3)', fontSize: 'var(--text-1)', color: 'var(--text-muted)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>top</span>}
                                         </span>
-                                        <span style={rowCountStyle}>{gds.lib.cells.get(name)?.elements.length ?? 0}</span>
+                                        <span className="vw-row-count">{gds.lib.cells.get(name)?.elements.length ?? 0}</span>
                                     </div>
                                 ))}
 
-                                <div style={sectionTitleStyle}>{t('preview.ic.layers')}<span style={{ flex: 1 }} /><span>{gds.layers.size}</span></div>
+                                <div className="vw-section">{t('preview.ic.layers')}<span style={{ flex: 1 }} /><span>{gds.layers.size}</span></div>
                                 {[...gds.layers.values()].map(L => (
-                                    <div key={L.key} style={{ ...rowStyle, opacity: L.on ? 1 : 0.45 }} onClick={() => toggleLayer(L.key)}>
-                                        <span style={swatchStyle(L.color, L.on)} />
-                                        <span style={rowNameStyle}>{L.layer} / {L.dt}</span>
-                                        <span style={rowCountStyle}>{L.n}</span>
+                                    <div key={L.key} className={`vw-row${L.on ? '' : ' is-off'}`} onClick={() => toggleLayer(L.key)}>
+                                        {/* The layer's own colour, as the layout is painted. */}
+                                        <span className="vw-swatch" style={{ background: L.color }} />
+                                        <span className="vw-row-name">{L.layer} / {L.dt}</span>
+                                        <span className="vw-row-count">{L.n}</span>
                                     </div>
                                 ))}
                                 <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', padding: '0 var(--space-2)' }}>
-                                    <button style={smallButtonStyle} onClick={() => setAllLayers(true)}>{t('preview.ic.showAll')}</button>
-                                    <button style={smallButtonStyle} onClick={() => setAllLayers(false)}>{t('preview.ic.hideAll')}</button>
+                                    <button className="ui-tab-btn" onClick={() => setAllLayers(true)}>{t('preview.ic.showAll')}</button>
+                                    <button className="ui-tab-btn" onClick={() => setAllLayers(false)}>{t('preview.ic.hideAll')}</button>
                                 </div>
 
-                                <div style={sectionTitleStyle}>{t('preview.ic.info')}</div>
-                                <div style={hintTextStyle}>
-                                    <div>{t('preview.ic.library')}: <span style={{ color: '#e6edf3' }}>{gds.lib.name}</span></div>
+                                <div className="vw-section">{t('preview.ic.info')}</div>
+                                <div className="vw-note">
+                                    <div>{t('preview.ic.library')}: <span style={{ color: 'var(--text-primary)' }}>{gds.lib.name}</span></div>
                                     <div>1 DB unit = {dbuMicrons.toPrecision(4)} µm</div>
                                     <div>{t('preview.ic.cellCount', { cells: gds.lib.cells.size, shapes: gds.flat.length })}</div>
                                 </div>
                             </>
                         ) : (
                             <>
-                                <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.viewpoint')}</div>
+                                <div className="vw-section">{t('preview.ic.viewpoint')}</div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
                                     {(Object.keys(VIEWS) as ViewPreset[]).map(k => (
-                                        <button key={k} style={smallButtonStyle} onClick={() => fit3d(k)}>{t(`preview.ic.view_${k}`)}</button>
+                                        <button key={k} className="ui-tab-btn" onClick={() => fit3d(k)}>{t(`preview.ic.view_${k}`)}</button>
                                     ))}
                                 </div>
-                                <label style={checkLabelStyle}>
+                                <label className="vw-row">
                                     <input type="checkbox" checked={ortho} onChange={e => setOrtho(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
                                     {t('preview.ic.orthographic')}
                                 </label>
-                                <label style={checkLabelStyle}>
+                                <label className="vw-row">
                                     <input type="checkbox" checked={shadow} onChange={e => setShadow(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
                                     {t('preview.ic.shadows')}
                                 </label>
 
-                                <div style={sectionTitleStyle}>{t('preview.ic.exaggeration')}<span style={{ flex: 1 }} /><span>×{exag}</span></div>
+                                <div className="vw-section">{t('preview.ic.exaggeration')}<span style={{ flex: 1 }} /><span>×{exag}</span></div>
                                 <div style={{ padding: '0 var(--space-3)' }}>
                                     <input type="range" min={1} max={20} step={0.5} value={exag} onChange={e => setExag(+e.target.value)} style={{ width: '100%', accentColor: 'var(--accent-primary)' }} />
                                 </div>
 
-                                <div style={sectionTitleStyle}>{t('preview.ic.layerStack')} <span style={{ textTransform: 'none' }}>[µm]</span></div>
-                                <div style={{ display: 'flex', gap: 'var(--space-3)', padding: '0 var(--space-3) var(--space-1)', color: TEXT_DIM, fontSize: 'var(--text-1)' }}>
+                                <div className="vw-section">{t('preview.ic.layerStack')} <span style={{ textTransform: 'none' }}>[µm]</span></div>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', padding: '0 var(--space-3) var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>
                                     <span style={{ flex: 1 }}>layer / dt</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.bottomZ')}</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.thickness')}</span>
@@ -592,19 +595,20 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                 {[...gds.layers.values()].map(L => {
                                     const st = stack.get(L.key) || { z: 0, t: 0.3, on: true };
                                     return (
-                                        <div key={L.key} style={{ ...rowStyle, opacity: st.on ? 1 : 0.45, cursor: 'default' }}>
-                                            <span style={{ ...swatchStyle(L.color, st.on), cursor: 'pointer' }} onClick={() => updateStack(L.key, { on: !st.on })} />
-                                            <span style={{ ...rowNameStyle, cursor: 'pointer' }} onClick={() => updateStack(L.key, { on: !st.on })}>{L.key}</span>
-                                            <input type="number" step={0.05} value={st.z} style={numberInputStyle} onChange={e => updateStack(L.key, { z: +e.target.value || 0 })} />
-                                            <input type="number" step={0.05} min={0.01} value={st.t} style={numberInputStyle} onChange={e => updateStack(L.key, { t: Math.max(0.01, +e.target.value || 0.01) })} />
+                                        <div key={L.key} className={`vw-row${st.on ? '' : ' is-off'}`} style={{ cursor: 'default' }}>
+                                            {/* The layer's own colour, as the model is extruded. */}
+                                            <span className="vw-swatch" style={{ background: L.color, cursor: 'pointer' }} onClick={() => updateStack(L.key, { on: !st.on })} />
+                                            <span className="vw-row-name" style={{ cursor: 'pointer' }} onClick={() => updateStack(L.key, { on: !st.on })}>{L.key}</span>
+                                            <input type="number" step={0.05} value={st.z} className="vw-field vw-field--numeric" onChange={e => updateStack(L.key, { z: +e.target.value || 0 })} />
+                                            <input type="number" step={0.05} min={0.01} value={st.t} className="vw-field vw-field--numeric" onChange={e => updateStack(L.key, { t: Math.max(0.01, +e.target.value || 0.01) })} />
                                         </div>
                                     );
                                 })}
                                 <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', padding: '0 var(--space-2)' }}>
-                                    <button style={smallButtonStyle} onClick={resetStack}><RotateCcw size={12} /> {t('preview.ic.resetDefaults')}</button>
-                                    <button style={smallButtonStyle} onClick={() => fit3d()}><Maximize2 size={12} /> {t('preview.fitToScreen')}</button>
+                                    <button className="ui-tab-btn" onClick={resetStack}><RotateCcw size={12} /> {t('preview.ic.resetDefaults')}</button>
+                                    <button className="ui-tab-btn" onClick={() => fit3d()}><Maximize2 size={12} /> {t('preview.fitToScreen')}</button>
                                 </div>
-                                <div style={{ ...hintTextStyle, marginTop: 'var(--space-4)' }}>{t('preview.ic.stackNote')}</div>
+                                <div className="vw-note" style={{ marginTop: 'var(--space-4)' }}>{t('preview.ic.stackNote')}</div>
                             </>
                         )}
                     </aside>

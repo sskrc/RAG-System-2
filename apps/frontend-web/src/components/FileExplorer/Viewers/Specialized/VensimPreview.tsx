@@ -5,11 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import {
-    centerMessageStyle, checkLabelStyle, drawerPanelStyle, headerBarStyle, hintStyle, hintTextStyle, headerActionsStyle, narrowHeaderStyle, narrowTabRowStyle, numberInputStyle, tabRowStyle, overlayBadgeStyle,
-    PANEL_BORDER, rowActiveStyle, rowCountStyle, rowNameStyle, rowStyle, scrimStyle, searchInputStyle, sectionTitleStyle,
-    sidePanelStyle, smallButtonActiveStyle, smallButtonStyle, TEXT_DIM, TEXT_MAIN,
-} from '../Common/previewPanelStyles';
+import StatusPane from '../../../common/StatusPane';
 import { decodeMdl, exprText, looksLikeMdl, norm, parseMDL, type GraphDef, type MdlModel, type MdlVar, type VarObj, type VarRole } from './vensim/mdlModel';
 import { compileModel, runSim, SeriesCache, type CompiledSim, type IntegrationMethod } from './vensim/mdlSim';
 import { C, diagramBBox, drawDiagram, drawPanels, fmt, graphPanels, hitTest, niceTicks, SERIES_COLORS, type ChartPanel } from './vensim/vensimDraw';
@@ -28,21 +24,46 @@ interface VensimPreviewProps {
 
 type Tab = 'diagram' | 'graph' | 'table' | 'eq' | 'src';
 
+/**
+ * The colour a variable's role badge is drawn in.
+ *
+ * Drawing data, not chrome: these are the same values `vensimDraw` paints the
+ * corresponding boxes on the diagram with, so the badge in the panel and the
+ * shape on the canvas have to agree. Tokenising them would break that
+ * agreement, which is the whole point of the badge.
+ */
 const ROLE_COLORS: Record<VarRole, string> = { stock: C.stock, flow: '#bcc6d4', aux: C.dim, const: C.const, lookup: '#9085e9' };
-const MONO = 'var(--font-mono), ui-monospace, Consolas, monospace';
+
+/**
+ * Error / warning text for a message that floats over the DIAGRAM.
+ *
+ * The canvas paints its own fixed ground in every theme, so a message on top of
+ * it belongs to the `--on-media-*` family and stays fixed with it: `--danger`
+ * on `--danger-soft` is dark red on near-transparent red, which over a
+ * near-black canvas is unreadable. There are no on-media status tokens, so
+ * these two are the light-on-dark values the diagram already used.
+ */
+const ON_MEDIA_ERR = '#ffb3b3';
+const ON_MEDIA_WARN = '#ffd9a3';
 
 const badgeStyle = (color: string): React.CSSProperties => ({
     display: 'inline-block', padding: '0 var(--space-3)', border: `1px solid ${color}`, borderRadius: 'var(--radius-1)', color, fontSize: 'var(--text-1)', lineHeight: 'var(--leading-loose)', marginLeft: 'var(--space-3)', verticalAlign: 'middle', whiteSpace: 'nowrap',
 });
+/**
+ * A block the viewer prints about the model: a compile error, a units warning,
+ * "simulation finished". Chrome — the app reporting on itself — so it takes the
+ * status tokens rather than the diagram's palette.
+ */
 const msgStyle = (kind: 'err' | 'warn' | 'ok'): React.CSSProperties => ({
     margin: 'var(--space-3) var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-    background: kind === 'err' ? 'rgba(230,103,103,.12)' : kind === 'warn' ? 'rgba(255,183,77,.1)' : 'rgba(63,160,63,.1)',
-    border: `1px solid ${kind === 'err' ? 'rgba(230,103,103,.4)' : kind === 'warn' ? 'rgba(255,183,77,.4)' : 'rgba(63,160,63,.35)'}`,
-    color: kind === 'err' ? '#ffb3b3' : kind === 'warn' ? '#ffd9a3' : '#b9e8b9',
+    background: kind === 'err' ? 'var(--danger-soft)' : kind === 'warn' ? 'var(--warning-soft)' : 'var(--success-soft)',
+    border: `1px solid ${kind === 'err' ? 'var(--danger-border)' : kind === 'warn' ? 'var(--warning-border)' : 'var(--success-border)'}`,
+    color: kind === 'err' ? 'var(--danger)' : kind === 'warn' ? 'var(--warning)' : 'var(--success)',
 });
+/** `color` is a series colour (drawing data) when the chip is one of the plotted ones. */
 const chipStyle = (on: boolean, color?: string): React.CSSProperties => ({
-    padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-3)', border: `1px solid ${on ? (color || 'var(--accent-primary)') : 'rgba(255,255,255,0.15)'}`,
-    color: on ? '#fff' : TEXT_DIM, cursor: 'pointer', fontSize: 'var(--text-2)', userSelect: 'none', background: on ? 'rgba(129,140,248,0.12)' : 'transparent', whiteSpace: 'nowrap',
+    padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-3)', border: `1px solid ${on ? (color || 'var(--accent-primary)') : 'var(--border-color)'}`,
+    color: on ? 'var(--text-primary)' : 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--text-2)', userSelect: 'none', background: on ? 'var(--accent-soft)' : 'transparent', whiteSpace: 'nowrap',
 });
 
 const FUNCS = new Set(['integ', 'if then else', 'min', 'max', 'abs', 'exp', 'ln', 'log', 'sqrt', 'sin', 'cos', 'tan', 'integer', 'modulo', 'step', 'pulse', 'pulse train', 'ramp', 'zidz', 'xidz', 'smooth', 'smoothi', 'smooth3', 'smooth3i', 'delay1', 'delay1i', 'delay3', 'delay3i', 'delay fixed', 'initial', 'active initial', 'with lookup', 'random uniform', 'random normal', 'sample if true', 'power', 'lookup extrapolate', 'a function of']);
@@ -56,11 +77,15 @@ function highlightExpr(m: MdlModel, text: string): React.ReactNode[] {
         if (mm.index > last) out.push(text.slice(last, mm.index));
         if (mm[1] !== undefined) {
             const k = norm(mm[1]);
-            if (m.vars.has(k)) out.push(<span key={i++} style={{ color: '#89ddff' }}>{mm[1]}</span>);
-            else if (FUNCS.has(k)) out.push(<span key={i++} style={{ color: '#ffb74d' }}>{mm[1]}</span>);
+            // An equation is the file speaking, so the three things this
+            // distinguishes are syntax roles: a reference to another variable
+            // is the identifier role, a Vensim builtin the function role, a
+            // literal the number role.
+            if (m.vars.has(k)) out.push(<span key={i++} className="vw-syn-key">{mm[1]}</span>);
+            else if (FUNCS.has(k)) out.push(<span key={i++} className="vw-syn-function">{mm[1]}</span>);
             else out.push(mm[1]);
         } else {
-            out.push(<span key={i++} style={{ color: '#c3e88d' }}>{mm[2]}</span>);
+            out.push(<span key={i++} className="vw-syn-number">{mm[2]}</span>);
         }
         last = mm.index + mm[0].length;
     }
@@ -103,7 +128,9 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, W, H);
         if (!times || !panels.length) {
-            ctx.fillStyle = '#8d99a9'; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            // The chart's own dim ink; a canvas cannot read a custom property,
+            // and this is the same value the axes and labels are drawn in.
+            ctx.fillStyle = C.dim; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillText(emptyText, W / 2, H / 2);
             geoRef.current = null;
             return;
@@ -130,10 +157,10 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
     };
 
     return (
-        <div style={{ background: 'var(--surface-color)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-5) var(--space-4)' }}>
+        <div className="vw-card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
                 <h2 style={{ margin: 0, fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{title}</h2>
-                {subtitle && <small style={{ color: TEXT_DIM }}>{subtitle}</small>}
+                {subtitle && <small style={{ color: 'var(--text-muted)' }}>{subtitle}</small>}
                 <div style={{ flex: 1 }} />
                 {legend}
             </div>
@@ -147,16 +174,20 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
                     onClick={e => { const i = idxAt(e); if (i !== null) onCursor(i); }}
                 />
                 {hover !== null && tip && times && (
+                    // Chrome, not on-media: the plot is drawn on a transparent
+                    // canvas over this card, so what is behind the tooltip is
+                    // the card's own surface rather than the file's pixels.
                     <div style={{
                         position: 'absolute', left: Math.min(tip.x + 14, Math.max(0, wrapWidth - 190)), top: Math.max(4, tip.y - 20),
-                        pointerEvents: 'none', background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)',
+                        pointerEvents: 'none', background: 'var(--panel-strong)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)',
                         fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', zIndex: 3,
                     }}>
-                        <div style={{ color: TEXT_DIM, marginBottom: 'var(--space-1)' }}>Time = <b style={{ color: TEXT_MAIN }}>{fmt(times[hover])}</b></div>
+                        <div style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-1)' }}>Time = <b style={{ color: 'var(--text-primary)' }}>{fmt(times[hover])}</b></div>
                         {panels.flatMap(p => p.series.filter(s => !s.off)).map(s => (
                             <div key={s.key} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                {/* The series' own colour, as plotted. */}
                                 <span style={{ width: '8px', height: '8px', borderRadius: 'var(--radius-1)', background: s.color, flex: '0 0 auto' }} />
-                                <span style={{ flex: 1, color: TEXT_DIM, marginRight: 'var(--space-4)' }}>{s.name}</span>
+                                <span style={{ flex: 1, color: 'var(--text-muted)', marginRight: 'var(--space-4)' }}>{s.name}</span>
                                 <b>{fmt(s.data[hover])}</b>
                             </div>
                         ))}
@@ -430,26 +461,30 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
 
     if (notMdl !== null) {
         return (
-            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.canvas, color: '#e7ecf2' }}>
-                <div style={{ ...headerBarStyle, color: '#ffb74d' }}><AlertCircle size={15} /> {t('preview.vensim.notMdl')}</div>
-                <pre style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', fontFamily: MONO, fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM }}>{notMdl}</pre>
+            <div className="vw-shell">
+                {/* The viewer apologising for the file rather than titling it. */}
+                <div className="vw-bar" style={{ color: 'var(--warning)' }}><AlertCircle size={15} /> {t('preview.vensim.notMdl')}</div>
+                <pre className="vw-code vw-scroll" style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', lineHeight: 'var(--leading-normal)' }}>{notMdl}</pre>
             </div>
         );
     }
 
     const renderDiagram = () => (
-        <div style={{ position: 'absolute', inset: 0 }}>
+        // The sketch is drawn in Vensim's own palette, so this rectangle is a
+        // media stage: its ground and everything floating on it stay fixed
+        // across themes, because what is behind them is the file's picture.
+        <div className="vw-stage" style={{ position: 'absolute', inset: 0 }}>
             <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: hover ? 'pointer' : 'grab', touchAction: 'none' }} />
             {model && model.views.length > 1 && (
-                <div style={{ position: 'absolute', right: '10px', top: '10px', display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '60%' }}>
+                <div className="vw-plate" style={{ position: 'absolute', right: '10px', top: '10px', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '60%' }}>
                     {model.views.map((v, i) => (
-                        <button key={i} style={{ ...smallButtonStyle, background: 'rgba(0,0,0,0.5)', ...(i === viewIdx ? smallButtonActiveStyle : {}) }} onClick={() => { setViewIdx(i); viewRef.current.touched = false; requestAnimationFrame(() => fit(diagramBBox(v))); }}>{v.name}</button>
+                        <button key={i} className={`vw-media-btn${i === viewIdx ? ' is-active' : ''}`} onClick={() => { setViewIdx(i); viewRef.current.touched = false; requestAnimationFrame(() => fit(diagramBBox(v))); }}>{v.name}</button>
                     ))}
                 </div>
             )}
             {(errors.length > 0 || simError) && !loading && (
                 <div style={{ position: 'absolute', left: '10px', right: '10px', top: '10px', pointerEvents: 'none' }}>
-                    <div style={{ ...msgStyle(errors.length ? 'err' : 'warn'), margin: 0, display: 'inline-block', maxWidth: '100%' }}>
+                    <div className="vw-plate" style={{ display: 'inline-block', maxWidth: '100%', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: errors.length ? ON_MEDIA_ERR : ON_MEDIA_WARN }}>
                         {errors.length ? `${t('preview.vensim.cannotSimulate')}: ${errors[0]}${errors.length > 1 ? ` … +${errors.length - 1}` : ''}` : simError}
                     </div>
                 </div>
@@ -460,26 +495,32 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 const left = hover.sp[0] + 16 > w - 300 ? Math.max(4, hover.sp[0] - 300) : hover.sp[0] + 16;
                 const top = hover.sp[1] + 16 > h - 140 ? Math.max(4, hover.sp[1] - 140) : hover.sp[1] + 16;
                 return (
-                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', boxShadow: 'var(--shadow-md)' }}>
+                    // A multi-line readout on the stage. `.vw-plate` is a
+                    // single-line flex pill, so this one keeps its own box and
+                    // takes the `--on-media-*` values directly: the theme must
+                    // not lighten it, because the diagram behind it does not.
+                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'var(--on-media-plate-strong)', border: '1px solid var(--on-media-border)', borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', color: 'var(--on-media-text)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', boxShadow: 'var(--shadow-md)' }}>
                         <b>{hover.o.name}</b>
                         {v ? (
                             <>
                                 <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
-                                {v.units && <span style={{ color: TEXT_DIM }}> {v.units}</span>}
-                                <div style={{ fontFamily: MONO, fontSize: 'var(--text-2)', color: '#c3e88d', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 'var(--space-1)' }}>{v.kind === 'stock' ? `INTEG(${exprText(v.eqText)})` : v.eqText}</div>
+                                {v.units && <span style={{ color: 'var(--on-media-text-muted)' }}> {v.units}</span>}
+                                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 'var(--space-1)' }}>{v.kind === 'stock' ? `INTEG(${exprText(v.eqText)})` : v.eqText}</div>
                                 {v.err && <div style={{ color: C.neg }}>{v.err}</div>}
                                 {sc && sc.has(v.key) && <div>t = {fmt(sc.times[cursor])}: <span style={{ color: C.sel, fontVariantNumeric: 'tabular-nums' }}>{fmt(sc.valueAt(v.key, cursor))}</span></div>}
-                                {v.comment && <div style={{ color: TEXT_DIM }}>{v.comment}</div>}
+                                {v.comment && <div style={{ color: 'var(--on-media-text-muted)' }}>{v.comment}</div>}
                             </>
-                        ) : <div style={{ color: TEXT_DIM }}>{hover.o.bits === 2 ? t('preview.vensim.shadowVar') : t('preview.vensim.undefinedEq')}</div>}
+                        ) : <div style={{ color: 'var(--on-media-text-muted)' }}>{hover.o.bits === 2 ? t('preview.vensim.shadowVar') : t('preview.vensim.undefinedEq')}</div>}
                     </div>
                 );
             })()}
             {sc && !compact && (
-                <div style={{ position: 'absolute', left: '50%', bottom: '12px', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-5)', width: 'min(560px, calc(100% - 24px))' }}>
-                    <button onClick={togglePlay} title={t(playing ? 'preview.vensim.pause' : 'preview.vensim.play')} style={{ ...smallButtonStyle, width: '30px', height: '26px', justifyContent: 'center', padding: 0 }}>
+                <div className="vw-plate vw-plate--bottom" style={{ width: 'min(560px, calc(100% - 24px))' }}>
+                    <button onClick={togglePlay} title={t(playing ? 'preview.vensim.pause' : 'preview.vensim.play')} className="vw-media-btn" style={{ width: '30px', height: '26px' }}>
                         {playing ? <Pause size={13} /> : <Play size={13} />}
                     </button>
+                    {/* `C.sel` is the amber the canvas draws the time cursor in:
+                        the slider and the readout name the same instant. */}
                     <input type="range" min={0} max={sc.results.nsave - 1} value={cursor} step={1} onChange={e => { setPlaying(false); setCursorManual(+e.target.value); }} style={{ flex: 1, accentColor: C.sel, margin: 0 }} />
                     <div style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', minWidth: '110px', textAlign: 'right', fontSize: 'var(--text-2)' }}>
                         t = <b style={{ color: C.sel }}>{fmt(sc.times[cursor])}</b>{timeUnits ? ` ${timeUnits}` : ''}
@@ -487,7 +528,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 </div>
             )}
             {!compact && !narrow && model && (
-                <div style={{ ...overlayBadgeStyle, left: '12px', bottom: sc ? '56px' : '12px' }}>
+                <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ bottom: sc ? '56px' : '12px', pointerEvents: 'none' }}>
                     <span>{t('preview.vensim.stocks')} {stockCount}</span>
                     <span>{t('preview.vensim.flows')} {flowCount}</span>
                     <span>{t('preview.vensim.variables')} {model.vars.size}</span>
@@ -495,11 +536,11 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     {status && <span>X {status.x.toFixed(0)} Y {status.y.toFixed(0)}</span>}
                 </div>
             )}
-            {!narrow && <div style={{ ...hintStyle, bottom: sc && !compact ? '56px' : '12px' }}>{t('preview.vensim.panZoomHint')}</div>}
+            {!narrow && <div className="vw-plate vw-plate--bottom-right vw-hint" style={{ bottom: sc && !compact ? '56px' : '12px' }}>{t('preview.vensim.panZoomHint')}</div>}
             {!compact && (
-                <div style={{ position: 'absolute', top: model && model.views.length > 1 ? '48px' : '12px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                    <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
-                    <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>−</button>
+                <div className="vw-plate" style={{ position: 'absolute', top: model && model.views.length > 1 ? '48px' : '12px', right: '12px', flexDirection: 'column', padding: 'var(--space-2)' }}>
+                    <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>+</button>
+                    <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>−</button>
                 </div>
             )}
         </div>
@@ -523,7 +564,9 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         title={t('preview.vensim.custom')} subtitle={t('preview.vensim.customHint')}
                         panels={customPanels} times={times} cursor={cursor} onCursor={setCursorManual} emptyText={empty} xlabel={xlabel}
                         legend={(
-                            <label style={{ ...checkLabelStyle, padding: '0 var(--space-2)' }}>
+                            // Not `.vw-row`: a row is full width, and this one
+                            // sits in a card's header beside the title.
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: '0 var(--space-2)', cursor: 'pointer', color: 'var(--text-muted)' }}>
                                 <input type="checkbox" checked={customOverlay} onChange={e => setCustomOverlay(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
                                 {t('preview.vensim.overlayAxes')}
                             </label>
@@ -547,6 +590,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     return (
                                         <span key={id} onClick={() => setGraphOff(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                                             style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', opacity: off ? 0.4 : 1, fontSize: 'var(--text-2)', userSelect: 'none' }}>
+                                            {/* The series' own colour, as plotted. */}
                                             <span style={{ width: '14px', height: '3px', borderRadius: 'var(--radius-1)', background: col }} />
                                             {model.vars.get(gv.key)?.name ?? gv.name}
                                         </span>
@@ -559,7 +603,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                 legend={legend} panels={panels} times={times} cursor={cursor} onCursor={setCursorManual} emptyText={empty} xlabel={xlabel} />
                         );
                     })}
-                    {!model.graphs.length && <div style={hintTextStyle}>{t('preview.vensim.noGraphDefs')}</div>}
+                    {!model.graphs.length && <div className="vw-note">{t('preview.vensim.noGraphDefs')}</div>}
                 </div>
             </div>
         );
@@ -567,7 +611,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
 
     const renderTable = () => {
         if (!model) return null;
-        if (!sc) return <div style={{ ...centerMessageStyle, color: TEXT_DIM }}>{t('preview.vensim.noResults')}</div>;
+        if (!sc) return <StatusPane overlay filled={false} padded>{t('preview.vensim.noResults')}</StatusPane>;
         const r = sc.results;
         const rows: number[] = [];
         for (let i = 0; i < r.nsave; i += tableStride) rows.push(i);
@@ -582,25 +626,31 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             }}>{v.name}</span>
                         ))}
                     </div>
-                    <select value={tableStride} onChange={e => setTableStride(+e.target.value)} style={{ ...numberInputStyle, width: 'auto', textAlign: 'left' }}>
+                    <select value={tableStride} onChange={e => setTableStride(+e.target.value)} className="vw-field" style={{ textAlign: 'left' }}>
                         {[1, 2, 5, 10, 20].map(n => <option key={n} value={n}>{n === 1 ? t('preview.vensim.allRows') : t('preview.vensim.everyNRows', { count: n })}</option>)}
                     </select>
-                    <button style={smallButtonStyle} onClick={() => { navigator.clipboard.writeText(tableCSV()).then(() => setFlash(t('preview.vensim.copied')), () => setFlash(t('preview.vensim.copyFailed'))); }}>{t('preview.vensim.copyCsv')}</button>
-                    <button style={smallButtonStyle} onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tableCSV()], { type: 'text/csv' })); a.download = filename.replace(/\.mdl$/i, '') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>{t('preview.vensim.downloadCsv')}</button>
+                    <button className="ui-tab-btn" onClick={() => { navigator.clipboard.writeText(tableCSV()).then(() => setFlash(t('preview.vensim.copied')), () => setFlash(t('preview.vensim.copyFailed'))); }}>{t('preview.vensim.copyCsv')}</button>
+                    <button className="ui-tab-btn" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tableCSV()], { type: 'text/csv' })); a.download = filename.replace(/\.mdl$/i, '') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>{t('preview.vensim.downloadCsv')}</button>
                 </div>
-                <div style={{ flex: 1, overflow: 'auto', padding: '0 var(--space-5) var(--space-5)' }}>
-                    <table style={{ borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' }}>
+                <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', padding: '0 var(--space-5) var(--space-5)' }}>
+                    <table className="vw-table vw-table--numeric" style={{ width: 'auto', whiteSpace: 'nowrap' }}>
                         <thead>
                             <tr>
-                                <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 2, background: '#161b23', color: TEXT_DIM, padding: 'var(--space-1) var(--space-4)', textAlign: 'left', borderBottom: PANEL_BORDER }}>Time{timeUnits ? ` (${timeUnits})` : ''}</th>
-                                {effectiveTableVars.map(k => <th key={k} style={{ position: 'sticky', top: 0, zIndex: 1, background: '#161b23', color: TEXT_DIM, padding: 'var(--space-1) var(--space-4)', textAlign: 'right', borderBottom: PANEL_BORDER, fontWeight: 'var(--weight-semibold)' }}>{model.vars.get(k)!.name}</th>)}
+                                {/* The time column is frozen as well as sticky, so
+                                    it needs the head's own opaque fill to cover the
+                                    cells scrolling under it. */}
+                                <th style={{ left: 0, zIndex: 2, background: 'var(--viewer-bar)' }}>Time{timeUnits ? ` (${timeUnits})` : ''}</th>
+                                {effectiveTableVars.map(k => <th key={k} style={{ textAlign: 'right' }}>{model.vars.get(k)!.name}</th>)}
                             </tr>
                         </thead>
                         <tbody>
                             {rows.map(i => (
-                                <tr key={i} onClick={() => setCursorManual(i)} style={{ background: i === cursor ? 'rgba(255,183,77,.12)' : undefined, cursor: 'pointer' }}>
-                                    <td style={{ position: 'sticky', left: 0, background: i === cursor ? '#2a2620' : C.canvas, color: TEXT_DIM, padding: 'var(--space-1) var(--space-4)', borderBottom: '1px solid var(--surface-hover)' }}>{fmt(r.times[i])}</td>
-                                    {effectiveTableVars.map(k => <td key={k} style={{ padding: 'var(--space-1) var(--space-4)', textAlign: 'right', borderBottom: '1px solid var(--surface-hover)' }}>{fmt(sc.valueAt(k, i))}</td>)}
+                                // The cursor row marks the instant the charts draw
+                                // their amber cursor at, so it carries the warning
+                                // wash rather than a neutral selection tint.
+                                <tr key={i} onClick={() => setCursorManual(i)} style={{ background: i === cursor ? 'var(--warning-soft)' : undefined, cursor: 'pointer' }}>
+                                    <td style={{ position: 'sticky', left: 0, background: 'var(--viewer-bar)', color: 'var(--text-muted)' }}>{fmt(r.times[i])}</td>
+                                    {effectiveTableVars.map(k => <td key={k} style={{ textAlign: 'right' }}>{fmt(sc.valueAt(k, i))}</td>)}
                                 </tr>
                             ))}
                         </tbody>
@@ -624,23 +674,26 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         if (!list.length) return null;
                         return (
                             <div key={role}>
-                                <h2 style={{ ...sectionTitleStyle, fontSize: 'var(--text-2)', margin: 'var(--space-6) 0 var(--space-4)' }}>{title} ({list.length})</h2>
+                                <h2 className="vw-section" style={{ fontSize: 'var(--text-2)', margin: 'var(--space-6) 0 var(--space-4)' }}>{title} ({list.length})</h2>
                                 {list.map(v => (
-                                    <div key={v.key} id={`vensim-eq-${v.key}`} style={{ padding: 'var(--space-4) var(--space-5)', border: `1px solid ${v.key === sel ? C.sel : 'rgba(255,255,255,0.1)'}`, borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-3)', background: 'var(--surface-color)' }}>
+                                    // `C.sel` for the selected card: the same amber
+                                    // the canvas outlines the selected shape in, so
+                                    // the two views agree on what is selected.
+                                    <div key={v.key} id={`vensim-eq-${v.key}`} className="vw-card" style={{ padding: 'var(--space-4) var(--space-5)', borderColor: v.key === sel ? C.sel : undefined, borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-3)' }}>
                                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                             <span style={{ fontWeight: 'var(--weight-semibold)', cursor: 'pointer' }} onClick={() => { selectVar(v.key); setTab('diagram'); focusVar(v.key); }}>{v.name}</span>
                                             <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
-                                            {v.range && <span style={badgeStyle('rgba(255,255,255,0.3)')}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
+                                            {v.range && <span style={badgeStyle('var(--border-strong)')}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
                                             {sc && sc.has(v.key) && <span style={badgeStyle(C.sel)}>t={fmt(sc.times[cursor])}: {fmt(sc.valueAt(v.key, cursor))}</span>}
-                                            <span style={{ color: TEXT_DIM, fontSize: 'var(--text-2)', marginLeft: 'auto' }}>{v.units}</span>
+                                            <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginLeft: 'auto' }}>{v.units}</span>
                                         </div>
-                                        <div style={{ fontFamily: MONO, fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 'var(--space-1)' }}>
+                                        <div className="vw-code" style={{ lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 'var(--space-1)' }}>
                                             = {v.kind === 'stock' ? <>INTEG( {highlightExpr(model, exprText(v.eqText))} )</> : highlightExpr(model, v.eqText)}
                                         </div>
                                         {v.err && <div style={{ ...msgStyle('err'), margin: 'var(--space-2) 0 0' }}>{v.err}</div>}
-                                        {v.comment && <div style={{ color: TEXT_DIM, fontSize: 'var(--text-2)', marginTop: 'var(--space-1)', whiteSpace: 'pre-wrap' }}>{v.comment}</div>}
+                                        {v.comment && <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)', whiteSpace: 'pre-wrap' }}>{v.comment}</div>}
                                         {(v.deps.size > 0 || v.usedBy.size > 0) && (
-                                            <div style={{ color: TEXT_DIM, fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
+                                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
                                                 {v.deps.size > 0 && <>{t('preview.vensim.uses')}: {[...v.deps].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span style={{ cursor: 'pointer' }} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
                                                 {v.deps.size > 0 && v.usedBy.size > 0 && '  ·  '}
                                                 {v.usedBy.size > 0 && <>→ {t('preview.vensim.affects')}: {[...v.usedBy].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span style={{ cursor: 'pointer' }} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
@@ -662,15 +715,19 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         const eq = si >= 0 ? model.src.slice(0, si) : model.src;
         const sk = si >= 0 ? model.src.slice(si) : '';
         return (
-            <pre style={{ position: 'absolute', inset: 0, margin: 0, padding: 'var(--space-6)', overflow: 'auto', fontFamily: MONO, fontSize: 'var(--text-2)', lineHeight: 'var(--leading-loose)', whiteSpace: 'pre', color: '#e7ecf2' }}>
+            <pre className="vw-code vw-scroll" style={{ position: 'absolute', inset: 0, margin: 0, padding: 'var(--space-6)', overflow: 'auto', lineHeight: 'var(--leading-loose)', whiteSpace: 'pre' }}>
+                {/* A `~` line carries the units and documentation, a `{...}` line
+                    a macro or group marker, and everything after the sketch
+                    delimiter is the drawing, not the model. All three are
+                    commentary around the equations, so all three take the one
+                    comment role rather than the three separate greys they had —
+                    none of which had a light value. */}
                 {eq.split('\n').map((line, i) => {
                     const tl = line.trim();
-                    let color: string | undefined;
-                    if (tl.startsWith('~')) color = '#8d99a9';
-                    else if (tl.startsWith('{')) color = '#6b7a8d';
-                    return <React.Fragment key={i}><span style={{ color }}>{line}</span>{'\n'}</React.Fragment>;
+                    const cls = tl.startsWith('~') || tl.startsWith('{') ? 'vw-syn-comment' : undefined;
+                    return <React.Fragment key={i}><span className={cls}>{line}</span>{'\n'}</React.Fragment>;
                 })}
-                <span style={{ color: '#55606e' }}>{sk}</span>
+                <span className="vw-syn-comment">{sk}</span>
             </pre>
         );
     };
@@ -678,29 +735,29 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     const renderPanel = () => {
         if (!model) return null;
         return (
-            <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
-                <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>
+            <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                <div className="vw-section">
                     {t('preview.vensim.simulation')}<span style={{ flex: 1 }} />
                     {sc && <span style={{ textTransform: 'none' }}>{t('preview.vensim.rows', { count: sc.results.nsave })} / {sc.results.ms.toFixed(1)} ms</span>}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 'var(--space-2) var(--space-4)', alignItems: 'center', padding: '0 var(--space-2)' }}>
                     {([['INITIAL TIME', 'initial time', 0], ['FINAL TIME', 'final time', 100], ['TIME STEP', 'time step', 1], ['SAVEPER', 'saveper', 1]] as [string, string, number][]).map(([label, key, dflt]) => (
                         <React.Fragment key={key}>
-                            <label style={{ color: TEXT_DIM, fontSize: 'var(--text-2)' }}>{label}{model.vars.get(key)?.units ? ` (${model.vars.get(key)!.units})` : ''}</label>
-                            <input type="number" step="any" defaultValue={ctlValue(key, dflt)} key={`${key}-${ctlValue(key, dflt)}`} style={{ ...numberInputStyle, width: '96px' }}
+                            <label style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{label}{model.vars.get(key)?.units ? ` (${model.vars.get(key)!.units})` : ''}</label>
+                            <input type="number" step="any" defaultValue={ctlValue(key, dflt)} key={`${key}-${ctlValue(key, dflt)}`} className="vw-field vw-field--numeric" style={{ width: '96px' }}
                                 onBlur={e => { const x = parseFloat(e.target.value); if (Number.isFinite(x) && x !== ctlValue(key, dflt)) { setCursorAuto(true); setOverride(key, x); } }}
                                 onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
                         </React.Fragment>
                     ))}
-                    <label style={{ color: TEXT_DIM, fontSize: 'var(--text-2)' }}>{t('preview.vensim.integration')}</label>
-                    <select value={method} onChange={e => setMethod(e.target.value as IntegrationMethod)} style={{ ...numberInputStyle, width: '96px', textAlign: 'left' }}>
+                    <label style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{t('preview.vensim.integration')}</label>
+                    <select value={method} onChange={e => setMethod(e.target.value as IntegrationMethod)} className="vw-field" style={{ width: '96px', textAlign: 'left' }}>
                         <option value="euler">Euler</option>
                         <option value="rk4">RK4</option>
                     </select>
                 </div>
                 <div style={{ marginTop: 'var(--space-2)' }}>
-                    <label style={checkLabelStyle}><input type="checkbox" checked={showSpark} onChange={e => setShowSpark(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />{t('preview.vensim.showSparklines')}</label>
-                    <label style={checkLabelStyle}><input type="checkbox" checked={showVals} onChange={e => setShowVals(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />{t('preview.vensim.showValues')}</label>
+                    <label className="vw-row"><input type="checkbox" checked={showSpark} onChange={e => setShowSpark(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />{t('preview.vensim.showSparklines')}</label>
+                    <label className="vw-row"><input type="checkbox" checked={showVals} onChange={e => setShowVals(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />{t('preview.vensim.showValues')}</label>
                 </div>
                 {errors.length > 0 && <div style={msgStyle('err')}>{t('preview.vensim.cannotSimulate')}:{'\n'}{errors.slice(0, 8).join('\n')}{errors.length > 8 ? `\n… +${errors.length - 8}` : ''}</div>}
                 {!errors.length && simError && <div style={msgStyle('warn')}>{simError}</div>}
@@ -709,9 +766,9 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
 
                 {params.length > 0 && (
                     <>
-                        <div style={sectionTitleStyle}>
+                        <div className="vw-section">
                             {t('preview.vensim.parameters')}<span style={{ flex: 1 }} />
-                            <button style={{ ...smallButtonStyle, padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }} onClick={() => { setOverrides(prev => { const n = new Map(prev); for (const v of params) n.delete(v.key); return n; }); setCursorAuto(true); }}>
+                            <button className="ui-tab-btn" style={{ padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }} onClick={() => { setOverrides(prev => { const n = new Map(prev); for (const v of params) n.delete(v.key); return n; }); setCursorAuto(true); }}>
                                 <RotateCcw size={10} /> {t('preview.reset')}
                             </button>
                         </div>
@@ -726,11 +783,14 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             return (
                                 <div key={v.key} style={{ padding: 'var(--space-2) var(--space-2) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                        <span title={v.comment || ''} style={{ ...rowNameStyle, cursor: 'pointer', color: changed ? C.const : undefined }} onClick={() => { selectVar(v.key); focusVar(v.key); }}>{v.name}</span>
-                                        <input type="number" step="any" value={+val.toPrecision(8)} style={{ ...numberInputStyle, width: '84px' }} onChange={e => { setCursorAuto(true); setOverride(v.key, parseFloat(e.target.value)); }} />
+                                        {/* `C.const` is the colour the canvas draws a
+                                            constant in, so an overridden parameter
+                                            reads the same in the list as in the sketch. */}
+                                        <span title={v.comment || ''} className="vw-row-name" style={{ cursor: 'pointer', color: changed ? C.const : undefined }} onClick={() => { selectVar(v.key); focusVar(v.key); }}>{v.name}</span>
+                                        <input type="number" step="any" value={+val.toPrecision(8)} className="vw-field vw-field--numeric" style={{ width: '84px' }} onChange={e => { setCursorAuto(true); setOverride(v.key, parseFloat(e.target.value)); }} />
                                     </div>
                                     <input type="range" min={lo} max={hi} step={st} value={val} onChange={e => { setCursorAuto(true); setOverride(v.key, +e.target.value); }} style={{ width: '100%', margin: 'var(--space-2) 0 0', accentColor: C.const, height: '16px' }} />
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: TEXT_DIM, fontSize: 'var(--text-1)', fontVariantNumeric: 'tabular-nums', marginTop: '-2px' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', fontSize: 'var(--text-1)', fontVariantNumeric: 'tabular-nums', marginTop: '-2px' }}>
                                         <span>{fmt(lo)}</span><span>{v.units}</span><span>{fmt(hi)}</span>
                                     </div>
                                 </div>
@@ -739,47 +799,48 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     </>
                 )}
 
-                <div style={sectionTitleStyle}>{t('preview.vensim.variables')}<span style={{ flex: 1 }} /><span>{model.vars.size}</span></div>
-                <input value={varFilter} onChange={e => setVarFilter(e.target.value)} placeholder={t('preview.vensim.search')} style={searchInputStyle} />
+                <div className="vw-section">{t('preview.vensim.variables')}<span style={{ flex: 1 }} /><span>{model.vars.size}</span></div>
+                <input className="glass-input" value={varFilter} onChange={e => setVarFilter(e.target.value)} placeholder={t('preview.vensim.search')} style={{ marginBottom: 'var(--space-2)' }} />
                 {allVars.filter(v => !v.isControl && (!varFilter || v.name.toLowerCase().includes(varFilter.toLowerCase()))).map(v => {
                     const inC = custom.includes(v.key);
                     return (
-                        <div key={v.key} style={{ ...rowStyle, ...(v.key === sel ? rowActiveStyle : {}) }} onClick={() => { selectVar(v.key); focusVar(v.key); }} onDoubleClick={() => toggleCustom(v.key)}>
+                        <div key={v.key} className={`vw-row${v.key === sel ? ' is-active' : ''}`} onClick={() => { selectVar(v.key); focusVar(v.key); }} onDoubleClick={() => toggleCustom(v.key)}>
+                            {/* Filled with the colour this variable is plotted in
+                                once it is one of the custom series. */}
                             <span title={t('preview.vensim.toggleCustomHint')} onClick={e => { e.stopPropagation(); if (v.role !== 'const' && !v.err) toggleCustom(v.key); }}
-                                style={{ width: '11px', height: '11px', borderRadius: '50%', flex: '0 0 auto', background: inC ? colorFor(v.key) : 'transparent', border: `1px solid ${inC ? colorFor(v.key) : 'rgba(255,255,255,0.25)'}` }} />
-                            <span style={rowNameStyle}>{v.name}</span>
+                                style={{ width: '11px', height: '11px', borderRadius: '50%', flex: '0 0 auto', background: inC ? colorFor(v.key) : 'transparent', border: `1px solid ${inC ? colorFor(v.key) : 'var(--border-strong)'}` }} />
+                            <span className="vw-row-name">{v.name}</span>
                             <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{v.err ? '!' : roleLabel(v)}</span>
-                            <span style={rowCountStyle}>{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>
+                            <span className="vw-row-count">{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>
                         </div>
                     );
                 })}
-                <div style={{ ...hintTextStyle, marginTop: 'var(--space-4)' }}>{t('preview.vensim.variablesHint')}</div>
+                <div className="vw-note" style={{ marginTop: 'var(--space-4)' }}>{t('preview.vensim.variablesHint')}</div>
             </aside>
         );
     };
 
     return (
-        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.canvas, color: '#e7ecf2', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
             {!compact && (
-                <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
-                    <Activity size={15} color="#4f9cf5" />
-                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>{filename}</span>
-                    {currentView && model && model.views.length > 1 && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{currentView.name}</span>}
-                    <div style={{ flex: 1 }} />
-                    <div style={narrow ? narrowTabRowStyle : tabRowStyle}>
+                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                    <Activity size={15} />
+                    <span className="vw-bar-title">{filename}</span>
+                    {currentView && model && model.views.length > 1 && !narrow && <span className="vw-bar-note">{currentView.name}</span>}
+                    <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
                         <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                     </div>
-                    <div style={headerActionsStyle}>
+                    <div className="vw-bar-actions">
                     {/* Always rendered so the tab group keeps its position when switching modes. */}
-                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} style={{ ...smallButtonStyle, opacity: tab === 'diagram' ? 1 : 0.4, cursor: tab === 'diagram' ? 'pointer' : 'default' }}>
+                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} className="ui-tab-btn" style={{ opacity: tab === 'diagram' ? 1 : 0.4, cursor: tab === 'diagram' ? 'pointer' : 'default' }}>
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
                     <button
                         onClick={() => { if (!sim || sim.errors.length) { setFlash(t('preview.vensim.cannotRun')); return; } setCursorAuto(true); setOverrides(prev => new Map(prev)); setFlash(t('preview.vensim.simDone')); }}
-                        style={{ ...smallButtonStyle, borderColor: '#4f9cf5', color: '#8fc0ff', fontWeight: 'var(--weight-semibold)' }}>
+                        className="ui-tab-btn" style={{ color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>
                         <Play size={12} />{!narrow && <> {t('preview.vensim.run')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(panel.open ? smallButtonActiveStyle : {}) }}><PanelRight size={13} /></button>
+                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}><PanelRight size={13} /></button>
                     </div>
                 </div>
             )}
@@ -791,25 +852,31 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     {tab === 'table' && renderTable()}
                     {tab === 'eq' && renderEquations()}
                     {tab === 'src' && renderSource()}
+                    {/* `.status-pane` directly rather than <StatusPane>: these
+                        two have to outrank the diagram's own hover readout,
+                        which carries a z-index of its own. */}
                     {loading && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(12,15,20,0.85)', color: 'rgba(255,255,255,0.7)', zIndex: 6 }}>
-                            <Loader2 size={28} color="#4f9cf5" className="animate-spin" />
+                        <div className="status-pane status-pane--filled status-pane--overlay" style={{ zIndex: 6 }}>
+                            <Loader2 size={24} className="animate-spin" />
                             <span>{t('preview.loadingPreview')}</span>
                         </div>
                     )}
                     {error && (
-                        <div style={{ ...centerMessageStyle, background: 'rgba(12,15,20,0.92)', color: '#fca5a5', zIndex: 6 }}>
-                            <AlertCircle size={32} color="#ef4444" />
+                        <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 6 }}>
+                            <AlertCircle size={32} />
                             <span>{error}</span>
                         </div>
                     )}
+                    {/* A toast that can land over the diagram or over a table, so
+                        it is a plate rather than a tinted status block: a plate
+                        reads on either ground, a `--success-soft` wash does not. */}
                     {flash && (
-                        <div style={{ position: 'absolute', left: '50%', top: '14px', transform: 'translateX(-50%)', zIndex: 7, ...msgStyle('ok'), margin: 0, boxShadow: 'var(--shadow-md)' }}>{flash}</div>
+                        <div className="vw-plate" style={{ position: 'absolute', left: '50%', top: '14px', transform: 'translateX(-50%)', zIndex: 7, boxShadow: 'var(--shadow-md)' }}>{flash}</div>
                     )}
                 </div>
                 {panel.open && (
                     <>
-                        {narrow && <div style={scrimStyle} onClick={panel.close} />}
+                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
                         {renderPanel()}
                     </>
                 )}
