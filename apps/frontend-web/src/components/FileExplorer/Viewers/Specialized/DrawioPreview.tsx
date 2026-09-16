@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { externalServiceOrigin, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
+import StatusPane from '../../../common/StatusPane';
 
 interface DrawioPreviewProps {
     fileUuid: string;
@@ -119,25 +120,32 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
     }
 
     if (error) {
-        return (
-            <div style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--danger)' }}>
-                <p>{error}</p>
-            </div>
-        );
+        // The failure is the application reporting that it could not load the
+        // file, not part of the diagram, so it is the app's shared error panel
+        // and follows the theme.
+        return <StatusPane tone="error">{error}</StatusPane>;
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#fff', position: 'relative' }}>
+        // The editor embedded below is a white canvas in its own light chrome,
+        // and the app does not repaint somebody else's document. So the wrapper
+        // is a theme island rather than a second hand-written palette:
+        // `data-theme="light"` makes every token below it resolve to its light
+        // value, which is what the hand-written #fff was reaching for, and the
+        // wash and the text over it then agree with the page they cover.
+        <div
+            className="vw-paper"
+            data-theme="light"
+            style={{ width: '100%', height: '100%', position: 'relative' }}
+        >
             {isLoading && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'rgba(255,255,255,0.8)',
-                    zIndex: 10
-                }}>
+                // A wash over the editor's own white page, so `.vw-paper-dim`
+                // (`--paper-scrim`) and not `--overlay-scrim`, which would black
+                // the page out. `.status-pane--overlay` is the shared shape for
+                // covering a pane that has already rendered; the z-index orders
+                // it against the frame below and nothing else, so it stays
+                // inline rather than becoming a token.
+                <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 10 }}>
                     {t('preview.specialized.drawioLoading')}
                 </div>
             )}
@@ -145,11 +153,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                 <iframe
                     ref={iframeRef}
                     src={iframeSrc}
-                    style={{
-                        width: '100%',
-                        height: '100%',
-                        border: 'none'
-                    }}
+                    className="vw-paper-frame vw-paper-frame--fill"
                     title={filename}
                     // The editor talks to us over postMessage, which works under
                     // sandbox as long as scripts run and it keeps its origin

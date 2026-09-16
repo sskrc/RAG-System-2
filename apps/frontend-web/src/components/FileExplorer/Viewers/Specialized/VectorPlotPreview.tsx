@@ -2,6 +2,7 @@ import React, { useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Activity, Info, Box } from 'lucide-react';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
 
 interface VectorPlotPreviewProps {
     value: string;
@@ -51,7 +52,13 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
         if (!canvasRef.current || vectors.length === 0) return;
         const container = canvasRef.current;
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0a0a0a);
+        // The same ground `.vw-stage` paints on the wrapper below, so the clear
+        // colour and the element's background cannot drift apart the way a
+        // hand-picked 0x0a0a0a next to a CSS `#000` did. Fixed across themes:
+        // the stage is the constant the gradient directions are judged against,
+        // and a THREE.Color cannot read a custom property anyway, which is what
+        // `viewerPalette` exists for.
+        scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
         const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
         camera.position.set(2, 2, 2);
@@ -69,12 +76,17 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
             controls.dampingFactor = 0.05;
         });
 
-        // Origin axes
+        // Origin axes. The three.js default R/G/B axis colours are left alone on
+        // purpose: they are the same X/Y/Z key the vectors themselves are drawn
+        // in, and the legend in the panel names.
         scene.add(new THREE.AxesHelper(1));
 
-        // Sphere grid
+        // Sphere grid. The unit sphere is this viewer's gridline - scene
+        // furniture rather than part of the data - so it takes the shared pair
+        // every 3D viewer's grid now uses instead of a sixth hand-picked grey.
+        // It cannot be a token: CSS does not reach inside the scene.
         const sphereGeo = new THREE.SphereGeometry(1, 32, 16);
-        const sphereMat = new THREE.MeshBasicMaterial({ color: 0x333333, wireframe: true, transparent: true, opacity: 0.1 });
+        const sphereMat = new THREE.MeshBasicMaterial({ color: hexToInt(STAGE.gridMajor), wireframe: true, transparent: true, opacity: 0.1 });
         scene.add(new THREE.Mesh(sphereGeo, sphereMat));
 
         // Group for vectors
@@ -92,6 +104,9 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                 new THREE.Vector3(nx, ny, nz)
             ]);
 
+            // The vector's own colour IS the datum: rgb(|x|, |y|, |z|), so a
+            // gradient pointing along X comes out red and one along Z blue.
+            // Drawing data, never a token - the panel's legend explains it.
             const color = new THREE.Color(Math.abs(nx), Math.abs(ny), Math.abs(nz));
             const lineMat = new THREE.LineBasicMaterial({
                 color: color,
@@ -134,36 +149,38 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
     }, [vectors]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#1a1a1a', color: '#ccc', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: 'var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', color: '#888' }}>
+        <div className="vw-shell">
+            <div className="vw-bar">
                 <Activity size={16} /> {t('preview.vector.title', { ext: ext?.toUpperCase() })}
             </div>
             <div style={{ flex: 1, padding: 'var(--space-8)', overflow: 'hidden', display: 'flex', gap: 'var(--space-8)' }}>
-                {/* Data Stats */}
+                {/* Data Stats. Left as a bare column of cards on the viewer ground
+                    rather than `.vw-panel`: that class is a sunken well beside the
+                    content, and here the cards are lifted OFF the ground, which is
+                    the relationship the plot wells further right depend on. */}
                 <div style={{ width: '280px', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                    <div style={{ background: '#252526', borderRadius: 'var(--radius-2)', border: '1px solid #333', padding: 'var(--space-6)' }}>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-5)', opacity: 0.7 }}>{t('preview.vector.statistics')}</div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-2)' }}>
-                                <span>{t('preview.vector.entries')}:</span>
-                                <span style={{ color: '#fff' }}>{vectors.length > 0 ? vectors.length : magnitudes.length}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-2)' }}>
-                                <span>{t('preview.vector.minMag')}:</span>
-                                <span style={{ color: '#fff' }}>{magnitudes.length ? Math.min(...magnitudes).toFixed(3) : '-'}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-2)' }}>
-                                <span>{t('preview.vector.maxMag')}:</span>
-                                <span style={{ color: '#fff' }}>{magnitudes.length ? Math.max(...magnitudes).toFixed(3) : '-'}</span>
-                            </div>
+                    <div className="vw-card">
+                        <div className="vw-card-label">{t('preview.vector.statistics')}</div>
+                        <div className="vw-kv">
+                            <span className="vw-kv-key">{t('preview.vector.entries')}:</span>
+                            <span className="vw-kv-value">{vectors.length > 0 ? vectors.length : magnitudes.length}</span>
+                            <span className="vw-kv-key">{t('preview.vector.minMag')}:</span>
+                            <span className="vw-kv-value">{magnitudes.length ? Math.min(...magnitudes).toFixed(3) : '-'}</span>
+                            <span className="vw-kv-key">{t('preview.vector.maxMag')}:</span>
+                            <span className="vw-kv-value">{magnitudes.length ? Math.max(...magnitudes).toFixed(3) : '-'}</span>
                         </div>
                     </div>
 
                     {vectors.length > 0 && (
-                        <div style={{ background: '#252526', borderRadius: 'var(--radius-2)', border: '1px solid #333', padding: 'var(--space-6)' }}>
-                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-5)', opacity: 0.7, display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}><Box size={14} /> {t('preview.vector.spatialView')}</div>
-                            <div style={{ fontSize: 'var(--text-2)', opacity: 0.5, lineHeight: 'var(--leading-normal)' }}>
+                        <div className="vw-card">
+                            <div className="vw-card-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}><Box size={14} /> {t('preview.vector.spatialView')}</div>
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
                                 {t('preview.vector.colorsHint')}
+                                {/* Legend swatches, not chrome: the three bullets are the
+                                    rgb(|x|, |y|, |z|) colouring the scene above paints each
+                                    vector in, so pure red / green / blue name the X / Y / Z
+                                    axes and stay literals. The label around them follows
+                                    the theme; the key to the drawing cannot. */}
                                 <div style={{ color: '#ff4444', marginTop: 'var(--space-2)' }}>• {t('preview.vector.redDirection')}</div>
                                 <div style={{ color: '#44ff44' }}>• {t('preview.vector.greenDirection')}</div>
                                 <div style={{ color: '#4444ff' }}>• {t('preview.vector.blueDirection')}</div>
@@ -171,7 +188,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                         </div>
                     )}
 
-                    <div style={{ marginTop: 'auto', fontSize: 'var(--text-2)', opacity: 0.5, lineHeight: 'var(--leading-normal)', display: 'flex', gap: 'var(--space-3)' }}>
+                    <div style={{ marginTop: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', display: 'flex', gap: 'var(--space-3)' }}>
                         <Info size={12} />
                         {t('preview.vector.description')}
                     </div>
@@ -182,21 +199,40 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                     {/* 3D Visualization */}
                     {vectors.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', opacity: 0.7 }}>{t('preview.vector.gradientSphere')}</div>
-                            <div ref={canvasRef} style={{ width: '100%', height: '450px', background: '#000', borderRadius: 'var(--radius-3)', border: '1px solid #333', position: 'relative', overflow: 'hidden' }}>
-                                <div style={{ position: 'absolute', top: '12px', left: '12px', fontSize: 'var(--text-1)', color: '#666', zIndex: 10 }}>{t('preview.vector.dragHint')}</div>
+                            <div className="vw-section">{t('preview.vector.gradientSphere')}</div>
+                            {/* The render is a media stage, so its ground is the fixed
+                                `--media-ground` that `STAGE.ground` mirrors in the scene
+                                above, and the hint floating on it draws from the
+                                `--on-media-*` family rather than `--text-muted`, which
+                                would invert to near-black over the render. `flex: none`
+                                because `.vw-stage` normally fills its slot and this one is
+                                a fixed-height figure inside a scrolling column. The frame
+                                and the corner radius around it are chrome and stay. */}
+                            <div ref={canvasRef} className="vw-stage" style={{ flex: 'none', width: '100%', height: '450px', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)' }}>
+                                {/* zIndex stays: three.js appends its canvas after this
+                                    element, so without it the render paints over the hint. */}
+                                <div className="vw-plate vw-plate--top-left vw-hint" style={{ zIndex: 10 }}>{t('preview.vector.dragHint')}</div>
                             </div>
                         </div>
                     )}
 
-                    {/* 2D Magnitudes Plot */}
-                    <div style={{ background: '#111', borderRadius: 'var(--radius-3)', border: '1px solid #333', padding: 'var(--space-7)' }}>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)', opacity: 0.7 }}>{t('preview.vector.magnitudes')}</div>
+                    {/* 2D Magnitudes Plot.
+
+                        Both wells below were drawn DARKER than the panel cards on the
+                        left, and that is deliberate: a chart ground is a well the bars
+                        stand in, not a surface lifted off the page. `.vw-card` fills
+                        with the raised `--surface-color`, which would flip that around,
+                        so they take the class's frame and `--bar-sunken` for the fill. */}
+                    <div className="vw-card" style={{ background: 'var(--bar-sunken)' }}>
+                        <div className="vw-card-label">{t('preview.vector.magnitudes')}</div>
                         <div style={{ width: '100%', height: '120px', display: 'flex', alignItems: 'flex-end', gap: 'var(--space-1)' }}>
                             {magnitudes.slice(0, 500).map((v, i) => {
                                 const max = Math.max(...magnitudes) || 1;
                                 const h = (v / max) * 100;
                                 return (
+                                    // The bar's hue is the magnitude itself, a 200-260deg
+                                    // ramp over the range, so the fill is drawing data and
+                                    // does not move with the theme.
                                     <div key={i} title={t('preview.vector.indexValue', { index: i, value: v })} style={{
                                         flex: 1,
                                         height: `${Math.max(2, h)}%`,
@@ -211,11 +247,11 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                     </div>
 
                     {/* Matrix View */}
-                    <div style={{ background: '#111', borderRadius: 'var(--radius-3)', border: '1px solid #333', padding: 'var(--space-7)' }}>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-5)', opacity: 0.7 }}>{t('preview.vector.samplesFirst')}</div>
+                    <div className="vw-card" style={{ background: 'var(--bar-sunken)' }}>
+                        <div className="vw-card-label">{t('preview.vector.samplesFirst')}</div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: 'var(--space-2)', fontSize: 'var(--text-2)' }}>
                             {magnitudes.slice(0, 100).map((v, i) => (
-                                <div key={i} style={{ padding: 'var(--space-3)', background: '#252526', borderRadius: 'var(--radius-1)', textAlign: 'center' }}>{v.toFixed(4)}</div>
+                                <div key={i} style={{ padding: 'var(--space-3)', background: 'var(--surface-color)', borderRadius: 'var(--radius-1)', textAlign: 'center' }}>{v.toFixed(4)}</div>
                             ))}
                         </div>
                     </div>

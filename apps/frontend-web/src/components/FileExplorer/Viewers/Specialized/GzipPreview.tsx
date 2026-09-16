@@ -109,7 +109,14 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (inner.kind === 'image') {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--viewer-canvas)', padding: 'var(--space-6)', boxSizing: 'border-box' }}>
+            // The decompressed payload is the file's own pixels, so it gets a
+            // media stage rather than the viewer canvas it used to sit on. That
+            // is a deliberate change in the light theme: `.vw-stage` keeps the
+            // fixed near-black ground in both themes, because an image is
+            // judged against a constant. Height stays inline - the stage
+            // carries no size of its own, and there is no `.vw-shell` above it
+            // here to give it one.
+            <div className="vw-stage" style={{ height: '100%', padding: 'var(--space-6)' }}>
                 <img src={inner.url} alt={innerName} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
         );
@@ -129,7 +136,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
     return (
         <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
             <FileArchive size={40} />
-            <div style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{innerName}</div>
+            <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{innerName}</div>
             <div style={{ fontSize: 'var(--text-3)' }}>
                 {t('preview.gzip.binaryInner', '解凍後のファイルはバイナリです ({{size}})', { size: formatSize(inner.size) })}
             </div>

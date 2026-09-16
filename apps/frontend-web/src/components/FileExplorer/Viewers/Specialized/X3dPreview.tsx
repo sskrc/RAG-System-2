@@ -4,6 +4,8 @@ import 'x3dom/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
 import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
+import { STAGE } from '../Common/viewerPalette';
 
 interface X3dPreviewProps {
     fileUuid: string;
@@ -119,7 +121,11 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
   <meta charset="utf-8" />
   <link rel="stylesheet" href="/x3dom/x3dom.css" />
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    /* The frame is a sandboxed opaque origin, so a custom property declared
+       out in the app does not resolve in here at all. viewerPalette's STAGE
+       carries the same value as --media-ground as a plain string, which is how
+       the floor inside the frame and the .vw-stage around it stay in step. */
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: ${STAGE.ground}; }
     x3d { width: 100%; height: 100%; display: block; border: none; }
   </style>
   <script src="/x3dom/x3dom.js"></script>
@@ -214,26 +220,17 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
     }, [fileUuid, parentIno, contentUrl, childrenUrl]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative' }}>
+        // x3dom renders the scene in the model's own materials, so this
+        // rectangle is a media stage: the ground stays fixed across themes, and
+        // the gesture hint floating on it takes the `--on-media-*` family
+        // rather than `--text-*`, which would invert to near-black over the
+        // render. `.vw-shell` supplies only the "fill the slot" box that
+        // `.vw-stage` does not carry on its own.
+        <div className="vw-shell vw-stage">
             <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
-            {renderError && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fca5a5',
-                    background: 'rgba(0,0,0,0.6)',
-                    fontSize: 'var(--text-2)',
-                    textAlign: 'center',
-                    padding: 'var(--space-5)'
-                }}>
-                    {renderError}
-                </div>
-            )}
+            {renderError && <StatusPane tone="error" overlay>{renderError}</StatusPane>}
             {!compact && (
-                <div style={{ position: 'absolute', bottom: '10px', left: '10px', color: '#fff', fontSize: 'var(--text-2)', pointerEvents: 'none', background: 'rgba(0,0,0,0.5)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)' }}>
+                <div className="vw-plate vw-plate--bottom-left vw-hint">
                     {t('preview.x3domHint') || 'Use mouse to rotate/zoom/pan'}
                 </div>
             )}

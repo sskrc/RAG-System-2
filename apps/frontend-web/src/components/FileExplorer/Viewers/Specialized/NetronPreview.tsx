@@ -66,30 +66,26 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
     }, [iframeSrc]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', backgroundColor: '#111' }}>
+        /* Netron is a whole application in an iframe and paints its own
+           surface, so the only thing this file owns is the frame around it and
+           the panes that stand in for it. `.vw-shell` is that frame: its ground
+           shows only while the iframe is still faded out, which is exactly what
+           the overlay below covers. */
+        <div className="vw-shell">
             {loading && !tooLargeForInlinePreview && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'rgba(10, 10, 20, 0.8)',
-                    backdropFilter: 'blur(8px)',
-                    color: '#888',
-                    zIndex: 10
-                }}>
-                    <div style={{
+                /* Opaque rather than the translucent wash this replaces: the
+                   iframe under it is held at `opacity: 0` until it loads, so
+                   there is nothing to see through, and the blur was doing no
+                   work over a flat ground. */
+                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
+                    <div className="animate-spin" style={{
                         width: '40px',
                         height: '40px',
                         border: '3px solid var(--border-hairline)',
                         borderTopColor: 'var(--accent-primary)',
-                        borderRadius: '50%',
-                        animation: 'spin 1s linear infinite',
-                        marginBottom: 'var(--space-6)'
+                        borderRadius: '50%'
                     }} />
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', color: 'rgba(255,255,255,0.5)' }}>{t('preview.specialized.netronLoading')}</div>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)' }}>{t('preview.specialized.netronLoading')}</div>
                 </div>
             )}
 
@@ -108,9 +104,9 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                 />
             ) : (
-                <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded" style={{ color: '#d1d5db' }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.netronTooLarge')}</div>
-                    <div style={{ fontSize: 'var(--text-2)', color: '#9ca3af' }}>
+                <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>{t('preview.specialized.netronTooLarge')}</div>
+                    <div style={{ fontSize: 'var(--text-2)' }}>
                         {t('preview.specialized.fileSize')}: {formatBytes(fileSizeBytes || 0)} ({t('preview.specialized.limit')}: {formatBytes(MAX_BROWSER_NETRON_BYTES)})
                     </div>
                     <a
@@ -122,12 +118,6 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     </a>
                 </div>
             )}
-
-            <style>{`
-                @keyframes spin {
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
         </div>
     );
 };

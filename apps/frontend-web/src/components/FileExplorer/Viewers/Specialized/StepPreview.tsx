@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
-import { Box, Loader2, RotateCcw } from 'lucide-react';
+import { Box, RotateCcw } from 'lucide-react';
 import occtImportJs, { type OcctImportInstance, type OcctMesh } from 'occt-import-js';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { buildContentUrl } from '../Common/fileUrls';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
+import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 
 interface StepPreviewProps {
@@ -50,6 +52,11 @@ const buildMeshObject = (meshData: OcctMesh, showEdges: boolean) => {
         geometry.computeVertexNormals();
     }
 
+    // Everything from here to the end of this function is the model's own
+    // appearance, not viewer chrome. A STEP file carries colours per shape and
+    // per BREP face, and 0xb8c4d8 is the machined-steel grey a shape that
+    // declares none falls back to; the metalness/roughness pair is how the
+    // solid is shaded. Drawing data, so none of it follows the app's theme.
     const defaultColor = meshData.color
         ? new THREE.Color(meshData.color[0], meshData.color[1], meshData.color[2])
         : new THREE.Color(0xb8c4d8);
@@ -108,6 +115,9 @@ const buildMeshObject = (meshData: OcctMesh, showEdges: boolean) => {
     group.add(mesh);
 
     if (showEdges) {
+        // The edge pass belongs to the render of the solid - a dark line drawn
+        // along its own sharp edges - rather than being something the viewer
+        // lays over it, so this literal stays with the materials above.
         const edges = new THREE.LineSegments(
             new THREE.EdgesGeometry(geometry, 35),
             new THREE.LineBasicMaterial({
@@ -185,7 +195,13 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
         const abortController = new AbortController();
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0b1020);
+        // The same ground `.vw-stage` paints behind the canvas. The WebGL clear
+        // colour and the element's own background used to be two hand-matched
+        // near-blacks; both now come from `--media-ground`, which is fixed
+        // across themes because a model, like an image, is judged against a
+        // constant. A THREE.Color cannot read a custom property, which is what
+        // `viewerPalette` exists for.
+        scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
         const camera = new THREE.PerspectiveCamera(
             45,
@@ -206,10 +222,14 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
         container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
-        const grid = new THREE.GridHelper(200, 20, 0x334155, 0x1e293b);
+        // The floor grid is scene furniture rather than part of the modelled
+        // part, so it takes the shared pair instead of a sixth hand-picked one.
+        const grid = new THREE.GridHelper(200, 20, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         grid.rotation.x = Math.PI / 2;
         scene.add(grid);
 
+        // The lighting rig - a cool sky/ground bounce, a white key, a blue fill -
+        // is how the model is rendered, so these are drawing data too.
         scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.2));
 
         const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
@@ -340,7 +360,13 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
     };
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', minHeight: compact ? '250px' : '400px', background: '#0b1020' }}>
+        /* The whole viewer is one media stage: what fills it is the model's own
+           render, so the ground stays fixed across themes and every control
+           floating on it is on-media rather than chrome. */
+        <div
+            className="vw-stage vw-stage--grab"
+            style={{ width: '100%', height: '100%', minHeight: compact ? '250px' : '400px' }}
+        >
             <div
                 ref={containerRef}
                 style={{
@@ -348,86 +374,33 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     height: '100%',
                     borderRadius: compact ? 'var(--radius-2)' : '0',
                     overflow: 'hidden',
-                    cursor: 'grab',
                 }}
             />
 
-            {loading && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 'var(--space-5)',
-                    color: 'rgba(255,255,255,0.72)',
-                    background: 'rgba(11, 16, 32, 0.86)',
-                    backdropFilter: 'blur(8px)',
-                }}>
-                    <Loader2 size={32} color="#60a5fa" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ fontSize: 'var(--text-3)' }}>{status}</span>
-                </div>
-            )}
+            {loading && <StatusPane tone="loading" overlay>{status}</StatusPane>}
 
-            {error && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 'var(--space-4)',
-                    padding: 'var(--space-8)',
-                    color: '#fca5a5',
-                    background: 'rgba(11, 16, 32, 0.92)',
-                    textAlign: 'center',
-                }}>
-                    <Box size={36} color="#ef4444" />
-                    <div style={{ fontSize: 'var(--text-3)', maxWidth: '520px' }}>{error}</div>
-                </div>
-            )}
+            {/* The cube rather than the default alert: a STEP that fails to mesh
+                has failed as a solid, and the icon is what says which viewer is
+                reporting. */}
+            {error && <StatusPane tone="error" overlay icon={<Box size={36} />}>{error}</StatusPane>}
 
             {!loading && !error && (
                 <>
-                    <button
-                        onClick={handleResetView}
-                        title={t('preview.specialized.resetView')}
-                        style={{
-                            position: 'absolute',
-                            top: '12px',
-                            right: '12px',
-                            background: 'rgba(0,0,0,0.52)',
-                            border: '1px solid rgba(255,255,255,0.12)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-4)',
-                            color: 'rgba(255,255,255,0.78)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            fontSize: 'var(--text-2)',
-                        }}
-                    >
-                        <RotateCcw size={14} /> {t('preview.reset')}
-                    </button>
+                    {/* A plate around the button rather than the button alone: an
+                        unfilled control disappears against an arbitrarily lit
+                        render, which is the fill the hand-written version had. */}
+                    <div className="vw-plate vw-plate--top-right" style={{ padding: 'var(--space-2)' }}>
+                        <button
+                            onClick={handleResetView}
+                            title={t('preview.specialized.resetView')}
+                            className="vw-media-btn"
+                        >
+                            <RotateCcw size={14} /> {t('preview.reset')}
+                        </button>
+                    </div>
 
                     {stats && !compact && (
-                        <div style={{
-                            position: 'absolute',
-                            bottom: '12px',
-                            left: '12px',
-                            background: 'rgba(0,0,0,0.5)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-3) var(--space-5)',
-                            display: 'flex',
-                            gap: 'var(--space-5)',
-                            flexWrap: 'wrap',
-                            fontSize: 'var(--text-2)',
-                            color: 'rgba(255,255,255,0.62)',
-                        }}>
+                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ flexWrap: 'wrap' }}>
                             <span>{stats.meshes.toLocaleString()} meshes</span>
                             <span>{stats.vertices.toLocaleString()} vertices</span>
                             <span>{stats.faces.toLocaleString()} faces</span>
@@ -435,27 +408,11 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                         </div>
                     )}
 
-                    <div style={{
-                        position: 'absolute',
-                        bottom: '12px',
-                        right: '12px',
-                        background: 'rgba(0,0,0,0.42)',
-                        borderRadius: 'var(--radius-1)',
-                        padding: 'var(--space-2) var(--space-4)',
-                        fontSize: 'var(--text-1)',
-                        color: 'rgba(255,255,255,0.4)',
-                    }}>
+                    <div className="vw-plate vw-plate--bottom-right vw-hint">
                         {t('preview.specialized.dragRotateScrollZoom')}
                     </div>
                 </>
             )}
-
-            <style>{`
-                @keyframes spin {
-                    from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
         </div>
     );
 };

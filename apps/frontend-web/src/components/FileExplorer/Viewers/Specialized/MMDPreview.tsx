@@ -11,6 +11,7 @@ import { apiClient } from '../../../../lib/api';
 import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
 import { useFileUrls } from '../Common/ShareContext';
 import { normalizeChildrenListing } from '../Common/siblings';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
 
 interface MMDPreviewProps {
     fileUuid: string;
@@ -244,7 +245,13 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
 
                 // Scene
                 const scene = new THREE.Scene();
-                scene.background = new THREE.Color(0x0a0a14);
+                // The same ground `.vw-stage` paints behind the canvas. A
+                // THREE.Color cannot read a custom property, which is what
+                // `viewerPalette` exists for; it is fixed across themes because
+                // a model, like an image, is judged against a constant. This
+                // file and ThreeDPreview each picked their own near-black
+                // before, and the wrapper below picked a third (#000).
+                scene.background = new THREE.Color(hexToInt(STAGE.ground));
                 sceneRef.current = scene;
 
                 // Camera
@@ -272,7 +279,10 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 controls.update();
                 controlsRef.current = controls;
 
-                // Lights
+                // Lights. An MMD model is authored to be lit this way - a soft
+                // ambient, a violet key, a white spot - so the rig is part of
+                // how the file is rendered, i.e. drawing data, and none of it
+                // follows the app's theme.
                 const ambient = new THREE.AmbientLight(0x666666, 0.8);
                 scene.add(ambient);
 
@@ -506,30 +516,38 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
     };
 
     return (
+        /* One media stage: what fills it is the model's own render, so the
+           ground is fixed across themes and everything floating on it - the
+           transport, the drop hint - is on-media rather than chrome. */
         <div
-            style={{ width: '100%', height: '100%', position: 'relative', background: '#000', overflow: 'hidden' }}
+            className="vw-stage"
+            style={{ width: '100%', height: '100%' }}
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
         >
             <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
+            {/* `.status-pane` rather than the <StatusPane> component for these
+                two: the drop hint at the bottom of this file is a later sibling
+                and would otherwise paint over the pane, which is what the
+                z-index the hand-written version carried was preventing. */}
             {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', zIndex: 10 }}>
-                    <Loader2 size={48} className="animate-spin" color="#6366f1" />
-                    <p style={{ marginTop: 'var(--space-6)', color: '#fff' }}>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
+                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
+                    <Loader2 size={48} className="animate-spin" />
+                    <p>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
                 </div>
             )}
 
             {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', zIndex: 10, color: '#ff4444', padding: 'var(--space-7)', textAlign: 'center' }}>
+                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 10 }}>
                     <p style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('common.error')}</p>
                     <p>{error}</p>
-                    <button onClick={() => window.location.reload()} style={{ marginTop: 'var(--space-7)', padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-2)', background: '#333', color: '#fff', border: 'none', cursor: 'pointer' }}>{t('preview.specialized.retry')}</button>
+                    <button onClick={() => window.location.reload()} className="ui-secondary-action">{t('preview.specialized.retry')}</button>
                 </div>
             )}
 
             {!loading && !error && (
-                <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 'var(--space-7)', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', pointerEvents: 'none' }}>
+                <div className="vw-media-scrim" style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 'var(--space-7)', pointerEvents: 'none' }}>
                     <div style={{ maxWidth: '800px', margin: '0 auto', pointerEvents: 'auto' }}>
                         {/* Progress Bar (Seek Bar) */}
                         <div style={{ marginBottom: 'var(--space-6)', position: 'relative' }}>
@@ -544,7 +562,14 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     width: '100%',
                                     height: '4px',
                                     appearance: 'none',
-                                    background: `linear-gradient(to right, #6366f1 ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.2) ${(currentTime / (duration || 1)) * 100}%)`,
+                                    // The two halves of the track are painted by
+                                    // hand here rather than left to `accentColor`,
+                                    // so both take on-media tokens: the fill is
+                                    // `--on-media-accent` because `--accent-primary`
+                                    // inverts to a dark indigo the scrim swallows,
+                                    // and the remainder is the same wash
+                                    // `.vw-media-track` paints.
+                                    background: `linear-gradient(to right, var(--on-media-accent) ${(currentTime / (duration || 1)) * 100}%, var(--on-media-track) ${(currentTime / (duration || 1)) * 100}%)`,
                                     borderRadius: 'var(--radius-1)',
                                     cursor: 'pointer',
                                     // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
@@ -555,45 +580,57 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
 
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
-                                <button onClick={togglePlay} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-2)' }}>
-                                    {isPlaying ? <Pause size={24} /> : <Play size={24} fill="#fff" />}
+                                {/* `.vw-media-btn` is the transport glyph: it
+                                    carries the transparent ground, the on-media
+                                    ink and - new here - a hover these two never
+                                    had. The icon fills follow that ink through
+                                    `currentColor` instead of naming white. */}
+                                <button onClick={togglePlay} className="vw-media-btn">
+                                    {isPlaying ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                                 </button>
-                                <button onClick={handleStop} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-2)' }}>
-                                    <Square size={20} fill="#fff" />
+                                <button onClick={handleStop} className="vw-media-btn">
+                                    <Square size={20} fill="currentColor" />
                                 </button>
-                                <span style={{ color: '#fff', fontSize: 'var(--text-3)', fontFamily: 'monospace' }}>
+                                <span style={{ color: 'var(--on-media-text)', fontSize: 'var(--text-3)', fontFamily: 'monospace' }}>
                                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                                 </span>
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                                    {volume === 0 ? <VolumeX size={18} color="#999" /> : <Volume2 size={18} color="#fff" />}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--on-media-text)' }}>
+                                    {/* Muted keeps its dimmer glyph - that was
+                                        the state signal, and `--on-media-text-muted`
+                                        is the same relationship in a token. The
+                                        unmuted icon just inherits the row's ink. */}
+                                    {volume === 0 ? <VolumeX size={18} color="var(--on-media-text-muted)" /> : <Volume2 size={18} />}
                                     <input
                                         type="range"
                                         min="0" max="1" step="0.01"
                                         value={volume}
                                         onChange={handleVolumeChange}
-                                        style={{ width: '80px', accentColor: '#6366f1' }}
+                                        style={{ width: '80px', accentColor: 'var(--on-media-accent)' }}
                                     />
                                 </div>
 
+                                {/* Both toggles keep "on is lit, off is not",
+                                    but as the class's accent-on-a-fill rather
+                                    than an indigo-vs-grey pair of inline
+                                    backgrounds - which would now outrank
+                                    `.vw-media-btn`'s hover. Framed so an
+                                    unlit one still reads as a button against
+                                    the render behind the scrim. */}
                                 <button
                                     onClick={() => setPhysicsEnabled(!physicsEnabled)}
-                                    style={{
-                                        background: physicsEnabled ? '#6366f1' : '#333',
-                                        color: '#fff', border: 'none', padding: 'var(--space-2) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', cursor: 'pointer'
-                                    }}
+                                    className={`vw-media-btn vw-media-btn--framed${physicsEnabled ? ' is-active' : ''}`}
+                                    style={{ padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)' }}
                                 >
                                     {t('preview.specialized.physics')}: {physicsEnabled ? 'ON' : 'OFF'}
                                 </button>
 
                                 <button
                                     onClick={() => setLoop(!loop)}
-                                    style={{
-                                        background: loop ? '#6366f1' : '#333',
-                                        color: '#fff', border: 'none', padding: 'var(--space-2) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', cursor: 'pointer'
-                                    }}
+                                    className={`vw-media-btn vw-media-btn--framed${loop ? ' is-active' : ''}`}
+                                    style={{ padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)' }}
                                 >
                                     {t('preview.specialized.loop')}: {loop ? 'ON' : 'OFF'}
                                 </button>
@@ -603,7 +640,13 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 </div>
             )}
 
-            <div style={{ position: 'absolute', top: '20px', left: '20px', color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', pointerEvents: 'none' }}>
+            {/* The filename and the drop hint are printed ON the render, so
+                they take a plate and `.vw-hint`'s on-media ink: bare
+                `rgba(255,255,255,0.4)` text vanished over a pale model, and
+                `--text-muted` would invert to near-black over a dark one. The
+                block plate is the multi-line form - this is two lines, one of
+                them a filename that has to be allowed to wrap. */}
+            <div className="vw-plate vw-plate--block vw-plate--top-left vw-hint">
                 <p>{t('preview.specialized.mmdPreview')}: {filename}</p>
                 <p>{t('preview.specialized.mmdDropHint')}</p>
             </div>

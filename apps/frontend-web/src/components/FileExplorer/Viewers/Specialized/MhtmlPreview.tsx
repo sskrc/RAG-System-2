@@ -193,18 +193,32 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#252533', color: '#fff' }}>
+        <div className="vw-shell">
+            {/* The strip naming the archived page is app chrome, and it is the
+                single-line "mark, title" shape `.vw-bar` / `.vw-bar-title` are
+                for, so it takes them whole rather than repeating the seven
+                declarations it used to. */}
+            <div className="vw-bar">
                 <Globe size={16} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>
+                <span className="vw-bar-title">
                     {title || filename}
                 </span>
             </div>
+            {/* An archived web page is somebody else's document: paper, so the
+                frame carries `data-theme="light"` rather than a hardcoded white.
+                That resolves `.vw-paper-frame`'s `--bg-elevated` to the light
+                theme's white, and — because `color-scheme` propagates into an
+                embedded document — also keeps the page's own unstyled text dark
+                instead of letting the app's dark scheme paint it white on white.
+                `--fill` is not wanted here: the frame is a flex child that takes
+                the leftover height, not a box measured against its parent. */}
             <iframe
+                className="vw-paper-frame"
+                data-theme="light"
                 title={filename}
                 sandbox=""
                 srcDoc={html}
-                style={{ flex: 1, width: '100%', border: 'none', background: '#fff' }}
+                style={{ flex: 1 }}
             />
         </div>
     );

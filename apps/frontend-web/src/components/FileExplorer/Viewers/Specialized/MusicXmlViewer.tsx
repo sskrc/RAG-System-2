@@ -8,6 +8,7 @@ import TextEditor from '../Code/TextEditor';
 import type { ViewerProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 const MidiDAWPlayer = React.lazy(() => import('../Audio/MidiDAWPlayer'));
 
@@ -134,16 +135,13 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
 
     if (loading) {
         return (
-            <div className="status-pane status-pane--filled">
-                <div className="loading-spinner" />
-                <span style={{ marginLeft: 'var(--space-5)' }}>{t('preview.specialized.musicXmlLoading')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.specialized.musicXmlLoading')}</StatusPane>
         );
     }
 
     if (error) {
         return (
-            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ gap: 'var(--space-5)', padding: 'var(--space-8)' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={36} />
                 <strong>{t('preview.musicXmlLoadFailed', 'MusicXMLを読み込めませんでした')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{error}</span>
@@ -152,18 +150,11 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
     }
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#1e1e1e' }}>
-            {/* Toolbar */}
-            <div style={{
-                height: '40px',
-                borderBottom: '1px solid #333',
-                display: 'flex',
-                alignItems: 'center',
-                padding: '0 var(--space-6)',
-                gap: 'var(--space-4)',
-                background: '#252526',
-                flexShrink: 0
-            }}>
+        <div className="vw-shell">
+            {/* No `.vw-bar-tabs` wrapper: the tab group carries its own
+                `margin-left: auto`, and as the bar's only child that is what
+                keeps the strip on the trailing edge where it already sat. */}
+            <div className="vw-bar">
                 <ViewModeTabs
                     active={viewMode}
                     onChange={setViewMode as any}
@@ -177,12 +168,18 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
 
             {/* Content Area */}
             <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+                {/* Nothing here paints the score. A score is PAPER - black ink on a
+                    white page, whatever the app chrome is doing - and the page is
+                    drawn by `ScoreView`, which owns its own ground and is therefore
+                    where the `data-theme="light"` island belongs. This shell only
+                    hands it the rectangle, so it deliberately adds no background of
+                    its own that would show through as a second page colour. */}
                 {viewMode === 'score' && xmlData && (
                     <ScoreView xmlContent={xmlData} />
                 )}
 
                 {viewMode === 'daw' && (
-                    <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.specialized.midiPlayerLoading')}</div>}>
+                    <React.Suspense fallback={<StatusPane tone="loading">{t('preview.specialized.midiPlayerLoading')}</StatusPane>}>
                         <MidiDAWPlayer
                             fileUuid={fileUuid}
                             filename={playbackFilename}

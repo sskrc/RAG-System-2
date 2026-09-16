@@ -132,7 +132,10 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
 
     if (parsedData.length === 0) {
         return (
-            <div className="status-pane status-pane--filled status-pane--stacked" style={{ flex: 1, opacity: 0.5 }}>
+            // No `opacity` on top: `.status-pane` already paints itself in
+            // `--text-muted`, and dimming a muted grey again reads as almost
+            // nothing once the theme is light.
+            <div className="status-pane status-pane--filled status-pane--stacked" style={{ flex: 1 }}>
                 <Database size={48} />
                 <div style={{ textAlign: 'center' }}>
                     <p style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.unityNoObjects')}</p>
@@ -143,12 +146,21 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
     }
 
     return (
-        <div style={{ display: 'flex', height: '100%', background: '#1e1e1e', color: '#ccc', overflow: 'hidden', width: '100%' }}>
-            {/* Sidebar: Hierarchy or Object List */}
-            <div style={{ width: '300px', borderRight: '1px solid #333', overflowY: 'auto', padding: 'var(--space-5)' }}>
+        <div className="vw-shell vw-shell--row">
+            {/* Sidebar: Hierarchy or Object List.
+
+                The three surfaces this viewer builds are a deliberate stack: the
+                list and the property block sit at one tone and the inspector
+                between them sits a step higher, so the thing being read is the
+                thing that is raised. `.vw-panel` is the sunken half of that by
+                construction; the inspector therefore keeps the plain
+                `--viewer-canvas` ground `.vw-shell` gives it and the property
+                block drops back to `--bar-sunken`, which keeps both relationships
+                pointing the way they did. */}
+            <div className="vw-panel vw-panel--left vw-panel--wide vw-scroll">
                 {hierarchy ? (
                     <>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', opacity: 0.8, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                        <div className="vw-section">
                             <TreePalm size={14} /> {t('preview.specialized.hierarchy')}
                         </div>
                         <div style={{ paddingLeft: 'var(--space-4)' }}>
@@ -159,14 +171,15 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
                     </>
                 ) : (
                     <>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', opacity: 0.8 }}>{t('preview.specialized.objects')}</div>
+                        <div className="vw-section">{t('preview.specialized.objects')}</div>
                         {parsedData.map((obj: UnityObject) => (
                             <div
                                 key={obj.id}
                                 onClick={() => setSelectedId(obj.id)}
-                                style={{ padding: 'var(--space-2) var(--space-4)', cursor: 'pointer', background: selectedId === obj.id ? '#3d3d3d' : 'none', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)' }}
+                                className={`vw-row${selectedId === obj.id ? ' is-active' : ''}`}
                             >
-                                {obj.name} <span style={{ opacity: 0.4, fontSize: 'var(--text-1)' }}>({obj.classId})</span>
+                                <span className="vw-row-name">{obj.name}</span>
+                                <span className="vw-row-count">({obj.classId})</span>
                             </div>
                         ))}
                     </>
@@ -174,14 +187,18 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
             </div>
 
             {/* Inspector */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-8)', background: '#252526' }}>
+            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-8)' }}>
                 {selectedObject ? (
                     <div>
-                        <div style={{ marginBottom: 'var(--space-6)', borderBottom: '1px solid #3d3d3d', paddingBottom: 'var(--space-5)' }}>
-                            <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', color: '#fff' }}>{selectedObject.name}</h2>
-                            <div style={{ fontSize: 'var(--text-2)', opacity: 0.6 }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
+                        <div style={{ marginBottom: 'var(--space-6)', borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-5)' }}>
+                            <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{selectedObject.name}</h2>
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
                         </div>
-                        <div style={{ fontSize: 'var(--text-2)', background: '#1e1e1e', padding: 'var(--space-6)', borderRadius: 'var(--radius-2)', border: '1px solid #333' }}>
+                        {/* `--bar-sunken` over `.vw-card`'s own fill: the property block
+                            is a well cut into the inspector, not a card laid on it,
+                            and `--surface-color` would put it a step ABOVE the
+                            surface it is recessed into. */}
+                        <div className="vw-card" style={{ fontSize: 'var(--text-2)', background: 'var(--bar-sunken)' }}>
                             <JsonNode data={selectedObject.data} label="data" isRoot={true} />
                         </div>
                     </div>
@@ -201,29 +218,24 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
     const isSelected = selectedId === node.id;
 
     return (
-        <div style={{ marginLeft: depth > 0 ? 'var(--space-5)' : 0 }}>
+        <div>
             <div
                 onClick={() => onSelect(node.id)}
-                style={{
-                    padding: 'var(--space-1) var(--space-4)',
-                    cursor: 'pointer',
-                    background: isSelected ? '#3d3d3d' : 'none',
-                    borderRadius: 'var(--radius-1)',
-                    fontSize: 'var(--text-2)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-2)'
-                }}
+                className={`vw-row${isSelected ? ' is-active' : ''}`}
             >
                 {node.children.length > 0 && (
                     <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} style={{ width: '12px', fontSize: 'var(--text-1)', transition: 'transform var(--duration-base)', transform: expanded ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
                 )}
                 {node.children.length === 0 && <span style={{ width: '12px' }} />}
                 <Boxes size={12} style={{ opacity: 0.6 }} />
-                {node.name}
+                <span className="vw-row-name">{node.name}</span>
             </div>
+            {/* The indent used to be a per-level `margin-left` on this wrapper;
+                `.vw-tree-children` carries both the step and the guide line the
+                rest of the viewers' trees draw, so `depth` now only decides how
+                deep the recursion goes. */}
             {expanded && node.children.length > 0 && (
-                <div>
+                <div className="vw-tree-children">
                     {node.children.map((child: any) => (
                         <HierarchyNode key={child.id} node={child} onSelect={onSelect} selectedId={selectedId} depth={depth + 1} />
                     ))}
@@ -257,8 +269,8 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
     if (!isObject) {
         return (
             <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
-                <span style={{ color: '#9cdcfe', fontSize: 'var(--text-2)' }}>{label}:</span>
-                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', fontSize: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                <span className="vw-syn-key">{label}:</span>
+                <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'} style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -271,14 +283,17 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
                 onClick={() => setExpanded(!expanded)}
                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
             >
-                {expanded ? <ChevronDown size={14} style={{ color: '#888' }} /> : <ChevronRight size={14} style={{ color: '#888' }} />}
-                <span style={{ color: '#9cdcfe', fontSize: 'var(--text-2)' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: 'var(--text-1)' }}>
+                {/* The disclosure arrow and the "Object" / "Array(n)" annotation are
+                    the viewer talking about the data, not part of it, so they take
+                    the chrome's muted ink rather than a `--syntax-*` role. */}
+                {expanded ? <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} /> : <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />}
+                <span className="vw-syn-key">{label}:</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>
                     {isArray ? `Array(${displayData.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)', marginTop: 'var(--space-1)' }}>
+                <div className="vw-tree-children" style={{ marginTop: 'var(--space-1)' }}>
                     {Object.entries(displayData).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

@@ -2,10 +2,12 @@ import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Loader2, Box, RotateCcw } from 'lucide-react';
+import { Box, RotateCcw } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
 import { apiFetch } from '../../../../lib/api';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
+import StatusPane from '../../../common/StatusPane';
 
 interface ThreeDPreviewProps {
     fileUuid: string;
@@ -101,7 +103,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
 
         // Scene
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0a0a14);
+        // The same ground `.vw-stage` paints behind the canvas. A THREE.Color
+        // cannot read a custom property, which is what `viewerPalette` exists
+        // for; the value is fixed across themes because a model, like an image,
+        // is judged against a constant rather than against the app's chrome.
+        scene.background = new THREE.Color(hexToInt(STAGE.ground));
         sceneRef.current = scene;
 
         // Camera
@@ -133,7 +139,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         };
         initControls();
 
-        // Lighting
+        // Lighting. The rig - a white key, an indigo fill, a blue/olive
+        // sky-and-ground bounce - is how the model is rendered rather than
+        // chrome around it, so these literals are drawing data and stay.
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
         scene.add(ambientLight);
 
@@ -149,8 +157,10 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         const hemiLight = new THREE.HemisphereLight(0x8888ff, 0x444422, 0.4);
         scene.add(hemiLight);
 
-        // Grid
-        const gridHelper = new THREE.GridHelper(10, 20, 0x222244, 0x111133);
+        // Grid. Scene furniture rather than part of the model, so it takes the
+        // shared pair from `viewerPalette` instead of a fifth hand-picked one -
+        // this file and MMDPreview each had their own near-black before.
+        const gridHelper = new THREE.GridHelper(10, 20, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         scene.add(gridHelper);
 
         // Load model
@@ -351,6 +361,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             const skeletonHelper = useSkeletonHelper ? new THREE.SkeletonHelper(object) : null;
             if (skeletonHelper) {
                 const helperMaterial = skeletonHelper.material as THREE.LineBasicMaterial;
+                // The cyan is content: these lines ARE the file - an FBX with
+                // bones and no mesh - drawn in a hue that stays legible against
+                // whatever the rest of the scene turns out to be.
                 helperMaterial.color.set(0x38bdf8);
                 helperMaterial.transparent = true;
                 helperMaterial.opacity = 0.95;
@@ -512,6 +525,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     const loader = new STLLoader();
                     loader.load(url, (geometry) => {
                         geometry.computeVertexNormals();
+                        // 0x8888cc is the stand-in material for the formats
+                        // that carry no colour of their own (STL, PLY, XYZ,
+                        // VTK, and the 3MF defaults further down). It is what
+                        // the model is drawn IN, i.e. content, so it is not
+                        // tokenized and does not follow the theme.
                         const material = new THREE.MeshStandardMaterial({
                             color: 0x8888cc,
                             metalness: 0.3,
@@ -709,6 +727,10 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                                 const matColors: THREE.Color[] = [];
                                 bm.querySelectorAll('base').forEach((b, bi) => {
                                     const dc = b.getAttribute('displaycolor');
+                                    // Either the material's declared colour or a
+                                    // neutral grey for one that declares none:
+                                    // both are the file's own material, content
+                                    // rather than chrome.
                                     const c = dc ? parse3mfColor(dc) : new THREE.Color(0x888888);
                                     matColors.push(c);
                                     if (DEBUG_3D) console.log(`[3MF]   Mat ${bmId} index ${bi}: color=${dc || 'none'} (${c.getHexString()})`);
@@ -761,6 +783,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         if (DEBUG_3D) console.log(`[3MF] Pass 1 complete: ${allObjects.size} objects, ${allMaterials.size} material groups collected`);
 
                         // Pass 2: Build Three.js hierarchy
+                        // Content, like the single stand-in above: a 3MF whose
+                        // objects declare no material gets one of these six so
+                        // its parts stay distinguishable from each other.
                         const defaultColors = [0x8888cc, 0x88cc88, 0xcc8888, 0xcccc88, 0x88cccc, 0xcc88cc];
                         let colorIdx = 0;
 
@@ -943,7 +968,23 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     };
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        /* The whole viewer is one media stage: what fills it is the model's own
+           render in the model's own materials, so the ground stays fixed across
+           themes and every control floating on it is on-media rather than
+           chrome. The radius sits on this element as well as on the canvas
+           below, so the stage's ground is clipped to the same rounded rectangle
+           instead of squaring off the corners the canvas rounds. The grab
+           cursor is inherited by the canvas from `.vw-stage--grab`, which also
+           carries the `grabbing` it never had while dragging. */
+        <div
+            className="vw-stage vw-stage--grab"
+            style={{
+                width: '100%',
+                height: '100%',
+                minHeight: compact ? '250px' : '400px',
+                borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
+            }}
+        >
             <div
                 ref={containerRef}
                 style={{
@@ -951,59 +992,29 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     height: '100%',
                     borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
                     overflow: 'hidden',
-                    cursor: 'grab',
                 }}
             />
 
-            {loading && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'rgba(10, 10, 20, 0.85)',
-                    backdropFilter: 'blur(8px)',
-                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-                    gap: 'var(--space-5)',
-                }}>
-                    <Loader2 size={32} color="#6366f1" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: 'var(--text-3)' }}>{t('preview.specialized.loadingModel')}</span>
-                </div>
-            )}
+            {loading && <StatusPane tone="loading" overlay>{t('preview.specialized.loadingModel')}</StatusPane>}
 
-            {error && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'rgba(10, 10, 20, 0.9)',
-                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-                    gap: 'var(--space-4)',
-                }}>
-                    <Box size={32} color="#ef4444" />
-                    <span style={{ color: '#fca5a5', fontSize: 'var(--text-3)', textAlign: 'center', padding: '0 var(--space-6)' }}>{error}</span>
-                </div>
-            )}
+            {/* The cube rather than the default alert: the icon is what says
+                which viewer is reporting the failure. */}
+            {error && <StatusPane tone="error" overlay icon={<Box size={32} />}>{error}</StatusPane>}
 
             {!loading && !error && (
                 <>
                     {fallbackThumbnail && (
-                        <div style={{
-                            position: 'absolute',
-                            inset: 0,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 'var(--space-4)',
-                            background: 'rgba(10, 10, 20, 0.7)',
-                            backdropFilter: 'blur(4px)',
-                        }}>
+                        /* The thumbnail is the file's own pixels, so the wash
+                           over the stage and the caption on it are on-media:
+                           `.status-pane` supplies the centred column and
+                           `--text-muted` would invert to near-black over the
+                           picture. The blur stays inline - it is what makes the
+                           half-lit canvas behind the thumbnail recede, and no
+                           class in the vocabulary carries it. */
+                        <div
+                            className="status-pane status-pane--overlay status-pane--stacked vw-media-dim"
+                            style={{ backdropFilter: 'blur(4px)' }}
+                        >
                             <img
                                 src={shareToken || !isPhysicalStorage
                                     ? buildThumbnailUrl(fileUuid, shareToken)
@@ -1017,51 +1028,32 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                                     boxShadow: 'var(--shadow-md)',
                                 }}
                             />
-                            <span style={{ color: 'rgba(255,255,255,0.72)', fontSize: 'var(--text-2)' }}>
+                            {/* The block plate, not the single-line pill: this
+                                message is a sentence about why the model could
+                                not be drawn and has to be allowed to wrap. */}
+                            <span className="vw-plate vw-plate--block vw-plate-dim">
                                 {fallbackMessage}
                             </span>
                         </div>
                     )}
 
-                    <button
-                        onClick={handleResetView}
-                        title={t('preview.specialized.resetView')}
-                        style={{
-                            position: 'absolute',
-                            top: '12px',
-                            right: '12px',
-                            background: 'rgba(0,0,0,0.5)',
-                            backdropFilter: 'blur(8px)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-4)',
-                            color: 'rgba(255,255,255,0.7)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-2)',
-                            fontSize: 'var(--text-2)',
-                            transition: 'all var(--duration-base)',
-                        }}
-                    >
-                        <RotateCcw size={14} /> {t('preview.specialized.resetView')}
-                    </button>
+                    {/* A plate around the button rather than the button alone:
+                        an unfilled control disappears against an arbitrarily
+                        lit render, which is the fill the hand-written version
+                        carried inline - and an inline fill would now outrank
+                        `.vw-media-btn`'s own hover. */}
+                    <div className="vw-plate vw-plate--top-right" style={{ padding: 'var(--space-2)' }}>
+                        <button
+                            onClick={handleResetView}
+                            title={t('preview.specialized.resetView')}
+                            className="vw-media-btn"
+                        >
+                            <RotateCcw size={14} /> {t('preview.specialized.resetView')}
+                        </button>
+                    </div>
 
                     {info && !compact && (
-                        <div style={{
-                            position: 'absolute',
-                            bottom: '12px',
-                            left: '12px',
-                            background: 'rgba(0,0,0,0.5)',
-                            backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-3) var(--space-5)',
-                            display: 'flex',
-                            gap: 'var(--space-6)',
-                            fontSize: 'var(--text-2)',
-                            color: 'rgba(255,255,255,0.5)',
-                        }}>
+                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
                             <span>▲ {info.vertices.toLocaleString()} vertices</span>
                             {info.faces > 0 && <span>◆ {info.faces.toLocaleString()} faces</span>}
                             {info.points > 0 && <span>● {info.points.toLocaleString()} points</span>}
@@ -1069,27 +1061,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         </div>
                     )}
 
-                    <div style={{
-                        position: 'absolute',
-                        bottom: '12px',
-                        right: '12px',
-                        background: 'rgba(0,0,0,0.4)',
-                        borderRadius: 'var(--radius-1)',
-                        padding: 'var(--space-2) var(--space-4)',
-                        fontSize: 'var(--text-1)',
-                        color: 'rgba(255,255,255,0.3)',
-                    }}>
+                    <div className="vw-plate vw-plate--bottom-right vw-hint">
                         {t('preview.specialized.dragRotateScrollZoomDot')}
                     </div>
                 </>
             )}
-
-            <style>{`
-                @keyframes spin {
-                    from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
         </div>
     );
 };

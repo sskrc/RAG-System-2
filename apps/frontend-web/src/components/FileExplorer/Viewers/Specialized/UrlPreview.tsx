@@ -64,7 +64,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         return (
             <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
-                {!compact && <span style={{ marginLeft: 'var(--space-5)' }}>{t('common.loading')}</span>}
+                {!compact && <span>{t('common.loading')}</span>}
             </div>
         );
     }
@@ -73,12 +73,16 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <AlertCircle size={compact ? 24 : 48} />
-                {!compact && <p style={{ marginTop: 'var(--space-5)' }}>{error}</p>}
+                {!compact && <p>{error}</p>}
             </div>
         );
     }
 
     return (
+        // No ground of its own, deliberately: `compact` renders this pane inside
+        // the sidebar, where whatever surface it was dropped onto has to show
+        // through. `.vw-ground` / `.vw-shell` would paint `--viewer-canvas` over
+        // it in both modes.
         <div style={{
             width: '100%',
             height: '100%',
@@ -90,13 +94,12 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
             textAlign: 'center',
             overflow: 'auto'
         }}>
+            {/* `.glass` already declares this card's surface, border and
+                radius; all three were written out inline on top of it. */}
             <div className="glass" style={{
                 padding: compact ? 'var(--space-6)' : 'var(--space-9)',
-                borderRadius: 'var(--radius-4)',
                 maxWidth: '600px',
-                width: '100%',
-                background: 'var(--surface-color)',
-                border: '1px solid var(--border-color)'
+                width: '100%'
             }}>
                 <div style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)', color: 'var(--accent-primary)' }}>
                     <ExternalLink size={compact ? 32 : 64} style={{ margin: '0 auto' }} />
@@ -115,29 +118,34 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                                 wordBreak: 'break-all',
                                 marginBottom: 'var(--space-8)',
                                 padding: 'var(--space-5)',
-                                background: 'rgba(0,0,0,0.2)',
+                                // A well cut into the card, which is what the
+                                // hand-written black wash was in the dark
+                                // theme; in light it was a black smear over a
+                                // white card with light-grey text on it.
+                                background: 'var(--bar-sunken)',
                                 borderRadius: 'var(--radius-2)'
                             }}>
                                 {url}
                             </p>
                         )}
+                        {/* The app's primary action: `.ui-primary-action` owns
+                            the accent fill, the label color, the accent-tinted
+                            shadow and the brightness hover that the hand-written
+                            block wrote out (down to `color: 'white'`, which is
+                            `--text-on-accent`). Only the two sizes that differ
+                            by `compact`, and the `<a>`'s underline, stay inline;
+                            neither is a property the class touches on :hover.
+                            The lift handlers set `transform`, which the class
+                            has no rule for, so they keep their own affordance. */}
                         <a
                             href={url}
                             target="_blank"
                             rel="noopener noreferrer"
+                            className="ui-primary-action"
                             style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-4)',
                                 padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-5) var(--space-8)',
-                                borderRadius: 'var(--radius-2)',
                                 fontSize: compact ? 'var(--text-2)' : 'var(--text-4)',
-                                textDecoration: 'none',
-                                fontWeight: 'var(--weight-medium)',
-                                background: 'var(--accent-primary)',
-                                color: 'white',
-                                transition: 'all var(--duration-base)',
-                                boxShadow: '0 4px 15px rgba(99, 102, 241, 0.3)'
+                                textDecoration: 'none'
                             }}
                             onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
                             onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
@@ -161,13 +169,23 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                         <FileText size={14} />
                         <span style={{ fontSize: 'var(--text-2)' }}>{t('preview.rawContent') || 'ファイルの内容'}</span>
                     </div>
-                    <pre style={{
-                        fontSize: 'var(--text-2)',
-                        background: 'rgba(0,0,0,0.2)',
+                    {/* The raw bytes of the .url file: the file speaking, not
+                        the app, so it is the shared code listing - `.vw-code`
+                        for the mono face and `--syntax-plain` ink, `.vw-scroll`
+                        for the thumb. The hand-written half-transparent white
+                        ink was invisible on a light ground.
+
+                        Not `.vw-code--pane`: that ground is `--code-bg`, which
+                        is the same value as the viewer canvas this block sits
+                        on, so the listing would stop reading as a well. The
+                        wash stays a sunken tint, matching the URL block above -
+                        `--bar-sunken` rather than the hand-written black, which
+                        was a smear on a light card. */}
+                    <pre className="vw-code vw-scroll" style={{
+                        background: 'var(--bar-sunken)',
                         padding: 'var(--space-5)',
                         borderRadius: 'var(--radius-2)',
                         overflow: 'auto',
-                        color: 'rgba(255,255,255,0.5)',
                         maxHeight: '200px'
                     }}>
                         {rawContent}

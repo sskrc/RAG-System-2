@@ -120,16 +120,30 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
     }, [nodes]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#1a1a1a', overflow: 'hidden', position: 'relative' }}>
-            <div style={{ padding: 'var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: '#888', fontSize: 'var(--text-2)' }}>
-                <Share2 size={14} /> {t('preview.specialized.structuralGraphView')}
+        // `.vw-ground` rather than `.vw-shell`: the shell would also impose
+        // `display: flex; flex-direction: column`, and the scrolling pane below
+        // sizes itself with `calc(100% - 48px)` against this element's height.
+        // As a shrinkable flex item that height stops being what it asks for, so
+        // only the ground and the ink are taken from the vocabulary here.
+        <div className="vw-ground" style={{ width: '100%', height: '100%', overflow: 'hidden', position: 'relative' }}>
+            {/* The bar keeps its own `var(--space-6)` padding instead of the class's
+                narrower one, because the 48px the pane below subtracts is this
+                element's rendered height. */}
+            <div className="vw-bar" style={{ padding: 'var(--space-6)' }}>
+                <Share2 size={14} />
+                <span className="vw-bar-title">{t('preview.specialized.structuralGraphView')}</span>
             </div>
-            <div style={{ width: '100%', height: 'calc(100% - 48px)', overflow: 'auto', padding: 'var(--space-10)' }}>
+            <div className="vw-scroll" style={{ width: '100%', height: 'calc(100% - 48px)', overflow: 'auto', padding: 'var(--space-10)' }}>
                 <div style={{ position: 'relative', width: '1200px', height: '800px' }}>
                     <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
                         <defs>
+                            {/* The edges and their arrowheads are chrome, not data: the
+                                shader file says nothing about them, they are how this
+                                viewer draws containment between the boxes it invented.
+                                So they follow the theme, unlike the per-type node
+                                colours below. */}
                             <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#444" />
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border-strong)" />
                             </marker>
                         </defs>
                         {edges.map((edge, i) => (
@@ -137,7 +151,7 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                                 key={i}
                                 d={`M ${edge.x1} ${edge.y1} C ${edge.x1 + 50} ${edge.y1}, ${edge.x2 - 50} ${edge.y2}, ${edge.x2} ${edge.y2}`}
                                 fill="none"
-                                stroke="#444"
+                                stroke="var(--border-strong)"
                                 strokeWidth="2"
                                 markerEnd="url(#arrow)"
                             />
@@ -146,28 +160,28 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                     {nodes.map(node => (
                         <div
                             key={node.id}
+                            className="vw-card"
                             style={{
                                 position: 'absolute',
                                 left: node.x,
                                 top: node.y,
                                 width: '180px',
-                                background: '#252526',
-                                border: '1px solid #444',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-5)',
                                 boxShadow: 'var(--shadow-md)',
-                                color: '#ccc',
                                 userSelect: 'none'
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', borderBottom: '1px solid #333', paddingBottom: 'var(--space-3)' }}>
+                            <div className="vw-card-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-3)' }}>
+                                {/* One colour per node type, and they are the graph's own
+                                    data rather than app chrome - the same convention a
+                                    shader graph editor uses - so they stay literal and
+                                    do not move with the theme. */}
                                 {node.type === 'shader' && <Box size={14} color="#4fc1ff" />}
                                 {node.type === 'properties' && <Settings size={14} color="#d4d4d4" />}
                                 {node.type === 'subshader' && <Layers size={14} color="#4ec9b0" />}
                                 {node.type === 'pass' && <Code size={14} color="#ce9178" />}
-                                <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: '#aaa', textTransform: 'uppercase' }}>{node.type}</span>
+                                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.type}</span>
                             </div>
-                            <div style={{ fontSize: 'var(--text-3)', color: '#fff', wordBreak: 'break-all' }}>{node.label}</div>
+                            <div style={{ fontSize: 'var(--text-3)', wordBreak: 'break-all' }}>{node.label}</div>
                         </div>
                     ))}
                 </div>

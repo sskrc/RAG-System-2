@@ -63,6 +63,15 @@ const TILE_SIZE = 256;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 19;
 const MAP_IGNORED_SELECTOR = 'button, a, input, textarea, select, [role="button"]';
+/*
+ * The colours the geometry itself is drawn in: one per feature, plus the start,
+ * end and waypoint markers. These are CONTENT - they tell one track apart from
+ * the next over an arbitrary basemap, the way a layer colour tells one KiCad
+ * layer from another - so they are deliberately not tokenized and do not move
+ * with the theme. The same holds for the white ring and the drop shadow every
+ * marker wears further down: those are part of the marker's own drawing, and
+ * they are what keeps a small coloured dot legible on a pale street map.
+ */
 const FEATURE_COLORS = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#22d3ee'];
 const START_COLOR = '#22c55e';
 const END_COLOR = '#ef4444';
@@ -1098,6 +1107,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         }
     };
 
+    // The chips stay inline styles: the shared vocabulary has classes for a bar,
+    // a note and a card, but none for a static pill badge, so the literals became
+    // tokens with no class to move to - `--info-soft` for the format mark and
+    // `--success-soft` for the distance (the two that state something), plain
+    // `--surface-hover` for the two neutral counters. Reported as a gap.
     const headerChips = (
         <div style={{
             display: 'flex',
@@ -1111,8 +1125,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 gap: 'var(--space-3)',
                 padding: 'var(--space-3) var(--space-4)',
                 borderRadius: 'var(--radius-pill)',
-                background: 'rgba(96,165,250,0.16)',
-                color: '#dbeafe',
+                background: 'var(--info-soft)',
+                color: 'var(--info)',
                 fontSize: 'var(--text-2)',
                 fontWeight: 'var(--weight-bold)',
                 letterSpacing: '0.04em',
@@ -1126,7 +1140,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 gap: 'var(--space-3)',
                 padding: 'var(--space-3) var(--space-4)',
                 borderRadius: 'var(--radius-pill)',
-                background: 'rgba(255,255,255,0.08)',
+                background: 'var(--surface-hover)',
                 color: 'var(--text-primary)',
                 fontSize: 'var(--text-2)',
                 fontWeight: 'var(--weight-semibold)',
@@ -1140,7 +1154,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 gap: 'var(--space-3)',
                 padding: 'var(--space-3) var(--space-4)',
                 borderRadius: 'var(--radius-pill)',
-                background: 'rgba(255,255,255,0.08)',
+                background: 'var(--surface-hover)',
                 color: 'var(--text-primary)',
                 fontSize: 'var(--text-2)',
                 fontWeight: 'var(--weight-semibold)',
@@ -1155,8 +1169,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     gap: 'var(--space-3)',
                     padding: 'var(--space-3) var(--space-4)',
                     borderRadius: 'var(--radius-pill)',
-                    background: 'rgba(34,197,94,0.14)',
-                    color: '#bbf7d0',
+                    background: 'var(--success-soft)',
+                    color: 'var(--success)',
                     fontSize: 'var(--text-2)',
                     fontWeight: 'var(--weight-semibold)',
                 }}>
@@ -1184,7 +1198,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 <AlertCircle size={compact ? 26 : 36} />
                 <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>{title}</strong>
                 {details && (
-                    <span style={{ fontSize: 'var(--text-2)', color: 'rgba(254,202,202,0.8)', lineHeight: 'var(--leading-normal)' }}>
+                    /* The pane carries `.status-pane--error`, so the title above
+                       inherits `--danger`; the detail steps DOWN to secondary text
+                       rather than to a second, paler red, which the token layer has
+                       no name for and which would invert to a dark smudge on the
+                       light theme's pale canvas. */
+                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
                         {details}
                     </span>
                 )}
@@ -1281,24 +1300,28 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 onPointerCancel={clearDrag}
                 onWheel={handleWheel}
                 onDoubleClick={handleDoubleClick}
+                /* The basemap is the file's own pixels, so the rectangle it
+                   occupies is a media stage. `.vw-stage` brings the fixed
+                   `--media-ground` that raster tiles are judged against - a
+                   lightbox does not change colour because the room did - along
+                   with the relative position and the clipping this element used to
+                   declare inline. It replaces a hand-rolled two-layer backdrop (a
+                   near-black gradient with blue and green radial glows painted
+                   over it) that no token names and that only ever showed through
+                   where the basemap was missing. `--grab` owns the cursor, and
+                   flipping it on `:active` is also more honest than the
+                   `dragRef.current` read it replaces: writing to a ref does not
+                   re-render, so that expression was evaluated against whatever the
+                   previous paint happened to leave behind. */
+                className="vw-stage vw-stage--grab"
                 style={{
-                    position: 'relative',
                     width: '100%',
                     height: '100%',
                     minHeight: compact ? '240px' : '320px',
-                    overflow: 'hidden',
                     borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                    background: 'linear-gradient(180deg, #09111f, #050914 60%, #03060d)',
                     touchAction: 'none',
-                    cursor: dragRef.current ? 'grabbing' : 'grab',
                 }}
             >
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'radial-gradient(circle at 20% 20%, rgba(59,130,246,0.18), transparent 35%), radial-gradient(circle at 80% 20%, rgba(34,197,94,0.12), transparent 32%), linear-gradient(180deg, rgba(7,12,22,0.82), rgba(2,5,12,0.95))',
-                }} />
-
                 {tiles.map((tile) => (
                     <img
                         key={tile.key}
@@ -1366,6 +1389,9 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     })}
                 </svg>
 
+                {/* Marker furniture - the fill, the white ring and the drop
+                    shadow - is drawing data and stays exactly as written; see
+                    FEATURE_COLORS at the top of the file. */}
                 {documentData.features.map((feature, index) => {
                     if (feature.points.length !== 1) return null;
                     const screen = pointToScreen(feature.points[0]);
@@ -1424,15 +1450,24 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             border: '2px solid rgba(255,255,255,0.9)',
                             boxShadow: '0 0 0 6px rgba(34,197,94,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
-                        <span style={{
-                            fontSize: 'var(--text-1)',
-                            fontWeight: 'var(--weight-bold)',
-                            padding: 'var(--space-1) var(--space-3)',
-                            borderRadius: 'var(--radius-pill)',
-                            background: 'rgba(2,6,23,0.85)',
-                            color: 'white',
-                            border: '1px solid var(--border-color)',
-                        }}>
+                        {/* The letter is a LABEL drawn on the map rather than part
+                            of the marker, so it takes `.vw-plate` and the
+                            `--on-media-*` family with it. Its old
+                            `border: 1px solid var(--border-color)` was the exact
+                            bug that family exists to prevent: in the light theme
+                            that token is a dark tint, i.e. invisible on a
+                            near-black plate. Only the pill's proportions stay
+                            inline - the base plate is sized for a coordinate
+                            readout, not for one glyph. */}
+                        <span
+                            className="vw-plate"
+                            style={{
+                                fontSize: 'var(--text-1)',
+                                fontWeight: 'var(--weight-bold)',
+                                padding: 'var(--space-1) var(--space-3)',
+                                borderRadius: 'var(--radius-pill)',
+                            }}
+                        >
                             S
                         </span>
                     </div>
@@ -1462,15 +1497,15 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             border: '2px solid rgba(255,255,255,0.9)',
                             boxShadow: '0 0 0 6px rgba(239,68,68,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
-                        <span style={{
-                            fontSize: 'var(--text-1)',
-                            fontWeight: 'var(--weight-bold)',
-                            padding: 'var(--space-1) var(--space-3)',
-                            borderRadius: 'var(--radius-pill)',
-                            background: 'rgba(2,6,23,0.85)',
-                            color: 'white',
-                            border: '1px solid var(--border-color)',
-                        }}>
+                        <span
+                            className="vw-plate"
+                            style={{
+                                fontSize: 'var(--text-1)',
+                                fontWeight: 'var(--weight-bold)',
+                                padding: 'var(--space-1) var(--space-3)',
+                                borderRadius: 'var(--radius-pill)',
+                            }}
+                        >
                             E
                         </span>
                     </div>
@@ -1486,17 +1521,25 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     gap: 'var(--space-4)',
                     pointerEvents: 'none',
                 }}>
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-3)',
-                        pointerEvents: 'auto',
-                        position: 'relative',
-                        zIndex: 4,
-                    }}>
+                    {/* The fit / zoom / open-externally cluster sits ON the map,
+                        so it becomes a plate holding `.vw-media-btn` controls
+                        rather than four of the app's `.ui-secondary-action`
+                        buttons: that class is chrome, and in the light theme it
+                        resolves to near-black glyphs on a 6%-black wash, which is
+                        unreadable over street tiles. The plate also gives the
+                        cluster one dark translucent ground, which is what keeps
+                        light glyphs legible over a basemap that is mostly pale. */}
+                    <div
+                        className="vw-plate"
+                        style={{
+                            pointerEvents: 'auto',
+                            position: 'relative',
+                            zIndex: 4,
+                        }}
+                    >
                         <button
                             type="button"
-                            className="ui-secondary-action"
+                            className="vw-media-btn"
                             onPointerDown={stopMapControlPointer}
                             onClick={fitToData}
                             disabled={!documentData?.bounds}
@@ -1507,7 +1550,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         </button>
                         <button
                             type="button"
-                            className="ui-secondary-action"
+                            className="vw-media-btn"
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(-1)}
                             disabled={!documentData?.bounds}
@@ -1518,7 +1561,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         </button>
                         <button
                             type="button"
-                            className="ui-secondary-action"
+                            className="vw-media-btn"
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(1)}
                             disabled={!documentData?.bounds}
@@ -1532,16 +1575,16 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 href={mapLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="ui-secondary-action"
+                                className="vw-media-btn"
                                 onPointerDown={stopMapControlPointer}
                                 title={t('preview.geoMap.openMap', 'Open in OpenStreetMap')}
+                                /* `.vw-media-btn` already centres its glyph, so
+                                   only the square footprint and the anchor's
+                                   underline reset stay here. */
                                 style={{
                                     width: compact ? '34px' : '38px',
                                     height: compact ? '34px' : '38px',
                                     padding: 0,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
                                     textDecoration: 'none',
                                 }}
                             >
@@ -1562,18 +1605,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         flexDirection: 'column',
                         gap: 'var(--space-3)',
                     }}>
-                        <div style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            padding: 'var(--space-3) var(--space-4)',
-                            borderRadius: 'var(--radius-pill)',
-                            background: 'rgba(2,6,23,0.78)',
-                            color: 'rgba(255,255,255,0.82)',
-                            fontSize: 'var(--text-2)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            backdropFilter: 'blur(8px)',
-                        }}>
+                        {/* Attribution is printed over the tiles it credits, so it
+                            is a plate. `.vw-plate` already carries every one of
+                            the ten declarations this block spelled out: the
+                            translucent near-black ground, the hairline that keeps
+                            it visible over dark aerial imagery, the blur and
+                            `--on-media-text`. */}
+                        <div className="vw-plate">
                             {t('preview.geoMap.attribution', 'Map data © OpenStreetMap contributors')}
                         </div>
                     </div>
@@ -1592,18 +1630,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         bottom: '12px',
                         pointerEvents: 'none',
                     }}>
-                        <div style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            padding: 'var(--space-3) var(--space-4)',
-                            borderRadius: 'var(--radius-pill)',
-                            background: 'rgba(2,6,23,0.78)',
-                            color: 'rgba(255,255,255,0.82)',
-                            fontSize: 'var(--text-2)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            backdropFilter: 'blur(8px)',
-                        }}>
+                        <div className="vw-plate">
                             {formatCount(documentData.features.length, t('preview.geoMap.segment', 'segment'), t('preview.geoMap.segments', 'segments'))}
                         </div>
                     </div>
@@ -1618,25 +1645,35 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         }
 
         return (
-            <div style={{
-                width: '100%',
-                height: '100%',
-                minHeight: compact ? '240px' : '320px',
-                overflow: 'auto',
-                background: 'rgba(2,6,23,0.9)',
-                borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                border: '1px solid rgba(255,255,255,0.08)',
-            }} className="scrollbar-hidden">
-                <pre style={{
-                    margin: 0,
-                    padding: compact ? 'var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom))' : 'var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom))',
-                    color: 'rgba(226,232,240,0.92)',
-                    fontSize: 'var(--text-2)',
-                    lineHeight: 'var(--leading-normal)',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                }}>
+            /* The Raw tab is the file speaking, so it is a code listing: the region
+               takes `.vw-code--pane` for the `--code-bg` ground it used to write as
+               a near-black literal, and the listing takes `.vw-code`, which is
+               where the mono face, the reading size and `--syntax-plain` live. The
+               class has to sit on the `<pre>` rather than be inherited from the
+               region, because the UA stylesheet sets `font-family: monospace` on
+               `pre` directly and a rule that matches the element beats an
+               inherited value. */
+            <div
+                className="vw-code--pane scrollbar-hidden"
+                style={{
+                    width: '100%',
+                    height: '100%',
+                    minHeight: compact ? '240px' : '320px',
+                    overflow: 'auto',
+                    borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
+                    border: '1px solid var(--border-color)',
+                }}
+            >
+                <pre
+                    className="vw-code"
+                    style={{
+                        margin: 0,
+                        padding: compact ? 'var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom))' : 'var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom))',
+                        lineHeight: 'var(--leading-normal)',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                    }}
+                >
                     {rawText}
                 </pre>
             </div>
@@ -1657,24 +1694,32 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const body = compact || viewMode === 'map' ? renderMap() : renderRaw();
 
     return (
-        <div style={{
-            width: '100%',
-            height: '100%',
-            minHeight: compact ? '240px' : '320px',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            background: 'linear-gradient(180deg, rgba(5,10,20,0.98), rgba(2,6,14,0.98))',
-            borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-        }}>
-            <div style={{
-                padding: compact ? 'var(--space-5) var(--space-5) var(--space-4)' : 'var(--space-5) var(--space-6) var(--space-5)',
-                borderBottom: '1px solid rgba(255,255,255,0.08)',
-                background: 'rgba(0,0,0,0.18)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-4)',
-            }}>
+        <div
+            className="vw-shell"
+            style={{
+                minHeight: compact ? '240px' : '320px',
+                borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
+            }}
+        >
+            {/* The strip of format chips and the Map / Raw tabs is the viewer's own
+                header, which is what `--viewer-bar` - and so `.vw-bar` - exists
+                for. It does lift the strip off the body where the hand-written
+                `rgba(0,0,0,0.18)` sank it a shade into the shell, but that wash was
+                a tint rather than a relationship: the bar sits ABOVE the content
+                here, not pinned over a scrolling list, which is the case
+                `--bar-sunken` is for. `flex-direction` and `align-items` are
+                pinned back to what this element already had, because the row
+                inside it distributes the chips against the tabs itself and would
+                otherwise shrink to its own content. */}
+            <div
+                className="vw-bar"
+                style={{
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    padding: compact ? 'var(--space-5) var(--space-5) var(--space-4)' : 'var(--space-5) var(--space-6) var(--space-5)',
+                    gap: 'var(--space-4)',
+                }}
+            >
                 <div style={{
                     display: 'flex',
                     alignItems: 'center',

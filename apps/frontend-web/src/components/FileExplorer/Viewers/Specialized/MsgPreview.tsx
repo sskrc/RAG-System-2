@@ -129,32 +129,54 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
             .replace(/\son\w+='[^']*'/gi, '')
         : null;
 
+    // From / To / CC / Date are the app reporting on the message rather than
+    // the message speaking, so they are chrome: the shared key/value grid,
+    // whose cells carry the muted label and primary value colors themselves.
+    // A row with no content returns null and the grid simply has no row for
+    // it, the way the flex rows this replaced did.
     const headerRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
-            <span style={{ color: 'var(--text-muted)', width: '64px', flexShrink: 0 }}>{label}</span>
-            <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{content}</span>
-        </div>
+        <React.Fragment>
+            <span className="vw-kv-key">{label}</span>
+            <span className="vw-kv-value">{content}</span>
+        </React.Fragment>
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
-            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: '#252533' }}>
-                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', color: '#fff', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+        <div className="vw-shell">
+            {/* Not `.vw-bar`: that is a single-line strip, and this header is a
+                stacked block (subject, four header fields, the attachment row).
+                It borrows the bar's own ground token so it still reads as lifted
+                off the canvas in either theme. */}
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-bar)' }}>
+                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
                     {msg.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
-                {headerRow(t('preview.email.from', '差出人'), msg.from)}
-                {headerRow(t('preview.email.to', '宛先'), msg.to)}
-                {headerRow(t('preview.email.cc', 'CC'), msg.cc)}
-                {headerRow(t('preview.email.date', '日時'), msg.date ? new Date(msg.date).toLocaleString() : null)}
+                {/* `--kv-key` pins the label column to the 64px this viewer has
+                    always used, so From / To / CC / Date line up under the
+                    subject instead of shrinking to each label's own width. */}
+                <div className="vw-kv" style={{ '--kv-key': '64px' }}>
+                    {headerRow(t('preview.email.from', '差出人'), msg.from)}
+                    {headerRow(t('preview.email.to', '宛先'), msg.to)}
+                    {headerRow(t('preview.email.cc', 'CC'), msg.cc)}
+                    {headerRow(t('preview.email.date', '日時'), msg.date ? new Date(msg.date).toLocaleString() : null)}
+                </div>
                 {msg.attachments.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
                         {msg.attachments.map((attachment, index) => (
+                            /* An attachment chip is a button in all but name, so it
+                               wears the app's secondary action: that class owns the
+                               resting fill, the border, the ink AND the hover these
+                               chips never had. Only the pill's dimensions and the
+                               half-opacity for an attachment we could not extract
+                               stay here — the action class is sized for a dialog
+                               footer, and `:disabled` does not reach an <a>. */
                             <a
                                 key={index}
+                                className="ui-secondary-action"
                                 href={attachment.url || undefined}
                                 download={attachment.name}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
+                                style={{ gap: 'var(--space-3)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.name}
@@ -166,14 +188,26 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
                 {sanitizedHtml ? (
+                    /* An HTML mail body is somebody else's page: paper, so the
+                       frame carries `data-theme="light"` rather than a hardcoded
+                       white. That resolves `.vw-paper-frame`'s `--bg-elevated` to
+                       the light theme's white, and — because `color-scheme`
+                       propagates into an embedded document — also keeps the mail's
+                       own unstyled text dark instead of letting the app's dark
+                       scheme paint it white on white. */
                     <iframe
+                        className="vw-paper-frame vw-paper-frame--fill"
+                        data-theme="light"
                         title={msg.subject || 'message'}
                         sandbox=""
                         srcDoc={sanitizedHtml}
-                        style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
                     />
                 ) : (
-                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    /* The plain-text alternative is NOT paper: there is no document
+                       to preserve, only text we typeset ourselves, so it is chrome
+                       and follows the theme. Pinning it light would leave a
+                       text-only message glaring white inside a dark app. */
+                    <pre className="vw-scroll" style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
                         {msg.bodyText || t('preview.email.emptyBody', '(本文なし)')}
                     </pre>
                 )}

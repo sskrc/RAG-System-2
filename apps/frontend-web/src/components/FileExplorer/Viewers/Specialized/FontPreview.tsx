@@ -20,7 +20,16 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
     const sampleJapaneseFull = "あいうえお かきくけこ さしすせそ たちつてと なにぬねの";
 
     return (
-        <div style={{ padding: 'var(--space-10)', background: 'var(--viewer-canvas)', color: '#fff', width: '100%', height: '100%', overflowY: 'auto' }}>
+        // A specimen sheet is chrome: the only thing the file contributes is
+        // the glyph SHAPES, which is why the blocks below pass `fontFamily`
+        // and nothing else. The ink is the app's, so the samples take
+        // `--text-primary` from `.vw-ground` like the rest of the page - the
+        // old `#fff` was unreadable the moment the viewer followed the theme.
+        //
+        // `.vw-ground` rather than `.vw-shell`: this element is both the
+        // ground and its own scroll container, which the shell's
+        // `overflow: hidden` would break.
+        <div className="vw-ground vw-scroll" style={{ padding: 'var(--space-10)', width: '100%', height: '100%', overflowY: 'auto' }}>
             <style>
                 {`
                 @font-face {
@@ -38,31 +47,31 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
 
                 <div style={{ display: 'grid', gap: 'var(--space-9)' }}>
                     <section>
-                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.lowercaseUppercase')}</h3>
-                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-hairline)' }}>
+                        <h3 className="vw-section">{t('preview.specialized.lowercaseUppercase')}</h3>
+                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
                             <p>{sampleText.toLowerCase()}</p>
                             <p>{sampleText.toUpperCase()}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.numbersSymbols')}</h3>
-                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-hairline)' }}>
+                        <h3 className="vw-section">{t('preview.specialized.numbersSymbols')}</h3>
+                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
                             <p>{sampleNumbers}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.japaneseHiragana')}</h3>
-                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-hairline)' }}>
+                        <h3 className="vw-section">{t('preview.specialized.japaneseHiragana')}</h3>
+                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
                             <p>{sampleJapanese}</p>
                             <p>{sampleJapaneseFull}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.sizes')}</h3>
-                        <div style={{ fontFamily, background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-hairline)', display: 'grid', gap: 'var(--space-6)' }}>
+                        <h3 className="vw-section">{t('preview.specialized.sizes')}</h3>
+                        <div className="vw-card" style={{ fontFamily, display: 'grid', gap: 'var(--space-6)' }}>
                             <p style={{ fontSize: 'var(--text-2)' }}>12px: {sampleText}</p>
                             <p style={{ fontSize: 'var(--text-4)' }}>16px: {sampleText}</p>
                             <p style={{ fontSize: 'var(--text-6)' }}>24px: {sampleText}</p>

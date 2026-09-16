@@ -91,8 +91,18 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
         );
     }
 
+    // `.vw-paper-frame--fill` is the shared frame for somebody else's document
+    // filling a viewer: width, no border, and the page ground. That ground is
+    // only visible for the instant before Chrome's own PDF viewer paints - it
+    // draws its own mat, page and toolbar inside the frame, from a setting we
+    // cannot read - so the hand-written #333 was guessing at a color it had
+    // nothing to stay in step with.
+    //
+    // The justification below has to stay on the line directly above the tag:
+    // iframeSandbox.test.ts reads `lines[line - 1]` and nothing else, so a
+    // comment slipped in between silently unjustifies the frame.
     // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. docs/problem/remaining.md 21.
-    return <iframe src={pdfUrl} title={filename} style={{ width: '100%', height: '100%', border: 'none', background: '#333' }} />;
+    return <iframe src={pdfUrl} title={filename} className="vw-paper-frame vw-paper-frame--fill" />;
 };
 
 export default AiPdfPreview;

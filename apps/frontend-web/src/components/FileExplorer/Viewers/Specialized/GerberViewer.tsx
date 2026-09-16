@@ -24,6 +24,16 @@ interface GerberLayer {
     viewBox?: { x: number; y: number; width: number; height: number };
 }
 
+/**
+ * レイヤーごとの描画色.
+ *
+ * These are CONTENT, not chrome: the composite below draws each layer in its
+ * own colour so copper, silk and drill stay tellable apart, and the same value
+ * is what the swatch in the sidebar shows. A gerber file carries no colours of
+ * its own, so this palette is the viewer's stand-in for them - it is still the
+ * drawing rather than the application, so it is not tokenized and does not move
+ * with the theme.
+ */
 const LAYER_COLORS = [
     '#FF5733', // Orange
     '#33FF57', // Green
@@ -237,9 +247,16 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0a0a0f', overflow: 'hidden', position: 'relative' }}>
-            {/* Main Viewer Area */}
-            <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-10)' }}>
+        <div className="vw-shell vw-shell--row">
+            {/* 基板の描画面.
+
+                A media stage rather than the theme-following viewer canvas,
+                and deliberately so: the layers are composited with
+                `mix-blend-mode: screen`, which only ever ADDS light, so on a
+                pale ground every trace washes out to white and the board
+                disappears. `--media-ground` is fixed in both themes for the
+                same reason a light box is, which is exactly what this needs. */}
+            <div className="vw-stage" style={{ padding: 'var(--space-10)' }}>
                 <div style={{
                     width: '100%',
                     height: '100%',
@@ -247,6 +264,10 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    /* Kept as a literal black: this shadow lies ON the stage,
+                       whose ground never lightens, whereas `--shadow-ambient`
+                       softens to a faint slate tint for the light theme and
+                       would be invisible here. */
                     filter: 'drop-shadow(0 0 30px rgba(0,0,0,0.6))'
                 }}>
                     <svg
@@ -276,67 +297,55 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 </div>
             </div>
 
-            {/* Sidebar Controls */}
-            <div style={{
-                width: '320px',
-                background: 'var(--surface-color)',
-                borderLeft: '1px solid var(--border-color)',
-                display: 'flex',
-                flexDirection: 'column',
-                backdropFilter: 'blur(20px)'
-            }}>
-                <div style={{ padding: 'var(--space-8)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+            {/* レイヤーパネル.
+
+                This sits BESIDE the board rather than on it, so it is
+                application chrome and follows the theme - which is the whole
+                reason the stage next to it does not. It stays lighter than
+                that near-black stage in either theme, so it still reads as a
+                surface laid next to the artwork and not as a hole. A
+                three-band column (header, scrolling list, footer), so the
+                middle band owns the scroll rather than the panel. */}
+            <div className="vw-panel vw-panel--wide vw-panel--stack">
+                <div className="vw-bar">
                     <Layers size={20} color="var(--accent-primary)" />
-                    <h4 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.layers', "基板レイヤー")}</h4>
+                    <h4 className="vw-bar-title" style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.layers', "基板レイヤー")}</h4>
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
                     {layers.map((layer, idx) => (
                         <div
                             key={idx}
                             onClick={() => toggleLayer(layer.id)}
-                            className="ui-state-row"
-                            style={{
-                                padding: 'var(--space-5) var(--space-6)',
-                                borderRadius: 'var(--radius-2)',
-                                marginBottom: 'var(--space-3)',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-5)',
-                                '--row-base': layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent',
-                                transition: 'all var(--duration-base) var(--ease-standard)',
-                                border: '1px solid',
-                                borderColor: layer.visible ? 'rgba(255,255,255,0.1)' : 'transparent'
-                            }}
-
+                            className={`vw-row ${layer.visible ? 'is-active' : 'is-off'}`}
+                            style={{ marginBottom: 'var(--space-3)' }}
                         >
-                            <div style={{
-                                width: '14px',
-                                height: '14px',
-                                borderRadius: 'var(--radius-1)',
-                                background: layer.color,
-                                boxShadow: `0 0 10px ${layer.color}88`
-                            }} />
-                            <span className="ui-text-ellipsis" style={{
-
-                                flex: 1,
-
+                            {/* The chip's fill and the glow around it are the
+                                layer's own colour - drawing data - so they are
+                                passed in inline and `.vw-swatch` contributes
+                                only the theme-following frame. */}
+                            <div
+                                className="vw-swatch"
+                                style={{ background: layer.color, boxShadow: `0 0 10px ${layer.color}88` }}
+                            />
+                            <span className="vw-row-name" style={{
                                 fontSize: 'var(--text-3)',
-
-                                color: layer.visible ? '#fff' : 'var(--text-muted)',
                                 fontWeight: layer.visible ? 'var(--weight-medium)' : 'var(--weight-normal)',
-}}>{layer.name}</span>
-                            {layer.visible ? <Eye size={16} color="var(--accent-primary)" /> : <EyeOff size={16} color="var(--text-muted)" />}
+                            }}>{layer.name}</span>
+                            {layer.visible ? <Eye size={16} /> : <EyeOff size={16} />}
                         </div>
                     ))}
                 </div>
 
-                <div style={{ padding: 'var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', opacity: 0.7 }}>
-                        <Settings2 size={12} />
-                        <span>{t('preview.renderingEngine')}: gerber-to-svg</span>
-                    </div>
+                {/* 描画エンジンの表示: the viewer talking about itself, which
+                    is what `.vw-note` is for. The wrapper this replaces only
+                    existed to carry the rule and the padding the class already
+                    has, and the extra `opacity: 0.7` on top of `--text-muted`
+                    went with it - dark ink faded on a light panel costs far
+                    more legibility than light ink faded on a dark one. */}
+                <div className="vw-note vw-note--ruled-top" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <Settings2 size={12} />
+                    <span>{t('preview.renderingEngine')}: gerber-to-svg</span>
                 </div>
             </div>
         </div>

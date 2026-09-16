@@ -1,7 +1,9 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
-import { Loader2, Compass } from 'lucide-react';
+import { Compass } from 'lucide-react';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
+import StatusPane from '../../../common/StatusPane';
 
 interface CadPreviewProps {
     value: string;
@@ -21,7 +23,12 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
 
         const container = containerRef.current;
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x1a1a1a);
+        // The same ground `.vw-stage` paints on the wrapper below, so the clear
+        // colour and the element's background cannot drift apart the way the two
+        // hand-written #1a1a1a's could. Fixed across themes: the stage is the
+        // constant a model is judged against. A THREE.Color cannot read a custom
+        // property, which is what `viewerPalette` exists for.
+        scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
         const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
         camera.position.set(5, 5, 5);
@@ -32,6 +39,9 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         renderer.setPixelRatio(window.devicePixelRatio);
         container.appendChild(renderer.domElement);
 
+        // Lighting, and the box's material and wireframe further down, are the
+        // look of the rendered model rather than viewer chrome, so they stay
+        // literals and do not follow the app's theme.
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
         scene.add(ambientLight);
 
@@ -39,8 +49,9 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         dirLight.position.set(2, 4, 3);
         scene.add(dirLight);
 
-        // Helper Grid
-        const grid = new THREE.GridHelper(10, 20, 0x333333, 0x222222);
+        // Helper Grid. Scene furniture rather than part of the model, so it takes
+        // the shared pair every 3D viewer's floor now uses.
+        const grid = new THREE.GridHelper(10, 20, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         scene.add(grid);
 
         // CAD-style Wireframe Box for placeholder
@@ -88,21 +99,27 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
     }, []);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#1a1a1a', position: 'relative' }}>
-            {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10, background: '#1a1a1a' }}>
-                    <Loader2 className="animate-spin" size={32} />
-                </div>
-            )}
+        /* The viewer is one media stage - the rectangle the render occupies - so
+           the ground is fixed across themes and the filename chip and the note
+           below it are on-media rather than app chrome. */
+        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+            {loading && <StatusPane tone="loading" overlay />}
             <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-            <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', gap: 'var(--space-4)', zIndex: 5 }}>
-                <div style={{ background: '#252526', border: '1px solid #333', padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', color: '#ccc', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                    <Compass size={14} /> {t('preview.specialized.cadView')}: {filename}
-                </div>
+            {/* `.vw-plate` is a single-line pill, where the hand-written chip
+                let a long filename wrap, so the label ellipsises and the plate
+                is capped instead - the stage clips anything wider. */}
+            <div className="vw-plate vw-plate--top-left" style={{ maxWidth: 'calc(100% - var(--space-8))' }}>
+                <Compass size={14} style={{ flexShrink: 0 }} />
+                <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
+                    {t('preview.specialized.cadView')}: {filename}
+                </span>
             </div>
 
-            <div style={{ position: 'absolute', bottom: '16px', left: '16px', fontSize: 'var(--text-1)', color: '#666', maxWidth: '200px' }}>
+            {/* `--block` because this one wraps inside its 200px: the base plate
+                is a single-line pill, which is right for the chip above and
+                wrong here. */}
+            <div className="vw-plate vw-plate--block vw-plate--bottom-left vw-hint" style={{ maxWidth: '200px' }}>
                 {t('preview.specialized.cadNote')}
             </div>
         </div>

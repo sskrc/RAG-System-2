@@ -1,6 +1,7 @@
 import React, { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiFetch, isApiError } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 interface DocumentPreviewProps {
     fileUuid: string;
@@ -123,19 +124,37 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
         };
     }, [fileUuid, shareToken, readOnly, i18n.language]);
 
-    if (!iframeUrl) return <div style={{ padding: 'var(--space-7)', textAlign: 'center' }}>{t('preview.specialized.officeInitializing')}</div>;
+    // Fetching the WOPI token and building the editor URL is a wait, so this is
+    // the app's shared "this pane is loading" panel rather than a padded line of
+    // text. It is app chrome and follows the theme: nothing of the document is
+    // on screen yet for it to agree with.
+    if (!iframeUrl) return <StatusPane tone="loading">{t('preview.specialized.officeInitializing')}</StatusPane>;
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#f3f4f6' }}>
+        // Collabora renders a white document page inside its own light editor
+        // chrome, and the app does not repaint somebody else's document. So the
+        // wrapper is a theme island rather than a second hand-written palette:
+        // `data-theme="light"` makes every token below it resolve to its light
+        // value, so `.vw-paper`'s ground is the page white the hand-written
+        // #f3f4f6 / #fff pair was approximating, and it stays that way when the
+        // app chrome around the viewer goes dark.
+        <div
+            className="vw-paper"
+            data-theme="light"
+            style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
+        >
+            {/* `.vw-paper-frame--fill` is the shared frame for somebody else's
+                document filling a viewer: width, height, no border, and the
+                same page ground as the wrapper.
+
+                The justification below has to stay on the line directly above
+                the tag - iframeSandbox.test.ts reads `lines[line - 1]` and
+                nothing else, so a comment slipped in between silently
+                unjustifies the frame. */}
             {/* no-sandbox: Collabora Online's editor (WOPI postMessage, clipboard, dialogs, print/download) does not run sandboxed. docs/problem/remaining.md 21. */}
             <iframe
                 src={iframeUrl}
-                style={{
-                    width: '100%',
-                    height: '100%',
-                    border: 'none',
-                    background: '#fff'
-                }}
+                className="vw-paper-frame vw-paper-frame--fill"
                 title={filename}
                 allow="autoplay; camera; microphone; display-capture"
             />

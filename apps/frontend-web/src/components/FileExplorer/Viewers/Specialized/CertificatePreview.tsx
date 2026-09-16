@@ -230,40 +230,69 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
 
     const now = new Date();
 
+    /* One field of a certificate, as the two cells of a `.vw-kv` grid rather
+       than its own flex row. The grid lives on the parent below, which is what
+       lets a subject DN long enough to wrap do so under its own column instead
+       of widening the label column for every field. The mono face stays - a DN,
+       a serial and an OID list are all strings the reader compares character by
+       character - but the breaking behaviour now comes from `.vw-kv-value`. */
     const infoRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
-            <span style={{ color: 'var(--text-muted)', width: '130px', flexShrink: 0 }}>{label}</span>
-            <span style={{ color: '#ddd', wordBreak: 'break-all', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>{content}</span>
-        </div>
+        <>
+            <span className="vw-kv-key">{label}</span>
+            <span className="vw-kv-value" style={{ fontFamily: 'var(--font-mono)' }}>{content}</span>
+        </>
     ) : null;
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+        /* A certificate listing is chrome: the app reporting what it read out of
+           the file, with none of the file's own pixels in it, so the colours are
+           semantic tokens throughout. `.vw-ground` gives the canvas and the base
+           ink that were inline here, and `.vw-scroll` skins the scrollbar of
+           what is also the viewer's own scroll container. */
+        <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
             <div style={{ maxWidth: '760px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;
                     const notYetValid = item.notBefore ? item.notBefore > now : false;
                     const valid = item.kind === 'certificate' ? !expired && !notYetValid : null;
                     return (
-                        <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-3)', padding: 'var(--space-6)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div key={index} className="vw-card">
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                                {/* The mark is a verdict the app is reporting, so
+                                    it takes the chrome status trio and not the
+                                    --on-media-* one: nothing in this viewer sits
+                                    over the file's pixels. A PEM block we list
+                                    without decoding (a private key, a DH
+                                    parameter set) is --warning rather than
+                                    --success, because "present but unread" is
+                                    what the amber key glyph already said. */}
                                 {item.kind === 'other'
-                                    ? <KeyRound size={20} style={{ color: '#f59e0b' }} />
+                                    ? <KeyRound size={20} style={{ color: 'var(--warning)' }} />
                                     : valid === false
-                                        ? <ShieldX size={20} style={{ color: '#ef4444' }} />
-                                        : <ShieldCheck size={20} style={{ color: '#22c55e' }} />}
-                                <span style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
+                                        ? <ShieldX size={20} style={{ color: 'var(--danger)' }} />
+                                        : <ShieldCheck size={20} style={{ color: 'var(--success)' }} />}
+                                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
                                 {item.isCa && (
-                                    <span style={{ fontSize: 'var(--text-2)', color: '#a78bfa', border: '1px solid #a78bfa', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>CA</span>
+                                    /* CA is a capability, not a verdict, so it
+                                       keeps its violet by way of the nearest role
+                                       to the #a78bfa it was - --accent-secondary -
+                                       rather than joining the trio above and
+                                       reading as a third status. */
+                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--accent-secondary)', border: '1px solid var(--accent-secondary)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>CA</span>
                                 )}
                                 {valid === false && (
-                                    <span style={{ fontSize: 'var(--text-2)', color: '#ef4444', border: '1px solid #ef4444', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
+                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
                                         {expired ? t('preview.certificate.expired', '期限切れ') : t('preview.certificate.notYetValid', '有効期間前')}
                                     </span>
                                 )}
                             </div>
                             {item.kind !== 'other' && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                                /* The key column is pinned at the width the flex
+                                   rows used, so the same field lines up across
+                                   the certificates of a chain stacked below each
+                                   other; `.vw-kv` shrinks to fit by default,
+                                   which is right for a lone card and wrong here. */
+                                <div className="vw-kv" style={{ '--kv-key': '130px' }}>
                                     {infoRow(t('preview.certificate.subject', 'サブジェクト'), item.subject.join(', '))}
                                     {infoRow(t('preview.certificate.issuer', '発行者'), item.issuer.join(', '))}
                                     {infoRow(t('preview.certificate.serial', 'シリアル番号'), item.serialNumber)}

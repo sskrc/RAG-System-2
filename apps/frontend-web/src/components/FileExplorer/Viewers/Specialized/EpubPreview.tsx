@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, List, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
+import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 
 interface EpubPreviewProps {
@@ -434,18 +435,27 @@ const renderChapterHtml = async (
     }));
 
     const head = doc.head || doc.documentElement.insertBefore(doc.createElement('head'), doc.body);
+    // The chapter's own page, written with PAPER's plain strings rather than
+    // with the theme tokens. The frame below is sandboxed without
+    // `allow-same-origin`, so it has an opaque origin and a custom property
+    // declared out in the app does not resolve inside it at all: the
+    // `var(--text-primary)` this block used to hand `html` was dead for exactly
+    // that reason, which left the body's white propagating to the canvas and no
+    // mat around the reading column. PAPER carries the light theme's values
+    // token by token, so the page agrees with the `data-theme="light"` island
+    // the frame element sits in.
     const readerStyle = doc.createElement('style');
     readerStyle.textContent = `
         :root { color-scheme: light; }
-        html { background: var(--text-primary); }
+        html { background: ${PAPER.mat}; }
         body {
             box-sizing: border-box;
             max-width: 820px;
             min-height: 100vh;
             margin: 0 auto;
             padding: 40px 48px 64px;
-            background: #fff;
-            color: #1f2937;
+            background: ${PAPER.bg};
+            color: ${PAPER.ink};
             font-family: Georgia, "Times New Roman", serif;
             font-size: 18px;
             line-height: 1.75;
@@ -463,7 +473,7 @@ const renderChapterHtml = async (
             white-space: pre-wrap;
         }
         a {
-            color: #2563eb;
+            color: ${PAPER.link};
         }
         /* off-scale: the book's own reading layout inside the sandboxed frame,
            not the app chrome; it has no relation to the app's breakpoints. */
@@ -636,10 +646,14 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0b0b10', color: '#fff', overflow: 'hidden' }}>
+        // The chapter itself is the book's own paper - a white page with dark
+        // ink - so that region is pinned to the light theme below, while
+        // everything around it (the toc panel, the pager bar, the progress
+        // readout) is application chrome and follows the user's theme.
+        <div className="vw-shell vw-shell--row">
             {!compact && tocOpen && (
-                <aside style={{ width: '280px', flexShrink: 0, borderRight: '1px solid var(--border-color)', background: '#111827', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                    <div style={{ padding: 'var(--space-6) var(--space-6) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                <aside className="vw-panel vw-panel--left vw-panel--wide vw-panel--stack" style={{ minHeight: 0 }}>
+                    <div style={{ padding: 'var(--space-6) var(--space-6) var(--space-5)', borderBottom: '1px solid var(--border-color)' }}>
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: 'var(--space-4)' }}>
                             <BookOpen size={18} />
                             <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{t('preview.epub.book', 'EPUB')}</span>
@@ -647,7 +661,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <h3 style={{ margin: 0, fontSize: 'var(--text-4)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>{book.title || filename}</h3>
                         {book.creator && <p style={{ margin: 'var(--space-4) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{book.creator}</p>}
                     </div>
-                    <div style={{ overflowY: 'auto', padding: 'var(--space-4)', flex: 1 }}>
+                    <div className="vw-scroll" style={{ overflowY: 'auto', padding: 'var(--space-4)', flex: 1 }}>
                         {(book.toc.length ? book.toc : book.chapters.map((chapter, index) => ({
                             label: chapter.label,
                             href: chapter.href,
@@ -658,22 +672,25 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         }))).map((item, index) => {
                             const active = item.chapterIndex === chapterIndex;
                             return (
+                                // The label is a plain child rather than a
+                                // `.vw-row-name`: that one ellipsises to a single
+                                // line, and a chapter title is a sentence the reader
+                                // has to be able to finish, so it keeps wrapping.
+                                // The left padding is the toc's nesting depth, which
+                                // is why it is still written out here; the row's
+                                // background is the class's, so that a hover - which
+                                // this list never had - is not shadowed by an inline
+                                // fill.
                                 <button
                                     key={`${item.fullPath}-${item.hash}-${index}`}
+                                    className={active ? 'vw-row is-active' : 'vw-row'}
                                     onClick={() => {
                                         setPendingHash(item.hash || null);
                                         goToChapter(item.chapterIndex);
                                     }}
                                     style={{
-                                        width: '100%',
-                                        textAlign: 'left',
-                                        border: 'none',
-                                        borderRadius: 'var(--radius-1)',
                                         padding: `9px 10px 9px ${10 + item.depth * 16}px`,
                                         marginBottom: 'var(--space-1)',
-                                        background: active ? 'rgba(99,102,241,0.22)' : 'transparent',
-                                        color: active ? '#fff' : '#cbd5e1',
-                                        cursor: 'pointer',
                                         fontSize: 'var(--text-3)',
                                         lineHeight: 'var(--leading-tight)'
                                     }}
@@ -687,13 +704,13 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             )}
 
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', padding: compact ? '0 var(--space-4)' : '0 var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#0f172a' }}>
+                <div className="vw-bar" style={{ padding: compact ? '0 var(--space-4)' : '0 var(--space-6)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         {!compact && (
                             <button
                                 onClick={() => setTocOpen((open) => !open)}
                                 title={t('preview.epub.toggleToc', '目次を表示/非表示')}
-                                style={{ width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-1)', background: 'var(--border-hairline)', color: '#fff', cursor: 'pointer' }}
+                                className="ui-icon-button ui-icon-button--framed"
                             >
                                 <List size={16} />
                             </button>
@@ -703,17 +720,22 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                                 {activeChapter?.label || book.title || filename}
                             </div>
                             {!compact && (
-                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                                <div className="vw-bar-note">
                                     {t('preview.epub.chapterPosition', '{{current}} / {{total}}', { current: chapterIndex + 1, total: book.chapters.length })}
                                 </div>
                             )}
                         </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    {/* `.vw-bar-actions` carries the `margin-left: auto` the bar's
+                        `space-between` used to provide. The two pagers are the app's
+                        icon button, so the disabled end of the book is an opacity
+                        and a cursor - nothing that would shadow the class's hover. */}
+                    <div className="vw-bar-actions">
                         <button
                             onClick={() => goToChapter(chapterIndex - 1)}
                             disabled={!canGoPrev}
-                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-1)', background: canGoPrev ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoPrev ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoPrev ? 'pointer' : 'not-allowed' }}
+                            className="ui-icon-button ui-icon-button--framed"
+                            style={{ cursor: canGoPrev ? 'pointer' : 'default', opacity: canGoPrev ? 1 : 0.4 }}
                             title={t('preview.epub.previous', '前の章')}
                         >
                             <ChevronLeft size={18} />
@@ -721,7 +743,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => goToChapter(chapterIndex + 1)}
                             disabled={!canGoNext}
-                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-1)', background: canGoNext ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoNext ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoNext ? 'pointer' : 'not-allowed' }}
+                            className="ui-icon-button ui-icon-button--framed"
+                            style={{ cursor: canGoNext ? 'pointer' : 'default', opacity: canGoNext ? 1 : 0.4 }}
                             title={t('preview.epub.next', '次の章')}
                         >
                             <ChevronRight size={18} />
@@ -729,9 +752,20 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                     </div>
                 </div>
 
-                <div style={{ position: 'relative', flex: 1, minHeight: 0, background: '#e5e7eb' }}>
+                {/* The reading area is a theme island rather than a second
+                    hand-written palette: `data-theme="light"` makes every token
+                    under it resolve to its light value, which is what the
+                    hand-written greys were reaching for, and it is the same set of
+                    values the sandboxed page above is built from. */}
+                <div className="vw-paper" data-theme="light" style={{ position: 'relative', flex: 1, minHeight: 0 }}>
                     {chapterLoading && (
-                        <div style={{ position: 'absolute', inset: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.48)', color: '#fff', gap: 'var(--space-4)' }}>
+                        // A wash over the book's white page, not a scrim over the
+                        // app: `--overlay-scrim` would black the page out, so this
+                        // is `.vw-paper-dim` (`--paper-scrim`) under the shared
+                        // "covering a pane that has already rendered" shape. The
+                        // z-index orders it against the frame below and nothing
+                        // else, so it stays inline.
+                        <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 1 }}>
                             <Loader2 className="animate-spin" size={22} />
                             {!compact && <span>{t('preview.loadingPreview')}</span>}
                         </div>
@@ -743,7 +777,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         srcDoc={chapterHtml}
                         title={`${filename} - ${activeChapter?.label || ''}`}
                         sandbox="allow-scripts allow-popups"
-                        style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
+                        className="vw-paper-frame vw-paper-frame--fill"
                     />
                 </div>
             </div>

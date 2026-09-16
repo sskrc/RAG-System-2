@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Minus, Plus } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { STAGE } from '../Common/viewerPalette';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -74,13 +75,27 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         const { offsetX, offsetY, scale } = viewRef.current;
         const dpr = window.devicePixelRatio || 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#1a1a24';
+        // The sheet the drawing is laid on. It is the shared stage ground, not
+        // a theme surface: a DXF is judged against a constant, and the plates
+        // that float on the canvas are light-on-dark in every theme because of
+        // it. A `ctx.fillStyle` cannot read a custom property, which is why
+        // `viewerPalette` carries the same value as `--media-ground` in JS.
+        ctx.fillStyle = STAGE.ground;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         // World → screen: translate, scale, flip Y
         ctx.setTransform(scale * dpr, 0, 0, -scale * dpr, offsetX * dpr, offsetY * dpr);
 
         const layers = dxf.tables?.layer?.layers || {};
 
+        // Entity colours are DXF ACI numbers, i.e. drawing data, and are used
+        // exactly as the file states them. The fallback is the one exception
+        // worth spelling out: ACI 0 (BYBLOCK) and 7 (white/black) do not name a
+        // colour at all, they mean "contrast with the paper", so this single
+        // value is the one drawing colour that legitimately follows the ground.
+        // The ground is `STAGE.ground` above, which is fixed in every theme, so
+        // its contrast is fixed too - a light ink, written out here because
+        // there is no JS-reachable constant for "ink on the stage" the way
+        // there is for the stage itself.
         const entityColor = (entity: DxfEntity): string => {
             const layer = entity.layer ? layers[entity.layer] : undefined;
             const raw = entity.color ?? layer?.color;
@@ -376,29 +391,34 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
     }
 
     return (
-        <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', background: '#1a1a24', overflow: 'hidden' }}>
-            {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
-                    <Loader2 size={24} className="animate-spin" />
-                    <span>{t('preview.loadingPreview')}</span>
-                </div>
-            )}
+        // The drawing is painted in the file's own ACI colours, so this
+        // rectangle is a media stage: `.vw-stage` owns the fixed ground the
+        // canvas fills with `STAGE.ground`, and everything floating on it draws
+        // from the `--on-media-*` family rather than the chrome tokens.
+        // `.vw-shell` is here only for the "fill the slot I was given" box the
+        // stage class does not carry on its own, and `.vw-stage--grab` owns the
+        // grab/grabbing cursor - no `cursor` is passed to the canvas, because
+        // an inline one would beat the class's `:active` rule.
+        <div ref={containerRef} className="vw-shell vw-stage vw-stage--grab">
+            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
             {!compact && !loading && (
-                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: 'var(--text-2)', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2) var(--space-4)' }}>
+                <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.dxf.entityCount', '{{value}} エンティティ', { value: entityCount.toLocaleString() })}
                 </div>
             )}
             {!compact && (
-                <div style={{ position: 'absolute', bottom: '12px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', zIndex: 1 }}>
+                <div className="vw-plate vw-plate--bottom-right" style={{ flexDirection: 'column', padding: 'var(--space-2)' }}>
                     <button
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.3); } }}
-                        style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-1)', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(0,0,0,0.5)', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        className="vw-media-btn"
+                        style={{ width: '32px', height: '32px' }}
                     >
                         <Plus size={16} />
                     </button>
                     <button
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.3); } }}
-                        style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-1)', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(0,0,0,0.5)', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        className="vw-media-btn"
+                        style={{ width: '32px', height: '32px' }}
                     >
                         <Minus size={16} />
                     </button>
@@ -411,7 +431,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                style={{ width: '100%', height: '100%', cursor: 'grab', touchAction: 'none' }}
+                style={{ width: '100%', height: '100%', touchAction: 'none' }}
             />
         </div>
     );

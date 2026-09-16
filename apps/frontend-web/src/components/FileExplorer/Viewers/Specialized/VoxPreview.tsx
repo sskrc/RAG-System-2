@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -141,7 +142,12 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 const height = mount.clientHeight || 300;
 
                 const scene = new THREE.Scene();
-                scene.background = new THREE.Color(0x1e1e2e);
+                // The floor the model is judged against, matching the
+                // `.vw-stage` the canvas sits in. Fixed in every theme for the
+                // reason the whole `--on-media-*` family is, and taken from
+                // `viewerPalette` because a THREE.Color cannot read a custom
+                // property.
+                scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
                 const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 5000);
                 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -149,6 +155,9 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 renderer.setSize(width, height);
                 mount.appendChild(renderer.domElement);
 
+                // Neutral white lighting: this is how the voxel palette is lit,
+                // i.e. part of the render rather than app chrome, so it does
+                // not follow the theme.
                 scene.add(new THREE.AmbientLight(0xffffff, 0.7));
                 const directional = new THREE.DirectionalLight(0xffffff, 1.4);
                 directional.position.set(1, 2, 1.5);
@@ -196,7 +205,10 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 camera.position.set(center.x + maxDim * 1.2, center.y + maxDim * 0.9, center.z + maxDim * 1.2);
                 camera.lookAt(center);
 
-                const grid = new THREE.GridHelper(Math.ceil(maxDim * 2), Math.ceil(maxDim * 2 / 4), 0x444455, 0x30303c);
+                // Scene furniture rather than part of the model, so it takes
+                // the shared grid pair from `viewerPalette` instead of a sixth
+                // hand-picked one.
+                const grid = new THREE.GridHelper(Math.ceil(maxDim * 2), Math.ceil(maxDim * 2 / 4), hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
                 grid.position.y = box.min.y;
                 scene.add(grid);
 
@@ -252,21 +264,17 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
     }, [fileUuid, shareToken]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: 'var(--viewer-canvas)' }}>
-            {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
-                    <Loader2 size={24} className="animate-spin" />
-                    <span>{t('preview.loadingPreview')}</span>
-                </div>
-            )}
-            {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1, padding: 'var(--space-8)', textAlign: 'center' }}>
-                    <AlertCircle size={32} />
-                    <span>{error}</span>
-                </div>
-            )}
+        // The voxels are drawn in the file's own palette, so this rectangle is a
+        // media stage: its ground is the fixed `STAGE.ground` the scene above
+        // clears to, and the stats plate floating on it draws from the
+        // `--on-media-*` family rather than `--text-muted`, which inverts to
+        // near-black over the render. `.vw-shell` supplies only the "fill the
+        // slot" box that `.vw-stage` does not carry on its own.
+        <div className="vw-shell vw-stage">
+            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
+            {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
             {!compact && stats && (
-                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: 'var(--text-2)', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2) var(--space-4)' }}>
+                <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.vox.stats', '{{voxels}} ボクセル / {{models}} モデル', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
                 </div>
             )}

@@ -100,56 +100,33 @@ const V86Preview: React.FC<V86PreviewProps> = ({
     }, [standaloneUrl]);
 
     return (
-        <div
-            style={{
-                width: '100%',
-                height: '100%',
-                position: 'relative',
-                backgroundColor: '#000',
-                display: 'flex',
-                flexDirection: 'column',
-            }}
-        >
-            <div
-                style={{
-                    padding: 'var(--space-4) var(--space-6)',
-                    background: '#1a1a1f',
-                    borderBottom: '1px solid var(--border-hairline)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-5)',
-                    flexWrap: 'wrap',
-                    zIndex: 10,
-                }}
-            >
+        <div className="vw-shell">
+            {/* The strip above the machine, not on it: nothing here is drawn
+                over the guest's screen, so it is ordinary application chrome
+                and follows the theme. `--wrap` because a VM is often opened in
+                a narrow pane and the two buttons must not be squeezed to
+                nothing; the z-index is what keeps it over the iframe. */}
+            <div className="vw-bar vw-bar--wrap" style={{ zIndex: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0 }}>
                     <div
-                        className="ui-text-ellipsis"
+                        className="vw-bar-title"
                         style={{
-                            fontSize: 'var(--text-2)',
                             fontWeight: 'var(--weight-semibold)',
-                            color: '#eee',
                             letterSpacing: '0.02em',
                         }}
                     >
                         {filename}
                     </div>
-                    <div
-                        style={{
-                            fontSize: 'var(--text-1)',
-                            color: 'rgba(255,255,255,0.3)',
-                            textTransform: 'uppercase',
-                            background: 'var(--border-hairline)',
-                            padding: 'var(--space-1) var(--space-3)',
-                            borderRadius: 'var(--radius-1)',
-                            flexShrink: 0,
-                        }}
-                    >
+                    {/* The format mark is the bar's dim caption. The pill it
+                        used to wear is gone with the hand-written palette: at
+                        `rgba(255,255,255,0.3)` on a `--border-hairline` fill it
+                        was two washes deep and unreadable the moment either
+                        one inverted. */}
+                    <div className="vw-bar-note" style={{ textTransform: 'uppercase' }}>
                         v86 • {imageType.toUpperCase()}
                     </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
+                <div className="vw-bar-actions">
                     {!isFloppy && (
                         <button
                             type="button"
@@ -160,15 +137,13 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                                 fontSize: 'var(--text-2)',
                                 fontWeight: 'var(--weight-semibold)',
                                 borderRadius: 'var(--radius-2)',
-                                border: 'none',
-                                cursor: 'pointer',
                             }}
                         >
                             {t('preview.v86.openDedicatedTab')}
                         </button>
                     )}
                     {inline && !isFloppy && (
-                        <span style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.45)' }}>
+                        <span className="vw-bar-note">
                             {t('preview.v86.guestRamHint', { mb: inlineMemMb })}
                         </span>
                     )}
@@ -176,28 +151,27 @@ const V86Preview: React.FC<V86PreviewProps> = ({
             </div>
 
             {treatAsHeavyLayout && !inline ? (
+                /* Nothing is running yet, so this stands in for the machine
+                   rather than sitting on it: `.status-pane` is the app's
+                   "nothing to show / here is why" panel, and its `--text-muted`
+                   ink is the level the two RAM hints were already at. Only the
+                   reading measure and the wider gap are still local. */
                 <div
+                    className="status-pane status-pane--stacked status-pane--padded"
                     style={{
                         flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: 'var(--space-9) var(--space-8)',
                         gap: 'var(--space-7)',
-                        textAlign: 'center',
-                        color: '#ccc',
                         maxWidth: '520px',
                         margin: '0 auto',
                     }}
                 >
-                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0, color: 'var(--text-primary)' }}>
                         {t('preview.v86.dedicatedHint')}
                     </p>
-                    <p style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-2)', margin: 0 }}>
                         {t('preview.v86.dedicatedRamHint', { max: 512 })}
                     </p>
-                    <p style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)', margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-2)', margin: 0 }}>
                         {t('preview.v86.guestRamHint', { mb: standaloneMemMb })}
                     </p>
                     <button
@@ -209,21 +183,21 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                             fontSize: 'var(--text-3)',
                             fontWeight: 'var(--weight-semibold)',
                             borderRadius: 'var(--radius-2)',
-                            border: 'none',
-                            cursor: 'pointer',
                         }}
                     >
                         {t('preview.v86.openDedicatedTab')}
                     </button>
+                    {/* `.ui-quiet-action` owns the colour and its hover; the
+                        transparent fill and the missing border stay inline
+                        because neither is something that class touches. */}
                     <button
                         type="button"
                         onClick={() => setInline(true)}
+                        className="ui-quiet-action"
                         style={{
                             background: 'transparent',
                             border: 'none',
-                            color: 'rgba(255,255,255,0.5)',
                             fontSize: 'var(--text-2)',
-                            cursor: 'pointer',
                             textDecoration: 'underline',
                         }}
                     >
@@ -231,7 +205,12 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                     </button>
                 </div>
             ) : (
-                <div style={{ flex: 1, position: 'relative' }}>
+                /* The guest's screen IS the file's pixels - a DOS prompt, a
+                   Win9x desktop - so it gets the media stage, whose near-black
+                   ground is fixed in both themes. A boot screen is judged
+                   against a constant, and the emulator page inside paints its
+                   own surface anyway. */
+                <div className="vw-stage">
                     <iframe
                         src={inlineSrc}
                         title={`Virtual Machine - ${filename}`}

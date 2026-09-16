@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 interface DicomPreviewProps {
     fileUuid: string;
@@ -178,9 +178,14 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
     }, [fileUuid, filename, layerGroupId, shareToken, shareSubPath]);
 
     return (
+        /* The viewer is one media stage: what fills it is the study's own
+           pixels, so the ground is fixed across themes (a DICOM is read
+           against a constant the way a film is read on a light box) and the
+           grey ramp DWV draws is windowing - the image's data - which nothing
+           here re-tints. */
         <div
-            className="dwv-dicom-shell"
-            style={{ width: '100%', height: '100%', position: 'relative', background: '#050505' }}
+            className="vw-stage"
+            style={{ width: '100%', height: '100%' }}
             onContextMenu={(event) => event.preventDefault()}
         >
             <div
@@ -188,35 +193,24 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                 style={{ width: '100%', height: '100%', overflow: 'hidden' }}
             />
 
-            {loading && (
-                <div className="dwv-dicom-stateOverlay">
-                    <div style={{ textAlign: 'center' }}>
-                        <Loader2 className="animate-spin" size={32} style={{ margin: '0 auto var(--space-5)' }} />
-                        <p>{t('preview.loadingPreview')}</p>
-                    </div>
-                </div>
-            )}
+            {/* Both states are the app speaking, not the study, so they take
+                the shared panel rather than the hand-written scrim this had.
+                `filled` (the default) is load-bearing here: the pane's ink is
+                theme-following, and over a stage that stays near-black in
+                every theme the light theme's grey-on-black would be the very
+                mistake the --on-media family exists to prevent. Covering the
+                canvas costs nothing while it is empty or failed. */}
+            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
 
-            {error && (
-                <div className="dwv-dicom-stateOverlay error">
-                    <div>
-                        <AlertCircle size={48} style={{ margin: '0 auto var(--space-6)' }} />
-                        <p>{error}</p>
-                    </div>
-                </div>
-            )}
+            {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
 
             <style>{`
-                .dwv-dicom-shell {
-                    overflow: hidden;
-                }
-
                 .dwv-dicom-layerGroup {
                     width: 100%;
                     height: 100%;
                     min-height: 220px;
                     position: relative;
-                    background: #050505;
+                    background: var(--media-ground);
                     overflow: hidden;
                 }
 
@@ -242,24 +236,6 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                     border: none;
                     position: absolute;
                     margin: 0;
-                }
-
-                .dwv-dicom-stateOverlay {
-                    position: absolute;
-                    inset: 0;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    background: rgba(0, 0, 0, 0.54);
-                    color: #ffffff;
-                    z-index: 5;
-                }
-
-                .dwv-dicom-stateOverlay.error {
-                    background: rgba(0, 0, 0, 0.72);
-                    color: #fca5a5;
-                    padding: 20px;
-                    text-align: center;
                 }
             `}</style>
         </div>

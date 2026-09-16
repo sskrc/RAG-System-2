@@ -140,8 +140,11 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
     }, [manifestText, resolveLocation, fetchLocationText, t]);
 
     if (error) {
+        // Not a `.status-pane`: this sits in the flow of the HLS layout in
+        // place of the player, rather than covering a pane, so it takes the
+        // bordered block `.vw-card` already is.
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-5) var(--space-6)', background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)' }}>
+            <div className="vw-card" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{error}</span>
             </div>
@@ -149,11 +152,14 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
     }
 
     return (
+        // The letterbox around the frame is the ground the file's own pixels
+        // sit on, so it stays fixed across themes - `--media-ground` is what
+        // the `#000` here meant.
         <video
             ref={videoRef}
             controls
             playsInline
-            style={{ width: '100%', aspectRatio: '16/9', background: '#000', borderRadius: 'var(--radius-3)' }}
+            style={{ width: '100%', aspectRatio: '16/9', background: 'var(--media-ground)', borderRadius: 'var(--radius-3)' }}
         />
     );
 };
@@ -435,9 +441,15 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     if (isHls) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+            // `.vw-ground` rather than `.vw-shell`: this element is both the
+            // ground and its own scroll container, which the shell's
+            // `overflow: hidden` would break. The `#ddd` / `#fff` pair it used
+            // to set was a dim-body / bright-heading split written by hand;
+            // `--text-primary` on the ground and `--text-muted` on the caption
+            // is the same split in tokens.
+            <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                         <ListMusic size={18} />
                         <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
@@ -458,10 +470,10 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#ddd' }}>
-            <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+        <div className="vw-shell">
+            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                         <ListMusic size={18} />
                         <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>
                             {playlist.cueTitle || filename}
@@ -475,16 +487,25 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             const playable = Boolean(resolvedUrls[index]);
                             const isActive = activeIndex === index;
                             return (
+                                /* Both row tints are passed as custom
+                                   properties rather than as a `background`,
+                                   which is what `.ui-state-row` is for - an
+                                   inline fill would outrank the class's own
+                                   `:hover`. `--row-hover` stays a step WEAKER
+                                   than the playing row's `--row-base`, as the
+                                   hand-written 0.06 / 0.04 pair was: a pointer
+                                   passing over the list must not look like it
+                                   has changed which track is playing. */
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
                                     className={`ui-state-row${playable ? '' : ' is-inert'}`}
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-4) var(--space-6)',
-                                        borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',
+                                        borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none',
                                         cursor: playable ? 'pointer' : 'default',
-                                        '--row-base': isActive ? 'rgba(255,255,255,0.06)' : 'transparent',
-                                        '--row-hover': 'rgba(255,255,255,0.04)',
+                                        '--row-base': isActive ? 'var(--surface-active)' : 'transparent',
+                                        '--row-hover': 'var(--surface-hover)',
                                     }}
 
                                 >
@@ -492,7 +513,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
                                     </div>
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : '#eee', fontSize: 'var(--text-3)' }}>
+                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)', fontSize: 'var(--text-3)' }}>
                                             {entry.title}
                                         </div>
                                         <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
@@ -524,14 +545,20 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             );
                         })}
                         {playlist.entries.length === 0 && (
-                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            /* `filled={false}`: this is the inside of the track
+                               card, not a pane covering the viewer canvas. */
+                            <StatusPane tone="info" filled={false} padded>
                                 {t('preview.playlist.empty', 'トラックが見つかりませんでした')}
-                            </div>
+                            </StatusPane>
                         )}
                     </div>
                 </div>
             </div>
-            <div style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid var(--border-color)', background: '#252533' }}>
+            {/* `#252533` was `--viewer-bar` written out, and a strip pinned
+                under the content is exactly `.vw-bar--bottom`. The padding
+                stays inline: the class's `0 var(--space-5)` would leave the
+                36px audio element in a 40px bar with 2px of air. */}
+            <div className="vw-bar vw-bar--bottom" style={{ padding: 'var(--space-4) var(--space-6)' }}>
                 <audio
                     ref={audioRef}
                     controls

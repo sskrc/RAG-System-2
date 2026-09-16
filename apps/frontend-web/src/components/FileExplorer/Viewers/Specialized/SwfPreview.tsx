@@ -103,15 +103,27 @@ const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken 
     }, [fileUuid, shareToken, filename]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: '#000' }}>
+        // Ruffle paints the movie itself, so the box it fills is a media stage
+        // and keeps the fixed `--media-ground` the old `#000` was reaching
+        // for - a Flash frame is judged against a constant, not against the
+        // chrome of the week. Only the width and height stay inline: `.vw-stage`
+        // is written to be a flex item and carries no size of its own.
+        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+            {/* Both states use `.status-pane` directly rather than <StatusPane>
+                because they need the z-index: Ruffle's player element sets its
+                own positioning, and tree order would otherwise let it paint
+                over a sibling overlay that carries no stacking order. `--filled`
+                is new - these panels used to print `--text-muted` straight onto
+                the black stage, which is dark-on-dark once the theme is light,
+                and the stage is empty in both states anyway. */}
             {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
+                <div className="status-pane status-pane--filled status-pane--overlay" style={{ zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
                 </div>
             )}
             {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1, padding: 'var(--space-8)', textAlign: 'center' }}>
+                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 1 }}>
                     <AlertCircle size={32} />
                     <span>{error}</span>
                 </div>

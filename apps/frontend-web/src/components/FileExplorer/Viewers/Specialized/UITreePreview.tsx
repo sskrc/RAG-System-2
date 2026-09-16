@@ -20,31 +20,30 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
 
     return (
         <div style={{ marginLeft: depth * 16 }}>
+            {/* An element name is the document's markup speaking, not the app, so it
+                takes a syntax role rather than `--text-primary`: a tag is the
+                keyword role, anything else the key/attribute one. `.vw-row` is
+                declared before `.vw-syn-*` in viewers.css, so its `color: inherit`
+                loses to whichever role lands here, which is what we want. */}
             <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-2)',
-                    padding: 'var(--space-1) var(--space-2)',
-                    cursor: hasChildren ? 'pointer' : 'default',
-                    borderRadius: 'var(--radius-1)',
-                    transition: 'background var(--duration-base)',
-                    color: node.type === 'tag' ? '#569cd6' : '#9cdcfe'
-                }}
+                style={{ cursor: hasChildren ? 'pointer' : 'default' }}
                 onClick={() => hasChildren && setExpanded(!expanded)}
-                className="ui-hover-soft"
+                className={`vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'}`}
             >
                 {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div style={{ width: 14 }} />}
+                {/* Not `.vw-row-name`: the attribute list trails the name inside the
+                    same row, and a name that grows to fill the row would shove it
+                    against the trailing edge. */}
                 <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.name}</span>
                 {Object.entries(node.attributes).map(([k, v]) => (
                     <span key={k} style={{ fontSize: 'var(--text-2)', opacity: 0.7, marginLeft: 'var(--space-4)' }}>
-                        <span style={{ color: '#9cdcfe' }}>{k}</span>=
-                        <span style={{ color: '#ce9178' }}>"{v}"</span>
+                        <span className="vw-syn-key">{k}</span>=
+                        <span className="vw-syn-string">"{v}"</span>
                     </span>
                 ))}
             </div>
             {expanded && hasChildren && (
-                <div style={{ borderLeft: '1px solid #333', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
+                <div className="vw-tree-children">
                     {node.children.map((child, i) => (
                         <TreeNodeView key={i} node={child} depth={0} />
                     ))}
@@ -124,15 +123,19 @@ export const UITreePreview: React.FC<UITreePreviewProps> = ({ value, filename })
     }, [value, ext]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#1e1e1e', color: '#ccc', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', background: '#252526' }}>
-                <Layout size={16} /> {t('preview.specialized.uiTreeTitleForType', { type: ext?.toUpperCase() })}
+        <div className="vw-shell">
+            <div className="vw-bar">
+                <Layout size={16} />
+                <span className="vw-bar-title">{t('preview.specialized.uiTreeTitleForType', { type: ext?.toUpperCase() })}</span>
             </div>
-            <div style={{ flex: 1, padding: 'var(--space-7)', overflowY: 'auto', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)' }}>
+            {/* The tree is the file's own markup laid out as code, which is exactly
+                what `.vw-code` names: the mono face and the plain syntax ink the
+                `.vw-syn-*` roles below sit in. */}
+            <div className="vw-code vw-scroll" style={{ flex: 1, padding: 'var(--space-7)', overflowY: 'auto' }}>
                 {treeData ? treeData.map((node, i) => (
                     <TreeNodeView key={i} node={node} depth={0} />
                 )) : (
-                    <div style={{ opacity: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'var(--space-12)', gap: 'var(--space-6)' }}>
+                    <div className="status-pane status-pane--stacked">
                         <Code size={48} />
                         {t('preview.specialized.parseErrorEmpty')}
                     </div>

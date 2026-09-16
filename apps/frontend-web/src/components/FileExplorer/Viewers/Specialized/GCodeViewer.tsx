@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Loader2, Layers, Printer } from 'lucide-react';
+import { Layers, Printer } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -145,7 +147,11 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         travelMeshesRef.current = [];
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x1a1a2e);
+        // The same neutral floor `.vw-stage` paints behind the canvas, so the
+        // WebGL clear color and the element around it stay in step. Fixed in
+        // both themes for the reason the token family exists: a print is judged
+        // against a constant ground, not against the chrome of the week.
+        scene.background = new THREE.Color(hexToInt(STAGE.ground));
         sceneRef.current = scene;
 
         const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 5000);
@@ -168,8 +174,10 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
         scene.add(ambientLight);
 
-        // Grid - build plate grid
-        const gridHelper = new THREE.GridHelper(250, 25, 0x333355, 0x222244);
+        // Grid - build plate grid. Furniture drawn into the scene rather than
+        // anything the file says, so it takes the shared STAGE pair the other
+        // three-dimensional viewers use instead of a fourth hand-picked one.
+        const gridHelper = new THREE.GridHelper(250, 25, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
         scene.add(gridHelper);
 
         // Load and parse gcode
@@ -191,7 +199,11 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     return;
                 }
 
-                // Color gradient for layers (blue -> cyan -> green -> yellow -> red)
+                // Color gradient for layers (blue -> cyan -> green -> yellow -> red).
+                // Drawing data, not chrome: the ramp encodes how high up the
+                // print a layer sits, the way a contour map encodes elevation.
+                // It is deliberately left as literals and does not follow the
+                // theme - the extruded shape is the file speaking.
                 const colorStops = [
                     new THREE.Color(0x3b82f6), // blue
                     new THREE.Color(0x06b6d4), // cyan
@@ -211,6 +223,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     return new THREE.Color().lerpColors(c1, c2, f);
                 };
 
+                // The second of the two move types, and drawing data for the
+                // same reason as the ramp above. Dim on purpose so the extruded
+                // shape stays the figure and the travel moves the ground.
                 const travelMaterial = new THREE.LineBasicMaterial({
                     color: 0x444466,
                     transparent: true,
@@ -341,62 +356,46 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     };
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
             <div
                 ref={containerRef}
-                style={{
-                    width: '100%',
-                    height: '100%',
-                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-                    overflow: 'hidden',
-                    cursor: 'grab',
-                }}
+                className="vw-stage vw-stage--grab"
+                style={{ borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)' }}
             />
 
             {/* Loading */}
             {loading && (
-                <div style={{
-                    position: 'absolute', inset: 0,
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                    background: 'rgba(26, 26, 46, 0.9)', backdropFilter: 'blur(8px)',
-                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)', gap: 'var(--space-5)',
-                }}>
-                    <Loader2 size={32} color="#06b6d4" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: 'var(--text-3)' }}>{t('preview.specialized.gcodeParsing')}</span>
-                </div>
+                <StatusPane tone="loading" overlay>{t('preview.specialized.gcodeParsing')}</StatusPane>
             )}
 
-            {/* Error */}
+            {/* Error. The printer glyph stands in for StatusPane's generic
+                alert because the failure is specific to the format; it now
+                inherits `--danger` from `.status-pane--error` rather than
+                naming a red of its own. */}
             {error && (
-                <div style={{
-                    position: 'absolute', inset: 0,
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                    background: 'rgba(26, 26, 46, 0.95)', borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)', gap: 'var(--space-4)',
-                }}>
-                    <Printer size={32} color="#ef4444" />
-                    <span style={{ color: '#fca5a5', fontSize: 'var(--text-3)', textAlign: 'center', padding: '0 var(--space-6)' }}>{error}</span>
-                </div>
+                <StatusPane tone="error" overlay icon={<Printer size={32} />}>{error}</StatusPane>
             )}
 
             {/* Controls overlay */}
             {!loading && !error && totalLayers > 0 && (
                 <>
-                    <div style={{
-                        position: 'absolute',
-                        top: '12px',
-                        right: '12px',
-                        background: 'rgba(0,0,0,0.6)',
-                        backdropFilter: 'blur(8px)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-2)',
-                        padding: 'var(--space-5)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 'var(--space-4)',
-                        minWidth: compact ? '140px' : '180px',
-                    }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.7)' }}>
-                            <Layers size={14} color="#06b6d4" />
+                    {/* A plate, not a panel: it floats on the rendered print,
+                        so it draws from the `--on-media-*` family. The column
+                        layout and the roomier padding are the only things the
+                        base pill cannot give a three-row control stack. */}
+                    <div
+                        className="vw-plate vw-plate--top-right"
+                        style={{
+                            flexDirection: 'column',
+                            alignItems: 'stretch',
+                            gap: 'var(--space-4)',
+                            padding: 'var(--space-5)',
+                            whiteSpace: 'normal',
+                            minWidth: compact ? '140px' : '180px',
+                        }}
+                    >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                            <Layers size={14} />
                             <span>{t('preview.specialized.layer')} {visibleLayer + 1} / {totalLayers}</span>
                         </div>
 
@@ -408,21 +407,24 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                             onChange={handleLayerChange}
                             style={{
                                 width: '100%',
-                                accentColor: '#06b6d4',
+                                accentColor: 'var(--on-media-accent)',
                                 cursor: 'pointer',
                             }}
                         />
 
                         {/* Travel toggle */}
-                        <label style={{
-                            display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                            fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)', cursor: 'pointer',
-                        }}>
+                        <label
+                            className="vw-plate-dim"
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                                cursor: 'pointer',
+                            }}
+                        >
                             <input
                                 type="checkbox"
                                 checked={showTravel}
                                 onChange={e => setShowTravel(e.target.checked)}
-                                style={{ accentColor: '#06b6d4' }}
+                                style={{ accentColor: 'var(--on-media-accent)' }}
                             />
                             {t('preview.specialized.showTravelMoves')}
                         </label>
@@ -430,34 +432,17 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
 
                     {/* Info badge */}
                     {!compact && (
-                        <div style={{
-                            position: 'absolute', bottom: '12px', left: '12px',
-                            background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.08)', borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-3) var(--space-5)', fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)',
-                            display: 'flex', gap: 'var(--space-6)',
-                        }}>
+                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
                             <span>🖨️ {t('preview.specialized.layerCount', { count: totalLayers })}</span>
                         </div>
                     )}
 
                     {/* Hint */}
-                    <div style={{
-                        position: 'absolute', bottom: '12px', right: '12px',
-                        background: 'rgba(0,0,0,0.4)', borderRadius: 'var(--radius-1)',
-                        padding: 'var(--space-2) var(--space-4)', fontSize: 'var(--text-1)', color: 'rgba(255,255,255,0.3)',
-                    }}>
+                    <div className="vw-plate vw-plate--bottom-right vw-hint">
                         {t('preview.specialized.dragRotateScrollZoomDot')}
                     </div>
                 </>
             )}
-
-            <style>{`
-                @keyframes spin {
-                    from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
         </div>
     );
 };

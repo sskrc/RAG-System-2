@@ -173,42 +173,51 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
     };
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#111' }}>
+        <div className="vw-shell">
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 var(--space-5)', gap: 'var(--space-4)', color: '#ccc', fontSize: 'var(--text-3)' }}>
+                <div className="vw-bar">
                     <BookOpen size={16} />
-                    <span className="ui-text-ellipsis" style={{ maxWidth: '30%' }}>{filename}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>
+                    <span className="vw-bar-title">{filename}</span>
+                    <span className="vw-bar-note">
                         {pageIndex + 1}{pagesPerView > 1 && pageIndex + 1 < pages.length ? `-${pageIndex + 2}` : ''} / {pages.length}
                     </span>
-                    <div style={{ flex: 1 }} />
-                    <button
-                        onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
-                        title={t('preview.comic.toggleSpread', '見開き切替')}
-                        style={{ background: 'transparent', border: 'none', color: layout === 'spread' ? 'var(--accent-primary)' : '#ccc', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
-                    >
-                        {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
-                    </button>
-                    <button
-                        onClick={() => setRightToLeft(v => !v)}
-                        title={t('preview.comic.readingDirection', '読む方向 (右→左 / 左→右)')}
-                        style={{ background: 'transparent', border: 'none', color: '#ccc', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
-                    >
-                        {rightToLeft ? '←' : '→'}
-                    </button>
-                    <button
-                        onClick={() => setShowThumbnails(v => !v)}
-                        title={t('preview.comic.thumbnails', 'サムネイル一覧')}
-                        style={{ background: 'transparent', border: 'none', color: showThumbnails ? 'var(--accent-primary)' : '#ccc', cursor: 'pointer', display: 'flex' }}
-                    >
-                        <Grid3x3 size={16} />
-                    </button>
+                    {/* The bar is chrome, so these are the app's own icon buttons and
+                        `.is-active` is what holds a toggle lit. The "on" state was an
+                        inline `color`, which is the thing that leaves a class's hover
+                        unreachable - none of the three had any colour feedback. */}
+                    <div className="vw-bar-actions">
+                        <button
+                            onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
+                            title={t('preview.comic.toggleSpread', '見開き切替')}
+                            className={`ui-icon-button${layout === 'spread' ? ' is-active' : ''}`}
+                        >
+                            {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
+                        </button>
+                        <button
+                            onClick={() => setRightToLeft(v => !v)}
+                            title={t('preview.comic.readingDirection', '読む方向 (右→左 / 左→右)')}
+                            className="ui-icon-button"
+                            style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
+                        >
+                            {rightToLeft ? '←' : '→'}
+                        </button>
+                        <button
+                            onClick={() => setShowThumbnails(v => !v)}
+                            title={t('preview.comic.thumbnails', 'サムネイル一覧')}
+                            className={`ui-icon-button${showThumbnails ? ' is-active' : ''}`}
+                        >
+                            <Grid3x3 size={16} />
+                        </button>
+                    </div>
                 </div>
             )}
 
             <div style={{ flex: 1, position: 'relative', overflow: 'hidden', minHeight: 0 }}>
                 {showThumbnails && !compact ? (
-                    <div style={{ height: '100%', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 'var(--space-4)', padding: 'var(--space-5)' }}>
+                    // The strip is chrome - a list the application draws about the
+                    // file - so it takes the viewer ground and follows the theme,
+                    // unlike the reading stage below it.
+                    <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 'var(--space-4)', padding: 'var(--space-5)' }}>
                         {pages.map((name, i) => (
                             <ThumbnailCell
                                 key={name}
@@ -236,7 +245,14 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                             style={{ ...navButtonStyle, right: 0 }}
                             aria-label={rightToLeft ? t('preview.comic.prevPage', '前のページ') : t('preview.comic.nextPage', '次のページ')}
                         />
-                        <div className="status-pane status-pane--filled" style={{ gap: 0 }}>
+                        {/* The page is media: its ground is `--media-ground`, fixed in
+                            every theme, because a comic page is judged against a
+                            constant the way a print is judged on a light box - and it
+                            is why every control floating on it below is on-media
+                            rather than chrome. `.status-pane--filled` was painting it
+                            `--viewer-canvas`, which follows the app instead. The two
+                            lengths are the fill a non-flex parent needs. */}
+                        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
                             {visibleIndices.map(i => (
                                 pageUrls[i] ? (
                                     <img
@@ -247,26 +263,34 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                         draggable={false}
                                     />
                                 ) : (
-                                    <div key={i} style={{ width: pagesPerView === 2 ? '40%' : '60%', height: '80%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                    // On the stage, so on-media ink: `--text-muted`
+                                    // inverts to near-black in the light theme, over a
+                                    // ground that stays black either way.
+                                    <div key={i} style={{ width: pagesPerView === 2 ? '40%' : '60%', height: '80%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--on-media-text-muted)' }}>
                                         <Loader2 size={24} className="animate-spin" />
                                     </div>
                                 )
                             ))}
                         </div>
                         {!compact && pages.length > 1 && (
-                            <div style={{ position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)', background: 'rgba(0,0,0,0.6)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', zIndex: 3 }}>
-                                <button onClick={rightToLeft ? goForward : goBack} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}>
+                            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 3 }}>
+                                <button onClick={rightToLeft ? goForward : goBack} className="vw-media-btn">
                                     <ChevronLeft size={18} />
                                 </button>
+                                {/* On a plate over the page, so the filled half of the
+                                    slider is `--on-media-accent`: `--accent-primary`
+                                    inverts to a dark indigo the plate swallows, and the
+                                    browser default follows the app's colour-scheme
+                                    rather than what is behind it. */}
                                 <input
                                     type="range"
                                     min={0}
                                     max={Math.max(pages.length - 1, 0)}
                                     value={pageIndex}
                                     onChange={e => setPageIndex(clampIndex(Number(e.target.value)))}
-                                    style={{ width: '160px', direction: rightToLeft ? 'rtl' : 'ltr' }}
+                                    style={{ width: '160px', direction: rightToLeft ? 'rtl' : 'ltr', accentColor: 'var(--on-media-accent)' }}
                                 />
-                                <button onClick={rightToLeft ? goBack : goForward} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}>
+                                <button onClick={rightToLeft ? goBack : goForward} className="vw-media-btn">
                                     <ChevronRight size={18} />
                                 </button>
                             </div>
@@ -308,8 +332,11 @@ const ThumbnailCell: React.FC<{
             onClick={onClick}
             style={{
                 cursor: 'pointer', borderRadius: 'var(--radius-1)', overflow: 'hidden', aspectRatio: '3/4',
-                border: active ? '2px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.1)',
-                background: '#1a1a1a', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
+                border: active ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                // A tile in the chrome strip, not a stage: `--surface-color` keeps it
+                // one step LIGHTER than the ground it sits on in both themes, which is
+                // the raised-tile relationship the hand-written #1a1a1a on #111 had.
+                background: 'var(--surface-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             }}
         >
             {url ? (
@@ -317,7 +344,12 @@ const ThumbnailCell: React.FC<{
             ) : (
                 <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-muted)' }} />
             )}
-            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: 'var(--text-2)', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>
+            {/* The chip is drawn ON the page's own pixels even though the strip
+                around it is chrome, so it takes the on-media plate and ink rather
+                than `--text-primary`, which would invert to near-black over a dark
+                panel of artwork. Too small for `.vw-plate`'s padding, gap and
+                blur, so it names the tokens directly. */}
+            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: 'var(--text-2)', color: 'var(--on-media-text)', background: 'var(--on-media-plate)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>
                 {index + 1}
             </span>
         </div>

@@ -175,7 +175,13 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-10)', background: '#0b0b10' }}>
+        // Nothing here is the torrent file's own pixels - it is a dashboard the
+        // app draws ABOUT the file - so the near-black `#0b0b10` it used to
+        // paint (the media ground, borrowed) becomes the ordinary viewer
+        // canvas and follows the theme. `.vw-ground` rather than `.vw-shell`:
+        // this element is both the ground and its own scroll container, which
+        // the shell's `overflow: hidden` would break.
+        <div className="vw-ground vw-scroll" style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-10)' }}>
             <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-9)' }}>
                 {/* Header Card */}
                 <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)', position: 'relative', overflow: 'hidden' }}>
@@ -183,7 +189,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         <MagnetIcon size={80} />
                     </div>
 
-                    <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)', color: '#fff' }}>{metadata.name}</h2>
+                    <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)' }}>{metadata.name}</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginBottom: 'var(--space-8)', fontFamily: 'monospace' }}>HASH: {metadata.infoHash}</p>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-6)' }}>
@@ -197,17 +203,20 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                 {/* Progress Card */}
                 <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)' }}>
-                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: '#fff' }}>
+                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
                             {status.progress === 1 ? t('torrent.completed') : (isDownloading ? t('torrent.downloading') : t('torrent.ready'))}
                         </span>
                         <span style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
                     </div>
 
                     <div style={{ height: '12px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-9)' }}>
+                        {/* The accent pair, which is what the two indigo /
+                            violet literals here were: this bar reports the
+                            app's own progress, not anything the file says. */}
                         <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${status.progress * 100}%` }}
-                            style={{ height: '100%', background: 'linear-gradient(90deg, #6366f1, #a855f7)', borderRadius: 'var(--radius-1)' }}
+                            style={{ height: '100%', background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))', borderRadius: 'var(--radius-1)' }}
                         />
                     </div>
 
@@ -248,17 +257,26 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                     </h3>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'var(--border-hairline)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
                         {torrent?.files.map((f: any, i: number) => (
-                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: 'var(--viewer-canvas)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            /* `--viewer-bar`, not `--viewer-canvas`: these rows
+                               were LIGHTER than the card behind them, and the
+                               hairline gaps only read because of it. Once the
+                               ground stopped being a fixed near-black, the
+                               canvas token would have put them a step DARKER
+                               than the card in both themes and turned the list
+                               into a well. `--viewer-bar` is the token for one
+                               step up off the canvas, which is the relationship
+                               this list was drawn with. */
+                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: 'var(--viewer-bar)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                     <Files size={16} style={{ color: 'var(--text-muted)' }} />
-                                    <span style={{ fontSize: 'var(--text-3)', color: '#d1d5db' }}>{f.name}</span>
+                                    <span style={{ fontSize: 'var(--text-3)' }}>{f.name}</span>
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-7)' }}>
                                     <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(f.length)}</span>
                                     {status.progress === 1 && (
                                         <button
                                             onClick={() => handleSaveFile(f)}
-                                            style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', padding: 'var(--space-2)' }}
+                                            className="ui-icon-button"
                                             title={t('common.download')}
                                         >
                                             <Download size={18} />
@@ -279,7 +297,7 @@ const StatItem: React.FC<{ icon: React.ReactNode, label: string, value: string }
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
             {icon} {label}
         </div>
-        <div style={{ color: '#fff', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{value}</div>
+        <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{value}</div>
     </div>
 );
 

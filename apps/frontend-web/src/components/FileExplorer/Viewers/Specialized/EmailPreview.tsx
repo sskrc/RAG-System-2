@@ -161,37 +161,48 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
         );
     }
 
-    // Mailbox list view
+    // Mailbox list view. It is an index the app draws ABOUT the file rather
+    // than the file's own page, so all of it is chrome and follows the theme;
+    // only a message body is paper. The root is both the ground and its own
+    // scroll container, which is the case `.vw-ground` exists for — `.vw-shell`
+    // would impose `overflow: hidden` on it and there would be nothing to
+    // scroll.
     if (isMbox && (selectedIndex === null || !email)) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+            <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
                 <div style={{ maxWidth: '900px', margin: '0 auto', padding: 'var(--space-7)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                         <Mail size={18} />
                         <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                             {t('preview.email.messageCount', '{{count}} 件のメッセージ', { count: mailboxItems?.length || 0 })}
                         </span>
                     </div>
-                    <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+                    {/* A bordered group on the viewer ground, i.e. `.vw-card`. Its
+                        padding is taken back to zero because the message rows run
+                        edge to edge: their separators and their hover fill have to
+                        reach the card's own border, which a gutter would break. */}
+                    <div className="vw-card" style={{ padding: 0, overflow: 'hidden' }}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
                                 className="ui-hover-soft"
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
-                                style={{ padding: 'var(--space-5) var(--space-6)', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}
+                                style={{ padding: 'var(--space-5) var(--space-6)', borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none', cursor: 'pointer' }}
                             >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-                                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', color: '#fff' }}>{item.subject}</span>
+                                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{item.subject}</span>
                                     {item.date && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>{new Date(item.date).toLocaleString()}</span>}
                                 </div>
                                 <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-1)' }}>{item.from}</div>
                             </div>
                         ))}
                         {(mailboxItems || []).length === 0 && (
-                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            /* `filled={false}`: the pane sits inside the card above, and
+                               `--viewer-canvas` would paint the card's own surface out. */
+                            <StatusPane filled={false} padded>
                                 {t('preview.email.emptyMailbox', 'メッセージが見つかりませんでした')}
-                            </div>
+                            </StatusPane>
                         )}
                     </div>
                 </div>
@@ -205,16 +216,25 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
         );
     }
 
+    // From / To / CC / Date are the app reporting on the message, not the
+    // message speaking, so they are chrome: the shared key/value grid, whose
+    // cells carry the muted label and primary value colors themselves. A row
+    // whose content is empty returns null and the grid simply has no row for
+    // it, the way the flex rows this replaced did.
     const headerRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
-            <span style={{ color: 'var(--text-muted)', width: '64px', flexShrink: 0 }}>{label}</span>
-            <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{content}</span>
-        </div>
+        <React.Fragment>
+            <span className="vw-kv-key">{label}</span>
+            <span className="vw-kv-value">{content}</span>
+        </React.Fragment>
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
-            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: '#252533' }}>
+        <div className="vw-shell">
+            {/* Not `.vw-bar`: that is a single-line strip, and this header is a
+                stacked block (back link, subject, four header fields, the
+                attachment row). It borrows the bar's own ground token so it
+                still reads as lifted off the canvas in either theme. */}
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-bar)' }}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
@@ -224,21 +244,33 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         {t('preview.email.backToList', 'メッセージ一覧へ戻る')}
                     </button>
                 )}
-                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', color: '#fff' }}>
+                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
                     {email.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
-                {headerRow(t('preview.email.from', '差出人'), addressToString(email.from))}
-                {headerRow(t('preview.email.to', '宛先'), addressListToString(email.to))}
-                {headerRow(t('preview.email.cc', 'CC'), addressListToString(email.cc))}
-                {headerRow(t('preview.email.date', '日時'), email.date ? new Date(email.date).toLocaleString() : null)}
+                {/* `--kv-key` pins the label column to the 64px this viewer has
+                    always used, so From / To / CC / Date line up under the
+                    subject instead of shrinking to each label's own width. */}
+                <div className="vw-kv" style={{ '--kv-key': '64px' }}>
+                    {headerRow(t('preview.email.from', '差出人'), addressToString(email.from))}
+                    {headerRow(t('preview.email.to', '宛先'), addressListToString(email.to))}
+                    {headerRow(t('preview.email.cc', 'CC'), addressListToString(email.cc))}
+                    {headerRow(t('preview.email.date', '日時'), email.date ? new Date(email.date).toLocaleString() : null)}
+                </div>
                 {email.attachments.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
                         {email.attachments.map((attachment, index) => (
+                            /* An attachment chip is a button in all but name, so it
+                               wears the app's secondary action: that class owns the
+                               resting fill, the border, the ink AND the hover these
+                               chips never had. Only the pill's dimensions stay here,
+                               because the action class is sized for a dialog footer
+                               and these sit in a wrapping row under the headers. */
                             <a
                                 key={index}
+                                className="ui-secondary-action"
                                 href={attachmentUrl(attachment)}
                                 download={attachment.filename || `attachment-${index}`}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none' }}
+                                style={{ gap: 'var(--space-3)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)', textDecoration: 'none' }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.filename || `attachment-${index}`}
@@ -250,14 +282,26 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
                 {sanitizedHtml ? (
+                    /* An HTML mail body is somebody else's page: paper, so the
+                       frame carries `data-theme="light"` rather than a hardcoded
+                       white. That resolves `.vw-paper-frame`'s `--bg-elevated` to
+                       the light theme's white, and — because `color-scheme`
+                       propagates into an embedded document — also keeps the mail's
+                       own unstyled text dark instead of letting the app's dark
+                       scheme paint it white on white. */
                     <iframe
+                        className="vw-paper-frame vw-paper-frame--fill"
+                        data-theme="light"
                         title={email.subject || 'email'}
                         sandbox=""
                         srcDoc={sanitizedHtml}
-                        style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
                     />
                 ) : (
-                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    /* The plain-text alternative is NOT paper: there is no document
+                       to preserve, only text we typeset ourselves, so it is chrome
+                       and follows the theme. Pinning it light would leave a
+                       text-only mail glaring white inside a dark app. */
+                    <pre className="vw-scroll" style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
                         {email.text || t('preview.email.emptyBody', '(本文なし)')}
                     </pre>
                 )}

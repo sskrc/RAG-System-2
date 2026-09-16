@@ -59,11 +59,25 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
     }
 
     return (
+        // `.vw-paper-frame` is the frame class for somebody else's document: it
+        // carries the width, the missing border and the page ground, and
+        // `--fill` is the variant that fills a viewer rather than sizing itself
+        // from its content.
+        //
+        // The ground only shows for the instant before Chrome's own viewer
+        // paints, because that viewer draws everything inside the frame - its
+        // grey mat, the page, its toolbar - and follows the browser's own
+        // setting, which we cannot read. The hand-written #333 was an attempt to
+        // guess that mat, so there is nothing here for it to stay in step with.
+        //
+        // The justification below has to stay on the line directly above the
+        // tag: iframeSandbox.test.ts reads `lines[line - 1]` and nothing else,
+        // so a comment slipped in between silently unjustifies the frame.
         // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. docs/problem/remaining.md 21.
         <iframe
             src={url}
             title={filename}
-            style={{ width: '100%', height: '100%', border: 'none', background: '#333' }}
+            className="vw-paper-frame vw-paper-frame--fill"
         />
     );
 };

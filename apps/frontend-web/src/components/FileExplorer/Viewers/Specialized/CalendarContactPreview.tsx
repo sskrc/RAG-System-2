@@ -183,9 +183,19 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
     if (isCalendar) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+            /* An .ics listing is chrome all the way down: a table the app draws
+               about the file, with none of the file's own pixels anywhere in it,
+               so every colour below comes from the semantic tokens. `.vw-ground`
+               supplies the canvas and the base ink this element used to write
+               inline, and `.vw-scroll` the scrollbar skin - it cannot be
+               `.vw-shell`, which hides the overflow this element scrolls on. */
+            <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
+                    {/* No colour of its own any more: the #fff here only read as
+                        emphasis against the #ddd the root used to set, and
+                        --text-primary is already the brightest ink either theme
+                        has. The semibold filename still carries the heading. */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                         <Calendar size={18} />
                         <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
@@ -194,8 +204,14 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         {(events || []).map((event, index) => (
-                            <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-6)', borderLeft: '3px solid var(--accent-primary)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: '#fff', fontWeight: 'var(--weight-semibold)' }}>
+                            /* `.vw-card` is the shared bordered group on the
+                               viewer ground, and it keeps the event raised above
+                               the canvas in both themes the way the 4% white wash
+                               did in dark. The accent stripe stays inline: it is
+                               this viewer's own mark for "an event", and the
+                               vocabulary has no modifier for a leading rule. */
+                            <div key={index} className="vw-card" style={{ borderLeft: '3px solid var(--accent-primary)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontWeight: 'var(--weight-semibold)' }}>
                                     {event.summary}
                                     {event.recurring && (
                                         <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
@@ -220,16 +236,16 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                     </div>
                                 )}
                                 {event.description && (
-                                    <div style={{ color: '#bbb', fontSize: 'var(--text-3)', marginTop: 'var(--space-4)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>
+                                    <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-3)', marginTop: 'var(--space-4)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>
                                         {event.description}
                                     </div>
                                 )}
                             </div>
                         ))}
                         {(events || []).length === 0 && (
-                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            <StatusPane tone="info" padded>
                                 {t('preview.calendar.noEvents', '予定が見つかりませんでした')}
-                            </div>
+                            </StatusPane>
                         )}
                     </div>
                 </div>
@@ -238,16 +254,27 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
     }
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+        /* Same reading as the calendar branch above - chrome throughout, and the
+           root is its own scroll container - so the same two classes. */
+        <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
                 {(contacts || []).map((contact, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-3)', padding: 'var(--space-6)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div key={index} className="vw-card">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
-                            <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                <User size={20} color="#fff" />
+                            {/* The disc is decoration, not status and not the
+                                file's own colour: it is the app's identity mark
+                                for a contact that carries no photo, so it takes
+                                the same accent gradient the details sidebar puts
+                                under a file with no thumbnail and follows the
+                                theme with it. The glyph is --on-solid rather than
+                                inherited currentColor because what is behind it
+                                is a solid fill in both themes; inheriting would
+                                turn it near-black on indigo in the light theme. */}
+                            <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                <User size={20} color="var(--on-solid)" />
                             </div>
                             <div style={{ minWidth: 0 }}>
-                                <div style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{contact.fullName || t('preview.vcard.noName', '(名前なし)')}</div>
+                                <div style={{ fontWeight: 'var(--weight-semibold)' }}>{contact.fullName || t('preview.vcard.noName', '(名前なし)')}</div>
                                 {(contact.title || contact.org) && (
                                     <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                                         {[contact.title, contact.org].filter(Boolean).join(' · ')}
@@ -255,6 +282,11 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                 )}
                             </div>
                         </div>
+                        {/* Deliberately not `.vw-kv`: the leading cell of each of
+                            these rows is an icon rather than a label, and the
+                            address row aligns to its first line instead of
+                            centring, which a shared two-column grid would
+                            flatten. The rows were already token-clean. */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 'var(--text-3)' }}>
                             {contact.phones.map((phone, i) => (
                                 <div key={`tel-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
@@ -281,14 +313,19 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                 </div>
                             )}
                             {contact.note && (
-                                <div style={{ color: '#aaa', marginTop: 'var(--space-3)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>{contact.note}</div>
+                                <div style={{ color: 'var(--text-secondary)', marginTop: 'var(--space-3)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>{contact.note}</div>
                             )}
                         </div>
                     </div>
                 ))}
                 {(contacts || []).length === 0 && (
-                    <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)', gridColumn: '1 / -1' }}>
-                        {t('preview.vcard.noContacts', '連絡先が見つかりませんでした')}
+                    /* The wrapper is here only to span the grid: <StatusPane>
+                       takes a className but not a style, and `grid-column` is the
+                       one thing this call site needs that no class carries. */
+                    <div style={{ gridColumn: '1 / -1' }}>
+                        <StatusPane tone="info" padded>
+                            {t('preview.vcard.noContacts', '連絡先が見つかりませんでした')}
+                        </StatusPane>
                     </div>
                 )}
             </div>

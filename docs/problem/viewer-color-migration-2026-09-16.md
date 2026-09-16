@@ -120,32 +120,32 @@
 
 **文書系**
 
-- [ ] `Specialized/EpubPreview.tsx`
-- [ ] `Specialized/EbookPreview.tsx`
-- [ ] `Specialized/EmailPreview.tsx`
-- [ ] `Specialized/MsgPreview.tsx`
-- [ ] `Specialized/MhtmlPreview.tsx`
-- [ ] `Specialized/CalendarContactPreview.tsx`
-- [ ] `Specialized/CertificatePreview.tsx`
-- [ ] `Specialized/DocumentPreview.tsx`
-- [ ] `Specialized/DrawioPreview.tsx`
-- [ ] `Specialized/PdfPreview.tsx`
-- [ ] `Specialized/AiPdfPreview.tsx`
-- [ ] `Specialized/UrlPreview.tsx`
-- [ ] `Specialized/TorrentPreview.tsx`
-- [ ] `Specialized/PlaylistPreview.tsx`
+- [x] ✅ `Specialized/EpubPreview.tsx`
+- [x] ✅ `Specialized/EbookPreview.tsx`
+- [x] ✅ `Specialized/EmailPreview.tsx`
+- [x] ✅ `Specialized/MsgPreview.tsx`
+- [x] ✅ `Specialized/MhtmlPreview.tsx`
+- [x] ✅ `Specialized/CalendarContactPreview.tsx`
+- [x] ✅ `Specialized/CertificatePreview.tsx`
+- [x] ✅ `Specialized/DocumentPreview.tsx`
+- [x] ✅ `Specialized/DrawioPreview.tsx`
+- [x] ✅ `Specialized/PdfPreview.tsx`
+- [x] ✅ `Specialized/AiPdfPreview.tsx`
+- [x] ✅ `Specialized/UrlPreview.tsx`
+- [x] ✅ `Specialized/TorrentPreview.tsx`
+- [x] ✅ `Specialized/PlaylistPreview.tsx`
 
 **3D / CAD**
 
-- [ ] `Specialized/StepPreview.tsx`
-- [ ] `Specialized/CadPreview.tsx`
-- [ ] `Specialized/DxfPreview.tsx`
-- [ ] `Specialized/X3dPreview.tsx`
-- [ ] `Specialized/VoxPreview.tsx`
-- [ ] `Specialized/ThreeDPreview.tsx`
-- [ ] `Specialized/MMDPreview.tsx`
-- [ ] `Specialized/GCodeViewer.tsx`
-- [ ] `Specialized/VolumePreview.tsx`
+- [x] ✅ `Specialized/StepPreview.tsx`
+- [x] ✅ `Specialized/CadPreview.tsx`
+- [x] ✅ `Specialized/DxfPreview.tsx`
+- [x] ✅ `Specialized/X3dPreview.tsx`
+- [x] ✅ `Specialized/VoxPreview.tsx`
+- [x] ✅ `Specialized/ThreeDPreview.tsx`
+- [x] ✅ `Specialized/MMDPreview.tsx`
+- [x] ✅ `Specialized/GCodeViewer.tsx`
+- [x] ✅ `Specialized/VolumePreview.tsx`
 
 **チェックリストから漏れていた 9 ファイル** (2026-09-16 追加。色リテラルは計 3 個だけだった)
 
@@ -155,23 +155,23 @@
 
 **その他**
 
-- [ ] `Specialized/OsuPreview.tsx`
-- [ ] `Specialized/UnityStructureView.tsx`
-- [ ] `Specialized/UnityShaderGraphView.tsx`
-- [ ] `Specialized/UITreePreview.tsx`
-- [ ] `Specialized/TraceFlowPreview.tsx`
-- [ ] `Specialized/VectorPlotPreview.tsx`
-- [ ] `Specialized/ComicViewer.tsx`
-- [ ] `Specialized/MusicXmlViewer.tsx`
-- [ ] `Specialized/GerberViewer.tsx`
-- [ ] `Specialized/FontPreview.tsx`
-- [ ] `Specialized/GzipPreview.tsx`
-- [ ] `Specialized/SwfPreview.tsx`
-- [ ] `Specialized/NetronPreview.tsx`
-- [ ] `Specialized/V86Preview.tsx`
-- [ ] `Specialized/DicomPreview.tsx`
-- [ ] `Specialized/DwiPreview.tsx`
-- [ ] `Specialized/GeoMapPreview.tsx`
+- [x] ✅ `Specialized/OsuPreview.tsx`
+- [x] ✅ `Specialized/UnityStructureView.tsx`
+- [x] ✅ `Specialized/UnityShaderGraphView.tsx`
+- [x] ✅ `Specialized/UITreePreview.tsx`
+- [x] ✅ `Specialized/TraceFlowPreview.tsx`
+- [x] ✅ `Specialized/VectorPlotPreview.tsx`
+- [x] ✅ `Specialized/ComicViewer.tsx`
+- [x] ✅ `Specialized/MusicXmlViewer.tsx`
+- [x] ✅ `Specialized/GerberViewer.tsx`
+- [x] ✅ `Specialized/FontPreview.tsx`
+- [x] ✅ `Specialized/GzipPreview.tsx`
+- [x] ✅ `Specialized/SwfPreview.tsx`
+- [x] ✅ `Specialized/NetronPreview.tsx`
+- [x] ✅ `Specialized/V86Preview.tsx`
+- [x] ✅ `Specialized/DicomPreview.tsx`
+- [x] ✅ `Specialized/DwiPreview.tsx`
+- [x] ✅ `Specialized/GeoMapPreview.tsx`
 
 計 80 ファイル
 

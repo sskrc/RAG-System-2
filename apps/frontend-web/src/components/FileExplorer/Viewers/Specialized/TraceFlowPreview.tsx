@@ -40,13 +40,13 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
     }, [value]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#0f0f0f', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', background: '#1a1a1a' }}>
+        <div className="vw-shell" style={{ fontFamily: 'var(--font-mono)' }}>
+            <div className="vw-bar">
                 <Activity size={16} style={{ color: 'var(--info)' }} /> {t('preview.specialized.traceFlowTitle')}
-                <span style={{ opacity: 0.5, marginLeft: 'var(--space-4)' }}>{events.length} events</span>
+                <span className="vw-bar-note" style={{ marginLeft: 'var(--space-4)' }}>{events.length} events</span>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-10)' }}>
+            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-10)' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0' }}>
                     {events.slice(0, 100).map((ev, i) => {
                         const isBegin = ev.ph === 'B' || ev.ph === 'X';
@@ -54,14 +54,28 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
 
                         return (
                             <React.Fragment key={i}>
-                                {/* Connection Line */}
+                                {/* Connection Line. The connector is the viewer's own drawing of
+                                    "and then", not anything the trace says, so it follows the
+                                    theme: it fades from the ordinary rule colour into the strong
+                                    one so the arrowhead still reads as the end of the line. */}
                                 {i > 0 && (
-                                    <div style={{ width: '2px', height: '30px', background: 'linear-gradient(to bottom, #333, #666)', position: 'relative' }}>
-                                        <div style={{ position: 'absolute', bottom: -4, left: -4, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '8px solid #666' }} />
+                                    <div style={{ width: '2px', height: '30px', background: 'linear-gradient(to bottom, var(--border-color), var(--border-strong))', position: 'relative' }}>
+                                        <div style={{ position: 'absolute', bottom: -4, left: -4, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '8px solid var(--border-strong)' }} />
                                     </div>
                                 )}
 
-                                {/* Event Node */}
+                                {/* Event Node.
+                                    The three fills and two frames below encode the event's PHASE
+                                    (begin / complete, end, instant), so they are drawing data and
+                                    stay literals: the phase is what the trace file says, not a
+                                    status the app is reporting, and two people looking at the same
+                                    trace in different themes should not see different spans.
+
+                                    Because that ground is therefore fixed across themes, the ink on
+                                    it has to be fixed too, which is what the `--on-media-*` family
+                                    is: light-on-dark in every theme. `--text-primary` here would
+                                    invert to near-black on a slate card the moment the app goes
+                                    light - the exact bug that family exists to prevent. */}
                                 <div style={{
                                     minWidth: '280px',
                                     background: isBegin ? '#1e293b' : isEnd ? '#334155' : '#1e1b4b',
@@ -69,6 +83,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     borderRadius: 'var(--radius-2)',
                                     padding: 'var(--space-5) var(--space-6)',
                                     boxShadow: 'var(--shadow-sm)',
+                                    color: 'var(--on-media-text)',
                                     display: 'flex',
                                     flexDirection: 'column',
                                     gap: 'var(--space-3)',
@@ -76,18 +91,18 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     margin: 'var(--space-2) 0'
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                        <span style={{ fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', fontSize: 'var(--text-3)' }}>{ev.name}</span>
-                                        <span style={{ fontSize: 'var(--text-1)', opacity: 0.6, background: '#0004', padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
+                                        <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{ev.name}</span>
+                                        <span style={{ fontSize: 'var(--text-1)', color: 'var(--on-media-text-muted)', background: 'var(--on-media-plate)', padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
                                             {ev.ph}
                                         </span>
                                     </div>
 
-                                    <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-2)', opacity: 0.7 }}>
+                                    <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             <Clock size={12} /> {ev.ts.toLocaleString()}µs
                                         </div>
                                         {ev.dur && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: '#93c5fd' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--on-media-accent)' }}>
                                                 <ArrowRight size={12} /> {ev.dur.toLocaleString()}µs
                                             </div>
                                         )}
@@ -97,7 +112,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     </div>
 
                                     {ev.args && Object.keys(ev.args).length > 0 && (
-                                        <div style={{ marginTop: 'var(--space-2)', padding: 'var(--space-2)', background: '#0003', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        <div style={{ marginTop: 'var(--space-2)', padding: 'var(--space-2)', background: 'var(--on-media-plate)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                             {JSON.stringify(ev.args)}
                                         </div>
                                     )}
@@ -107,7 +122,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                     })}
 
                     {events.length > 100 && (
-                        <div style={{ padding: 'var(--space-7)', opacity: 0.5, fontSize: 'var(--text-2)' }}>
+                        <div className="vw-note">
                             {t('preview.specialized.moreEvents', { count: events.length - 100 })}
                         </div>
                     )}

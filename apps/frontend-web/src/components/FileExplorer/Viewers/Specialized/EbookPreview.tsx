@@ -96,33 +96,31 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
         };
     }, [fileUuid, shareToken, filename]);
 
-    const navButtonStyle: React.CSSProperties = {
-        background: 'var(--surface-hover)',
-        border: '1px solid rgba(255,255,255,0.12)',
-        borderRadius: 'var(--radius-2)',
-        color: '#ddd',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        padding: 'var(--space-3) var(--space-4)',
-    };
-
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#252533', color: '#fff' }}>
+        <div className="vw-shell">
+            {/* The strip over the reader is ordinary viewer chrome, so it follows
+                the theme; only the padding stays here, because a compact slot
+                needs the tighter gutter the bar was already written with. */}
+            <div className="vw-bar" style={{ padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)' }}>
                 <BookOpen size={16} style={{ flexShrink: 0 }} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', flex: 1 }}>
+                <span className="vw-bar-title">
                     {title || filename}
                 </span>
-                {location && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>{location}</span>}
-                <button onClick={() => void viewRef.current?.goLeft()} style={navButtonStyle} aria-label={t('preview.ebook.prevPage', '前のページ')}>
+                {location && <span className="vw-bar-note">{location}</span>}
+                <button onClick={() => void viewRef.current?.goLeft()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.prevPage', '前のページ')}>
                     <ChevronLeft size={16} />
                 </button>
-                <button onClick={() => void viewRef.current?.goRight()} style={navButtonStyle} aria-label={t('preview.ebook.nextPage', '次のページ')}>
+                <button onClick={() => void viewRef.current?.goRight()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.nextPage', '次のページ')}>
                     <ChevronRight size={16} />
                 </button>
             </div>
-            <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff' }}>
+            {/* foliate-js paginates the book onto its own white page, and the app
+                does not repaint somebody else's document - so this region is a
+                theme island (`data-theme="light"`, which every token below it
+                resolves against) rather than the hand-written #fff it replaces.
+                The status panes inside it then cover the page in the same light
+                values instead of a near-black one. */}
+            <div className="vw-paper" data-theme="light" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
                 <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
                 {loading && (
                     <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>

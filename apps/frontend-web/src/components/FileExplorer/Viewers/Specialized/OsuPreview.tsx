@@ -67,6 +67,12 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
 
     const modeInfo = useMemo(() => {
         const mode = parseInt(metadata.Mode || '0');
+        /* The four hues below are drawing data, not chrome. Which one appears is
+           decided by the beatmap's own [General] Mode field, and each is the
+           identity osu! gives that mode (taiko red, catch green, mania purple,
+           standard pink), so re-tinting them with the theme would erase the
+           distinction the colour is carrying. Left as literals for the same
+           reason a layer swatch keeps its fill. */
         switch (mode) {
             case 1: return { name: 'Taiko', icon: <Drum size={24} style={{ color: '#ef4444' }} /> };
             case 2: return { name: 'Catch', icon: <Apple size={24} style={{ color: '#22c55e' }} /> };
@@ -76,66 +82,101 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
     }, [metadata.Mode]);
 
     return (
-        <div style={{ width: '100%', height: '100%', background: '#121212', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-7)', alignItems: 'center', background: '#1a1a1a' }}>
+        <div className="vw-shell" style={{ fontFamily: 'var(--font-mono)' }}>
+            {/* The header keeps its own generous padding and gap - it is a two-line
+                block, not the single-line strip `.vw-bar` is padded for - but takes
+                the bar's ground, rule and ink, which sit one step above the canvas
+                exactly as this header's hand-written #1a1a1a did above #121212. */}
+            <div className="vw-bar" style={{ padding: 'var(--space-7) var(--space-8)', gap: 'var(--space-7)' }}>
                 {modeInfo.icon}
                 <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)' }}>{metadata.Title || t('preview.osu.unknownBeatmap')}</div>
-                    <div style={{ fontSize: 'var(--text-3)', opacity: 0.6, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginTop: 'var(--space-2)' }}>
+                    {/* Secondary ink rather than the 0.6 opacity this line carried:
+                        fading near-black ink on a light bar costs far more
+                        legibility than fading light ink on a dark one. */}
+                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginTop: 'var(--space-2)' }}>
                         <User size={14} /> {metadata.Artist} | {t('preview.osu.creator')}: {metadata.Creator}
                     </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: '#facc15' }}>{metadata.Version || t('preview.osu.standard')}</div>
-                    <div style={{ fontSize: 'var(--text-2)', opacity: 0.5 }}>{t('preview.osu.mode')}: {modeInfo.name}</div>
+                    {/* The difficulty name was drawn in amber to set it apart from
+                        the title, and `--warning` is the only token that stays amber
+                        in both themes - it is being used for its colour, not to
+                        report a problem. The literal #facc15 could not stay: on the
+                        light theme's white bar it measures under 2:1. */}
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--warning)' }}>{metadata.Version || t('preview.osu.standard')}</div>
+                    <div className="vw-bar-note" style={{ fontSize: 'var(--text-2)' }}>{t('preview.osu.mode')}: {modeInfo.name}</div>
                 </div>
             </div>
 
             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Stats Sidebar */}
-                <div style={{ width: '240px', borderRight: '1px solid #222', padding: 'var(--space-8)', background: '#0d0d0d' }}>
-                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#555', marginBottom: 'var(--space-6)', textTransform: 'uppercase' }}>{t('preview.osu.difficultyStats')}</div>
+                <div
+                    className="vw-panel vw-panel--left vw-scroll"
+                    /* The ground is overridden on purpose. `.vw-panel` is a well -
+                       sunken, for a panel the content sits NEXT to - and this column
+                       was drawn the other way round: #0d0d0d beside the objects
+                       pane's #050505, i.e. lifted above it. Taking the class's own
+                       ground would reverse which of the two columns reads as the
+                       surface, so the relationship stays and only the literal goes;
+                       `--bg-elevated` is also where #0d0d0d lands token-for-token. */
+                    style={{ background: 'var(--bg-elevated)', padding: 'var(--space-8)' }}
+                >
+                    <div className="vw-section" style={{ marginBottom: 'var(--space-6)' }}>{t('preview.osu.difficultyStats')}</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                         {[
                             { label: t('preview.osu.circleSize'), val: metadata.CircleSize },
                             { label: t('preview.osu.overallDifficulty'), val: metadata.OverallDifficulty },
                             { label: t('preview.osu.approachRate'), val: metadata.ApproachRate },
                         ].map((stat, i) => (
-                            <div key={i} style={{ background: '#1a1a1a', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', borderLeft: '3px solid #ec4899' }}>
-                                <div style={{ fontSize: 'var(--text-1)', opacity: 0.4, marginBottom: 'var(--space-1)' }}>{stat.label}</div>
+                            /* The left rule here is decoration, not data: it is the
+                               same pink on every stat and for every mode, so unlike
+                               the mode icon it follows the app's accent. */
+                            <div key={i} className="vw-card" style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', borderLeft: '3px solid var(--accent-primary)' }}>
+                                <div className="vw-card-label" style={{ marginBottom: 'var(--space-1)' }}>{stat.label}</div>
                                 <div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{stat.val || '0'}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div style={{ marginTop: 'auto', padding: 'var(--space-6)', background: '#ffffff05', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-2)', color: '#888', display: 'flex', gap: 'var(--space-4)' }}>
-                        <Info size={16} style={{ color: '#ec4899', flexShrink: 0 }} />
+                    <div className="vw-card" style={{ marginTop: 'auto', display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                        <Info size={16} style={{ flexShrink: 0 }} />
                         {t('preview.osu.description', { mode: metadata.Mode })}
                     </div>
                 </div>
 
-                {/* Objects View */}
-                <div style={{ flex: 1, padding: 'var(--space-8)', overflowY: 'auto', background: '#050505' }}>
-                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#555', marginBottom: 'var(--space-6)', textTransform: 'uppercase' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
+                {/* Objects View. No ground of its own: this column IS the viewer's
+                    canvas, so it lets `.vw-shell` paint it and stays the lower of the
+                    two columns, which is how the #050505 it used to carry read next
+                    to the panel. */}
+                <div className="vw-scroll" style={{ flex: 1, padding: 'var(--space-8)', overflowY: 'auto' }}>
+                    <div className="vw-section" style={{ marginBottom: 'var(--space-6)' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         {hitObjects.slice(0, 500).map((obj, i) => (
-                            <div key={i} style={{
+                            <div key={i} className="vw-card" style={{
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: 'var(--space-6)',
                                 padding: 'var(--space-4) var(--space-6)',
-                                background: '#111',
                                 borderRadius: 'var(--radius-1)',
                                 fontSize: 'var(--text-2)',
+                                /* Drawing data: the rule encodes the hit object's own
+                                   type out of [HitObjects] - circle, slider, or
+                                   anything else - so it stays a literal while the
+                                   frame around it follows the theme, the same split
+                                   `.vw-swatch` makes between fill and border. */
                                 borderLeft: `2px solid ${obj.type & 1 ? '#ec4899' : obj.type & 2 ? '#3b82f6' : '#6b7280'}`
                             }}>
-                                <span style={{ width: '60px', opacity: 0.5 }}>{obj.time}ms</span>
+                                <span style={{ width: '60px', color: 'var(--text-secondary)' }}>{obj.time}ms</span>
                                 <span style={{ fontWeight: 'var(--weight-semibold)' }}>{obj.type & 1 ? 'HitCircle' : obj.type & 2 ? 'Slider' : obj.type & 12 ? 'Spinner' : 'Object'}</span>
-                                <span style={{ opacity: 0.3 }}>({obj.x}, {obj.y})</span>
+                                <span style={{ color: 'var(--text-muted)' }}>({obj.x}, {obj.y})</span>
                             </div>
                         ))}
                         {hitObjects.length > 500 && (
-                            <div style={{ textAlign: 'center', padding: 'var(--space-4)', opacity: 0.3, fontSize: 'var(--text-2)' }}>
+                            /* The viewer apologising for its own 500-row cut, which
+                               is what `.vw-note` is; it carries both the padding and
+                               the muted ink the 0.3 opacity here stood in for. */
+                            <div className="vw-note" style={{ textAlign: 'center' }}>
                                 {t('preview.osu.moreObjects', { count: hitObjects.length - 500 })}
                             </div>
                         )}
