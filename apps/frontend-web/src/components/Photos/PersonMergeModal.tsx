@@ -120,7 +120,7 @@ const PersonMergeModal: React.FC<{
                       width: '36px',
                       height: '36px',
                       borderRadius: 'var(--radius-2)',
-                      background: 'linear-gradient(135deg, #7c3aed, var(--info-solid))',
+                      background: 'linear-gradient(135deg, var(--accent-secondary), var(--info-solid))',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',

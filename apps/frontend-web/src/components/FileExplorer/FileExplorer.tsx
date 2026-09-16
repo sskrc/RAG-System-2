@@ -2633,7 +2633,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 gap: 'var(--space-3)',
                                 padding: 'var(--space-4) var(--space-5)',
                                 borderRadius: 'var(--radius-2)',
-                                background: 'rgba(30, 30, 46, 0.92)',
+                                background: 'var(--panel-strong)',
                                 border: '1px solid var(--accent-primary)',
                                 color: 'var(--on-solid)',
                                 fontSize: 'var(--text-3)',

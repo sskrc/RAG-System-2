@@ -98,7 +98,7 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                     style={{
                         padding: 'var(--space-5)',
                         borderRadius: 'var(--radius-3)',
-                        background: 'rgba(0,0,0,0.18)',
+                        background: 'var(--bar-sunken)',
                         border: '1px solid var(--border-color)',
                         color: 'var(--text-primary)',
                         lineHeight: 'var(--leading-loose)',

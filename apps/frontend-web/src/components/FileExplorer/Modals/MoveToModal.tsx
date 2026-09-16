@@ -103,7 +103,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     overflowY: 'auto',
                     padding: 'var(--space-5)',
                     borderRadius: 'var(--radius-3)',
-                    background: 'rgba(0,0,0,0.2)',
+                    background: 'var(--bar-sunken)',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
                     flexDirection: 'column',

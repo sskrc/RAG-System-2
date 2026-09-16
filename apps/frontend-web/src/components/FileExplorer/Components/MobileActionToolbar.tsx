@@ -56,7 +56,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         className="glass"
                         style={{
                             width: '100%',
-                            background: 'rgba(30, 30, 46, 0.9)',
+                            background: 'var(--panel-strong)',
                             backdropFilter: 'blur(20px)',
                             border: '1px solid var(--border-strong)',
                             borderRadius: 'var(--radius-5)',

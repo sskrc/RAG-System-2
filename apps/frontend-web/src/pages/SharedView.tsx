@@ -1237,7 +1237,7 @@ const SharedView: React.FC = () => {
                                 overflow: 'hidden'
                             }}
                         >
-                            <div style={{ height: '100%', minHeight: 0, overflow: 'hidden', background: '#000' }}>
+                            <div className="vw-stage" style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
                                 <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
                                     <PhotoExplorer
                                         apiBase={api.public(`shares/${token}/photos`)}

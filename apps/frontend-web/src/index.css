@@ -1731,9 +1731,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--on-media-text);
   backdrop-filter: blur(4px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--on-media-border);
 }
 
 .file-grid-info {
@@ -3561,12 +3561,13 @@ input:checked+.slider:before {
     background: transparent;
 }
 
-/* The MIDI DAW is a permanently dark surface, so its "no soundfont host"
-   banner sits on that rather than on a themed panel. */
+/* The banner heads the DAW's transport, which is ordinary chrome, so it takes
+   the warning wash and a hairline like any other notice. It read as
+   "permanently dark" only because the whole viewer subtree was pinned. */
 .midi-daw-soundfont-missing {
     flex-shrink: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(180, 83, 9, 0.14);
+    border-bottom: 1px solid var(--border-hairline);
+    background: var(--warning-soft);
 }
 
 .midi-daw-soundfont-missing .external-service-unavailable {

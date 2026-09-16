@@ -97,7 +97,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                background: isSelected ? 'var(--accent-primary)' : 'rgba(20, 20, 32, 0.65)',
+                                background: isSelected ? 'var(--accent-primary)' : 'var(--panel-bg)',
                                 border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                                 color: 'var(--text-on-accent)',
                                 transition: 'all var(--duration-fast) var(--ease-standard)'

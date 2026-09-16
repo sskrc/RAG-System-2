@@ -48,7 +48,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                 </button>
             </div>
 
-            <div className="glass" style={{ padding: 'var(--space-5)', background: 'rgba(0,0,0,0.2)' }}>
+            <div className="glass" style={{ padding: 'var(--space-5)', background: 'var(--bar-sunken)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-4)', fontSize: 'var(--text-2)' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>
                         {t('sidebar.ownerUid', { uid: file.owner_uid })}

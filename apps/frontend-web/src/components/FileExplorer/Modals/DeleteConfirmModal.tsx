@@ -80,7 +80,7 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                         borderRadius: 'var(--radius-2)',
                                         fontSize: 'var(--text-3)',
                                         fontWeight: 'var(--weight-medium)',
-                                        boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
+                                        boxShadow: '0 4px 12px var(--danger-border)'
                                     }}
                                 >
                                     {t('common.delete')}

@@ -76,7 +76,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         gap: 'var(--space-4)',
-                                        boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
+                                        boxShadow: '0 4px 12px var(--accent-border)',
                                         transition: 'all var(--duration-base)'
                                     }}
                                 >

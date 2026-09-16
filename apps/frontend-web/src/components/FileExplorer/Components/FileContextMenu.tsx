@@ -125,7 +125,7 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
                 padding: 'var(--space-3)',
                 borderRadius: 'var(--radius-3)',
                 border: '1px solid var(--border-color)',
-                background: 'rgba(22, 22, 34, 0.96)',
+                background: 'var(--panel-strong)',
                 backdropFilter: 'blur(18px)',
                 boxShadow: 'var(--shadow-lg)',
             }}
