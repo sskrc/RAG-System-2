@@ -24,32 +24,32 @@ const getServicePalette = (state: ServiceState) => {
     switch (state) {
         case 'operational':
             return {
-                accent: '#4ade80',
-                background: 'rgba(74, 222, 128, 0.08)',
-                border: 'rgba(74, 222, 128, 0.24)',
+                accent: 'var(--success)',
+                background: 'var(--success-soft)',
+                border: 'var(--success-border)',
             };
         case 'warning':
             return {
-                accent: '#fbbf24',
+                accent: 'var(--warning)',
                 background: 'var(--warning-soft)',
                 border: 'var(--warning-border)',
             };
         case 'not_monitored':
             return {
-                accent: '#94a3b8',
+                accent: 'var(--text-secondary)',
                 background: 'var(--surface-hover)',
                 border: 'var(--border-strong)',
             };
         case 'not_configured':
             return {
-                accent: '#94a3b8',
+                accent: 'var(--text-secondary)',
                 background: 'var(--surface-active)',
                 border: 'var(--border-strong)',
             };
         case 'down':
         default:
             return {
-                accent: '#f87171',
+                accent: 'var(--danger)',
                 background: 'var(--danger-soft)',
                 border: 'var(--danger-border)',
             };
@@ -96,14 +96,14 @@ const formatBenchmarkDeviceLabel = (value: string) => {
 const getBenchmarkDevicePalette = (value: string) => {
     if (isAcceleratedBackend(value)) {
         return {
-            accent: '#86efac',
-            background: 'rgba(74, 222, 128, 0.12)',
-            border: 'rgba(74, 222, 128, 0.28)',
+            accent: 'var(--success)',
+            background: 'var(--success-soft)',
+            border: 'var(--success-border)',
         };
     }
 
     return {
-        accent: '#93c5fd',
+        accent: 'var(--info)',
         background: 'var(--info-soft)',
         border: 'var(--info-border)',
     };

@@ -271,9 +271,15 @@
   outline: 1px solid var(--border-color);
 }
 
-/** A layer or track the user has switched off: still listed, not in play. */
+/**
+ * A layer or track the user has switched off: still listed, not in play.
+ *
+ * 0.5 rather than the 0.45 the viewers used: fading dark ink on a light panel
+ * costs far more legibility than fading light ink on a dark one, and at 0.45
+ * the row was effectively gone in the light theme.
+ */
 .vw-row.is-off {
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 .vw-row-name {
@@ -553,7 +559,7 @@
 }
 
 .vw-media-btn.is-active {
-  color: var(--accent-primary);
+  color: var(--on-media-accent);
 }
 
 .vw-media-btn:disabled {
@@ -708,7 +714,7 @@
 }
 
 .vw-media-menu-row.is-selected {
-  color: var(--accent-primary);
+  color: var(--on-media-accent);
 }
 
 .vw-media-menu-row:hover,

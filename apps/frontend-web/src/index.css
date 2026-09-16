@@ -289,6 +289,11 @@
   --on-media-border: rgba(255, 255, 255, 0.12);
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
+  /* The "this control is on" accent for a plate. --accent-primary cannot do
+     this job: it inverts to #4f46e5 in light, which on a near-black plate is
+     dark-on-dark. Caught in the light theme by the class gallery, where the
+     selected speed in the video player's menu became unreadable. */
+  --on-media-accent: #a5b4fc;
 
   /* Viewer chrome the app shell has no equivalent for. --viewer-bar is the
      strip lifted one step off --viewer-canvas; it cannot borrow --code-bg
@@ -423,6 +428,7 @@
   --on-media-border: rgba(255, 255, 255, 0.12);
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
+  --on-media-accent: #a5b4fc;
 
   /* White, because elevation in this theme runs up toward white: a bar tinted
      darker than the canvas reads as a hole rather than as a bar. */

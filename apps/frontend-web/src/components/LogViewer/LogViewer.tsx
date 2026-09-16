@@ -204,16 +204,14 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         const parsed = parseServiceAction(log);
                         const action = parsed.action;
                         const service = parsed.service;
-                        const actionBg =
-                            action === 'ERROR' ? 'rgba(248, 113, 113, 0.16)' :
-                                action === 'DELETE' ? 'rgba(251, 191, 36, 0.16)' :
-                                    action === 'STOP' ? 'rgba(74, 222, 128, 0.16)' :
-                                        'rgba(96, 165, 250, 0.16)';
-                        const actionColor =
-                            action === 'ERROR' ? '#f87171' :
-                                action === 'DELETE' ? '#fbbf24' :
-                                    action === 'STOP' ? '#4ade80' :
-                                        '#60a5fa';
+                        // One status role per action, so the chip follows the theme
+                        // instead of staying a dark-theme green on a light row.
+                        const tone =
+                            action === 'ERROR' ? 'danger' :
+                                action === 'DELETE' ? 'warning' :
+                                    action === 'STOP' ? 'success' : 'info';
+                        const actionBg = `var(--${tone}-soft)`;
+                        const actionColor = `var(--${tone})`;
                         return (
                             <motion.div
                                 key={log.id ?? `${String(log.timestamp)}-${log.uid}-${log.path}-${i}`}
