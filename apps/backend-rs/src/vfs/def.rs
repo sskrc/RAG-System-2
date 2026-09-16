@@ -395,8 +395,13 @@ impl VirtualFS {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .contains(&uid);
         // Fall back to NSS group membership so admin works over SMB/FUSE
-        // without requiring a prior Web login to populate the session set.
-        in_session_set || crate::common::admin_groups::resolver().is_admin(uid)
+        // without requiring a prior Web login to populate the session set, and
+        // to the no-auth operator so a single-user deployment can write through
+        // the mount for the same reason it can through the API
+        // (common::no_auth).
+        in_session_set
+            || crate::common::admin_groups::resolver().is_admin(uid)
+            || crate::common::no_auth::is_operator(uid)
     }
 
     /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
@@ -411,7 +416,7 @@ impl VirtualFS {
                 return true;
             }
         }
-        if crate::common::admin_groups::resolver().is_admin(uid) {
+        if self.is_admin_uid(uid) {
             return true;
         }
         inode.kind == FileKind::Directory
@@ -436,7 +441,7 @@ impl VirtualFS {
                 return true;
             }
         }
-        crate::common::admin_groups::resolver().is_admin(uid)
+        self.is_admin_uid(uid)
     }
 
     /// Principals (uid strings or "*") who can see `inode` directly.

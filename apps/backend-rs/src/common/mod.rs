@@ -18,6 +18,7 @@ pub mod metadata;
 pub mod qdrant;
 pub mod metadata_extractor;
 pub mod names;
+pub mod no_auth;
 pub mod pe_icon;
 pub mod native_binaries;
 pub mod thumbnail;

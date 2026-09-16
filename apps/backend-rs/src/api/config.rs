@@ -529,6 +529,12 @@ pub async fn update_config(
             .into_response();
     }
 
+    // Same reason as the audit level: the FUSE layer consults this without a
+    // remount, so toggling auth here must move the no-auth admin grant with it
+    // instead of waiting for the next request through `auth_middleware`
+    // (common::no_auth).
+    crate::common::no_auth::set_auth_disabled(!cfg.auth_enabled.unwrap_or(false));
+
     // The FUSE layer reads the shared handle, so the new level applies
     // immediately without a remount.
     if let Some(level) = cfg.audit_level.as_deref() {

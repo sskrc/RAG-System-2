@@ -212,7 +212,7 @@ FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイン
 FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
 FS_BACKENDS|cb|!code|ストレージバックエンド定義 (JSON配列。既定はデータDir配下のobjectストア)
 FS_AUTH_ENABLED|cb|true|認証を有効にするか (false は開発用)
-FS_NO_AUTH_UID|cb|1000|認証無効時に使う UID
+FS_NO_AUTH_UID|cb|1000|認証無効時に全リクエストが名乗る UID。この UID が唯一の運用者になるため管理者として扱われる (0 は指定不可)
 FS_AI_PROCESSING_ENABLED|cb|true|AI処理 (インデックス等) の全体スイッチ
 FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
 FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トランスコード) を有効にするか

@@ -89,6 +89,11 @@ impl ApiState {
 
     pub fn is_admin_uid(&self, uid: u32) -> bool {
         uid == 0
+            // Single-user no-auth mode: the uid the middleware attributes every
+            // request to is the deployment's only operator, so it has to be one
+            // (common::no_auth). Without this the mode cannot upload, mkdir or
+            // open the settings page at all.
+            || crate::common::no_auth::is_operator(uid)
             || self.admin_uids.contains(&uid)
             || self
                 .oidc_admin_uids
@@ -150,13 +155,6 @@ fn build_cors_layer() -> tower_http::cors::CorsLayer {
     } else {
         base.allow_origin(origins)
     }
-}
-
-fn no_auth_uid() -> u32 {
-    crate::common::env::env_optional_string("FS_NO_AUTH_UID")
-        .and_then(|v| v.parse::<u32>().ok())
-        .filter(|uid| *uid != 0)
-        .unwrap_or(1000)
 }
 
 /// Everything `start_api_server` needs from `main`. The rest of [`ApiState`]
@@ -1125,6 +1123,11 @@ pub async fn auth_middleware(
             true
         }
     };
+    // `auth_enabled` is live-patchable, so the no-auth admin grant cannot be a
+    // one-shot startup read: publish the current verdict here, before any
+    // branch below runs a handler, so `is_admin_uid` (API *and* FUSE) always
+    // sees the state this request was routed under.
+    crate::common::no_auth::set_auth_disabled(!auth_enabled);
 
     // Internal token shortcut (for worker / trusted backend callers). The
     // token lets the caller choose `X-User-ID`, so it is only honoured from a
@@ -1203,18 +1206,27 @@ pub async fn auth_middleware(
         // Running unauthenticated is a deliberate single-user mode, but it is also
         // what a misconfigured deployment falls into. Warn loudly (once) so an
         // operator who did not intend this notices instead of silently serving the
-        // whole API as `no_auth_uid()`.
+        // whole API as the no-auth operator.
         static WARN_NO_AUTH: std::sync::Once = std::sync::Once::new();
         WARN_NO_AUTH.call_once(|| {
             tracing::warn!(
                 source = "API",
-                uid = no_auth_uid(),
-                "authentication is DISABLED; serving all requests without credentials. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended."
+                uid = crate::common::no_auth::uid(),
+                "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended."
             );
         });
-        if let Ok(header_val) = axum::http::HeaderValue::from_str(&no_auth_uid().to_string()) {
+        if let Ok(header_val) =
+            axum::http::HeaderValue::from_str(&crate::common::no_auth::uid().to_string())
+        {
             req.headers_mut().insert("X-User-ID", header_val);
         }
+        // Set rather than left alone: the client's own value must not survive
+        // into a handler, the way the session branch below also decides it.
+        req.headers_mut().insert(
+            "X-User-Is-Admin",
+            axum::http::HeaderValue::from_static("true"),
+        );
+        req.headers_mut().remove("X-Role");
         return Ok(next.run(req).await);
     }
 

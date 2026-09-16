@@ -338,6 +338,11 @@ fn main() {
         tracing::warn!(error = %e, "failed to persist the system configuration");
     }
 
+    // Seed the no-auth verdict before the mount comes up: the API middleware
+    // refreshes it per request, but FUSE/SMB start serving first and the
+    // single-user operator needs to be an admin there too (common::no_auth).
+    fs::common::no_auth::set_auth_disabled(!config.auth_enabled.unwrap_or(false));
+
     let db_type = "sqlite".to_string();
 
     let mut db_paths = Vec::new();
