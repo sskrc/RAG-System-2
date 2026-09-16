@@ -352,7 +352,12 @@ DICOM。**テーマに追従してはいけない**) と **クローム 667 箇�
 以前の「約 1,450 箇所」はこの区別をしていなかった。
 ダークトークンと値が完全一致する 169 箇所は変換済み
 ([frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) 段 9)。
-残る 667 は `#333` / `#252526` のようにトークンに対応が無く、**ビューアごとの設計判断**になる。
+
+**置き換え一覧を
+[viewer-color-migration-2026-09-16.md](viewer-color-migration-2026-09-16.md) に作った。**
+1 件ずつ、どのトークンに置き換えるかと、その判断がどれだけ確かかを 3 帯に分けてある —
+**A (ΔE<5、見分けがつかない) 216 / B (要目視) 108 / C (対応トークン無し) 190**。
+ファイル別の表もあるので、C の少ないビューアから 1 本ずつ片付けられる。
 `data-theme` は `:root` 限定にせず**任意の深さでマッチ**するので、
 [`FullPreviewOverlay.tsx:1511`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1511)
 と [`:1711`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1711) の
