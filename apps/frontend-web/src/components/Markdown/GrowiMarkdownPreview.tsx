@@ -20,9 +20,17 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from './growiRemarkPlugins';
 import type { AlertType } from './growiRemarkPlugins';
 import 'katex/dist/katex.min.css';
-import { useTheme } from '../../theme';
+import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
 
-type MarkdownVariant = 'light' | 'dark';
+/**
+ * Which theme this document is rendered against.
+ *
+ * Only the diagram palettes below read it - mermaid lays out in JS and cannot
+ * see a custom property. Everything else in the document takes its colors from
+ * the cascade, because an explicit variant stamps `data-theme` on the wrapper
+ * and `[data-theme]` matches at any depth.
+ */
+type MarkdownVariant = ResolvedTheme;
 
 interface GrowiMarkdownPreviewProps {
     content: string;
@@ -289,7 +297,12 @@ const HighlightedCode: React.FC<{ code: string; language: string }> = ({ code, l
 
 const MERMAID_FONT_FAMILY = "'Inter', 'Helvetica Neue', Arial, sans-serif";
 
-const MERMAID_THEME_VARIABLES: Record<MarkdownVariant, Record<string, string | boolean>> = {
+/**
+ * Keyed by color SCHEME, not by theme: mermaid's palette cannot be derived
+ * from the token layer, and a theme added later should inherit the pair that
+ * matches which way round it is rather than turn this into a compile error.
+ */
+const MERMAID_THEME_VARIABLES: Record<ColorScheme, Record<string, string | boolean>> = {
     dark: {
         darkMode: true,
         background: 'transparent',
@@ -399,7 +412,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
                 mermaid.initialize({
                     startOnLoad: false,
                     theme: 'base',
-                    themeVariables: MERMAID_THEME_VARIABLES[variant],
+                    themeVariables: MERMAID_THEME_VARIABLES[schemeOfTheme(variant)],
                     securityLevel: 'strict',
                     flowchart: { htmlLabels: false },
                     sequence: { useMaxWidth: true },
@@ -601,7 +614,14 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
     );
 
     return (
-        <div className={`markdown-content growi-markdown growi-markdown-${resolvedVariant}${className ? ` ${className}` : ''}`}>
+        // `data-theme` only when a caller overrode the app theme: the attribute
+        // matches at any depth, so stamping it re-points every token inside -
+        // the --md-* aliases, the syntax colors, borders - in one move. Left
+        // off otherwise so the document simply inherits.
+        <div
+            className={`markdown-content growi-markdown${className ? ` ${className}` : ''}`}
+            {...(variant ? { 'data-theme': variant } : {})}
+        >
             <ReactMarkdown
                 remarkPlugins={[remarkDirective, remarkGrowiDirectives, remarkGfm, remarkMath, remarkEmoji, remarkGrowiAlerts, remarkGrowiWikiLinks]}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}

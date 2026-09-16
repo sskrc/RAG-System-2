@@ -1,0 +1,682 @@
+/* ===========================================================================
+   File-viewer chrome.
+
+   Sixty-odd viewers each invented their own toolbar, side panel, list row,
+   floating badge and key/value table, inline, in a dark palette written out by
+   hand. This file is the shared vocabulary those become. It is imported by
+   index.css, so the token layer and the app's own `.ui-*` classes are already
+   in scope.
+
+   ---------------------------------------------------------------------------
+   Three kinds of color meet inside a viewer, and keeping them apart is the
+   whole design:
+
+     chrome    The container - bars, panels, rows, labels, empty states. It is
+               part of the application, so it follows the theme through the
+               ordinary semantic tokens. Everything below whose name does not
+               say otherwise is this.
+
+     on-media  Anything drawn ON TOP of the file's own pixels: a badge over a
+               photo, a video transport, a coordinate readout over a schematic.
+               It uses the `--on-media-*` tokens, which hold the same values in
+               every theme - what is behind them is the user's content, which
+               does not lighten because the app did. `--text-primary` here is
+               the bug the family exists to prevent.
+
+     content   The file's own colors: KiCad layers, MIDI notes, a spectrogram
+               ramp. Never re-tinted, and not expressible here at all - those
+               live next to the code that draws them. Syntax colors and a
+               document's paper are the two halves in between: content, but
+               content that still has to be legible, so they get a token family
+               (`--syntax-*`) and a theme island (`data-theme="light"` on a
+               page) respectively.
+
+   ---------------------------------------------------------------------------
+   Reuse before invention. A viewer's buttons are the app's buttons:
+   `.ui-btn`/`.ui-btn-sm`/`.ui-btn-icon`, `.ui-icon-button` and its four
+   modifiers, `.ui-primary-action` / `.ui-secondary-action`, `.ui-tab-group` /
+   `.ui-tab-btn`, `.ui-menu-row`, `.ui-text-ellipsis`, and `.status-pane` for
+   every "loading / failed / nothing here" panel. Nothing here duplicates them;
+   what this file adds is the surfaces those sit on, which the app shell has no
+   equivalent for because it has no canvas.
+
+   Every rule that reacts to the pointer is here rather than at the call site.
+   An inline `style` always beats a class's `:hover`, which is how most of the
+   viewers' controls ended up with no pointer feedback at all.
+   =========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   Frame
+   --------------------------------------------------------------------------- */
+
+/**
+ * The outermost element of a viewer: fills the slot it was given, owns the
+ * ground and the base text color, and anchors the absolutely positioned
+ * overlays inside it.
+ *
+ * `min-width: 0` and `min-height: 0` are load-bearing, not tidiness: a flex
+ * item defaults to `min-*: auto`, so a wide canvas or a long unbroken filename
+ * pushes the viewer past its container instead of scrolling inside it.
+ */
+.vw-shell {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background: var(--viewer-canvas);
+  color: var(--text-primary);
+}
+
+/** Side panel next to content, rather than a bar above it. */
+.vw-shell--row {
+  flex-direction: row;
+}
+
+/**
+ * The strip across the top of a viewer: format mark, filename, a dim caption,
+ * then actions pushed to the trailing edge.
+ *
+ * Lifted off the canvas rather than sunk into it - `--bar-sunken` is the
+ * token for a header pinned over a scrolling list, which is the opposite
+ * relationship. `--viewer-bar` exists for this and nothing else.
+ */
+.vw-bar {
+  flex: 0 0 auto;
+  min-height: 40px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+/** Pinned under the content instead of over it. */
+.vw-bar--bottom {
+  border-bottom: none;
+  border-top: 1px solid var(--border-color);
+}
+
+/**
+ * Narrow containers: the bar wraps instead of squeezing its buttons to
+ * nothing. Driven by the container's own width, not the viewport - a viewer
+ * can be 300px wide inside a sidebar on a desktop.
+ */
+.vw-bar--wrap {
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-3);
+}
+
+.vw-bar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+/** The dim caption after the title: format, version, dimensions, count. */
+.vw-bar-note {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/** Actions move as one group when the bar wraps. */
+.vw-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/** Tab strip that drops to its own full-width row once the bar has wrapped. */
+.vw-bar--wrap .vw-bar-tabs {
+  order: 5;
+  width: 100%;
+  min-width: 0;
+}
+
+/**
+ * A one-line advisory the viewer prints about its own limits: "first 500 rows",
+ * "stopped at 2000 instructions". Quiet by construction - it is the viewer
+ * apologising, not the file saying anything.
+ */
+.vw-note {
+  flex: 0 0 auto;
+  padding: var(--space-3) var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.vw-note--ruled {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* ---------------------------------------------------------------------------
+   Panels
+   --------------------------------------------------------------------------- */
+
+/**
+ * The docked list beside the content: layers, variables, symbols, sheets.
+ * Sunken, because it is a well the content sits next to rather than a surface
+ * laid on top of it.
+ */
+.vw-panel {
+  flex: 0 0 250px;
+  width: 250px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+  border-left: 1px solid var(--border-color);
+  background: var(--bar-sunken);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+.vw-panel--left {
+  border-left: none;
+  border-right: 1px solid var(--border-color);
+}
+
+/**
+ * Same panel on a narrow container: a drawer over the content rather than a
+ * column beside it. Opaque where the docked form is translucent - it has the
+ * content behind it, not the viewer ground.
+ *
+ * The z-indexes are local to the viewer and stay well under `--z-viewer`; they
+ * order the drawer against its own scrim and nothing else.
+ */
+.vw-panel--drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 8;
+  flex: none;
+  width: min(84%, 300px);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-ambient);
+}
+
+.vw-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  background: var(--overlay-scrim);
+}
+
+/** The micro label that opens a group inside a panel. */
+.vw-section {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-5) 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vw-section:first-child {
+  margin-top: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Rows
+   --------------------------------------------------------------------------- */
+
+/**
+ * One row of a panel list or a structure tree: an optional swatch, a name that
+ * ellipsises, a right-aligned count.
+ *
+ * Written as a `button` wherever it does something, so it reaches the app's
+ * focus ring and its disabled handling for free. The hover lives here for the
+ * usual reason: sixteen call sites assembled this row from four spread objects
+ * and patched the rest inline, which left the hover unreachable.
+ */
+.vw-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vw-row:hover {
+  background: var(--surface-hover);
+}
+
+.vw-row.is-active {
+  background: var(--surface-active);
+  outline: 1px solid var(--border-color);
+}
+
+/** A layer or track the user has switched off: still listed, not in play. */
+.vw-row.is-off {
+  opacity: 0.45;
+}
+
+.vw-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vw-row-count {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/**
+ * The color chip in front of a row. Its fill is CONTENT - the layer's own
+ * color - so it is passed in as an inline `background` and only the frame
+ * around it is theme-following.
+ */
+.vw-swatch {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-1);
+  border: 1px solid var(--border-strong);
+}
+
+/** Indent guide down the left of a tree's children. */
+.vw-tree-children {
+  margin-left: var(--space-5);
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border-hairline);
+}
+
+/* ---------------------------------------------------------------------------
+   Blocks
+   --------------------------------------------------------------------------- */
+
+/** A bordered group on the viewer ground: stats, a legend, a plot. */
+.vw-card {
+  padding: var(--pad-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  background: var(--surface-color);
+  min-width: 0;
+}
+
+.vw-card-label {
+  margin-bottom: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/**
+ * The key/value grid every viewer uses for its "info" block. A grid rather
+ * than a table so a long value wraps under its own column instead of widening
+ * the key column for every row.
+ */
+.vw-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2) var(--space-5);
+  font-size: var(--text-2);
+  min-width: 0;
+}
+
+.vw-kv-key {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.vw-kv-value {
+  color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/**
+ * A dense data table: the parquet/database/HAR grids.
+ *
+ * The zebra is `--row-stripe` and not `--surface-color`: at three percent
+ * white the stripe is invisible in dark, and in light `--surface-color` is a
+ * white tint on a white row, which is no stripe at all.
+ */
+.vw-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--text-2);
+}
+
+.vw-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-3) var(--space-4);
+  background: var(--viewer-bar);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.vw-table td {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-hairline);
+  vertical-align: top;
+}
+
+.vw-table tbody tr:nth-child(even) {
+  background: var(--row-stripe);
+}
+
+.vw-table--numeric td {
+  font-variant-numeric: tabular-nums;
+}
+
+/**
+ * Scrollbar skin for a viewer's own scrolling regions.
+ *
+ * `--scrollbar-thumb` rather than `--surface-*`: the thumb sits between the
+ * resting and hover surface tints in dark, and in light a white tint on a
+ * white track is nothing at all. Firefox gets the standard property, WebKit
+ * the pseudo-elements; both are here so a viewer opts in with one class.
+ */
+.vw-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.vw-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.vw-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.vw-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  background: var(--scrollbar-thumb);
+}
+
+.vw-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* ---------------------------------------------------------------------------
+   The media stage, and what floats on it
+
+   Everything below paints over the file's own pixels, so it draws from
+   `--on-media-*` and `--media-ground`, which do not move with the theme.
+   --------------------------------------------------------------------------- */
+
+/**
+ * The rectangle the pixels occupy: an image, a video frame, a 3D viewport, a
+ * canvas-drawn schematic.
+ *
+ * Its ground is fixed across themes on purpose. An image is judged against a
+ * constant - this is a light box, and a light box does not change color
+ * because the room did. It is also why the controls that sit on it are
+ * light-on-dark in both themes rather than following the chrome.
+ */
+.vw-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--media-ground);
+}
+
+/** Alpha checkerboard, for formats that carry transparency. */
+.vw-stage--checker {
+  background:
+    repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%)
+    50% / 20px 20px;
+}
+
+.vw-stage--grab {
+  cursor: grab;
+}
+
+.vw-stage--grab:active {
+  cursor: grabbing;
+}
+
+/**
+ * A plate floating on the stage: a coordinate readout, a filename chip, a
+ * stats strip, a pill of controls.
+ *
+ * The border is not decoration. Four of these had none, and a dark plate over
+ * a dark photograph is invisible without one.
+ */
+.vw-plate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-2);
+  background: var(--on-media-plate);
+  backdrop-filter: blur(8px);
+  color: var(--on-media-text);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/** Opaque enough to read a menu against arbitrary picture content. */
+.vw-plate--menu {
+  background: var(--on-media-plate-strong);
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-md);
+}
+
+/** Positioned variants, so a call site places a plate without inline offsets. */
+.vw-plate--top-left,
+.vw-plate--top-right,
+.vw-plate--bottom-left,
+.vw-plate--bottom-right,
+.vw-plate--bottom {
+  position: absolute;
+}
+
+.vw-plate--top-left { top: var(--space-5); left: var(--space-5); }
+.vw-plate--top-right { top: var(--space-5); right: var(--space-5); }
+.vw-plate--bottom-left { bottom: var(--space-5); left: var(--space-5); }
+.vw-plate--bottom-right { bottom: var(--space-5); right: var(--space-5); }
+.vw-plate--bottom { bottom: var(--space-5); left: 50%; transform: translateX(-50%); }
+
+/** Secondary text inside a plate: the dim half of a readout. */
+.vw-plate-dim {
+  color: var(--on-media-text-muted);
+}
+
+/**
+ * A hint the viewer prints about its own gestures ("drag to rotate, scroll to
+ * zoom"). Never interactive, so it must not eat the drag it is describing.
+ */
+.vw-hint {
+  pointer-events: none;
+  font-size: var(--text-1);
+  color: var(--on-media-text-muted);
+}
+
+/**
+ * A control drawn straight onto the stage: the video transport's buttons, a
+ * zoom step, a fullscreen toggle. Transparent so the plate behind it (or the
+ * picture itself) shows through.
+ */
+.vw-media-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--on-media-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.vw-media-btn:hover {
+  background: var(--on-media-track);
+}
+
+.vw-media-btn.is-active {
+  color: var(--accent-primary);
+}
+
+.vw-media-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/**
+ * The gradient under a transport laid over a video.
+ *
+ * Not `--overlay-scrim`: that one dims a whole pane, this one exists purely so
+ * light glyphs stay readable over whatever the next frame happens to be. It
+ * darkens in every theme for the same reason - the frame behind it is the
+ * file's pixels and can be any color at all.
+ */
+.vw-media-scrim {
+  background: linear-gradient(transparent, var(--on-media-scrim));
+}
+
+/** The unfilled half of a seek or volume slider drawn on that scrim. */
+.vw-media-track {
+  background: var(--on-media-track);
+}
+
+/* ---------------------------------------------------------------------------
+   Paper
+
+   A document that renders itself - an EPUB chapter, an HTML mail body, a
+   notebook's HTML output - arrives with its own idea of a white page and dark
+   ink. The app does not repaint it. Where such a document is OURS to lay out,
+   the wrapper carries `data-theme="light"` instead of a second palette, so the
+   ordinary tokens resolve to their light values inside it and nothing has to
+   learn a parallel vocabulary. `Viewers/Common/viewerPalette.ts` carries the
+   same values as plain strings for the sandboxed iframes, which cannot read a
+   custom property declared out here at all.
+   --------------------------------------------------------------------------- */
+
+.vw-paper {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+/** A sandboxed frame showing somebody else's document. */
+.vw-paper-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: var(--bg-elevated);
+}
+
+/** The reading column a document is laid out in. */
+.vw-paper-column {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: var(--pad-section);
+}
+
+/* ---------------------------------------------------------------------------
+   Syntax
+
+   Thin classes over the `--syntax-*` family, so a viewer that draws a
+   structured document - a JSON or plist tree, an XML outline, a Unity asset -
+   names the ROLE a span plays and never a color. Eight files carried VS Code
+   Dark+ literals for exactly these seven roles, which is what stopped them
+   rendering on a light ground.
+
+   `.vw-code` is the plain ink those roles sit in. It is `--syntax-plain`
+   rather than `--text-primary` because a code listing is the file speaking,
+   not the app.
+   --------------------------------------------------------------------------- */
+
+.vw-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  color: var(--syntax-plain);
+}
+
+.vw-syn-comment { color: var(--syntax-comment); }
+.vw-syn-keyword { color: var(--syntax-keyword); }
+.vw-syn-string { color: var(--syntax-string); }
+.vw-syn-function { color: var(--syntax-function); }
+.vw-syn-type { color: var(--syntax-type); }
+.vw-syn-number { color: var(--syntax-number); }
+.vw-syn-key { color: var(--syntax-attr); }
+
+/* ---------------------------------------------------------------------------
+   Unified diff
+
+   Content, not status: added and removed is what the file says, so these do
+   not borrow `--success-soft` / `--danger-soft`. The dark washes happen to be
+   byte-identical to those two today, which is precisely how the borrowing
+   started and why the family has its own name now.
+   --------------------------------------------------------------------------- */
+
+.vw-diff {
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vw-diff-line {
+  padding: 0 var(--space-4);
+}
+
+.vw-diff-line--add {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+}
+
+.vw-diff-line--del {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+}
+
+.vw-diff-line--hunk {
+  background: var(--diff-hunk-bg);
+  color: var(--diff-hunk-fg);
+}
+
+.vw-diff-line--meta {
+  background: var(--diff-meta-bg);
+  color: var(--diff-meta-fg);
+}

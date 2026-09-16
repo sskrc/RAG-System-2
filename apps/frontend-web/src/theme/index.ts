@@ -13,6 +13,7 @@ export {
   nextTheme,
   readStoredPreference,
   resolveTheme,
+  schemeOfTheme,
   systemTheme,
   themeForScheme,
   writeStoredPreference,

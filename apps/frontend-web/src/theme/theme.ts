@@ -72,6 +72,19 @@ const SCHEME_QUERIES: readonly (readonly [ColorScheme, string])[] = [
 export const themeForScheme = (scheme: ColorScheme): ResolvedTheme | undefined =>
   THEMES.find((theme) => theme.scheme === scheme)?.id;
 
+/**
+ * Which way round a theme is: light-on-dark or dark-on-light.
+ *
+ * This is what anything that paints outside CSS keys off - a three.js scene
+ * background, a canvas fillStyle, the srcDoc of a sandboxed iframe, mermaid's
+ * themeVariables. Those palettes cannot be derived from custom properties, so
+ * they are written out per scheme rather than per theme: a theme added later
+ * inherits a sensible pair by declaring which side it is on, instead of
+ * turning every such table into a compile error.
+ */
+export const schemeOfTheme = (theme: ResolvedTheme): ColorScheme =>
+  THEMES.find((known) => known.id === theme)?.scheme ?? 'dark';
+
 export const isResolvedTheme = (value: unknown): value is ResolvedTheme =>
   typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value);
 

@@ -1,4 +1,5 @@
 @import "./widgets.css";
+@import "./viewers.css";
 
 /* No webfont @import: this ships as a self-hosted product and often runs on a
    LAN with no route to fonts.googleapis.com, where the request just stalls and
@@ -260,6 +261,87 @@
   --danger-solid-hover: #af3232;
   --warning-solid-hover: #904f04;
 
+
+  /* ---------------------------------------------------------------------
+     On the file's own pixels.
+
+     The colors of anything drawn OVER user content: a badge on a photo, a
+     video transport, a coordinate readout on a schematic canvas. Declared
+     with the SAME values in every theme on purpose -- what is behind them is
+     the file, which does not lighten because the app chrome did.
+     `tokens.test.ts` holds them identical across themes so the intent
+     survives the next palette sweep.
+
+     Reaching for --text-primary here is the mistake they exist to prevent: it
+     inverts to near-black in light and makes every media label unreadable
+     against the picture it is sitting on. --media-ground is the neutral floor
+     the pixels themselves sit on, which is fixed for the same reason a
+     lightbox is: an image is judged against a constant, not against the
+     chrome of the week.
+     --------------------------------------------------------------------- */
+  --media-ground: #0b0b10;
+  --checker-a: #222222;
+  --checker-b: #1a1a1a;
+  --on-media-plate: rgba(0, 0, 0, 0.5);
+  --on-media-plate-strong: rgba(16, 16, 24, 0.96);
+  --on-media-text: rgba(255, 255, 255, 0.92);
+  --on-media-text-muted: rgba(255, 255, 255, 0.55);
+  --on-media-border: rgba(255, 255, 255, 0.12);
+  --on-media-scrim: rgba(0, 0, 0, 0.8);
+  --on-media-track: rgba(255, 255, 255, 0.2);
+
+  /* Viewer chrome the app shell has no equivalent for. --viewer-bar is the
+     strip lifted one step off --viewer-canvas; it cannot borrow --code-bg
+     (the same value as the canvas, so the bar would vanish) nor --bar-sunken
+     (which sinks, the wrong direction for a bar that sits on top). */
+  --viewer-bar: #252533;
+  --row-stripe: rgba(255, 255, 255, 0.02);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.1);
+  /* Label on an --accent-soft wash. --accent-primary reads dim inside its own
+     tint, and --text-on-accent is for solid fills; neither covers this. */
+  --accent-on-soft: #c7d2fe;
+
+  /* ---------------------------------------------------------------------
+     Syntax.
+
+     One palette for both the markdown viewer's highlight.js rules and the
+     structured-data trees the code viewers draw (JSON / YAML / plist / XML /
+     Unity assets). There were two: this indigo-violet set, which echoes the
+     app accent, and VS Code Dark+ hardcoded across eight viewer files.
+
+     Neither had a light half, and that -- not the chrome -- is what kept the
+     code viewers pinned dark: #9cdcfe on a light code ground measures 1.9:1.
+
+     Syntax is CONTENT. It describes the file, so it does not move when the
+     app's accent does; it needs a value per theme only because it has to stay
+     legible on whichever ground --code-bg resolves to.
+     --------------------------------------------------------------------- */
+  --syntax-plain: #e2e8f0;
+  --syntax-comment: #7d8ba3;
+  --syntax-keyword: #c4b5fd;
+  --syntax-string: #9ece6a;
+  --syntax-function: #93c5fd;
+  --syntax-type: #5eead4;
+  --syntax-number: #fdba74;
+  --syntax-attr: #e2b8ff;
+  --syntax-deleted: #fda4af;
+
+  /* Unified diff. Content for the same reason: added/removed is what the file
+     says, not a status the app is reporting, so it does not borrow
+     --success-soft / --danger-soft, which move for unrelated reasons. The
+     dark washes are byte-identical to those two today, which is exactly how
+     the borrowing started. */
+  --diff-add-bg: rgba(74, 222, 128, 0.14);
+  --diff-add-fg: #bbf7d0;
+  --diff-del-bg: rgba(248, 113, 113, 0.14);
+  --diff-del-fg: #fecaca;
+  --diff-hunk-bg: rgba(56, 189, 248, 0.12);
+  --diff-hunk-fg: #bae6fd;
+  --diff-meta-bg: rgba(99, 102, 241, 0.12);
+  --diff-meta-fg: #c7d2fe;
+
+
   /* No offset: a soft halo under a floating surface (a viewer overlay, a
      lifted sheet) rather than a cast shadow. 40 sites wrote their own. */
   --shadow-ambient: 0 0 40px rgba(0, 0, 0, 0.5);
@@ -328,6 +410,51 @@
   --on-solid: #ffffff;
   --danger-solid-hover: #b91c1c;
   --warning-solid-hover: #92400e;
+
+
+  /* Fixed across themes -- see the dark block for why. */
+  --media-ground: #0b0b10;
+  --checker-a: #222222;
+  --checker-b: #1a1a1a;
+  --on-media-plate: rgba(0, 0, 0, 0.5);
+  --on-media-plate-strong: rgba(16, 16, 24, 0.96);
+  --on-media-text: rgba(255, 255, 255, 0.92);
+  --on-media-text-muted: rgba(255, 255, 255, 0.55);
+  --on-media-border: rgba(255, 255, 255, 0.12);
+  --on-media-scrim: rgba(0, 0, 0, 0.8);
+  --on-media-track: rgba(255, 255, 255, 0.2);
+
+  /* White, because elevation in this theme runs up toward white: a bar tinted
+     darker than the canvas reads as a hole rather than as a bar. */
+  --viewer-bar: #ffffff;
+  --row-stripe: rgba(15, 23, 42, 0.03);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.14);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.26);
+  --accent-on-soft: #3730a3;
+
+  /* The light half of the syntax palette. Hues are held to the dark set's
+     roles (violet keyword, green string, blue function, teal type, amber
+     number, magenta attribute) and darkened until each clears 4.5:1 on
+     --code-bg; `contrast.test.ts` is what keeps them there. */
+  --syntax-plain: #1f2937;
+  --syntax-comment: #68707b;
+  --syntax-keyword: #7c3aed;
+  --syntax-string: #116329;
+  --syntax-function: #1d4ed8;
+  --syntax-type: #0e7490;
+  --syntax-number: #b45309;
+  --syntax-attr: #9333ea;
+  --syntax-deleted: #b91c1c;
+
+  --diff-add-bg: rgba(46, 160, 67, 0.12);
+  --diff-add-fg: #0f5323;
+  --diff-del-bg: rgba(207, 34, 46, 0.12);
+  --diff-del-fg: #82071e;
+  --diff-hunk-bg: rgba(9, 105, 218, 0.1);
+  --diff-hunk-fg: #0550ae;
+  --diff-meta-bg: rgba(79, 70, 229, 0.08);
+  --diff-meta-fg: #3730a3;
+
 
   --shadow-ambient: 0 0 40px rgba(15, 23, 42, 0.12);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
@@ -548,7 +675,7 @@ body {
     .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
     .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
     .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
-    .ui-selectable-row, .ui-warning-solid
+    .ui-selectable-row, .ui-warning-solid, .vw-media-btn, .vw-row
   )):hover,
   summary:hover {
     box-shadow: inset 0 0 0 999px var(--surface-hover);
@@ -2034,37 +2161,32 @@ textarea:focus-visible,
  * ------------------------------------------------------------------------- */
 
 .growi-markdown {
+  /* Every one of these is an alias, and that is the point: the block stays the
+     one place the document's proportions and weights can be retuned, while the
+     colors themselves come from the theme.
+
+     It used to hold twelve literals, with a `.growi-markdown-light` twin below
+     restating all twelve -- so a markdown document rendered on a white page
+     took its palette from a CLASS while the rest of the app took it from
+     `data-theme`. Two mechanisms for one question. The class is gone; a page
+     that has to be light now carries `data-theme="light"`, which re-points
+     these and the syntax colors and everything else in one move. */
   --md-text: var(--text-primary);
   --md-text-soft: var(--text-secondary);
   --md-muted: var(--text-muted);
   --md-accent: var(--accent-primary);
-  --md-border: rgba(148, 163, 184, 0.16);
-  --md-border-strong: rgba(148, 163, 184, 0.28);
-  --md-surface: rgba(148, 163, 184, 0.06);
-  --md-surface-raised: rgba(148, 163, 184, 0.12);
-  --md-zebra: rgba(148, 163, 184, 0.04);
-  --md-code-bg: rgba(8, 12, 24, 0.6);
-  --md-inline-code-bg: rgba(129, 140, 248, 0.13);
-  --md-inline-code-text: #c7d2fe;
+  --md-border: var(--border-color);
+  --md-border-strong: var(--border-strong);
+  --md-surface: var(--surface-color);
+  --md-surface-raised: var(--surface-hover);
+  --md-zebra: var(--row-stripe);
+  --md-code-bg: var(--code-bg);
+  --md-inline-code-bg: var(--accent-soft);
+  --md-inline-code-text: var(--accent-on-soft);
   --md-radius: 12px;
   color: var(--md-text);
   line-height: var(--leading-loose);
   overflow-wrap: anywhere;
-}
-
-.growi-markdown-light {
-  --md-text: #1f2937;
-  --md-text-soft: #4b5563;
-  --md-muted: #6b7280;
-  --md-accent: #4f46e5;
-  --md-border: #e2e8f0;
-  --md-border-strong: #cbd5e1;
-  --md-surface: #f8fafc;
-  --md-surface-raised: #eef2f7;
-  --md-zebra: rgba(148, 163, 184, 0.07);
-  --md-code-bg: #f8fafc;
-  --md-inline-code-bg: rgba(79, 70, 229, 0.08);
-  --md-inline-code-text: #4338ca;
 }
 
 .growi-markdown > :first-child {
@@ -2285,44 +2407,29 @@ textarea:focus-visible,
 }
 
 .growi-md-alert--note {
-  --md-alert-accent: #60a5fa;
+  --md-alert-accent: var(--info);
 }
 
 .growi-md-alert--tip {
-  --md-alert-accent: #34d399;
+  --md-alert-accent: var(--success);
 }
 
 .growi-md-alert--important {
-  --md-alert-accent: #c084fc;
+  --md-alert-accent: var(--accent-secondary);
 }
 
 .growi-md-alert--warning {
-  --md-alert-accent: #fbbf24;
+  --md-alert-accent: var(--warning);
 }
 
 .growi-md-alert--caution {
-  --md-alert-accent: #f87171;
+  --md-alert-accent: var(--danger);
 }
 
-.growi-markdown-light .growi-md-alert--note {
-  --md-alert-accent: #2563eb;
-}
 
-.growi-markdown-light .growi-md-alert--tip {
-  --md-alert-accent: #059669;
-}
 
-.growi-markdown-light .growi-md-alert--important {
-  --md-alert-accent: #9333ea;
-}
 
-.growi-markdown-light .growi-md-alert--warning {
-  --md-alert-accent: #b45309;
-}
 
-.growi-markdown-light .growi-md-alert--caution {
-  --md-alert-accent: #dc2626;
-}
 
 /* --- Tables ----------------------------------------------------------------- */
 
@@ -2497,12 +2604,18 @@ textarea:focus-visible,
   opacity: 1;
 }
 
-/* --- Syntax highlighting (highlight.js) --------------------------------------- */
-/* Dark: indigo/violet families that echo the app accent colors */
+/* --- Syntax highlighting (highlight.js) ---------------------------------------
+ * Colors come from the --syntax-* family in the token blocks, which the code
+ * viewers' structured-data trees draw from too. This section used to be two:
+ * a dark set here and a `.growi-markdown-light` twin 60 lines below that
+ * restated the same nine rules with nine other literals. The pair could not
+ * be reused by anything else, which is why eight viewer files had hardcoded
+ * VS Code Dark+ instead.
+ * ------------------------------------------------------------------------- */
 
 .growi-markdown .hljs-comment,
 .growi-markdown .hljs-quote {
-  color: #64748b;
+  color: var(--syntax-comment);
   font-style: italic;
 }
 
@@ -2511,27 +2624,27 @@ textarea:focus-visible,
 .growi-markdown .hljs-selector-tag,
 .growi-markdown .hljs-template-tag,
 .growi-markdown .hljs-meta {
-  color: #c4b5fd;
+  color: var(--syntax-keyword);
 }
 
 .growi-markdown .hljs-string,
 .growi-markdown .hljs-regexp,
 .growi-markdown .hljs-addition,
 .growi-markdown .hljs-meta .hljs-string {
-  color: #9ece6a;
+  color: var(--syntax-string);
 }
 
 .growi-markdown .hljs-title,
 .growi-markdown .hljs-title.function_,
 .growi-markdown .hljs-section,
 .growi-markdown .hljs-name {
-  color: #93c5fd;
+  color: var(--syntax-function);
 }
 
 .growi-markdown .hljs-title.class_,
 .growi-markdown .hljs-type,
 .growi-markdown .hljs-built_in {
-  color: #5eead4;
+  color: var(--syntax-type);
 }
 
 .growi-markdown .hljs-number,
@@ -2539,7 +2652,7 @@ textarea:focus-visible,
 .growi-markdown .hljs-symbol,
 .growi-markdown .hljs-bullet,
 .growi-markdown .hljs-link {
-  color: #fdba74;
+  color: var(--syntax-number);
 }
 
 .growi-markdown .hljs-attr,
@@ -2550,11 +2663,11 @@ textarea:focus-visible,
 .growi-markdown .hljs-selector-class,
 .growi-markdown .hljs-selector-id,
 .growi-markdown .hljs-selector-pseudo {
-  color: #e2b8ff;
+  color: var(--syntax-attr);
 }
 
 .growi-markdown .hljs-deletion {
-  color: #fda4af;
+  color: var(--syntax-deleted);
 }
 
 .growi-markdown .hljs-emphasis {
@@ -2563,64 +2676,6 @@ textarea:focus-visible,
 
 .growi-markdown .hljs-strong {
   font-weight: var(--weight-bold);
-}
-
-/* Light: deeper hues of the same families for contrast on pale backgrounds */
-
-.growi-markdown-light .hljs-comment,
-.growi-markdown-light .hljs-quote {
-  color: #6e7781;
-}
-
-.growi-markdown-light .hljs-doctag,
-.growi-markdown-light .hljs-keyword,
-.growi-markdown-light .hljs-selector-tag,
-.growi-markdown-light .hljs-template-tag,
-.growi-markdown-light .hljs-meta {
-  color: #7c3aed;
-}
-
-.growi-markdown-light .hljs-string,
-.growi-markdown-light .hljs-regexp,
-.growi-markdown-light .hljs-addition,
-.growi-markdown-light .hljs-meta .hljs-string {
-  color: #116329;
-}
-
-.growi-markdown-light .hljs-title,
-.growi-markdown-light .hljs-title.function_,
-.growi-markdown-light .hljs-section,
-.growi-markdown-light .hljs-name {
-  color: #1d4ed8;
-}
-
-.growi-markdown-light .hljs-title.class_,
-.growi-markdown-light .hljs-type,
-.growi-markdown-light .hljs-built_in {
-  color: #0e7490;
-}
-
-.growi-markdown-light .hljs-number,
-.growi-markdown-light .hljs-literal,
-.growi-markdown-light .hljs-symbol,
-.growi-markdown-light .hljs-bullet,
-.growi-markdown-light .hljs-link {
-  color: #b45309;
-}
-
-.growi-markdown-light .hljs-attr,
-.growi-markdown-light .hljs-attribute,
-.growi-markdown-light .hljs-variable,
-.growi-markdown-light .hljs-template-variable,
-.growi-markdown-light .hljs-selector-attr,
-.growi-markdown-light .hljs-selector-class,
-.growi-markdown-light .hljs-selector-id,
-.growi-markdown-light .hljs-selector-pseudo {
-  color: #9333ea;
-}
-
-.growi-markdown-light .hljs-deletion {
-  color: #b91c1c;
 }
 
 /* --- Diagrams (Mermaid / PlantUML) ---------------------------------------------- */
@@ -2635,11 +2690,6 @@ textarea:focus-visible,
   background: var(--md-surface);
   overflow-x: auto;
   text-align: center;
-}
-
-.growi-markdown-light .growi-md-mermaid,
-.growi-markdown-light .growi-md-plantuml {
-  background: #fff;
 }
 
 .growi-md-mermaid svg {
@@ -2673,24 +2723,14 @@ textarea:focus-visible,
 .growi-md-mermaid-error-title,
 .growi-md-plantuml-error-title {
   font-weight: var(--weight-semibold);
-  color: #f87171;
-}
-
-.growi-markdown-light .growi-md-mermaid-error-title,
-.growi-markdown-light .growi-md-plantuml-error-title {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .growi-md-mermaid-error-message,
 .growi-md-plantuml-error-message {
   margin-top: 0.6em;
   font-size: 0.85em;
-  color: #f87171;
-}
-
-.growi-markdown-light .growi-md-mermaid-error-message,
-.growi-markdown-light .growi-md-plantuml-error-message {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 /* --- Math (KaTeX) ------------------------------------------------------------------ */
@@ -2703,11 +2743,7 @@ textarea:focus-visible,
 }
 
 .growi-md-katex-error {
-  color: #f87171;
-}
-
-.growi-markdown-light .growi-md-katex-error {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 /* --- Footnotes ------------------------------------------------------------------------ */

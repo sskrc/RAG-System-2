@@ -30,17 +30,28 @@ const indexCss = read('index.css');
 const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
 
 /**
- * Everything except the fallback rule itself.
+ * Everything except the fallback rule itself, from every stylesheet index.css
+ * pulls in - a `:hover` in an imported file is just as real to the browser,
+ * and a class defined there that is missing from the exclusion list gets the
+ * tint stacked on top of its own designed state.
  *
  * Scanning it too made the checker read its own `:where()` list back as
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 
-/** Classes that are themselves restyled on hover (the subject of the selector). */
+/**
+ * Classes that are themselves restyled on hover (the subject of the selector).
+ *
+ * A `::pseudo-element` subject is not the class: `.vw-scroll::-webkit-scrollbar-thumb:hover`
+ * styles the scrollbar's thumb, not `.vw-scroll`, so the element still needs
+ * the fallback tint if it happens to be a button. Reading it as a hover on the
+ * class put a scroll container in the exclusion list, which is a name nobody
+ * could explain later.
+ */
 const hoverClasses = (): string[] => {
     const found = new Set<string>();
     for (const rule of stripped.matchAll(/([^{}]+)\{/g)) {
@@ -48,6 +59,7 @@ const hoverClasses = (): string[] => {
             const trimmed = selector.trim();
             if (!/:hover\b/.test(trimmed)) continue;
             const subject = trimmed.split(/\s*[>+~]\s*|\s+/).filter(Boolean).slice(-1)[0] ?? '';
+            if (subject.includes('::')) continue;
             for (const cls of subject.replace(/:not\([^()]*\)/g, '').matchAll(/\.(-?[A-Za-z_][\w-]*)/g)) {
                 found.add(cls[1]);
             }
