@@ -1,0 +1,332 @@
+# フロントエンドのデザイン実装を進める計画 (2026-09-17)
+
+[frontend-style-management-2026-09-17.md](../../research/open/frontend-style-management-2026-09-17.md)
+の監査を受けた**方針**。事実は調査側にあり、ここは**判断**を書く。
+
+段は 2 群ある。
+
+- **A 群 (段 1〜5)** … 番人の穴を塞ぐ。監査で出た 7 件のうち機械で固定できる 5 件。
+  **先にやる** —— B 群の共通化はクラスを増減させるので、
+  「ルールが孤児になった」「`@media` が潰れた」を**その場で落ちる形**にしてから動かしたい。
+- **B 群 (段 6〜9)** … コンポーネントの共通化。ユーザーの依頼の本体。
+- **段 10** … 置き場所。他と独立。いつやってもよい。
+
+## 進捗
+
+**先書き禁止**。1 件直して検証が通るごとに ✅ を付ける。
+
+| 段 | 内容 | 規模 | 状態 |
+| --- | --- | --- | --- |
+| 1 | ルール → `className` の逆向き検査を足し、孤児 7 クラスを消す | 検査 1 本 + 8 ルールブロック | ⬜ |
+| 2 | `@media` がインラインに負けていないことの検査 + 死んでいる 3 件 | 検査 1 本 + 3 宣言 | ⬜ |
+| 3 | 要素幅ブレークポイントを単一出所にし、検査を `@container` と既定引数に広げる | 定数 1 + 5 箇所 | ⬜ |
+| 4 | 角丸 long-hand 4 プロパティを寸法スケールの対象にする | 検査 4 行 + 10 宣言 | ⬜ |
+| 5 | 生の色リテラル検査を `src/` 全体に広げる | 検査 1 本 + 許可リスト 8 ファイル | ⬜ |
+| 6 | ボタン語彙の 3 世代を 1 つにする | クラス 6 + 呼び出し 17 | ⬜ |
+| 7 | 確認ダイアログを 1 コンポーネントにする | 4 ファイル 404 行 → 1 + 4 | ⬜ |
+| 8 | フォームの field を語彙にする | `<label>` 65 / 31 綴り → 3 | ⬜ |
+| 9 | 「クラスも付けて中身も書いた」108 要素を落とし、検査で固定する | 108 要素 / 150 宣言 + 検査 1 本 | ⬜ |
+| 10 | `.growi-markdown` 1,022 行を `markdown.css` に切り出す | 純粋な移動 | ⬜ |
+
+---
+
+## 動かさない前提
+
+[remaining.md](../../research/open/remaining.md) の「フロントエンド設計」節で決着している判断は
+**そのまま**。各段がどれにも触れないことを先に示す。
+
+| 決定 | この計画での扱い |
+| --- | --- |
+| `style={{}}` 3,242 箇所の全面 CSS 化はしない | **触れない**。段 6〜9 が動かすのは合計 **約 200 要素**で、選定基準は下の「何を共通化と呼ぶか」 |
+| `ui-primary-action` / `ui-secondary-action` の `padding` 上書き約 50 箇所は一括吸収しない | **触れない**。段 6 が体を与えるのは**色しか持っていないクラス**だけで、サイズ系には手を出さない |
+| 1 プロパティの繰り返しはクラス化しない | **触れない**。段 8 で足す `.ui-field-label` は 4 宣言・部品名 |
+| z-index の局所値はトークン化しない | **触れない** |
+| Prettier / `max-len` は入れない | **触れない** |
+| 自作ユーティリティ 23 クラスの存廃は上に従う | **触れない**。使用 0 の 3 つ (`.max-w-4xl` / `.mx-auto` / `.p-4`) だけ段 1 で消す |
+
+### 何を共通化と呼ぶか (段 6〜9 の選定基準)
+
+既存の基準 —— **「形 = コンポーネントの同一性」に当てはまる塊だけ** —— をそのまま使う。
+監査で数えた「繰り返し」のうち、**実際に当てはまったのは 4 つだけ**だった。
+
+宣言 4 つ以上・計算値なしのインライン署名を全 `.tsx` から集めると、5 回以上現れるものが 17 種ある。
+そのうち上位はほとんど `display:flex; align-items:center; gap:…` —— **名前が部品ではなく本体がユーティリティ**で、
+これは決着済みの判断が「クラス化しない」と言っているもの。除外する。
+
+残ったのが段 6〜9 の 4 つで、いずれも
+
+1. **部品として名前が付く** (確認ダイアログ / フォームの field / ボタン / 面)
+2. **綴りが割れている** (= drift であって意図ではない、と示せる)
+3. **検証範囲が閉じている** (1〜2 画面を両テーマで見れば済む)
+
+を満たす。3 が要るのは、この環境では実インスタンスを開けず
+headless Chrome + CDP でしか見られないため ([remaining.md](../../research/open/remaining.md) 35)。
+
+---
+
+## A 群 — 番人の穴
+
+### 段 1. ルール → `className` の逆向き検査
+
+**事実**: `styleConventions.test.ts` は `className` → ルールを固定しているが逆は無く、
+使い手のいないアプリ所有クラスが 7 個 (8 ルールブロック) 残っている。
+`.loading-spinner` は「未定義クラスを参照するビューアのために足したルール」が、
+そのビューアの移行で今度はルール側の孤児になったもの —— **片方向の検査が両方向に必要な理由の実例**。
+
+**やること**: 検査を 1 本足し、孤児 8 ブロックを消す。
+
+- 除外は 3 つだけ: `.growi-markdown` 配下 (他人の Markdown が持ち込むクラス) /
+  `hljs-*` `katex-*` (ライブラリが付ける) / TS が `'.foo'` をセレクタ文字列として持つもの。
+  既存の `EXTERNAL` と同じく**理由の文を必須**にする。
+- **消すのは今回だけ**。以後は検査が落ちるので溜まらない。
+
+**検証**: 検査自体 + `pnpm test`。消したクラスが本当に未使用なことは検査が言う。
+
+### 段 2. `@media` がインラインに負けていないことの検査
+
+**事実**: `!important` が宣言単位の手作業で、**同じルールブロック内で付いている宣言と付いていない宣言が混在**し、
+付いていない 3 つが死んでいる (`.full-preview-shell` の `flex-basis` /
+`.full-preview-header` の `gap` / `.full-preview-file-info` の `min-width`)。
+逆に 19 宣言は `!important` だけで生きている。`styleConventions.test.ts` は
+`:hover` / `:focus` / `:active` しか見ていない。
+
+**やること**: 既存の「インラインがクラスの `:hover` を潰していない」検査を、
+**`@media` (と `@container`) 内の非状態ルール**にも広げる。判定は同じ ——
+セレクタ主体のクラス × 無条件に設定されたインラインキー。
+`!important` が付いている宣言は対象外 (勝つので)。
+
+死んでいる 3 件は検査が指したものをその場で処理する。`min-width` はインラインと同値なので
+インライン側を落とすだけ。
+
+**この段が本命**。19 箇所が `!important` に頼っている構造自体は変えない ——
+インラインを剥がすのは段 6〜9 の範囲だけで、残りは「付け忘れたら落ちる」状態にできれば十分。
+
+**検証**: 検査 + モバイル幅 (768 / 1024) の CDP スクリーンショットを
+`FullPreviewOverlay` / `ExplorerToolbar` / `FileList` について前後で比較。
+
+### 段 3. 要素幅ブレークポイントを単一出所に
+
+**事実**: `theme/breakpoints.ts` が作られた理由 (768 / 900 / 1024 の drift) と
+**同じことが要素幅の軸で再発**している。720 が 3 箇所 (うち 2 つはローカル
+`const BREAKPOINT = 720` で、export 名と衝突)、`@container` の 700 / 560、
+`useIsMobile` の既定値 `768` が数値リテラル。
+
+**やること**:
+
+- `VideoPlayer.tsx:756` / `AudioAnalysisPlayer.tsx:139` のローカル定数を
+  `useElementWidth.ts` の `NARROW_BREAKPOINT` に寄せる (値は同じなので見た目は変わらない)。
+- `useIsMobile` の既定値を `BREAKPOINT.COMPACT` にする。
+- `@container` の 700 / 560 を `useElementWidth.ts` 側と同じ表に載せるかは**中で決める** ——
+  ビューポート幅とコンテナ幅は別の軸なので、`BREAKPOINT` に混ぜるのは誤り。
+  `CONTAINER_BREAKPOINT` を別に持つか、`file-list` 固有として名前を付けて据え置くかの二択。
+  **どちらにしても「どこに何があるか」を 1 箇所書く**。
+- `breakpoints.test.ts` の走査を `@container` と `useIsMobile` の**既定引数**に広げる。
+
+**検証**: 検査 + ビューア 3 本 (Video / AudioAnalysis / Ecad) を狭い幅で CDP 確認。
+
+### 段 4. 角丸 long-hand を寸法スケールの対象に
+
+**事実**: `dimensionScale.test.ts` の `SCALES` が `borderRadius` しか見ておらず、
+角別 4 プロパティが素通り。`onScale()` は `var(--…)` か 0 以下しか通さないので、
+`borderRadius` で書いてあれば **10 宣言**が落ちていた (7px / 18px×2 / 9px×4 / 8px / 12px×2)。
+
+**やること**: `SCALES` に 4 つ足す (これだけで CSS 側も `CSS_SCALES` 経由で入る)。
+落ちた 10 宣言を段に乗せるかトークンにする。7px と 18px は段外なので**どちらに寄せるか判断が要る**
+—— 7px は `--radius-2` (4px) か `--radius-3` (8px)、18px は `--radius-4` (12px) か `--radius-5` (16px)。
+`.growi-markdown` の表の角 9px は 8px でよい (表の他の角丸と揃う)。
+
+**検証**: 検査 + 該当 5 画面の CDP 差分。2px 以下の変化なので、
+[`remaining.md`](../../research/open/remaining.md) の「段は 2px 以上離す」規約の内側。
+
+### 段 5. 生の色リテラル検査を `src/` 全体に
+
+**事実**: `viewerColors.test.ts` の走査は `components/FileExplorer/Viewers` だけ。
+外の 156 リテラル (8 ファイル) は**今は全部正当**だが、
+アプリクロームに新しく `color: '#fff'` を書いても全テストが緑で通る。
+
+**やること**: 走査を `src/` 全体にし、外の 8 ファイルを**理由付きで**許可リストに入れる。
+理由は 6 つ既に [remaining.md](../../research/open/remaining.md) の「固定色のまま残すもの」にあるので写す。
+残り 2 つ (`Sidebar.tsx:149` の管理者バッジ金色、`benchmarkPerformance.ts` の赤→緑ランプ) は
+この段で**理由を決める** —— 金色は「ロールの識別色」、ランプは「データ」。
+
+既存の双方向検査 (許可リストのエントリが空になったら落ちる) がそのまま効く。
+
+**検証**: 検査のみ。コードは動かさない。
+
+---
+
+## B 群 — コンポーネントの共通化
+
+### 段 6. ボタン語彙の 3 世代を 1 つにする
+
+**事実**: `.ui-*` は 39 クラスあるが、ボタンだけで**互換のない 3 つの形**がある。
+
+| 世代 | 例 | 何を持っているか | 呼び出し側が足すもの |
+| --- | --- | --- | --- |
+| 完全形 | `.ui-primary-action` (44) / `.ui-secondary-action` (63) / `.ui-outline-action` (3) / `.ui-pill-action` (15) / `.ui-icon-button` (37) | padding・角丸・字・色 全部 | (サイズの上書きのみ) |
+| **色だけ** | `.ui-danger-solid` (3) / `.ui-warning-solid` (1) / `.ui-danger-soft` (1) / `.ui-neutral-action` (2) / `.ui-quiet-action` (3) / `.ui-brighten-hover` (3) | `background` / `color` / `cursor` / `transition` だけ | **padding・角丸・字・影を毎回インライン** |
+| 合成形 | `.ui-btn` (2) + `.ui-btn-sm` (1) + `.ui-btn-icon` (1) | 基本形 + サイズ修飾子 | — |
+
+「色だけ」世代の帰結が `.ui-danger-solid` の 3 呼び出し全部に付いている**同一の 6 プロパティ**:
+
+```
+className="ui-danger-solid"
+style={{ flex: 1, padding: 'var(--space-4)', borderRadius: 'var(--radius-2)',
+         fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)',
+         boxShadow: '0 4px 12px var(--danger-border)' }}
+```
+
+([DeleteConfirmModal.tsx:76](../../../../apps/frontend-web/src/components/FileExplorer/Modals/DeleteConfirmModal.tsx#L76) /
+[PublishDeleteConfirmModal.tsx:73](../../../../apps/frontend-web/src/components/FileExplorer/Modals/PublishDeleteConfirmModal.tsx#L73) /
+[ShareDeleteConfirmModal.tsx:73](../../../../apps/frontend-web/src/components/FileExplorer/Modals/ShareDeleteConfirmModal.tsx#L73))
+
+**やること**: 「色だけ」世代を**完全形の色違い**にする。
+`.ui-primary-action` と同じ体 (padding・角丸・字・inline-flex) を持たせ、
+背景と文字色だけ差し替える。`flex: 1` は呼び出し側に残す (レイアウトであって部品の一部ではない)。
+
+- 対象は色だけ世代の **13 呼び出し**。`.ui-btn` 系 4 呼び出しもここで完全形に寄せて**クラスを 3 つ消す**。
+- **`--action-bg` の継ぎ目は残す** ([[component-class-vocabulary]] の設計)。
+  背景が状態を表す呼び出し側はインライン `background` ではなくカスタムプロパティを渡す。
+- **padding 上書き約 50 箇所には触らない** (決着済み)。
+
+**検証**: 17 呼び出しを CDP で両テーマ撮影。数が小さいので目視で足りる。
+
+### 段 7. 確認ダイアログを 1 コンポーネントにする
+
+**事実**: 危険操作の確認ダイアログが **4 ファイル 404 行**あり、そのうち 3 つは
+**識別子と文言以外ほぼ同一**。
+
+| ファイル | 行 | 差分 |
+| --- | --- | --- |
+| `DeleteConfirmModal.tsx` | 98 | — |
+| `ShareDeleteConfirmModal.tsx` | 95 | ↑ と **diff 10 行** (`token`/`slug` と文言だけ) |
+| `PublishDeleteConfirmModal.tsx` | 95 | 同上 |
+| `CloseConfirmModal.tsx` | 116 | 同じ殻で**フッタが 3 ボタン** (保存 / 破棄 / キャンセル) |
+
+4 つとも `createPortal` + `AnimatePresence` + `.modal-backdrop--center` +
+`.modal-content--fixed` + 丸アイコンバッジ + h3 + p + フッタ、を手で書いている。
+`NestedModalShell` は**別の形** (`--nested`、他のオーバーレイの上に開くもの) なので使えない。
+
+**やること**: `components/common/ConfirmDialog.tsx` を足す。
+`NestedModalShell` と同じ流儀 —— props で語彙を決め、**中身の自由は殻の外に出さない**。
+
+- `tone: 'danger' | 'default'` でバッジ色とフッタの主ボタンを決める。
+- フッタは `actions` で 2 ボタンと 3 ボタンの両方を表現する (`CloseConfirmModal` が 3)。
+- `.modal-content--fixed` の x/y アニメは殻が持つ (framer が `transform` の唯一の書き手、という既存の線は動かさない)。
+- **`NestedModalShell` と統合はしない**。`--fixed` と `--nested` は
+  「単独で開く」「他のオーバーレイの上に開く」という別の状況で、
+  片方は visualViewport 実測ラッパを要る ([[component-class-vocabulary]])。2 つの殻のままにする。
+
+**検証**: 4 ダイアログを両テーマ・モバイル幅で CDP 撮影。
+`ConflictModal` / `DuplicateDeleteModal` / `PersonMergeModal` は
+`.modal-sheet` 形 (ヘッダ + スクロール本体 + フッタ) なので**この段では触らない**。
+
+### 段 8. フォームの field を語彙にする
+
+**事実**: `<label>` が 80 個、うち 65 個がインライン `style` を持ち、**綴りが 31 種**。
+「入力の上に置くブロックラベル」という**同じ役割**のものだけで 26 個・7 通り:
+
+| 綴り | 数 | ファイル |
+| --- | --- | --- |
+| `block; text-2; semibold; mb-3` | 7 | UnifiedConfigForm |
+| `block; text-2; muted; mb-3` | 6 | UnifiedConfigForm |
+| `block; text-2; semibold; muted; mb-3` | 4 | UnifiedConfigForm |
+| `block; text-3; medium; mb-3` | 3 | UnifiedConfigForm |
+| `block; text-2; muted; mb-2` | 2 | AclEditor |
+| `block; text-2; text-secondary; mb-3` | 2 | ConversionModal |
+| `block; text-2; text-secondary; mb-4` | 2 | UtaformatixModal |
+
+字が 2 種・色が 3 種・太さ 3 種・下余白 3 種に割れている。**意図ではなく drift** と言える根拠は、
+同じファイル内で `display:block, fontSize, marginBottom, color` と
+`display:block, fontSize, color, marginBottom` が**キー順だけ違う同一値**で併存していること。
+
+補助文 (field の下の説明) も同様: `marginTop: --space-3` が 9、`--space-2` が 5、
+他は同値。**1 段ぶんの drift が 1 種類**。
+
+**やること**: `.ui-field-label` と `.ui-field-hint` を足し、上の 26 + 14 を寄せる。
+
+- **見た目を 1 つに決める判断が要る** —— 字は `--text-2`、色は `--text-muted`、
+  太さは `--weight-semibold`、下余白は `--space-3` が多数派。少数派 (text-3 / medium /
+  text-secondary / mb-2 / mb-4) を**多数派に倒す**か、意味の違い (必須 / 補足) として
+  修飾子にするかは、実物を見て決める。**この判断を先に固定しない**。
+- `<label>` 全部ではなく**「入力の上のブロックラベル」だけ**。
+  チェックボックスの横に置く `display:flex` のラベル (7 種) は別の部品で、この段では触らない。
+- 数が少ないので**コンポーネントではなくクラス**にする。`<Field>` まで作ると
+  `UnifiedConfigForm` の 34 個の入力の構造 (input / select / CustomDropdown / 独自ウィジェット)
+  を一つの props に畳む必要が出て、**利得に対して変更が大きい**。
+
+**検証**: 設定画面 (`UnifiedConfigForm` / `Settings` / `ExternalServicesSection`) と
+モーダル 3 つを両テーマで CDP 撮影。`UnifiedConfigForm` は 1,221 行の 1 画面なので範囲が閉じている。
+
+### 段 9. 「クラスも付けて中身も書いた」を落とし、検査で固定する
+
+**事実**: `styleConventions.test.ts` の登録クラス検査は `own.includes(name)` で
+**クラスを持っている要素を除外**している。つまり守るのは「クラスを使わずに中身を書き写した」形だけ。
+「クラスも付けつつ中身も書き写した」形が **108 要素 / 150 宣言**ある。
+
+| クラス | 要素 | 例 |
+| --- | --- | --- |
+| `.glass` | 42 | `background: var(--surface-color)` + `border: 1px solid var(--border-color)` + `borderRadius: var(--radius-4)` をそのまま併記 |
+| `.ui-secondary-action` | 19 | |
+| `.ui-primary-action` | 17 | |
+| `.glass-input` | 14 | |
+| `.vw-bar-tabs` ほか | 16 | |
+
+トークン経由なのでテーマ切り替えは効く。効かないのは**クラス側の値を変えたとき** ——
+`.glass` の角丸を動かしても 42 要素には届かない。
+
+**やること**: 完全一致の宣言だけインラインから落とす (**値が違う上書き 422 は触らない**)。
+そのうえで検査を、**クラスを持っている要素にも**広げる ——
+「そのクラスが既に言っている宣言を、同じ値でインラインに書かない」。
+
+- 段 6〜8 の後にやる。先にやると、まだ体を持っていないクラス (段 6 の色だけ世代) を
+  誤って「重複」と判定する。
+- 完全一致に限るので**見た目は定義上変わらない**。これが 段 9 を最後に置ける理由。
+
+**検証**: 検査 + `pnpm build` + 主要 6 画面の CDP 撮影を前後で**ピクセル比較**
+(変わらないことが期待値なので、差分が出たら判定漏れ)。
+
+---
+
+## 段 10. `.growi-markdown` を `markdown.css` に切り出す
+
+**事実**: `index.css` 4,051 行のうち **2268〜3289 の 1,022 行 (25%)** が
+`.growi-markdown` —— 他人の Markdown 文書のためのスタイルシートで、アプリのクロームではない。
+この塊が `!important` 118 のうち **63**、定義済みクラス 488 のうち **137** (Bootstrap 由来の
+`btn-*` / `alert-*` / `d-flex` …) を持っている。**アプリのスタイルシートを測るたびに数字が歪む**。
+
+**やること**: `viewers.css` と同じ流儀で `markdown.css` に出し、`index.css` から `@import`。
+**純粋な移動**で 1 行も書き換えない。
+
+- 検査 (`tokens` / `contrast` / `dimensionScale` / `styleConventions`) は
+  `src/**/*.css` を walk しているので**そのまま通る**。
+- 他の段と同時にやらない —— 1,022 行の移動が混ざると、他の段の diff が読めなくなる。
+  また監査文書の行番号が全部ずれるので、**A 群の検証が終わってから**。
+
+**検証**: `pnpm test` + ビルド後の CSS を diff (並び順以外が変わっていないこと) +
+Markdown プレビューを両テーマで CDP 撮影。
+
+---
+
+## 採らないもの (この計画で検討して外した)
+
+- **`<Field>` / `<FormRow>` コンポーネント化** —— 段 8 の理由。入力の種類が 4 種あり、
+  props に畳むと `UnifiedConfigForm` の構造そのものを書き換えることになる。クラスで足りる。
+- **`NestedModalShell` と `ConfirmDialog` の統合** —— 段 7 の理由。
+  `--nested` と `--fixed` は別の状況の殻。
+- **`.modal-sheet` 形のダイアログ 3 つ (`ConflictModal` / `DuplicateDeleteModal` /
+  `PersonMergeModal`) の共通化** —— 中身の構造が三者三様で、
+  「殻が同じ」以上の共通項が無い。殻は既にクラス (`.modal-sheet`) になっている。
+- **ユーティリティ署名 (`display:flex; align-items:center; gap:…` 8 回ほか) のクラス化** ——
+  決着済みの判断そのもの。名前が部品ではない。
+- **CSS Modules / Tailwind / CSS-in-JS の導入** —— 今の設計 (トークン + 共有クラス語彙 +
+  機械検査) は既に一貫していて、置き換えの利得が無い。`git blame` を全面的に潰す代償も同じ。
+- **`.ui-*` 39 クラスのうち使用 1〜2 回の 17 個の整理** —— 使用回数は部品性の指標ではない
+  (専用ウィジェットは 1 回で正しい)。段 6 で消えるのは**役割が重複している** 3 つだけ。
+
+## 実装したら
+
+段が全部 ✅ になったら `plan/done/` に移す。各段の実装内容は `prs/` に 1 ファイル。
+監査側 ([frontend-style-management-2026-09-17.md](../../research/open/frontend-style-management-2026-09-17.md))
+は A 群 (段 1〜5) が入った時点で本文を残件だけに縮め、
+B 群まで終わったら `research/done/` に移す。

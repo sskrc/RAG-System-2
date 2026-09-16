@@ -25,6 +25,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [agent-tooling-2026-09-17.md](plan/open/agent-tooling-2026-09-17.md) | 上の調査を受けた改善プラン 段 1〜6。入れないもの (MCP / カスタム subagent / 自動 commit hook) の理由も含む |
+| [frontend-design-system-2026-09-17.md](plan/open/frontend-design-system-2026-09-17.md) | スタイル監査を受けた 段 1〜10。番人の穴 5 件 (A 群) → コンポーネント共通化 4 件 (B 群) → 置き場所。採らない案の理由も含む |
 
 ### plan/done
 
