@@ -12,17 +12,26 @@ import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
 
-const THEME_ICONS: Record<ThemePreference, typeof Monitor> = {
+/**
+ * Partial on purpose: the picker maps over THEME_PREFERENCES, which is derived
+ * from the theme table, so a theme added there has to render here without this
+ * file being edited. An unlisted theme gets the generic palette mark and its
+ * id as the label until someone gives it better ones.
+ */
+const THEME_ICONS: Partial<Record<ThemePreference, typeof Monitor>> = {
   system: Monitor,
   light: Sun,
   dark: Moon,
 };
 
-const THEME_FALLBACK_LABELS: Record<ThemePreference, string> = {
+const THEME_FALLBACK_LABELS: Partial<Record<ThemePreference, string>> = {
   system: 'System',
   light: 'Light',
   dark: 'Dark',
 };
+
+const themeLabel = (option: ThemePreference): string =>
+  THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
@@ -409,7 +418,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </p>
           <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title', 'Appearance')}>
             {THEME_PREFERENCES.map((option) => {
-              const Icon = THEME_ICONS[option];
+              const Icon = THEME_ICONS[option] ?? Palette;
               return (
                 <button
                   key={option}
@@ -420,7 +429,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                   className={`ui-tab-btn${preference === option ? ' is-active' : ''}`}
                 >
                   <Icon size={14} />
-                  {t(`settings.appearance.${option}`, THEME_FALLBACK_LABELS[option])}
+                  {t(`settings.appearance.${option}`, themeLabel(option))}
                 </button>
               );
             })}
@@ -428,7 +437,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           {preference === 'system' && (
             <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
               {t('settings.appearance.systemResolved', 'Currently following your system: {{theme}}', {
-                theme: t(`settings.appearance.${theme}`, THEME_FALLBACK_LABELS[theme]),
+                theme: t(`settings.appearance.${theme}`, themeLabel(theme)),
               })}
             </div>
           )}

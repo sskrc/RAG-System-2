@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_THEME, THEME_IDS } from '../theme';
 
 /**
  * Contrast of the token pairs the components actually put together.
@@ -39,11 +40,30 @@ const blockAfter = (selector: string): string => {
     throw new Error(`unterminated ${selector} block`);
 };
 
-// The colors live in `:root, [data-theme='dark']`; `[data-theme='light']`
-// overrides them. The bare `:root` block above it holds only non-color
-// tokens (spacing, viewport), which is why the selector is spelled out.
-const dark = readTokens(blockAfter(":root,\n[data-theme='dark']"));
-const light = new Map([...dark, ...readTokens(blockAfter("[data-theme='light'] {"))]);
+/**
+ * One map per theme, found by id so a theme added to THEMES is measured here
+ * without this file being edited.
+ *
+ * The default theme's colors live in `:root, [data-theme='dark']` - the bare
+ * `:root` block above it holds only non-color tokens (spacing, viewport),
+ * which is why the selector is spelled out. Every other theme is layered over
+ * the default's map: a block that overrides only some tokens still resolves
+ * the rest, and measuring it without that layer would report a token as
+ * missing when the cascade supplies it. `tokens.test.ts` is what insists the
+ * blocks are in fact complete.
+ */
+const blockForTheme = (id: string): string =>
+    id === DEFAULT_THEME
+        ? blockAfter(`:root,\n[data-theme='${id}']`)
+        : blockAfter(`[data-theme='${id}'] {`);
+
+const base = readTokens(blockForTheme(DEFAULT_THEME));
+const palettes = new Map(
+    THEME_IDS.map((id) => [
+        id,
+        id === DEFAULT_THEME ? base : new Map([...base, ...readTokens(blockForTheme(id))]),
+    ]),
+);
 
 type Rgb = { r: number; g: number; b: number; a: number };
 
@@ -131,10 +151,7 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     { fg: '--text-on-accent', bg: '--accent-primary', min: 2 },
 ];
 
-describe.each([
-    ['dark', dark],
-    ['light', light],
-])('%s theme', (themeName, tokens) => {
+describe.each([...palettes])('%s theme', (themeName, tokens) => {
     const page = resolve(tokens, '--bg-color');
 
     it.each(PAIRS)('$fg on $bg reaches $min:1', ({ fg, bg, min }) => {

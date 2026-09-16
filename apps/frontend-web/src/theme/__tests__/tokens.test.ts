@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_THEME, THEME_IDS } from '../theme';
 
 /**
  * Integrity of the token layer itself, as opposed to the palette.
@@ -102,8 +103,21 @@ const blockAfter = (selector: string): string => {
 const declared = (block: string): string[] =>
     [...block.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((m) => m[1]).sort();
 
-const dark = declared(blockAfter(":root,\n[data-theme='dark']"));
-const light = declared(blockAfter("[data-theme='light'] {"));
+/**
+ * The palette block belonging to one theme, found by the theme's id rather
+ * than by a hand-written selector, so a theme added to THEMES is held to the
+ * same contract without this file being edited.
+ *
+ * The default theme shares its block with a bare `:root`, which is what a
+ * no-JS first paint resolves against - hence the two spellings.
+ */
+const blockForTheme = (id: string): string =>
+    id === DEFAULT_THEME
+        ? blockAfter(`:root,\n[data-theme='${id}']`)
+        : blockAfter(`[data-theme='${id}'] {`);
+
+const palettes = new Map(THEME_IDS.map((id) => [id, declared(blockForTheme(id))]));
+const dark = palettes.get(DEFAULT_THEME) ?? [];
 
 describe('token integrity', () => {
     it('every var() names a token something writes', () => {
@@ -114,17 +128,34 @@ describe('token integrity', () => {
         expect(orphans).toEqual([]);
     });
 
-    it('both themes declare the same tokens', () => {
+    it('every theme declares the same tokens', () => {
         // A token declared in only one theme resolves to nothing in the
-        // other, which reads as "the color disappeared when I switched".
-        expect([...new Set(light)]).toEqual([...new Set(dark)]);
+        // others, which reads as "the color disappeared when I switched".
+        const contract = [...new Set(dark)];
+        const short = Object.fromEntries(
+            [...palettes]
+                .map(([id, tokens]) => [id, contract.filter((t) => !tokens.includes(t))] as const)
+                .filter(([, missing]) => missing.length > 0),
+        );
+        expect(short).toEqual({});
+        const extra = Object.fromEntries(
+            [...palettes]
+                .map(([id, tokens]) => [id, [...new Set(tokens)].filter((t) => !contract.includes(t))] as const)
+                .filter(([, surplus]) => surplus.length > 0),
+        );
+        expect(extra).toEqual({});
     });
 
     it('declares each token once per theme', () => {
         // A second declaration silently wins over the first, so the value
         // being read is not the one an editor lands on.
         const twice = (block: string[]) => block.filter((t, i) => block.indexOf(t) !== i);
-        expect({ dark: twice(dark), light: twice(light) }).toEqual({ dark: [], light: [] });
+        const dupes = Object.fromEntries(
+            [...palettes]
+                .map(([id, tokens]) => [id, twice(tokens)] as const)
+                .filter(([, found]) => found.length > 0),
+        );
+        expect(dupes).toEqual({});
     });
 
     it('gives every stacking layer its own number, in declared order', () => {

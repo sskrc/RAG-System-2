@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore, useState, type R
 import { ThemeContext, type ThemeContextValue } from './ThemeContext';
 import {
   applyTheme,
+  nextTheme,
   readStoredPreference,
   resolveTheme,
   watchSystemTheme,
@@ -38,7 +39,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setPreference(resolveTheme(readStoredPreference()) === 'light' ? 'dark' : 'light');
+    setPreference(nextTheme(resolveTheme(readStoredPreference())));
   }, [setPreference]);
 
   const value = useMemo<ThemeContextValue>(

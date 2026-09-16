@@ -7,7 +7,7 @@ export type ThemeContextValue = {
   /** What is actually painted right now. */
   theme: ResolvedTheme;
   setPreference: (preference: ThemePreference) => void;
-  /** light <-> dark, leaving 'system' behind. */
+  /** Steps to the next theme in THEMES, leaving 'system' behind. */
   toggleTheme: () => void;
 };
 
