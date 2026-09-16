@@ -32,6 +32,14 @@ interface StatusPaneProps {
      * the page shows through.
      */
     filled?: boolean;
+    /**
+     * The pane covers a MEDIA STAGE, not app chrome: fill with the fixed
+     * `--media-ground` and write light ink, instead of the theme-following
+     * `--viewer-canvas`. A 3D viewport, an image stage or an emulated screen
+     * keeps its ground in every theme, so a themed pane over one flashes a
+     * near-white panel across it while the light theme is on.
+     */
+    onMedia?: boolean;
     /** Icon above the message instead of beside it. Implied by `error`. */
     stacked?: boolean;
     /** Room for a message long enough to wrap. Implied by `error`. */
@@ -53,6 +61,7 @@ const DEFAULT_ICON: Record<StatusTone, React.ReactNode> = {
 const StatusPane: React.FC<StatusPaneProps> = ({
     tone = 'info',
     filled = true,
+    onMedia,
     stacked,
     padded,
     overlay,
@@ -66,7 +75,7 @@ const StatusPane: React.FC<StatusPaneProps> = ({
     const isPadded = padded ?? tone === 'error';
     const classes = [
         'status-pane',
-        filled && 'status-pane--filled',
+        filled && (onMedia ? 'status-pane--on-media' : 'status-pane--filled'),
         isStacked && 'status-pane--stacked',
         isPadded && 'status-pane--padded',
         overlay && 'status-pane--overlay',

@@ -365,7 +365,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
 
             {/* Loading */}
             {loading && (
-                <StatusPane tone="loading" overlay>{t('preview.specialized.gcodeParsing')}</StatusPane>
+                <StatusPane tone="loading" overlay onMedia>{t('preview.specialized.gcodeParsing')}</StatusPane>
             )}
 
             {/* Error. The printer glyph stands in for StatusPane's generic
@@ -373,7 +373,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                 inherits `--danger` from `.status-pane--error` rather than
                 naming a red of its own. */}
             {error && (
-                <StatusPane tone="error" overlay icon={<Printer size={32} />}>{error}</StatusPane>
+                <StatusPane tone="error" overlay onMedia icon={<Printer size={32} />}>{error}</StatusPane>
             )}
 
             {/* Controls overlay */}

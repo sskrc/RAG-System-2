@@ -856,13 +856,13 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         two have to outrank the diagram's own hover readout,
                         which carries a z-index of its own. */}
                     {loading && (
-                        <div className="status-pane status-pane--filled status-pane--overlay" style={{ zIndex: 6 }}>
+                        <div className="status-pane status-pane--on-media status-pane--overlay" style={{ zIndex: 6 }}>
                             <Loader2 size={24} className="animate-spin" />
                             <span>{t('preview.loadingPreview')}</span>
                         </div>
                     )}
                     {error && (
-                        <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 6 }}>
+                        <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 6 }}>
                             <AlertCircle size={32} />
                             <span>{error}</span>
                         </div>

@@ -200,9 +200,9 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                 every theme the light theme's grey-on-black would be the very
                 mistake the --on-media family exists to prevent. Covering the
                 canvas costs nothing while it is empty or failed. */}
-            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
+            {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
 
-            {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
+            {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
 
             <style>{`
                 .dwv-dicom-layerGroup {

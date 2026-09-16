@@ -117,13 +117,13 @@ const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken 
                 the black stage, which is dark-on-dark once the theme is light,
                 and the stage is empty in both states anyway. */}
             {loading && (
-                <div className="status-pane status-pane--filled status-pane--overlay" style={{ zIndex: 1 }}>
+                <div className="status-pane status-pane--on-media status-pane--overlay" style={{ zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
                 </div>
             )}
             {error && (
-                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 1 }}>
+                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 1 }}>
                     <AlertCircle size={32} />
                     <span>{error}</span>
                 </div>

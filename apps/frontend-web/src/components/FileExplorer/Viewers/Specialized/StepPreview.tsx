@@ -377,12 +377,12 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                 }}
             />
 
-            {loading && <StatusPane tone="loading" overlay>{status}</StatusPane>}
+            {loading && <StatusPane tone="loading" overlay onMedia>{status}</StatusPane>}
 
             {/* The cube rather than the default alert: a STEP that fails to mesh
                 has failed as a solid, and the icon is what says which viewer is
                 reporting. */}
-            {error && <StatusPane tone="error" overlay icon={<Box size={36} />}>{error}</StatusPane>}
+            {error && <StatusPane tone="error" overlay onMedia icon={<Box size={36} />}>{error}</StatusPane>}
 
             {!loading && !error && (
                 <>

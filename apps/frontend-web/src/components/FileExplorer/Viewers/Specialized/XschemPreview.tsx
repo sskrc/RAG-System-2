@@ -186,8 +186,8 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     everything floating on it stay fixed across themes. */}
                 <div className="vw-stage">
                     <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }} />
-                    {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
-                    {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
+                    {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
+                    {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
                     {!loading && !error && loaded && !compact && !narrow && (
                         <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
                             <span>{t('preview.ic.wires', { count: loaded.doc.wires.length })}</span>

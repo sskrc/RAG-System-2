@@ -271,8 +271,8 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
         // near-black over the render. `.vw-shell` supplies only the "fill the
         // slot" box that `.vw-stage` does not carry on its own.
         <div className="vw-shell vw-stage">
-            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
-            {error && <StatusPane tone="error" overlay>{error}</StatusPane>}
+            {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
+            {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
             {!compact && stats && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.vox.stats', '{{voxels}} ボクセル / {{models}} モデル', { voxels: stats.voxels.toLocaleString(), models: stats.models })}

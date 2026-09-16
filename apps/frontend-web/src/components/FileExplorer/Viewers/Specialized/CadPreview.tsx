@@ -103,7 +103,7 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
            the ground is fixed across themes and the filename chip and the note
            below it are on-media rather than app chrome. */
         <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
-            {loading && <StatusPane tone="loading" overlay />}
+            {loading && <StatusPane tone="loading" overlay onMedia />}
             <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
             {/* `.vw-plate` is a single-line pill, where the hand-written chip

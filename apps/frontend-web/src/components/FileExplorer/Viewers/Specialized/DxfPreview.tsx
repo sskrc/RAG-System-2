@@ -400,7 +400,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         // grab/grabbing cursor - no `cursor` is passed to the canvas, because
         // an inline one would beat the class's `:active` rule.
         <div ref={containerRef} className="vw-shell vw-stage vw-stage--grab">
-            {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
+            {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
             {!compact && !loading && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.dxf.entityCount', '{{value}} エンティティ', { value: entityCount.toLocaleString() })}

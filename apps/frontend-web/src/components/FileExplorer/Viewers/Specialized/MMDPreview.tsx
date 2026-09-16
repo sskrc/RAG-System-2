@@ -532,14 +532,14 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 and would otherwise paint over the pane, which is what the
                 z-index the hand-written version carried was preventing. */}
             {loading && (
-                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
+                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
                     <Loader2 size={48} className="animate-spin" />
                     <p>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
                 </div>
             )}
 
             {error && (
-                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 10 }}>
+                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 10 }}>
                     <p style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('common.error')}</p>
                     <p>{error}</p>
                     <button onClick={() => window.location.reload()} className="ui-secondary-action">{t('preview.specialized.retry')}</button>

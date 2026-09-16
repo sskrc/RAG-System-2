@@ -995,11 +995,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 }}
             />
 
-            {loading && <StatusPane tone="loading" overlay>{t('preview.specialized.loadingModel')}</StatusPane>}
+            {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.specialized.loadingModel')}</StatusPane>}
 
             {/* The cube rather than the default alert: the icon is what says
                 which viewer is reporting the failure. */}
-            {error && <StatusPane tone="error" overlay icon={<Box size={32} />}>{error}</StatusPane>}
+            {error && <StatusPane tone="error" overlay onMedia icon={<Box size={32} />}>{error}</StatusPane>}
 
             {!loading && !error && (
                 <>

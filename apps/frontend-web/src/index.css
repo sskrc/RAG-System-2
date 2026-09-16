@@ -917,6 +917,27 @@ textarea:focus-visible,
   color: var(--danger);
 }
 
+/**
+ * The same pane, but covering a MEDIA STAGE rather than app chrome.
+ *
+ * `--filled` paints `--viewer-canvas`, which follows the theme - correct over
+ * a document or a table, and wrong over a 3D viewport, an image or an emulated
+ * screen, whose ground is `--media-ground` and fixed in every theme. Without
+ * this modifier a model loading in the light theme flashed a near-white panel
+ * across a near-black stage and back. Six viewers reported it independently.
+ *
+ * `--error` still wins for the ink, because it comes later in the file; a
+ * `--danger` red is legible on this ground in both themes.
+ */
+.status-pane--on-media {
+  background: var(--media-ground);
+  color: var(--on-media-text-muted);
+}
+
+.status-pane--on-media.status-pane--error {
+  color: var(--on-media-danger);
+}
+
 .text-editor-viewer {
   width: 100%;
   height: 100%;
@@ -3527,6 +3548,16 @@ input:checked+.slider:before {
 /* A destructive row action (delete the selection) tints toward danger instead
    of firming up to the body color. Without this the only way to make the icon
    red was an inline `color`, which then also outranked the hover above. */
+/**
+ * Disabled: the pager at the end of a book, the zoom at its limit. Three call
+ * sites were writing these two properties inline for want of a rule, which is
+ * also two more chances to disagree about what "disabled" looks like.
+ */
+.ui-icon-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 /**
  * A toggle that stays lit. Without it the only way to hold an icon button "on"
  * was an inline `background`, which outranks the hover above and left the

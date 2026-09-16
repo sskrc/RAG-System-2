@@ -228,7 +228,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
         // `.vw-stage` does not carry on its own.
         <div className="vw-shell vw-stage">
             <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
-            {renderError && <StatusPane tone="error" overlay>{renderError}</StatusPane>}
+            {renderError && <StatusPane tone="error" overlay onMedia>{renderError}</StatusPane>}
             {!compact && (
                 <div className="vw-plate vw-plate--bottom-left vw-hint">
                     {t('preview.x3domHint') || 'Use mouse to rotate/zoom/pan'}

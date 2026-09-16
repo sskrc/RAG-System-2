@@ -910,13 +910,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            // Deliberately not `.status-pane--overlay`: that one is chrome and
-                            // colours its message with `--text-muted`, which inverts to a dark
-                            // grey over the picture as soon as the app is in the light theme.
-                            // This wash sits on the file's own pixels, so it takes an on-media
-                            // colour, which is fixed in every theme. A touch denser than the
-                            // 0.36 written here by hand - the frame still reads through it.
-                            background: 'var(--on-media-plate)',
+                            // Deliberately not a `.status-pane`: `--filled` is chrome and
+                            // `--on-media` is opaque, and this one has to stay translucent -
+                            // its whole job is to say "still loading" while the frame that IS
+                            // already there reads through it. `--on-media-dim` is the token for
+                            // that wash, fixed in every theme because the picture behind it is.
+                            background: 'var(--on-media-dim)',
                             backdropFilter: 'blur(2px)',
                             pointerEvents: 'none',
                             zIndex: 2,

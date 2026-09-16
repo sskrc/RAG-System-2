@@ -474,8 +474,8 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                         style={{ width: '100%', height: '100%', display: tab === '3d' ? 'block' : 'none', cursor: 'grab', overflow: 'hidden' }}
                     />
 
-                    {loading && <StatusPane tone="loading" overlay>{t('preview.ic.parsingGds')}</StatusPane>}
-                    {error && <StatusPane tone="error" overlay>{error === 'NO_CELLS' ? t('preview.ic.noCells') : error}</StatusPane>}
+                    {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.ic.parsingGds')}</StatusPane>}
+                    {error && <StatusPane tone="error" overlay onMedia>{error === 'NO_CELLS' ? t('preview.ic.noCells') : error}</StatusPane>}
                     {tab === '3d' && glError && (
                         <StatusPane overlay filled={false} stacked padded icon={<Box size={28} />}>{glError}</StatusPane>
                     )}
