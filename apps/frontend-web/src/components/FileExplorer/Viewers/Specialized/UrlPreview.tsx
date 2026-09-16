@@ -136,7 +136,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                                 fontWeight: 'var(--weight-medium)',
                                 background: 'var(--accent-primary)',
                                 color: 'white',
-                                transition: 'all 0.2s',
+                                transition: 'all var(--duration-base)',
                                 boxShadow: '0 4px 15px rgba(99, 102, 241, 0.3)'
                             }}
                             onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}

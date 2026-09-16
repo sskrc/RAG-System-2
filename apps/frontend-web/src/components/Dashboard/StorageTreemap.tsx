@@ -234,7 +234,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 cursor: 'pointer',
                                 '--row-base': isLast ? 'rgba(255,255,255,0.05)' : 'transparent',
                                 borderBottom: i < viewStack.length ? '1px solid rgba(255,255,255,0.02)' : 'none',
-                                transition: 'all 0.2s',
+                                transition: 'all var(--duration-base)',
                                 fontSize: 'var(--text-3)'
                             }}
 
@@ -264,7 +264,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
             {/* isolation: the rect depth z-indexes and the 1000 of the hover tooltip
                 below are ordering within this box only; isolating keeps them from
                 competing with the app's drawer / overlay layers. */}
-            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid #333', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }}>
+            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid #333', boxShadow: 'var(--shadow-ambient)' }}>
                 <AnimatePresence mode="wait">
                     <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} style={{ position: 'absolute', inset: 0 }}>
                         {layoutRects.map((rect, i) => {
@@ -358,7 +358,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 borderRadius: 'var(--radius-1)',
                                 padding: 'var(--space-5) var(--space-6)',
                                 zIndex: 1000,
-                                boxShadow: '0 10px 30px rgba(0,0,0,0.8)',
+                                boxShadow: 'var(--shadow-md)',
                                 pointerEvents: 'none',
                                 minWidth: '280px',
                                 maxWidth: '400px'

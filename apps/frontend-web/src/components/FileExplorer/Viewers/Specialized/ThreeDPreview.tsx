@@ -1014,7 +1014,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                                     maxHeight: '82%',
                                     objectFit: 'contain',
                                     borderRadius: 'var(--radius-2)',
-                                    boxShadow: '0 8px 30px rgba(0,0,0,0.45)',
+                                    boxShadow: 'var(--shadow-md)',
                                 }}
                             />
                             <span style={{ color: 'rgba(255,255,255,0.72)', fontSize: 'var(--text-2)' }}>
@@ -1041,7 +1041,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             alignItems: 'center',
                             gap: 'var(--space-2)',
                             fontSize: 'var(--text-2)',
-                            transition: 'all 0.2s',
+                            transition: 'all var(--duration-base)',
                         }}
                     >
                         <RotateCcw size={14} /> {t('preview.specialized.resetView')}

@@ -236,7 +236,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     }}
                 >
                     {expanded ? (t('sidebar.aiIndexHideDetails') || 'Hide details') : (t('sidebar.aiIndexShowDetails') || 'Show details')}
-                    <ChevronDown size={12} style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }} />
+                    <ChevronDown size={12} style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform var(--duration-base) var(--ease-standard)' }} />
                 </div>
             </button>
 

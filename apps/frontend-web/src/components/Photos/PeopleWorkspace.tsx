@@ -861,7 +861,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           WebkitUserSelect: 'none',
           opacity: dragging ? 0.35 : 1,
           transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
-          transition: 'transform 140ms ease, background 140ms ease, opacity 140ms ease',
+          transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard)',
           position: 'relative',
         }}
       >
@@ -878,7 +878,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             color: 'var(--text-on-accent)',
             background: 'var(--accent-primary)',
             border: '3px solid var(--surface-color)',
-            boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
+            boxShadow: 'var(--shadow-md)',
             transform: 'translate(-50%, -65%)',
             zIndex: 2,
             pointerEvents: 'none',
@@ -946,7 +946,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           alignItems: 'center',
           gap: 'var(--space-3)',
           transform: dropTarget ? 'scale(1.08)' : 'scale(1)',
-          transition: 'transform 140ms ease, background 140ms ease',
+          transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
         }}
       >
         <span style={{
@@ -969,7 +969,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           border: dropTarget
             ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
             : '1px solid var(--border-color)',
-          boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+          boxShadow: 'var(--shadow-md)',
           pointerEvents: 'none',
         }}>
           {previewPeople.length > 0
@@ -1041,7 +1041,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           alignItems: 'start',
           minHeight: isMobile ? 180 : 220,
           opacity: busy ? 0.72 : 1,
-          transition: 'opacity 140ms ease',
+          transition: 'opacity var(--duration-fast) var(--ease-standard)',
         }}
       >
         {rootGroups.map(renderGroupTile)}
@@ -1113,7 +1113,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 WebkitUserSelect: 'none',
                 opacity: dragging ? 0.35 : 1,
                 transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
-                transition: 'transform 140ms ease, background 140ms ease, opacity 140ms ease',
+                transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard)',
                 position: 'relative',
               }}
             >
@@ -1130,7 +1130,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   color: 'var(--text-on-accent)',
                   background: 'var(--accent-primary)',
                   border: '3px solid var(--surface-color)',
-                  boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
+                  boxShadow: 'var(--shadow-md)',
                   transform: 'translate(-50%, -65%)',
                   zIndex: 2,
                   pointerEvents: 'none',
@@ -1222,7 +1222,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           <div
             ref={folderDialogRef}
             className="modal-sheet"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: 'var(--radius-4)', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border 150ms ease, transform 150ms ease' }}
+            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: 'var(--radius-4)', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
           >
             <div style={{
               display: 'flex',
@@ -1526,7 +1526,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               color: 'var(--on-solid)',
               background: 'color-mix(in srgb, var(--accent-primary) 88%, #111827)',
               border: '1px solid var(--border-strong)',
-              boxShadow: '0 16px 34px rgba(0,0,0,0.35)',
+              boxShadow: 'var(--shadow-lg)',
               fontSize: 'var(--text-2)',
               fontWeight: 'var(--weight-bold)',
               pointerEvents: 'none',
@@ -1667,7 +1667,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             borderRadius: 'var(--radius-3)',
             border: '1px solid color-mix(in srgb, var(--accent-primary) 62%, white)',
             background: 'var(--panel-strong)',
-            boxShadow: '0 18px 42px rgba(0,0,0,0.35)',
+            boxShadow: 'var(--shadow-lg)',
             color: 'var(--text-primary)',
             pointerEvents: 'none',
             zIndex: 'var(--z-overlay)',

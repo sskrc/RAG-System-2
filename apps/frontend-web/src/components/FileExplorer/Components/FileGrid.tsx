@@ -100,7 +100,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                                 background: isSelected ? 'var(--accent-primary)' : 'rgba(20, 20, 32, 0.65)',
                                 border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                                 color: 'var(--text-on-accent)',
-                                transition: 'all 0.15s ease'
+                                transition: 'all var(--duration-fast) var(--ease-standard)'
                             }}
                         >
                             {isSelected && <Check size={14} strokeWidth={3} />}

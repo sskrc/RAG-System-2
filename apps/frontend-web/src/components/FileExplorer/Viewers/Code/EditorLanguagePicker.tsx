@@ -111,7 +111,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                     background: '#1e1e2e',
                     borderRadius: 'var(--radius-3)',
                     border: '1px solid rgba(255, 255, 255, 0.12)',
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.55)',
+                    boxShadow: 'var(--shadow-lg)',
                     overflow: 'hidden',
                 }}>
                     <input

@@ -204,7 +204,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                         background: entry.permissions.includes(perm) ? 'var(--accent-soft)' : 'transparent',
                                         padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
                                         border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                                        cursor: 'pointer', transition: 'all 0.2s'
+                                        cursor: 'pointer', transition: 'all var(--duration-base)'
                                     }}>
                                         <input
                                             type="checkbox"

@@ -214,7 +214,7 @@ const MapAreaPicker: React.FC<{
             background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
             borderRadius: 'var(--radius-4)',
             border: '1px solid var(--border-color)',
-            boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
+            boxShadow: 'var(--shadow-lg)',
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',

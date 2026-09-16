@@ -21,7 +21,25 @@
 
 :root {
   --glass-blur: blur(16px);
-  --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-smooth: all var(--duration-slow) var(--ease-standard);
+
+  /* ---------------------------------------------------------------------
+     Motion.
+
+     Durations were 17 values over 165 transitions -- 90 / 100 / 120 / 140 /
+     150 / 160 / 180ms all in use, and written in two units (`120ms` next to
+     `0.12s`). Nothing in that spread is perceptible as a *difference*; it is
+     the 11 / 12 / 13px problem in the time domain.
+
+     Three steps, by what the motion is for: `fast` acknowledges a pointer,
+     `base` moves a control, `slow` moves a surface. `linear` stays where it
+     is written on purpose (progress fills, spinners) -- a constant rate is a
+     meaning, not a default.
+     --------------------------------------------------------------------- */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
   /* ---------------------------------------------------------------------
@@ -234,6 +252,9 @@
   --danger-solid-hover: #dc2626;
   --warning-solid-hover: #b45309;
 
+  /* No offset: a soft halo under a floating surface (a viewer overlay, a
+     lifted sheet) rather than a cast shadow. 40 sites wrote their own. */
+  --shadow-ambient: 0 0 40px rgba(0, 0, 0, 0.5);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
@@ -300,6 +321,7 @@
   --danger-solid-hover: #b91c1c;
   --warning-solid-hover: #92400e;
 
+  --shadow-ambient: 0 0 40px rgba(15, 23, 42, 0.12);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
   --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
@@ -1066,7 +1088,7 @@ textarea:focus-visible,
    no rule behind it, so the menus had no pointer feedback at all. */
 .menu-item-hover {
   background: transparent;
-  transition: background 0.14s ease;
+  transition: background var(--duration-fast) var(--ease-standard);
 }
 
 .menu-item-hover:hover {
@@ -1088,7 +1110,7 @@ textarea:focus-visible,
   /* Held even while unselected, so selecting a row does not shove its
      contents sideways. */
   border-left: 4px solid transparent;
-  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
 }
 
 /* Touch devices report no hover, and applying it there strands the tint on
@@ -1360,7 +1382,7 @@ textarea:focus-visible,
   /* Long-press enters touch selection mode; keep iOS from showing the
      image callout / text-selection UI instead. */
   -webkit-touch-callout: none;
-  transition: all 0.2s ease;
+  transition: all var(--duration-base) var(--ease-standard);
 }
 
 .file-grid-card.is-selected {
@@ -1801,7 +1823,7 @@ textarea:focus-visible,
 }
 
 .media-info-person-chip {
-  transition: background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition: background var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -2067,7 +2089,7 @@ textarea:focus-visible,
   text-decoration-thickness: 1px;
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   text-underline-offset: 3px;
-  transition: text-decoration-color 0.15s ease;
+  transition: text-decoration-color var(--duration-fast) var(--ease-standard);
 }
 
 .growi-markdown a:hover {
@@ -2377,7 +2399,7 @@ textarea:focus-visible,
   background: transparent;
   color: var(--md-muted);
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
 .growi-md-code-copy:hover {
@@ -2967,11 +2989,11 @@ textarea:focus-visible,
 }
 
 .growi-markdown .shadow-sm {
-  box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075) !important;
+  box-shadow: var(--shadow-sm);
 }
 
 .growi-markdown .shadow {
-  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
+  box-shadow: var(--shadow-md);
 }
 
 .growi-markdown .d-inline {
@@ -3076,7 +3098,7 @@ textarea::-webkit-scrollbar-thumb:hover {
 
 /* Sidebar media: show play/pause button on hover */
 .sidebar-media-play-btn {
-  transition: opacity 0.2s !important;
+  transition: opacity var(--duration-base) !important;
 }
 
 *:hover>*>.sidebar-media-play-btn {
@@ -3090,7 +3112,7 @@ textarea::-webkit-scrollbar-thumb:hover {
   border: none;
   background: transparent;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all var(--duration-base);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3147,7 +3169,7 @@ textarea::-webkit-scrollbar-thumb:hover {
   right: 0;
   bottom: 0;
   background-color: var(--surface-active);
-  transition: .3s;
+  transition: var(--duration-slow);
   border: 1px solid var(--border-color);
 }
 
@@ -3159,7 +3181,7 @@ textarea::-webkit-scrollbar-thumb:hover {
   left: 2px;
   bottom: 2px;
   background-color: white;
-  transition: .3s;
+  transition: var(--duration-slow);
 }
 
 input:checked+.slider {
@@ -3201,7 +3223,7 @@ input:checked+.slider:before {
 
 .photo-picker-option,
 .photo-calendar-day {
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 
 .photo-picker-option:hover,
@@ -3229,7 +3251,7 @@ input:checked+.slider:before {
   border-radius: var(--radius-1);
   cursor: pointer;
   background: transparent;
-  transition: all 0.2s ease;
+  transition: all var(--duration-base) var(--ease-standard);
 }
 
 .preview-layer-tree-row:hover {
@@ -3361,7 +3383,7 @@ input:checked+.slider:before {
     align-items: center;
     justify-content: center;
     border-radius: var(--radius-2);
-    transition: color 0.15s, background 0.15s;
+    transition: color var(--duration-fast), background var(--duration-fast);
 }
 
 .ui-icon-button:hover,
@@ -3441,7 +3463,7 @@ input:checked+.slider:before {
     color: var(--on-solid);
     border: none;
     cursor: pointer;
-    transition: background 0.15s, box-shadow 0.15s;
+    transition: background var(--duration-fast), box-shadow var(--duration-fast);
 }
 
 .ui-danger-solid:hover,
@@ -3459,7 +3481,7 @@ input:checked+.slider:before {
     background: var(--danger-soft);
     color: var(--danger);
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-danger-soft:hover,
@@ -3472,7 +3494,7 @@ input:checked+.slider:before {
     background: var(--surface-hover);
     color: var(--text-primary);
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-neutral-action:hover,
@@ -3482,7 +3504,7 @@ input:checked+.slider:before {
 
 /** For a filled control whose only hover affordance is getting brighter. */
 .ui-brighten-hover {
-    transition: filter 0.15s;
+    transition: filter var(--duration-fast);
 }
 
 .ui-brighten-hover:hover,
@@ -3510,7 +3532,7 @@ input:checked+.slider:before {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-menu-row:disabled {
@@ -3544,7 +3566,7 @@ input:checked+.slider:before {
     display: inline-flex;
     align-items: center;
     gap: var(--space-4);
-    transition: background 0.15s, border-color 0.15s;
+    transition: background var(--duration-fast), border-color var(--duration-fast);
 }
 
 .ui-outline-action:disabled {
@@ -3572,7 +3594,7 @@ input:checked+.slider:before {
     display: inline-flex;
     align-items: center;
     gap: var(--space-4);
-    transition: background 0.15s, border-color 0.15s;
+    transition: background var(--duration-fast), border-color var(--duration-fast);
 }
 
 .ui-outline-accent:hover:not(:disabled),
@@ -3595,7 +3617,7 @@ input:checked+.slider:before {
  */
 .ui-selectable-row {
     background: transparent;
-    transition: background 0.15s, border-color 0.15s;
+    transition: background var(--duration-fast), border-color var(--duration-fast);
 }
 
 .ui-selectable-row:not(.is-selected):hover,
@@ -3644,7 +3666,7 @@ input:checked+.slider:before {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 }
 
 .ui-pill-action:hover,
@@ -3672,7 +3694,7 @@ input:checked+.slider:before {
 .ui-danger-row {
     background: transparent;
     color: var(--danger);
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-danger-row:hover,
@@ -3692,7 +3714,7 @@ input:checked+.slider:before {
     color: var(--on-solid);
     border: none;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-warning-solid:hover,
@@ -3704,7 +3726,7 @@ input:checked+.slider:before {
 .ui-quiet-action {
     color: var(--text-secondary);
     cursor: pointer;
-    transition: color 0.15s;
+    transition: color var(--duration-fast);
 }
 
 .ui-quiet-action:hover,
@@ -3732,7 +3754,7 @@ input:checked+.slider:before {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .full-preview-nav:hover,
@@ -3749,7 +3771,7 @@ input:checked+.slider:before {
    instead of a pair of JS handlers.
    --------------------------------------------------------------------------- */
 .ui-dark-hover-soft {
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-dark-hover-soft:hover,
@@ -3784,7 +3806,7 @@ input:checked+.slider:before {
     font-weight: var(--weight-semibold);
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-dark-menu-row.is-selected {
@@ -3814,7 +3836,7 @@ input:checked+.slider:before {
     --row-base: transparent;
     --row-hover: rgba(255, 255, 255, 0.1);
     background: var(--row-base);
-    transition: background 0.15s;
+    transition: background var(--duration-fast);
 }
 
 .ui-dark-row:not(.is-inert):hover,

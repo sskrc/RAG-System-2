@@ -254,7 +254,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         style={{
                             maxWidth: '100%',
                             maxHeight: '100%',
-                            transition: 'all 0.3s ease',
+                            transition: 'all var(--duration-slow) var(--ease-standard)',
                         }}
                     >
                         {layers.map((layer, idx) => (
@@ -305,7 +305,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                 alignItems: 'center',
                                 gap: 'var(--space-5)',
                                 '--row-base': layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent',
-                                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                                transition: 'all var(--duration-base) var(--ease-standard)',
                                 border: '1px solid',
                                 borderColor: layer.visible ? 'rgba(255,255,255,0.1)' : 'transparent'
                             }}

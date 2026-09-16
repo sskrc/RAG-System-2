@@ -38,7 +38,7 @@
 | `apps/frontend-web` | TS/TSX 94,805 行 |
 | `apps/ai-worker` | Python 4,043 行 (うちテスト 1,166 行) |
 | `async-setup.sh` | 3,801 行 / 設定 251 項目 |
-| テスト | Rust 287 関数 / フロント 27 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
+| テスト | Rust 287 関数 / フロント 28 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
 
 ---
 
@@ -265,7 +265,7 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 **未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため)。
 
 **到達点 (2026-09-14 実測)**: `pnpm lint` **0 error / 257 warning** (全て `no-explicit-any`、
-baseline 55 ファイル内) ・ `pnpm test` **27 ファイル / 394 ケース全パス** (2026-09-16、コンテナ内で実測) ・ 外部 CDN 実行時依存 0
+baseline 55 ファイル内) ・ `pnpm test` **28 ファイル / 401 ケース全パス** (2026-09-16、コンテナ内で実測) ・ 外部 CDN 実行時依存 0
 (`src/` に `cdn.*` / `unpkg` / `esm.sh` の参照 0 件。EmulatorJS だけは 2026-09-13 まで実行時に
 `cdn.emulatorjs.org` を読んでいた。`public/emulator.html` を vendoring 済みの
 `public/emulatorjs/` に向け、ライブラリ自身が持つ CDN 経路 2 つも `fetch` /
@@ -284,6 +284,7 @@ baseline 55 ファイル内) ・ `pnpm test` **27 ファイル / 394 ケース�
 | `theme/__tests__/contrast.test.ts` | 文字と背景のトークン組み合わせのコントラスト (両テーマ、半透明は下地に合成して計算) |
 | `theme/__tests__/styleConventions.test.ts` | インラインがクラスの `:hover` を潰していない / `className` に定義がある / **登録したクラスの宣言を値ごとインラインで書き直していない** (opt-in。名前が部品・中身がユーティリティのクラスは判定不能なので登録制。宣言 3 つ未満は登録できない) / パーサ健全性 (JSX を TS のパーサで読む。正規表現版は「該当 0 件」と偽報告した。`style` 総数と `className` 併記数も下限で記録) |
 | `theme/__tests__/dimensionScale.test.ts` | `font-size` / `border-radius` / `line-height` / `font-weight` / `gap` / `padding` / `margin` が**生の px ではなくトークン**で書かれている (`.tsx` と `.css` の両方、三項の分岐の中も) / index.css の宣言が階調 (字 10 12 14 16 20 24 32 / 角丸 0 4 8 12 16 24 / 余白 0 2 4 6 8 12 16 20 24 32 40 48 64 / 太さ 400 500 600 700 / 行間 1 1.2 1.5 1.7) とちょうど一致する / 役割トークン 8 つが両ブレークポイントで**段を指している** (生の値を指していない) / 段は 2px 以上離れている。例外は直前行に `off-scale: 理由` (今 4 箇所) |
+| `theme/__tests__/motionAndElevation.test.ts` | `transition` の秒数と曲線がトークン (`--duration-fast/base/slow` / `--ease-standard`)。`animation` の秒数と `linear` は対象外 (速さと等速は意思) / 中立色・単層・外向きの `box-shadow` が `--shadow-ambient/sm/md/lg`。色付きグロー・リング・inset・方向つきは対象外 / 影トークンが両テーマに宣言されている (手書きの影は `rgba(0,0,0,…)` でライトテーマに追従しない) |
 | `theme/__tests__/focusVisible.test.ts` | `index.css` に要素セレクタの `:focus-visible` ルールが在る (消しても他に何も落ちないので) / インライン `outline: 'none'` は直前行に `// no-outline: 理由` が要る (理由付き 10 ファイルを明示列挙) |
 | `locales/__tests__/translationKeys.test.ts` | 静的キーの en/ja 存在と両 catalog の一致 (現在 1,878 キー、差分 0) |
 | `Viewers/__tests__/registry.test.ts` | 拡張子索引が旧来の線形走査と全既知拡張子で一致 (宣言漏れの検出) |

@@ -117,7 +117,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                             flex: '0 0 auto',
                             maxWidth: isMobile ? '46vw' : '280px',
                             outline: (dragOverIno === p.id || touchDropTargetIno === p.id) ? '1px dashed var(--accent-primary)' : 'none',
-                            transition: 'all 0.2s ease',
+                            transition: 'all var(--duration-base) var(--ease-standard)',
                         }}
                     >
                         {p.name === 'Root' ? t('explorer.root') : p.name}

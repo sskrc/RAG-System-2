@@ -155,7 +155,7 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                                 border: '1px solid #444',
                                 borderRadius: 'var(--radius-2)',
                                 padding: 'var(--space-5)',
-                                boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+                                boxShadow: 'var(--shadow-md)',
                                 color: '#ccc',
                                 userSelect: 'none'
                             }}

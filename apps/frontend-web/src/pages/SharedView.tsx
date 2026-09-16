@@ -901,7 +901,7 @@ const SharedView: React.FC = () => {
                                         whiteSpace: 'nowrap',
                                         flexShrink: 0,
                                         cursor: 'pointer',
-                                        transition: 'background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease'
+                                        transition: 'background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard)'
                                     }}
                                 >
                                     {page.label}

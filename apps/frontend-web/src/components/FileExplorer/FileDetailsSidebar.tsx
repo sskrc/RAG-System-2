@@ -282,7 +282,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             padding: 'var(--space-2)',
                                                             zIndex: 100,
                                                             minWidth: '220px',
-                                                            boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+                                                            boxShadow: 'var(--shadow-md)',
                                                             display: 'flex',
                                                             flexDirection: 'column',
                                                             gap: 'var(--space-1)'

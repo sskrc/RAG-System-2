@@ -220,7 +220,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: 'var(--space-3)',
-                                        transition: 'all 0.2s'
+                                        transition: 'all var(--duration-base)'
                                     }}
                                 >
                                     {copying === lastCreatedToken ? <Check size={14} /> : <Copy size={14} />}
@@ -241,7 +241,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         display: 'inline-flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        transition: 'all 0.2s',
+                                        transition: 'all var(--duration-base)',
                                         textDecoration: 'none'
                                     }}
                                     title={String(t('common.open') || 'Open')}
@@ -412,7 +412,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: 'var(--space-3)',
-                                        transition: 'all 0.2s'
+                                        transition: 'all var(--duration-base)'
                                     }}
                                 >
                                     {copying === lastCreatedToken ? <Check size={14} /> : <Copy size={14} />}
@@ -433,7 +433,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         display: 'inline-flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        transition: 'all 0.2s',
+                                        transition: 'all var(--duration-base)',
                                         textDecoration: 'none'
                                     }}
                                     title={String(t('common.open') || 'Open')}

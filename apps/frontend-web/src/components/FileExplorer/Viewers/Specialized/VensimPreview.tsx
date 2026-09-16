@@ -460,7 +460,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 const left = hover.sp[0] + 16 > w - 300 ? Math.max(4, hover.sp[0] - 300) : hover.sp[0] + 16;
                 const top = hover.sp[1] + 16 > h - 140 ? Math.max(4, hover.sp[1] - 140) : hover.sp[1] + 16;
                 return (
-                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', boxShadow: '0 8px 24px rgba(0,0,0,.5)' }}>
+                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', boxShadow: 'var(--shadow-md)' }}>
                         <b>{hover.o.name}</b>
                         {v ? (
                             <>
@@ -804,7 +804,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         </div>
                     )}
                     {flash && (
-                        <div style={{ position: 'absolute', left: '50%', top: '14px', transform: 'translateX(-50%)', zIndex: 7, ...msgStyle('ok'), margin: 0, boxShadow: '0 8px 24px rgba(0,0,0,.5)' }}>{flash}</div>
+                        <div style={{ position: 'absolute', left: '50%', top: '14px', transform: 'translateX(-50%)', zIndex: 7, ...msgStyle('ok'), margin: 0, boxShadow: 'var(--shadow-md)' }}>{flash}</div>
                     )}
                 </div>
                 {panel.open && (

@@ -105,7 +105,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                 flexDirection: 'column',
                 padding: 'var(--space-7)',
                 zIndex: 'var(--z-drawer)',
-                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+                transition: 'transform var(--duration-slow) var(--ease-standard)'
             }}>
                 <div style={{ marginBottom: 'var(--space-9)', padding: '0 var(--space-5)' }}>
                     <h1 className="gradient-text" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.5px' }}>
@@ -165,7 +165,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             style={{
                                 color: 'var(--text-muted)',
                                 transform: userMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                                transition: 'transform 0.2s ease'
+                                transition: 'transform var(--duration-base) var(--ease-standard)'
                             }}
                         />
                     </button>

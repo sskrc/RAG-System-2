@@ -170,7 +170,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                                     background: isSelected ? 'var(--accent-primary)' : 'transparent',
                                     border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                                     color: 'var(--text-on-accent)',
-                                    transition: 'all 0.15s ease',
+                                    transition: 'all var(--duration-fast) var(--ease-standard)',
                                     flexShrink: 0
                                 }}
                             >
@@ -435,7 +435,7 @@ const FileListInner: React.FC<FileListProps> = ({
                         style={{
                             cursor: 'pointer',
                             color: sortConfig.key === key ? 'var(--accent-primary)' : 'inherit',
-                            transition: 'color 0.2s'
+                            transition: 'color var(--duration-base)'
                         }}
                     >
                         {key.charAt(0).toUpperCase() + key.slice(1)}

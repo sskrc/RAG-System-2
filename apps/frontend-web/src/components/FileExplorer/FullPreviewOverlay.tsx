@@ -1892,7 +1892,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     return (
                                                         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                             <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', alignItems: 'center', padding: 'var(--space-9) var(--space-6)' }}>
-                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', background: '#000' }}>
+                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: 'var(--shadow-lg)', border: '1px solid var(--border-color)', background: '#000' }}>
                                                                     <Thumbnail file={previewFile} size="100%" />
                                                                 </div>
                                                                 <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
@@ -1934,7 +1934,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 return (
                                                     <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                         <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: 'var(--space-9)', alignItems: 'center', padding: 'var(--space-9) var(--space-6)' }}>
-                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)' }}>
+                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: 'var(--shadow-lg)', border: '1px solid var(--border-color)' }}>
                                                                 <Thumbnail file={previewFile} size="100%" />
                                                             </div>
                                                             <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
@@ -1998,7 +1998,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
                             background: 'rgba(6, 10, 18, 0.96)',
-                            boxShadow: '0 24px 70px rgba(0,0,0,0.45)',
+                            boxShadow: 'var(--shadow-lg)',
                             overflow: 'hidden',
                             zIndex: 20,
                             display: 'flex',

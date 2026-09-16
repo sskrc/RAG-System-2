@@ -72,7 +72,7 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
           {Icon && <Icon size={18} style={{ opacity: 0.7 }} />}
           <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', fontSize: 'var(--text-3)', minWidth: 0 }}>{selectedOption.label}</span>
         </div>
-        <div style={{ opacity: 0.5, transform: isDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', display: 'flex' }}>
+        <div style={{ opacity: 0.5, transform: isDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform var(--duration-base)', display: 'flex' }}>
           <ChevronDown size={18} />
         </div>
       </div>
@@ -92,7 +92,7 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
             borderRadius: 'var(--radius-3)',
             overflow: 'hidden',
             zIndex: 100,
-            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
+            boxShadow: 'var(--shadow-lg)',
           }}
         >
           {options.map((option: any) => (

@@ -70,7 +70,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: 'var(--space-6)',
-            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.5)',
+            boxShadow: 'var(--shadow-lg)',
           }}
         >
           <div

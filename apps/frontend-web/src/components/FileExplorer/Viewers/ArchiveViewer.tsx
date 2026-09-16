@@ -111,7 +111,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                             style={{ 
                                 border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
                                 cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background 0.2s'
+                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background var(--duration-base)'
                             }}
                         >
                             {t('preview.archive.root')}
@@ -128,7 +128,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         style={{ 
                                             border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
                                             cursor: isLast ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background 0.2s'
+                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background var(--duration-base)'
                                         }}
                                     >
                                         {crumb}
@@ -156,7 +156,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <tr
                                         className="ui-dark-hover-soft" 
                                         onClick={handleNavigateUp}
-                                        style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background 0.2s' }}
+                                        style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background var(--duration-base)' }}
                                     >
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             <CornerLeftUp size={16} />

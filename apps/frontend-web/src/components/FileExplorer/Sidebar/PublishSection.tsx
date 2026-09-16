@@ -189,7 +189,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: 'var(--space-3)',
-                                        transition: 'all 0.2s'
+                                        transition: 'all var(--duration-base)'
                                     }}
                                 >
                                     {copying === lastCreatedSlug ? <Check size={14} /> : <Copy size={14} />}
@@ -210,7 +210,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         display: 'inline-flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        transition: 'all 0.2s',
+                                        transition: 'all var(--duration-base)',
                                         textDecoration: 'none'
                                     }}
                                     title={String(t('common.open') || 'Open')}

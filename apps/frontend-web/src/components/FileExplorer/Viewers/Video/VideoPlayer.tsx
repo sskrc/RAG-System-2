@@ -858,7 +858,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             height: '100%',
                             objectFit: 'contain',
                             opacity: activeSource === 'preview' ? 1 : 0,
-                            transition: 'opacity 180ms ease',
+                            transition: 'opacity var(--duration-base) var(--ease-standard)',
                             pointerEvents: activeSource === 'preview' ? 'auto' : 'none',
                         }}
                     />
@@ -890,7 +890,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             height: '100%',
                             objectFit: 'contain',
                             opacity: activeSource === 'original' ? 1 : 0,
-                            transition: 'opacity 180ms ease',
+                            transition: 'opacity var(--duration-base) var(--ease-standard)',
                             pointerEvents: activeSource === 'original' ? 'auto' : 'none',
                         }}
                     />
@@ -931,7 +931,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     left: '50%',
                     transform: `translateX(-50%) translateY(${speedBoostActive ? 0 : -6}px)`,
                     opacity: speedBoostActive ? 1 : 0,
-                    transition: 'opacity 0.15s ease, transform 0.15s ease',
+                    transition: 'opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)',
                     pointerEvents: 'none',
                     zIndex: 12,
                     display: 'flex',
@@ -990,7 +990,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 padding: isSlimTransport ? 'var(--space-5)' : 'var(--space-7)',
                 background: 'linear-gradient(transparent, rgba(0,0,0,0.8))',
                 opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
-                transition: 'opacity 0.3s ease',
+                transition: 'opacity var(--duration-slow) var(--ease-standard)',
                 pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none',
                 display: 'flex', flexDirection: 'column', gap: 'var(--space-4)'
             }}>
@@ -1086,7 +1086,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',
                                     WebkitBackdropFilter: 'blur(16px)',
-                                    boxShadow: '0 16px 40px rgba(0, 0, 0, 0.35)',
+                                    boxShadow: 'var(--shadow-lg)',
                                     zIndex: 30,
                                 }}
                             >
@@ -1177,7 +1177,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',
                                     WebkitBackdropFilter: 'blur(16px)',
-                                    boxShadow: '0 16px 40px rgba(0, 0, 0, 0.35)',
+                                    boxShadow: 'var(--shadow-lg)',
                                     zIndex: 30,
                                 }}
                             >
@@ -1241,7 +1241,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     // Sit just above the controls while they are shown, then drop
                     // toward the bottom edge once they fade out.
                     bottom: controlsVisible ? controlsHeight + 8 : 28,
-                    transition: 'bottom 0.3s ease',
+                    transition: 'bottom var(--duration-slow) var(--ease-standard)',
                     zIndex: 15,
                 }}
                 style={{

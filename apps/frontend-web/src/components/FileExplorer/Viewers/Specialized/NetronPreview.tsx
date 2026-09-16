@@ -103,7 +103,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                         height: '100%',
                         border: 'none',
                         opacity: loading ? 0 : 1,
-                        transition: 'opacity 0.3s ease'
+                        transition: 'opacity var(--duration-slow) var(--ease-standard)'
                     }}
                     sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                 />

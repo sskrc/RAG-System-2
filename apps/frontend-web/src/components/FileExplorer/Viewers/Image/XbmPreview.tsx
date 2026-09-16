@@ -209,7 +209,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                     transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`,
                     imageRendering: 'pixelated'
                 }}>
-                    <canvas ref={canvasRef} style={{ boxShadow: '0 0 40px rgba(0,0,0,0.5)' }} />
+                    <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)' }} />
                 </div>
 
                 <div style={{

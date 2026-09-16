@@ -1636,7 +1636,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     textOverflow: expanded ? undefined : 'ellipsis',
                     wordBreak: 'break-word',
                     opacity: expanded ? 0.94 : 0.72,
-                    transition: 'opacity 120ms ease, border-color 120ms ease, background 120ms ease',
+                    transition: 'opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
                 }}
             >
                 {displayText}
@@ -1943,7 +1943,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         textOverflow: expanded ? undefined : 'ellipsis',
                         wordBreak: 'break-word',
                         opacity: expanded ? 0.94 : 0.72,
-                        transition: 'opacity 120ms ease, border-color 120ms ease, background 120ms ease',
+                        transition: 'opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
                     }}
                 >
                     <span style={{ color: 'rgba(203, 213, 225, 0.72)', fontWeight: 'var(--weight-bold)', marginRight: 'var(--space-4)' }}>
@@ -2082,7 +2082,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             height: '100%',
                                             borderRadius: 'var(--radius-pill)',
                                             background: failed ? 'var(--danger-solid)' : complete ? 'var(--success-solid)' : 'var(--info-solid)',
-                                            transition: 'width 0.2s ease',
+                                            transition: 'width var(--duration-base) var(--ease-standard)',
                                         }}
                                     />
                                 </div>
@@ -2492,7 +2492,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             fontSize: 'var(--text-2)',
             lineHeight: 'var(--leading-none)',
             whiteSpace: 'nowrap',
-            transition: 'color 0.15s ease, border-color 0.15s ease, background 0.15s ease',
+            transition: 'color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
         };
 
         return (
@@ -2801,7 +2801,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 borderRadius: 'var(--radius-3)',
                                 color: 'var(--text-muted)',
                                 cursor: 'pointer',
-                                transition: 'all 0.2s',
+                                transition: 'all var(--duration-base)',
                                 display: 'flex'
                             }}
                             onMouseOver={(e) => (e.currentTarget.style.color = 'var(--accent-primary)')}
@@ -2828,7 +2828,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 padding: 'var(--space-5) var(--space-11) var(--space-5) var(--space-7)',
                                 borderRadius: 'var(--radius-3)',
                                 fontSize: 'var(--text-3)',
-                                transition: 'border-color 0.2s',
+                                transition: 'border-color var(--duration-base)',
                                 resize: 'none',
                                 lineHeight: 'var(--leading-normal)',
                                 minHeight: '46px'

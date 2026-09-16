@@ -56,7 +56,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                     background: '#1e1e2e',
                     borderRadius: 'var(--radius-4)',
                     border: '1px solid rgba(255, 255, 255, 0.1)',
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                    boxShadow: 'var(--shadow-lg)',
                     overflow: 'hidden',
                 }}>
                     <div style={{

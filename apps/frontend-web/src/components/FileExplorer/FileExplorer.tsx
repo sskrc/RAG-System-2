@@ -2392,7 +2392,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             background: 'var(--surface-color)',
                             padding: 'var(--space-8) var(--space-10)',
                             borderRadius: 'var(--radius-4)',
-                            boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+                            boxShadow: 'var(--shadow-lg)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',

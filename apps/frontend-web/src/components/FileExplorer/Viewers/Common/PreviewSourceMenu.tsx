@@ -111,7 +111,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                         background: 'rgba(16, 16, 24, 0.96)',
                         backdropFilter: 'blur(16px)',
                         WebkitBackdropFilter: 'blur(16px)',
-                        boxShadow: '0 16px 40px rgba(0, 0, 0, 0.35)',
+                        boxShadow: 'var(--shadow-lg)',
                     }}
                 >
                     <button

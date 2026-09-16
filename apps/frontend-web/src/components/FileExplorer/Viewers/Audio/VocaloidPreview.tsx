@@ -832,7 +832,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 background: selectedTrackIndex === idx ? '#1e1e2d' : '#161620',
                                 borderRadius: 'var(--radius-2)', padding: '0 var(--space-5)', position: 'relative',
                                 border: selectedTrackIndex === idx ? '1px solid #6366f166' : '1px solid rgba(255,255,255,0.05)',
-                                cursor: 'pointer', transition: 'all 0.2s'
+                                cursor: 'pointer', transition: 'all var(--duration-base)'
                             }}
                         >
                             <button

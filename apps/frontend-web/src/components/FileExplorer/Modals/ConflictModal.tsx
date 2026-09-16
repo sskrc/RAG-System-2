@@ -53,7 +53,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
                             background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                            boxShadow: 'var(--shadow-lg)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 'var(--space-7)'

@@ -41,8 +41,10 @@ const PHOTO_MAP_STYLES = `
 .photo-map-marker-wrap { background: transparent; border: none; }
 .photo-map-marker {
   position: relative; width: ${MARKER_SIZE}px; height: ${MARKER_SIZE}px; border-radius: 12px;
+  /* off-scale: the marker sits on filter-darkened map tiles, a self-contained
+     skin that deliberately does not follow the theme (remaining.md). */
   box-shadow: 0 6px 16px rgba(0,0,0,0.45); border: 2px solid rgba(255,255,255,0.92);
-  background: #1b1e2b; cursor: pointer; transition: transform 0.12s ease; box-sizing: border-box;
+  background: #1b1e2b; cursor: pointer; transition: transform var(--duration-fast) var(--ease-standard); box-sizing: border-box;
 }
 .photo-map-marker:hover { transform: scale(1.07); z-index: 10; }
 .photo-map-marker > img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }

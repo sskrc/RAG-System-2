@@ -68,7 +68,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`,
                                     borderRadius: 'var(--radius-2)',
                                     padding: 'var(--space-5) var(--space-6)',
-                                    boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+                                    boxShadow: 'var(--shadow-sm)',
                                     display: 'flex',
                                     flexDirection: 'column',
                                     gap: 'var(--space-3)',

@@ -140,7 +140,7 @@ const PhotoDatePicker: React.FC<{
             borderRadius: 'var(--radius-2)',
             border: '1px solid var(--border-color)',
             background: 'rgba(11, 13, 22, 0.97)',
-            boxShadow: '0 20px 46px rgba(0,0,0,0.42)',
+            boxShadow: 'var(--shadow-lg)',
             backdropFilter: 'blur(18px)',
             padding: 'var(--space-4)',
             color: 'var(--text-primary)',

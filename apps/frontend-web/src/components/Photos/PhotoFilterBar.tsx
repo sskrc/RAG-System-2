@@ -235,7 +235,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 top: '50%',
                 transform: `translateY(-50%) rotate(${personPickerOpen ? 180 : 0}deg)`,
                 color: 'var(--text-muted)',
-                transition: 'transform 0.16s ease',
+                transition: 'transform var(--duration-base) var(--ease-standard)',
               }}
             />
           </button>
@@ -255,7 +255,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
-                boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
+                boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
               }}
             >
@@ -387,7 +387,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
-                boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
+                boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
               }}
             >

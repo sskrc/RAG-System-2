@@ -62,7 +62,7 @@ export const drawerPanelStyle: CSSProperties = {
     flex: 'none',
     zIndex: 8,
     background: 'rgba(11,14,19,0.96)',
-    boxShadow: '0 0 40px rgba(0,0,0,0.6)',
+    boxShadow: 'var(--shadow-ambient)',
 };
 
 export const scrimStyle: CSSProperties = {

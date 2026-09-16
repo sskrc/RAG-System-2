@@ -350,7 +350,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`,
                     transition: (isDragging || isWheeling) ? 'none' : 'transform 0.1s ease-out'
                 }}>
-                    <canvas ref={canvasRef} style={{ boxShadow: '0 0 40px rgba(0,0,0,0.5)', maxWidth: 'none' }} />
+                    <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)', maxWidth: 'none' }} />
                 </div>
 
                 <div style={{

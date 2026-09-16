@@ -49,7 +49,7 @@ if (typeof document !== 'undefined' && !document.getElementById('section-toggle-
             display: grid;
             grid-template-rows: 0fr;
             opacity: 0;
-            transition: grid-template-rows 0.25s ease-in-out, opacity 0.25s ease-in-out;
+            transition: grid-template-rows var(--duration-slow) var(--ease-standard), opacity var(--duration-slow) var(--ease-standard);
         }
         .section-toggle-content.open {
             grid-template-rows: 1fr;
@@ -73,7 +73,7 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                 alignItems: 'center',
                 cursor: 'pointer',
                 background: checked ? 'var(--accent-soft)' : 'transparent',
-                transition: 'background 0.2s'
+                transition: 'background var(--duration-base)'
             }}
             onClick={() => onChange(!checked)}
         >
@@ -83,7 +83,7 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                 background: checked ? 'var(--accent-solid)' : 'var(--surface-active)',
                 borderRadius: 'var(--radius-3)',
                 position: 'relative',
-                transition: '0.2s',
+                transition: 'var(--duration-base)',
                 marginRight: 'var(--space-5)'
             }}>
                 <div style={{
@@ -94,7 +94,7 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                     position: 'absolute',
                     top: '2px',
                     left: checked ? '18px' : '2px',
-                    transition: '0.2s'
+                    transition: 'var(--duration-base)'
                 }} />
             </div>
             <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', flex: 1 }}>{title}</span>
@@ -319,7 +319,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 background: 'var(--bg-elevated)',
                                 borderRadius: 'var(--radius-4)',
                                 border: '1px solid var(--border-color)',
-                                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                                boxShadow: 'var(--shadow-lg)',
                                 overflow: 'hidden',
                                 display: 'flex',
                                 flexDirection: 'column'
@@ -359,7 +359,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                     flexDirection: 'column',
                                                     alignItems: 'center',
                                                     gap: 'var(--space-4)',
-                                                    transition: 'all 0.2s',
+                                                    transition: 'all var(--duration-base)',
                                                     textAlign: 'center'
                                                 }}
                                             >
@@ -529,7 +529,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                             {/* Footer */}
                             <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', background: 'rgba(0, 0, 0, 0.2)' }}>
-                                <button onClick={onClose} style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', cursor: 'pointer', transition: 'all 0.2s' }}>{t('common.cancel')}</button>
+                                <button onClick={onClose} style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', cursor: 'pointer', transition: 'all var(--duration-base)' }}>{t('common.cancel')}</button>
                                 <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: 'var(--text-3)' }}>
                                     {converting ? t('common.processing') : (<><span>{t('utaformatix.convertDownload')}</span><Download size={16} /></>)}
                                 </button>

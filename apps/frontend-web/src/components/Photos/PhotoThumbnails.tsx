@@ -49,7 +49,7 @@ export const VideoDurationBadge: React.FC<{
         borderRadius: 'var(--radius-1)',
         background: 'rgba(0, 0, 0, 0.78)',
         border: '1px solid var(--border-strong)',
-        boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+        boxShadow: 'var(--shadow-sm)',
         color: '#fff',
         fontSize: 'var(--text-2)',
         fontWeight: 'var(--weight-bold)',

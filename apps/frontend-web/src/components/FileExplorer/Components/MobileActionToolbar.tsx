@@ -64,7 +64,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             gap: 'var(--space-6)',
-                            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.5)'
+                            boxShadow: 'var(--shadow-lg)'
                         }}
                     >
                         {selectedFiles.length > 1 && (

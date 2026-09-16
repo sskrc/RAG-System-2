@@ -1315,7 +1315,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             userSelect: 'none',
                             pointerEvents: 'none',
                             opacity: 0.98,
-                            transition: 'left 90ms linear, top 90ms linear, width 90ms linear, height 90ms linear',
+                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear, width var(--duration-fast) linear, height var(--duration-fast) linear',
                         }}
                     />
                 ))}
@@ -1385,7 +1385,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 alignItems: 'center',
                                 gap: 'var(--space-2)',
                                 pointerEvents: 'none',
-                                transition: 'left 90ms linear, top 90ms linear',
+                                transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                             }}
                         >
                             <div style={{
@@ -1413,7 +1413,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             alignItems: 'center',
                             gap: 'var(--space-2)',
                             pointerEvents: 'none',
-                            transition: 'left 90ms linear, top 90ms linear',
+                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                         }}
                     >
                         <div style={{
@@ -1451,7 +1451,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             alignItems: 'center',
                             gap: 'var(--space-2)',
                             pointerEvents: 'none',
-                            transition: 'left 90ms linear, top 90ms linear',
+                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                         }}
                     >
                         <div style={{

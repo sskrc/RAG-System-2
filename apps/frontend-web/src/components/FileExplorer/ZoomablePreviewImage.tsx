@@ -1364,7 +1364,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     cursor: 'pointer',
                                     pointerEvents: 'auto',
                                     appearance: 'none',
-                                    transition: 'transform 120ms ease, background 120ms ease, border-color 120ms ease, box-shadow 120ms ease',
+                                    transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
                                     transform: isSelected ? 'scale(1.01)' : 'scale(1)',
                                 }}
                                 aria-label={`${region.kind}: ${region.text || 'region'}`}
@@ -1386,7 +1386,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         borderRadius: 'var(--radius-4)',
                         border: '1px solid var(--border-color)',
                         background: 'rgba(7, 12, 24, 0.94)',
-                        boxShadow: '0 18px 44px rgba(0,0,0,0.42)',
+                        boxShadow: 'var(--shadow-lg)',
                         color: '#fff',
                         padding: 'var(--space-5)',
                         backdropFilter: 'blur(14px)',

@@ -1348,7 +1348,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
                                             gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
                                             background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
-                                            boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: 'var(--radius-3)'
+                                            boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
                                         }}>
                                             <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
                                             <input
@@ -1417,7 +1417,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             background: '#0d0d14', borderRadius: 'var(--radius-4)',
             overflow: 'hidden',
             border: '1px solid rgba(255,255,255,0.08)',
-            boxShadow: '0 25px 60px rgba(0,0,0,0.7)',
+            boxShadow: 'var(--shadow-lg)',
         }}>
             {/* Playback still works without the soundfont host, on synth
                 voices — but it sounds different enough that silently
@@ -1503,7 +1503,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
                                     gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
                                     background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
-                                    boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: 'var(--radius-3)'
+                                    boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
                                 }}>
                                     <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
                                     <input
@@ -1734,7 +1734,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 color: enabledTracks.has(track.id) ? channelColor(track.index) : '#666',
                                 cursor: 'pointer',
                                 opacity: enabledTracks.has(track.id) ? 1 : 0.5,
-                                transition: 'all 0.1s ease',
+                                transition: 'all var(--duration-fast) var(--ease-standard)',
                                 userSelect: 'none',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1789,7 +1789,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     padding: 'var(--space-1) var(--space-4)',
                                     cursor: 'pointer',
                                     display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                                    transition: 'all 0.2s',
+                                    transition: 'all var(--duration-base)',
                                     textTransform: 'uppercase'
                                 }}
                             >
@@ -1807,7 +1807,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         position: 'absolute', bottom: '100%', right: 0, marginBottom: 'var(--space-4)',
                                         background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
                                         borderRadius: 'var(--radius-3)', padding: 'var(--space-5)', zIndex: 1004,
-                                        boxShadow: '0 10px 40px rgba(0,0,0,0.6)',
+                                        boxShadow: 'var(--shadow-lg)',
                                         minWidth: 260, backdropFilter: 'blur(20px)'
                                     }}>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-6)' }}>
@@ -1829,7 +1829,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                                     background: oscillatorType === t ? 'var(--accent-primary)' : 'rgba(255,255,255,0.03)',
                                                                     color: oscillatorType === t ? '#000' : 'rgba(255,255,255,0.6)',
                                                                     fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
-                                                                    transition: 'all 0.15s', whiteSpace: 'nowrap'
+                                                                    transition: 'all var(--duration-fast)', whiteSpace: 'nowrap'
                                                                 }}
                                                             >
                                                                 {t.replace(/^(fat|am|fm|pwm)/, '').toUpperCase() || t.toUpperCase()}
@@ -1889,7 +1889,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             color: editingAdsrParam === param ? '#000' : 'rgba(255,255,255,0.4)',
                                             fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            transition: 'all 0.2s'
+                                            transition: 'all var(--duration-base)'
                                         }}
                                     >
                                         {param[0].toUpperCase()}
@@ -1906,7 +1906,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                 transform: 'translateX(-50%)', marginBottom: 'var(--space-4)',
                                                 background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
                                                 borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-4)', zIndex: 1004,
-                                                boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+                                                boxShadow: 'var(--shadow-md)',
                                                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
                                                 backdropFilter: 'blur(20px)'
                                             }}>
@@ -1954,7 +1954,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             style={{
                                 width: 22, height: 12, borderRadius: 'var(--radius-1)',
                                 background: userForcedLite ? 'var(--accent-primary)' : '#333',
-                                position: 'relative', cursor: 'pointer', transition: 'background 0.2s',
+                                position: 'relative', cursor: 'pointer', transition: 'background var(--duration-base)',
                                 border: '1px solid rgba(255,255,255,0.05)'
                             }}
                         >
@@ -1962,8 +1962,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 width: 8, height: 8, borderRadius: '50%', background: '#fff',
                                 position: 'absolute', top: 1,
                                 left: userForcedLite ? 12 : 2,
-                                transition: 'left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
-                                boxShadow: '0 1px 2px rgba(0,0,0,0.3)'
+                                transition: 'left var(--duration-base) var(--ease-standard)',
+                                boxShadow: 'var(--shadow-sm)'
                             }} />
                         </div>
                         </div>

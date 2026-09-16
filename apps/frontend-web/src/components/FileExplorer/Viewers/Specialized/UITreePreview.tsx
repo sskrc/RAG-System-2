@@ -28,7 +28,7 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                     padding: 'var(--space-1) var(--space-2)',
                     cursor: hasChildren ? 'pointer' : 'default',
                     borderRadius: 'var(--radius-1)',
-                    transition: 'background 0.2s',
+                    transition: 'background var(--duration-base)',
                     color: node.type === 'tag' ? '#569cd6' : '#9cdcfe'
                 }}
                 onClick={() => hasChildren && setExpanded(!expanded)}

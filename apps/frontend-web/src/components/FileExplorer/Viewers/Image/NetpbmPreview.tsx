@@ -250,7 +250,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                     imageRendering: 'pixelated',
                     transformOrigin: 'center'
                 }}>
-                    <canvas ref={canvasRef} style={{ display: 'block', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }} />
+                    <canvas ref={canvasRef} style={{ display: 'block', boxShadow: 'var(--shadow-ambient)' }} />
                 </div>
             </div>
 

@@ -77,7 +77,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                         justifyContent: 'center',
                                         gap: 'var(--space-4)',
                                         boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
-                                        transition: 'all 0.2s'
+                                        transition: 'all var(--duration-base)'
                                     }}
                                 >
                                     <Save size={18} />
@@ -88,7 +88,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     <button
                                         className="ui-danger-soft"
                                         onClick={onDiscard}
-                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--danger-border)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all 0.2s' }}
+                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--danger-border)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all var(--duration-base)' }}
                                     >
                                         <LogOut size={16} />
                                         {t('preview.discardAndClose') || 'Discard Changes'}
@@ -97,7 +97,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     <button
                                         className="ui-neutral-action"
                                         onClick={onClose}
-                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all 0.2s' }}
+                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all var(--duration-base)' }}
                                     >
                                         <X size={16} />
                                         {t('common.cancel') || 'Cancel'}

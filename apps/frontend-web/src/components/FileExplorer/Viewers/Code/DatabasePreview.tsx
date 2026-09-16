@@ -78,7 +78,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                 </div>
                 <button
                     onClick={fetchTables}
-                    style={{ marginTop: 'var(--space-4)', padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', transition: 'all 0.2s', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
+                    style={{ marginTop: 'var(--space-4)', padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', transition: 'all var(--duration-base)', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
                     onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
                     onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
                 >
@@ -134,7 +134,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 cursor: 'pointer',
                                 textAlign: 'left',
                                 fontSize: 'var(--text-3)',
-                                transition: 'all 0.15s ease-out',
+                                transition: 'all var(--duration-fast) var(--ease-standard)',
                                 marginBottom: 'var(--space-2)',
                                 fontWeight: selectedTable === table ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                             }}
@@ -154,7 +154,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                             <Table size={16} style={{
                                 opacity: selectedTable === table ? 1 : 0.4,
                                 transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)',
-                                transition: 'transform 0.2s'
+                                transition: 'transform var(--duration-base)'
                             }} />
                             <span className="ui-text-ellipsis" >{table}</span>
                         </button>
@@ -180,7 +180,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                         alignItems: 'center',
                         justifyContent: 'center',
                         zIndex: 10,
-                        transition: 'opacity 0.2s'
+                        transition: 'opacity var(--duration-base)'
                     }}>
                         <Loader2 className="animate-spin" size={32} style={{ color: '#3b82f6' }} />
                     </div>
@@ -214,7 +214,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                         key={i}
                                         style={{
                                             background: i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)',
-                                            transition: 'background 0.1s'
+                                            transition: 'background var(--duration-fast)'
                                         }}
                                         onMouseOver={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)'}
                                         onMouseOut={(e) => e.currentTarget.style.background = i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)'}

@@ -67,7 +67,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         padding: 'var(--space-4) var(--space-5)',
                         borderRadius: 'var(--radius-2)',
                         cursor: 'pointer',
-                        transition: 'all 0.2s ease',
+                        transition: 'all var(--duration-base) var(--ease-standard)',
                         background: selectedIno === dir.id ? 'var(--accent-soft)' : undefined,
                         color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)',
                         marginBottom: 'var(--space-1)'
@@ -129,7 +129,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                 padding: 'var(--space-4) var(--space-5)',
                                 borderRadius: 'var(--radius-2)',
                                 cursor: 'pointer',
-                                transition: 'all 0.2s ease',
+                                transition: 'all var(--duration-base) var(--ease-standard)',
                                 background: selectedIno === 1 ? 'var(--accent-soft)' : undefined,
                                 color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)',
                                 marginBottom: 'var(--space-1)'

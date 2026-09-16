@@ -469,7 +469,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 overflow: 'hidden',
                 border: '1px solid var(--border-color)',
                 background: 'linear-gradient(135deg, var(--info-soft), rgba(15,23,42,0.96))',
-                boxShadow: '0 20px 40px rgba(0,0,0,0.18)',
+                boxShadow: 'var(--shadow-lg)',
             }}>
                 {mapAllowed && !loadFailed && (
                     <iframe
@@ -569,7 +569,7 @@ const PersonFaceChip: React.FC<{
                 background: 'var(--surface-active)',
                 border: '1px solid var(--border-color)',
                 color: 'var(--text-muted)',
-                boxShadow: '0 10px 20px rgba(0,0,0,0.18)',
+                boxShadow: 'var(--shadow-md)',
             }}>
                 {failed ? (
                     <User size={24} />
@@ -767,7 +767,7 @@ const FaceActionOverlay: React.FC<{
                         borderRadius: 'var(--radius-3)',
                         border: '1px solid var(--border-color)',
                         background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
-                        boxShadow: '0 22px 48px rgba(0,0,0,0.42)',
+                        boxShadow: 'var(--shadow-lg)',
                         overflowY: 'auto',
                     }}
                     onPointerDown={(event) => event.stopPropagation()}

@@ -88,7 +88,7 @@ const PhotoRuleCheckbox: React.FC<{
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          transition: 'background 0.15s ease, border-color 0.15s ease, color 0.15s ease',
+          transition: 'background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard)',
         }}
       >
         {selected && (isWhitelist ? <Check size={15} strokeWidth={3} /> : <X size={15} strokeWidth={3} />)}

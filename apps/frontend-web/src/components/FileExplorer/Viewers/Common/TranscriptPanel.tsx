@@ -315,7 +315,7 @@ const transcriptPanelBaseStyle = (
             borderLeft: '1px solid rgba(255,255,255,0.08)',
             background: variant === 'video' ? 'rgba(6, 8, 14, 0.88)' : 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
             backdropFilter: 'blur(12px)',
-            boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
+            boxShadow: 'var(--shadow-lg)',
             display: 'flex',
             flexDirection: 'column',
             gap: 'var(--space-4)',
@@ -340,7 +340,7 @@ const transcriptPanelBaseStyle = (
             border: '1px solid rgba(255,255,255,0.08)',
             background: 'rgba(6, 8, 14, 0.82)',
             backdropFilter: 'blur(12px)',
-            boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
+            boxShadow: 'var(--shadow-lg)',
             display: 'flex',
             flexDirection: 'column',
             gap: 'var(--space-4)',
@@ -683,7 +683,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                                 alignItems: 'flex-start',
                                 gap: 'var(--space-5)',
                                 minWidth: 0,
-                                transition: 'background 0.18s ease, border-color 0.18s ease, transform 0.18s ease',
+                                transition: 'background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard)',
                             }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >

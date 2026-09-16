@@ -128,7 +128,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 background: 'var(--bg-elevated)',
                                 borderRadius: 'var(--radius-4)',
                                 border: '1px solid var(--border-color)',
-                                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                                boxShadow: 'var(--shadow-lg)',
                                 overflow: 'hidden',
                                 display: 'flex',
                                 flexDirection: 'column',

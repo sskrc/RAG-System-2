@@ -161,7 +161,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                     background: '#0a0a14',
                                 }}
                             >
-                                <div style={{ position: 'absolute', inset: 0, opacity: hasStartedVideo ? 0 : 1, transition: 'opacity 0.2s ease' }}>
+                                <div style={{ position: 'absolute', inset: 0, opacity: hasStartedVideo ? 0 : 1, transition: 'opacity var(--duration-base) var(--ease-standard)' }}>
                                     {isPhysicalStorage ? (
                                         <div style={{ width: '100%', height: '100%', background: '#0a0a14' }} />
                                     ) : (
@@ -172,16 +172,16 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                     position: 'absolute', inset: 0, display: 'flex',
                                     alignItems: 'center', justifyContent: 'center',
                                     background: sidebarMediaPlaying ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.4)',
-                                    transition: 'background 0.2s',
+                                    transition: 'background var(--duration-base)',
                                 }}>
                                     <div style={{
                                         width: 48, height: 48, borderRadius: '50%',
                                         background: sidebarMediaPlaying ? 'rgba(0,0,0,0.5)' : 'rgba(99,102,241,0.85)',
                                         display: 'flex',
                                         alignItems: 'center', justifyContent: 'center',
-                                        boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+                                        boxShadow: 'var(--shadow-md)',
                                         opacity: sidebarMediaPlaying ? 0 : 1,
-                                        transition: 'opacity 0.2s',
+                                        transition: 'opacity var(--duration-base)',
                                     }}
                                         className="sidebar-media-play-btn"
                                     >

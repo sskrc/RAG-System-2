@@ -216,7 +216,7 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
                 }}
             >
                 {node.children.length > 0 && (
-                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} style={{ width: '12px', fontSize: 'var(--text-1)', transition: 'transform 0.2s', transform: expanded ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
+                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} style={{ width: '12px', fontSize: 'var(--text-1)', transition: 'transform var(--duration-base)', transform: expanded ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
                 )}
                 {node.children.length === 0 && <span style={{ width: '12px' }} />}
                 <Boxes size={12} style={{ opacity: 0.6 }} />
