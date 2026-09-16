@@ -26,9 +26,12 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
             className="ui-playback-toggle"
             style={{ width: size, height: size, flexShrink: 0, aspectRatio: 1, ...style }}
         >
+            {/* `fill="currentColor"` rather than a literal: `.ui-playback-toggle`
+                already sets `color: var(--text-on-accent)`, and a hardcoded white
+                would be the one thing in the button that could not follow it. */}
             {isPlaying
-                ? <Pause size={iconSize} fill="#fff" />
-                : <Play size={iconSize} fill="#fff" style={{ marginLeft: 'var(--space-1)' }} />}
+                ? <Pause size={iconSize} fill="currentColor" />
+                : <Play size={iconSize} fill="currentColor" style={{ marginLeft: 'var(--space-1)' }} />}
         </button>
     );
 };

@@ -147,6 +147,12 @@
 - [ ] `Specialized/GCodeViewer.tsx`
 - [ ] `Specialized/VolumePreview.tsx`
 
+**チェックリストから漏れていた 9 ファイル** (2026-09-16 追加。色リテラルは計 3 個だけだった)
+
+- [x] ✅ `Audio/ScoreView.tsx` — 楽譜は紙なので `data-theme="light"` の島に
+- [x] ✅ `Audio/PlaybackToggleButton.tsx` — lucide の `fill="#fff"` を `currentColor` に
+- [-] ⏸ `Audio/VerticalResetSlider.tsx` `Common/ShareProvider.tsx` `Image/DdsPreview.tsx` `Image/LayerTree.tsx` `Image/TgaPreview.tsx` `Specialized/DjvuPreview.tsx` `Specialized/ExcalidrawPreview.tsx` — 生の色リテラルが 0 個
+
 **その他**
 
 - [ ] `Specialized/OsuPreview.tsx`

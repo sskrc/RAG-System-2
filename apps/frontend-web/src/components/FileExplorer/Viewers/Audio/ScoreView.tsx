@@ -74,17 +74,22 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
     }, [currentTick, isLoaded, ppq]);
 
     return (
-        <div style={{ 
-            width: '100%', 
-            height: '100%', 
-            overflowY: 'auto', 
-            background: 'white',
+        // The score is engraved on a page, so this pane is PAPER: opensheetmusicdisplay
+        // draws black noteheads and staff lines into the container below and has no
+        // idea a theme exists, so the page has to stay a page. `data-theme="light"`
+        // re-points every token inside the island rather than pinning a literal
+        // white, which also keeps the loading and error lines legible on it.
+        <div data-theme="light" style={{
+            width: '100%',
+            height: '100%',
+            overflowY: 'auto',
+            background: 'var(--bg-elevated)',
             borderRadius: 'var(--radius-2)',
             padding: 'var(--space-7)',
             boxSizing: 'border-box'
         }}>
             {!isLoaded && (
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '240px', color: error ? '#b91c1c' : '#666', textAlign: 'center', padding: 'var(--space-8)' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '240px', color: error ? 'var(--danger)' : 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-8)' }}>
                     {error ? `楽譜を表示できませんでした: ${error}` : '楽譜を読み込み中...'}
                 </div>
             )}
