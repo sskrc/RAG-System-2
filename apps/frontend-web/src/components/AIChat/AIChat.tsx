@@ -2575,16 +2575,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 {onMenuClick && (
                     <button
                         onClick={onMenuClick}
-                        className="mobile-only-flex glass"
-                        style={{
-                            padding: 'var(--space-4)',
-                            border: 'none',
-                            color: 'var(--text-primary)',
-                            borderRadius: 'var(--radius-3)',
-                            cursor: 'pointer',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}
+                        className="mobile-only-flex glass ui-drawer-button"
                     >
                         <Menu size={20} />
                     </button>

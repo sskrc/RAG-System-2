@@ -1024,14 +1024,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         {onMenuClick && (
                             <button
                                 onClick={onMenuClick}
-                                className="mobile-only-flex glass flex items-center justify-center"
-                                style={{
-                                    padding: 'var(--space-4)',
-                                    border: 'none',
-                                    color: 'var(--text-primary)',
-                                    borderRadius: 'var(--radius-3)',
-                                    cursor: 'pointer'
-                                }}
+                                className="mobile-only-flex glass ui-drawer-button"
                             >
                                 <Menu size={20} />
                             </button>

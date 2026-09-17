@@ -95,15 +95,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     <button
                         type="button"
                         onClick={onMenuClick}
-                        className="mobile-only-flex glass"
+                        className="mobile-only-flex glass ui-drawer-button"
                         style={{
-                            padding: 'var(--space-4)',
-                            border: 'none',
-                            color: 'var(--text-primary)',
-                            borderRadius: 'var(--radius-3)',
-                            cursor: 'pointer',
-                            alignItems: 'center',
-                            justifyContent: 'center',
                             flexShrink: 0
                         }}
                     >

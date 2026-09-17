@@ -1315,7 +1315,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
           {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: 'var(--space-4)', border: 'none', color: 'var(--text-primary)', borderRadius: 'var(--radius-2)', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
               <Menu size={20} />
             </button>
           )}

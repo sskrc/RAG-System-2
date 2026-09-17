@@ -396,7 +396,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       <div style={{ marginBottom: stackGap, display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
           {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: 'var(--space-4)', border: 'none', color: 'var(--text-primary)', borderRadius: 'var(--radius-3)', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
               <Menu size={20} />
             </button>
           )}

@@ -1170,27 +1170,25 @@ input[type='range']:focus-visible::-moz-range-thumb {
   gap: var(--space-6);
 }
 
-.ui-btn {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  background: var(--surface-color);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: inline-flex;
+/* The button that opens the navigation drawer, in a page header.
+   Six headers wrote these six declarations out -- the explorer, the photo
+   view, the dashboard, the chat, the settings and the log viewer. Five agreed
+   on every value; the photo view had drifted to `--radius-3`'s neighbour.
+
+   It deliberately does NOT set `display`: `.mobile-only-flex` decides when the
+   button exists at all, and a `display: flex` here would show it on desktop.
+   The alignment is set anyway, for when that class turns it on.
+
+   It sits after `.glass`, whose background this pairs with and whose border
+   and radius it overrides. */
+.ui-drawer-button {
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-  transition: var(--transition-smooth);
-}
-
-.ui-btn-sm {
-  padding: var(--space-4) var(--space-5);
-  font-size: var(--text-3);
-}
-
-.ui-btn-icon {
   padding: var(--space-4);
+  border: none;
   border-radius: var(--radius-3);
+  color: var(--text-primary);
+  cursor: pointer;
 }
 
 .ui-primary-action {

@@ -164,8 +164,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     {onMenuClick && (
                         <button
                             onClick={onMenuClick}
-                            className="mobile-only-flex glass ui-btn-icon"
-                            style={{ border: 'none', color: 'var(--text-primary)' }}
+                            className="mobile-only-flex glass ui-drawer-button"
                         >
                             <Menu size={20} />
                         </button>
@@ -177,7 +176,8 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 </div>
                 <button
                     onClick={() => fetchLogs(false)}
-                    className="ui-btn ui-btn-sm"
+                    className="ui-secondary-action"
+                    style={{ padding: 'var(--space-4) var(--space-5)' }}
                 >
                     <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                     <span>{t('logs.refresh')}</span>

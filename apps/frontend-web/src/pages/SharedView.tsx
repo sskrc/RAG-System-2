@@ -1009,8 +1009,8 @@ const SharedView: React.FC = () => {
                                 <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: 'var(--space-5)', maxWidth: isMobile ? 'none' : '420px', marginLeft: isMobile ? 0 : 'auto' }}>
                                     <button
                                         onClick={handleDownload}
-                                        className="ui-btn"
-                                        style={{ width: '100%', padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', borderRadius: 'var(--radius-4)', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
+                                        className="ui-primary-action"
+                                        style={{ width: '100%', padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', borderRadius: 'var(--radius-4)', boxShadow: 'var(--shadow-md)' }}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
