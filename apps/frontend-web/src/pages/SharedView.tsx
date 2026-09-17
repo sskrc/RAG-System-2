@@ -896,7 +896,7 @@ const SharedView: React.FC = () => {
                                         borderTopRightRadius: 'var(--radius-3)',
                                         padding: isMobile ? 'var(--space-5)' : 'var(--space-5) var(--space-6)',
                                         background: isActive ? 'var(--accent-soft)' : 'transparent',
-                                        color: isActive ? 'white' : 'var(--text-muted)',
+                                        color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
                                         fontSize: 'var(--text-3)',
                                         fontWeight: 'var(--weight-bold)',
                                         whiteSpace: 'nowrap',

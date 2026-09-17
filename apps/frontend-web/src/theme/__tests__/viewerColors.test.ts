@@ -25,9 +25,10 @@ import { describe, expect, it } from 'vitest';
  * its literals, and an entry that no longer has any has to leave the list.
  */
 
-const viewersDir = fileURLToPath(
-    new URL('../../components/FileExplorer/Viewers', import.meta.url),
-);
+const srcDir = fileURLToPath(new URL('../..', import.meta.url));
+
+/** Where the viewers live, only to keep the allowlist keys short to read. */
+const VIEWERS = 'components/FileExplorer/Viewers/';
 
 /**
  * Files whose colors ARE the content, with the reason each one is content.
@@ -39,49 +40,76 @@ const viewersDir = fileURLToPath(
 const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // The JS-side palette itself: the values CSS cannot reach, checked against
     // the token blocks by its own test.
-    'Common/viewerPalette.ts': 'the stage and paper values for three.js, canvas and srcDoc',
+    [VIEWERS + 'Common/viewerPalette.ts']: 'the stage and paper values for three.js, canvas and srcDoc',
 
     // Audio: what the sound looks like.
-    'Audio/MidiDAWPlayer.tsx': 'piano-roll note, track and velocity colors',
-    'Audio/VocaloidPreview.tsx': 'note and phoneme colors of the sequence',
-    'Audio/AudioAnalysisPlayer.tsx': 'waveform and spectrogram ramps',
-    'Audio/TrackerPlayer.tsx': 'per-channel colors of the pattern grid',
+    [VIEWERS + 'Audio/MidiDAWPlayer.tsx']: 'piano-roll note, track and velocity colors',
+    [VIEWERS + 'Audio/VocaloidPreview.tsx']: 'note and phoneme colors of the sequence',
+    [VIEWERS + 'Audio/AudioAnalysisPlayer.tsx']: 'waveform and spectrogram ramps',
+    [VIEWERS + 'Audio/TrackerPlayer.tsx']: 'per-channel colors of the pattern grid',
 
     // Boards, chips and schematics: a layer palette IS the drawing.
-    'Specialized/ic/kicadPcb.ts': 'KiCad copper, mask and silkscreen layers',
-    'Specialized/ic/kicadDraw.ts': 'KiCad layer palette',
-    'Specialized/ic/xschemParser.ts': 'xschem layer palette',
-    'Specialized/ic/gdsParser.ts': 'GDSII layer palette',
-    'Specialized/ic/icDraw.ts': 'IC layout layer palette',
-    'Specialized/ic/eagleXml.ts': 'EAGLE layer palette',
-    'Specialized/GerberViewer.tsx': 'Gerber aperture and layer colors',
-    'Specialized/UnityShaderGraphView.tsx': 'shader-graph port and node type colors',
+    [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',
+    [VIEWERS + 'Specialized/ic/kicadDraw.ts']: 'KiCad layer palette',
+    [VIEWERS + 'Specialized/ic/xschemParser.ts']: 'xschem layer palette',
+    [VIEWERS + 'Specialized/ic/gdsParser.ts']: 'GDSII layer palette',
+    [VIEWERS + 'Specialized/ic/icDraw.ts']: 'IC layout layer palette',
+    [VIEWERS + 'Specialized/ic/eagleXml.ts']: 'EAGLE layer palette',
+    [VIEWERS + 'Specialized/GerberViewer.tsx']: 'Gerber aperture and layer colors',
+    [VIEWERS + 'Specialized/UnityShaderGraphView.tsx']: 'shader-graph port and node type colors',
 
     // Plots and diagrams: the series and the shapes are the data.
-    'Specialized/vensim/vensimDraw.ts': 'stock-and-flow diagram colors',
-    'Specialized/VensimPreview.tsx': 'the role colors vensimDraw paints the diagram with',
-    'Specialized/VectorPlotPreview.tsx': 'plot series colors',
-    'Specialized/TraceFlowPreview.tsx': 'span and phase colors of the trace',
+    [VIEWERS + 'Specialized/vensim/vensimDraw.ts']: 'stock-and-flow diagram colors',
+    [VIEWERS + 'Specialized/VensimPreview.tsx']: 'the role colors vensimDraw paints the diagram with',
+    [VIEWERS + 'Specialized/VectorPlotPreview.tsx']: 'plot series colors',
+    [VIEWERS + 'Specialized/TraceFlowPreview.tsx']: 'span and phase colors of the trace',
 
     // Images and volumes.
-    'Specialized/DwiPreview.tsx': 'diffusion direction colormap',
-    'Specialized/VolumePreview.tsx': 'transfer-function colormap',
-    'Specialized/GeoMapPreview.tsx': 'leaflet tile skin, marker and track colors',
-    'Specialized/OsuPreview.tsx': 'beatmap combo and hit-object colors',
+    [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',
+    [VIEWERS + 'Specialized/VolumePreview.tsx']: 'transfer-function colormap',
+    [VIEWERS + 'Specialized/GeoMapPreview.tsx']: 'leaflet tile skin, marker and track colors',
+    [VIEWERS + 'Specialized/OsuPreview.tsx']: 'beatmap combo and hit-object colors',
 
     // Deliberate judging surfaces: a white light table for artwork with an
     // alpha channel, switched on by a button whose label says "white
     // background". It stays white in every theme because that is the point.
-    'Image/XpmPreview.tsx': 'the optional white judging surface behind the artwork',
-    'Image/XbmPreview.tsx': 'the optional white judging surface behind the artwork',
+    [VIEWERS + 'Image/XpmPreview.tsx']: 'the optional white judging surface behind the artwork',
+    [VIEWERS + 'Image/XbmPreview.tsx']: 'the optional white judging surface behind the artwork',
 
     // A collaborator's colour is a hash of their id: the hue IS the identity,
     // so it must be the same for the same person in every theme.
-    'Code/CollaborativeMonacoEditor.tsx': 'the peer identity hue, hashed from the user id',
+    [VIEWERS + 'Code/CollaborativeMonacoEditor.tsx']: 'the peer identity hue, hashed from the user id',
 
     // A document rendered inside a sandboxed srcDoc, whose opaque origin
     // cannot resolve a custom property declared out here.
-    'Code/TextEditor.tsx': 'the error styles inside the TSX preview srcDoc',
+    [VIEWERS + 'Code/TextEditor.tsx']: 'the error styles inside the TSX preview srcDoc',
+
+    /* ---- Outside the viewers ------------------------------------------
+       Same rule, same reasons. This half of the app was unguarded until
+       2026-09-17, and the first sweep found one real bug behind the gap:
+       `SharedView`'s active tab wrote `color: 'white'` on `--accent-soft`,
+       which is a 10% indigo tint -- white on near-white the moment the app
+       goes light.
+       ------------------------------------------------------------------- */
+
+    // Colors that sit ON a user's pixels or ON a saturated fill of their own,
+    // so the theme must not move them.
+    'components/Dashboard/StorageTreemap.tsx': 'labels over rectangles this file saturates itself',
+    'components/Photos/PhotoMap.tsx': 'the leaflet tile skin and marker colors over map tiles',
+    'components/Photos/MapAreaPicker.tsx': 'the leaflet tile skin over map tiles',
+    'components/FileExplorer/utils/ocrRegions.ts': 'the OCR category palette drawn over a scan',
+
+    // Identity, not decoration: the same thing keeps the same hue in every
+    // theme, because the hue is how it is recognised.
+    'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
+    'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
+
+    // Data.
+    'components/Dashboard/benchmarkPerformance.ts': 'the red-to-green ramp a benchmark score is plotted on',
+
+    // A JS palette for a renderer CSS cannot reach, written per color scheme
+    // rather than per theme -- the same shape as `Common/viewerPalette.ts`.
+    'components/Markdown/GrowiMarkdownPreview.tsx': "mermaid's themeVariables, one set per color scheme",
 };
 
 /** `__tests__` is skipped: a fixture is allowed to name a colour. */
@@ -100,11 +128,18 @@ const walk = (dir: string): string[] =>
 const stripComments = (text: string): string =>
     text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-/** #abc, #aabbcc, #aabbccdd, rgb()/rgba()/hsl()/hsla(). */
-const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/g;
+/**
+ * #abc, #aabbcc, #aabbccdd, rgb()/rgba()/hsl()/hsla() -- and a quoted CSS
+ * color name, which the first version missed. `color: isActive ? 'white' :
+ * 'var(--text-muted)'` is exactly as theme-blind as `#fff` and reads as more
+ * innocent. Only the handful of names anyone actually writes are listed; a
+ * full CSS name table would start matching prose and identifiers.
+ */
+const COLOR =
+    /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|['"](?:white|black|red|green|blue|yellow|orange|purple|gray|grey|silver|pink|brown|gold|cyan|magenta)['"]/g;
 
-const files = walk(viewersDir).map((path) => {
-    const rel = path.slice(viewersDir.length + 1);
+const files = walk(srcDir).map((path) => {
+    const rel = path.slice(srcDir.length);
     const text = readFileSync(path, 'utf8');
     return {
         rel,
@@ -113,12 +148,12 @@ const files = walk(viewersDir).map((path) => {
     };
 });
 
-describe('viewer colors', () => {
-    it('reads the viewers it claims to check (parser health)', () => {
-        expect(files.length).toBeGreaterThan(80);
+describe('raw colors', () => {
+    it('reads the sources it claims to check (parser health)', () => {
+        expect(files.length).toBeGreaterThan(250);
     });
 
-    it('leaves no raw color in a viewer that does not draw its own data', () => {
+    it('leaves no raw color in a file that does not draw its own data', () => {
         const offenders = Object.fromEntries(
             files
                 .filter((f) => !(f.rel in DRAWS_ITS_OWN_DATA) && f.literals.length > 0)
@@ -181,7 +216,7 @@ describe('viewer colors', () => {
     });
 
     it('reads the style objects it claims to check (parser health)', () => {
-        expect(styleObjects.length).toBeGreaterThan(200);
+        expect(styleObjects.length).toBeGreaterThan(1000);
     });
 
     it('gives a reason for every allowlist entry', () => {
