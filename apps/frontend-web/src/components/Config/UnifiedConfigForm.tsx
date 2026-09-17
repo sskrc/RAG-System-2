@@ -153,7 +153,7 @@ const ToggleRow: React.FC<{
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', lineHeight: 'var(--leading-normal)' }}>{label}</div>
         {description && (
-          <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+          <div className="ui-field-hint">
             {description}
           </div>
         )}
@@ -404,13 +404,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: 'var(--space-7)' }}>
           <div>
-            <label style={{ display: 'block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginBottom: 'var(--space-3)' }}>{t('setup.fields.instanceName', 'Instance Name')}</label>
+            <label className="ui-field-label">{t('setup.fields.instanceName', 'Instance Name')}</label>
             <input type="text" name="instance_name" value={config.instance_name} onChange={handleChange} className="glass-input" placeholder="RAG-System" />
           </div>
           <div>
             <label
               aria-hidden="true"
-              style={{ display: 'block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginBottom: 'var(--space-3)', visibility: 'hidden' }}
+              className="ui-field-label"
+              style={{ visibility: 'hidden' }}
             >
               {t('setup.fields.favicon', 'Favicon')}
             </label>
@@ -446,7 +447,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             </button>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginBottom: 'var(--space-3)' }}>{t('setup.fields.systemLang')}</label>
+            <label className="ui-field-label">{t('setup.fields.systemLang')}</label>
             <CustomDropdown
               icon={Globe}
               value={config.default_language}
@@ -470,7 +471,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           </h3>
           <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(240px, 1fr))'), gap: 'var(--space-7)' }}>
             <div>
-              <label style={{ display: 'block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginBottom: 'var(--space-3)' }}>{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
+              <label className="ui-field-label">{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
               <input type="text" name="mount_point" value={config.mount_point} onChange={handleChange} placeholder="/mnt/fuse" className="glass-input" required />
             </div>
           </div>
@@ -507,7 +508,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
                   </div>
                   <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    <label className="ui-field-label ui-field-label--sub">
                       {t('setup.backend.mountPath')}
                     </label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', width: '100%' }}>
@@ -521,7 +522,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         style={{ width: isMobile ? 'auto' : '260px', flex: isMobile ? '1 1 auto' : '0 0 260px', minWidth: 0 }}
                       />
                     </div>
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                    <div className="ui-field-hint">
                       {backend.name && backend.name !== 'Default' ? t('setup.backend.mountedAt', { name: backend.name }) : t('setup.backend.mountedAtRoot')}
                     </div>
                   </div>
@@ -553,16 +554,16 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)' }}><Cloud size={16} style={{ color: 'var(--accent-secondary)' }} /> {t('setup.backend.googleOAuth')}</label>
                   <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: 'var(--space-6)' }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{t('setup.backend.clientId')}</label>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.clientId')}</label>
                       <input type="text" value={backend.google_client_id || ''} onChange={(e) => handleBackendChange(index, 'google_client_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientId')} />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{t('setup.backend.clientSecret')}</label>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.clientSecret')}</label>
                       <input type="password" value={backend.google_client_secret || ''} onChange={(e) => handleBackendChange(index, 'google_client_secret', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientSecret')} />
                     </div>
                     <div>
                       <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', gap: 'var(--space-5)', marginBottom: 'var(--space-3)' }}>
-                        <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{t('setup.backend.refreshToken')}</label>
+                        <label className="ui-field-label ui-field-label--sub">{t('setup.backend.refreshToken')}</label>
                         <button
                           type="button"
                           onClick={() => authorizeGoogleDrive(index)}
@@ -598,15 +599,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       )}
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{t('setup.backend.rootFolderId')}</label>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.rootFolderId')}</label>
                       <input type="text" value={backend.google_root_folder_id || 'root'} onChange={(e) => handleBackendChange(index, 'google_root_folder_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.rootOrFolderId')} />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{t('setup.backend.sharedDriveId')}</label>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.sharedDriveId')}</label>
                       <input type="text" value={backend.google_shared_drive_id || ''} onChange={(e) => handleBackendChange(index, 'google_shared_drive_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.optional')} />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{t('setup.backend.cacheDirectory')}</label>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.cacheDirectory')}</label>
                       <input type="text" value={backend.google_cache_dir || ''} onChange={(e) => handleBackendChange(index, 'google_cache_dir', e.target.value)} className="glass-input" placeholder="/var/cache/rag-system/gdrive" />
                     </div>
                   </div>
@@ -682,7 +683,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('ollamaRuntimeTitle', 'Ollama Runtime')}</div>
-                    <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai('ollamaRuntimeDescription', 'Configure the Ollama base URL and model names used by chat, caption, and embedding.')}
                     </div>
                   </div>
@@ -690,7 +691,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
                   <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(2, minmax(0, 1fr))'), gap: 'var(--space-5)' }}>
                     <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>{ai('ollamaChatModel', 'Chat Model')}</label>
+                      <label className="ui-field-label">{ai('ollamaChatModel', 'Chat Model')}</label>
                       <input
                         type="text"
                         name="ollama_chat_model"
@@ -700,12 +701,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         placeholder="llama3.2:3b"
                         disabled={disableAiChildren}
                       />
-                      <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                      <div className="ui-field-hint">
                         {ai('ollamaChatModelDesc', 'Used for AI chat and agent tool calling.')}
                       </div>
                     </div>
                     <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
-                      <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>{ai('ollamaVisionModel', 'Vision Model')}</label>
+                      <label className="ui-field-label">{ai('ollamaVisionModel', 'Vision Model')}</label>
                       <input
                         type="text"
                         name="ollama_vision_model"
@@ -715,7 +716,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         placeholder="llava:7b"
                         disabled={disableAiChildren}
                       />
-                      <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                      <div className="ui-field-hint">
                         {ai('ollamaVisionModelDesc', 'Used for image captioning and video frame analysis during indexing.')}
                       </div>
                     </div>
@@ -737,7 +738,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('mediaProcessingGroupTitle', 'Media Processing')}</div>
-                    <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai('mediaProcessingDescription', 'Per-model switches for indexing: image captioning, OCR and audio/video transcription.')}
                     </div>
                   </div>
@@ -786,14 +787,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
                       {ai('indexingGroupTitle', 'RAG Indexing Controls')}
                     </div>
-                    <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai('indexingGroupDescription', 'Control the indexing cadence and image sizing used by the AI worker.')}
                     </div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>{ai('devicePolicy', 'Index Device Policy')}</label>
+                    <label className="ui-field-label">{ai('devicePolicy', 'Index Device Policy')}</label>
                     <CustomDropdown
                       icon={Shield}
                       value={config.ai_index_device_policy}
@@ -803,7 +804,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>{ai('idleGraceSeconds', 'Idle Grace Seconds')}</label>
+                    <label className="ui-field-label">{ai('idleGraceSeconds', 'Idle Grace Seconds')}</label>
                     <input
                       type="number"
                       min={0}
@@ -817,7 +818,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>{ai('maxImagePixels', 'Max Image Pixels')}</label>
+                    <label className="ui-field-label">{ai('maxImagePixels', 'Max Image Pixels')}</label>
                     <input
                       type="number"
                       min={1}
@@ -831,7 +832,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>
+                    <label className="ui-field-label">
                       {ai('videoFrameIntervalSeconds', 'Video Frame Interval (seconds)')}
                     </label>
                     <input
@@ -845,7 +846,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       required
                       disabled={disableAiChildren}
                     />
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai(
                         'videoFrameIntervalDescription',
                         'Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.'
@@ -853,7 +854,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </div>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>
+                    <label className="ui-field-label">
                       {ai('indexBatchSize', 'Index Batch Size')}
                     </label>
                     <input
@@ -867,7 +868,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       required
                       disabled={disableAiChildren}
                     />
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai(
                         'indexBatchSizeDescription',
                         'Files indexed per stage-major batch: all captions run first, then all OCR, so only one heavy model is loaded at a time.'
@@ -875,7 +876,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </div>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)' }}>
+                    <label className="ui-field-label">
                       {ai('aiEndpoints', 'AI Service Endpoints')}
                     </label>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -947,7 +948,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         {ai('aiEndpointAdd', 'Add endpoint')}
                       </button>
                     </div>
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                    <div className="ui-field-hint">
                       {ai(
                         'aiEndpointsDescription',
                         'Each AI service runs as its own process. Endpoints sharing a group (gpu1, remote1, ...) never run at the same time: the scheduler evicts the previous model before the next one loads. Chat always uses the first ollama entry.'
@@ -1055,7 +1056,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
                     {ai('photoPreviewTuningTitle', 'Preview Tuning')}
                   </div>
-                  <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                  <div className="ui-field-hint">
                     {ai('photoPreviewTuningDescription', 'Adjust the size and quality used when lightweight previews are generated.')}
                   </div>
                 </div>
@@ -1068,7 +1069,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 }}
               >
                 <div>
-                  <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>
+                  <label className="ui-field-label">
                     {ai('photoPreviewMaxEdge', 'Image preview max edge (px)')}
                   </label>
                   <input
@@ -1081,12 +1082,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                  <div className="ui-field-hint">
                     {ai('photoPreviewMaxEdgeDesc', '0 disables resizing.')}
                   </div>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>
+                  <label className="ui-field-label">
                     {ai('photoPreviewWebpQuality', 'Image WebP quality')}
                   </label>
                   <input
@@ -1100,12 +1101,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                  <div className="ui-field-hint">
                     {ai('photoPreviewWebpQualityDesc', 'Higher values keep more detail and use more space.')}
                   </div>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', color: 'var(--text-muted)' }}>
+                  <label className="ui-field-label">
                     {ai('photoPreviewVideoQuality', 'Video WebM quality / CRF')}
                   </label>
                   <input
@@ -1119,7 +1120,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                  <div className="ui-field-hint">
                     {ai('photoPreviewVideoQualityDesc', 'Higher values are lower quality and smaller files.')}
                   </div>
                 </div>
@@ -1174,7 +1175,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
           <div>
-            <label htmlFor="audit_level" style={{ display: 'block', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)', marginBottom: 'var(--space-3)' }}>
+            <label htmlFor="audit_level" className="ui-field-label">
               {t('settings.audit_level', 'FUSE audit log level')}
             </label>
             <select
@@ -1192,7 +1193,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               <option value="write">{t('settings.audit_level_write', 'Write operations only (default)')}</option>
               <option value="all">{t('settings.audit_level_all', 'All operations (including reads)')}</option>
             </select>
-            <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+            <div className="ui-field-hint">
               {t('settings.audit_level_desc', 'How much of the FUSE / SMB activity is written to the audit log. "All" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.')}
             </div>
           </div>

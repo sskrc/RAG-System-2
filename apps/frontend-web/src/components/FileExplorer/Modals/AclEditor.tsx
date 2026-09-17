@@ -155,7 +155,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     {isAdmin && (
                         <div style={{ display: 'flex', gap: 'var(--space-5)', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('acl.ownerUid')}</label>
+                                <label className="ui-field-label ui-field-label--sub">{t('acl.ownerUid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerUid}
@@ -165,7 +165,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                 />
                             </div>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('acl.ownerGid')}</label>
+                                <label className="ui-field-label ui-field-label--sub">{t('acl.ownerGid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerGid}

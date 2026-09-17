@@ -1170,6 +1170,46 @@ input[type='range']:focus-visible::-moz-range-thumb {
   gap: var(--space-6);
 }
 
+/* ---------------------------------------------------------------------------
+   Form fields.
+
+   Thirty block labels sat above an input, written in ELEVEN spellings across
+   the settings form and four modals. The spread was not a hierarchy: inside
+   the AI settings section alone, seven labels said `--text-2` + semibold and
+   four said the same plus `--text-muted`, at the same nesting depth, for the
+   same kind of field. Two spellings differed only in the order of the keys.
+
+   Two levels survive the reading, and only two:
+
+     `.ui-field-label`        a field's own name.
+     `.ui-field-label--sub`   a field nested inside a card that already has a
+                              name -- the per-backend block's Client ID, Client
+                              Secret, Cache Directory. Six of the seven were
+                              already written this way.
+
+   `.ui-field-hint` is the sentence under an input. It had two spellings that
+   differed by one step of margin (`--space-3` nine times, `--space-2` five).
+   --------------------------------------------------------------------------- */
+
+.ui-field-label {
+  display: block;
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-3);
+}
+
+.ui-field-label--sub {
+  font-weight: var(--weight-normal);
+  color: var(--text-muted);
+}
+
+.ui-field-hint {
+  margin-top: var(--space-3);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}
+
 /* The button that opens the navigation drawer, in a page header.
    Six headers wrote these six declarations out -- the explorer, the photo
    view, the dashboard, the chat, the settings and the log viewer. Five agreed

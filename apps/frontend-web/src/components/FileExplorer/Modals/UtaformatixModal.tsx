@@ -374,7 +374,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 <SectionToggle title={t('utaformatix.japaneseConversion')} checked={japaneseConversionEnabled} onChange={setJapaneseConversionEnabled}>
                                     <div style={{ display: 'grid', gap: 'var(--space-6)' }}>
                                         <div>
-                                            <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>{t('utaformatix.sourceLyrics')}</label>
+                                            <label className="ui-field-label">{t('utaformatix.sourceLyrics')}</label>
                                             <select
                                                 value={japaneseSourceType}
                                                 onChange={(e) => setJapaneseSourceType(e.target.value as any)}
@@ -385,7 +385,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                             </select>
                                         </div>
                                         <div>
-                                            <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>{t('utaformatix.targetLyrics')}</label>
+                                            <label className="ui-field-label">{t('utaformatix.targetLyrics')}</label>
                                             <select
                                                 value={japaneseTargetType}
                                                 onChange={(e) => setJapaneseTargetType(e.target.value as any)}

@@ -154,7 +154,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 ) : (
                                     <>
                                         <div style={{ marginBottom: 'var(--space-6)' }}>
-                                            <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)' }}>{t('conversion.targetFormat')}</label>
+                                            <label className="ui-field-label">{t('conversion.targetFormat')}</label>
                                             <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                                 {mediaType && capabilities?.formats[mediaType]?.map((fmt: string) => (
                                                     <button
@@ -177,7 +177,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                         </div>
 
                                         <div style={{ marginBottom: 'var(--space-6)' }}>
-                                            <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginBottom: 'var(--space-3)' }}>{t('conversion.quality')}</label>
+                                            <label className="ui-field-label">{t('conversion.quality')}</label>
                                             <select
                                                 value={quality}
                                                 onChange={(e) => setQuality(e.target.value)}
