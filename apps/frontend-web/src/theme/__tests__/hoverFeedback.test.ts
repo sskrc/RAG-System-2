@@ -33,13 +33,16 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * Everything except the fallback rule itself, from every stylesheet index.css
  * pulls in - a `:hover` in an imported file is just as real to the browser,
  * and a class defined there that is missing from the exclusion list gets the
- * tint stacked on top of its own designed state.
+ * tint stacked on top of its own designed state. Adding an `@import` to
+ * index.css means adding it here: splitting markdown.css out of index.css
+ * without this line made `btn` and `growi-md-code-copy` look like exclusions
+ * for classes that define no hover.
  *
  * Scanning it too made the checker read its own `:where()` list back as
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css') + read('viewers.css'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css') + read('markdown.css'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 
