@@ -2063,6 +2063,21 @@ input[type='range']:focus-visible::-moz-range-thumb {
   max-width: 90vw;
 }
 
+/* The round tone badge above a confirm dialog's question. Three dialogs wrote
+   these eight declarations out; `components/common/ConfirmDialog.tsx` is the
+   only writer now. Destructive is the only tone it has, because that is the
+   only kind of question anything asks this way. */
+.confirm-dialog-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .media-info-sheet {
   position: fixed;
   left: 24px;
