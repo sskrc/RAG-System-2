@@ -31,3 +31,31 @@ export type BreakpointName = keyof typeof BREAKPOINT;
 
 /** `(max-width: Npx)`, for `matchMedia`. */
 export const below = (name: BreakpointName): string => `(max-width: ${BREAKPOINT[name]}px)`;
+
+/**
+ * Widths measured against an *element*, not the viewport.
+ *
+ * A preview lives inside an overlay, a sidebar or a shared-link page, so how
+ * much room it has is not what `window.innerWidth` says. These are a separate
+ * axis from BREAKPOINT above and must not be merged into it: the same viewer
+ * is wide on a phone in fullscreen and narrow on a desktop in a side panel.
+ *
+ * They were three copies of 720 when this table was written -- `useElementWidth`
+ * had the named one, `VideoPlayer` and `AudioAnalysisPlayer` each declared a
+ * local `const BREAKPOINT = 720` (shadowing the name this module exports), and
+ * `ScratchPreview` compared against the literal. `breakpoints.test.ts` now
+ * fails on a width compared against a raw number.
+ *
+ * FILE_LIST_* are read by `@container file-list` in index.css and by nothing
+ * in TypeScript. They are declared here anyway, because "every width the
+ * layout changes at, in one place" is what this module is for, and the test
+ * holds the stylesheet to them.
+ */
+export const CONTAINER = {
+    /** A viewer's own root: below this the side panel becomes a drawer. */
+    VIEWER_NARROW: 720,
+    /** The file list drops the Kind column. */
+    FILE_LIST_NARROW: 700,
+    /** ...and then the Modified column. */
+    FILE_LIST_TIGHT: 560,
+} as const;

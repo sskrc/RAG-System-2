@@ -1,8 +1,11 @@
 import { useEffect, useState, type RefObject } from 'react';
+import { CONTAINER } from '../../../../theme/breakpoints';
 
 // Width of the viewer's own root element (not the window): previews live inside
 // overlays and sidebars, so responsive decisions must follow the container.
-export const NARROW_BREAKPOINT = 720;
+// The number itself lives with the other breakpoints; this is the name the
+// viewers import.
+export const NARROW_BREAKPOINT = CONTAINER.VIEWER_NARROW;
 
 export function useElementWidth<T extends HTMLElement>(ref: RefObject<T | null>): number {
     const [width, setWidth] = useState(0);

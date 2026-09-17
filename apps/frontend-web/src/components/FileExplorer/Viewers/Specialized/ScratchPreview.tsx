@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Save } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
-import { useElementWidth } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import { api, apiFetch } from '../../../../lib/api';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
@@ -52,7 +52,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     const { t, i18n } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
-    const narrow = width > 0 && width < 720;
+    const narrow = width > 0 && width < NARROW_BREAKPOINT;
     const iframeRef = useRef<HTMLIFrameElement>(null);
 
     // The initial mode is decided once from the measured width; the iframe is

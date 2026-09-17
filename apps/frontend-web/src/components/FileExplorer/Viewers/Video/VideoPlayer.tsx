@@ -15,6 +15,7 @@ import {
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 
 interface VideoPlayerProps {
     fileUuid: string;
@@ -753,9 +754,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         const element = wrapperRef.current;
         if (!element) return;
 
-        const BREAKPOINT = 720;
         const updateLayout = (width: number) => {
-            setIsNarrowLayout(width < BREAKPOINT);
+            setIsNarrowLayout(width < NARROW_BREAKPOINT);
         };
 
         updateLayout(element.getBoundingClientRect().width);

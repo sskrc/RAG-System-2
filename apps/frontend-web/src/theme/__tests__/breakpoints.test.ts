@@ -2,7 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BREAKPOINT, below } from '../breakpoints';
+import ts from 'typescript';
+import { BREAKPOINT, CONTAINER, below } from '../breakpoints';
 
 /**
  * The app changes layout at two widths, and both copies of those numbers agree.
@@ -62,6 +63,72 @@ describe('breakpoints', () => {
                 if (/off-scale:[\s\S]{0,200}$/.test(before)) continue;
                 offenders.push(`${where} ${width}px`);
             }
+        }
+        expect(offenders.sort()).toEqual([]);
+    });
+
+    it('uses only the declared container widths in the stylesheet', () => {
+        // `@container` measures an element, not the viewport, so these are a
+        // separate axis -- but they are still widths the layout changes at,
+        // and they were invisible to this file until 2026-09-17.
+        const declared = Object.values(CONTAINER) as number[];
+        const used = [...indexCss.matchAll(/@container[^{]*?\(\s*(?:max|min)-width:\s*(\d+)px/g)].map((m) => Number(m[1]));
+        expect(used.length).toBeGreaterThan(1);
+        expect([...new Set(used)].sort((a, b) => a - b).filter((width) => !declared.includes(width))).toEqual([]);
+    });
+
+    it('does not compare a width against a number written by hand', () => {
+        // The drift `breakpoints.ts` was written to stop had re-formed in a
+        // shape the two scans above cannot see: `viewport.width < 768` in two
+        // components, `width < 720` in a viewer, and two viewers each holding
+        // a local `const BREAKPOINT = 720` that shadowed the name this module
+        // exports. None of them is a `@media` rule or a `useIsMobile()` call.
+        //
+        // A width compared against a literal is the shape, read with the
+        // parser rather than a regex so `1024` as a KiB multiplier and `560`
+        // as a popup size do not get swept in. The floor of 200 keeps
+        // `width > 0` guards out.
+        const comparisons = new Set([
+            ts.SyntaxKind.LessThanToken,
+            ts.SyntaxKind.LessThanEqualsToken,
+            ts.SyntaxKind.GreaterThanToken,
+            ts.SyntaxKind.GreaterThanEqualsToken,
+        ]);
+        const offenders: string[] = [];
+        for (const path of walk(srcDir)) {
+            if (path.endsWith('breakpoints.ts')) continue;
+            const where = path.slice(srcDir.length);
+            const source = ts.createSourceFile(
+                path,
+                readFileSync(path, 'utf8'),
+                ts.ScriptTarget.Latest,
+                true,
+                ts.ScriptKind.TSX,
+            );
+            const at = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+            const visit = (node: ts.Node): void => {
+                if (ts.isBinaryExpression(node) && comparisons.has(node.operatorToken.kind)) {
+                    for (const [subject, other] of [
+                        [node.left, node.right],
+                        [node.right, node.left],
+                    ] as const) {
+                        if (!ts.isNumericLiteral(other)) continue;
+                        if (Number(other.text) < 200) continue;
+                        if (!/width/i.test(subject.getText(source))) continue;
+                        offenders.push(`${where}:${at(node)} ${node.getText(source).slice(0, 60)}`);
+                    }
+                }
+                // ...and the constant that holds such a number.
+                const named = ts.isParameter(node) || ts.isVariableDeclaration(node);
+                if (named && node.initializer && ts.isNumericLiteral(node.initializer)) {
+                    const name = node.name.getText(source);
+                    if (Number(node.initializer.text) >= 200 && /breakpoint/i.test(name)) {
+                        offenders.push(`${where}:${at(node)} ${name} = ${node.initializer.text}`);
+                    }
+                }
+                ts.forEachChild(node, visit);
+            };
+            visit(source);
         }
         expect(offenders.sort()).toEqual([]);
     });

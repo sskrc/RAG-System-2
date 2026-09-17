@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
+import { BREAKPOINT } from '../../theme/breakpoints';
 
 /**
  * The shared shell for dialogs that open *on top of* another overlay: a portal
@@ -71,7 +72,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
 
     if (!isOpen) return null;
 
-    const overlayPadding = viewport.width < 768 ? 12 : 16;
+    const overlayPadding = viewport.width < BREAKPOINT.COMPACT ? 12 : 16;
     const resolvedMaxHeight = maxHeight ?? (viewport.height > 0
         ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
         : 'calc(var(--app-viewport-height) - 32px)');

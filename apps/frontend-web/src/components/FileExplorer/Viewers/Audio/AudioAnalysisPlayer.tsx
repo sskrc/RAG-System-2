@@ -15,6 +15,7 @@ import {
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
@@ -136,9 +137,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         const element = rootRef.current;
         if (!element) return;
 
-        const BREAKPOINT = 720;
         const updateLayout = (width: number) => {
-            setIsNarrowLayout(width < BREAKPOINT);
+            setIsNarrowLayout(width < NARROW_BREAKPOINT);
         };
 
         updateLayout(element.getBoundingClientRect().width);

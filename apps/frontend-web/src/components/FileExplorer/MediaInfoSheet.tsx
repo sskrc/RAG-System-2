@@ -28,6 +28,7 @@ import { formatMediaTime, formatSize } from '../../utils/fileUtils';
 import { api } from '../../lib/api';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
+import { BREAKPOINT } from '../../theme/breakpoints';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
@@ -915,7 +916,7 @@ const FaceActionOverlay: React.FC<{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: `${viewport.width < 768 ? 12 : 18}px`,
+            padding: `${viewport.width < BREAKPOINT.COMPACT ? 12 : 18}px`,
             boxSizing: 'border-box',
             overflow: 'hidden',
         }}>
@@ -937,7 +938,7 @@ const FaceActionOverlay: React.FC<{
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 className="modal-sheet modal-sheet--nested"
                 onClick={(event) => event.stopPropagation()}
-                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
+                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < BREAKPOINT.COMPACT ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
             >
                 <div style={{
                     display: 'flex',
