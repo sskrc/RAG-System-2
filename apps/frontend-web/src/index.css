@@ -1211,6 +1211,27 @@ input[type='range']:focus-visible::-moz-range-thumb {
   line-height: var(--leading-normal);
 }
 
+/* A section that opens and closes by growing its grid row, so the height is
+   animatable without measuring it. Written by `UtaformatixModal` only, and
+   until 2026-09-17 it was three rules injected into `document.head` as a
+   module-load side effect -- static, token-clean CSS with nothing about it
+   that needed to be built at runtime. */
+.section-toggle-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--duration-slow) var(--ease-standard), opacity var(--duration-slow) var(--ease-standard);
+}
+
+.section-toggle-content.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.section-toggle-content > div {
+  overflow: hidden;
+}
+
 /* The button that opens the navigation drawer, in a page header.
    Six headers wrote these six declarations out -- the explorer, the photo
    view, the dashboard, the chat, the settings and the log viewer. Five agreed

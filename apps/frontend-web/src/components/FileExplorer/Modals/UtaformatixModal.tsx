@@ -40,28 +40,6 @@ const JapaneseOptions = [
     { value: JapaneseLyricsType.KanaVcv, labelKey: 'utaformatix.japaneseOptions.KanaVcv' },
 ];
 
-// Inject CSS for section toggle animation
-if (typeof document !== 'undefined' && !document.getElementById('section-toggle-style')) {
-    const s = document.createElement('style');
-    s.id = 'section-toggle-style';
-    s.textContent = `
-        .section-toggle-content {
-            display: grid;
-            grid-template-rows: 0fr;
-            opacity: 0;
-            transition: grid-template-rows var(--duration-slow) var(--ease-standard), opacity var(--duration-slow) var(--ease-standard);
-        }
-        .section-toggle-content.open {
-            grid-template-rows: 1fr;
-            opacity: 1;
-        }
-        .section-toggle-content > div {
-            overflow: hidden;
-        }
-    `;
-    document.head.appendChild(s);
-}
-
 const SectionToggle = React.memo(({ title, checked, onChange, children, warning }: {
     title: string; checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; warning?: boolean;
 }) => (
