@@ -44,6 +44,15 @@ const PILL_VALUE = 999;
 const SCALES: Record<string, number[]> = {
     fontSize: FONT_SIZES,
     borderRadius: RADII,
+    // The corner long-hands. Keying only on `borderRadius` left them out, and
+    // 10 declarations had drifted off the scale behind that gap -- a 7px tree
+    // elbow, an 18px drawer edge, four 9px table corners. A value written as
+    // `borderTopLeftRadius` is the same decision as one written as
+    // `borderRadius`; only the corner differs.
+    borderTopLeftRadius: RADII,
+    borderTopRightRadius: RADII,
+    borderBottomLeftRadius: RADII,
+    borderBottomRightRadius: RADII,
     fontWeight: FONT_WEIGHTS,
     lineHeight: LINE_HEIGHTS,
     gap: SPACES,

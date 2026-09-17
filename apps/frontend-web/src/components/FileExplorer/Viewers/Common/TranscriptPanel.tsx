@@ -338,8 +338,8 @@ const transcriptPanelBaseStyle = (
             // Callers position this panel with explicit top/bottom offsets.
             // A fixed height would override `bottom` and push the panel past
             // the container's lower edge, so leave the height to the box.
-            borderTopLeftRadius: '18px',
-            borderBottomLeftRadius: '18px',
+            borderTopLeftRadius: 'var(--radius-4)',
+            borderBottomLeftRadius: 'var(--radius-4)',
             borderTopRightRadius: 0,
             borderBottomRightRadius: 0,
             overflow: 'hidden',

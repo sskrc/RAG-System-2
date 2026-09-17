@@ -2577,11 +2577,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .growi-markdown thead tr:first-child th:first-child {
-  border-top-left-radius: 9px;
+  border-top-left-radius: var(--radius-2);
 }
 
 .growi-markdown thead tr:first-child th:last-child {
-  border-top-right-radius: 9px;
+  border-top-right-radius: var(--radius-2);
 }
 
 .growi-markdown tbody tr:nth-child(2n) {
@@ -2593,11 +2593,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .growi-markdown tbody tr:last-child td:first-child {
-  border-bottom-left-radius: 9px;
+  border-bottom-left-radius: var(--radius-2);
 }
 
 .growi-markdown tbody tr:last-child td:last-child {
-  border-bottom-right-radius: 9px;
+  border-bottom-right-radius: var(--radius-2);
 }
 
 /* --- Code blocks -------------------------------------------------------------- */

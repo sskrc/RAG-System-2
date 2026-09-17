@@ -1884,7 +1884,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               width: 12,
               borderLeft: '1px solid color-mix(in srgb, var(--text-muted) 30%, transparent)',
               borderBottom: '1px solid color-mix(in srgb, var(--text-muted) 30%, transparent)',
-              borderBottomLeftRadius: '7px',
+              borderBottomLeftRadius: 'var(--radius-2)',
               pointerEvents: 'none',
             }} />
           )}

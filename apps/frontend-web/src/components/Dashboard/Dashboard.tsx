@@ -1239,7 +1239,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     fontSize: 'var(--text-1)',
                                                     fontWeight: 'var(--weight-bold)',
                                                     textTransform: 'uppercase',
-                                                    borderBottomRightRadius: '8px',
+                                                    borderBottomRightRadius: 'var(--radius-2)',
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     gap: 'var(--space-3)'
