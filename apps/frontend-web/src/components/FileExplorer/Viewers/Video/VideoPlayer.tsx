@@ -1014,7 +1014,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     }}
                     // On the scrim, over the frame: `--accent-primary` inverts to a dark
                     // indigo in the light theme, which is what `--on-media-accent` exists
-                    // for. The unfilled half is the browser's own, not `.vw-media-track`.
+                    // for. The unfilled half is the browser's own.
                     style={{ width: '100%', accentColor: 'var(--on-media-accent)', height: '4px', cursor: 'pointer' }}
                 />
 

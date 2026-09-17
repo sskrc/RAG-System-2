@@ -567,8 +567,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     // so both take on-media tokens: the fill is
                                     // `--on-media-accent` because `--accent-primary`
                                     // inverts to a dark indigo the scrim swallows,
-                                    // and the remainder is the same wash
-                                    // `.vw-media-track` paints.
+                                    // and the remainder is `--on-media-track`.
                                     background: `linear-gradient(to right, var(--on-media-accent) ${(currentTime / (duration || 1)) * 100}%, var(--on-media-track) ${(currentTime / (duration || 1)) * 100}%)`,
                                     borderRadius: 'var(--radius-1)',
                                     cursor: 'pointer',

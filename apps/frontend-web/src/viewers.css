@@ -601,7 +601,6 @@
 }
 
 /** Positioned variants, so a call site places a plate without inline offsets. */
-.vw-plate--top,
 .vw-plate--top-left,
 .vw-plate--top-right,
 .vw-plate--bottom-left,
@@ -615,17 +614,10 @@
 .vw-plate--bottom-left { bottom: var(--space-5); left: var(--space-5); }
 .vw-plate--bottom-right { bottom: var(--space-5); right: var(--space-5); }
 .vw-plate--bottom { bottom: var(--space-5); left: 50%; transform: translateX(-50%); }
-.vw-plate--top { top: var(--space-5); left: 50%; transform: translateX(-50%); }
 
 /** Secondary text inside a plate: the dim half of a readout. */
 .vw-plate-dim {
   color: var(--on-media-text-muted);
-}
-
-/** Divider between two groups inside one plate. */
-.vw-plate-sep {
-  align-self: stretch;
-  border-left: 1px solid var(--on-media-border);
 }
 
 /**
@@ -694,11 +686,6 @@
  */
 .vw-media-scrim {
   background: linear-gradient(transparent, var(--on-media-scrim));
-}
-
-/** The unfilled half of a seek or volume slider drawn on that scrim. */
-.vw-media-track {
-  background: var(--on-media-track);
 }
 
 /* ---------------------------------------------------------------------------

@@ -473,3 +473,121 @@ describe('every class name resolves to a rule', () => {
         ).toEqual([]);
     });
 });
+
+/* -------------------------------------------------------------------------
+   ...and the other direction: a rule nobody uses.
+
+   The check above holds a `className` to a rule. Nothing held a rule to a
+   `className`, and the gap produced the exact mirror of the bug it guards:
+   `.loading-spinner` was written *because* two viewers named a class no
+   stylesheet defined, and when those viewers moved to the `.vw-*` vocabulary
+   the rule became the orphan. The same sweep left `.search-container`'s
+   narrow-screen override pointing at a name the toolbar had renamed to
+   `.explorer-search-container`, so the cap it sets has not applied to
+   anything since.
+
+   Three things make a rule legitimately userless, and each is derived rather
+   than listed, because a list is where this kind of work goes to be parked:
+
+     1. It styles someone else's document. Everything under `.growi-markdown`
+        is Bootstrap and GitHub-callout markup that arrives inside a user's
+        Markdown; the app never writes those names.
+     2. A template literal builds the name. `growi-md-alert--${type}` leaves
+        the literal `growi-md-alert--` in the source, so a class is used when
+        some string literal is a proper prefix of it. Only a prefix ending in
+        `-` counts -- otherwise `.glass` would vouch for `.glass-button`.
+     3. `:where()` / `:not()` members are references, not subjects. The hover
+        fallback excludes 40 class names it does not style, and `.btn` is only
+        ever mentioned there.
+
+   Rules living in a component's own `<style>{CSS}</style>` are out of scope:
+   they sit in the same file as their only caller, so they cannot outlive it
+   the way a name in a 4,000-line shared stylesheet can. That also keeps the
+   `isCss` heuristic out of this check -- it reads `React.FC<T> = ({ a }) =>`
+   as a rule and would report `.FC` as a dead class.
+
+   Usage is read from string literals via the parser, never from raw text: a
+   comment that explains why a class is *not* used ("the unfilled half is the
+   browser's own, not `.vw-media-track`") would otherwise count as a use.
+   ------------------------------------------------------------------------- */
+
+/** Scopes whose contents are authored by someone other than this app. */
+const EXTERNAL_SCOPES = ['growi-markdown'];
+
+/** Functional pseudo-classes hold filters, not the thing being styled. */
+const withoutFunctionalPseudos = (selector: string): string =>
+    selector.replace(/:(?:not|where|is|has)\([^()]*\)/g, '');
+
+/** class -> is every rule for it scoped inside someone else's document? */
+const cssFileClasses = new Map<string, boolean>();
+for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+    for (const rule of stripComments(file.text).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        // The pseudo contents go first: splitting on `,` before stripping
+        // would tear `:where(.a, .b)` into fragments and make `.a` a subject.
+        for (const selector of withoutFunctionalPseudos(rule[1]).split(',')) {
+            const parts = selector.trim().split(/\s*[>+~]\s*|\s+/).filter(Boolean);
+            parts.forEach((part, index) => {
+                const scoped = parts
+                    .slice(0, index)
+                    .some((ancestor) => EXTERNAL_SCOPES.some((scope) => ancestor.includes(`.${scope}`)));
+                for (const cls of classesIn(part)) {
+                    if (EXTERNAL_SCOPES.includes(cls)) {
+                        cssFileClasses.set(cls, false);
+                        continue;
+                    }
+                    const known = cssFileClasses.get(cls);
+                    cssFileClasses.set(cls, known === undefined ? scoped : known && scoped);
+                }
+            });
+        }
+    }
+}
+
+/** Every word that appears inside a string literal somewhere in the sources. */
+const literalWords = new Set<string>();
+for (const file of files.filter((f) => !f.path.endsWith('.css'))) {
+    const source = ts.createSourceFile(
+        file.path,
+        file.text,
+        ts.ScriptTarget.Latest,
+        true,
+        file.path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const visit = (node: ts.Node): void => {
+        const isLiteral =
+            ts.isStringLiteralLike(node) ||
+            ts.isJsxText(node) ||
+            node.kind === ts.SyntaxKind.TemplateHead ||
+            node.kind === ts.SyntaxKind.TemplateMiddle ||
+            node.kind === ts.SyntaxKind.TemplateTail;
+        if (isLiteral) {
+            for (const word of ((node as ts.LiteralLikeNode).text ?? '').matchAll(/[A-Za-z_][\w-]*/g)) {
+                literalWords.add(word[0]);
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+}
+
+const literalPrefixes = [...literalWords].filter((word) => word.endsWith('-'));
+
+describe('every rule has a class name that reaches it', () => {
+    it('reads the stylesheet and the sources it claims to check', () => {
+        // A checker that finds nothing reports a clean result.
+        expect(cssFileClasses.size).toBeGreaterThan(400);
+        expect([...cssFileClasses.values()].filter(Boolean).length).toBeGreaterThan(100);
+        expect(literalWords.size).toBeGreaterThan(5000);
+    });
+
+    it('has no rule whose class nothing uses', () => {
+        const orphans = [...cssFileClasses]
+            .filter(([cls, scoped]) => {
+                if (scoped || literalWords.has(cls)) return false;
+                return !literalPrefixes.some((prefix) => cls.startsWith(prefix) && cls.length > prefix.length);
+            })
+            .map(([cls]) => `.${cls}`)
+            .sort();
+        expect(orphans).toEqual([]);
+    });
+});
