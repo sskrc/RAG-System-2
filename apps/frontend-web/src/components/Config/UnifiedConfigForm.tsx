@@ -59,7 +59,6 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
         className="glass-input"
         onClick={() => setIsOpen(!isOpen)}
         style={{
-          width: '100%',
           padding: '0 var(--space-6)',
           display: 'flex',
           alignItems: 'center',
@@ -428,7 +427,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               disabled={faviconUploading}
               className="glass-input"
               style={{
-                width: '100%',
                 height: '42px',
                 padding: '0 var(--space-6)',
                 cursor: faviconUploading ? 'wait' : 'pointer',
@@ -438,7 +436,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 fontSize: 'var(--text-3)',
                 lineHeight: 'var(--leading-none)',
                 fontWeight: 'var(--weight-semibold)',
-                color: 'var(--text-primary)',
                 opacity: faviconUploading ? 0.7 : 1,
                 whiteSpace: 'nowrap',
               }}
@@ -492,7 +489,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-7)' }}>
           {config.backends.map((backend, index) => (
-            <div key={index} className="glass" style={{ padding: formPadding, borderRadius: 'var(--radius-4)', border: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
+            <div key={index} className="glass" style={{ padding: formPadding }}>
               <div style={{
                 display: 'flex',
                 flexDirection: isMobile ? 'column' : 'row',
@@ -645,7 +642,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             className="glass"
             style={{
               padding: formPadding,
-              borderRadius: 'var(--radius-4)',
               border: '1px solid var(--success-border)',
               background: 'linear-gradient(180deg, var(--success-soft), var(--surface-color))',
             }}
@@ -977,9 +973,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             className="glass"
             style={{
               padding: formPadding,
-              borderRadius: 'var(--radius-4)',
-              border: '1px solid var(--border-color)',
-              background: 'var(--surface-color)',
             }}
           >
             <ToggleRow
@@ -1134,7 +1127,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
           <Settings size={22} /> {t('settings.mediaTools.title', 'Media Tools')}
         </h3>
-        <div className="glass" style={{ padding: formPadding, borderRadius: 'var(--radius-4)' }}>
+        <div className="glass" style={{ padding: formPadding }}>
           <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-5)' }}>
             {t('settings.mediaTools.description', 'Control whether the UI exposes media conversion and image upscaling actions.')}
           </div>

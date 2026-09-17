@@ -475,6 +475,136 @@ describe('every class name resolves to a rule', () => {
 });
 
 /* -------------------------------------------------------------------------
+   Declarations a class already makes, written out inline again.
+
+   The guarded-class check above is about a call site that does NOT wear the
+   class. This is the other half: it wears the class *and* repeats it. The
+   look is right, so nothing shows -- but the class stops being the place the
+   value lives. `.glass` was re-stated on 42 elements, `.ui-primary-action` on
+   17 and `.ui-secondary-action` on 19; changing any of those classes would
+   have reached none of them.
+
+   Unlike the guarded-class list this needs no registry, because the test is
+   not "do these declarations look like that component" but "is this exact
+   value already coming from a class on this exact element". A match is a
+   no-op by construction, which is also why the 144 removals it drove were
+   checked in a real browser and came back identical in both themes.
+
+   Only a base rule counts (`.foo { … }`, no combinator, no state, not inside
+   an at-rule): those are the ones that apply unconditionally, so removing the
+   inline cannot change anything. A `@media` rule is the *previous* check's
+   subject, where inline wins and the class does not.
+   ------------------------------------------------------------------------- */
+
+/** class -> property -> value, for single-class unconditioned rules only. */
+const unconditionalDecls = new Map<string, Map<string, string>>();
+for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+    const css = stripComments(file.text);
+    let at = 0;
+    let head = '';
+    const open: string[] = [];
+    while (at < css.length) {
+        const char = css[at];
+        if (char === '{') {
+            const prelude = head.trim();
+            head = '';
+            if (prelude.startsWith('@')) {
+                open.push(prelude);
+                at += 1;
+                continue;
+            }
+            let end = at + 1;
+            let depth = 1;
+            while (end < css.length && depth > 0) {
+                if (css[end] === '{') depth += 1;
+                else if (css[end] === '}') depth -= 1;
+                end += 1;
+            }
+            if (!open.some((rule) => /^@(media|container)\b/.test(rule))) {
+                for (const selector of prelude.split(',')) {
+                    const one = selector.trim();
+                    if (!/^\.[-\w]+$/.test(one)) continue;
+                    for (const declaration of css.slice(at + 1, end - 1).split(';')) {
+                        const colon = declaration.indexOf(':');
+                        if (colon < 0) continue;
+                        const property = declaration.slice(0, colon).trim();
+                        if (!/^[a-z][a-z-]*$/.test(property)) continue;
+                        const decls = unconditionalDecls.get(one.slice(1)) ?? new Map<string, string>();
+                        decls.set(
+                            property,
+                            declaration.slice(colon + 1).trim().replace(/\s+/g, ' ').replace('!important', '').trim().toLowerCase(),
+                        );
+                        unconditionalDecls.set(one.slice(1), decls);
+                    }
+                }
+            }
+            at = end;
+            continue;
+        }
+        if (char === '}') {
+            open.pop();
+            head = '';
+            at += 1;
+            continue;
+        }
+        head += char;
+        at += 1;
+    }
+}
+
+const restated: string[] = [];
+for (const file of files.filter((f) => f.path.endsWith('.tsx'))) {
+    const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node: ts.Node): void => {
+        if (ts.isJsxOpeningLikeElement(node)) {
+            const attrs = node.attributes.properties.filter(ts.isJsxAttribute);
+            const byName = (name: string) => attrs.find((a) => ts.isIdentifier(a.name) && a.name.text === name);
+            const classAttr = byName('className');
+            const styleAttr = byName('style')?.initializer;
+            if (
+                classAttr?.initializer &&
+                styleAttr &&
+                ts.isJsxExpression(styleAttr) &&
+                styleAttr.expression &&
+                ts.isObjectLiteralExpression(styleAttr.expression)
+            ) {
+                const classes = classLiterals(classAttr.initializer)
+                    .flatMap((literal) => literal.split(/\s+/))
+                    .filter(Boolean);
+                for (const prop of styleAttr.expression.properties) {
+                    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) continue;
+                    const value = prop.initializer;
+                    let inline: string | null = null;
+                    if (ts.isStringLiteralLike(value)) inline = value.text.trim().replace(/\s+/g, ' ').toLowerCase();
+                    else if (ts.isNumericLiteral(value)) inline = LENGTH.test(prop.name.text) ? `${value.text}px` : value.text;
+                    if (inline === null) continue;
+                    const property = kebab(prop.name.text);
+                    const declaring = classes.filter((cls) => unconditionalDecls.get(cls)?.has(property));
+                    if (!declaring.length) continue;
+                    // Two classes can disagree; only the unanimous case is a
+                    // certain no-op, and the cascade then settles it either way.
+                    if (!declaring.every((cls) => unconditionalDecls.get(cls)!.get(property) === inline)) continue;
+                    const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+                    restated.push(`${file.path}:${line} .${declaring.join('/.')} already says ${property}: ${inline}`);
+                }
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+}
+
+describe('no element repeats what its own class says', () => {
+    it('reads the rules it claims to check', () => {
+        expect(unconditionalDecls.size).toBeGreaterThan(150);
+    });
+
+    it('has no inline declaration a class on the same element already makes', () => {
+        expect(restated.sort()).toEqual([]);
+    });
+});
+
+/* -------------------------------------------------------------------------
    Responsive rules an inline style defeats.
 
    The check above only looks at `:hover` / `:focus` / `:active`, because those

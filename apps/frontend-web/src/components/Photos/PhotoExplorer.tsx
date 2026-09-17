@@ -1300,7 +1300,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       onClick={() => handleTabNavigation(id)}
       className={tab === id ? 'ui-primary-action' : 'ui-secondary-action'}
       style={{
-        justifyContent: 'center',
         minHeight: isMobile ? '34px' : '38px',
         ...(isMobile ? { flex: '0 0 auto', padding: 'var(--space-3) var(--space-5)', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' as const } : {}),
       }}
@@ -1469,7 +1468,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           minWidth: 0,
           minHeight: '72px',
           padding: 'var(--space-4)',
-          border: '1px solid var(--border-color)',
           borderRadius: 'var(--radius-2)',
           background: 'var(--surface-hover)',
           color: 'var(--text-primary)',
@@ -1539,7 +1537,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                             }
                           }}
                           className="glass-input"
-                          style={{ width: '100%', minWidth: 0 }}
+                          style={{ minWidth: 0 }}
                           placeholder={t('photos.placeholders.name', 'Name')}
                         />
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'nowrap' }}>
@@ -1572,7 +1570,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         style={{
                           padding: 'var(--space-5)',
                           borderRadius: 'var(--radius-3)',
-                          border: '1px solid var(--border-color)',
                           background: 'var(--surface-hover)',
                           color: 'var(--text-primary)',
                           fontSize: 'var(--text-3)',

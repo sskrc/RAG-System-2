@@ -446,7 +446,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                             {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
                         </span>
                     )}
-                    <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
+                    <div className="vw-bar-tabs">
                         <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                     </div>
                     <div className="vw-bar-actions">

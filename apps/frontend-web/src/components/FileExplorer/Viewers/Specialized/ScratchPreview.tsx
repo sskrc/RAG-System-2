@@ -217,7 +217,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     return (
         <div ref={rootRef} className="vw-shell">
             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
+                <div className="vw-bar-tabs">
                     <ViewModeTabs<Mode>
                         active={mode}
                         stretch={narrow}

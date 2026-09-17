@@ -192,7 +192,6 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                         alignItems: 'center', justifyContent: 'center',
                                         boxShadow: 'var(--shadow-md)',
                                         opacity: sidebarMediaPlaying ? 0 : 1,
-                                        transition: 'opacity var(--duration-base)',
                                     }}
                                         className="sidebar-media-play-btn"
                                     >

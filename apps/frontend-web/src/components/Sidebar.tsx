@@ -130,12 +130,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             gap: 'var(--space-4)',
                             padding: 'var(--space-4)',
                             borderRadius: 'var(--radius-3)',
-                            border: '1px solid var(--border-color)',
                             background: 'var(--surface-hover)',
                             color: 'inherit',
                             cursor: 'pointer',
                             userSelect: 'none',
-                            textAlign: 'left'
+                            textAlign: 'left',
                         }}
                     >
                         <div style={{

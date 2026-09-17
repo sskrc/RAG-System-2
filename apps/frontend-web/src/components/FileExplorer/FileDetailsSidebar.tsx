@@ -577,7 +577,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                             <h5 style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                 {t('sidebar.webPublished')}
                                             </h5>
-                                            <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
+                                            <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                                                 {publishedPages.map((p: any, idx: number) => {
                                                     const slugShort = (p.slug || '').toString().substring(0, 10).toUpperCase();
                                                     return (
@@ -738,7 +738,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             )}
                         </div>
 
-                        <div className="glass" style={{ padding: 'var(--space-6)', background: 'var(--surface-color)' }}>
+                        <div className="glass" style={{ padding: 'var(--space-6)' }}>
                             <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', marginBottom: 'var(--space-5)' }}>{t('sidebar.selectedItems')}</p>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto' }}>
                                 {selectedFiles.slice(0, 5).map(f => (

@@ -179,7 +179,6 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           flexDirection: 'column',
           overflow: 'hidden',
           borderRadius: 'var(--radius-3)',
-          border: '1px solid var(--border-color)',
         }}
       >
         <header style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-6)', borderBottom: '1px solid var(--border-color)' }}>
@@ -255,7 +254,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                       key={option.value ?? 'never'}
                       className={expiryDays === option.value ? 'ui-primary-action' : 'ui-secondary-action'}
                       onClick={() => setExpiryDays(option.value)}
-                      style={{ justifyContent: 'center', minWidth: 0, padding: 'var(--space-3) var(--space-2)' }}
+                      style={{ minWidth: 0, padding: 'var(--space-3) var(--space-2)' }}
                     >
                       {option.label}
                     </button>

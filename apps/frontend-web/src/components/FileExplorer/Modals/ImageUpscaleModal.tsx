@@ -412,7 +412,6 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     className="ui-secondary-action"
                                     style={{
                                         padding: 'var(--space-4) var(--space-6)',
-                                        borderRadius: 'var(--radius-2)',
                                         minWidth: isCompact ? '0' : '104px',
                                         width: isCompact ? '100%' : 'auto',
                                     }}
@@ -425,13 +424,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     className="ui-secondary-action"
                                     style={{
                                         padding: 'var(--space-4) var(--space-6)',
-                                        borderRadius: 'var(--radius-2)',
                                         minWidth: isCompact ? '0' : '144px',
                                         width: isCompact ? '100%' : 'auto',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        gap: 'var(--space-4)',
                                         opacity: canStart ? 1 : 0.6,
                                     }}
                                 >
@@ -444,13 +438,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     className="ui-primary-action"
                                     style={{
                                         padding: 'var(--space-4) var(--space-6)',
-                                        borderRadius: 'var(--radius-2)',
                                         minWidth: isCompact ? '0' : '132px',
                                         width: isCompact ? '100%' : 'auto',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        gap: 'var(--space-4)',
                                         opacity: canStart ? 1 : 0.6,
                                     }}
                                 >

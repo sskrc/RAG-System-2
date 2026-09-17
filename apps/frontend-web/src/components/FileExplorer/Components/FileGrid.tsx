@@ -361,11 +361,10 @@ const FileGridInner: React.FC<FileGridProps> = ({
                             }}
                             className="glass-input"
                             style={{
-                                width: '100%',
                                 borderRadius: 'var(--radius-1)',
                                 padding: 'var(--space-3) var(--space-4)',
                                 fontSize: 'var(--text-2)',
-                                textAlign: 'center'
+                                textAlign: 'center',
                             }}
                         />
                         <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-3)' }}>

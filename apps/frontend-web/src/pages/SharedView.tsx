@@ -1065,7 +1065,6 @@ const SharedView: React.FC = () => {
                                             title={ui.actions.downloadSelected}
                                             style={{
                                                 padding: 'var(--space-4)',
-                                                border: '1px solid var(--border-color)',
                                                 borderRadius: 'var(--radius-2)',
                                                 color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                 cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
@@ -1074,7 +1073,7 @@ const SharedView: React.FC = () => {
                                                 gap: 'var(--space-4)',
                                                 background: 'var(--surface-hover)',
                                                 opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                                whiteSpace: 'nowrap'
+                                                whiteSpace: 'nowrap',
                                             }}
                                         >
                                             <Download size={16} />
@@ -1096,7 +1095,6 @@ const SharedView: React.FC = () => {
                                                     title={ui.actions.rename}
                                                     style={{
                                                         padding: 'var(--space-4)',
-                                                        border: '1px solid var(--border-color)',
                                                         borderRadius: 'var(--radius-2)',
                                                         color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length === 1 ? 'pointer' : 'not-allowed',
@@ -1105,7 +1103,7 @@ const SharedView: React.FC = () => {
                                                         gap: 'var(--space-4)',
                                                         background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length === 1 ? 1 : 0.55,
-                                                        whiteSpace: 'nowrap'
+                                                        whiteSpace: 'nowrap',
                                                     }}
                                                 >
                                                     <Pencil size={16} />
@@ -1120,7 +1118,6 @@ const SharedView: React.FC = () => {
                                                     title={ui.actions.delete}
                                                     style={{
                                                         padding: 'var(--space-4)',
-                                                        border: '1px solid var(--border-color)',
                                                         borderRadius: 'var(--radius-2)',
                                                         color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
@@ -1129,7 +1126,7 @@ const SharedView: React.FC = () => {
                                                         gap: 'var(--space-4)',
                                                         background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                                        whiteSpace: 'nowrap'
+                                                        whiteSpace: 'nowrap',
                                                     }}
                                                 >
                                                     <Trash2 size={16} />
@@ -1237,7 +1234,7 @@ const SharedView: React.FC = () => {
                                 overflow: 'hidden'
                             }}
                         >
-                            <div className="vw-stage" style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+                            <div className="vw-stage" style={{ height: '100%', minHeight: 0 }}>
                                 <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
                                     <PhotoExplorer
                                         apiBase={api.public(`shares/${token}/photos`)}

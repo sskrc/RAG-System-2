@@ -308,7 +308,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
                 roles sit in; the size stays at the reading step this viewer
                 chose rather than the denser one the class defaults to, because
                 the tree is the whole content here and not a listing beside it. */}
-            <div className="vw-code vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)', fontSize: 'var(--text-3)' }}>
+            <div className="vw-code vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)' }}>
                 <PlistNode data={data} label="root" isRoot />
             </div>
         </div>

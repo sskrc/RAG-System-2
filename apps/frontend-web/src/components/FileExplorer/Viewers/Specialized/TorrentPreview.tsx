@@ -242,7 +242,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                             <button
                                 onClick={handleSaveAll}
                                 className="ui-primary-action"
-                                style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
+                                style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)' }}
                             >
                                 <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Download size={20} /> {t('torrent.downloadToPC')}</span>
                             </button>

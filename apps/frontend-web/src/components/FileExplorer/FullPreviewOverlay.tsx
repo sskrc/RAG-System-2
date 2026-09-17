@@ -1418,7 +1418,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         style={{
                                             '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
                                             color: saveLoading ? 'var(--text-muted)' : 'var(--on-solid)',
-                                            padding: 'var(--space-4) var(--space-6)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)',
+                                            padding: 'var(--space-4) var(--space-6)',
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
                                             boxShadow: isDirty ? '0 0 15px var(--accent-border)' : 'none',
                                             opacity: saveLoading || isDirty ? 1 : 0.78,
@@ -1451,7 +1451,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 )}
                                 {canDownloadContent && (
                                     isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: 'var(--space-4) var(--space-7)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', textDecoration: 'none', boxShadow: '0 4px 12px var(--accent-border)', flexShrink: 0 }}>
+                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: 'var(--space-4) var(--space-7)', display: 'flex', textDecoration: 'none', flexShrink: 0 }}>
                                             <Download size={18} />
                                             {downloadLabel}
                                         </a>
@@ -1466,7 +1466,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 width: '36px',
                                                 height: '36px',
                                                 padding: '0',
-                                                borderRadius: 'var(--radius-2)',
                                                 textDecoration: 'none',
                                                 boxShadow: 'none',
                                                 flexShrink: 0,
@@ -1602,8 +1601,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 scrollSnapStop: 'always',
                                                 padding: '0',
                                                 boxSizing: 'border-box',
-                                                display: 'flex',
-                                                alignItems: 'stretch',
                                             }}
                                         >
                                             {rotationEnabled && (
@@ -1629,7 +1626,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: 'var(--radius-2)',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',
@@ -1657,7 +1653,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: 'var(--radius-2)',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',

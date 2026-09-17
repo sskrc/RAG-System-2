@@ -24,7 +24,7 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
             onClick={onClick}
             disabled={disabled}
             className="ui-playback-toggle"
-            style={{ width: size, height: size, flexShrink: 0, aspectRatio: 1, ...style }}
+            style={{ width: size, height: size, aspectRatio: 1, ...style }}
         >
             {/* `fill="currentColor"` rather than a literal: `.ui-playback-toggle`
                 already sets `color: var(--text-on-accent)`, and a hardcoded white

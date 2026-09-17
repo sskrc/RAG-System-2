@@ -138,7 +138,6 @@ const PhotoDatePicker: React.FC<{
             zIndex: 120,
             width: 'min(280px, calc(100vw - 32px))',
             borderRadius: 'var(--radius-2)',
-            border: '1px solid var(--border-color)',
             background: 'var(--panel-strong)',
             boxShadow: 'var(--shadow-lg)',
             backdropFilter: 'blur(18px)',
@@ -153,7 +152,7 @@ const PhotoDatePicker: React.FC<{
               className="glass"
               aria-label={t('photos.calendar.previous', 'Previous')}
               title={t('photos.calendar.previous', 'Previous')}
-              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronLeft size={16} />
             </button>
@@ -185,7 +184,7 @@ const PhotoDatePicker: React.FC<{
               className="glass"
               aria-label={t('photos.calendar.next', 'Next')}
               title={t('photos.calendar.next', 'Next')}
-              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronRight size={16} />
             </button>

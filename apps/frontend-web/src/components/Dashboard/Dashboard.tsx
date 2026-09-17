@@ -1088,9 +1088,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
                                     <div key={groupIdx} className="glass" style={{
                                         padding: 'var(--space-6)',
-                                        background: 'var(--surface-color)',
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: 'var(--radius-3)'
+                                        borderRadius: 'var(--radius-3)',
                                     }}>
                                         <div style={{
                                             fontSize: 'var(--text-2)',

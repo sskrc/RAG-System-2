@@ -401,7 +401,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             </button>
           )}
           {onNavigate && !isMobile && (
-            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <ArrowLeft size={20} />
             </button>
           )}
@@ -413,7 +413,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: stackGap }}>
-        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+        <section className="glass" style={{ padding: cardPadding }}>
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Palette size={20} /> {t('settings.appearance.title', 'Appearance')}
           </h3>
@@ -450,7 +450,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
         </section>
 
-        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+        <section className="glass" style={{ padding: cardPadding }}>
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
           </h3>
@@ -471,7 +471,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 type="button"
                 onClick={openPhotoSettings}
                 className="ui-secondary-action"
-                style={{ width: isMobile ? '100%' : 'auto', justifyContent: 'center' }}
+                style={{ width: isMobile ? '100%' : 'auto' }}
               >
                 <ImageIcon size={16} />
                 {t('settings.photo_index.button', '画像に対する設定')}
@@ -481,7 +481,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               type="button"
               onClick={() => setShortcutsOpen(true)}
               className="ui-secondary-action"
-              style={{ width: isMobile ? '100%' : 'auto', justifyContent: 'center' }}
+              style={{ width: isMobile ? '100%' : 'auto' }}
             >
               <Keyboard size={16} />
               {t('settings.shortcuts.button', 'Keyboard shortcuts')}
@@ -493,7 +493,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           className="glass"
           style={{
             padding: cardPadding,
-            borderRadius: 'var(--radius-4)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
@@ -533,7 +532,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               type="button"
               onClick={handleCopyDavUrl}
               className="ui-secondary-action"
-              style={{ minWidth: isMobile ? '100%' : '140px', justifyContent: 'center' }}
+              style={{ minWidth: isMobile ? '100%' : '140px' }}
             >
               {davCopiedAt ? <Check size={16} /> : <Copy size={16} />}
               {davCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
@@ -542,7 +541,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         {smbStatus?.enabled && (
-          <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+          <section className="glass" style={{ padding: cardPadding }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
               <div style={{ minWidth: 0 }}>
                 <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
@@ -582,7 +581,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 type="button"
                 onClick={handleCopySmbPath}
                 className="ui-secondary-action"
-                style={{ minWidth: isMobile ? '100%' : '140px', justifyContent: 'center' }}
+                style={{ minWidth: isMobile ? '100%' : '140px' }}
               >
                 {smbCopiedAt ? <Check size={16} /> : <Copy size={16} />}
                 {smbCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
@@ -591,7 +590,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 type="button"
                 onClick={() => setSmbModalOpen(true)}
                 className="ui-secondary-action"
-                style={{ minWidth: isMobile ? '100%' : '200px', justifyContent: 'center' }}
+                style={{ minWidth: isMobile ? '100%' : '200px' }}
               >
                 <HardDrive size={16} />
                 {smbStatus.provisioned
@@ -602,7 +601,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </section>
         )}
 
-        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+        <section className="glass" style={{ padding: cardPadding }}>
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
           </h3>
@@ -612,7 +611,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
                 <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
               </button>
@@ -624,7 +623,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         {user?.is_admin && (
-          <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+          <section className="glass" style={{ padding: cardPadding }}>
             <UnifiedConfigForm
               mode="runtime"
               config={config as UnifiedConfig}
@@ -712,7 +711,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                           type="button"
                           onClick={() => setPhotoSettings((current) => current ? { ...current, mode } : current)}
                           className={photoSettings.mode === mode ? 'ui-primary-action' : 'ui-secondary-action'}
-                          style={{ minHeight: '34px', justifyContent: 'center' }}
+                          style={{ minHeight: '34px' }}
                         >
                           {mode === 'blacklist'
                             ? <X size={16} strokeWidth={3} style={{ color: 'var(--danger)' }} />
@@ -727,7 +726,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                       type="button"
                       onClick={loadPhotoSettings}
                       className="ui-secondary-action"
-                      style={{ justifyContent: 'center' }}
+
                     >
                       <RefreshCw size={16} />
                       {t('photos.buttons.refresh', 'Refresh')}
@@ -747,7 +746,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             style={{
                               minHeight: '42px',
                               borderRadius: 'var(--radius-2)',
-                              border: '1px solid var(--border-color)',
                               padding: 'var(--space-4)',
                               display: 'flex',
                               alignItems: 'center',

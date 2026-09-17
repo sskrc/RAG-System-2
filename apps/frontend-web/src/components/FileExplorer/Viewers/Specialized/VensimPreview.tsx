@@ -820,7 +820,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     <Activity size={15} />
                     <span className="vw-bar-title">{filename}</span>
                     {currentView && model && model.views.length > 1 && !narrow && <span className="vw-bar-note">{currentView.name}</span>}
-                    <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
+                    <div className="vw-bar-tabs">
                         <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                     </div>
                     <div className="vw-bar-actions">

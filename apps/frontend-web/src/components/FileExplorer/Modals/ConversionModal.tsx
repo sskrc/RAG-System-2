@@ -214,7 +214,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                     onClick={() => handleStart(true)}
                                     disabled={!!error}
                                     className="ui-primary-action"
-                                    style={{ padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-1)' }}
+                                    style={{ borderRadius: 'var(--radius-1)' }}
                                 >
                                     {t('conversion.buttons.save')} <Play size={14} />
                                 </button>

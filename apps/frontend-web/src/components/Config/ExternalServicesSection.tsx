@@ -117,9 +117,6 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
             className="glass"
             style={{
                 padding,
-                borderRadius: 'var(--radius-4)',
-                border: '1px solid var(--border-color)',
-                background: 'var(--surface-color)',
             }}
         >
             <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
@@ -205,7 +202,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                                     {t(`settings.externalServices.dataSent.features.${id}.sends`, DATA_SENT[id].fallbackSends)}
                                 </div>
                             </div>
-                            <label className="switch" title={name} style={{ flexShrink: 0 }}>
+                            <label className="switch" title={name}>
                                 <input
                                     type="checkbox"
                                     aria-label={name}

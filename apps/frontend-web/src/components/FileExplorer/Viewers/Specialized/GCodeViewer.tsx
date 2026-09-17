@@ -388,7 +388,6 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         style={{
                             flexDirection: 'column',
                             alignItems: 'stretch',
-                            gap: 'var(--space-4)',
                             padding: 'var(--space-5)',
                             whiteSpace: 'normal',
                             minWidth: compact ? '140px' : '180px',

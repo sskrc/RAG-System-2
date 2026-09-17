@@ -100,7 +100,7 @@ const SetupWizard: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 'var(--app-viewport-height)', width: '100%', overflowY: 'auto', background: 'var(--bg-color)' }}>
       <div style={{ margin: 'auto', padding: 'var(--space-12) var(--space-8)', width: '100%', maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <div className="glass" style={{ padding: 'var(--space-10)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)' }}>
+        <div className="glass" style={{ padding: 'var(--space-10)', width: '100%' }}>
           <div style={{ textAlign: 'center', marginBottom: 'var(--space-9)' }}>
             <h1 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)' }}>{t('setup.title')}</h1>
             <p style={{ color: 'var(--text-muted)' }}>{t('setup.subtitle')}</p>

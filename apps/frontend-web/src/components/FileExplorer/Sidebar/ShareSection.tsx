@@ -278,7 +278,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         className="glass-input"
-                                        style={{ width: '100%', fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)' }}
+                                        style={{ fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)' }}
                                     />
                                 )}
 
@@ -337,7 +337,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         onClick={handleCreate}
                                         disabled={creating}
                                         className="ui-primary-action"
-                                        style={{ minWidth: '160px', padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-3)' }}
+                                        style={{ minWidth: '160px', padding: 'var(--space-4) var(--space-5)' }}
                                     >
                                         {creating ? String(t('common.processing') || 'Processing...') : String(t('sidebar.createShareLink') || 'Create Share Link')}
                                     </button>
@@ -474,7 +474,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                             value={password}
                                             onChange={(e) => setPassword(e.target.value)}
                                             className="glass-input"
-                                            style={{ width: '100%', fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)' }}
+                                            style={{ fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)' }}
                                         />
                                     )}
                                 </div>
@@ -535,7 +535,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     <button
                                         onClick={() => setShowCreateForm(false)}
                                         className="ui-secondary-action"
-                                        style={{ flex: 1, padding: 'var(--space-4)', fontSize: 'var(--text-3)' }}
+                                        style={{ flex: 1, padding: 'var(--space-4)' }}
                                     >
                                         {String(t('common.cancel') || 'Cancel')}
                                     </button>
@@ -543,7 +543,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         onClick={handleCreate}
                                         disabled={creating}
                                         className="ui-primary-action"
-                                        style={{ flex: 1.5, padding: 'var(--space-4)', fontSize: 'var(--text-3)' }}
+                                        style={{ flex: 1.5, padding: 'var(--space-4)' }}
                                     >
                                         {creating ? String(t('common.processing') || 'Processing...') : String(t('sidebar.createShareLink') || 'Create Share Link')}
                                     </button>
@@ -557,7 +557,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             {isModal ? (
                                 <div style={{ padding: 'var(--space-4) 0' }} />
                             ) : Array.isArray(shares) && shares.length > 0 ? (
-                                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
+                                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                                     {shares.map((share, idx) => {
                                         const shortToken = share.token ? share.token.substring(0, 10).toUpperCase() : '???';
                                         return (

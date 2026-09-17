@@ -2820,14 +2820,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             placeholder={attachments.some((attachment) => attachment.kind === 'image') ? t('chat.placeholderImage') : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder')}
                             rows={1}
                             style={{
-                                width: '100%',
                                 padding: 'var(--space-5) var(--space-11) var(--space-5) var(--space-7)',
                                 borderRadius: 'var(--radius-3)',
                                 fontSize: 'var(--text-3)',
                                 transition: 'border-color var(--duration-base)',
                                 resize: 'none',
                                 lineHeight: 'var(--leading-normal)',
-                                minHeight: '46px'
+                                minHeight: '46px',
                             }}
                         />
                         <button

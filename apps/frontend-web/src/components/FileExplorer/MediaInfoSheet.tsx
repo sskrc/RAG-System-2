@@ -770,7 +770,6 @@ const FaceActionOverlay: React.FC<{
                         boxSizing: 'border-box',
                         padding: 'var(--space-4)',
                         borderRadius: 'var(--radius-3)',
-                        border: '1px solid var(--border-color)',
                         background: 'var(--panel-strong)',
                         boxShadow: 'var(--shadow-lg)',
                         overflowY: 'auto',
@@ -960,7 +959,7 @@ const FaceActionOverlay: React.FC<{
                         onClick={onClose}
                         disabled={busy}
                         aria-label={t('common.close', 'Close')}
-                        style={{ width: 34, height: 34, padding: 0, borderRadius: 'var(--radius-2)' }}
+                        style={{ width: 34, height: 34, padding: 0 }}
                     >
                         <X size={17} />
                     </button>
@@ -1080,7 +1079,7 @@ const FaceActionOverlay: React.FC<{
                                         'preview.mediaInfo.faceActions.searchPeople',
                                         'Search people',
                                     )}
-                                    style={{ width: '100%', paddingLeft: 'var(--space-9)' }}
+                                    style={{ paddingLeft: 'var(--space-9)' }}
                                     disabled={busy}
                                 />
                             </div>
@@ -1553,7 +1552,6 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         </div>
                         <div className="glass" style={{
                             padding: 'var(--space-5) var(--space-5) var(--space-4)',
-                            borderRadius: 'var(--radius-4)',
                             background: 'var(--surface-hover)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -1746,9 +1744,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         animate={{ y: 0, opacity: 1 }}
                         exit={{ y: '100%', opacity: 0.9 }}
                         transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-                        style={{
-                            pointerEvents: 'auto',
-                        }}
+
                         onClick={(e) => e.stopPropagation()}
                     >
                         {content}

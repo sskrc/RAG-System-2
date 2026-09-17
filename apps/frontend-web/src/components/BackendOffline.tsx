@@ -27,7 +27,6 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
         }}>
             <div className="glass" style={{
                 padding: 'var(--space-10)',
-                borderRadius: 'var(--radius-4)',
                 maxWidth: '500px',
                 width: '100%',
                 textAlign: 'center',

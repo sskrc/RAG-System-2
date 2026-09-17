@@ -135,8 +135,6 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                             style={{
                                 padding: 'var(--space-3) var(--space-5)',
                                 fontSize: 'var(--text-2)',
-                                fontWeight: 'var(--weight-semibold)',
-                                borderRadius: 'var(--radius-2)',
                             }}
                         >
                             {t('preview.v86.openDedicatedTab')}
@@ -180,9 +178,6 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         className="ui-primary-action"
                         style={{
                             padding: 'var(--space-5) var(--space-8)',
-                            fontSize: 'var(--text-3)',
-                            fontWeight: 'var(--weight-semibold)',
-                            borderRadius: 'var(--radius-2)',
                         }}
                     >
                         {t('preview.v86.openDedicatedTab')}

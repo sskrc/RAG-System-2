@@ -524,7 +524,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             {/* Footer */}
                             <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', background: 'var(--bar-sunken)' }}>
                                 <button onClick={onClose} style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', cursor: 'pointer', transition: 'all var(--duration-base)' }}>{t('common.cancel')}</button>
-                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: 'var(--text-3)' }}>
+                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action">
                                     {converting ? t('common.processing') : (<><span>{t('utaformatix.convertDownload')}</span><Download size={16} /></>)}
                                 </button>
                             </div>

@@ -66,8 +66,6 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     disabled
                     autoComplete="username"
                     style={{
-                        width: '100%',
-                        borderRadius: 'var(--radius-2)',
                         padding: 'var(--space-5) var(--space-6)',
                         fontSize: 'var(--text-3)',
                         opacity: 0.6,
@@ -85,8 +83,6 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         if (e.key === 'Escape') onClose();
                     }}
                     style={{
-                        width: '100%',
-                        borderRadius: 'var(--radius-2)',
                         padding: 'var(--space-5) var(--space-6)',
                         fontSize: 'var(--text-3)',
                     }}
@@ -109,7 +105,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         type="submit"
                         className="ui-primary-action"
                         disabled={!password || submitting}
-                        style={{ flex: 1, padding: 'var(--space-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', opacity: !password || submitting ? 0.6 : 1 }}
+                        style={{ flex: 1, padding: 'var(--space-4)', display: 'flex', opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
                         {t('settings.smb.enable_confirm', '有効化')}

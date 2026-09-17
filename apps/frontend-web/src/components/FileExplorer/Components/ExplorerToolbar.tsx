@@ -141,14 +141,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         title={t('explorer.newItem')}
                                         style={{
                                             padding: 'var(--space-4)',
-                                            border: '1px solid var(--border-color)',
                                             borderRadius: 'var(--radius-2)',
                                             color: 'var(--text-primary)',
                                             cursor: 'pointer',
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            background: 'var(--surface-hover)'
+                                            background: 'var(--surface-hover)',
                                         }}
                                     >
                                         <Plus size={18} />
@@ -217,14 +216,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         title={t('explorer.upload')}
                                         style={{
                                             padding: 'var(--space-4)',
-                                            border: '1px solid var(--border-color)',
                                             borderRadius: 'var(--radius-2)',
                                             color: 'var(--text-primary)',
                                             cursor: 'pointer',
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            background: 'var(--surface-hover)'
+                                            background: 'var(--surface-hover)',
                                         }}
                                     >
                                         <UploadCloud size={18} />
@@ -300,14 +298,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                 title={t('explorer.newItem')}
                                 style={{
                                     padding: 'var(--space-4)',
-                                    border: '1px solid var(--border-color)',
                                     borderRadius: 'var(--radius-2)',
                                     color: 'var(--text-primary)',
                                     cursor: 'pointer',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    background: 'var(--surface-hover)'
+                                    background: 'var(--surface-hover)',
                                 }}
                             >
                                 <Plus size={16} />
@@ -376,14 +373,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                 title={t('explorer.upload')}
                                 style={{
                                     padding: 'var(--space-4)',
-                                    border: '1px solid var(--border-color)',
                                     borderRadius: 'var(--radius-2)',
                                     color: 'var(--text-primary)',
                                     cursor: 'pointer',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    background: 'var(--surface-hover)'
+                                    background: 'var(--surface-hover)',
                                 }}
                             >
                                 <UploadCloud size={16} />
@@ -449,11 +445,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             onChange={(e) => onSearchChange(e.target.value)}
                             className="explorer-search-input glass-input"
                             style={{
-                                borderRadius: 'var(--radius-2)',
                                 padding: 'var(--space-4) var(--space-5)',
                                 paddingLeft: 'var(--space-9)',
                                 fontSize: 'var(--text-3)',
-                                width: '200px'
+                                width: '200px',
                             }}
                         />
                     </div>

@@ -1225,7 +1225,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           <div
             ref={folderDialogRef}
             className="modal-sheet"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: 'var(--radius-4)', border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
+            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
           >
             <div style={{
               display: 'flex',
@@ -1618,7 +1618,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   disabled={busy}
                   style={{
                     flex: 1,
-                    justifyContent: 'center',
                     padding: 'var(--space-4) var(--space-5)',
                   }}
                 >

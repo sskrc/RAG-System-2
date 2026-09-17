@@ -239,7 +239,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     onClick={handlePublish}
                                     disabled={creating}
                                     className="ui-primary-action"
-                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}
+                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', gap: 'var(--space-3)' }}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
@@ -264,7 +264,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     className="glass-input"
-                                    style={{ width: '100%', fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)' }}
+                                    style={{ fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)' }}
                                 />
                             )}
 
@@ -306,7 +306,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                         exit={{ opacity: 0, height: 0 }}
                         style={{ overflow: 'hidden' }}
                     >
-                        <div className="glass" style={{ padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                        <div className="glass" style={{ padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <input
                                     value={slug}
@@ -319,7 +319,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     onClick={handlePublish}
                                     disabled={creating}
                                     className="ui-primary-action"
-                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}
+                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', gap: 'var(--space-3)' }}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
@@ -337,7 +337,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             </AnimatePresence>
 
             {!isModal && entries.length > 0 && (
-                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
+                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                     {entries.map((p, idx) => {
                         const slugUpper = (p.slug || '').toString().substring(0, 10).toUpperCase();
                         return (

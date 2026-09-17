@@ -3352,8 +3352,10 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 /* Sidebar media: show play/pause button on hover */
+/* No `!important`: it was here to beat the element's own inline `transition`,
+   and that inline is gone (it said the same thing). */
 .sidebar-media-play-btn {
-  transition: opacity var(--duration-base) !important;
+  transition: opacity var(--duration-base);
 }
 
 *:hover>*>.sidebar-media-play-btn {

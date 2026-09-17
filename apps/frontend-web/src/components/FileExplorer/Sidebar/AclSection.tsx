@@ -38,9 +38,14 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                     onClick={onEdit}
                     className="glass"
                     style={{
-                        padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)', cursor: 'pointer',
-                        border: '1px solid var(--border-color)', background: 'var(--surface-hover)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)'
+                        padding: 'var(--space-2) var(--space-4)',
+                        borderRadius: 'var(--radius-1)',
+                        cursor: 'pointer',
+                        background: 'var(--surface-hover)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-secondary)',
                     }}
                     title={t('sidebar.editAcl')}
                 >

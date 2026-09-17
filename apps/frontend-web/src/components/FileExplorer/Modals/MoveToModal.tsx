@@ -148,7 +148,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                 <button
                     onClick={onClose}
                     className="ui-secondary-action"
-                    style={{ padding: 'var(--space-4) var(--space-7)' }}
+
                 >
                     {t('common.cancel')}
                 </button>
@@ -156,7 +156,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     disabled={selectedIno === null}
                     onClick={() => selectedIno !== null && onMove(selectedIno)}
                     className="ui-primary-action"
-                    style={{ padding: 'var(--space-4) var(--space-8)' }}
+
                 >
                     {t('moveModal.submit')}
                 </button>

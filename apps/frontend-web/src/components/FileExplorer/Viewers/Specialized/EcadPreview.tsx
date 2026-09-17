@@ -571,7 +571,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 </span>
             )}
             {kind === 'netlist' && (
-                <div className="vw-bar-tabs" style={{ display: 'flex', flexShrink: 0 }}>
+                <div className="vw-bar-tabs">
                     <ViewModeTabs
                         active={netTab}
                         stretch={narrow}

@@ -532,7 +532,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                        gutter is the dim one. The font size stays at --text-3 rather
                        than the class's --text-2 because HEX_ROW_HEIGHT and the 720px
                        minimum are measured against it. */
-                    <div className="vw-code" style={{ fontSize: 'var(--text-3)', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
+                    <div className="vw-code" style={{ lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
                         <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
                             {hexDumpRows.map((row) => (
                                 <div
@@ -566,7 +566,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                         )}
                     </div>
                 ) : (
-                    <div className="vw-code" style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', textAlign: 'left' }}>
+                    <div className="vw-code" style={{ lineHeight: 'var(--leading-normal)', textAlign: 'left' }}>
                         <div style={{ whiteSpace: 'pre-wrap', textAlign: 'left' }}>
                             {disasmText}
                         </div>

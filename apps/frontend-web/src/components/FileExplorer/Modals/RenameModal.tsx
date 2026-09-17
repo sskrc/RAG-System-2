@@ -79,8 +79,6 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     }}
                     aria-invalid={Boolean(errorState)}
                     style={{
-                        width: '100%',
-                        borderRadius: 'var(--radius-2)',
                         padding: 'var(--space-5) var(--space-6)',
                         fontSize: 'var(--text-3)',
                         borderColor: errorState ? 'var(--danger-border)' : undefined,

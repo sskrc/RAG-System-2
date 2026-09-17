@@ -253,7 +253,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 overflowY: 'auto',
                 borderRadius: 'var(--radius-2)',
                 padding: 'var(--space-3)',
-                border: '1px solid var(--border-color)',
                 background: 'var(--panel-strong)',
                 boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
@@ -385,7 +384,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 overflowY: 'auto',
                 borderRadius: 'var(--radius-2)',
                 padding: 'var(--space-3)',
-                border: '1px solid var(--border-color)',
                 background: 'var(--panel-strong)',
                 boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
@@ -490,7 +488,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
               title={t('photos.buttons.clearFilters', 'Clear filters')}
-              style={{ width: '42px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer' }}
+              style={{ width: '42px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer' }}
             >
               <X size={16} />
             </button>

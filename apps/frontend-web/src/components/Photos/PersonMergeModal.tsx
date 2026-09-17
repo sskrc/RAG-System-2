@@ -169,9 +169,7 @@ const PersonMergeModal: React.FC<{
                     placeholder={t('photos.personView.mergeSearch', 'Search people')}
                     style={{
                       paddingLeft: 'var(--space-9)',
-                      background: 'var(--surface-hover)',
                       borderColor: 'var(--border-color)',
-                      color: 'var(--text-primary)',
                     }}
                   />
                 </div>
