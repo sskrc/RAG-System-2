@@ -475,6 +475,161 @@ describe('every class name resolves to a rule', () => {
 });
 
 /* -------------------------------------------------------------------------
+   Responsive rules an inline style defeats.
+
+   The check above only looks at `:hover` / `:focus` / `:active`, because those
+   were the states the class vocabulary existed to carry. A `@media` rule is
+   just as easy to defeat and just as silent: inline beats a class at every
+   width, so a narrow-screen override lands only if it carries `!important`.
+
+   That `!important` is applied by hand, per declaration, and the misses are
+   invisible. All three found when this was written sat in a rule whose
+   *neighbouring* declaration had it -- `.full-preview-shell` overrode
+   `border-radius` but not `flex-basis`, `.full-preview-header` overrode
+   `padding` but not `gap`. Nineteen more declarations were alive only because
+   someone had remembered.
+
+   `@container` counts too: it is the same specificity story measured against
+   a container instead of the viewport.
+   ------------------------------------------------------------------------- */
+
+type Rule = { file: string; at: number; where: string; selectors: string; declarations: string };
+
+/** Rules inside a width-conditioned at-rule, and the unconditioned ones. */
+const responsiveRules: Rule[] = [];
+const baseRules: Rule[] = [];
+for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+    const css = stripComments(file.text);
+    const open: string[] = [];
+    let head = '';
+    let at = 0;
+    while (at < css.length) {
+        const char = css[at];
+        if (char === '{') {
+            const prelude = head.trim();
+            head = '';
+            if (prelude.startsWith('@')) {
+                open.push(prelude);
+                at += 1;
+                continue;
+            }
+            let end = at + 1;
+            let depth = 1;
+            while (end < css.length && depth > 0) {
+                if (css[end] === '{') depth += 1;
+                else if (css[end] === '}') depth -= 1;
+                end += 1;
+            }
+            const conditions = open.filter((rule) => /^@(media|container)\b/.test(rule) && /width/.test(rule));
+            const rule = {
+                file: file.path,
+                at,
+                where: `${file.path} ${conditions.join(' && ')}`,
+                selectors: prelude,
+                declarations: css.slice(at + 1, end - 1),
+            };
+            if (conditions.length) responsiveRules.push(rule);
+            else if (!open.length) baseRules.push(rule);
+            at = end;
+            continue;
+        }
+        if (char === '}') {
+            open.pop();
+            head = '';
+            at += 1;
+            continue;
+        }
+        head += char;
+        at += 1;
+    }
+}
+
+/** class -> property -> the rule that sets it without `!important`. */
+const defeatableProps = new Map<string, Map<string, string>>();
+for (const rule of responsiveRules) {
+    for (const selector of rule.selectors.split(',')) {
+        const one = selector.trim();
+        // An interactive rule is the check above's subject, not this one's.
+        if (INTERACTIVE.test(one)) continue;
+        const subject = withoutNegations(subjectOf(one));
+        const classes = classesIn(subject);
+        if (!classes.length) continue;
+        for (const declaration of rule.declarations.split(';')) {
+            const colon = declaration.indexOf(':');
+            if (colon < 0) continue;
+            const property = declaration.slice(0, colon).trim();
+            if (!/^[a-z][a-z-]*$/.test(property)) continue;
+            // `!important` wins over inline, so those declarations are safe.
+            if (/!important/.test(declaration)) continue;
+            for (const cls of classes) {
+                const at = defeatableProps.get(cls) ?? new Map<string, string>();
+                at.set(property, `${rule.where} ${one}`);
+                defeatableProps.set(cls, at);
+            }
+        }
+    }
+}
+
+describe('inline styles do not defeat responsive rules', () => {
+    it('reads the at-rules it claims to check', () => {
+        // Floors under the counts on 2026-09-17 (44 rules, 20 classes). A
+        // parser that matches nothing reports a clean result -- the first
+        // draft of this block did exactly that, because a regex escape had
+        // been eaten on the way into the file.
+        expect(responsiveRules.length).toBeGreaterThan(30);
+        expect(defeatableProps.size).toBeGreaterThan(15);
+    });
+
+    it('puts the resting value above the override that tightens it', () => {
+        // The other way a `@media` declaration dies. Both are one class deep,
+        // so at equal specificity the later rule wins -- a resting value
+        // written *after* the narrow-screen block defeats it just as
+        // thoroughly as an inline style, and reads as correct in the file.
+        //
+        // Only an identical selector is compared, which is the subset where
+        // the conflict is certain rather than guessed at.
+        const normalise = (selector: string) => selector.trim().replace(/\s+/g, ' ');
+        const settable = (rule: Rule) =>
+            rule.declarations
+                .split(';')
+                .map((declaration) => ({
+                    property: declaration.slice(0, declaration.indexOf(':')).trim(),
+                    important: /!important/.test(declaration),
+                }))
+                .filter(({ property }) => /^[a-z][a-z-]*$/.test(property));
+        const outranked = responsiveRules.flatMap((rule) =>
+            rule.selectors.split(',').flatMap((selector) =>
+                settable(rule)
+                    .filter(({ important }) => !important)
+                    .flatMap(({ property }) =>
+                        baseRules
+                            .filter(
+                                (later) =>
+                                    later.file === rule.file &&
+                                    later.at > rule.at &&
+                                    later.selectors.split(',').some((other) => normalise(other) === normalise(selector)) &&
+                                    settable(later).some((declaration) => declaration.property === property),
+                            )
+                            .map(() => `${normalise(selector)} {${property}} in ${rule.where} <- a later rule in the same file`),
+                    ),
+            ),
+        );
+        expect([...new Set(outranked)].sort()).toEqual([]);
+    });
+
+    it('has no responsive declaration an inline style overrides', () => {
+        const defeated = elements.flatMap((el) =>
+            el.classes.flatMap((cls) =>
+                [...(defeatableProps.get(cls) ?? [])]
+                    .filter(([property]) => el.styleKeys.some((key) => shadows(property, key)))
+                    .map(([property, where]) => `${el.path}:${el.line} .${cls} {${property}} <- inline  [${where}]`),
+            ),
+        );
+        expect(defeated.sort()).toEqual([]);
+    });
+});
+
+/* -------------------------------------------------------------------------
    ...and the other direction: a rule nobody uses.
 
    The check above holds a `className` to a rule. Nothing held a rule to a

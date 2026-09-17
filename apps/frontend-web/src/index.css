@@ -1789,6 +1789,26 @@ input[type='range']:focus-visible::-moz-range-thumb {
   background: var(--text-muted);
 }
 
+/* ---------------------------------------------------------------------------
+   Full-screen preview: the resting values the narrow-screen blocks below
+   tighten.
+
+   These two were inline until 2026-09-17, where they beat `@media` at every
+   width and the tightening below silently did nothing. They sit *above* the
+   responsive blocks on purpose: both are one class deep, so at equal
+   specificity the later rule wins, and putting them after would defeat the
+   override a second way. `styleConventions.test.ts` checks both directions.
+   --------------------------------------------------------------------------- */
+
+.full-preview-header {
+  gap: var(--space-6);
+}
+
+/** Lets the title and meta ellipsize inside the flex row, at every width. */
+.full-preview-file-info {
+  min-width: 0;
+}
+
 /* Responsive Mobile Layout */
 @media (max-width: 1024px) {
 
@@ -1921,8 +1941,10 @@ input[type='range']:focus-visible::-moz-range-thumb {
     gap: 0 !important;
   }
 
+  /* No `flex-basis` here: the element inlines `flex: 1`, which beats a class
+     at every width, and at this width `.full-preview-nav` is gone -- the shell
+     is the only flex child, so growing is all it needs. */
   .full-preview-shell {
-    flex-basis: 100%;
     min-width: 0;
     border-radius: 0 !important;
   }
@@ -1939,10 +1961,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
   .full-preview-header {
     padding: var(--space-5) var(--space-6) !important;
     gap: var(--space-5);
-  }
-
-  .full-preview-file-info {
-    min-width: 0;
   }
 
   /* The ellipsis itself comes from `.ui-text-ellipsis` on the element, at every

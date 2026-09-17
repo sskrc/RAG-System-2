@@ -1399,12 +1399,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             overflow: 'hidden', userSelect: 'none'
                         }}
                     >
-                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: 'var(--bar-sunken)' }}>
+                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', background: 'var(--bar-sunken)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
                                 </div>
-                                <div className="full-preview-file-info" style={{ minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
+                                <div className="full-preview-file-info" style={{ flex: '1 1 auto', overflow: 'hidden' }}>
                                     <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{actualFilename}</h3>
                                     <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
                                 </div>
