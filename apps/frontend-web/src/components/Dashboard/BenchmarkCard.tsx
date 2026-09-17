@@ -420,8 +420,10 @@ const BenchmarkCard: React.FC<{
                                                         background: active
                                                             ? color
                                                             : 'var(--surface-active)',
+                                                        // color-mix, not `${color}33`: the ramp is a token now,
+                                                        // and a hex suffix on `var(--perf-n)` is not a colour.
                                                         boxShadow: active
-                                                            ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
+                                                            ? `0 0 0 1px color-mix(in srgb, ${color} 20%, transparent), 0 0 10px color-mix(in srgb, ${color} 13%, transparent)`
                                                             : 'none',
                                                     }}
                                                 />

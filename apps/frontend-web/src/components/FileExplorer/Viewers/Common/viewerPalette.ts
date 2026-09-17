@@ -70,9 +70,9 @@ export const PAPER = {
     /** `--border-color` */
     rule: 'rgba(15, 23, 42, 0.12)',
     /** `--bg-color`: the mat a page sits on when it does not fill the frame. */
-    mat: '#f6f7fb',
+    mat: '#eef1f7',
     /** `--bg-inset`: a tinted block inside the page (a code cell, a table head). */
-    inset: '#eceef4',
+    inset: '#e4e8f2',
     /** `--accent-primary` */
     link: '#4f46e5',
 } as const;

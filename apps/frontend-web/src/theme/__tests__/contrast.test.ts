@@ -130,6 +130,15 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     { fg: '--text-primary', bg: '--bg-elevated', min: 4.5 },
     { fg: '--text-secondary', bg: '--bg-elevated', min: 3 },
     { fg: '--text-muted', bg: '--bg-elevated', min: 3 },
+    // A well sunk below the page (a segmented track, a breadcrumb strip, a
+    // code block). Here because --bg-inset is the token most likely to be
+    // darkened again the next time the light theme wants more separation, and
+    // darkening it takes the muted label down with it: the 2026-09-17 pass
+    // moved it one step and left this pair at 4.33:1 in the running app.
+    // 4.3 is where dark already sits (light is at 4.87) - the usual rule here,
+    // that the bar is the palette's current worst rather than a target.
+    { fg: '--text-muted', bg: '--bg-inset', min: 4.3 },
+    { fg: '--text-primary', bg: '--bg-inset', min: 4.5 },
     // The surfaces are translucent, so they are composited over the page
     // first — this is where `color: white` on `--surface-hover` went wrong.
     { fg: '--text-primary', bg: '--surface-hover', min: 4.5 },
@@ -149,6 +158,18 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     { fg: '--on-solid', bg: '--warning-solid-hover', min: 4.5 },
     // Tinted accent chips.
     { fg: '--text-on-accent', bg: '--accent-primary', min: 2 },
+    // A status colour printed on its own wash - which is what a chip is, and
+    // the shape almost every status in this UI takes (log actions, service
+    // health, benchmark verdicts). Light measured 4.14 / 4.38 for danger and
+    // warning before the palette moved on 2026-09-17; dark was already 5.9 and
+    // 8.9, because a light ink on a dark wash has far more room to work in.
+    { fg: '--danger', bg: '--danger-soft', min: 4.5 },
+    { fg: '--warning', bg: '--warning-soft', min: 4.5 },
+    { fg: '--success', bg: '--success-soft', min: 4.5 },
+    { fg: '--info', bg: '--info-soft', min: 4.5 },
+    // The accent has its own ink for this job, because --accent-primary reads
+    // dim inside its own tint.
+    { fg: '--accent-on-soft', bg: '--accent-soft', min: 4.5 },
 ];
 
 describe.each([...palettes])('%s theme', (themeName, tokens) => {

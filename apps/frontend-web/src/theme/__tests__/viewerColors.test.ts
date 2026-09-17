@@ -104,9 +104,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
     'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
 
-    // Data.
-    'components/Dashboard/benchmarkPerformance.ts': 'the red-to-green ramp a benchmark score is plotted on',
-
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.
     'components/Markdown/GrowiMarkdownPreview.tsx': "mermaid's themeVariables, one set per color scheme",

@@ -881,11 +881,15 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         padding: isRoot ? 'var(--space-6) var(--space-7)' : node.important ? 'var(--space-5) var(--space-6)' : 'var(--space-5)',
                         borderRadius: isRoot ? 'var(--radius-4)' : 'var(--radius-3)',
                         border: isRoot ? '1px solid var(--info-border)' : `1px solid ${palette.border}`,
+                        /* An important node is marked by its border and glow, not by
+                           carrying the status wash as a fill: the health chip inside
+                           it is already that wash, and the two stacked put the chip's
+                           label under AA in the light theme (4.10:1 measured). The
+                           benchmark cards beside this one were already built this way
+                           - surface + coloured border. */
                         background: isRoot
                             ? 'linear-gradient(180deg, var(--info-soft) 0%, var(--surface-color) 100%)'
-                            : node.important
-                                ? `${palette.background}`
-                                : 'var(--surface-color)',
+                            : 'var(--surface-color)',
                         boxShadow: isRoot
                             ? '0 18px 40px var(--info-soft)'
                             : node.important
@@ -1701,8 +1705,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                             background: active
                                                                                 ? color
                                                                                 : 'var(--surface-active)',
+                                                                            // color-mix, not `${color}33`: the ramp is a token
+                                                                            // now, and a hex suffix on `var(--perf-n)` is not
+                                                                            // a colour.
                                                                             boxShadow: active
-                                                                                ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
+                                                                                ? `0 0 0 1px color-mix(in srgb, ${color} 20%, transparent), 0 0 10px color-mix(in srgb, ${color} 13%, transparent)`
                                                                                 : 'none',
                                                                         }}
                                                                     />

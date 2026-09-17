@@ -1,4 +1,9 @@
-export const BENCHMARK_PERFORMANCE_COLORS = ['#f87171', '#f59e0b', '#84cc16', '#22c55e'] as const;
+export const BENCHMARK_PERFORMANCE_COLORS = [
+    'var(--perf-1)',
+    'var(--perf-2)',
+    'var(--perf-3)',
+    'var(--perf-4)',
+] as const;
 
 export interface BenchmarkPerformanceEntryLike {
     key: string;

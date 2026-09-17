@@ -234,22 +234,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         setActiveTab(item.id);
                                         setIsOpen(false); // Auto-close on mobile
                                     }}
-                                    style={{
-                                        width: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-5)',
-                                        padding: 'var(--space-5) var(--space-6)',
-                                        border: 'none',
-                                        background: isActive ? 'var(--surface-color)' : 'transparent',
-                                        color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        borderRadius: 'var(--radius-3)',
-                                        cursor: 'pointer',
-                                        transition: 'var(--transition-smooth)',
-                                        marginBottom: 'var(--space-2)',
-                                        fontWeight: isActive ? 'var(--weight-semibold)' : 'var(--weight-normal)',
-                                        textAlign: 'left'
-                                    }}
+                                    className={`ui-nav-item${isActive ? ' is-active' : ''}`}
                                 >
                                     <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
                                     <span>{item.label}</span>
@@ -278,22 +263,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         setActiveTab(item.id);
                                         setIsOpen(false); // Auto-close on mobile
                                     }}
-                                    style={{
-                                        width: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-5)',
-                                        padding: 'var(--space-5) var(--space-6)',
-                                        border: 'none',
-                                        background: isActive ? 'var(--surface-color)' : 'transparent',
-                                        color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        borderRadius: 'var(--radius-3)',
-                                        cursor: 'pointer',
-                                        transition: 'var(--transition-smooth)',
-                                        marginBottom: 'var(--space-2)',
-                                        fontWeight: isActive ? 'var(--weight-semibold)' : 'var(--weight-normal)',
-                                        textAlign: 'left'
-                                    }}
+                                    className={`ui-nav-item${isActive ? ' is-active' : ''}`}
                                 >
                                     <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
                                     <span>{item.label}</span>

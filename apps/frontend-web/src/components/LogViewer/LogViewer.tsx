@@ -17,6 +17,14 @@ interface AuditEntry {
 
 const KNOWN_ACTIONS = new Set(['UPLOAD', 'LOOKUP', 'DELETE', 'START', 'ERROR', 'STOP']);
 
+/* One string for the header and the rows: they have to agree, and they did not
+   once the action column was widened on only one of them. The action track was
+   100px, which UPSERT_DONE and PATH_RESOLVE overran - a grid item does not clip
+   on its own, so the chip printed straight over the path beside it. The track
+   is wider now AND the chip ellipsizes, because the next action name added to
+   the backend will overrun any width chosen here. */
+const LOG_COLUMNS = '120px 80px 110px 136px 1fr 100px';
+
 const parseServiceAction = (log: AuditEntry): { service: string; action: string } => {
     const serviceInDetail = log.detail?.match(/(?:^|;\s*)service=([^;]+)/)?.[1]?.trim();
     const actionUpper = (log.action || '').toUpperCase().trim();
@@ -187,7 +195,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             <div className="glass ui-list-panel">
                 <div className="ui-list-header" style={{
                     display: 'grid',
-                    gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
+                    gridTemplateColumns: LOG_COLUMNS,
                     padding: 'var(--space-6) var(--space-8)',
                     borderBottom: '1px solid var(--border-color)',
                 }}>
@@ -217,14 +225,12 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 key={log.id ?? `${String(log.timestamp)}-${log.uid}-${log.path}-${i}`}
                                 initial={{ opacity: 0, x: -10 }}
                                 animate={{ opacity: 1, x: 0 }}
-                                className="ui-list-row"
+                                className="ui-list-row ui-hover-soft"
                                 style={{
                                     display: 'grid',
-                                    gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
+                                    gridTemplateColumns: LOG_COLUMNS,
                                     padding: 'var(--space-5) var(--space-6)',
-                                    background: 'var(--surface-color)',
                                 }}
-                                whileHover={{ background: 'var(--surface-color)' }}
                             >
                                 <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <Clock size={12} />
@@ -237,8 +243,8 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
                                     {service}
                                 </div>
-                                <div>
-                                    <span style={{
+                                <div style={{ minWidth: 0, display: 'flex' }}>
+                                    <span className="ui-text-ellipsis" title={action} style={{
                                         padding: 'var(--space-1) var(--space-4)',
                                         borderRadius: 'var(--radius-1)',
                                         fontSize: 'var(--text-2)',
