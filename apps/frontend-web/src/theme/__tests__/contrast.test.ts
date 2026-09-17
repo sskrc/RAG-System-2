@@ -129,7 +129,17 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     { fg: '--text-primary', bg: '--bg-color', min: 4.5 },
     { fg: '--text-primary', bg: '--bg-elevated', min: 4.5 },
     { fg: '--text-secondary', bg: '--bg-elevated', min: 3 },
-    { fg: '--text-muted', bg: '--bg-elevated', min: 3 },
+    // Muted was at 3 here, on the premise that it is incidental text. It is
+    // not: 395 call sites, and the ones that matter are 12px figures and 10px
+    // labels. Dark measured 4.02 against this ground and 3.46 against a second
+    // surface before the palette moved on 2026-09-17.
+    { fg: '--text-muted', bg: '--bg-elevated', min: 4.5 },
+    // One surface deep - the darkest ground a single token pair can express,
+    // and the shape a hovered row with muted metadata takes. --surface-active
+    // is deliberately NOT here: light sits at 4.31 on it and the running app
+    // produces zero violations of that pair, so holding it would move a
+    // palette to satisfy a combination that does not occur.
+    { fg: '--text-muted', bg: '--surface-hover', min: 4.5 },
     // A well sunk below the page (a segmented track, a breadcrumb strip, a
     // code block). Here because --bg-inset is the token most likely to be
     // darkened again the next time the light theme wants more separation, and
@@ -156,8 +166,12 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     // ...and their hover states, added with the hover utilities.
     { fg: '--on-solid', bg: '--danger-solid-hover', min: 4.5 },
     { fg: '--on-solid', bg: '--warning-solid-hover', min: 4.5 },
-    // Tinted accent chips.
-    { fg: '--text-on-accent', bg: '--accent-primary', min: 2 },
+    /* `--text-on-accent` on `--accent-primary` was here at min 2, and that is
+       what let `.ui-primary-action` - the app's main button - ship a white
+       label at 2.98:1 in dark. The pair is gone rather than raised, because
+       raising it would push `--accent-primary` darker, and that token's other
+       job is being the INK on a dark page (#818cf8 on #05060a = 5.26:1).
+       A fill uses `--accent-solid`, which the block above holds at 4.5. */
     // A status colour printed on its own wash - which is what a chip is, and
     // the shape almost every status in this UI takes (log actions, service
     // health, benchmark verdicts). Light measured 4.14 / 4.38 for danger and

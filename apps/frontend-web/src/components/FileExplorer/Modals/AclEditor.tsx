@@ -262,7 +262,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         disabled={loading}
                         style={{
                             padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)',
-                            background: 'var(--accent-primary)', border: 'none',
+                            background: 'var(--accent-solid)', border: 'none',
                             color: 'var(--text-on-accent)', cursor: loading ? 'not-allowed' : 'pointer',
                             display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                         }}

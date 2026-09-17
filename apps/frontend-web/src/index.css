@@ -226,7 +226,18 @@
 
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  /* Lightened from #64748b (slate-500) on 2026-09-17. "Muted" is not the same
+     as "incidental": these 395 call sites include measured figures and path
+     explanations at 12px and 10px, and slate-500 cleared only 3.46 - 4.26:1
+     against the four grounds this app actually composites - under AA on all of
+     them, including the bare page. Which ground a call site lands on is decided
+     by its ancestors, not by the call site, so the token is the only single
+     point that can fix it.
+     The value is `--syntax-comment`'s, deliberately: quiet text on a dark
+     ground is the same job, and picking a near-miss instead would only hide
+     that. `#72829a` was the nearer step and still missed the two-surface
+     ground at 4.36. `contrast.test.ts` holds it now. */
+  --text-muted: #7d8ba3;
   --text-on-accent: #ffffff;
 
   --accent-primary: #818cf8;
@@ -1321,11 +1332,16 @@ input[type='range']:focus-visible::-moz-range-thumb {
   cursor: pointer;
 }
 
+/* Fill, so `--accent-solid` and not `--accent-primary`. The two are the same
+   value in light; in dark `--accent-primary` is the INK for a dark ground
+   (#818cf8, 5.26:1 on the page) and a white label on it measured 2.98:1 - the
+   app's main button, under AA, for as long as both themes have existed.
+   `contrast.test.ts` had the pair at min 2, which is what let it stand. */
 .ui-primary-action {
   padding: var(--space-4) var(--space-8);
   border: none;
   border-radius: var(--radius-2);
-  background: var(--accent-primary);
+  background: var(--accent-solid);
   color: var(--text-on-accent);
   font-size: var(--text-3);
   font-weight: var(--weight-semibold);
@@ -1730,10 +1746,12 @@ input[type='range']:focus-visible::-moz-range-thumb {
   white-space: nowrap;
 }
 
+/* A fill too - see `.ui-primary-action`. The glyph on it is a non-text control,
+   which WCAG puts at 3:1; `--accent-primary` gave it 2.98. */
 .ui-playback-toggle {
   border: none;
   border-radius: 50%;
-  background: var(--accent-primary);
+  background: var(--accent-solid);
   color: var(--text-on-accent);
   display: inline-flex;
   align-items: center;

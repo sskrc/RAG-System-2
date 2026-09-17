@@ -328,19 +328,34 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                     }}
                                 >
                                     {rect.w > 2 && rect.h > 1 && (
+                                        /* The label carries its own ground, the way a caption over a
+                                           photograph does. Measured over the ten fills below, with the
+                                           cushion gradient and the cell opacity in place: white ink
+                                           cleared AA on only two of them (2.16 - 3.75:1 on the rest),
+                                           and picking the ink per fill does not rescue it either - the
+                                           gradient moves the ground so far ACROSS one label that the
+                                           four saturated mid-tones (violet, pink, blue, red) reach
+                                           neither 4.5 white nor 4.5 dark. The only thing left is to
+                                           flatten the ground.
+                                           Stops, not a flat fill: a hard black bar on every rectangle
+                                           reads as chrome. The glyphs are 10px inside a ~14px strip, so
+                                           the alpha is held past them and only the bottom edge fades -
+                                           worst case under a glyph is 6.2:1. */
                                         <div style={{
                                             padding: 'var(--space-1)',
                                             textAlign: 'left',
                                             pointerEvents: 'none',
                                             flexShrink: 0,
-                                            background: isDir ? 'rgba(255,255,255,0.03)' : 'transparent',
+                                            background: 'linear-gradient(to bottom, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0) 100%)',
+                                            /* Kept for directories only: it divides the label from the
+                                               child rectangles nested under it, which is a different
+                                               job from giving the text a ground. */
                                             borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none',
                                             lineHeight: 'var(--leading-none)'
                                         }}>
-                                            {/* White plus a shadow rather than a token: the ground is
-                                                whichever of the eight fills above this rectangle drew,
-                                                so no single foreground clears AA on all of them - on the
-                                                unknown-extension slate it is 2.56:1 (remaining.md 37). */}
+                                            {/* Still white, and now that is measurable: the scrim above
+                                               makes one ink correct on every fill. The shadow stays as
+                                               cover for the fading bottom edge. */}
                                             <div className="ui-text-ellipsis" style={{
                                                 fontSize: 'var(--text-1)',
                                                 fontWeight: isDir ? 'var(--weight-semibold)' : 'var(--weight-bold)',

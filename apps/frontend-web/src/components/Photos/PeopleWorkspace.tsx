@@ -876,7 +876,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             display: 'grid',
             placeItems: 'center',
             color: 'var(--text-on-accent)',
-            background: 'var(--accent-primary)',
+            background: 'var(--accent-solid)',
             border: '3px solid var(--surface-color)',
             boxShadow: 'var(--shadow-md)',
             transform: 'translate(-50%, -65%)',
@@ -1131,7 +1131,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   display: 'grid',
                   placeItems: 'center',
                   color: 'var(--text-on-accent)',
-                  background: 'var(--accent-primary)',
+                  background: 'var(--accent-solid)',
                   border: '3px solid var(--surface-color)',
                   boxShadow: 'var(--shadow-md)',
                   transform: 'translate(-50%, -65%)',
@@ -1281,7 +1281,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   placeItems: 'center',
                   flex: '0 0 auto',
                   color: 'var(--text-on-accent)',
-                  background: 'var(--accent-primary)',
+                  background: 'var(--accent-solid)',
                 }}>
                   <Folder size={18} />
                 </span>
@@ -1342,7 +1342,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           display: 'grid',
                           placeItems: 'center',
                           color: 'var(--text-on-accent)',
-                          background: 'var(--accent-primary)',
+                          background: 'var(--accent-solid)',
                           cursor: busy || !groupNameDraft.trim() ? 'default' : 'pointer',
                           opacity: busy || !groupNameDraft.trim() ? 0.5 : 1,
                           flex: '0 0 auto',

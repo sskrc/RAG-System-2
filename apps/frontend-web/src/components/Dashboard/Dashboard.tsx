@@ -1229,7 +1229,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     top: 0,
                                                     left: 0,
                                                     padding: 'var(--space-2) var(--space-5)',
-                                                    background: 'var(--accent-primary)',
+                                                    background: 'var(--accent-solid)',
                                                     color: 'var(--text-on-accent)',
                                                     fontSize: 'var(--text-1)',
                                                     fontWeight: 'var(--weight-bold)',
@@ -1306,7 +1306,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             {t('dashboard.queueMonitor.chatPriority')}
                                         </span>
                                     )}
-                                    <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-primary)', color: 'var(--text-on-accent)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)' }}>
+                                    <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-solid)', color: 'var(--text-on-accent)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)' }}>
                                         {t('dashboard.queueMonitor.activeCount', {
                                             count: (queueStatus?.queues || []).reduce((sum, q) => sum + q.pending + q.deferred + q.running, 0),
                                         })}
@@ -1348,7 +1348,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 key={q.queue}
                                                 style={{
                                                     padding: 'var(--space-5)',
-                                                    background: state === 'running' ? 'var(--success-soft)' : 'var(--surface-color)',
+                                                    /* The run state is said by the border and by the chip
+                                                       inside; the card does not also take the wash as a
+                                                       fill. Same call as the topology nodes above, and
+                                                       here it is also what the muted figures inside need:
+                                                       on `--success-soft` in dark they measured 3.30:1,
+                                                       and `--text-secondary` would still only reach 4.44. */
+                                                    background: 'var(--surface-color)',
                                                     border: `1px solid ${state === 'running' ? 'var(--success-border)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
                                                     borderRadius: 'var(--radius-3)',
                                                     display: 'flex',
@@ -1417,7 +1423,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                     <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', flex: 1 }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', flexShrink: 0 }}>
+                                                                    {/* secondary, not muted: this row keeps its
+                                                                        --success-soft wash (it is what separates a
+                                                                        running task from a pending one), and muted
+                                                                        on that wash measures 4.12:1 in dark. */}
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-secondary)', flexShrink: 0 }}>
                                                                         {formatQueueDuration(task.running_seconds)}
                                                                         {(task.attempts || 0) > 1 ? ` · ${t('dashboard.queueMonitor.attempt', { count: task.attempts })}` : ''}
                                                                     </span>
@@ -1550,7 +1560,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 </span>
                                 <span style={{
                                     fontSize: 'var(--text-2)',
-                                    background: 'var(--accent-primary)',
+                                    background: 'var(--accent-solid)',
                                     color: 'var(--text-on-accent)',
                                     padding: 'var(--space-1) var(--space-4)',
                                     borderRadius: 'var(--radius-2)'
@@ -1737,7 +1747,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </h3>
                             <span style={{
                                 fontSize: 'var(--text-2)',
-                                background: 'var(--accent-primary)',
+                                background: 'var(--accent-solid)',
                                 color: 'var(--text-on-accent)',
                                 padding: 'var(--space-1) var(--space-4)',
                                 borderRadius: 'var(--radius-2)'
@@ -1830,7 +1840,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </h3>
                             <span style={{
                                 fontSize: 'var(--text-2)',
-                                background: 'var(--accent-primary)',
+                                background: 'var(--accent-solid)',
                                 color: 'var(--text-on-accent)',
                                 padding: 'var(--space-1) var(--space-4)',
                                 borderRadius: 'var(--radius-2)'

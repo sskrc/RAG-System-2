@@ -169,7 +169,11 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                     <ShieldAlert size={16} />
                     {t('settings.externalServices.dataSent.title', 'Features that send data to external services')}
                 </h4>
-                <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', margin: 'var(--space-3) 0 var(--space-2)' }}>
+                {/* --text-secondary, not --text-muted: this panel's wash is
+                    load-bearing (it is a warning about data leaving the system),
+                    so it stays - and muted on it measures 3.97:1 in dark. Body
+                    text inside a tinted notice is not muted text. */}
+                <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)', margin: 'var(--space-3) 0 var(--space-2)' }}>
                     {t(
                         'settings.externalServices.dataSent.description',
                         'Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.'
@@ -188,7 +192,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                         >
                             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                                 <div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{name}</div>
-                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
                                     {t('settings.externalServices.dataSent.destination', 'Destination')}:{' '}
                                     {host ? (
                                         <code>{host}</code>
