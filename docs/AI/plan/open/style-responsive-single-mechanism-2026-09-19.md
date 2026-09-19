@@ -42,7 +42,7 @@
 | 段 | 内容 | 規模 | 状態 |
 | --- | --- | --- | --- |
 | 1 | 番人 2 本: `GUARDED_CLASSES` に 8 クラス / `:root` の非色トークンにも読み手検査 (`!important` の検査は段 2 の最後に入れる) | 検査 1 + 登録 8 | ✅ 2026-09-19 |
-| 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | |
+| 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | ✅ 2026-09-19 |
 | 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | |
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | |
@@ -88,6 +88,31 @@
 (0 → 本来の値)。変わってよいかは実画面で見て決める。
 
 **描画を変えない**が原則。例外は上の「JS を殺している 1」(CSS が勝っている現状を残す)。
+
+**✅ 2026-09-19**。`index.css` の `!important` は **53 → 0** (`@media` 外の 7 も含めて全部消えた)。
+消し方は 3 種類ではなく 4 種類だった:
+
+| 種類 | 数 | 処理 |
+| --- | --- | --- |
+| インライン静的宣言と戦っていた | 20 | 休息ルールへ (`.sidebar-drawer` / `.file-list-header` / `.explorer-*` / `.full-preview-*` を新設、`.app-main` / `.file-list-cell-size` に追記) |
+| JS 三項を殺していた (`.explorer-header margin-bottom`) | 1 | 三項を消し、CSS の値を休息 24px / ≤1024 で 16px に |
+| **要素が狭い幅では描画されない** (`.explorer-toolbar-right` と子孫 3 つ) | 6 | ルールごと削除。クラス名も呼び出し側から外した (定義が無いと `styleConventions` が落ちる) |
+| 対応するインラインが無い | 19 | `!important` を外すだけ。`.full-preview-overlay>div` は `.full-preview-shell` に、`.full-preview-nav` の基底ルールは `@media` の**手前**に移動 (後ろにあったから `!important` が要った) |
+
+`@media` 外の 7 は「状態を表すインラインに勝つため」で、状態をクラスにした:
+`.photo-picker-option.is-selected` / `.photo-calendar-day.is-selected` / `.sidebar-media-play-btn.is-playing`。
+`.media-info-person-chip` は休息の 13 宣言を全部クラスへ。`.glass-input:focus` は
+インラインの `borderColor` が 3 箇所あったが、2 つは条件付き `undefined` (React が落とす) で
+1 つは同値の重複 (`PersonMergeModal`) だったので外すだけで済んだ。
+
+`header { … !important }` (要素セレクタ) は削除した。実画面の前後比較で変わったのは
+**`LogViewer` と `AIChat` のヘッダ** (≤1024 で `padding 0 → 0 8px`、`margin-bottom 20px → 0`) と
+**`Dashboard` のヘッダ** (`margin-bottom 20px → 0`) の 3 箇所。いずれもデスクトップと同じ値に
+なった = 事故で狭い幅だけ違っていたのが直った形。エクスプローラ / 写真 / 設定は
+3 幅 × 2 テーマで **差分 0**。プレビューを開いた状態では `.full-preview-nav-placeholder`
+(空の 56px スペーサ) の `height: 100% → auto` だけで、見えるものは無い。
+
+`important.test.ts` を足した (理由なしの `!important` を落とす。変異テストで確認)。
 
 ### 段 3. `isMobile` の塗り 168 宣言
 

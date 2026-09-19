@@ -97,16 +97,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                 )}
             </AnimatePresence>
 
-            <div className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`} style={{
-                width: '260px',
-                margin: 'var(--space-6)',
-                marginRight: 'var(--space-4)',
-                display: 'flex',
-                flexDirection: 'column',
-                padding: 'var(--space-7)',
-                zIndex: 'var(--z-drawer)',
-                transition: 'transform var(--duration-slow) var(--ease-standard)'
-            }}>
+            <div className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`}>
                 <div style={{ marginBottom: 'var(--space-9)', padding: '0 var(--space-5)' }}>
                     <h1 className="gradient-text" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.5px' }}>
                         {instanceName}

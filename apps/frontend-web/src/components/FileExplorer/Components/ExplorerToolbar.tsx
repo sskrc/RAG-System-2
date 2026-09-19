@@ -89,8 +89,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
     }, []);
 
     return (
-        <header className="explorer-header" style={{ display: 'flex', gap: 'var(--space-7)', alignItems: 'center', marginBottom: isMobile ? '0' : 'var(--space-8)' }}>
-            <div className="explorer-toolbar-left" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', flex: 1, minWidth: 0 }}>
+        <header className="explorer-header">
+            <div className="explorer-toolbar-left">
                 {onMenuClick && (
                     <button
                         type="button"
@@ -124,7 +124,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? 'var(--space-5)' : '0' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
-                        <h2 className="explorer-title ui-text-ellipsis" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', userSelect: 'none', margin: 0 }}>{t('explorer.title')}</h2>
+                        <h2 className="explorer-title ui-text-ellipsis">{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
                         <div style={{ display: 'flex', gap: 'var(--space-4)', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', zIndex: 1 }}>
@@ -284,7 +284,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
             </div>
 
             {!isMobile && (
-                <div className="explorer-toolbar-right" style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexShrink: 0 }}>
                     {toolbarActions}
                     {(onCreateFile || onCreateFolder) && (
                         <div style={{ position: 'relative' }} ref={!isMobile ? createMenuRef : null}>
@@ -435,7 +435,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             )}
                         </div>
                     )}
-                    <div className="explorer-search-container" style={{ position: 'relative' }}>
+                    <div style={{ position: 'relative' }}>
                         <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                         <input
                             ref={searchInputRef}
@@ -443,7 +443,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             placeholder={t('explorer.searchPlaceholder')}
                             value={search}
                             onChange={(e) => onSearchChange(e.target.value)}
-                            className="explorer-search-input glass-input"
+                            className="glass-input"
                             style={{
                                 padding: 'var(--space-4) var(--space-5)',
                                 paddingLeft: 'var(--space-9)',
@@ -453,7 +453,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                         />
                     </div>
                     <div
-                        className="glass view-mode-toggle"
+                        className="glass"
                         style={{ display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-2)', borderRadius: 'var(--radius-2)', cursor: 'pointer' }}
                         onClick={() => onViewModeChange(viewMode === 'list' ? 'grid' : 'list')}
                     >

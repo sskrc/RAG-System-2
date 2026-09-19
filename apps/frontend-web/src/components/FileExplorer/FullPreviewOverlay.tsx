@@ -1350,13 +1350,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         <div className="full-preview-overlay"
             onClick={isPersistent ? undefined : () => {
                 handleClose();
-            }}
-            style={{
-                position: 'fixed', top: 0, left: 0, right: 0,
-                height: 'var(--app-viewport-height)', maxHeight: 'var(--app-viewport-height)',
-                background: 'var(--viewer-backdrop)', backdropFilter: 'blur(8px)',
-                zIndex: 'var(--z-viewer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-10) var(--space-8)',
-                gap: 'var(--space-8)'
             }}>
             <CloseConfirmModal
                 isOpen={isCloseModalOpen}
@@ -1377,7 +1370,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 onTouchStart={hasInlineMediaPage ? undefined : handlePreviewTouchStart}
                 onTouchEnd={hasInlineMediaPage ? undefined : handlePreviewTouchEnd}
                 onTouchCancel={hasInlineMediaPage ? undefined : () => { swipeStartRef.current = null; }}
-                style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden', borderRadius: 'var(--radius-3)' }}
             >
                 <AnimatePresence initial={false} custom={direction}>
                     <motion.div
@@ -1399,13 +1391,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             overflow: 'hidden', userSelect: 'none'
                         }}
                     >
-                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', background: 'var(--bar-sunken)' }}>
+                        <div className="full-preview-header">
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
                                 </div>
                                 <div className="full-preview-file-info" style={{ flex: '1 1 auto', overflow: 'hidden' }}>
-                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{actualFilename}</h3>
+                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename}>{actualFilename}</h3>
                                     <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
                                 </div>
                             </div>
@@ -1527,7 +1519,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             display: 'flex',
                                             flexDirection: 'column',
                                             gap: 'var(--space-5)',
-                                            padding: '0',
                                             boxSizing: 'border-box',
                                         }}
                                     >
@@ -1599,7 +1590,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 minHeight: '100%',
                                                 scrollSnapAlign: 'start',
                                                 scrollSnapStop: 'always',
-                                                padding: '0',
                                                 boxSizing: 'border-box',
                                             }}
                                         >

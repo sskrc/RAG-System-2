@@ -167,10 +167,7 @@ const PersonMergeModal: React.FC<{
                     onChange={(e) => onSearchChange(e.target.value)}
                     className="glass-input"
                     placeholder={t('photos.personView.mergeSearch', 'Search people')}
-                    style={{
-                      paddingLeft: 'var(--space-9)',
-                      borderColor: 'var(--border-color)',
-                    }}
+                    style={{ paddingLeft: 'var(--space-9)' }}
                   />
                 </div>
               </div>

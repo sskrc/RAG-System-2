@@ -294,7 +294,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                     type="button"
                     role="option"
                     aria-selected={selected}
-                    className="photo-picker-option"
+                    className={selected ? 'photo-picker-option is-selected' : 'photo-picker-option'}
                     onClick={() => selectPersonFilter(option)}
                     style={{
                       width: '100%',
@@ -305,7 +305,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       padding: 'var(--space-3) var(--space-4)',
                       border: 'none',
                       borderRadius: 'var(--radius-1)',
-                      background: selected ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       textAlign: 'left',
@@ -424,7 +423,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         padding: 'var(--space-4)',
                         border: 'none',
                         borderRadius: 'var(--radius-2)',
-                        background: 'transparent',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
                         textAlign: 'left',

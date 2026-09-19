@@ -200,7 +200,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                 <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)' }}>{file.name}</span>
             </div>
             <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{file.kind}</div>
-            <div className="file-list-cell-size" style={{ color: 'var(--text-secondary)' }}>
+            <div className="file-list-cell-size">
                 {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
             </div>
                 <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
@@ -421,12 +421,7 @@ const FileListInner: React.FC<FileListProps> = ({
             onDrop={handleContainerDrop}
         >
             {/* Header */}
-            <div className="file-list-header file-list-grid-header glass ui-list-header" style={{
-                padding: 'var(--space-5) var(--space-8)',
-                borderBottom: '1px solid var(--border-color)',
-                userSelect: 'none',
-                background: 'var(--bar-sunken)'
-            }}>
+            <div className="file-list-header file-list-grid-header glass ui-list-header">
                 {['name', 'kind', 'size', 'mtime'].map((key) => (
                     <div
                         key={key}

@@ -209,7 +209,7 @@ const PhotoDatePicker: React.FC<{
                     <button
                       key={key}
                       type="button"
-                      className="photo-calendar-day"
+                      className={selected ? 'photo-calendar-day is-selected' : 'photo-calendar-day'}
                       disabled={disabled}
                       onClick={() => selectDate(key)}
                       aria-label={formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' })}
@@ -221,7 +221,6 @@ const PhotoDatePicker: React.FC<{
                             ? '1px solid var(--border-strong)'
                             : '1px solid transparent',
                         borderRadius: 'var(--radius-2)',
-                        background: selected ? 'var(--accent-soft)' : 'transparent',
                         color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         fontSize: 'var(--text-2)',

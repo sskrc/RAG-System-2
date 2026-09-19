@@ -2446,7 +2446,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 isMobile={isMobile}
             />
 
-            <div className="main-content-area flex-1 flex gap-6 overflow-hidden" style={{ minHeight: 0 }}>
+            <div className="main-content-area flex-1 flex overflow-hidden" style={{ minHeight: 0 }}>
                 <div
                     ref={scrollContainerRef}
                     className="flex-1 overflow-auto flex flex-col"

@@ -546,22 +546,7 @@ const PersonFaceChip: React.FC<{
             disabled={!onSelect}
             aria-label={selectLabel || name}
             className="media-info-person-chip no-preview-zoom"
-            style={{
-                width: '76px',
-                minWidth: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                margin: 0,
-                padding: 'var(--space-2)',
-                border: 'none',
-                borderRadius: 'var(--radius-3)',
-                background: 'transparent',
-                color: 'inherit',
-                appearance: 'none',
-                cursor: onSelect ? 'pointer' : 'default',
-            }}
+            style={{ cursor: onSelect ? 'pointer' : 'default' }}
         >
             <span style={{
                 width: '58px',

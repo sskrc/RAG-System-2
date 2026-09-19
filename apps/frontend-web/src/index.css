@@ -1514,6 +1514,15 @@ input[type='range']:focus-visible::-moz-range-thumb {
    that hover silently became a no-op once the resting fill was the same
    token. The resting row is transparent: at list density a fill per row turns
    the list into a stack of chips. */
+/* Resting look of the list header. `@media (max-width: 1024px)` tightens the
+   padding, which it can only do if the value is not inline. */
+.file-list-header {
+  padding: var(--space-5) var(--space-8);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bar-sunken);
+  user-select: none;
+}
+
 .file-list-row {
   padding: var(--space-4) var(--space-8);
   position: relative;
@@ -1643,6 +1652,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 .file-list-cell-size {
   min-width: 0;
+  color: var(--text-secondary);
   text-align: right;
   white-space: nowrap;
 }
@@ -1788,6 +1798,9 @@ input[type='range']:focus-visible::-moz-range-thumb {
   max-width: 1400px;
   width: 100%;
   margin: 0 auto;
+  /* Was the `.p-6` utility on the element. The narrow-screen block below
+     tightens it, which a class of equal specificity can only do from behind. */
+  padding: var(--space-8);
   min-width: 0;
   overflow-x: hidden;
 }
@@ -1964,23 +1977,162 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 /* ---------------------------------------------------------------------------
-   Full-screen preview: the resting values the narrow-screen blocks below
-   tighten.
+   Resting values the narrow-screen blocks below tighten.
 
-   These two were inline until 2026-09-17, where they beat `@media` at every
-   width and the tightening below silently did nothing. They sit *above* the
-   responsive blocks on purpose: both are one class deep, so at equal
-   specificity the later rule wins, and putting them after would defeat the
-   override a second way. `styleConventions.test.ts` checks both directions.
+   Every `@media` rule in the two blocks that follow used to carry `!important`,
+   because the value it was overriding sat in an inline `style` -- and inline
+   wins over any class at any width. 46 of them, applied by hand, one
+   declaration at a time, and the misses died silently (three were found on
+   2026-09-17; one was outranking a JS ternary nobody knew was dead). The
+   resting values live here as ordinary class rules instead, so the blocks
+   below win the ordinary way: same specificity, later in the file.
+
+   They sit *above* the responsive blocks on purpose. `styleConventions.test.ts`
+   checks both directions -- that no inline style shadows a responsive rule,
+   and that no resting rule is written after the block that tightens it. Any
+   `!important` left in the app stylesheets needs a stated reason
+   (`important.test.ts`).
    --------------------------------------------------------------------------- */
 
+/* App shell. */
+.sidebar-drawer {
+  width: 260px;
+  margin: var(--space-6);
+  margin-right: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-7);
+  z-index: var(--z-drawer);
+  transition: transform var(--duration-slow) var(--ease-standard);
+}
+
+/* The file details aside. On the desktop a column beside the list; below WIDE
+   a full-screen sheet, which the component marks with `.mobile-full-sidebar`
+   (it animates differently too, so the JS side keeps its `isMobile`). */
+.sidebar-info {
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.sidebar-info.mobile-full-sidebar {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* Above the drawer band, below the viewer: an ordering inside the explorer,
+     not a global layer (remaining.md, z-index の局所値). */
+  z-index: 2000;
+  background: var(--bg-color);
+  padding-top: env(safe-area-inset-top);
+}
+
+.main-content-area {
+  gap: var(--space-8);
+}
+
+/* Explorer toolbar. */
+.explorer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  margin-bottom: var(--space-8);
+}
+
+.explorer-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  flex: 1;
+  min-width: 0;
+}
+
+.explorer-title {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  user-select: none;
+  margin: 0;
+}
+
+/* Full-screen preview. */
+.full-preview-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-viewport-height);
+  max-height: var(--app-viewport-height);
+  background: var(--viewer-backdrop);
+  backdrop-filter: blur(8px);
+  z-index: var(--z-viewer);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-10) var(--space-8);
+  gap: var(--space-8);
+}
+
+.full-preview-shell {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-3);
+}
+
 .full-preview-header {
+  padding: var(--space-8) var(--space-9);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
   gap: var(--space-6);
+  background: var(--bar-sunken);
 }
 
 /** Lets the title and meta ellipsize inside the flex row, at every width. */
 .full-preview-file-info {
   min-width: 0;
+}
+
+.full-preview-title {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+}
+
+/**
+ * The full-screen preview's prev/next arrows sit on a scrim over the file's
+ * own pixels, so they are `--on-media-*` throughout: the picture behind them
+ * does not lighten because the app did.
+ *
+ * The hover used to be `--surface-active`, which is a white tint in dark and a
+ * BLACK one in light -- the arrow got darker under the pointer while the plate
+ * it sits on stayed put. Both arrows also declared these twelve properties
+ * inline, and the inline `background` outranked the hover, so they never
+ * reacted at all.
+ */
+.full-preview-nav {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border: 1px solid var(--on-media-border);
+    border-radius: 50%;
+    background: var(--on-media-plate);
+    backdrop-filter: blur(4px);
+    color: var(--on-media-text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--duration-fast);
+}
+
+.full-preview-nav:hover,
+.full-preview-nav:focus-visible {
+    background: var(--on-media-track);
 }
 
 /* Responsive Mobile Layout */
@@ -1996,19 +2148,19 @@ input[type='range']:focus-visible::-moz-range-thumb {
      gallery scroll container, and a forced top padding there pushes sticky
      date headers below the scrollport edge. */
   .app-main {
-    padding: var(--space-6) !important;
-    max-width: none !important;
+    padding: var(--space-6);
+    max-width: none;
   }
 
   /* Sidebar Drawer Logic */
   .sidebar-drawer {
-    position: fixed !important;
+    position: fixed;
     left: 0;
     top: 0;
     bottom: 0;
-    margin: 0 !important;
+    margin: 0;
     height: var(--app-viewport-height);
-    border-radius: 0 !important;
+    border-radius: 0;
     transform: translateX(-100%);
     box-shadow: var(--shadow-lg);
   }
@@ -2017,123 +2169,100 @@ input[type='range']:focus-visible::-moz-range-thumb {
     transform: translateX(0);
   }
 
-  /* Hide right info panel on mobile by default, but allow it to be shown when open */
+  /* The details panel is a full-screen sheet here (`.mobile-full-sidebar`,
+     set by the same breakpoint in JS). One without the class is the desktop
+     aside caught between a resize and a render, and stays hidden. */
   .sidebar-info:not(.mobile-full-sidebar) {
-    display: none !important;
+    display: none;
   }
 
   .main-content-area {
-    flex-direction: column !important;
-    gap: 0 !important;
-    overflow: hidden !important;
-    height: 100% !important;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+    height: 100%;
   }
 
   .file-list-header {
-    padding: var(--space-5) var(--space-6) !important;
+    padding: var(--space-5) var(--space-6);
   }
 
   .file-list-row {
-    padding: var(--space-5) var(--space-6) !important;
+    padding: var(--space-5) var(--space-6);
   }
 
   .file-list-cell-size {
-    display: block !important;
-    font-size: var(--text-2) !important;
-    color: var(--text-muted) !important;
+    display: block;
+    font-size: var(--text-2);
+    color: var(--text-muted);
     text-align: right;
   }
 
   /* Grid view responsiveness */
   .file-grid {
-    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) !important;
-    gap: var(--space-5) !important;
-    padding: var(--space-5) !important;
-  }
-
-  header {
-    padding: 0 !important;
-    margin-bottom: var(--space-7) !important;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: var(--space-5);
+    padding: var(--space-5);
   }
 
   /* Show mobile actions (Menu button) */
   .mobile-only-flex {
-    display: flex !important;
+    display: flex;
   }
 
   /* Full Screen Preview Mobile */
   .full-preview-overlay {
-    padding: 0 !important;
-    height: var(--app-viewport-height) !important;
-    max-height: var(--app-viewport-height) !important;
+    padding: 0;
+    height: var(--app-viewport-height);
+    max-height: var(--app-viewport-height);
   }
 
-  .full-preview-overlay>div {
-    max-width: none !important;
-    height: 100% !important;
-    border-radius: 0 !important;
-    border: none !important;
+  .full-preview-shell {
+    border-radius: 0;
   }
 
+  /* The right-hand toolbar (search field, view toggle) is not rendered at
+     this width -- the component swaps in a compact action row -- so there is
+     nothing here for `.explorer-toolbar-right` or its children. */
   .explorer-header {
-    flex-wrap: wrap !important;
-    gap: var(--space-5) !important;
-    margin-bottom: var(--space-6) !important;
+    flex-wrap: wrap;
+    gap: var(--space-5);
+    margin-bottom: var(--space-6);
   }
 
   .explorer-toolbar-left {
-    width: 100% !important;
-    flex: none !important;
-  }
-
-  .explorer-toolbar-right {
-    width: 100% !important;
-    justify-content: flex-start !important;
-    gap: var(--space-5) !important;
-  }
-
-  .explorer-search-container {
-    flex: 1 !important;
-  }
-
-  .explorer-search-input {
-    width: 100% !important;
+    width: 100%;
+    flex: none;
   }
 
   .explorer-title {
-    font-size: var(--text-4) !important;
-  }
-
-  .view-mode-toggle {
-    display: none !important;
-    /* Hide grid/list toggle on very narrow screens if needed, or keep it */
+    font-size: var(--text-4);
   }
 }
 
 @media (max-width: 768px) {
   .full-preview-overlay {
-    gap: 0 !important;
+    gap: 0;
   }
 
-  /* No `flex-basis` here: the element inlines `flex: 1`, which beats a class
-     at every width, and at this width `.full-preview-nav` is gone -- the shell
-     is the only flex child, so growing is all it needs. */
+  /* No `flex-basis` here: at this width `.full-preview-nav` is gone, so the
+     shell is the only flex child and its resting `flex: 1` is all it needs. */
   .full-preview-shell {
     min-width: 0;
-    border-radius: 0 !important;
+    border-radius: 0;
   }
 
   .full-preview-nav,
   .full-preview-nav-placeholder {
-    display: none !important;
+    display: none;
   }
 
   .full-preview-card {
-    border-radius: 0 !important;
+    border-radius: 0;
   }
 
   .full-preview-header {
-    padding: var(--space-5) var(--space-6) !important;
+    padding: var(--space-5) var(--space-6);
     gap: var(--space-5);
   }
 
@@ -2141,7 +2270,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
      width; only the narrow-screen cap belongs here. */
   .full-preview-title {
     max-width: calc(100vw - 124px);
-    font-size: var(--text-4) !important;
+    font-size: var(--text-4);
   }
 
   .full-preview-meta {
@@ -2295,17 +2424,31 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .media-info-person-chip {
+  width: 76px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-3);
+  /* Resting fill lives here, not inline, so the states below can change it. */
+  background: transparent;
+  color: inherit;
+  appearance: none;
   transition: background var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
 
 .media-info-person-chip:not(:disabled):hover {
-  background: var(--surface-active) !important;
+  background: var(--surface-active);
   transform: translateY(-1px);
 }
 
 .media-info-person-chip:not(:disabled):active {
-  background: var(--accent-soft) !important;
+  background: var(--accent-soft);
   transform: scale(0.97);
 }
 
@@ -2350,10 +2493,12 @@ input[type='range']:focus-visible::-moz-range-thumb {
  * came out of its `data-theme="dark"` island.
  */
 .full-preview-scroll-section--media {
+  padding: 0;
   background: var(--media-ground);
 }
 
 .full-preview-scroll-section--info {
+  padding: 0;
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
@@ -2376,14 +2521,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
     max-width: none;
     padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
     border-radius: 0;
-  }
-
-  .full-preview-scroll-section--media {
-    padding: 0 !important;
-  }
-
-  .full-preview-scroll-section--info {
-    padding: 0 !important;
   }
 }
 
@@ -2465,15 +2602,20 @@ textarea::-webkit-scrollbar-thumb:hover {
   background: var(--surface-active);
 }
 
-/* Sidebar media: show play/pause button on hover */
-/* No `!important`: it was here to beat the element's own inline `transition`,
-   and that inline is gone (it said the same thing). */
+/* Sidebar media: the play/pause disc hides while playing and shows again under
+   the pointer. Playing is a class so the hover below can outrank it by order
+   (both are two classes deep); an inline `opacity` would have won regardless. */
 .sidebar-media-play-btn {
+  opacity: 1;
   transition: opacity var(--duration-base);
 }
 
+.sidebar-media-play-btn.is-playing {
+  opacity: 0;
+}
+
 *:hover>*>.sidebar-media-play-btn {
-  opacity: 1 !important;
+  opacity: 1;
 }
 
 .job-monitor-btn-cancel {
@@ -2591,18 +2733,26 @@ input:checked+.slider:before {
 
 .glass-input:focus {
   outline: none;
-  border-color: var(--accent-primary) !important;
+  border-color: var(--accent-primary);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 .photo-picker-option,
 .photo-calendar-day {
+  background: transparent;
   transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 
+.photo-picker-option.is-selected,
+.photo-calendar-day.is-selected {
+  background: var(--accent-soft);
+}
+
+/* After `.is-selected` at equal specificity: the pointer tint wins over the
+   selection fill, as it did when the fill was inline and this was !important. */
 .photo-picker-option:hover,
 .photo-calendar-day:hover:not(:disabled) {
-  background: var(--surface-active) !important;
+  background: var(--surface-active);
 }
 
 .preview-layer-tree-node {
@@ -3120,38 +3270,6 @@ input:checked+.slider:before {
 .ui-quiet-action:hover,
 .ui-quiet-action:focus-visible {
     color: var(--text-primary);
-}
-
-/**
- * The full-screen preview's prev/next arrows sit on a scrim over the file's
- * own pixels, so they are `--on-media-*` throughout: the picture behind them
- * does not lighten because the app did.
- *
- * The hover used to be `--surface-active`, which is a white tint in dark and a
- * BLACK one in light -- the arrow got darker under the pointer while the plate
- * it sits on stayed put. Both arrows also declared these twelve properties
- * inline, and the inline `background` outranked the hover, so they never
- * reacted at all.
- */
-.full-preview-nav {
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
-    border: 1px solid var(--on-media-border);
-    border-radius: 50%;
-    background: var(--on-media-plate);
-    backdrop-filter: blur(4px);
-    color: var(--on-media-text);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background var(--duration-fast);
-}
-
-.full-preview-nav:hover,
-.full-preview-nav:focus-visible {
-    background: var(--on-media-track);
 }
 
 /* ---------------------------------------------------------------------------

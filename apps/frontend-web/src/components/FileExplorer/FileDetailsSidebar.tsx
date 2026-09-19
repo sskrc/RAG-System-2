@@ -112,26 +112,6 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
             animate={isMobile ? { y: 0 } : { x: 0, opacity: 1 }}
             exit={isMobile ? { y: '100%' } : { x: 300, opacity: 0 }}
             className={`glass sidebar-info ${isMobile ? 'mobile-full-sidebar' : ''}`}
-            style={isMobile ? {
-                position: 'fixed',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                zIndex: 2000,
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                background: 'var(--bg-color)',
-                paddingTop: 'env(safe-area-inset-top)'
-            } : {
-                width: '320px',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                height: '100%',
-                maxHeight: '100%',
-                minHeight: 0
-            }}
         >
             <div style={{ padding: 'var(--space-7)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
