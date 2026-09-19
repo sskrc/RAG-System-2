@@ -22,7 +22,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import type { UnifiedConfig } from '../../types/config';
-import { AI_ENDPOINT_SERVICES, parseAiEndpoints } from '../../types/config';
+import { AI_ENDPOINT_SERVICES, LLM_PROVIDERS, parseAiEndpoints } from '../../types/config';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
@@ -662,6 +662,73 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+                    <Cpu size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('providerSectionTitle', 'Chat / Caption Provider')}</div>
+                    <div className="ui-field-hint">
+                      {ai('providerSectionDescription', 'Which API family answers chat and indexing captions. Ollama uses the first ollama endpoint row; OpenAI-compatible uses the first openai row.')}
+                    </div>
+                  </div>
+                </div>
+                <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
+                  <div className="config-grid-2col" style={{ display: 'grid', gap: 'var(--space-5)' }}>
+                    <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                      <label className="ui-field-label">{ai('providers.chat', 'Chat Provider')}</label>
+                      <select
+                        className="glass-input"
+                        name="ai_chat_provider"
+                        value={config.ai_chat_provider}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setConfig((prev) => ({ ...prev, ai_chat_provider: value }));
+                        }}
+                        disabled={disableAiChildren}
+                        style={{ padding: 'var(--space-4)' }}
+                      >
+                        {LLM_PROVIDERS.map((provider) => (
+                          <option key={provider} value={provider}>{ai(`providers.options.${provider}`, provider)}</option>
+                        ))}
+                      </select>
+                      <div className="ui-field-hint">
+                        {ai('ollamaChatModelDesc', 'Used for AI chat and agent tool calling.')}
+                      </div>
+                    </div>
+                    <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                      <label className="ui-field-label">{ai('providers.caption', 'Caption Provider')}</label>
+                      <select
+                        className="glass-input"
+                        name="ai_caption_provider"
+                        value={config.ai_caption_provider}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setConfig((prev) => ({ ...prev, ai_caption_provider: value }));
+                        }}
+                        disabled={disableAiChildren}
+                        style={{ padding: 'var(--space-4)' }}
+                      >
+                        {LLM_PROVIDERS.map((provider) => (
+                          <option key={provider} value={provider}>{ai(`providers.options.${provider}`, provider)}</option>
+                        ))}
+                      </select>
+                      <div className="ui-field-hint" style={config.ai_caption_provider === 'openai' ? { color: 'var(--warning)' } : undefined}>
+                        {ai('captionProviderCostNote', 'Indexing captions every image and video frame in batches. Pointing captions at a hosted API sends all of them off-site and bills each one.')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: 'var(--space-6)',
+                  borderRadius: 'var(--radius-4)',
+                  background: 'var(--bar-sunken)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
                   <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--success-soft)', color: 'var(--success)', flexShrink: 0 }}>
                     <Server size={16} />
                   </div>
@@ -702,6 +769,77 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       />
                       <div className="ui-field-hint">
                         {ai('ollamaVisionModelDesc', 'Used for image captioning and video frame analysis during indexing.')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: 'var(--space-6)',
+                  borderRadius: 'var(--radius-4)',
+                  background: 'var(--bar-sunken)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+                    <Cloud size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('openaiRuntimeTitle', 'OpenAI-compatible Runtime')}</div>
+                    <div className="ui-field-hint">
+                      {ai('openaiRuntimeDescription', 'Model names for the openai endpoint row. Model ids are whatever the server lists at GET /models.')}
+                    </div>
+                  </div>
+                </div>
+                <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
+                  <div className="config-grid-2col" style={{ display: 'grid', gap: 'var(--space-5)' }}>
+                    <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                      <label className="ui-field-label">{ai('openaiChatModel', 'Chat Model')}</label>
+                      <input
+                        type="text"
+                        name="openai_chat_model"
+                        value={config.openai_chat_model}
+                        onChange={handleChange}
+                        className="glass-input"
+                        placeholder="gpt-5-mini"
+                        disabled={disableAiChildren}
+                      />
+                      <div className="ui-field-hint">
+                        {ai('openaiChatModelDesc', 'Used for AI chat and tool calling when the chat provider is OpenAI-compatible.')}
+                      </div>
+                    </div>
+                    <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                      <label className="ui-field-label">{ai('openaiVisionModel', 'Vision Model')}</label>
+                      <input
+                        type="text"
+                        name="openai_vision_model"
+                        value={config.openai_vision_model}
+                        onChange={handleChange}
+                        className="glass-input"
+                        placeholder={config.openai_chat_model || 'gpt-5-mini'}
+                        disabled={disableAiChildren}
+                      />
+                      <div className="ui-field-hint">
+                        {ai('openaiVisionModelDesc', 'Used for image analysis and indexing captions. Empty = same as the chat model.')}
+                      </div>
+                    </div>
+                    <div style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                      <label className="ui-field-label">{ai('openaiTemperature', 'Temperature')}</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        name="openai_temperature"
+                        value={config.openai_temperature}
+                        onChange={handleChange}
+                        className="glass-input"
+                        placeholder="0.2"
+                        disabled={disableAiChildren}
+                      />
+                      <div className="ui-field-hint">
+                        {ai('openaiTemperatureDesc', 'Sent as temperature. Leave empty to omit the field for reasoning models that reject it.')}
                       </div>
                     </div>
                   </div>
@@ -865,55 +1003,92 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </label>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                       {parseAiEndpoints(config.ai_endpoints).map((entry, index, entries) => (
-                        <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr minmax(70px, 110px) 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
-                          <select
-                            className="glass-input"
-                            value={entry.service}
-                            disabled={disableAiChildren}
-                            onChange={(e) => {
-                              const next = entries.map((row, i) => (i === index ? { ...row, service: e.target.value } : row));
-                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
-                            }}
-                            style={{ padding: 'var(--space-4)' }}
-                          >
-                            {AI_ENDPOINT_SERVICES.map((service) => (
-                              <option key={service} value={service}>{service}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            className="glass-input"
-                            value={entry.url}
-                            placeholder="http://127.0.0.1:11434"
-                            disabled={disableAiChildren}
-                            onChange={(e) => {
-                              const next = entries.map((row, i) => (i === index ? { ...row, url: e.target.value } : row));
-                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
-                            }}
-                          />
-                          <input
-                            type="text"
-                            className="glass-input"
-                            value={entry.group}
-                            placeholder="gpu1"
-                            disabled={disableAiChildren}
-                            onChange={(e) => {
-                              const next = entries.map((row, i) => (i === index ? { ...row, group: e.target.value } : row));
-                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = entries.filter((_, i) => i !== index);
-                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
-                            }}
-                            disabled={disableAiChildren}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 'var(--space-2)' }}
-                            title={ai('aiEndpointRemove', 'Remove endpoint')}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr minmax(70px, 110px) 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
+                            <select
+                              className="glass-input"
+                              value={entry.service}
+                              disabled={disableAiChildren}
+                              onChange={(e) => {
+                                const service = e.target.value;
+                                const next = entries.map((row, i) => {
+                                  if (i !== index) return row;
+                                  // A hosted API uses no local GPU: default it to its own
+                                  // group so a chat turn never evicts the local batch models.
+                                  // Keys belong to openai rows only.
+                                  const group = service === 'openai' && row.group === 'gpu1' ? 'cloud' : row.group;
+                                  const { api_key, ...rest } = row;
+                                  return service === 'openai' ? { ...rest, service, group, ...(api_key ? { api_key } : {}) } : { ...rest, service, group };
+                                });
+                                setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                              }}
+                              style={{ padding: 'var(--space-4)' }}
+                            >
+                              {AI_ENDPOINT_SERVICES.map((service) => (
+                                <option key={service} value={service}>{service}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              className="glass-input"
+                              value={entry.url}
+                              placeholder={entry.service === 'openai' ? 'http://127.0.0.1:8080/v1' : 'http://127.0.0.1:11434'}
+                              disabled={disableAiChildren}
+                              onChange={(e) => {
+                                const next = entries.map((row, i) => (i === index ? { ...row, url: e.target.value } : row));
+                                setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                              }}
+                            />
+                            <input
+                              type="text"
+                              className="glass-input"
+                              value={entry.group}
+                              placeholder={entry.service === 'openai' ? 'cloud' : 'gpu1'}
+                              disabled={disableAiChildren}
+                              onChange={(e) => {
+                                const next = entries.map((row, i) => (i === index ? { ...row, group: e.target.value } : row));
+                                setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = entries.filter((_, i) => i !== index);
+                                setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                              }}
+                              disabled={disableAiChildren}
+                              style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 'var(--space-2)' }}
+                              title={ai('aiEndpointRemove', 'Remove endpoint')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                          {entry.service === 'openai' && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
+                              <label className="ui-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <Key size={12} /> {ai('aiEndpointApiKey', 'API key')}
+                              </label>
+                              <input
+                                type="password"
+                                autoComplete="off"
+                                className="glass-input"
+                                value={entry.api_key || ''}
+                                placeholder={ai('aiEndpointApiKeyPlaceholder', 'sk-... (empty for a local llama-server)')}
+                                disabled={disableAiChildren}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  const next = entries.map((row, i) => {
+                                    if (i !== index) return row;
+                                    const { api_key, ...rest } = row;
+                                    void api_key;
+                                    return value ? { ...rest, api_key: value } : rest;
+                                  });
+                                  setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                                }}
+                              />
+                              <span />
+                            </div>
+                          )}
                         </div>
                       ))}
                       <button

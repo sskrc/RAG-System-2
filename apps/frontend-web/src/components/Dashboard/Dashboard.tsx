@@ -440,7 +440,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             try {
                 const resp = await apiClient.get(api.fs('ai/status'), { timeout: 2000 });
                 setStatus(resp.data);
-                const ollama = resp.data.ollama || {};
+                // The chat LLM, whichever provider serves it (ollama or an
+                // OpenAI-compatible server). Older backends only have `ollama`.
+                const ollama = resp.data.chat_backend || resp.data.ollama || {};
                 const aiWorker = (resp.data.ai_worker || {}) as AiWorkerStatus;
                 const qdrant = resp.data.qdrant || {};
                 const qdrantStatus = typeof qdrant.status === 'string' ? qdrant.status : undefined;
@@ -670,6 +672,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         switch (key) {
             case 'ollama':
                 return t('dashboard.benchmarks.items.ollama');
+            case 'openai':
+                return t('dashboard.benchmarks.items.openai');
             case 'rag_embedding':
                 return t('dashboard.benchmarks.items.ragAiEmbedding');
             case 'yomitoku':
@@ -724,7 +728,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
     };
 
-    const ollamaEndpoint = status?.ollama?.base_url || 'http://127.0.0.1:11434';
+    const chatBackend = (status?.chat_backend || status?.ollama || {}) as { base_url?: string; provider?: string; model?: string };
+    const chatBackendProvider = chatBackend.provider === 'openai' ? 'openai' : 'ollama';
+    const ollamaEndpoint = chatBackend.base_url || 'http://127.0.0.1:11434';
     const aiWorkerStatus = (status?.ai_worker || {}) as AiWorkerStatus;
     const aiWorkerOcrStatus = (aiWorkerStatus.ocr || status?.models?.ocr) as AiWorkerOcrStatus | undefined;
     const aiWorkerFaceStatus = aiWorkerStatus.face;
@@ -770,6 +776,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 return t('dashboard.stats.officeService');
             case 'ollama':
                 return t('dashboard.services.ollama');
+            case 'openai':
+                return t('dashboard.services.openai');
             case 'qdrant':
                 return t('dashboard.services.vectorDbQdrant');
             default:
@@ -826,11 +834,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             },
             {
                 key: 'ollama',
-                name: t('dashboard.services.ollama'),
+                name: t(`dashboard.services.${chatBackendProvider}`),
                 state: serviceStatus.ollama ? 'operational' : 'down',
-                port: '11434',
+                port: chatBackendProvider === 'ollama' ? '11434' : servicePortFromUrl(ollamaEndpoint),
                 detail: ollamaEndpoint,
-                chips: [ollamaVersionTag, ollamaLatencyTag].filter(Boolean) as string[],
+                chips: [chatBackend.model, ollamaVersionTag, ollamaLatencyTag].filter(Boolean) as string[],
                 important: true,
                 error: serviceStatus.ollamaError,
                 dependency: true,

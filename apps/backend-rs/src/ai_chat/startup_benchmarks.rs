@@ -68,12 +68,25 @@ impl Default for StartupBenchmarksSnapshot {
     }
 }
 
+/// The chat LLM benchmark, for whichever provider `ai_chat_provider` names.
+/// The item key stays `ollama` for Ollama and is `openai` for an
+/// OpenAI-compatible server, so the dashboard can label them apart.
 #[derive(Clone)]
 struct OllamaBenchmarkConfig {
     enabled: bool,
+    provider: crate::common::config::LlmProvider,
+    /// Ollama base URL, or the OpenAI-compatible base URL (SDK convention).
     base_url: String,
+    api_key: Option<String>,
+    temperature: Option<f64>,
     model: String,
     detail: String,
+}
+
+impl OllamaBenchmarkConfig {
+    fn key(&self) -> &'static str {
+        self.provider.as_str()
+    }
 }
 
 #[derive(Clone)]
@@ -207,25 +220,56 @@ fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<Stri
 }
 
 fn resolve_ollama_config(config: Option<&Config>) -> OllamaBenchmarkConfig {
-    let chat_model = config
-        .and_then(|cfg| cfg.ollama_chat_model.as_deref())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let chat_model = if chat_model.is_empty() {
-        DEFAULT_CHAT_MODEL.to_string()
-    } else {
-        chat_model
-    };
-    let base_url = crate::common::config::chat_ollama_endpoint(
-        config.and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    )
-    .url;
-    OllamaBenchmarkConfig {
-        enabled: !base_url.trim().is_empty() && !chat_model.trim().is_empty(),
-        base_url: base_url.clone(),
-        model: chat_model.clone(),
-        detail: format!("model {} · prompt \"Hi\" · think=false", chat_model),
+    use crate::common::config::{chat_endpoint, LlmProvider};
+    let provider = LlmProvider::parse(config.and_then(|cfg| cfg.ai_chat_provider.as_deref()));
+    let endpoint = chat_endpoint(config.and_then(|cfg| cfg.ai_endpoints.as_deref()), provider);
+    match provider {
+        LlmProvider::Ollama => {
+            let chat_model = config
+                .and_then(|cfg| cfg.ollama_chat_model.as_deref())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let chat_model = if chat_model.is_empty() {
+                DEFAULT_CHAT_MODEL.to_string()
+            } else {
+                chat_model
+            };
+            OllamaBenchmarkConfig {
+                enabled: !endpoint.url.trim().is_empty() && !chat_model.trim().is_empty(),
+                provider,
+                base_url: endpoint.url.clone(),
+                api_key: None,
+                temperature: None,
+                model: chat_model.clone(),
+                detail: format!("model {} · prompt \"Hi\" · think=false", chat_model),
+            }
+        }
+        LlmProvider::OpenAi => {
+            let chat_model = config
+                .and_then(|cfg| cfg.openai_chat_model.as_deref())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let temperature = config
+                .and_then(|cfg| cfg.openai_temperature.as_deref())
+                .map(str::trim)
+                .unwrap_or(crate::common::config::DEFAULT_OPENAI_TEMPERATURE)
+                .parse::<f64>()
+                .ok();
+            OllamaBenchmarkConfig {
+                enabled: !endpoint.url.trim().is_empty() && !chat_model.is_empty(),
+                provider,
+                api_key: endpoint.bearer_token(),
+                base_url: endpoint.url.clone(),
+                temperature,
+                model: chat_model.clone(),
+                detail: format!(
+                    "openai-compatible {} · model {} · prompt \"Hi\"",
+                    endpoint.url, chat_model
+                ),
+            }
+        }
     }
 }
 
@@ -466,7 +510,7 @@ fn seed_snapshot(
 ) -> StartupBenchmarksSnapshot {
     let mut items = Vec::with_capacity(6);
     items.push(StartupBenchmarkItem {
-        key: "ollama".to_string(),
+        key: ollama.key().to_string(),
         enabled: ollama.enabled,
         status: if ollama.enabled {
             "pending".to_string()
@@ -879,6 +923,9 @@ async fn run_ollama_benchmark(
     client: &reqwest::Client,
     config: &OllamaBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
+    if config.provider == crate::common::config::LlmProvider::OpenAi {
+        return run_openai_benchmark(config).await;
+    }
     // Pull the model up front so the benchmark does not fail on a missing model.
     ensure_ollama_model_available(client, &config.base_url, &config.model).await?;
     let payload = json!({
@@ -927,6 +974,45 @@ async fn run_ollama_benchmark(
         "tokens/sec",
         throughput,
         Some(format!("{} tokens", eval_count.round() as u64)),
+    ))
+}
+
+/// One short non-stream completion. Speed is llama-server's own
+/// `timings.predicted_per_second` when present, else completion tokens over
+/// wall-clock time; a hosted API that reports no usage yields no metric.
+async fn run_openai_benchmark(config: &OllamaBenchmarkConfig) -> Result<BenchmarkResult, String> {
+    use crate::common::openai_compat as oai;
+    let endpoint = oai::Endpoint {
+        base_url: config.base_url.clone(),
+        api_key: config.api_key.clone(),
+    };
+    let messages = vec![json!({"role": "user", "content": "Hi"})];
+    let body = oai::build_chat_body(&oai::ChatBody {
+        model: &config.model,
+        messages: &messages,
+        tools: None,
+        temperature: config.temperature,
+        max_tokens: None,
+        stream: false,
+    });
+    let started = Instant::now();
+    let reply = oai::chat_completion(
+        oai::client(),
+        &endpoint,
+        &body,
+        Duration::from_secs(120),
+    )
+    .await?;
+    let elapsed = started.elapsed();
+    let tokens = reply.completion_tokens();
+    Ok(result_with_metric(
+        elapsed.as_millis() as u64,
+        "tokens/sec",
+        reply.tokens_per_second(elapsed),
+        Some(match tokens {
+            Some(count) => format!("{count} tokens"),
+            None => "usage not reported".to_string(),
+        }),
     ))
 }
 
@@ -1436,7 +1522,10 @@ mod tests {
         let client = reqwest::Client::new();
         let config = OllamaBenchmarkConfig {
             enabled: true,
+            provider: crate::common::config::LlmProvider::Ollama,
             base_url: format!("http://{}", addr),
+            api_key: None,
+            temperature: None,
             model: "llama3.2:3b".to_string(),
             detail: "model llama3.2:3b · prompt \"Hi\" · think=false".to_string(),
         };
@@ -1732,14 +1821,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             if !benchmark_run_is_current(&state, run_id) {
                 return;
             }
-            set_item_running(&mut snapshot, "ollama");
+            let key = resolved.ollama.key();
+            set_item_running(&mut snapshot, key);
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
             match run_ollama_benchmark(&state.ai_client, &resolved.ollama).await {
                 Ok(result) => {
-                    set_item_success(&mut snapshot, "ollama", result);
+                    set_item_success(&mut snapshot, key, result);
                 }
                 Err(error) => {
-                    set_item_error(&mut snapshot, "ollama", error);
+                    set_item_error(&mut snapshot, key, error);
                 }
             }
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);

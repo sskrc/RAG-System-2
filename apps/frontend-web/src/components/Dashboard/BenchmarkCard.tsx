@@ -157,6 +157,8 @@ const BenchmarkCard: React.FC<{
         switch (key) {
             case 'ollama':
                 return t('dashboard.benchmarks.items.ollama');
+            case 'openai':
+                return t('dashboard.benchmarks.items.openai');
             case 'rag_embedding':
                 return t('dashboard.benchmarks.items.ragAiEmbedding');
             case 'yomitoku':

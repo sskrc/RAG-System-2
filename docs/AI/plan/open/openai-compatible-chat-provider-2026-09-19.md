@@ -123,26 +123,33 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
   (b) 64×64 の合成 PNG を `image` data URL で添付 → `image_url` part で送られ「赤い背景に青い正方形」と返った。
   (d) 行を `https://api.openai.com/v1` + 偽鍵に向けて 1 往復 → `HTTP 401 Unauthorized: Incorrect API key provided … (API key rejected: check the endpoint row's api_key / OPENAI_API_KEY)` が chat のエラーと `chat_backend.error` の両方に出た。
   `/ai/status` の `models.chat` は `{provider: openai, model: qwen3-vl-2b, base_url}`。
-- [ ] (c) 思考のストリーム表示: thinking モデル (`ggml-org/Qwen3-1.7B-GGUF`) で `reasoning_content` → `thinking` イベントを確認する
+- [x] (c) 思考のストリーム表示: `ggml-org/Qwen3-1.7B-GGUF:Q8_0` (port 8082) に切り替えて「23 × 17 は」→ `thinking` イベント 294 個 (723 文字) の後に `token` で「391」。`reasoning_content` → `thinking` の写像が効いている
 - [ ] クラウド 1 社 (OpenAI か Gemini) の実鍵での (a) (b) は鍵が手元に無いので未実施。互換層の差分はワイヤ層のテスト (段 2) で押さえている
 
 ### 段 4. キャプション (インデックス側) をプロバイダで振る
 
-- [ ] `select_caption_model`: `openai` なら `OPENAI_VISION_MODEL` → `OPENAI_CHAT_MODEL` の順。llama-server は `/props.modalities.vision` で判定、他は無条件で採用し失敗時に warning
-- [ ] `analyze_image_with_ollama` (index 側) と `video.rs:188` を共通の `analyze_image(provider, …)` に
-- [ ] `unload_group_endpoints` / `unload_all_ollama_models` / `process_ollama_batch` の unload を `openai` 行で no-op。`service_reachable("openai")`
-- [ ] `photo_index_worker.rs:1222` の隣接追い出しも同様
-- [ ] クラウド宛キャプションの WARN ログ
-- [ ] 検証: dev で画像 3 枚 + 短い動画 1 本を投入し、`CAPTION` / `VIDEO_FRAME` の index イベントに `provider=openai` が出ること、Ollama 経路の回帰 (`provider=ollama`) が変わらないこと
+- [x] `select_caption_model(client, flags)` がプロバイダで振る。`openai` なら `OPENAI_VISION_MODEL` (空なら `OPENAI_CHAT_MODEL`)。llama-server は `/props.modalities.vision` が false なら警告して見送り、他は無条件で採用し失敗はキャプション警告に
+- [x] `analyze_image(client, flags, …)` が振る。OpenAI 側は `openai_compat::caption_image` (チャット側の画像解析と同じ関数) を `DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS` で呼ぶ。`video.rs` のフレームも同じ経路
+- [x] `unload_group_endpoints` / `unload_all_ollama_models` は `openai` 行を飛ばす (ai-worker の unload も送らない)。`process_ollama_batch` の unload は provider が ollama のときだけ。`service_reachable("openai")` は専用クライアントで `/models`
+- [x] `photo_index_worker` の隣接追い出しも `openai` 行を飛ばす
+- [x] クラウド宛 (https で私有アドレス以外) のキャプションはバッチ開始時に WARN (件数・モデル・URL)。`active_group_is_local_resource=false` の間は `pause_for_interactive_gpu` を no-op に (譲る GPU が無い)
+- [x] `mod.rs` の "ollama" キューは `caption_provider.service()` の行を選ぶ (キュー名は `tasks:ollama` のまま、§10-5)
+- [x] 検証: dev で `ai_caption_provider=openai`、`openai_vision_model=qwen3-vl-2b` にして JPEG 2 枚 (`benchmarks/upscale.jpg`、`Face.jpg`) をアップロード → `audit_logs` の `CAPTION` に `provider=openai; model=qwen3-vl-2b`、`COMPLETE` は `unit_types={"image_caption":1,"metadata":1}`。行が無いときは `no endpoint configured; releasing the batch service="openai"` で fail_task(retry) になることも確認 (下の注意)
+
+**見つけた既存挙動 (この plan では直さない)**: バックエンドは起動時に env が「完全」(`FS_MOUNT_POINT` + `FS_API_PORT` + `RAG_DATA_DIR`) なら
+`Config::load_from_env()` を **設定 DB に上書き保存**する (`main.rs` の `config_store.save(&config)`)。dev のように async-setup.sh が
+全設定を env に書く構成では、管理画面で保存した `ai_endpoints` / `ai_chat_provider` / `openai_*` は**再起動で env の値に戻る**
+(env に無い `ai_endpoints` は削除されて既定表に)。運用で永続化したいなら TOML (`AI_ENDPOINTS` / `AI_CHAT_PROVIDER` / `OPENAI_*`) に書く。
+remaining.md に別項目として立てる。
 
 ### 段 5. ベンチ・ダッシュボード・設定 UI
 
-- [ ] `run_ollama_benchmark` → `run_chat_benchmark(provider)`。指標は `usage` + 実時間、llama-server は `timings`
-- [ ] Dashboard: 「Ollama」カードを「チャット LLM」カードに (`chat_backend` を表示、プロバイダ名とモデル)。`/system/services` は自動
-- [ ] UnifiedConfigForm: プロバイダ select ×2、「OpenAI 互換」節 (chat / vision / temperature)、エンドポイント行の `api_key` (password)、ヒント文の更新 (先頭行規約・グループの意味・課金注記)
-- [ ] i18n ja / en
-- [ ] チャット画面の現在プロバイダ表示
-- [ ] 検証: `pnpm lint` / `tsc` / `vitest`、実画面で切替 → 保存 → チャット 1 往復
+- [x] `run_ollama_benchmark` はプロバイダ `openai` なら `run_openai_benchmark` (非ストリーム 1 往復、`timings.predicted_per_second` → `usage.completion_tokens ÷ 実時間`)。項目キーは ollama / openai
+- [x] Dashboard: 旧「Ollama」カードは `chat_backend` を読み、プロバイダ名・モデル・URL を出す。`/system/services` の `openai` 行と ベンチ項目 `openai` にラベル
+- [x] UnifiedConfigForm: 「チャット / キャプションのプロバイダ」カード (select ×2、クラウド課金の注記)、「OpenAI 互換ランタイム」カード (chat / vision / temperature)、エンドポイント行が `openai` のときだけ API キー (password) の 2 行目。openai に切り替えた行は group を `cloud` に既定、URL/グループのプレースホルダも切替。ヒント文を更新
+- [x] i18n ja / en (`settings.ai.providers.options.openai`、`openai*`、`aiEndpointApiKey*`、`dashboard.services.openai`、`dashboard.benchmarks.items.openai`、キュー名 `キャプション (LLM)`)
+- [x] チャット画面のプロバイダ表示は既存の `aiStatus.models.chat.provider/model` サブタイトルで済んでいる (バックエンド側が実値を返すようになった)
+- [ ] 検証: `tsc` 0 件・`eslint` 新規警告 0。実画面 (headless Chromium) で設定フォームとダッシュボードが描けること
 
 ### 段 6. ドキュメントと記録
 
@@ -169,7 +176,7 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 | --- | --- | --- |
 | 1 | 設定と表 (`openai` サービス、`api_key`、`OPENAI_*` 3 つ + `OPENAI_API_KEY`、レジストリ) | ✅ 2026-09-19 |
 | 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ✅ 2026-09-20 |
-| 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ✅ 実装済み 2026-09-20 (検証 (c) と実鍵は残) |
-| 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ⬜ |
-| 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ⬜ |
+| 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ✅ 2026-09-20 (クラウド実鍵での確認だけ未実施) |
+| 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ✅ 2026-09-20 |
+| 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ✅ 実装済み 2026-09-20 (実画面確認は残) |
 | 6 | ドキュメントと prs、done へ移動 | ⬜ |
