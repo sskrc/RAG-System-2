@@ -41,8 +41,8 @@
 
 | 段 | 内容 | 規模 | 状態 |
 | --- | --- | --- | --- |
-| 1 | 番人 3 本: `GUARDED_CLASSES` に 8 クラス / `:root` の非色トークンにも読み手検査 / `!important` は理由必須 | 検査 3 + 登録 8 | |
-| 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測 | `index.css` 5 ブロック + 約 8 ファイル | |
+| 1 | 番人 2 本: `GUARDED_CLASSES` に 8 クラス / `:root` の非色トークンにも読み手検査 (`!important` の検査は段 2 の最後に入れる) | 検査 1 + 登録 8 | ✅ 2026-09-19 |
+| 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | |
 | 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | |
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | |
@@ -64,11 +64,13 @@
   `:root` ブロック (段・役割・viewport・`--z-*`) にも広げる。段トークンは
   「使われていない段も段」なので**例外リストに理由付きで**載せる (`dimensionScale.test.ts` が
   段の存在を別に固定している)。役割 8 つは読み手が要る。
-- **`!important` は理由必須**。アプリの 3 スタイルシート (`index` / `viewers` / `widgets`) の
+- **`!important` は理由必須** (→ 段 2 の最後)。アプリの 3 スタイルシート (`index` / `viewers` / `widgets`) の
   `!important` は直前行に `/* important: 理由 */` が要る。`markdown.css` は他人の Bootstrap
   クラスを打ち消す 64 個で、ファイル単位で除外 (理由はテスト内)。
-  **段 2 の後に入れる** —— 先に入れると消える 46 個に理由を書くことになる。
-  → 段 1 では検査の骨だけ書き、段 2 の最後で有効化する。
+  先に入れると消える 46 個に理由を書くことになるので、段 2 で `!important` を消した後に入れる。
+
+**✅ 2026-09-19**。登録 8 で指摘 0 (監査の予測どおり)。`:root` の読み手検査は
+段 (`--space-N` 等) を理由付きで除外し、変異テスト (`--dead-probe` を足すと落ちる) で確認。
 
 ### 段 2. `@media` 内の `!important` 46
 

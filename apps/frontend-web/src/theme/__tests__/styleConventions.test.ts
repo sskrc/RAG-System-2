@@ -169,7 +169,20 @@ for (const rule of rules) {
    every element in the app that colours its own text red.
    ------------------------------------------------------------------------- */
 
-const GUARDED_CLASSES = ['status-pane', 'ui-text-ellipsis'];
+const GUARDED_CLASSES = [
+    'status-pane',
+    'ui-text-ellipsis',
+    // The seven clusters 段 1〜10 (2026-09-17) folded into classes, registered
+    // 2026-09-19 -- they had been written without the guard for two days.
+    'ui-drawer-button',
+    'confirm-dialog-badge',
+    'ui-field-label',
+    'ui-field-hint',
+    'section-toggle-content',
+    'ui-primary-action',
+    'ui-secondary-action',
+    'modal-backdrop',
+];
 
 /** Below this a match says nothing; see the note above. */
 const MIN_GUARDED_DECLARATIONS = 3;

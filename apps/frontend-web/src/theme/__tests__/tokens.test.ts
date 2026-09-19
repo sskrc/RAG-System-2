@@ -179,4 +179,19 @@ describe('token integrity', () => {
         const unused = dark.filter((token) => !readers.has(token));
         expect(unused).toEqual([]);
     });
+
+    it('every non-color token is used somewhere too', () => {
+        // The check above stopped at the theme blocks, so the roles, the
+        // viewport tokens and the z layers in `:root` had no reader check at
+        // all. `--radius-card` and `--text-label` were each one call site from
+        // dying silently when this was written (2026-09-19).
+        //
+        // Scale steps are the one exception: a step nobody uses yet is still a
+        // step the scale reserves, and `dimensionScale.test.ts` holds the
+        // block to the scale. `--space-0` and `--radius-0` are those today.
+        const STEP = /^--(space|text|radius|weight|leading)-/;
+        const root = declared(blockAfter(':root {'));
+        const unused = root.filter((token) => !STEP.test(token) && !readers.has(token));
+        expect(unused).toEqual([]);
+    });
 });
