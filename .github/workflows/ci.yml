@@ -32,23 +32,21 @@ jobs:
         working-directory: apps/backend-rs
     steps:
       - uses: actions/checkout@v4
-      - name: Install system libraries
-        # ldap3 -> native-tls -> openssl-sys が libssl-dev と pkg-config を要求する。
-        # fuser は default-features=false (libfuse 非依存)、rusqlite は bundled、
-        # unrar_sys / bzip2-sys / zstd-sys は cc で同梱ソースをビルドするため他は不要。
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      # システムライブラリは不要: ldap3 は tls-rustls (openssl 非依存)、fuser は
+      # default-features=false (libfuse 非依存)、rusqlite は bundled、
+      # unrar_sys / bzip2-sys / zstd-sys は cc で同梱ソースをビルドする。
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/backend-rs
-      - name: cargo build
-        run: cargo build --locked
       - name: cargo test --lib
         run: cargo test --lib --locked
+      - name: cargo check --bins
+        # テストが lib をコンパイルするので、bin 4 本のラッパだけ型検査する
+        # (以前は cargo build で lib をもう一度コンパイルしていた)。
+        run: cargo check --bins --locked
       - name: cargo clippy (non-fatal)
         # 既存の警告 156 件 (remaining.md 30) を解消するまでは失敗にしない。
         continue-on-error: true
