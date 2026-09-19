@@ -1,6 +1,6 @@
 # 画面幅への応答を CSS 1 本に寄せ、インラインの番人を埋める計画 (2026-09-19)
 
-[style-system-audit-2026-09-18.md](../../research/open/style-system-audit-2026-09-18.md)
+[style-system-audit-2026-09-18.md](../../research/done/style-system-audit-2026-09-18.md)
 (穴 1〜4 と 09-19 追補 A〜F) を受けた**方針**。事実は調査側、ここは**判断**。
 
 ## 依頼と、この計画で外す前提
@@ -49,7 +49,7 @@
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | ✅ 2026-09-19 |
 | 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | ✅ 2026-09-19 |
 | 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.file-context-menu-item` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 20 箇所 | ✅ 2026-09-19 |
-| 5 | `remaining.md` (到達点・機構表・決着済み判断) と `docs/AI/README.md` を更新、監査文書を `done/` へ | 文書 | |
+| 5 | `remaining.md` (到達点・機構表・決着済み判断) と `docs/AI/README.md` を更新、監査文書を `done/` へ | 文書 | ✅ 2026-09-19 |
 
 ---
 
@@ -223,6 +223,12 @@ prop を外してクラスにした。**`useIsMobile` の購読が 2 つ消え�
   「決着済みの判断」の全面 CSS 化の項を「幅で変わる宣言と `@media` の相手は CSS」に書き換え
 - `docs/AI/README.md` の索引
 - 監査文書を `research/done/` へ (穴 1〜4 と追補 A〜F が全部処理されたとき)
+
+**✅ 5 (2026-09-19)**。`remaining.md` は到達点の数字 (穴 3)、機構表 (`important.test.ts` の行、
+`tokens` / `styleConventions` の行の検査追加分)、決着済みの判断 (全面 CSS 化の項に 09-19 の追記、
+ユーティリティの項) を更新。監査文書は `research/done/`、この計画は `plan/done/`、
+実装記録は [prs/style-responsive-single-mechanism-2026-09-19.md](../../prs/style-responsive-single-mechanism-2026-09-19.md)。
+穴 1〜4 と追補 A〜F のうち処理しなかったものは無い (追補 A の「静的インライン 81%」は「採らないもの」で判断済み)。
 
 ---
 
