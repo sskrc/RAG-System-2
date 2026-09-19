@@ -15,7 +15,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | ✅ 2026-09-19 |
 | 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | ✅ 2026-09-19 |
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | ✅ 2026-09-19 |
-| 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | 未着手 |
+| 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | ✅ 2026-09-19 |
 | 6 | N+1 (D) | 未着手 |
 | 7 | ビルド・依存 (E) | 未着手 |
 | 8 | 記録 — prs / research と plan を done へ | 未着手 |
@@ -105,14 +105,18 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 5. メモリ (C-1, C-2)
 
-- [ ] **5a glibc arena**: settings_table に `MALLOC_ARENA_MAX|cb|2|...` (backend.env にも) — 既存の ai-worker 行と統合。
+- [x] **5a glibc arena**: settings_table に `MALLOC_ARENA_MAX|cb|2|...` (backend.env にも) — 既存の ai-worker 行と統合。
       `common/mem.rs` に `trim_heap()` (`libc::malloc_trim(0)`、glibc のみ) を置き、サムネイル / プレビュー / photo_index のバッチ完了と
       RAG インデックスの stage 終了で呼ぶ。
-- [ ] **5b 一時確保**: [`units.rs:436`](../../../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L436) の `clone()` 削除、`to_rgb8()` は非 RGB8 のときだけ /
+- [x] **5b 一時確保**: [`units.rs:436`](../../../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L436) の `clone()` 削除、`to_rgb8()` は非 RGB8 のときだけ /
       [`whisper.rs:373-378`](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L373-L378) は `Body::wrap_stream` でファイルから流す。
-- [ ] **5c rag_search のスコアリング**: variant ごとの tokenize を 1 回、payload の小文字化はヒットごとに 1 回にして全 variant で共有。
-- [ ] **5d チャットのトレース**: `log_chat_trace` の引き数構築を `trace_enabled()` の内側へ。
-- [ ] **5e 検証**: `cargo test --lib`。dev で写真 500 枚の再スキャン後に RssAnon を測り、監査時 (773 MB) と比べる。
+- [x] **5c rag_search のスコアリング**: variant ごとの tokenize を 1 回、payload の小文字化はヒットごとに 1 回にして全 variant で共有。
+- [x] **5d チャットのトレース**: `log_chat_trace` の引き数構築を `trace_enabled()` の内側へ。
+- [x] **5e 検証**: `cargo test --lib` 305 件パス。dev で `MALLOC_ARENA_MAX=2` を backend.env に入れて再起動し、
+      3000×2000 のノイズ JPEG 150 枚を FUSE 経由で投入 (サムネイル 179 件 + プレビュー 150 件 + face/CLIP 用の縮小)。
+      **RssAnon: 起動直後 16 MB → 処理中ピーク (VmHWM) 137 MB → 完了後 35 MB で安定**。64 MB 境界の arena 領域は 1 個 (21 MB)。
+      監査時は inodes 518 行で匿名 773 MB (arena 25 個 709 MB) だった。同一条件ではない (旧プロセスは 2 日稼働) が、
+      ピークの 4 分の 1 まで戻ることは確認できた。
 
 ## 段 6. N+1 (D)
 
