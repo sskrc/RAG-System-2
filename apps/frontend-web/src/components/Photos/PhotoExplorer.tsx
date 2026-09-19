@@ -1298,11 +1298,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     <button
       key={id}
       onClick={() => handleTabNavigation(id)}
-      className={tab === id ? 'ui-primary-action' : 'ui-secondary-action'}
-      style={{
-        minHeight: isMobile ? '34px' : '38px',
-        ...(isMobile ? { flex: '0 0 auto', padding: 'var(--space-3) var(--space-5)', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' as const } : {}),
-      }}
+      className={tab === id ? 'ui-primary-action photo-tab' : 'ui-secondary-action photo-tab'}
     >
       {icon}
       {label}
@@ -1310,7 +1306,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   );
 
   const photoNavigationHeader = (
-    <div style={{ padding: isMobile ? 'var(--space-5)' : 'var(--space-7)', paddingBottom: 0 }}>
+    <div className="photo-nav-header">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
           {onMenuClick && (
@@ -1330,23 +1326,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       </div>
 
       <div
-        className={isMobile ? 'scrollbar-hidden' : undefined}
-        style={isMobile
-          ? {
-            display: 'flex',
-            gap: 'var(--space-3)',
-            overflowX: 'auto',
-            marginBottom: 'var(--space-5)',
-            paddingBottom: 'var(--space-1)',
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
-          }
-          : {
-            display: 'grid',
-            gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))`,
-            gap: 'var(--space-4)',
-            marginBottom: 'var(--space-5)',
-          }}
+        className="photo-tabs"
+        style={{ gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))` }}
       >
         {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
         {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
@@ -1501,14 +1482,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {photoNavigationHeader}
 
-        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)', padding: isMobile ? '0 var(--space-5) var(--space-5)' : '0 var(--space-7) var(--space-7)' }}>
-          <main
+        <div className="photo-view-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
+          <main className="photo-view-scroll"
             ref={galleryScrollRef}
             style={{
               overflowY: 'auto',
-              overflowX: isMobile ? 'hidden' : 'auto',
               minWidth: 0,
-              paddingRight: isMobile ? 0 : 'var(--space-1)',
               touchAction: 'pan-y',
             }}
           >
@@ -1619,7 +1598,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               ) : personAssets.length === 0 ? (
                 <EmptyState icon={<ImageIcon size={42} />} label={t('photos.personView.noPhotos', 'No photos for this person')} />
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: personGridColumns, gap: isMobile ? 'var(--space-2)' : 'var(--space-4)' }}>
+                <div className="photo-person-grid" style={{ display: 'grid', gridTemplateColumns: personGridColumns }}>
                   {personAssets.map((asset) => assetTile(asset, personAssets))}
                 </div>
               )}
@@ -1638,7 +1617,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             onMerge={mergePersonIntoTarget}
             getAvatarFaceId={getPersonAvatarFaceId}
             busyTargetId={personMergeTargetId}
-            isMobile={isMobile}
             apiBasePath={apiBasePath}
           />
         )}
@@ -1667,15 +1645,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
       {photoNavigationHeader}
 
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)', padding: isMobile ? '0 0 var(--space-5)' : '0 var(--space-7) var(--space-7)' }}>
-        <main
+      <div className="photo-gallery-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
+        <main className="photo-gallery-scroll"
           ref={galleryScrollRef}
           style={{
             overflowY: 'auto',
-            overflowX: isMobile ? 'hidden' : 'auto',
             minWidth: 0,
-            padding: isMobile ? '0 0 var(--space-5)' : undefined,
-            paddingRight: isMobile ? undefined : 'var(--space-1)',
             touchAction: 'pan-y',
           }}
         >
@@ -1687,7 +1662,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               cameraOptions={cameraOptions}
               getAvatarFaceId={getPersonAvatarFaceId}
               apiBasePath={apiBasePath}
-              isMobile={isMobile}
               isSharedGallery={isSharedGallery}
               onOpenMapPicker={() => setMapPickerOpen(true)}
             />
@@ -1715,7 +1689,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {groupedAssets.map(([label, items]) => (
                   <section key={label}>
-                    <div
+                    <div className="photo-gallery-bar"
                       style={{
                         position: 'sticky',
                         // Stick 2px above the scrollport edge: sticky +
@@ -1726,7 +1700,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         display: 'flex',
                         alignItems: 'baseline',
                         gap: 'var(--space-4)',
-                        padding: isMobile ? 'var(--space-5) var(--space-5) var(--space-3)' : 'var(--space-5) var(--space-3) var(--space-3)',
                         // Chrome, not on-media: the labels in this bar are
                         // --text-primary / --text-muted, so the bar has to
                         // invert with them even though photos scroll under it.
@@ -1766,10 +1739,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                       {t('photos.counts.items', { count: searchPeopleCandidates.length, defaultValue: '{{count}} items' })}
                     </span>
                   </div>
-                  <div
+                  <div className="photo-candidate-grid"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(180px, 1fr))',
                       gap: 'var(--space-4)',
                     }}
                   >
@@ -1852,7 +1824,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             <PlacesView
               key={`places-${navigationResetToken}`}
               apiBasePath={apiBasePath}
-              isMobile={isMobile}
               gridColumns={photoGridColumns}
               gridGap={photoGridGap}
               onOpenAsset={openFullPreview}
@@ -1872,7 +1843,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       <MapAreaPicker
         isOpen={mapPickerOpen}
         bounds={gpsBounds}
-        isMobile={isMobile}
         apiBasePath={apiBasePath}
         onApply={(next) => {
           updateFilterValues({ gpsBounds: next });
@@ -1892,7 +1862,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         group={duplicateDelete.group}
         keepIds={duplicateDelete.keepIds}
         deleting={duplicateDelete.deleting}
-        isMobile={isMobile}
         onToggleKeep={duplicateDelete.toggleKeep}
         onClose={duplicateDelete.close}
         onConfirm={duplicateDelete.confirm}

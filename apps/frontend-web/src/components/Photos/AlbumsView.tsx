@@ -474,22 +474,17 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   if (activeAlbumId != null) {
     return (
-      <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', padding: isMobile ? '0 var(--space-5) var(--space-6)' : undefined }}>
+      <div className="albums-section" ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
         {error && <div style={{ color: 'var(--danger)', padding: 'var(--space-4) var(--space-5)', background: 'var(--danger-soft)', borderRadius: 'var(--radius-2)' }}>{error}</div>}
         {loading && !detail && <div style={{ padding: 'var(--space-11)', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
         {detail && (
           <>
             <section
-              className="glass"
+              className="glass albums-detail-card"
               style={{
                 display: 'grid',
-                gridTemplateColumns: isMobile
-                  ? '76px minmax(0, 1fr)'
-                  : '150px minmax(0, 1fr)',
                 alignItems: 'stretch',
-                gap: isMobile ? 'var(--space-4)' : 'var(--space-6)',
-                padding: isMobile ? 'var(--space-5) var(--space-4)' : 'var(--space-5)',
                 borderRadius: 'var(--radius-2)',
                 minWidth: 0,
               }}
@@ -499,7 +494,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
 
               {editing ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0, minHeight: isMobile ? 76 : 150 }}>
+                <div className="albums-cover-slot" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0 }}>
                   <input className="glass-input" maxLength={100} value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} />
                   <textarea className="glass-input" maxLength={1000} rows={isMobile ? 2 : 3} value={descriptionDraft} onChange={(event) => setDescriptionDraft(event.target.value)} />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-4)', marginTop: 'auto', flexWrap: 'wrap' }}>
@@ -513,7 +508,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div style={{ minWidth: 0, minHeight: isMobile ? 76 : 150, display: 'flex', flexDirection: 'column' }}>
+                <div className="albums-cover-slot" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                   <h3 style={{ margin: 0, fontSize: 'var(--text-page-title)', lineHeight: 'var(--leading-tight)', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
                   <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                     {t('photos.albums.itemCount', { count: detail.album.item_count, defaultValue: '{{count}} items' })}
@@ -634,7 +629,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   }
 
   return (
-    <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', padding: isMobile ? '0 var(--space-5) var(--space-6)' : undefined }}>
+    <div className="albums-section" ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
         <div>
           <h3 style={{ margin: 0 }}>{t('photos.albums.title', 'Albums')}</h3>
@@ -680,7 +675,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
       {error && <div style={{ color: 'var(--danger)', padding: 'var(--space-4) var(--space-5)', background: 'var(--danger-soft)', borderRadius: 'var(--radius-2)' }}>{error}</div>}
       {loading && albums.length === 0 && <div style={{ padding: 'var(--space-11)', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(190px, 1fr))', gap: isMobile ? 'var(--space-4)' : 'var(--space-5)' }}>
+      <div className="albums-grid" style={{ display: 'grid', }}>
         {albums.map((album) => (
           <button
             type="button"
@@ -700,7 +695,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
             <div style={{ width: '100%', aspectRatio: '4 / 3' }}>
               <AlbumCover album={album} />
             </div>
-            <span style={{ display: 'block', padding: isMobile ? 'var(--space-4)' : 'var(--space-5)', minWidth: 0 }}>
+            <span className="albums-tile-caption" style={{ display: 'block', minWidth: 0 }}>
                 <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 'var(--leading-tight)' }}>{album.title}</strong>
               <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', display: 'block', marginTop: 'var(--space-1)' }}>
                 {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}

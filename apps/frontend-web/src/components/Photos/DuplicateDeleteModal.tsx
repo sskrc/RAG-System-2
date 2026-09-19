@@ -13,11 +13,10 @@ const DuplicateDeleteModal: React.FC<{
   group: SimilarityGroup | null;
   keepIds: number[];
   deleting: boolean;
-  isMobile: boolean;
   onToggleKeep: (assetId: number) => void;
   onClose: () => void;
   onConfirm: () => void;
-}> = ({ isOpen, group, keepIds, deleting, isMobile, onToggleKeep, onClose, onConfirm }) => {
+}> = ({ isOpen, group, keepIds, deleting, onToggleKeep, onClose, onConfirm }) => {
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -33,7 +32,6 @@ const DuplicateDeleteModal: React.FC<{
   const items = group?.items ?? [];
   const deleteCount = items.filter((item) => !keepSet.has(item.asset.id)).length;
   const canConfirm = !!group && keepIds.length > 0 && deleteCount > 0 && !deleting;
-  const gridColumns = isMobile ? 'repeat(auto-fill, minmax(132px, 1fr))' : 'repeat(auto-fill, minmax(168px, 1fr))';
 
   return createPortal(
     <AnimatePresence>
@@ -75,9 +73,8 @@ const DuplicateDeleteModal: React.FC<{
                 flexDirection: 'column',
               }}
             >
-              <div
+              <div className="dup-modal-header"
                 style={{
-                  padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)',
                   borderBottom: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -111,8 +108,8 @@ const DuplicateDeleteModal: React.FC<{
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: isMobile ? 'var(--space-5)' : 'var(--space-6) var(--space-7)' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: 'var(--space-5)' }}>
+              <div className="dup-modal-body" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                <div className="dup-modal-grid" style={{ display: 'grid', gap: 'var(--space-5)' }}>
                   {items.map((item) => {
                     const asset = item.asset;
                     const selected = keepSet.has(asset.id);
@@ -187,9 +184,8 @@ const DuplicateDeleteModal: React.FC<{
                 </div>
               </div>
 
-              <div
+              <div className="dup-modal-footer"
                 style={{
-                  padding: isMobile ? 'var(--space-5)' : 'var(--space-6) var(--space-7)',
                   borderTop: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',

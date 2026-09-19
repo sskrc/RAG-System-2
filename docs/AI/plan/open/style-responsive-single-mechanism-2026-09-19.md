@@ -44,7 +44,7 @@
 | 1 | 番人 2 本: `GUARDED_CLASSES` に 8 クラス / `:root` の非色トークンにも読み手検査 (`!important` の検査は段 2 の最後に入れる) | 検査 1 + 登録 8 | ✅ 2026-09-19 |
 | 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | ✅ 2026-09-19 |
 | 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | ✅ 2026-09-19 |
-| 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | |
+| 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | ✅ 2026-09-19 |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | |
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | |
 | 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | |
@@ -144,6 +144,24 @@
 実画面 (エクスプローラ 3 幅 × 2 テーマ + プレビュー開) で**差分 0**。
 `styleConventions` の「`@media` をインラインが潰していない」が 1 回落ちた —— 見出しブロックに
 残した `flex: 1` を `flex-direction` の潰しと判定する (接頭辞一致)。クラスへ全部移して解消。
+
+**✅ 3b (2026-09-19)**。写真側は **44 要素 / 約 70 宣言** を 8 ファイルから移した
+(`.photo-*` 10 / `.albums-*` 5 / `.places-*` 3 / `.people-*` 22 / `.map-picker-*` 3 / `.dup-modal-*` 4 / `.merge-card-grid`)。
+手作業は TS パーサ製の**コドモッド** (scratchpad、`isMobile ? A : B` のリテラル三項を
+クラスに移して CSS と検証用マニフェストを吐く) に任せ、機械が読めない 5 箇所
+(スプレッド / オブジェクト丸ごと三項 / 変数 / テンプレートリテラル) だけ手で書いた。
+
+- **`isMobile` prop を 5 コンポーネントから外した** (`PersonMergeModal` / `DuplicateDeleteModal` /
+  `PhotoFilterBar` / `MapAreaPicker` / `PlacesView`): 塗りしか無かった。
+  `AlbumsView` (`<textarea rows>`) と `PeopleWorkspace` (アイコン `size` / 文言) は挙動が残るので保持。
+  `FaceOrganizer` の `isMobile` は呼び出し元が無い export で、削除。
+- **検証は合成ページで全件** (旧インライン vs 新クラス、狭い / 広い 2 幅、66 プロパティ):
+  `checked 98 element×widths, DIFFERENT: 0`。写真タブの実画面 3 幅 × 2 テーマも差分 0
+  (480px でタブ帯の `grid-template-columns` が計算値として現れるだけ —— `display: flex` なので描画には効かない)。
+- 落とし穴 2 つ: ①狭い側が `undefined` の宣言 (`maxHeight: isMobile ? undefined : '68vh'`) は
+  休息値が狭い幅にも漏れるので `max-height: none` を明示する。②shorthand (`padding`) を
+  クラスに移し longhand (`paddingBottom: 0`) をインラインに残すと `styleConventions` が
+  潰しと判定する —— クラス側を `padding: … 0` と明示して解消。
 
 ### 段 4. 語彙の drift 2 件
 

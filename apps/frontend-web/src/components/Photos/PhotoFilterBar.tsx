@@ -45,7 +45,6 @@ interface PhotoFilterBarProps {
   /** 人物のアバター候補は face クラスタを引くので、解決は親に置いたまま渡す。 */
   getAvatarFaceId: (person: PhotoPerson) => number | null;
   apiBasePath: string;
-  isMobile: boolean;
   isSharedGallery: boolean;
   /** 地図モーダル自体は親が `<main>` の外に描くので、開く合図だけ受け取る。 */
   onOpenMapPicker: () => void;
@@ -58,7 +57,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   cameraOptions,
   getAvatarFaceId,
   apiBasePath,
-  isMobile,
   isSharedGallery,
   onOpenMapPicker,
 }) => {
@@ -144,7 +142,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
 
   return (
     <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-5)' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: 'var(--space-4)', alignItems: 'center' }}>
+      <div className="photo-filter-grid" style={{ display: 'grid', gap: 'var(--space-4)', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
           <input

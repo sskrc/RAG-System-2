@@ -157,7 +157,6 @@ const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ 
 
 const PlacesView: React.FC<{
   apiBasePath: string;
-  isMobile: boolean;
   gridColumns: string;
   gridGap: string;
   onOpenAsset: (asset: PhotoAsset, items: PhotoAsset[]) => void;
@@ -171,7 +170,6 @@ const PlacesView: React.FC<{
   ) => void;
 }> = ({
   apiBasePath,
-  isMobile,
   gridColumns,
   gridGap,
   onOpenAsset,
@@ -573,7 +571,7 @@ const PlacesView: React.FC<{
           <PlacesEmptyState icon={<ImageIcon size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
         ) : (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: gridGap, margin: isMobile ? '0 -12px' : undefined }}>
+            <div className="places-grid" style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: gridGap }}>
               {placeAssets.map((asset) => assetTile(asset, placeAssets))}
             </div>
             {placeHasMore && (
@@ -606,13 +604,10 @@ const PlacesView: React.FC<{
         <>
           {geoAssets.length > 0 && (
             <section
-              className="glass"
+              className="glass places-map-card"
               style={{
-                borderRadius: isMobile ? 0 : 'var(--radius-2)',
                 overflow: 'hidden',
-                height: isMobile ? 'min(46vh, 380px)' : 'min(52vh, 480px)',
                 position: 'relative',
-                margin: isMobile ? '0 -12px' : undefined,
               }}
             >
               <PhotoMap
@@ -689,12 +684,9 @@ const PlacesView: React.FC<{
                   })}
                 </div>
               </div>
-              <div
+              <div className="places-list-grid"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: isMobile
-                    ? 'repeat(auto-fill, minmax(140px, 1fr))'
-                    : 'repeat(auto-fill, minmax(180px, 1fr))',
                   gap: 'var(--space-4)',
                 }}
               >

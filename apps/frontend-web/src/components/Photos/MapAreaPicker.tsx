@@ -57,12 +57,11 @@ const MAP_PICKER_STYLES = `
 const MapAreaPicker: React.FC<{
   isOpen: boolean;
   bounds: GpsBoundsValue | null;
-  isMobile: boolean;
   apiBasePath: string;
   onApply: (bounds: GpsBoundsValue) => void;
   onClear: () => void;
   onClose: () => void;
-}> = ({ isOpen, bounds, isMobile, apiBasePath, onApply, onClear, onClose }) => {
+}> = ({ isOpen, bounds, apiBasePath, onApply, onClear, onClose }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -221,9 +220,8 @@ const MapAreaPicker: React.FC<{
           }}
         >
           <style>{MAP_PICKER_STYLES}</style>
-          <div
+          <div className="map-picker-header"
             style={{
-              padding: isMobile ? 'var(--space-5) var(--space-6)' : 'var(--space-6) var(--space-7)',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
@@ -257,7 +255,7 @@ const MapAreaPicker: React.FC<{
             </button>
           </div>
 
-          <div style={{ position: 'relative', height: isMobile ? 'min(52vh, 420px)' : 'min(58vh, 480px)', minHeight: '260px' }}>
+          <div className="map-picker-canvas" style={{ position: 'relative', minHeight: '260px' }}>
             <div ref={containerRef} className="photo-map-picker" />
             {!tileService.isLoading && !tileService.available && (
               <div className="photo-map-picker-tiles-missing">
@@ -292,9 +290,8 @@ const MapAreaPicker: React.FC<{
             )}
           </div>
 
-          <div
+          <div className="map-picker-footer"
             style={{
-              padding: isMobile ? 'var(--space-5) var(--space-6)' : 'var(--space-5) var(--space-7)',
               borderTop: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',

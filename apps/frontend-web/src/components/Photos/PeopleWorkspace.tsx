@@ -149,8 +149,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', minWidth: 0 }}>
       {workspaceError && (
-        <div style={{
-          margin: isMobile ? '0 var(--space-5)' : 0,
+        <div className="people-error" style={{
           padding: 'var(--space-5)',
           borderRadius: 'var(--radius-2)',
           color: 'var(--danger)',
@@ -1017,7 +1016,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   };
 
   return (
-    <section style={{ padding: isMobile ? '0 var(--space-5)' : 0, minWidth: 0, position: 'relative' }}>
+    <section className="people-section" style={{ minWidth: 0, position: 'relative' }}>
       {notice && (
         <div style={{
           marginBottom: 'var(--space-4)',
@@ -1036,13 +1035,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         </div>
       )}
 
-      <div
+      <div className="people-grid-frame"
         style={{
           display: 'grid',
           gridTemplateColumns,
           gap: 'var(--space-5) var(--space-4)',
           alignItems: 'start',
-          minHeight: isMobile ? 180 : 220,
           opacity: busy ? 0.72 : 1,
           transition: 'opacity var(--duration-fast) var(--ease-standard)',
         }}
@@ -1167,9 +1165,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         {rootGroups.length === 0
           && visiblePeople.length === 0
           && unnamedClusters.length === 0 && (
-          <div style={{
+          <div className="people-empty" style={{
             gridColumn: '1 / -1',
-            minHeight: isMobile ? 170 : 220,
             borderRadius: 'var(--radius-3)',
             border: '1px dashed var(--border-color)',
             color: 'var(--text-muted)',
@@ -1186,14 +1183,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       </div>
 
       {(loading || busy) && (
-        <span
+        <span className="people-busy-badge"
           aria-label={busy
             ? t('photos.peopleWorkspace.overview.moving', 'Moving')
             : t('common.loading', 'Loading')}
           style={{
             position: 'absolute',
             top: 8,
-            right: isMobile ? 20 : 8,
             width: 30,
             height: 30,
             borderRadius: 'var(--radius-pill)',
@@ -1227,12 +1223,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             className="modal-sheet"
             style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
           >
-            <div style={{
+            <div className="people-sheet-header" style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 'var(--space-5)',
-              padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)',
               borderBottom: '1px solid var(--border-color)',
               background: 'var(--surface-color)',
               color: 'var(--text-primary)',
@@ -1484,27 +1479,20 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               </div>
             </div>
 
-            <div
+            <div className="people-group-body"
               style={{
-                minHeight: isMobile ? 300 : 360,
-                padding: isMobile ? 'var(--space-6) var(--space-5) var(--space-7)' : 'var(--space-7) var(--space-8) var(--space-8)',
                 overflowY: 'auto',
               }}
             >
               {openGroupMembers.length > 0 ? (
-                <div style={{
+                <div className="people-member-grid" style={{
                   display: 'grid',
-                  gridTemplateColumns: isMobile
-                    ? 'repeat(3, minmax(0, 1fr))'
-                    : 'repeat(auto-fill, minmax(128px, 1fr))',
-                  gap: isMobile ? 'var(--space-6) var(--space-4)' : 'var(--space-6) var(--space-5)',
                   alignItems: 'start',
                 }}>
                   {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
                 </div>
               ) : (
-                <div style={{
-                  minHeight: isMobile ? 270 : 320,
+                <div className="people-member-empty" style={{
                   display: 'grid',
                   placeItems: 'center',
                   color: 'var(--text-secondary)',
@@ -1555,8 +1543,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           style={{ zIndex: 'var(--z-overlay-stacked)', padding: 'var(--space-7)', '--backdrop-blur': '8px' }}
         >
           <div
-            className="modal-content"
-            style={{ width: '100%', maxWidth: '420px', padding: isMobile ? 'var(--space-8) var(--space-7) var(--space-7)' : 'var(--space-8)' }}
+            className="modal-content people-dialog-card"
+            style={{ width: '100%', maxWidth: '420px' }}
           >
             <div style={{
               display: 'flex',
@@ -1658,13 +1646,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       )}
 
       {dragVisual && (
-        <div
+        <div className="people-drag-ghost"
           aria-hidden="true"
           style={{
             position: 'fixed',
             left: dragVisual.x,
             top: dragVisual.y,
-            width: isMobile ? 74 : 92,
             padding: 'var(--space-4)',
             borderRadius: 'var(--radius-3)',
             border: '1px solid var(--accent-primary)',
@@ -1949,19 +1936,17 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
   if (loading && groups.length === 0) {
     return (
-      <div style={{ ...panelStyle, minHeight: 260, display: 'grid', placeItems: 'center', margin: isMobile ? '0 var(--space-5)' : 0 }}>
+      <div className="people-groups-loading" style={{ ...panelStyle, minHeight: 260, display: 'grid', placeItems: 'center' }}>
         <Loader2 size={26} className="animate-spin" />
       </div>
     );
   }
 
   return (
-    <div
+    <div className="people-groups-layout"
       style={{
         display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : 'minmax(270px, 0.8fr) minmax(420px, 1.45fr)',
         gap: 'var(--space-5)',
-        padding: isMobile ? '0 var(--space-5)' : 0,
         alignItems: 'start',
       }}
     >
@@ -2136,9 +2121,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
             <div>
               <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members', 'People')}</span>
-              <div style={{
+              <div className="people-group-members-grid" style={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(210px, 1fr))',
                 gap: 'var(--space-3)',
                 maxHeight: 300,
                 overflowY: 'auto',
@@ -2191,7 +2175,6 @@ interface FaceOrganizerProps {
   apiBasePath: string;
   people: PeopleWorkspacePerson[];
   clusters: PeopleWorkspaceCluster[];
-  isMobile: boolean;
   onPeopleReload: () => Promise<void> | void;
   onError: (message: string | null) => void;
 }
@@ -2200,7 +2183,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   apiBasePath,
   people,
   clusters,
-  isMobile,
   onPeopleReload,
   onError,
 }) => {
@@ -2329,12 +2311,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   };
 
   return (
-    <div
+    <div className="people-faces-layout"
       style={{
         display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : 'minmax(230px, 0.62fr) minmax(520px, 1.5fr)',
         gap: 'var(--space-5)',
-        padding: isMobile ? '0 var(--space-5)' : 0,
         alignItems: 'start',
       }}
     >
@@ -2345,16 +2325,15 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
         <span style={{ display: 'block', marginTop: 'var(--space-1)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
           {t('photos.peopleWorkspace.faces.clustersHint', 'Choose a group that contains a wrong match')}
         </span>
-        <div style={{ display: 'flex', flexDirection: isMobile ? 'row' : 'column', gap: 'var(--space-3)', overflowX: isMobile ? 'auto' : 'visible', maxHeight: isMobile ? undefined : '68vh', overflowY: isMobile ? 'hidden' : 'auto' }}>
+        <div className="people-cluster-list" style={{ display: 'flex', gap: 'var(--space-3)' }}>
           {clusters.map((cluster) => {
             const active = cluster.id === activeClusterId;
             return (
-              <button
+              <button className="people-cluster-item"
                 key={cluster.id}
                 type="button"
                 onClick={() => setActiveClusterId(cluster.id)}
                 style={{
-                  flex: isMobile ? '0 0 210px' : '0 0 auto',
                   padding: 'var(--space-4)',
                   borderRadius: 'var(--radius-3)',
                   border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
@@ -2425,11 +2404,9 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 <Loader2 size={26} className="animate-spin" />
               </div>
             ) : (
-              <div style={{
+              <div className="people-face-grid" style={{
                 display: 'grid',
-                gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 84 : 108}px, 1fr))`,
                 gap: 'var(--space-4)',
-                maxHeight: isMobile ? '44vh' : '52vh',
                 overflowY: 'auto',
                 padding: 'var(--space-1)',
               }}>
@@ -2482,12 +2459,11 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </div>
             )}
 
-            <div style={{
+            <div className="people-face-actions" style={{
               marginTop: 'var(--space-5)',
               paddingTop: 'var(--space-5)',
               borderTop: '1px solid var(--border-color)',
               display: 'grid',
-              gridTemplateColumns: isMobile ? '1fr' : 'auto minmax(220px, 1fr) minmax(220px, 1fr)',
               gap: 'var(--space-4)',
               alignItems: 'end',
             }}>

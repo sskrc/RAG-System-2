@@ -18,7 +18,6 @@ const PersonMergeModal: React.FC<{
   onMerge: (person: PhotoPerson) => Promise<void>;
   getAvatarFaceId: (person: PhotoPerson) => number | null;
   busyTargetId: number | null;
-  isMobile: boolean;
   apiBasePath: string;
 }> = ({
   isOpen,
@@ -30,7 +29,6 @@ const PersonMergeModal: React.FC<{
   onMerge,
   getAvatarFaceId,
   busyTargetId,
-  isMobile,
   apiBasePath,
 }) => {
   const { t } = useTranslation();
@@ -58,10 +56,6 @@ const PersonMergeModal: React.FC<{
         return terms.includes(needle);
       });
   }, [currentPerson, people, search]);
-
-  const cardGridColumns = isMobile
-    ? 'repeat(auto-fill, minmax(128px, 1fr))'
-    : 'repeat(auto-fill, minmax(164px, 1fr))';
 
   return createPortal(
     <AnimatePresence>
@@ -192,7 +186,7 @@ const PersonMergeModal: React.FC<{
                     <div>{t('photos.personView.mergeEmpty', 'No matching people')}</div>
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: cardGridColumns, gap: 'var(--space-5)' }}>
+                  <div className="merge-card-grid" style={{ display: 'grid', gap: 'var(--space-5)' }}>
                     {candidates.map((person) => {
                       const busy = busyTargetId === person.id;
                       const personName = visiblePhotoPersonName(person);
