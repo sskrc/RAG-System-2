@@ -158,3 +158,87 @@ CSS 5,219 行に対して検査 2,603 行、重複ブロック 1 組、死んだ
 
 付随して、正本 (`remaining.md`) の数字が段 1〜10 を反映していない (穴 3) と、
 `!important` だけ番人がいない (穴 4)。
+
+---
+
+## 2026-09-19 追補 (再監査、`58f0acb` 時点)
+
+「効率的でなければ直す」依頼を受けて、上の 4 穴の**外側**を測った。事実のみ。
+測定は TS パーサで JSX を走査 (`.tsx` 173 ファイル、`__tests__` 除く)。
+
+### A. インライン `style` の 81% は全値リテラル
+
+| | 値 |
+| --- | --- |
+| `style={{…}}` オブジェクト | 3,167 |
+| うち**全プロパティがリテラル** (静的) | **2,579 (81%)** |
+| うち計算値・三項を含む | 588 |
+| `style={識別子}` | 76 |
+| 静的宣言 / 動的宣言 | 12,109 / 928 |
+| 静的オブジェクトの異なり署名 | 1,501 (同一署名の再出現 1,078) |
+
+再出現の上位は全部ユーティリティ形 (`minWidth:0` ×40 / `flex:1` ×29 /
+`color:--text-muted; fontSize:--text-2` ×28 / `flex-col; gap:--space-4` ×24 …)。
+**部品の形で繰り返しているのは 1 つだけ**: `ExplorerToolbar.tsx` のドロップダウン行
+**12 宣言 ×8** (`menu-item-hover` + インライン)。`.ui-menu-row` (13 宣言、Sidebar の
+操作メニュー 6 箇所) と 9 宣言が一致し、3 宣言が別値
+(padding 右 `--space-6` 対 `--space-5` / 文字 `--text-primary` 対 `--text-secondary` /
+字 `--text-3` 対 `--text-2`)。同じ「メニューの行」が 2 綴り。
+
+### B. 画面幅への応答が 3 機構で並立している
+
+| 機構 | 規模 | 性質 |
+| --- | --- | --- |
+| 役割トークン (`--pad-section` ほか 8) | 呼び出し **25** | インラインから使える唯一の機構。段 6 で「130 の三項を畳む」ために作られた |
+| CSS `@media` (768 / 1024) | 5 ブロック / **46 `!important`** | インラインに勝つために宣言単位で `!important` |
+| JS 三項 `isMobile ? A : B` | **168 宣言** / `useIsMobile()` 購読 12 / props で `isMobile` を受ける 13 ファイル | resize ごとに購読側が再レンダー。CSS の検査 (`breakpoints` / `styleConventions`) の視界外 |
+
+境界は 3 つとも同じ (`useIsMobile` は `<= 768`、`@media (max-width: 768px)` も含む。
+`FileExplorer` だけ `BREAKPOINT.WIDE` = 1024 で、`@media (max-width: 1024px)` ブロックと対)。
+**どの機構を使うかを決める規約は無い**。新しいコンポーネントは 3 つのどれかを選んでいる。
+
+`compact` / `isCompact` の三項 100 宣言は別物: ビューアの `compact` は
+`SidebarPreview.tsx` が `compact={true}` を渡す**置き場所**の prop で幅ではない。
+`ImageUpscaleModal` の `isCompact` だけは `useIsMobile()` (上の 168 の仲間)。
+`narrow` (5 ビューア、`useElementWidth`) は `usePanelOpen` の挙動にも使われる。
+
+### C. `index.css` の `!important` 54 は**全部**インラインに勝つためのもの
+
+`@media` 内 46 を、同じクラスを持つ要素のインライン宣言と突き合わせた:
+
+| 種類 | 数 | 例 |
+| --- | --- | --- |
+| 同じ要素のインライン**静的**宣言と戦っている | **20** | `.full-preview-overlay { padding }` ← インライン `padding: 'var(--space-10) var(--space-8)'` |
+| JS 三項と戦い、**JS を殺している** | **1** | `.explorer-header { margin-bottom: var(--space-6) !important }` (≤1024) 対 `marginBottom: isMobile ? '0' : …`。JS は 0、CSS は 16px と言い、CSS が勝つ。**三項は死んでいる** |
+| 同じ要素に対応するインラインが無い | **25** | `.mobile-only-flex { display: flex !important }` — 勝つ相手は自分の基底 `display: none` (順序で勝てる) |
+
+`@media` 外 8: `:hover` / `:active` の `background` 4 (`.media-info-person-chip` ×2 /
+`.photo-picker-option` / `.photo-calendar-day`)、`.glass-input:focus { border-color }`、
+`*:hover>*>.sidebar-media-play-btn { opacity }`、`@media 768` 内の
+`.full-preview-scroll-section--* { padding: 0 }` 2 (上の 20 に含む)。
+
+**要素セレクタの `header { padding: 0 !important; margin-bottom: var(--space-7) !important }`**
+(≤1024) は `<header>` **7 箇所**に届く (`LogViewer` の `.ui-toolbar` は `padding: 0 var(--space-4)` を
+持つが、狭い幅ではこれで 0 に潰される / `AIChat` のヘッダも同様)。
+狙いはエクスプローラのヘッダ 1 つだが、そちらは同ブロックの `.explorer-header` が勝つので**本命には届いていない**。
+
+### D. `:root` のトークンに読み手の検査が無い
+
+`tokens.test.ts` の「宣言した色は必ず参照される」はテーマブロックが対象で、
+`:root` の段・役割・viewport・`--z-*` は見ていない。`--radius-card` 1 / `--text-label` 1 は
+呼び出し 1 つで黙って死ぬ位置にある。
+
+### E. 名前が段と食い違うユーティリティ 6 個
+
+`index.css` の自作ユーティリティ 23 クラスのうち 6 つは Tailwind の段の名前で、
+値はこのコードベースの段トークンを指す: `.gap-2` = `--space-4` / `.gap-4` = `--space-6` /
+`.gap-6` = `--space-8` / `.p-6` = `--space-8` / `.mb-2` = `--space-4` / `.mb-6` = `--space-8`。
+使用は計 22 (`.p-6` が 13)。名前を読むと 1 段違う値を想像する。
+
+### F. 数字 (前回監査からの動き)
+
+| | 09-18 | 09-19 |
+| --- | --- | --- |
+| `className=` | 1,505 | 1,500 |
+| 140 桁超の行 (`.tsx`) | — | 1,390 (うち `style=` を含む 972) |
+| `useIsMobile()` 呼び出し | — | 12 |

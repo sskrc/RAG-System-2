@@ -18,6 +18,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
 | [agent-tooling-2026-09-17.md](research/open/agent-tooling-2026-09-17.md) | AI エージェント向け設定 (CLAUDE.md / skill / hook / MCP / 個人メモリ) の現状。手順と不変条件がリポジトリ外にある実測 |
+| [style-system-audit-2026-09-18.md](research/open/style-system-audit-2026-09-18.md) | スタイル実装・管理の効率の監査。穴 4 件 + 09-19 追補 (インラインの 81% が静的 / 応答性が 3 機構 / `!important` 54 の内訳) |
 
 ### research/done
 
@@ -30,6 +31,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [agent-tooling-2026-09-17.md](plan/open/agent-tooling-2026-09-17.md) | 上の調査を受けた改善プラン 段 1〜6。入れないもの (MCP / カスタム subagent / 自動 commit hook) の理由も含む |
+| [style-responsive-single-mechanism-2026-09-19.md](plan/open/style-responsive-single-mechanism-2026-09-19.md) | 画面幅への応答を CSS 1 本に寄せる 段 1〜5。「全面 CSS 化はしない」の判断を幅で変わる宣言に限って外した記録 |
 
 ### plan/done
 
