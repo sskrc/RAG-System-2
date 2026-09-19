@@ -11,7 +11,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | RAG インデックスの重複実行を止める (A-1) | 未着手 |
+| 1 | RAG インデックスの重複実行を止める (A-1) | ✅ 2026-09-19 |
 | 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | 未着手 |
 | 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | 未着手 |
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | 未着手 |
@@ -26,19 +26,22 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 3 つの原因をそれぞれ塞ぐ (1 つで止まるが、残りは別経路の保険になる)。
 
-- [ ] **1a タスク id を決定的にする**: `rag_index` は `rag_index:<uuid>`。event worker / reconcile / 手動再インデックスの全経路
+- [x] **1a タスク id を決定的にする**: `rag_index` は `rag_index:<uuid>`。event worker / reconcile / 手動再インデックスの全経路
       ([`rag_event_worker.rs:389`](../../../../apps/backend-rs/src/workers/rag_event_worker.rs#L389)、
       [`rag_reconcile_worker.rs:170`](../../../../apps/backend-rs/src/workers/rag_reconcile_worker.rs#L170)、`api/` の再インデックス)。
-- [ ] **1b enqueue の衝突規則を変える** ([`task_queue_store.rs:63-85`](../../../../apps/backend-rs/src/stores/task_queue_store.rs#L63-L85)):
+- [x] **1b enqueue の衝突規則を変える** ([`task_queue_store.rs:63-85`](../../../../apps/backend-rs/src/stores/task_queue_store.rs#L63-L85)):
       `pending` の行には触らない / `running` の行は `rerun = 1` を立てるだけ (実行中の内容が古い可能性があるので、完了時に 1 回だけ pending に戻す) /
       `failed` の行は復活。`complete()` は `rerun = 1` なら削除せず pending に戻す。列追加はマイグレーション `0002`。
-- [ ] **1c reconcile は既にタスクがあるファイルを飛ばす**: id で `task_queue` を見て、あれば `queued` に数えず skip。
-- [ ] **1d ワーカー側の鮮度チェック**: `metadata/uuid/{uuid}` の応答に `rag_index_state` (status / indexed_size / indexed_mtime_ns) を載せ、
+- [x] **1c reconcile は既にタスクがあるファイルを飛ばす**: id で `task_queue` を見て、あれば `queued` に数えず skip。
+- [x] **1d ワーカー側の鮮度チェック**: `metadata/uuid/{uuid}` の応答に `rag_index_state` (status / indexed_size / indexed_mtime_ns) を載せ、
       ワーカーは `status == ok` かつ size / mtime が一致し、payload に `force` が無ければ SKIP で完了する。
       手動再インデックスの経路は `force: true` を付ける。
-- [ ] **1e 検証**: `task_queue_store` のテスト (pending に対する enqueue が no-op / running に対する enqueue は rerun / complete が rerun を pending に戻す)、
+- [x] **1e 検証**: `task_queue_store` のテスト (pending に対する enqueue が no-op / running に対する enqueue は rerun / complete が rerun を pending に戻す)、
       reconcile のテスト (pending があれば skip)。dev で再デプロイし、次の reconcile パスが `queued=0` になること、
       新規アップロード 1 件の CAPTION が 1 回であることを audit_logs で確認。
+      **結果 (2026-09-19 21:05 JST)**: `effi-test-1.jpg` を FUSE 経由で作成 → タスク id `rag_index:7bcabfee-…`、
+      CAPTION 1 回、`rag_index_state` に ns 精度の mtime が刻まれた。event worker は同じファイルに 2 回 enqueue したが
+      (create + modify)、キューの行は 1 本。lib テスト 298 件パス。
 
 ## 段 2. イベント経路の重複 (A-2, A-3, A-5)
 
