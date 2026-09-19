@@ -1,5 +1,6 @@
 import type { ChatAttachment, Message, PresentedFileItem, SearchImageItem, ToolTraceItem } from './chatTypes';
-import { MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS, safeRandomId } from './chatAttachments';
+import { MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS } from './chatAttachments';
+import { randomUUID } from '../../utils/randomId';
 
 /**
  * Shrinking a conversation down to what is worth keeping in local storage,
@@ -321,7 +322,7 @@ export const hydratePersistedMessage = (message: PersistedChatMessage): Message 
     context: message.context,
     attachments: message.attachments && message.attachments.length > 0
         ? message.attachments.map((attachment) => ({
-            id: attachment.id || safeRandomId(),
+            id: attachment.id || randomUUID(),
             kind: attachment.kind,
             name: attachment.name || 'Attachment',
             mime: attachment.mime || 'application/octet-stream',

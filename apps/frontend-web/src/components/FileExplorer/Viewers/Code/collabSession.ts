@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { api, apiFetchOptional } from '../../../../lib/api';
+import { randomUUID } from '../../../../utils/randomId';
 
 /**
  * Collaborative editing session manager.
@@ -101,14 +102,6 @@ const base64FromBytes = (bytes: Uint8Array) => {
 
 const bytesFromBase64 = (encoded: string) => Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
 
-const createClientId = () => {
-    const cryptoObj = globalThis.crypto;
-    if (typeof cryptoObj?.randomUUID === 'function') {
-        return cryptoObj.randomUUID();
-    }
-    return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-};
-
 const collabWebSocketUrl = (fileUuid: string, clientId: string) => {
     const url = new URL(
         // Collaborative editing is authenticated-only; there is no public share
@@ -122,7 +115,7 @@ const collabWebSocketUrl = (fileUuid: string, clientId: string) => {
 
 export class CollabSession {
     readonly fileUuid: string;
-    readonly clientId = createClientId();
+    readonly clientId = randomUUID();
     readonly doc = new Y.Doc();
     readonly text: Y.Text;
     readonly awareness: awarenessProtocol.Awareness;

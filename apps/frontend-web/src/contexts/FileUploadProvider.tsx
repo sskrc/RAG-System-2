@@ -1,6 +1,7 @@
 import React, { useState, useCallback, type ReactNode } from 'react';
 import { api, apiClient } from '../lib/api';
 import type { Inode } from '../types';
+import { randomUUID } from '../utils/randomId';
 import {
     FileUploadContext,
     type ConflictInfo,
@@ -119,7 +120,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
         // One request for the whole batch, but a job so a failure is visible in
         // the transfer panel like every other upload.
-        const jobId = crypto.randomUUID();
+        const jobId = randomUUID();
         setJobs(prev => [...prev, {
             id: jobId,
             name: cleaned.length === 1 ? cleaned[0] : `${cleaned[0]} (+${cleaned.length - 1})`,
@@ -153,7 +154,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const preparedJobs = fileArray.map(f => {
             const abortController = new AbortController();
             return {
-                id: crypto.randomUUID(),
+                id: randomUUID(),
                 name: f.path || f.file.name,
                 progress: 0,
                 status: 'pending' as const,
@@ -221,7 +222,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const preparedJobs = items.map(item => {
             const abortController = new AbortController();
             return {
-                id: crypto.randomUUID(),
+                id: randomUUID(),
                 name: item.name,
                 progress: 0,
                 status: 'pending' as const,

@@ -1,4 +1,5 @@
 import type { ChatAttachment } from './chatTypes';
+import { randomUUID } from '../../utils/randomId';
 
 /**
  * Turning a dropped or pasted file into something the chat can send.
@@ -73,20 +74,7 @@ export const fileExtension = (name: string) => {
 
 export const mimeForFile = (file: File, ext = fileExtension(file.name)) => file.type || MIME_BY_EXTENSION[ext] || 'application/octet-stream';
 
-export const safeRandomId = () => {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
-        return cryptoApi.randomUUID();
-    }
-    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
-        const values = new Uint32Array(4);
-        cryptoApi.getRandomValues(values);
-        return Array.from(values, (value) => value.toString(16).padStart(8, '0')).join('');
-    }
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-};
-
-export const attachmentIdForFile = (file: File) => `${file.name}-${file.size}-${file.lastModified}-${safeRandomId()}`;
+export const attachmentIdForFile = (file: File) => `${file.name}-${file.size}-${file.lastModified}-${randomUUID()}`;
 
 export const revokeAttachmentPreviewUrl = (previewUrl?: string) => {
     if (!previewUrl || !previewUrl.startsWith('blob:')) return;
@@ -138,7 +126,7 @@ export const readAsDataUrl = async (file: File, mime: string) => {
 
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
     const base = {
-        id: attachment.id || safeRandomId(),
+        id: attachment.id || randomUUID(),
         kind: attachment.kind,
         name: attachment.name || 'Attachment',
         mime: attachment.mime || 'application/octet-stream',
