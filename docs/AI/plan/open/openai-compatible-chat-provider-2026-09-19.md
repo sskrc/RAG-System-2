@@ -102,13 +102,13 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 
 ### 段 2. ワイヤ層 `common/openai_compat.rs`
 
-- [ ] 専用 `reqwest::Client` (内部トークン無し、Bearer 任意)
-- [ ] `chat_completions(stream)`: SSE 行の解析、`delta.content` / `delta.reasoning_content` / `delta.tool_calls[index]` の結合、`[DONE]`
-- [ ] メッセージ変換: `images` → `image_url` part、tool の `images` → 後続 user メッセージ、`arguments` → 文字列
-- [ ] エラー整形: 401 (鍵)、404/400 (モデル名)、429 (レート)、それ以外は本文の `error.message`
-- [ ] `list_models()`、`props()` (llama-server 専用、失敗は無視)
-- [ ] 単体テスト (fixture): OpenAI のストリーム (ツール引数が 3 断片)、llama-server の `reasoning_content` 付きストリーム、Gemini の非ストリーム、`[DONE]` 無しで切れた場合
-- [ ] 検証: `cargo test`
+- [x] 専用 `reqwest::Client` (内部トークン無し、Bearer 任意)
+- [x] `chat_completions(stream)`: SSE 行の解析、`delta.content` / `delta.reasoning_content` / `delta.tool_calls[index]` の結合、`[DONE]`
+- [x] メッセージ変換: `images` → `image_url` part、tool の `images` → 後続 user メッセージ、`arguments` → 文字列
+- [x] エラー整形: 401 (鍵)、404/400 (モデル名)、429 (レート)、それ以外は本文の `error.message`
+- [x] `list_models()`、`props()` (llama-server 専用、失敗は無視)
+- [x] 単体テスト (fixture): OpenAI のストリーム (ツール引数が 3 断片)、llama-server の `reasoning_content` 付きストリーム、Gemini の非ストリーム、`[DONE]` 無しで切れた場合
+- [x] 検証: `cargo test --lib -- common::openai_compat` 11 件 (OpenAI 断片 3 つのストリーム / llama-server の reasoning_content + timings / 途中切断 / ストリーム中 error / Gemini 非ストリーム / メッセージ変換 / エラー文 / props)
 
 ### 段 3. チャットをプロバイダで振る
 
@@ -164,7 +164,7 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | 設定と表 (`openai` サービス、`api_key`、`OPENAI_*` 3 つ + `OPENAI_API_KEY`、レジストリ) | ✅ 2026-09-19 |
-| 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ⬜ |
+| 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ✅ 2026-09-20 |
 | 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ⬜ |
 | 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ⬜ |
 | 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ⬜ |

@@ -22,5 +22,6 @@ pub mod names;
 pub mod no_auth;
 pub mod pe_icon;
 pub mod native_binaries;
+pub mod openai_compat;
 pub mod thumbnail;
 pub mod util;
