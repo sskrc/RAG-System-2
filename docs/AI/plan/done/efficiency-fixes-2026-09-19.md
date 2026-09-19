@@ -1,6 +1,6 @@
 # 効率性の監査で出た問題を全部直す (2026-09-19)
 
-元の調査: [efficiency-audit-2026-09-19.md](../../research/open/efficiency-audit-2026-09-19.md)。
+元の調査: [efficiency-audit-2026-09-19.md](../../research/done/efficiency-audit-2026-09-19.md)。実装の記録: [prs](../../prs/efficiency-fixes-2026-09-19.md)。
 項目番号 (A-1 など) はそちらのもの。ここには**どう直すか**と進捗だけを書く。
 
 **順番の理由**: 重複実行 (GPU 時間がそのまま無駄) → イベント経路 → 起動と Python → 固定費 → メモリ → N+1 → ビルド。
@@ -18,7 +18,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | ✅ 2026-09-19 |
 | 6 | N+1 (D) | ✅ 2026-09-19 |
 | 7 | ビルド・依存 (E) | ✅ 2026-09-19 |
-| 8 | 記録 — prs / research と plan を done へ | 未着手 |
+| 8 | 記録 — prs / research と plan を done へ | ✅ 2026-09-19 |
 
 ---
 
@@ -153,5 +153,5 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 8. 記録
 
-- [ ] `prs/efficiency-fixes-2026-09-19.md` に変更内容と再実測値
-- [ ] research → `done/`、この文書 → `done/`。見送った項目 (7c の rand、B-3 の完全な dispatcher 化) は `remaining.md` に W- 番号で追記
+- [x] `prs/efficiency-fixes-2026-09-19.md` に変更内容と再実測値
+- [x] research → `done/`、この文書 → `done/`。見送った項目は `remaining.md` の W-22 (6 キュー順次長ポーリング) / W-23 (rand・sha1・hmac) / W-24 (dispatcher 化)

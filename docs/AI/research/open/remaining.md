@@ -24,7 +24,7 @@
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの-6-キュー順次長ポーリング) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [35](#-35-実機で見ていないフロントの修正) |
 
@@ -182,6 +182,25 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
   `field assignment outside of initializer` 6。CI では潰すまで non-fatal。
 - **`unwrap()` 785 / `expect()` 97** (2026-09-15 再測)。`lock().unwrap()` は 0 なので、
   ロック取得起因のパニックは無い。残りは大半が `Mutex` 以外。
+
+## W-22. RAG ワーカーの 6 キュー順次長ポーリング
+
+2026-09-19 の効率化 ([prs](../../prs/efficiency-fixes-2026-09-19.md) 段 4) でアイドル時の writer トランザクションは 351/分 → 96/分 になったが、
+残る大半は `rag_index_worker` が delete / repath / index / ollama / yomitoku / whisper の 6 キューを**順に** `claim_or_wait` する構造
+(キューごとに claim 2 回 = 20 秒に約 12 トランザクション)。API の `claim` は複数キューを 1 回で受けられるので、
+ワーカー側のループを「6 キューを 1 回の長ポーリングで待ち、返ってきた種別で分岐」に組み替えれば 1/6 になる。
+ステージ主導バッチ (ollama → yomitoku → whisper の順で 1 モデルずつ) の意味論を崩さない設計が要る。
+
+## W-23. Cargo.lock の重複バージョン (rand / sha1 / hmac)
+
+`rand` ×3 (Cargo.toml は 0.8、木は 0.9 / 0.10)、`sha1` / `hmac` / `digest` ×2 (0.11 / 0.13 は RC)。
+`rand 0.9` は `thread_rng` → `rng`、`gen_range` → `random_range` の API 変更を伴う。コンパイル時間だけの話で実行時コストは無い。
+
+## W-24. FsEvent fan-out の dispatcher 化
+
+`FileCreated` 1 件に対し 7 本以上の受け手がそれぞれ `get_inode` (W-1 の 3 クエリ) を呼び、`get_full_path` 2 回・audit INSERT 2 回が
+実作業の前に起きる (効率監査 B-3)。受信ループのブロッキングと Lagged は 2026-09-19 に解消済み (mpsc 退避)。
+残りは「inode を 1 回解決して `Arc<Inode>` 付きのイベントを配る dispatcher」への再設計で、全ワーカーの購読を書き換えるため見送った。
 
 ---
 
