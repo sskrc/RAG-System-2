@@ -160,7 +160,9 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
 }
 
 enum CoordinationOutcome {
-    Finalized(bool),
+    /// Done (success flag) plus the (size, mtime_ns) the file had when read,
+    /// for the ack to stamp into `rag_index_state`.
+    Finalized(bool, Option<(u64, i64)>),
     SpawnedChildren,
 }
 
@@ -198,6 +200,7 @@ async fn coordinate_or_finalize(
     let results = backend.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() {
         let pre = precomputed_from_results(results);
+        let mut indexed_fingerprint = None;
         let success = process_ingestion(
             config,
             backend,
@@ -207,9 +210,10 @@ async fn coordinate_or_finalize(
             task,
             remote_flags,
             Some(pre),
+            &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized(success);
+        return CoordinationOutcome::Finalized(success, indexed_fingerprint);
     }
 
     // Phase 1: decide which models this file needs.
@@ -276,6 +280,7 @@ async fn coordinate_or_finalize(
     }
 
     if children.is_empty() {
+        let mut indexed_fingerprint = None;
         let success = process_ingestion(
             config,
             backend,
@@ -285,9 +290,10 @@ async fn coordinate_or_finalize(
             task,
             remote_flags,
             None,
+            &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized(success);
+        return CoordinationOutcome::Finalized(success, indexed_fingerprint);
     }
 
     match backend.spawn_children(&task.id, &children).await {
@@ -298,6 +304,7 @@ async fn coordinate_or_finalize(
                 %error,
                 "RAG index worker failed to spawn children; processing inline"
             );
+            let mut indexed_fingerprint = None;
             let success = process_ingestion(
                 config,
                 backend,
@@ -307,9 +314,10 @@ async fn coordinate_or_finalize(
                 task,
                 remote_flags,
                 None,
+                &mut indexed_fingerprint,
             )
             .await;
-            CoordinationOutcome::Finalized(success)
+            CoordinationOutcome::Finalized(success, indexed_fingerprint)
         }
     }
 }
@@ -713,7 +721,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_deletion(&backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id).await
+                        backend.complete_task(&task.id, None).await
                     } else {
                         backend.fail_task(&task.id, "rag_delete failed", true).await
                     };
@@ -740,7 +748,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_repath(&config, &backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id).await
+                        backend.complete_task(&task.id, None).await
                     } else {
                         backend.fail_task(&task.id, "rag_repath failed", true).await
                     };
@@ -794,9 +802,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     )
                     .await
                     {
-                        CoordinationOutcome::Finalized(success) => {
+                        CoordinationOutcome::Finalized(success, indexed) => {
                             let ack = if success {
-                                backend.complete_task(&task.id).await
+                                backend.complete_task(&task.id, indexed).await
                             } else {
                                 backend.fail_task(&task.id, "rag_index failed", true).await
                             };

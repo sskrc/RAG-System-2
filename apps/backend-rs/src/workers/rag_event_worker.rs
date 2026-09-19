@@ -386,7 +386,7 @@ async fn enqueue_rag_index_for_ino(
     let full_path =
         crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
     let task = Task {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: crate::workers::task_queue::rag_index_task_id(&file_uuid),
         task_type: "rag_index".to_string(),
         payload: serde_json::json!({
             "uuid": file_uuid,

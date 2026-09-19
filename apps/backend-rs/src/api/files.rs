@@ -52,6 +52,16 @@ pub struct InodeMetadataResponse {
     #[serde(flatten)]
     pub inode: Inode,
     pub virtual_path: String,
+    /// The inode's mtime in nanoseconds. `Inode` serializes times in
+    /// milliseconds, which is too coarse to echo back into `rag_index_state`
+    /// (the reconcile pass compares nanoseconds); the RAG worker reads this
+    /// and returns it with its ack.
+    pub mtime_ns: i64,
+    /// How this blob was last indexed, when known. Lets the RAG worker skip a
+    /// task whose file is unchanged since the last successful run
+    /// (efficiency-fixes-2026-09-19.md 段 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rag_index_state: Option<crate::common::metadata::RagIndexState>,
 }
 
 /// Shape an inode for an API response.
@@ -163,9 +173,20 @@ fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMe
                 format!("/{}", inode.name)
             }
         });
+    let mtime_ns = inode
+        .mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0);
+    let rag_index_state = inode
+        .file_uuid
+        .as_deref()
+        .and_then(|uuid| state.metadata.get_rag_index_state(uuid).ok().flatten());
     InodeMetadataResponse {
         inode,
         virtual_path,
+        mtime_ns,
+        rag_index_state,
     }
 }
 

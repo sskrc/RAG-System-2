@@ -98,6 +98,13 @@ pub async fn claim_task(
 #[derive(Deserialize)]
 pub struct CompleteRequest {
     pub id: String,
+    /// Size and mtime of the file *as the worker read it*. Stamping the
+    /// inode's current values instead would mark a file rewritten during the
+    /// run as "indexed and current" (see `record_rag_index_state`).
+    #[serde(default)]
+    pub indexed_size: Option<u64>,
+    #[serde(default)]
+    pub indexed_mtime_ns: Option<i64>,
 }
 
 pub async fn complete_task(
@@ -112,9 +119,14 @@ pub async fn complete_task(
     // knows which file it was about.
     let rag_task = rag_task_target(&state, &request.id);
     match state.task_queue.complete(&request.id) {
-        Ok(()) => {
+        Ok(_requeued) => {
             match rag_task {
-                Some((RagTaskKind::Index, uuid)) => record_rag_index_state(&state, &uuid, "ok"),
+                Some((RagTaskKind::Index, uuid)) => record_rag_index_state(
+                    &state,
+                    &uuid,
+                    "ok",
+                    request.indexed_size.zip(request.indexed_mtime_ns),
+                ),
                 Some((RagTaskKind::Delete, uuid)) => {
                     let _ = state.metadata.clear_rag_index_state(&uuid);
                 }
@@ -152,18 +164,29 @@ fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKin
 /// Stamp the file's current size and mtime against `status`, so the reconcile
 /// worker can tell "indexed, and still current" from "indexed, then written
 /// again" (remaining.md 3).
-fn record_rag_index_state(state: &super::ApiState, uuid: &str, status: &str) {
-    let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(uuid) else {
-        return;
+fn record_rag_index_state(
+    state: &super::ApiState,
+    uuid: &str,
+    status: &str,
+    indexed: Option<(u64, i64)>,
+) {
+    let (size, mtime_ns) = match indexed {
+        Some(fingerprint) => fingerprint,
+        None => {
+            let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(uuid) else {
+                return;
+            };
+            let mtime_ns = inode
+                .mtime
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i64;
+            (inode.size, mtime_ns)
+        }
     };
-    let mtime_ns = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as i64;
     if let Err(error) = state
         .metadata
-        .record_rag_index_state(uuid, status, inode.size, mtime_ns)
+        .record_rag_index_state(uuid, status, size, mtime_ns)
     {
         tracing::error!(uuid, %error, "failed to record the RAG index state");
     }
@@ -209,7 +232,7 @@ pub async fn fail_task(
                     .map(|(_, _, status)| status == "failed")
                     .unwrap_or(false);
                 if exhausted {
-                    record_rag_index_state(&state, &uuid, "failed");
+                    record_rag_index_state(&state, &uuid, "failed", None);
                 }
             }
             StatusCode::OK.into_response()

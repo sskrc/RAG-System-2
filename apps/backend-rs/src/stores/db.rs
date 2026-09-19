@@ -29,7 +29,10 @@ use std::time::{Duration, Instant};
 /// rather than becoming a migration that fixes up existing rows. If that ever
 /// stops being true, append numbered files here instead — a rewrite of 0001
 /// never runs again on a database that already applied it.
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("migrations/0001_init.sql")),
+    (2, include_str!("migrations/0002_task_queue_rerun.sql")),
+];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
 /// `journal_mode` is persistent and set once by the bootstrap connection.
@@ -413,7 +416,7 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 1;
+    const LATEST_SCHEMA_VERSION: i32 = 2;
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {

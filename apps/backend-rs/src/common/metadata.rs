@@ -40,6 +40,15 @@ pub struct DirEntry {
     pub ino: u64,
 }
 
+/// One row of `rag_index_state`: how a blob was last indexed and what the
+/// inode looked like at that moment.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RagIndexState {
+    pub status: String,
+    pub indexed_size: u64,
+    pub indexed_mtime_ns: i64,
+}
+
 /// Abstract interface for metadata storage
 pub trait MetadataStore: Send + Sync {
     fn get_inode(
@@ -273,6 +282,18 @@ pub trait MetadataStore: Send + Sync {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = blob_id;
         Ok(())
+    }
+
+    /// What was recorded for `blob_id`, if anything. Served to the index
+    /// worker with the file's metadata so a task whose file is unchanged since
+    /// the last successful run can complete without touching the models
+    /// (efficiency-fixes-2026-09-19.md 段 1).
+    fn get_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<Option<RagIndexState>, Box<dyn std::error::Error + Send + Sync>> {
+        let _ = blob_id;
+        Ok(None)
     }
 
     /// Files whose content has never been indexed, or was indexed before its

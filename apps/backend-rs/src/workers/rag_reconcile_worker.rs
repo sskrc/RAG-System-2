@@ -47,10 +47,11 @@ pub async fn start_rag_reconcile_worker(
     tokio::time::sleep(FIRST_PASS_DELAY).await;
     loop {
         let outcome = reconcile_pass(metadata.as_ref(), &task_queue, &http).await;
-        if outcome.queued > 0 || outcome.adopted > 0 {
+        if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(
                 queued = outcome.queued,
                 adopted = outcome.adopted,
+                in_flight = outcome.in_flight,
                 "RAG reconcile pass finished"
             );
         }
@@ -65,6 +66,11 @@ struct PassOutcome {
     /// Files that turned out to be indexed already, and were recorded as such
     /// instead of being re-indexed.
     adopted: usize,
+    /// Files whose index task is already queued or running. Left alone: the
+    /// pass used to re-queue these every 30 minutes for as long as the
+    /// backlog lasted, which ran the vision model up to 4 times per photo
+    /// (efficiency-fixes-2026-09-19.md 段 1).
+    in_flight: usize,
 }
 
 /// One pass.
@@ -101,11 +107,19 @@ async fn reconcile_pass(
             outcome.adopted += 1;
             continue;
         }
-        if enqueue_index(metadata, task_queue, ino).await {
-            outcome.queued += 1;
+        match enqueue_index(metadata, task_queue, ino).await {
+            EnqueueResult::Queued => outcome.queued += 1,
+            EnqueueResult::InFlight => outcome.in_flight += 1,
+            EnqueueResult::Skipped => {}
         }
     }
     outcome
+}
+
+enum EnqueueResult {
+    Queued,
+    InFlight,
+    Skipped,
 }
 
 /// If the vector store already holds this file, record that and skip it.
@@ -153,21 +167,27 @@ async fn enqueue_index(
     metadata: &(dyn MetadataStore + Send + Sync),
     task_queue: &TaskQueue,
     ino: u64,
-) -> bool {
+) -> EnqueueResult {
     let inode = match metadata.get_inode(ino) {
         Ok(Some(inode)) => inode,
-        _ => return false,
+        _ => return EnqueueResult::Skipped,
     };
     let Some(file_uuid) = inode.file_uuid.clone() else {
-        return false;
+        return EnqueueResult::Skipped;
     };
     if inode.inline_pattern.is_some() || inode.name.starts_with(".noscan_benchmark") {
-        return false;
+        return EnqueueResult::Skipped;
+    }
+    let task_id = crate::workers::task_queue::rag_index_task_id(&file_uuid);
+    // A slow backlog is not a missing index: if the file's task is already
+    // queued or running, this pass has nothing to add.
+    if task_queue.is_active(&task_id).unwrap_or(false) {
+        return EnqueueResult::InFlight;
     }
     let full_path =
         crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
     let task = Task {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: task_id,
         task_type: "rag_index".to_string(),
         payload: serde_json::json!({
             "uuid": file_uuid,
@@ -182,7 +202,7 @@ async fn enqueue_index(
             %error,
             "RAG reconcile failed to enqueue a file"
         );
-        return false;
+        return EnqueueResult::Skipped;
     }
     crate::util::log_event(
         metadata,
@@ -194,7 +214,7 @@ async fn enqueue_index(
         Some(&inode.name),
         "Queued by the RAG reconcile pass (no current index state)",
     );
-    true
+    EnqueueResult::Queued
 }
 
 #[cfg(test)]
@@ -241,6 +261,39 @@ mod tests {
         };
         store.save_inode(Arc::new(inode)).unwrap();
         store.link_child(ROOT_INODE, name, ino).unwrap();
+    }
+
+    #[tokio::test]
+    async fn enqueue_index_skips_a_file_whose_task_is_already_queued() {
+        use crate::stores::task_queue_store::TaskQueueStore;
+        use crate::workers::task_queue::{rag_index_task_id, TaskQueue};
+
+        let store = store();
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        add_file(&store, 30, "queued.txt", 5, long_ago);
+        let queue = TaskQueue::new(Arc::new(TaskQueueStore::new_in_memory().unwrap()));
+
+        // First pass: nothing queued yet → queued.
+        assert!(matches!(
+            super::enqueue_index(&store, &queue, 30).await,
+            super::EnqueueResult::Queued
+        ));
+        assert!(queue.is_active(&rag_index_task_id("blob-30")).unwrap());
+        // Second pass while the task is still pending → left alone.
+        assert!(matches!(
+            super::enqueue_index(&store, &queue, 30).await,
+            super::EnqueueResult::InFlight
+        ));
+        // The queue still holds exactly one task for the file.
+        let claimed = queue
+            .claim(&["tasks:rag_index".to_string()], "w", 60)
+            .unwrap()
+            .unwrap();
+        assert_eq!(claimed.id, rag_index_task_id("blob-30"));
+        assert!(queue
+            .claim(&["tasks:rag_index".to_string()], "w", 60)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

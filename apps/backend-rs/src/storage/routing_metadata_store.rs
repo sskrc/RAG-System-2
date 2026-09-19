@@ -769,6 +769,14 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[0].clear_rag_index_state(blob_id)
     }
 
+    fn get_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<Option<crate::common::metadata::RagIndexState>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.backends[0].get_rag_index_state(blob_id)
+    }
+
     fn list_file_inos_after(
         &self,
         after_ino: u64,

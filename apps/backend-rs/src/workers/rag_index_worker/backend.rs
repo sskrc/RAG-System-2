@@ -326,14 +326,22 @@ impl BackendClient {
         }
     }
 
-    pub(super) async fn complete_task(&self, task_id: &str) -> Result<(), String> {
-        self.post_json(
-            "tasks/complete",
-            &json!({"id": task_id}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
+    /// Ack a task. `indexed` is the (size, mtime_ns) the file had when the
+    /// worker read it, so the backend stamps `rag_index_state` with what was
+    /// indexed rather than with whatever the inode says now.
+    pub(super) async fn complete_task(
+        &self,
+        task_id: &str,
+        indexed: Option<(u64, i64)>,
+    ) -> Result<(), String> {
+        let mut body = json!({"id": task_id});
+        if let Some((size, mtime_ns)) = indexed {
+            body["indexed_size"] = json!(size);
+            body["indexed_mtime_ns"] = json!(mtime_ns);
+        }
+        self.post_json("tasks/complete", &body, Duration::from_secs(30))
+            .await
+            .map(|_| ())
     }
 
     pub(super) async fn fail_task(
@@ -556,12 +564,27 @@ impl BackendClient {
             .and_then(Value::as_u64)
             .unwrap_or(0);
         let acl_principals = read_principals(inode_value);
+        let size = inode_value.get("size").and_then(Value::as_u64).unwrap_or(0);
+        // `mtime_ns` sits next to `virtual_path` (the inode's own `mtime` is
+        // milliseconds). Older backends do not send it; 0 then never matches
+        // a recorded state, so the freshness skip simply does not fire.
+        let mtime_ns = value.get("mtime_ns").and_then(Value::as_i64).unwrap_or(0);
+        let index_state = value.get("rag_index_state").and_then(|state| {
+            Some(RecordedIndexState {
+                status: state.get("status")?.as_str()?.to_string(),
+                indexed_size: state.get("indexed_size")?.as_u64()?,
+                indexed_mtime_ns: state.get("indexed_mtime_ns")?.as_i64()?,
+            })
+        });
 
         Ok(Some(ResolvedMetadata {
             filename,
             path,
             owner_uid,
             acl_principals,
+            size,
+            mtime_ns,
+            index_state,
         }))
     }
 
@@ -580,6 +603,31 @@ pub(super) struct ResolvedMetadata {
     /// throwing most of them away (remaining.md 7).
     pub(super) owner_uid: u64,
     pub(super) acl_principals: Vec<String>,
+    /// Size and mtime (ns) the backend reported when the task started. Echoed
+    /// back with the ack so `rag_index_state` records what was actually read.
+    pub(super) size: u64,
+    pub(super) mtime_ns: i64,
+    /// What `rag_index_state` already says about this blob, if anything.
+    pub(super) index_state: Option<RecordedIndexState>,
+}
+
+/// The backend's record of the last index run for a blob.
+pub(super) struct RecordedIndexState {
+    pub(super) status: String,
+    pub(super) indexed_size: u64,
+    pub(super) indexed_mtime_ns: i64,
+}
+
+impl ResolvedMetadata {
+    /// The file's bytes are the ones the last successful run indexed.
+    pub(super) fn is_indexed_and_current(&self) -> bool {
+        self.mtime_ns != 0
+            && self.index_state.as_ref().is_some_and(|state| {
+                state.status == "ok"
+                    && state.indexed_size == self.size
+                    && state.indexed_mtime_ns == self.mtime_ns
+            })
+    }
 }
 
 /// The inode fields of a `metadata/uuid/...` response.

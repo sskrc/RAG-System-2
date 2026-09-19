@@ -76,6 +76,14 @@ impl MetadataStore for ObjectStorageBackend {
         self.metadata.clear_rag_index_state(blob_id)
     }
 
+    fn get_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<Option<crate::common::metadata::RagIndexState>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.metadata.get_rag_index_state(blob_id)
+    }
+
     fn list_file_inos_after(
         &self,
         after_ino: u64,

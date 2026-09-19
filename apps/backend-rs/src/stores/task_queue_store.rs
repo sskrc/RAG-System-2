@@ -20,6 +20,20 @@ pub const DEFAULT_MAX_ATTEMPTS: i64 = 5;
 /// Failed tasks are pruned after this many seconds (7 days).
 const FAILED_TASK_TTL_SECONDS: i64 = 7 * 24 * 3600;
 
+/// What `enqueue_with_outcome` did with the id it was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnqueueOutcome {
+    /// No row with this id existed; a new pending task.
+    Inserted,
+    /// A pending row already existed; only its payload was refreshed.
+    AlreadyPending,
+    /// The task is running (or waiting on children); it will run once more
+    /// after it completes.
+    RerunRequested,
+    /// A failed (parked) row was reset to pending.
+    Revived,
+}
+
 pub struct TaskQueueStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
@@ -61,30 +75,95 @@ impl TaskQueueStore {
     }
 
     pub fn enqueue(&self, queue: &str, task: &Task) -> Result<(), rusqlite::Error> {
+        self.enqueue_with_outcome(queue, task).map(|_| ())
+    }
+
+    /// Insert `task`, or reconcile it with the row that already carries its id.
+    ///
+    /// Ids are deterministic for work that is keyed by a file (`rag_index:<uuid>`),
+    /// so a second enqueue for the same file must not become a second run:
+    /// - a `pending` row is left alone (it will read the latest content anyway);
+    /// - a `running` / `waiting` row gets `rerun = 1`, and `complete()` puts it
+    ///   back to `pending` once instead of deleting it — the run in flight may
+    ///   have read bytes that are already stale;
+    /// - a `failed` row is revived.
+    /// Before this, every enqueue was a fresh random id and the reconcile pass
+    /// stacked up to 4 full re-indexes per file (efficiency-fixes-2026-09-19.md 段 1).
+    pub fn enqueue_with_outcome(
+        &self,
+        queue: &str,
+        task: &Task,
+    ) -> Result<EnqueueOutcome, rusqlite::Error> {
         let payload = serde_json::to_string(task)
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let now = now_epoch();
-        let conn = self.writer();
-        conn.execute(
-            r#"
-            INSERT INTO task_queue (id, queue, task_type, payload, status, attempts,
-                                    available_at, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, 'pending', 0, 0, ?5, ?5)
-            ON CONFLICT(id) DO UPDATE SET
-                queue = excluded.queue,
-                task_type = excluded.task_type,
-                payload = excluded.payload,
-                status = 'pending',
-                attempts = 0,
-                claimed_by = NULL,
-                lease_expires_at = NULL,
-                available_at = 0,
-                last_error = NULL,
-                updated_at = excluded.updated_at
-            "#,
-            params![task.id, queue, task.task_type, payload, now],
-        )?;
-        Ok(())
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT status FROM task_queue WHERE id = ?1",
+                params![task.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let outcome = match existing.as_deref() {
+            None => {
+                tx.execute(
+                    "INSERT INTO task_queue (id, queue, task_type, payload, status, attempts,
+                                             available_at, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, 'pending', 0, 0, ?5, ?5)",
+                    params![task.id, queue, task.task_type, payload, now],
+                )?;
+                EnqueueOutcome::Inserted
+            }
+            Some("pending") => {
+                // Keep the queue position; refresh the payload so a rename
+                // between the two enqueues is reflected.
+                tx.execute(
+                    "UPDATE task_queue SET payload = ?2, updated_at = ?3 WHERE id = ?1",
+                    params![task.id, payload, now],
+                )?;
+                EnqueueOutcome::AlreadyPending
+            }
+            Some("running") | Some("waiting") => {
+                tx.execute(
+                    "UPDATE task_queue SET rerun = 1, payload = ?2, updated_at = ?3 WHERE id = ?1",
+                    params![task.id, payload, now],
+                )?;
+                EnqueueOutcome::RerunRequested
+            }
+            Some(_) => {
+                tx.execute(
+                    "UPDATE task_queue SET queue = ?2, task_type = ?3, payload = ?4,
+                            status = 'pending', attempts = 0, claimed_by = NULL,
+                            lease_expires_at = NULL, available_at = 0, last_error = NULL,
+                            rerun = 0, updated_at = ?5
+                     WHERE id = ?1",
+                    params![task.id, queue, task.task_type, payload, now],
+                )?;
+                EnqueueOutcome::Revived
+            }
+        };
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    /// Whether a task with this id is queued or in flight (`pending`, `running`
+    /// or `waiting`). The reconcile pass asks this before enqueueing, so a file
+    /// whose index task is merely slow is not queued a second time.
+    pub fn is_active(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
+        let conn = self.reader();
+        let status: Option<String> = conn
+            .query_row(
+                "SELECT status FROM task_queue WHERE id = ?1",
+                params![task_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(matches!(
+            status.as_deref(),
+            Some("pending") | Some("running") | Some("waiting")
+        ))
     }
 
     /// Claim the oldest available task from the given queues (priority = the
@@ -182,14 +261,40 @@ impl TaskQueueStore {
         Ok(row)
     }
 
-    pub fn complete(&self, task_id: &str) -> Result<(), rusqlite::Error> {
-        let conn = self.writer();
-        conn.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;
-        conn.execute(
+    /// Acknowledge a task. Normally the row is deleted; when a second enqueue
+    /// arrived while it was running (`rerun = 1`, see `enqueue_with_outcome`)
+    /// the row goes back to `pending` once so the latest content gets indexed.
+    /// Returns `true` when the task was re-queued that way.
+    pub fn complete(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
+        let now = now_epoch();
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let rerun: Option<i64> = tx
+            .query_row(
+                "SELECT rerun FROM task_queue WHERE id = ?1",
+                params![task_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let requeued = if rerun == Some(1) {
+            tx.execute(
+                "UPDATE task_queue SET status = 'pending', attempts = 0, claimed_by = NULL,
+                        lease_expires_at = NULL, available_at = 0, last_error = NULL,
+                        rerun = 0, pending_children = 0, updated_at = ?2
+                 WHERE id = ?1",
+                params![task_id, now],
+            )?;
+            true
+        } else {
+            tx.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;
+            false
+        };
+        tx.execute(
             "DELETE FROM task_results WHERE parent_id = ?1",
             params![task_id],
         )?;
-        Ok(())
+        tx.commit()?;
+        Ok(requeued)
     }
 
     /// Fan a claimed coordinator task out into per-model child tasks. The
@@ -818,6 +923,65 @@ mod tests {
             task_type: task_type.to_string(),
             payload: json!({"uuid": id}),
         }
+    }
+
+    #[test]
+    fn enqueue_same_id_while_pending_is_a_no_op() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let task = make_task("rag_index:f1", "rag_index");
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
+            EnqueueOutcome::Inserted
+        );
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
+            EnqueueOutcome::AlreadyPending
+        );
+        assert!(store.is_active("rag_index:f1").unwrap());
+        let queues = ["tasks:rag_index".to_string()];
+        assert!(store.claim(&queues, "w1", 60).unwrap().is_some());
+        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+    }
+
+    #[test]
+    fn enqueue_same_id_while_running_reruns_exactly_once() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let task = make_task("rag_index:f2", "rag_index");
+        let queues = ["tasks:rag_index".to_string()];
+        store.enqueue("tasks:rag_index", &task).unwrap();
+        let running = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
+            EnqueueOutcome::RerunRequested
+        );
+        // Still only one row, still running: no second claim while in flight.
+        assert!(store.claim(&queues, "w2", 60).unwrap().is_none());
+        // Ack → back to pending once.
+        assert!(store.complete(&running.id).unwrap());
+        assert!(store.is_active("rag_index:f2").unwrap());
+        let again = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        assert_eq!(again.id, "rag_index:f2");
+        // Second ack deletes for good.
+        assert!(!store.complete(&again.id).unwrap());
+        assert!(!store.is_active("rag_index:f2").unwrap());
+        assert!(store.peek("rag_index:f2").unwrap().is_none());
+    }
+
+    #[test]
+    fn enqueue_same_id_after_failure_revives_the_row() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let task = make_task("rag_index:f3", "rag_index");
+        let queues = ["tasks:rag_index".to_string()];
+        store.enqueue("tasks:rag_index", &task).unwrap();
+        let running = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        store.fail(&running.id, "boom", false).unwrap();
+        assert!(!store.is_active("rag_index:f3").unwrap());
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
+            EnqueueOutcome::Revived
+        );
+        let revived = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        assert_eq!(revived.id, "rag_index:f3");
     }
 
     #[test]

@@ -13,6 +13,7 @@ pub(super) async fn process_ingestion(
     task: &Task,
     remote_flags: &RemoteFlags,
     precomputed: Option<PrecomputedMedia>,
+    indexed_fingerprint: &mut Option<(u64, i64)>,
 ) -> bool {
     let mut precomputed = precomputed.unwrap_or_default();
     let task_id = task.id.as_str();
@@ -85,6 +86,9 @@ pub(super) async fn process_ingestion(
         }
     };
 
+    *indexed_fingerprint = Some((resolved.size, resolved.mtime_ns));
+    let force = payload.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let already_current = resolved.is_indexed_and_current();
     let filename = resolved.filename;
     let path = resolved.path;
     let owner_uid = resolved.owner_uid;
@@ -101,6 +105,26 @@ pub(super) async fn process_ingestion(
         Some("path_source=backend_metadata"),
     )
     .await;
+
+    // The queue collapses repeats onto one row, but a task queued before the
+    // previous run acked (or revived from `failed`) can still arrive for a
+    // file whose bytes are exactly what the last run indexed. That is a
+    // no-op, not a re-run of the vision model (efficiency-fixes-2026-09-19.md 段 1).
+    if already_current && !force {
+        log_index_event(
+            backend,
+            "SKIP",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            None,
+            0,
+            Some("already indexed; size and mtime unchanged since the last successful run"),
+        )
+        .await;
+        return true;
+    }
 
     if !remote_flags.ai_processing_enabled {
         log_index_event(

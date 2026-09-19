@@ -951,6 +951,27 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    fn get_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<Option<crate::common::metadata::RagIndexState>, BoxError> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT status, indexed_size, indexed_mtime_ns FROM rag_index_state WHERE blob_id = ?1",
+                params![blob_id],
+                |row| {
+                    Ok(crate::common::metadata::RagIndexState {
+                        status: row.get(0)?,
+                        indexed_size: row.get::<_, i64>(1)?.max(0) as u64,
+                        indexed_mtime_ns: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
     fn list_file_inos_after(&self, after_ino: u64, limit: usize) -> Result<Vec<u64>, BoxError> {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int).

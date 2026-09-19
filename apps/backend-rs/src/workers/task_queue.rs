@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::stores::task_queue_store::TaskQueueStore;
+use crate::stores::task_queue_store::{EnqueueOutcome, TaskQueueStore};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Task {
@@ -14,6 +14,14 @@ pub struct Task {
 /// key naming, so env overrides like AI_PHOTO_INDEX_QUEUE keep working).
 pub fn queue_name_for_type(task_type: &str) -> String {
     format!("tasks:{task_type}")
+}
+
+/// The one task id a file's `rag_index` work is allowed to have. Every
+/// enqueue path (event worker, reconcile pass) must use it so the store can
+/// collapse repeats onto the row that already exists
+/// (efficiency-fixes-2026-09-19.md 段 1).
+pub fn rag_index_task_id(file_uuid: &str) -> String {
+    format!("rag_index:{file_uuid}")
 }
 
 /// Durable task queue facade shared by API handlers and in-process workers.
@@ -31,6 +39,17 @@ impl TaskQueue {
     pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
         self.store
             .enqueue(&queue_name_for_type(&task.task_type), task)
+    }
+
+    /// See [`TaskQueueStore::enqueue_with_outcome`].
+    pub fn enqueue_with_outcome(&self, task: &Task) -> Result<EnqueueOutcome, rusqlite::Error> {
+        self.store
+            .enqueue_with_outcome(&queue_name_for_type(&task.task_type), task)
+    }
+
+    /// See [`TaskQueueStore::is_active`].
+    pub fn is_active(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
+        self.store.is_active(task_id)
     }
 
     pub fn enqueue_sync(&self, task: &Task) -> Result<(), rusqlite::Error> {
@@ -55,7 +74,9 @@ impl TaskQueue {
         self.store.claim(queues, worker, lease_seconds)
     }
 
-    pub fn complete(&self, task_id: &str) -> Result<(), rusqlite::Error> {
+    /// See [`TaskQueueStore::complete`]; `true` means the task was re-queued
+    /// once because a newer enqueue arrived while it ran.
+    pub fn complete(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
         self.store.complete(task_id)
     }
 
