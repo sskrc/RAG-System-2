@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import type { ClientRequest, IncomingMessage } from 'node:http'
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
 const DWV_WORKER_FILES = [
@@ -63,13 +64,64 @@ const dwvWorkerAssetsPlugin = (): Plugin => {
 // break hooks.
 const TSX_PREVIEW_RUNTIME_BASE = '/libs/tsx-preview'
 
+// The runtime only changes when react / react-dom / lucide-react change, so
+// the nested production build is cached on disk keyed by their installed
+// versions; without this every `vite build` re-bundled the 1,500-icon lucide
+// set (~600 KB minified) (efficiency-fixes-2026-09-19.md 段 7).
+const runtimeCacheKey = (projectRoot: string): string | null => {
+  try {
+    const versions = ['react', 'react-dom', 'lucide-react', 'vite'].map((name) => {
+      const pkg = JSON.parse(fs.readFileSync(join(projectRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
+      return `${name}@${pkg.version ?? '?'}`
+    })
+    const entries = fs
+      .readdirSync(join(projectRoot, 'preview-runtime'))
+      .filter((file) => file.endsWith('.ts'))
+      .sort()
+      .map((file) => fs.readFileSync(join(projectRoot, 'preview-runtime', file), 'utf8'))
+    return createHash('sha256').update(versions.join('|')).update(entries.join('\0')).digest('hex').slice(0, 20)
+  } catch {
+    return null
+  }
+}
+
 const tsxPreviewRuntimePlugin = (): Plugin => {
   const projectRoot = fileURLToPath(new URL('./', import.meta.url))
   const entryDir = fileURLToPath(new URL('./preview-runtime/', import.meta.url))
   let pending: Promise<Map<string, string>> | null = null
 
+  const cacheDirFor = (key: string) => join(projectRoot, 'node_modules', '.cache', 'tsx-preview-runtime', key)
+
+  const readCached = (key: string): Map<string, string> | null => {
+    try {
+      const dir = cacheDirFor(key)
+      const files = new Map<string, string>()
+      for (const name of fs.readdirSync(dir)) {
+        if (name.endsWith('.js')) files.set(name, fs.readFileSync(join(dir, name), 'utf8'))
+      }
+      return files.size > 0 ? files : null
+    } catch {
+      return null
+    }
+  }
+
+  const writeCached = (key: string, files: Map<string, string>) => {
+    try {
+      const dir = cacheDirFor(key)
+      fs.mkdirSync(dir, { recursive: true })
+      for (const [name, code] of files) fs.writeFileSync(join(dir, name), code)
+    } catch {
+      // A read-only node_modules just means no cache; the build still works.
+    }
+  }
+
   const bundleRuntime = () => {
     pending ??= (async () => {
+      const key = runtimeCacheKey(projectRoot)
+      if (key) {
+        const cached = readCached(key)
+        if (cached) return cached
+      }
       // Imported lazily and with `configFile: false` so this nested build does
       // not re-enter this very config.
       const { build } = await import('vite')
@@ -105,6 +157,7 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
       for (const item of outputs) {
         if (item.type === 'chunk') files.set(item.fileName, item.code)
       }
+      if (key) writeCached(key, files)
       return files
     })().catch((error) => {
       // Reset so the next request retries instead of caching the failure.
@@ -161,6 +214,15 @@ export default defineConfig(({ mode }) => {
 
   return {
     ...(cacheDir ? { cacheDir } : {}),
+    build: {
+      // `public/` is 450 MB of vendored runtimes (emulatorjs, ruffle, scratch…).
+      // Copying it into dist/ on every build stored it twice and took as long
+      // as the bundle itself; async-setup.sh hard-links it into dist/ after
+      // the build instead (efficiency-fixes-2026-09-19.md 段 7).
+      copyPublicDir: false,
+      // Matches tsconfig.app.json; Vite's default would down-level for nothing.
+      target: 'es2022',
+    },
     plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement

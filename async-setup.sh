@@ -2066,8 +2066,28 @@ build_frontend() {
   mkdir -p /var/lib/rag-system/pnpm-store
   cd /opt/rag-system/apps/frontend-web
   pnpm config set store-dir /var/lib/rag-system/pnpm-store
-  pnpm install --frozen-lockfile
-  pnpm build
+  # Skip the whole build when nothing that feeds it changed (same idea as the
+  # venv marker below). Before this every setup run paid tsc + Rollup and
+  # copied the 450 MB public/ tree into dist/ (efficiency-fixes-2026-09-19.md 段 7).
+  local build_hash build_marker
+  # Content hash of everything the bundle depends on (git is not available in
+  # the container, so hash the files themselves).
+  build_hash="$(find src preview-runtime index.html vite.config.ts package.json pnpm-lock.yaml tsconfig*.json \
+      -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+  build_marker=/var/lib/rag-system/frontend-build.sha256
+  if [[ -f dist/index.html && -n "$build_hash" && "$build_hash" == "$(cat "$build_marker" 2>/dev/null || true)" ]]; then
+    log "Frontend build is up to date; skipping pnpm install/build"
+  else
+    pnpm install --frozen-lockfile
+    pnpm build
+    printf '%s\n' "$build_hash" >"$build_marker"
+  fi
+  # vite.config.ts sets copyPublicDir=false; expose public/ through dist/ with
+  # hard links (instant, no second copy on disk). Falls back to a copy when the
+  # two live on different filesystems.
+  if [[ -d public ]]; then
+    cp -al public/. dist/ 2>/dev/null || cp -a public/. dist/
+  fi
 }
 
 install_ai_worker() {

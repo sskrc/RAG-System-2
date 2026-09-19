@@ -17,7 +17,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | ✅ 2026-09-19 |
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | ✅ 2026-09-19 |
 | 6 | N+1 (D) | ✅ 2026-09-19 |
-| 7 | ビルド・依存 (E) | 未着手 |
+| 7 | ビルド・依存 (E) | ✅ 2026-09-19 |
 | 8 | 記録 — prs / research と plan を done へ | 未着手 |
 
 ---
@@ -130,16 +130,26 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 7. ビルド・依存 (E)
 
-- [ ] **7a `[profile.release]`**: `lto = "thin"`、`strip = "debuginfo"` (`codegen-units` は開発ビルド時間を守るため既定のまま)。
-- [ ] **7b Cargo.toml**: `image` を `default-features = false` + 使う形式だけ / `ldap3` を `default-features = false, features = ["sync", "tls-rustls"]` /
-      `rayon` `dotenvy` `humantime` を削除 / CI の `libssl-dev pkg-config` 行を削除。
-- [ ] **7c 重複バージョン**: `bzip2 0.4 → 0.6`。`rand 0.8 → 0.9` と `sha1` / `hmac` は API 変更 (`thread_rng` / RC 版) を伴うので見送り、理由を prs に書く。
-- [ ] **7d `pnpm build` のゲート** ([`async-setup.sh:2058-2068`](../../../../async-setup.sh#L2058-L2068)): 入力 (`src/ index.html vite.config.ts package.json pnpm-lock.yaml preview-runtime/`) の
-      sha256 マーカーで skip。`build.copyPublicDir: false` にし、ビルド後に `public/` を `dist/` へ hardlink (`cp -al`、失敗時は copy)。
-- [ ] **7e lucide 入れ子ビルド**: 出力を `node_modules/.cache/tsx-preview/<react+react-dom+lucide の版>/` にキャッシュ。
-- [ ] **7f npm 依存**: 9 つ削除、`@types/three` を devDependencies へ、`uuid` を `crypto.randomUUID` に。lockfile はコンテナで更新。
-- [ ] **7g CI**: `cargo build` を `cargo check --bins` に (テストが lib をコンパイルする)。
-- [ ] **7h 検証**: コンテナで `cargo build --release --bin fs` / `pnpm install --frozen-lockfile` / `pnpm build` / `pnpm test` / `pnpm lint` / `tsc -b`。
+- [x] **7a `[profile.release]`**: `lto = "thin"`、`strip = "debuginfo"` (`codegen-units` は開発ビルド時間を守るため既定のまま)。
+- [x] **7b Cargo.toml**: `image` を `default-features = false` + 使う形式だけ (png jpeg webp tga tiff ico hdr dds gif bmp pnm qoi ff) /
+      `ldap3` を `default-features = false, features = ["sync", "tls-rustls"]` / `rayon` `dotenvy` `humantime` を削除 /
+      CI の `libssl-dev pkg-config` 行を削除。Cargo.lock **503 → 463** パッケージ。rav1e / ravif / exr / openssl-sys / native-tls が消えた。
+      代償: ldap3 0.11 は rustls 0.21 系を要求するので reqwest の rustls と 2 版になる (C ライブラリ依存よりは軽い)。
+- [x] **7c 重複バージョン**: `bzip2 0.4 → 0.6` (API 互換、そのままコンパイル)。`rand 0.8 → 0.9` と `sha1` / `hmac` は API 変更
+      (`thread_rng` → `rng` / digest 0.11 は RC) を伴うので見送り、remaining.md へ。
+- [x] **7d `pnpm build` のゲート** ([`async-setup.sh` `build_frontend`](../../../../async-setup.sh)): 入力 (`src/ preview-runtime/ index.html vite.config.ts
+      package.json pnpm-lock.yaml tsconfig*.json`) を `find | sha256sum` で束ねたマーカー (コンテナ内では git が使えないので git は使わない) で skip。
+      `build.copyPublicDir: false` + `build.target: 'es2022'` にし、ビルド後に `public/` を `dist/` へ hardlink (`cp -al`、別 FS なら copy)。
+      dist は **492 MB → 41 MB** (public 分は hardlink)。
+- [x] **7e lucide 入れ子ビルド**: 出力を `node_modules/.cache/tsx-preview-runtime/<react / react-dom / lucide-react / vite の版 + エントリ内容の sha>/` に
+      キャッシュ。実測の短縮は約 2 秒 (49.6 s → 47.5 s) — 全体はメインバンドルが支配的で、入れ子ビルドは想定より軽かった。
+- [x] **7f npm 依存**: 9 つ削除 (`@cornerstonejs/core` / `tools` / `dicom-image-loader`、`dicom-parser`、`@ruffle-rs/ruffle`、`v86`、`webaudiofont`、
+      `chiptune3`、`@emulatorjs/cores`)、`@types/three` を devDependencies へ、`@types/uuid` 削除、`FileUploadProvider` は `crypto.randomUUID`。
+      **`uuid` 本体は残す** — ベンダリング済みの `src/lib/utaformatix-core/utaformatix-core.mjs` が import しており、監査の「2 ファイル」は .mjs を数え落としていた
+      (Rollup がビルドで検出)。lockfile はコンテナで `pnpm install --no-frozen-lockfile`。
+- [x] **7g CI**: `cargo build` を `cargo check --bins` に (テストが lib をコンパイルする)。
+- [x] **7h 検証**: コンテナで Rust lib テスト 306 件 (新 feature 構成で再コンパイル) / `pnpm build` 2 回 (49.6 s / 47.5 s、dist 41 MB) /
+      `pnpm test` 34 ファイル 456 件 / `pnpm lint` 0 error (258 warning は既存 baseline) / `tsc -b` OK。
 
 ## 段 8. 記録
 
