@@ -532,6 +532,7 @@ mod num_ctx_tests {
     fn cfg(num_ctx: usize, auto: bool) -> OllamaConfig {
         OllamaConfig {
             base_url: "http://127.0.0.1:11434".to_string(),
+            group: "gpu1".to_string(),
             chat_model: "m".to_string(),
             vision_model: "v".to_string(),
             num_ctx,

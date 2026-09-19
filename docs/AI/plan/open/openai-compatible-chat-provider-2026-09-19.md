@@ -112,15 +112,19 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 
 ### 段 3. チャットをプロバイダで振る
 
-- [ ] `ai_chat/provider.rs`。`runtime.rs:120`、`attachments.rs:71/116`、`fs_helpers.rs:958-970` を経由に
-- [ ] `assistant_message_from_reply` / `tool_result_message` のプロバイダ別出力
-- [ ] `spawn_model_status_poller` をプロバイダ別に (クラウドは即 `inference`、llama-server は `/health` 1 回)
-- [ ] `ChatGpuPriorityGuard` / `wait_for_gpu_slots` は `chat_endpoint(...).group` を使う (クラウド用グループなら実質 no-op)
-- [ ] `status_payload`: `models.chat.provider` / `models.caption.provider` を設定値に。`probe_ollama` はプロバイダが `ollama` のときだけ。`chat_backend` を追加
-- [ ] `service_health`: `Probe::HttpOk("/models")` を `openai` 行に
-- [ ] 検証: dev で llama-server (小さい GGUF、`--jinja --reasoning-format deepseek`) を立てて `service: openai` 行を登録し、
-  (a) ツール呼び出しを伴う質問 (`search_rag` が走る)、(b) 画像添付、(c) 思考のストリーム表示、(d) 鍵無し 401 のエラー文、を確認。
-  クラウド 1 社 (OpenAI か Gemini) でも (a) (b) を確認。CDP で SSE の `status` → `token` の順を見る
+- [x] `ai_chat/provider.rs` (`ChatBackend` / `resolve_chat_backend` / `chat_once` / `analyze_image` / `resolve_image_model` / `chat_model_supports_images`) と `ai_chat/openai.rs`。`runtime.rs:120`、`attachments.rs:71/116`、`fs_helpers.rs:958-970` を経由に
+- [x] `assistant_message_from_reply` / `tool_result_message` は触らず、送信時に `openai_compat::convert_messages` で写像 (Ollama 経路は無変更)
+- [x] `spawn_model_status_poller` をプロバイダ別に (クラウドは `/health` 1 回で即 `inference`、llama-server は 503 の間だけ `model_loading`)
+- [x] `ChatGpuPriorityGuard` / `wait_for_gpu_slots` / `tasks.rs` の既定グループは `resolve_chat_backend(...).group()` / `chat_endpoint(spec, provider).group`
+- [x] `status_payload`: `models.chat/caption.provider` を設定値に、`chat_backend` と `openai` を追加。`ollama` プローブはどちらかのプロバイダが ollama のときだけ
+- [x] `service_health`: `Probe::OpenAiModels` (`/models` に Bearer、専用クライアント) を `openai` 行に
+- [x] 検証 (dev、llama-server b10087 cuda + `ggml-org/Qwen3-VL-2B-Instruct-GGUF:Q8_0`、`--jinja --reasoning-format deepseek`、`service: openai, url: http://127.0.0.1:8081/v1, group: gpu1`):
+  (a) 「ルート直下を一覧して」→ `list_files` の tool_call がストリーム断片から組み立てられ、結果を踏まえた回答が token で流れた。`status` は `inference` 1 回だけ (ポーリング無し)。
+  (b) 64×64 の合成 PNG を `image` data URL で添付 → `image_url` part で送られ「赤い背景に青い正方形」と返った。
+  (d) 行を `https://api.openai.com/v1` + 偽鍵に向けて 1 往復 → `HTTP 401 Unauthorized: Incorrect API key provided … (API key rejected: check the endpoint row's api_key / OPENAI_API_KEY)` が chat のエラーと `chat_backend.error` の両方に出た。
+  `/ai/status` の `models.chat` は `{provider: openai, model: qwen3-vl-2b, base_url}`。
+- [ ] (c) 思考のストリーム表示: thinking モデル (`ggml-org/Qwen3-1.7B-GGUF`) で `reasoning_content` → `thinking` イベントを確認する
+- [ ] クラウド 1 社 (OpenAI か Gemini) の実鍵での (a) (b) は鍵が手元に無いので未実施。互換層の差分はワイヤ層のテスト (段 2) で押さえている
 
 ### 段 4. キャプション (インデックス側) をプロバイダで振る
 
@@ -165,7 +169,7 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 | --- | --- | --- |
 | 1 | 設定と表 (`openai` サービス、`api_key`、`OPENAI_*` 3 つ + `OPENAI_API_KEY`、レジストリ) | ✅ 2026-09-19 |
 | 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ✅ 2026-09-20 |
-| 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ⬜ |
+| 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ✅ 実装済み 2026-09-20 (検証 (c) と実鍵は残) |
 | 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ⬜ |
 | 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ⬜ |
 | 6 | ドキュメントと prs、done へ移動 | ⬜ |

@@ -507,7 +507,11 @@ pub async fn get_queue_priority(
     }
     let group = query.group.unwrap_or_else(|| {
         let app = super::config::resolve_app_config(&state);
-        crate::common::config::chat_ollama_endpoint(Some(&app.ai_endpoints)).group
+        crate::common::config::chat_endpoint(
+            Some(&app.ai_endpoints),
+            crate::common::config::LlmProvider::parse(Some(&app.ai_chat_provider)),
+        )
+        .group
     });
     match state.task_queue.group_priority_active(&group) {
         Ok(active) => Json(serde_json::json!({"active": active, "group": group})).into_response(),

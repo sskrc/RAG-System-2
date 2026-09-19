@@ -2,10 +2,10 @@ use super::*;
 
 pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
     let config = state.config_store.load().ok().flatten();
-    let base_url = crate::common::config::chat_ollama_endpoint(
+    let endpoint = crate::common::config::chat_ollama_endpoint(
         config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    )
-    .url;
+    );
+    let base_url = endpoint.url;
     let chat_model = config
         .as_ref()
         .and_then(|cfg| cfg.ollama_chat_model.clone())
@@ -23,6 +23,7 @@ pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
     let (num_ctx, num_ctx_auto) = ollama_chat_num_ctx();
     OllamaConfig {
         base_url: base_url.trim_end_matches('/').to_string(),
+        group: endpoint.group,
         chat_model,
         vision_model,
         num_ctx,

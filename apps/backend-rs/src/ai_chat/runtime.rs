@@ -7,7 +7,7 @@ pub(super) async fn run_chat_request(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let cfg = resolve_state_config(&state);
+    let backend = resolve_chat_backend(&state);
     let language = language::resolve_reply_language(
         request.language.as_deref(),
         accept_language.as_deref(),
@@ -117,7 +117,7 @@ pub(super) async fn run_chat_request(
             }),
         )
         .await;
-        let reply = match ollama_chat_once(
+        let reply = match chat_once(
             &state,
             loop_messages.clone(),
             if tools_enabled {
@@ -125,7 +125,7 @@ pub(super) async fn run_chat_request(
             } else {
                 None
             },
-            cfg.chat_model.clone(),
+            backend.chat_model().to_string(),
             true,
             if stream_model_text { Some(&tx) } else { None },
             Some(&tx),
@@ -808,14 +808,11 @@ fn chat_gpu_priority_linger_seconds() -> u64 {
 /// soon as the currently running item finishes. The claim leases out after
 /// 30s if this process dies, and lingers briefly after the turn so
 /// back-to-back conversation turns are not interleaved with batch work.
-/// Resource group of the Ollama endpoint AI chat uses (from the endpoint
-/// table); batch workers on this group yield to interactive turns.
+/// Resource group of the endpoint AI chat uses (from the endpoint table and
+/// the chat provider); batch workers on this group yield to interactive
+/// turns. A hosted API sits in its own group, so the claim pauses nothing.
 pub(super) fn chat_gpu_group(state: &ApiState) -> String {
-    let config = state.config_store.load().ok().flatten();
-    crate::common::config::chat_ollama_endpoint(
-        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    )
-    .group
+    resolve_chat_backend(state).group().to_string()
 }
 
 struct ChatGpuPriorityGuard {
@@ -935,66 +932,103 @@ fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
     normalize(loaded) == normalize(wanted)
 }
 
-/// Emit "model_loading" until Ollama reports the target model resident,
-/// then emit "inference" (prompt evaluation before the first token). The
-/// frontend ignores status events once real tokens arrive, so this poller
-/// can run concurrently with the actual chat request.
+/// Emit "model_loading" until the model is resident, then "inference"
+/// (prompt evaluation before the first token). The frontend ignores status
+/// events once real tokens arrive, so this poller can run concurrently with
+/// the actual chat request.
 fn spawn_model_status_poller(
     state: Arc<ApiState>,
     tx: mpsc::Sender<Value>,
     wants_vision: bool,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let cfg = resolve_state_config(&state);
-        let target_model = if wants_vision {
-            cfg.vision_model.clone()
-        } else {
-            cfg.chat_model.clone()
-        };
-        // Shared client so the poll carries X-Internal-Token (needed when
-        // Ollama sits behind a remote AI gateway).
-        let client = state.ai_client.clone();
-        let ps_url = ollama_url(&cfg.base_url, "api/ps");
-        let mut announced_loading = false;
-        for _ in 0..240 {
-            let loaded = match client
-                .get(&ps_url)
-                .timeout(Duration::from_secs(5))
-                .send()
-                .await
-            {
-                Ok(response) => response
-                    .json::<Value>()
-                    .await
-                    .ok()
-                    .and_then(|payload| {
-                        payload
-                            .get("models")
-                            .and_then(Value::as_array)
-                            .map(|models| {
-                                models.iter().any(|model| {
-                                    model
-                                        .get("name")
-                                        .and_then(Value::as_str)
-                                        .map(|name| ollama_model_matches(name, &target_model))
-                                        .unwrap_or(false)
-                                })
-                            })
-                    })
-                    .unwrap_or(false),
-                Err(_) => false,
-            };
-            if loaded {
-                send_status_stage(&tx, "inference");
-                return;
-            }
-            if !announced_loading {
-                send_status_stage(&tx, "model_loading");
-                announced_loading = true;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+        match resolve_chat_backend(&state) {
+            ChatBackend::Ollama(cfg) => ollama_model_status(&state, &cfg, &tx, wants_vision).await,
+            ChatBackend::OpenAi(cfg) => openai_model_status(&cfg, &tx).await,
         }
     })
+}
+
+/// llama-server answers `/health` with 503 while a model loads; a hosted API
+/// has no such route (`None`). One probe decides, so a cloud API is never
+/// polled in a loop (openai-compatible-chat-provider-2026-09-19.md §10-2);
+/// only a genuinely loading llama-server gets the same bounded wait as Ollama.
+async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
+    use crate::common::openai_compat as oai;
+    let loading = |status: Option<reqwest::StatusCode>| {
+        status == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+    };
+    let health = oai::llama_server_health(oai::client(), &cfg.endpoint, Duration::from_secs(3)).await;
+    if !loading(health) {
+        send_status_stage(tx, "inference");
+        return;
+    }
+    send_status_stage(tx, "model_loading");
+    for _ in 0..240 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let health =
+            oai::llama_server_health(oai::client(), &cfg.endpoint, Duration::from_secs(3)).await;
+        if !loading(health) {
+            break;
+        }
+    }
+    send_status_stage(tx, "inference");
+}
+
+async fn ollama_model_status(
+    state: &ApiState,
+    cfg: &OllamaConfig,
+    tx: &mpsc::Sender<Value>,
+    wants_vision: bool,
+) {
+    let target_model = if wants_vision {
+        cfg.vision_model.clone()
+    } else {
+        cfg.chat_model.clone()
+    };
+    // Shared client so the poll carries X-Internal-Token (needed when
+    // Ollama sits behind a remote AI gateway).
+    let client = state.ai_client.clone();
+    let ps_url = ollama_url(&cfg.base_url, "api/ps");
+    let mut announced_loading = false;
+    for _ in 0..240 {
+        let loaded = match client
+            .get(&ps_url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+        {
+            Ok(response) => response
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|payload| {
+                    payload
+                        .get("models")
+                        .and_then(Value::as_array)
+                        .map(|models| {
+                            models.iter().any(|model| {
+                                model
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .map(|name| ollama_model_matches(name, &target_model))
+                                    .unwrap_or(false)
+                            })
+                        })
+                })
+                .unwrap_or(false),
+            Err(_) => false,
+        };
+        if loaded {
+            send_status_stage(tx, "inference");
+            return;
+        }
+        if !announced_loading {
+            send_status_stage(tx, "model_loading");
+            announced_loading = true;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 pub(super) async fn chat_stream_inner(

@@ -936,6 +936,48 @@ pub async fn chat_completion(
     parse_non_stream(&payload)
 }
 
+/// One image + prompt → caption text, non-stream. Shared by chat-side image
+/// analysis and the index worker's caption batches so the two cannot drift.
+/// Falls back to `reasoning_content` when a thinking model put everything in
+/// its thoughts and left `content` empty.
+#[allow(clippy::too_many_arguments)]
+pub async fn caption_image(
+    client: &reqwest::Client,
+    endpoint: &Endpoint,
+    model: &str,
+    temperature: Option<f64>,
+    prompt: &str,
+    mime: &str,
+    image_base64: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let messages = vec![json!({
+        "role": "user",
+        "content": [
+            { "type": "text", "text": prompt },
+            image_part(mime, image_base64),
+        ],
+    })];
+    let body = build_chat_body(&ChatBody {
+        model,
+        messages: &messages,
+        tools: None,
+        temperature,
+        max_tokens: None,
+        stream: false,
+    });
+    let reply = chat_completion(client, endpoint, &body, timeout).await?;
+    let text = reply.content.trim();
+    if !text.is_empty() {
+        return Ok(text.to_string());
+    }
+    let reasoning = reply.reasoning.trim();
+    if !reasoning.is_empty() {
+        return Ok(reasoning.to_string());
+    }
+    Err("openai-compatible vision response contained no caption text".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

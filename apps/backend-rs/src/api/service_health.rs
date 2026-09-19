@@ -54,6 +54,10 @@ enum Probe {
     AiWorkerStatus,
     /// GET `{url}{path}`; any 2xx means operational.
     HttpOk(&'static str),
+    /// GET `{url}/models` with the row's bearer key (OpenAI-compatible
+    /// servers: llama-server or a hosted API). Sent through the dedicated
+    /// client so the internal token never leaves the machine.
+    OpenAiModels,
 }
 
 struct ProbeTarget {
@@ -63,6 +67,8 @@ struct ProbeTarget {
     group: Option<String>,
     url: String,
     probe: Probe,
+    /// Only ever set for `openai` rows.
+    api_key: Option<String>,
 }
 
 fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHealth {
@@ -86,11 +92,23 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
         Probe::OllamaVersion => "/api/version",
         Probe::AiWorkerStatus => "/api/ai/status",
         Probe::HttpOk(path) => path,
+        Probe::OpenAiModels => "/models",
     };
-    let mut request = state
-        .ai_client
-        .get(format!("{}{}", target.url.trim_end_matches('/'), path))
-        .timeout(PROBE_TIMEOUT);
+    let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
+    let mut request = match target.probe {
+        Probe::OpenAiModels => {
+            let mut builder = crate::common::openai_compat::client()
+                .get(probe_url)
+                .timeout(PROBE_TIMEOUT);
+            if let Some(key) = target.api_key.as_deref().map(str::trim) {
+                if !key.is_empty() {
+                    builder = builder.bearer_auth(key);
+                }
+            }
+            builder
+        }
+        _ => state.ai_client.get(probe_url).timeout(PROBE_TIMEOUT),
+    };
     if matches!(target.probe, Probe::AiWorkerStatus) {
         match state
             .ai_internal_token
@@ -176,6 +194,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: None,
             url: env_url("FS_COLLABORA_INTERNAL_URL", DEFAULT_COLLABORA_INTERNAL_URL),
             probe: Probe::HttpOk("/hosting/discovery"),
+            api_key: None,
         },
         ProbeTarget {
             id: "qdrant".to_string(),
@@ -184,6 +203,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: None,
             url: env_url("QDRANT_URL", DEFAULT_QDRANT_URL),
             probe: Probe::HttpOk("/healthz"),
+            api_key: None,
         },
     ];
     // llama.cpp embedding server, present only when deployed as a service.
@@ -197,6 +217,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
                 group: None,
                 url,
                 probe: Probe::HttpOk("/health"),
+                api_key: None,
             });
         }
     }
@@ -216,10 +237,10 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
         } else {
             endpoint.service.clone()
         };
-        let probe = if endpoint.service == "ollama" {
-            Probe::OllamaVersion
-        } else {
-            Probe::AiWorkerStatus
+        let probe = match endpoint.service.as_str() {
+            "ollama" => Probe::OllamaVersion,
+            "openai" => Probe::OpenAiModels,
+            _ => Probe::AiWorkerStatus,
         };
         targets.push(ProbeTarget {
             id,
@@ -228,6 +249,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: Some(endpoint.group.clone()),
             url: endpoint.url.clone(),
             probe,
+            api_key: endpoint.bearer_token(),
         });
     }
     targets

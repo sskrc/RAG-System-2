@@ -1,8 +1,73 @@
 use super::*;
+use crate::common::config::LlmProvider;
 use crate::common::native_binaries;
+use crate::common::openai_compat as oai;
 use std::time::{Duration, Instant};
 
 const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
+
+/// `GET /models` on the configured OpenAI-compatible endpoint. A 401 is
+/// reported as such (the key is wrong) rather than as "down".
+async fn probe_openai(cfg: &OpenAiConfig) -> Value {
+    let base_url = cfg.endpoint.base_url.clone();
+    if !cfg.endpoint.is_configured() {
+        return json!({
+            "status": "disabled",
+            "available": false,
+            "base_url": "",
+            "error": "no openai endpoint row is configured",
+            "latency_ms": null,
+            "monitored_by": "Rust",
+        });
+    }
+    let started = Instant::now();
+    let response = oai::request(oai::client(), reqwest::Method::GET, &cfg.endpoint, "models")
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await;
+    match response {
+        Ok(resp) => {
+            let latency_ms = started.elapsed().as_millis() as u64;
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            if status.is_success() {
+                let listed = serde_json::from_str::<Value>(&body)
+                    .ok()
+                    .and_then(|payload| {
+                        payload
+                            .get("data")
+                            .and_then(Value::as_array)
+                            .map(|items| items.len())
+                    });
+                json!({
+                    "status": "operational",
+                    "available": true,
+                    "base_url": base_url,
+                    "models_listed": listed,
+                    "latency_ms": latency_ms,
+                    "monitored_by": "Rust",
+                })
+            } else {
+                json!({
+                    "status": format!("http_{}", status.as_u16()),
+                    "available": false,
+                    "base_url": base_url,
+                    "error": format!("HTTP {status}: {}", oai::error_message(&body)),
+                    "latency_ms": latency_ms,
+                    "monitored_by": "Rust",
+                })
+            }
+        }
+        Err(err) => json!({
+            "status": "down",
+            "available": false,
+            "base_url": base_url,
+            "error": err.to_string(),
+            "latency_ms": started.elapsed().as_millis() as u64,
+            "monitored_by": "Rust",
+        }),
+    }
+}
 
 async fn probe_ollama(state: &ApiState, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
@@ -290,6 +355,17 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
     )
     .url;
+    // Which API family serves chat and indexing captions. The `ollama`
+    // probe is only meaningful while one of them is Ollama; a deployment
+    // that moved both to an OpenAI-compatible server may not run Ollama.
+    let app = crate::api::config::resolve_app_config(state);
+    let chat_provider = LlmProvider::parse(Some(&app.ai_chat_provider));
+    let caption_provider = LlmProvider::parse(Some(&app.ai_caption_provider));
+    let openai_cfg = openai_config_from_app(&app);
+    let ollama_in_use =
+        chat_provider == LlmProvider::Ollama || caption_provider == LlmProvider::Ollama;
+    let openai_in_use =
+        chat_provider == LlmProvider::OpenAi || caption_provider == LlmProvider::OpenAi;
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
             .or_else(|| native_binaries::resolve_llama_embedding_binary())
@@ -355,11 +431,50 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
     // All three probes carry their own 2s timeout; run them concurrently so
     // the endpoint's worst case stays one timeout instead of their sum. The
     // dashboard gives this call 2s in total.
-    let (ollama, qdrant, ai_worker) = tokio::join!(
-        probe_ollama(state, &base_url),
+    let (ollama, qdrant, ai_worker, openai) = tokio::join!(
+        async {
+            if ollama_in_use {
+                probe_ollama(state, &base_url).await
+            } else {
+                json!({
+                    "status": "disabled",
+                    "available": false,
+                    "base_url": base_url,
+                    "error": "neither chat nor caption uses ollama",
+                    "latency_ms": null,
+                    "monitored_by": "Rust",
+                })
+            }
+        },
         probe_qdrant(state, &qdrant_base_url),
         probe_ai_worker(state, &ai_worker_base_url),
+        async {
+            if openai_in_use {
+                probe_openai(&openai_cfg).await
+            } else {
+                Value::Null
+            }
+        },
     );
+    // The backend the chat actually talks to, whichever provider that is,
+    // so the dashboard has one card that does not depend on the provider.
+    let mut chat_backend = match chat_provider {
+        LlmProvider::Ollama => ollama.clone(),
+        LlmProvider::OpenAi => openai.clone(),
+    };
+    if let Some(object) = chat_backend.as_object_mut() {
+        object.insert(
+            "provider".to_string(),
+            Value::String(chat_provider.as_str().to_string()),
+        );
+        object.insert(
+            "model".to_string(),
+            Value::String(match chat_provider {
+                LlmProvider::Ollama => chat_model.clone(),
+                LlmProvider::OpenAi => openai_cfg.chat_model.clone(),
+            }),
+        );
+    }
     let benchmarks = state
         .startup_benchmarks
         .read()
@@ -377,8 +492,24 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "ai_worker": ai_worker,
         "benchmarks": benchmarks,
         "models": {
-            "chat": {"provider": "ollama", "model": chat_model},
-                "caption": {"provider": "ollama", "model": vision_model},
+            "chat": {
+                "provider": chat_provider.as_str(),
+                "model": match chat_provider {
+                    LlmProvider::Ollama => chat_model,
+                    LlmProvider::OpenAi => openai_cfg.chat_model.clone(),
+                },
+                "base_url": match chat_provider {
+                    LlmProvider::Ollama => base_url.clone(),
+                    LlmProvider::OpenAi => openai_cfg.endpoint.base_url.clone(),
+                },
+            },
+                "caption": {
+                    "provider": caption_provider.as_str(),
+                    "model": match caption_provider {
+                        LlmProvider::Ollama => vision_model,
+                        LlmProvider::OpenAi => openai_cfg.vision_model.clone(),
+                    },
+                },
                 "embedding": {
                     "provider": "llama.cpp",
                     "device": native_backend.clone(),
@@ -400,6 +531,8 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "mcp": mcp_host_status().await,
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
         "ollama": ollama,
+        "openai": openai,
+        "chat_backend": chat_backend,
         "resource_policy": {
             "runtime": "local",
             "backend": native_backend.clone(),

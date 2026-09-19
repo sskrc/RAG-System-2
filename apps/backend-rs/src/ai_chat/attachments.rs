@@ -52,10 +52,10 @@ pub(super) async fn prepare_attachment_context(
     let needs_image_analysis =
         request.image.is_some() || request.attachments.iter().any(is_image_attachment);
     let caption_model = if needs_image_analysis {
-        match resolve_ollama_image_model(state).await {
+        match resolve_image_model(state).await {
             Ok(model) => Some(model),
             Err(error) => {
-                tracing::warn!(%error, "Ollama image model resolution failed");
+                tracing::warn!(%error, "chat image model resolution failed");
                 None
             }
         }
@@ -68,7 +68,7 @@ pub(super) async fn prepare_attachment_context(
             if mime.starts_with("image/") {
                 if let Some(model) = caption_model.as_deref() {
                     if let Ok(caption) =
-                        analyze_image_with_ollama(state, model, &bytes, &mime, query_text).await
+                        analyze_image(state, model, &bytes, &mime, query_text).await
                     {
                         if !caption.trim().is_empty() {
                             text_blocks.push(format!("添付画像の解析結果:\n{}", caption.trim()));
@@ -113,7 +113,7 @@ pub(super) async fn prepare_attachment_context(
             if is_image_attachment(att) {
                 if let Some(model) = caption_model.as_deref() {
                     if let Ok(caption) =
-                        analyze_image_with_ollama(state, model, &bytes, &mime_l, query_text).await
+                        analyze_image(state, model, &bytes, &mime_l, query_text).await
                     {
                         extracted = caption;
                     } else {

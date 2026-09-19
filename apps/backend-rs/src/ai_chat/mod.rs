@@ -99,6 +99,8 @@ struct ChatAttachmentContext {
 #[derive(Debug, Clone)]
 struct OllamaConfig {
     base_url: String,
+    /// Resource group of the chat Ollama endpoint row (GPU priority claims).
+    group: String,
     chat_model: String,
     vision_model: String,
     /// Context window to request, or the fallback when `num_ctx_auto` is set
@@ -330,8 +332,10 @@ mod fs_helpers;
 mod language;
 mod mcp;
 mod ollama;
+mod openai;
 mod operations;
 mod prompt;
+mod provider;
 mod rag_search;
 pub(crate) use rag_search::{rag_search_photo_files, rag_search_photo_uuids};
 mod runtime;
@@ -351,8 +355,10 @@ use events::*;
 use fs_helpers::*;
 use mcp::*;
 use ollama::*;
+use openai::*;
 use operations::*;
 use prompt::*;
+use provider::*;
 use rag_search::*;
 pub use runtime::{chat, chat_activity, execute_operation, status};
 use safety::*;

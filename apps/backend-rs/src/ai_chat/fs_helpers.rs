@@ -955,7 +955,7 @@ pub(super) async fn analyze_original_file(
             .unwrap_or_else(|| "image/*".to_string());
         if direct_image_input_enabled()
             && bytes.len() <= direct_image_max_bytes()
-            && ollama_chat_model_supports_images(state).await
+            && chat_model_supports_images(state).await
         {
             return Ok(OriginalFileContent {
                 text: format!(
@@ -966,8 +966,8 @@ pub(super) async fn analyze_original_file(
                 llm_images: vec![BASE64_STANDARD.encode(&bytes)],
             });
         }
-        let model = resolve_ollama_image_model(state).await?;
-        let caption = analyze_image_with_ollama(state, &model, &bytes, &mime, query).await?;
+        let model = resolve_image_model(state).await?;
+        let caption = analyze_image(state, &model, &bytes, &mime, query).await?;
         return Ok(OriginalFileContent {
             text: caption,
             llm_images: Vec::new(),
