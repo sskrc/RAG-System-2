@@ -183,10 +183,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                 </div>
             </div>
 
-            <div style={{
+            <div className="sidebar-info-body" style={{
                 flex: 1,
                 overflowY: 'auto',
-                padding: isMobile ? 'var(--space-8) var(--space-7) var(--space-12)' : 'var(--space-7)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 'var(--space-8)',

@@ -121,9 +121,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 >
                     <ArrowLeft size={16} />
                 </button>
-                <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? 'var(--space-5)' : '0' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
-                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
+                <div className="explorer-heading">
+                    {/* `flex: 1` is `1 1 0%`; the two branches this used to switch between were the same value. */}
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
                         <h2 className="explorer-title ui-text-ellipsis">{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (

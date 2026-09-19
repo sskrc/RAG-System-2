@@ -2036,6 +2036,10 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 /* Explorer toolbar. */
+.sidebar-info-body {
+  padding: var(--space-7);
+}
+
 .explorer-header {
   display: flex;
   align-items: center;
@@ -2049,6 +2053,21 @@ input[type='range']:focus-visible::-moz-range-thumb {
   gap: var(--space-5);
   flex: 1;
   min-width: 0;
+}
+
+/* Breadcrumbs above the title; a row with the actions beside it below WIDE. */
+.explorer-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: visible;
+}
+
+.explorer-crumb {
+  max-width: 280px;
 }
 
 .explorer-title {
@@ -2235,8 +2254,23 @@ input[type='range']:focus-visible::-moz-range-thumb {
     flex: none;
   }
 
+  .explorer-heading {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-5);
+  }
+
+  .explorer-crumb {
+    max-width: 46vw;
+  }
+
   .explorer-title {
     font-size: var(--text-4);
+  }
+
+  /* The sheet's body: room at the bottom for the thumb, and for the home bar. */
+  .sidebar-info-body {
+    padding: var(--space-8) var(--space-7) var(--space-12);
   }
 }
 

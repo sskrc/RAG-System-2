@@ -8,10 +8,9 @@ interface BreadcrumbsProps {
     onDropToFolder?: (inos: any[], targetIno: any) => void;
     /** Crumb currently hovered by a touch drag-move (highlight only). */
     touchDropTargetIno?: number | null;
-    isMobile?: boolean;
 }
 
-const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno, isMobile = false }) => {
+const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDropToFolder, touchDropTargetIno }) => {
     const { t } = useTranslation();
     const [dragOverIno, setDragOverIno] = React.useState<any | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
@@ -106,7 +105,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                         onDragOver={(e) => handleDragOver(e, p)}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, p)}
-                        className="ui-text-ellipsis"
+                        className="ui-text-ellipsis explorer-crumb"
                         style={{
                             cursor: 'pointer',
                             color: i === pathStack.length - 1 ? 'var(--text-secondary)' : 'var(--text-muted)',
@@ -115,7 +114,6 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                             borderRadius: 'var(--radius-1)',
                             display: 'block',
                             flex: '0 0 auto',
-                            maxWidth: isMobile ? '46vw' : '280px',
                             outline: (dragOverIno === p.id || touchDropTargetIno === p.id) ? '1px dashed var(--accent-primary)' : 'none',
                             transition: 'all var(--duration-base) var(--ease-standard)',
                         }}

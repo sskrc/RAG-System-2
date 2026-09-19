@@ -43,7 +43,7 @@
 | --- | --- | --- | --- |
 | 1 | 番人 2 本: `GUARDED_CLASSES` に 8 クラス / `:root` の非色トークンにも読み手検査 (`!important` の検査は段 2 の最後に入れる) | 検査 1 + 登録 8 | ✅ 2026-09-19 |
 | 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | ✅ 2026-09-19 |
-| 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | |
+| 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | ✅ 2026-09-19 |
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | |
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | |
@@ -135,6 +135,15 @@
 挙動なので JS に残る。
 
 `undefined` 側 (`isMobile ? '100%' : undefined`) は「宣言なし」なので、片側だけルールを書く。
+
+**✅ 3a (2026-09-19)**。エクスプローラ側の塗りの三項は **5 宣言 / 3 要素**しか無かった
+(`ExplorerToolbar` の見出しブロック 3 / `Breadcrumbs` の `maxWidth` 1 / `FileDetailsSidebar` の本文 `padding` 1)。
+残りの `isMobile` は全部挙動 (別ブランチを描く / `draggable` / framer の `initial`)。
+`flex: isMobile ? '1 1 0%' : 1` は**両辺が同じ値** (`flex: 1` = `1 1 0%`) だったので消すだけ。
+`Breadcrumbs` は塗りしか無かったので `isMobile` prop を外した。
+実画面 (エクスプローラ 3 幅 × 2 テーマ + プレビュー開) で**差分 0**。
+`styleConventions` の「`@media` をインラインが潰していない」が 1 回落ちた —— 見出しブロックに
+残した `flex: 1` を `flex-direction` の潰しと判定する (接頭辞一致)。クラスへ全部移して解消。
 
 ### 段 4. 語彙の drift 2 件
 
