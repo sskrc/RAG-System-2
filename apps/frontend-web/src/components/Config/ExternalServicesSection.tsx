@@ -24,8 +24,6 @@ interface Props {
     /** The raw `external_services` JSON from the config. */
     value: string;
     onChange: (next: string) => void;
-    padding: string;
-    isMobile: boolean;
 }
 
 type UrlField = {
@@ -101,7 +99,7 @@ const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends
     },
 };
 
-const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, isMobile }) => {
+const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
     const { t } = useTranslation();
     const parsed = useMemo(() => normalizeExternalServices(value), [value]);
 
@@ -113,12 +111,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
     );
 
     return (
-        <div
-            className="glass"
-            style={{
-                padding,
-            }}
-        >
+        <div className="glass config-card">
             <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <Globe size={18} />
                 {t('settings.externalServices.title', 'External services')}
@@ -223,11 +216,10 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                 })}
             </section>
 
-            <div
+            <div className="config-services-grid"
                 style={{
                     marginTop: 'var(--space-6)',
                     display: 'grid',
-                    gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
                     gap: 'var(--space-5)',
                     ...(parsed.enabled ? {} : { opacity: 0.45, pointerEvents: 'none' as const }),
                 }}

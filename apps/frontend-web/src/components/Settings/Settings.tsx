@@ -136,8 +136,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const isMobile = useIsMobile();
-  const cardPadding = isMobile ? '16px' : '24px';
-  const stackGap = isMobile ? '24px' : '32px';
   const davUrl = typeof window !== 'undefined' ? new URL('/dav/', window.location.origin).href : '/dav/';
 
   // Read the latest translation without making the one-shot config load re-run
@@ -360,13 +358,11 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   };
 
   const rootAclSection = user?.is_admin ? (
-    <div style={{
+    <div className="settings-acl-row" style={{
       marginTop: 'var(--space-7)',
       borderTop: '1px solid var(--border-color)',
       paddingTop: 'var(--space-6)',
       display: 'flex',
-      flexDirection: isMobile ? 'column' : 'row',
-      alignItems: isMobile ? 'stretch' : 'center',
       justifyContent: 'space-between',
       gap: 'var(--space-6)'
     }}>
@@ -374,16 +370,15 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.root_acl_title', 'Root ACL (/)')}</div>
         <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc', 'Manage ACL entries for the root directory.')}</div>
       </div>
-      <div style={{
+      <div className="settings-acl-actions" style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--space-4)',
-        alignItems: isMobile ? 'stretch' : 'flex-end'
+        gap: 'var(--space-4)'
       }}>
-        <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action" style={{ width: isMobile ? '100%' : 'auto' }}>
+        <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action settings-acl-button">
           {rootAclLoading ? t('common.loading', 'Loading...') : t('settings.edit_root_acl', 'Edit Root ACL')}
         </button>
-        {isPhysicalRoot && <div style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', textAlign: isMobile ? 'left' : 'right', maxWidth: isMobile ? 'none' : '200px' }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
+        {isPhysicalRoot && <div className="settings-acl-note" style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
       </div>
     </div>
   ) : null;
@@ -393,7 +388,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
   return (
     <div style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
-      <div style={{ marginBottom: stackGap, display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+      <div className="settings-header" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
           {onMenuClick && (
             <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
@@ -412,8 +407,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: stackGap }}>
-        <section className="glass" style={{ padding: cardPadding }}>
+      <div className="settings-stack" style={{ display: 'flex', flexDirection: 'column' }}>
+        <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Palette size={20} /> {t('settings.appearance.title', 'Appearance')}
           </h3>
@@ -450,28 +445,27 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
         </section>
 
-        <section className="glass" style={{ padding: cardPadding }}>
+        <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
           </h3>
-          <div style={{ display: 'flex', gap: 'var(--space-5)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
+          <div className="settings-lang-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
+            <button onClick={() => handleLanguageChange('ja')} className="glass settings-lang-button" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className="glass settings-lang-button" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)' }}>{t('settings.languageOptions.en')}</button>
           </div>
-          <div style={{ marginTop: 'var(--space-8)', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between', gap: 'var(--space-5)', flexDirection: isMobile ? 'column' : 'row' }}>
+          <div className="settings-theme-row" style={{ marginTop: 'var(--space-8)', display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.show_hidden', 'Show Hidden Files')}</div>
               <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc', 'Show files and folders starting with a dot.')}</div>
             </div>
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
-          <div style={{ marginTop: 'var(--space-6)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
+          <div className="settings-quick-actions" style={{ marginTop: 'var(--space-6)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
             {config.photo_explorer_enabled && (
               <button
                 type="button"
                 onClick={openPhotoSettings}
-                className="ui-secondary-action"
-                style={{ width: isMobile ? '100%' : 'auto' }}
+                className="ui-secondary-action settings-quick-button"
               >
                 <ImageIcon size={16} />
                 {t('settings.photo_index.button', '画像に対する設定')}
@@ -480,8 +474,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
-              className="ui-secondary-action"
-              style={{ width: isMobile ? '100%' : 'auto' }}
+              className="ui-secondary-action settings-quick-button"
             >
               <Keyboard size={16} />
               {t('settings.shortcuts.button', 'Keyboard shortcuts')}
@@ -489,13 +482,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
         </section>
 
-        <section
-          className="glass"
-          style={{
-            padding: cardPadding,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
+        <section className="glass settings-card">
+          <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
             <div style={{ minWidth: 0 }}>
               <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <Link2 size={20} /> {t('settings.webdav.title', 'WebDAV / DAV')}
@@ -506,7 +494,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: 'var(--space-5)' }}>
+          <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                 {t('settings.webdav.url_label', 'URL')}
@@ -531,8 +519,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <button
               type="button"
               onClick={handleCopyDavUrl}
-              className="ui-secondary-action"
-              style={{ minWidth: isMobile ? '100%' : '140px' }}
+              className="ui-secondary-action settings-form-button"
             >
               {davCopiedAt ? <Check size={16} /> : <Copy size={16} />}
               {davCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
@@ -541,8 +528,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         {smbStatus?.enabled && (
-          <section className="glass" style={{ padding: cardPadding }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
+          <section className="glass settings-card">
+            <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
               <div style={{ minWidth: 0 }}>
                 <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <HardDrive size={20} /> {t('settings.smb.title', 'SMB / ネットワーク共有')}
@@ -555,7 +542,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: 'var(--space-5)' }}>
+            <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                   {t('settings.smb.address_label', '共有パス')}
@@ -580,8 +567,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               <button
                 type="button"
                 onClick={handleCopySmbPath}
-                className="ui-secondary-action"
-                style={{ minWidth: isMobile ? '100%' : '140px' }}
+                className="ui-secondary-action settings-form-button"
               >
                 {smbCopiedAt ? <Check size={16} /> : <Copy size={16} />}
                 {smbCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
@@ -589,8 +575,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               <button
                 type="button"
                 onClick={() => setSmbModalOpen(true)}
-                className="ui-secondary-action"
-                style={{ minWidth: isMobile ? '100%' : '200px' }}
+                className="ui-secondary-action settings-form-button-lg"
               >
                 <HardDrive size={16} />
                 {smbStatus.provisioned
@@ -601,17 +586,17 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </section>
         )}
 
-        <section className="glass" style={{ padding: cardPadding }}>
+        <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-            <div style={{ display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', flexDirection: isMobile ? 'column' : 'row', gap: 'var(--space-5)' }}>
+            <div className="settings-speed-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
                 <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass settings-speed-button" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1 }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
               </button>
@@ -623,7 +608,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         {user?.is_admin && (
-          <section className="glass" style={{ padding: cardPadding }}>
+          <section className="glass settings-card">
             <UnifiedConfigForm
               mode="runtime"
               config={config as UnifiedConfig}
@@ -703,7 +688,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 </div>
               ) : photoSettings ? (
                 <>
-                  <section style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 'var(--space-4)', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
+                  <section className="settings-photo-row" style={{ display: 'flex', gap: 'var(--space-4)', justifyContent: 'space-between' }}>
                     <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', padding: 'var(--space-2)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', background: 'var(--surface-color)' }}>
                       {(['blacklist', 'whitelist'] as PhotoIndexMode[]).map((mode) => (
                         <button
@@ -738,7 +723,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                       <FileType size={16} /> {t('settings.photo_index.extensions', '拡張子')}
                     </h4>
                     {photoSettings.extensions.length > 0 ? (
-                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--space-4)' }}>
+                      <div className="settings-ext-grid" style={{ display: 'grid', gap: 'var(--space-4)' }}>
                         {photoSettings.extensions.map((item) => (
                           <label
                             key={item.extension}
@@ -772,7 +757,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                     <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                       <FolderTree size={16} /> {t('settings.photo_index.directories', 'ディレクトリ')}
                     </h4>
-                    <div style={{ maxHeight: isMobile ? '300px' : '360px', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
+                    <div className="settings-ext-list" style={{ overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
                       {photoSettings.directories.map((dir) => (
                         <label
                           key={dir.path}

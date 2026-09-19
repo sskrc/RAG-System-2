@@ -1,7 +1,6 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useIsMobile } from '../../hooks/useIsMobile';
 
 // One row of the reference. `keys` holds the alternatives that trigger the same
 // action, and each alternative holds the keys pressed together:
@@ -23,7 +22,6 @@ const isApplePlatform = () => {
 
 const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
     const { t } = useTranslation();
-    const isMobile = useIsMobile();
 
     // Escape closes the reference without disturbing whatever is behind it.
     React.useEffect(() => {
@@ -180,7 +178,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     </button>
                 </div>
 
-                <div style={{ padding: isMobile ? 'var(--space-5)' : 'var(--space-7)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
+                <div className="shortcuts-body" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
                     <p style={{ margin: 0, fontSize: 'var(--text-3)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
                         {t(
                             'settings.shortcuts.description',
@@ -203,7 +201,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                 {group.title}
                             </h4>
                             {group.shortcuts.map((shortcut, index) => (
-                                <div
+                                <div className="shortcuts-row"
                                     key={`${group.title}-${index}`}
                                     style={{
                                         display: 'flex',
@@ -212,7 +210,6 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                         gap: 'var(--space-6)',
                                         padding: 'var(--space-3) 0',
                                         borderTop: index === 0 ? 'none' : '1px solid var(--border-color)',
-                                        flexDirection: isMobile ? 'column' : 'row',
                                     }}
                                 >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap', flexShrink: 0 }}>
@@ -228,7 +225,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                             </React.Fragment>
                                         ))}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', textAlign: isMobile ? 'left' : 'right', minWidth: 0 }}>
+                                    <div className="shortcuts-keys" style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', minWidth: 0 }}>
                                         {shortcut.action}
                                     </div>
                                 </div>

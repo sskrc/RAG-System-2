@@ -3266,6 +3266,427 @@ input:checked+.slider:before {
 }
 
 /* ---------------------------------------------------------------------------
+   Settings and the config form: layout that follows the viewport.
+
+   Same move as the photo section above, on 2026-09-19: `isMobile ? … : …`
+   ternaries (and three `const cardPadding = isMobile ? '16px' : '24px'`
+   variables threaded through props) became resting rules plus one
+   `@media (max-width: 768px)` block. The only `isMobile` left in these
+   components decides what is rendered, not how.
+   --------------------------------------------------------------------------- */
+
+.settings-acl-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.settings-acl-actions {
+  align-items: flex-end;
+}
+
+.settings-acl-button {
+  width: auto;
+}
+
+.settings-acl-note {
+  text-align: right;
+  max-width: 200px;
+}
+
+.settings-header {
+  flex-wrap: nowrap;
+}
+
+.settings-lang-row {
+  flex-wrap: nowrap;
+}
+
+.settings-lang-button {
+  flex: 0 0 auto;
+}
+
+.settings-theme-row {
+  align-items: center;
+  flex-direction: row;
+}
+
+.settings-quick-actions {
+  justify-content: flex-start;
+}
+
+.settings-quick-button {
+  width: auto;
+}
+
+.settings-card-head {
+  flex-direction: row;
+}
+
+.settings-form-row {
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.settings-form-button {
+  min-width: 140px;
+}
+
+.settings-form-button-lg {
+  min-width: 200px;
+}
+
+.settings-speed-row {
+  align-items: center;
+  flex-direction: row;
+}
+
+.settings-speed-button {
+  width: auto;
+}
+
+.settings-photo-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.settings-ext-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.settings-ext-list {
+  max-height: 360px;
+}
+
+.shortcuts-body {
+  padding: var(--space-7);
+}
+
+.shortcuts-row {
+  flex-direction: row;
+}
+
+.shortcuts-keys {
+  text-align: right;
+}
+
+.config-services-grid {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.config-section-head {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+}
+
+.config-add-button {
+  width: auto;
+}
+
+.config-backend-head {
+  flex-direction: row;
+  align-items: flex-start;
+  margin-bottom: var(--space-8);
+}
+
+.config-backend-title {
+  width: auto;
+}
+
+.config-backend-url {
+  width: 260px;
+  flex: 0 0 260px;
+}
+
+.config-backend-actions {
+  width: auto;
+}
+
+.config-token-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.config-token-button {
+  width: auto;
+}
+
+.config-pool-head {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+}
+
+.config-pool-row {
+  flex-direction: row;
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+}
+
+.config-pool-group {
+  width: 100px;
+}
+
+.config-pool-remove {
+  align-self: auto;
+}
+
+.config-indent {
+  padding-left: var(--space-8);
+}
+
+.config-auth-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+}
+
+.config-auth-span {
+  grid-column: span 2;
+}
+
+/* A settings card and the config form's cards share one padding step. */
+.settings-card,
+.config-card {
+  padding: var(--space-8);
+}
+
+/* Field grids in the config form: as many columns as fit, one on a phone.
+   Named by the column's minimum, which is the only thing that differs. */
+.config-grid-260 {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.config-grid-240 {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.config-grid-220 {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.config-grid-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.config-grid-3col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.config-backend-types {
+  grid-template-columns: auto auto auto auto;
+}
+
+.settings-stack {
+  gap: var(--space-9);
+}
+
+.settings-header {
+  margin-bottom: var(--space-9);
+}
+
+@media (max-width: 768px) {
+  .settings-acl-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-acl-actions {
+    align-items: stretch;
+  }
+
+  .settings-acl-button {
+    width: 100%;
+  }
+
+  .settings-acl-note {
+    text-align: left;
+    max-width: none;
+  }
+
+  .settings-header {
+    flex-wrap: wrap;
+  }
+
+  .settings-lang-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-lang-button {
+    flex: 1 1 calc(50% - 6px);
+  }
+
+  .settings-theme-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .settings-quick-actions {
+    justify-content: stretch;
+  }
+
+  .settings-quick-button {
+    width: 100%;
+  }
+
+  .settings-card-head {
+    flex-direction: column;
+  }
+
+  .settings-form-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-form-button {
+    min-width: 100%;
+  }
+
+  .settings-form-button-lg {
+    min-width: 100%;
+  }
+
+  .settings-speed-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .settings-speed-button {
+    width: 100%;
+  }
+
+  .settings-photo-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-ext-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-ext-list {
+    max-height: 300px;
+  }
+
+  .shortcuts-body {
+    padding: var(--space-5);
+  }
+
+  .shortcuts-row {
+    flex-direction: column;
+  }
+
+  .shortcuts-keys {
+    text-align: left;
+  }
+
+  .config-services-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .config-section-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-5);
+  }
+
+  .config-add-button {
+    width: 100%;
+  }
+
+  .config-backend-head {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: var(--space-7);
+  }
+
+  .config-backend-title {
+    width: 100%;
+  }
+
+  .config-backend-url {
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .config-backend-actions {
+    width: 100%;
+  }
+
+  .config-token-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .config-token-button {
+    width: 100%;
+  }
+
+  .config-pool-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-5);
+  }
+
+  .config-pool-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-4);
+  }
+
+  .config-pool-group {
+    width: 100%;
+  }
+
+  .config-pool-remove {
+    align-self: flex-end;
+  }
+
+  .config-indent {
+    padding-left: 0;
+  }
+
+  .config-auth-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .config-auth-span {
+    grid-column: auto;
+  }
+
+  .settings-card,
+  .config-card {
+    padding: var(--space-6);
+  }
+
+  .settings-stack {
+    gap: var(--space-8);
+  }
+
+  .settings-header {
+    margin-bottom: var(--space-8);
+  }
+
+  .config-grid-260,
+  .config-grid-240,
+  .config-grid-220,
+  .config-grid-2col,
+  .config-grid-3col {
+    grid-template-columns: 1fr;
+  }
+
+  .config-backend-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The save button stretches on a phone, except in the setup wizard where it
+     is centred and keeps its own width. */
+  .config-submit {
+    width: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Placeholder for a viewer whose third-party host is turned off or missing.
    Rendered by components/common/ExternalServiceUnavailable.tsx.
    --------------------------------------------------------------------------- */

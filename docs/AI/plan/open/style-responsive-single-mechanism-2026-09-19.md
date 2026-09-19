@@ -45,7 +45,7 @@
 | 2 | `@media` 内の `!important` 46 を消す: 戦っているインライン 20 宣言を休息ルールへ、死んだ JS 三項 1 を消す、`header` 要素セレクタをクラスに、残りは外して実測。最後に `!important` は理由必須の検査を入れる | `index.css` 5 ブロック + 約 8 ファイル + 検査 1 | ✅ 2026-09-19 |
 | 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | ✅ 2026-09-19 |
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | ✅ 2026-09-19 |
-| 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | |
+| 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | ✅ 2026-09-19 |
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | |
 | 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | |
 | 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.ui-menu-row` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 22 箇所 | |
@@ -162,6 +162,16 @@
   休息値が狭い幅にも漏れるので `max-height: none` を明示する。②shorthand (`padding`) を
   クラスに移し longhand (`paddingBottom: 0`) をインラインに残すと `styleConventions` が
   潰しと判定する —— クラス側を `padding: … 0` と明示して解消。
+
+**✅ 3c (2026-09-19)**。設定側は **45 要素 + 変数 5 本** (`cardPadding` / `stackGap` / `formPadding` /
+`compactGrid()` / `backendTypeGrid`)。変数は「同じ判断を関数に包んで 7 箇所から呼ぶ」形で、
+コドモッドには見えない —— `.settings-card` / `.config-card` (padding 24 → 16) /
+`.settings-stack` (gap 32 → 24) / `.config-grid-{260,240,220,2col,3col}` / `.config-backend-types` にした。
+`formPadding` は **props で `ExternalServicesSection` まで渡っていた** (`padding={formPadding}`)。
+prop を外してクラスにした。**`useIsMobile` の購読が 2 つ消えた** (`ShortcutsDialog` / `UnifiedConfigForm`、
+どちらも塗りしか残っていなかった)。`Settings` は `!isMobile && <戻るボタン>` の挙動が残るので保持。
+`Settings` の `cardPadding` は `16px` / `24px` の生 px で、`dimensionScale` の視界外 (変数) だった。
+合成ページ全件: `checked 110 element×widths, DIFFERENT: 0`。実画面の設定タブ 3 幅 × 2 テーマ: 差分 0。
 
 ### 段 4. 語彙の drift 2 件
 
