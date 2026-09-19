@@ -194,7 +194,7 @@ const AppContent = () => {
 
   if (apiDown) {
     return (
-      <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+      <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
         <BackendOffline onRetry={retryConnection} loading={isLoading} />
       </Suspense>
     );
@@ -202,20 +202,20 @@ const AppContent = () => {
 
   if (setupRequired) {
     return (
-      <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+      <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
         <SetupWizard />
       </Suspense>
     );
   }
 
   if (isLoading) {
-    return <div className="p-6 text-muted">{t('app.loadingSession', { defaultValue: 'Loading session...' })}</div>;
+    return <div className="ui-loading-note">{t('app.loadingSession', { defaultValue: 'Loading session...' })}</div>;
   }
 
   if (!isAuthenticated) {
     return (
-      <div className="flex w-full flex-col items-center justify-center h-full text-center gap-6">
-        <h1 className="text-primary mb-2 app-auth-title">{config?.instance_name?.trim() || 'RAG-System'}</h1>
+      <div className="flex w-full flex-col items-center justify-center h-full text-center" style={{ gap: 'var(--space-8)' }}>
+        <h1 className="text-primary app-auth-title" style={{ marginBottom: 'var(--space-4)' }}>{config?.instance_name?.trim() || 'RAG-System'}</h1>
         <p className="text-muted app-auth-subtitle">
           {t('app.authenticating', { defaultValue: 'Authenticating...' })}
         </p>
@@ -256,7 +256,7 @@ const AppContent = () => {
       />
       <main className="flex-1 flex flex-col overflow-hidden app-main" style={{ minWidth: 0, minHeight: 0 }}>
         <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
-          <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+          <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
             {renderContent()}
           </Suspense>
         </ErrorBoundary>

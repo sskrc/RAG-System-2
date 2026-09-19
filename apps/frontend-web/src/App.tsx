@@ -76,7 +76,7 @@ function App() {
             {/* Last-resort boundary: without it any uncaught throw (including a
                 lazy chunk that 404s after a deploy) blanks the whole page. */}
             <ErrorBoundary label="app-root">
-              <Suspense fallback={<div className="p-6 text-muted">Loading...</div>}>
+              <Suspense fallback={<div className="ui-loading-note">Loading...</div>}>
                 {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
               </Suspense>
             </ErrorBoundary>

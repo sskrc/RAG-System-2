@@ -48,7 +48,7 @@
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | ✅ 2026-09-19 |
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | ✅ 2026-09-19 |
 | 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | ✅ 2026-09-19 |
-| 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.ui-menu-row` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 22 箇所 | |
+| 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.file-context-menu-item` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 20 箇所 | ✅ 2026-09-19 |
 | 5 | `remaining.md` (到達点・機構表・決着済み判断) と `docs/AI/README.md` を更新、監査文書を `done/` へ | 文書 | |
 
 ---
@@ -190,10 +190,11 @@ prop を外してクラスにした。**`useIsMobile` の購読が 2 つ消え�
 (接頭辞一致)。どちらも静的だったので `border` もクラスへ。
 
 **段 3 全体**: 画面幅の三項は **200 → 0** (`isMobile` 168 + `isCompact` 32、変数経由の 12 本を含む)。
-`useIsMobile()` の購読は **12 → 6** (残る 6 は全部挙動: `FileExplorer` / `PhotoExplorer` / `Settings` /
-`StorageTreemap` / `AIChat` / `SharedView` / `ImageUpscaleModal` ... のうち塗り専用だった
-`ShortcutsDialog` / `UnifiedConfigForm` / `Dashboard` / `BenchmarkCard` の 4 つと `Breadcrumbs` ほか
-props 6 本が消えた)。新しいクラスは約 170、`index.css` は 3,204 → 約 4,240 行。
+`useIsMobile()` の購読は **12 → 8** (塗り専用だった `ShortcutsDialog` / `UnifiedConfigForm` /
+`Dashboard` / `BenchmarkCard` の 4 つが消えた。残る 8 は `FileExplorer` / `PhotoExplorer` ×2 / `Settings` /
+`StorageTreemap` / `AIChat` / `SharedView` / `ImageUpscaleModal` で、全部「何を描くか」を変える挙動)。
+`isMobile` prop は `Breadcrumbs` / 写真 5 / `ExternalServicesSection` の 7 本が消え、
+`isMobile` を持つファイルは 23 → 12。新しいクラスは約 170、`index.css` は 3,204 → 4,682 行。
 
 ### 段 4. 語彙の drift 2 件
 
@@ -205,6 +206,16 @@ props 6 本が消えた)。新しいクラスは約 170、`index.css` は 3,204 
 - **ユーティリティ 6**: `.gap-2` / `.gap-4` / `.gap-6` / `.p-6` / `.mb-2` / `.mb-6` を消し、
   22 箇所を同値のインラインにする (描画は定義上変わらない)。残る 17 ユーティリティは
   名前が値を正しく言っている (`.flex` / `.items-center` …) ので触らない。
+
+**✅ 4 (2026-09-19)**。メニュー行は **`.ui-menu-row` ではなく `.file-context-menu-item`** にした。
+並べてみるとアプリのメニュー行は 3 綴りあり (`.ui-menu-row` = サイドバー操作メニュー、
+`.file-context-menu-item` = 右クリックメニュー、エクスプローラの手書き 8)、文字が
+`--text-primary` / `--text-3` で一致するのはコンテキストメニューの方だった。変化は
+左右 padding 16 → 12px / min-height 38px / 角丸 8px / 太さ 400 → 500 / ホバー地 `--surface-hover` → `--surface-active`
+(合成ページで実測)。`.menu-item-hover` は削除 (ホバー除外リストからも外した)。
+ユーティリティ 6 個の使用は 20 (段 2 で 2 つ消えていた)。うち **`p-6 text-muted` の読み込み中表示 10 箇所は
+同じ部品**なので `.ui-loading-note` に集約し、残り 10 をインラインにした。
+実画面 (エクスプローラ / ダッシュボード 3 幅 × 2 テーマ) 差分なし。
 
 ### 段 5. 文書
 

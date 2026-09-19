@@ -174,11 +174,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                         onCreateFile();
                                                         setCreateMenuOpen(false);
                                                     }}
-                                                    className="menu-item-hover"
-                                                    style={{
-                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                                    }}
+                                                    className="file-context-menu-item"
                                                 >
                                                     <FileText size={14} />
                                                     {t('explorer.file')}
@@ -191,11 +187,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                         onCreateFolder();
                                                         setCreateMenuOpen(false);
                                                     }}
-                                                    className="menu-item-hover"
-                                                    style={{
-                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                                    }}
+                                                    className="file-context-menu-item"
                                                 >
                                                     <FolderPlus size={14} />
                                                     {t('explorer.folder')}
@@ -248,11 +240,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                     openFilePicker(fileInputRef ?? null);
                                                     setUploadMenuOpen(false);
                                                 }}
-                                                className="menu-item-hover"
-                                                style={{
-                                                    width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                    textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                                }}
+                                                className="file-context-menu-item"
                                             >
                                                 <UploadCloud size={14} />
                                                 {t('explorer.file')}
@@ -265,11 +253,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                         else openFilePicker(folderInputRef);
                                                         setUploadMenuOpen(false);
                                                     }}
-                                                    className="menu-item-hover"
-                                                    style={{
-                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                                    }}
+                                                    className="file-context-menu-item"
                                                 >
                                                     <FolderPlus size={14} />
                                                     {t('explorer.folder')}
@@ -331,11 +315,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                 onCreateFile();
                                                 setCreateMenuOpen(false);
                                             }}
-                                            className="menu-item-hover"
-                                            style={{
-                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                            }}
+                                            className="file-context-menu-item"
                                         >
                                             <FileText size={14} />
                                             {t('explorer.file')}
@@ -348,11 +328,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                 onCreateFolder();
                                                 setCreateMenuOpen(false);
                                             }}
-                                            className="menu-item-hover"
-                                            style={{
-                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                            }}
+                                            className="file-context-menu-item"
                                         >
                                             <FolderPlus size={14} />
                                             {t('explorer.folder')}
@@ -405,11 +381,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             openFilePicker(fileInputRef ?? null);
                                             setUploadMenuOpen(false);
                                         }}
-                                        className="menu-item-hover"
-                                        style={{
-                                            width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                            textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                        }}
+                                        className="file-context-menu-item"
                                     >
                                         <UploadCloud size={14} />
                                         {t('explorer.file')}
@@ -422,11 +394,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                 else openFilePicker(folderInputRef);
                                                 setUploadMenuOpen(false);
                                             }}
-                                            className="menu-item-hover"
-                                            style={{
-                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
-                                            }}
+                                            className="file-context-menu-item"
                                         >
                                             <FolderPlus size={14} />
                                             {t('explorer.folder')}

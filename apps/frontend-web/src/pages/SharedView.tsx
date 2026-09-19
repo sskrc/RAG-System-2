@@ -813,7 +813,7 @@ const SharedView: React.FC = () => {
     if (!info?.is_dir && previewFile) {
         return (
             <div style={{ height: 'var(--app-viewport-height)', width: '100%', background: 'var(--bg-color)' }}>
-                <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                     <FullPreviewOverlay
                         file={previewFile.file}
                         fileUuid={previewFile.file.file_uuid || undefined}
@@ -1230,7 +1230,7 @@ const SharedView: React.FC = () => {
                             }}
                         >
                             <div className="vw-stage" style={{ height: '100%', minHeight: 0 }}>
-                                <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                                     <PhotoExplorer
                                         apiBase={api.public(`shares/${token}/photos`)}
                                         shareToken={token}
@@ -1242,7 +1242,7 @@ const SharedView: React.FC = () => {
                 </div>
 
                 {previewFile && (
-                    <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                    <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                         <FullPreviewOverlay
                             file={previewFile.file}
                             fileUuid={previewFile.file.file_uuid || undefined}

@@ -383,8 +383,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     </div>
   ) : null;
 
-  if (loading) return <div className="p-6" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
-  if (!config) return <div className="p-6" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
+  if (loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
+  if (!config) return <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
 
   return (
     <div style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>

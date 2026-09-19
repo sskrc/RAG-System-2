@@ -1009,8 +1009,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     return (
         <div
-            className="animate-fade flex flex-col gap-6 overflow-auto"
+            className="animate-fade flex flex-col overflow-auto"
             style={{
+                gap: 'var(--space-8)',
                 paddingRight: 'var(--space-4)',
                 minHeight: 'var(--app-viewport-height)',
                 minWidth: 0,
@@ -1021,7 +1022,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         >
             <header>
                 <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center" style={{ gap: 'var(--space-6)' }}>
                         {onMenuClick && (
                             <button
                                 onClick={onMenuClick}
@@ -1043,8 +1044,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <motion.div
                         key={i}
                         whileHover={{ y: -4 }}
-                        className="glass p-6 flex items-center gap-6"
-                        style={{ minHeight: '100px', minWidth: 0 }}
+                        className="glass flex items-center"
+                        style={{ padding: 'var(--space-8)', gap: 'var(--space-8)', minHeight: '100px', minWidth: 0 }}
                     >
                         <div className="flex items-center justify-center" style={{
                             width: '48px',

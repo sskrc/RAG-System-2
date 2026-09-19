@@ -79,7 +79,7 @@ const SetupWizard: React.FC = () => {
   }
 
   if (loading || !config) {
-    return <div className="p-6 text-muted">{t('setup.loading')}</div>;
+    return <div className="ui-loading-note">{t('setup.loading')}</div>;
   }
 
   if (success) {

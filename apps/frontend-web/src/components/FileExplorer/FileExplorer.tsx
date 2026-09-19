@@ -2363,8 +2363,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     return (
         <div
-            className="animate-fade flex flex-col h-full gap-4"
-            style={{ position: 'relative', minHeight: 0, overflow: 'hidden' }}
+            className="animate-fade flex flex-col h-full"
+            style={{ gap: 'var(--space-6)', position: 'relative', minHeight: 0, overflow: 'hidden' }}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}

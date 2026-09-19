@@ -658,33 +658,11 @@
 }
 
 
-.gap-2 {
-  gap: var(--space-4);
-}
-
-.gap-4 {
-  gap: var(--space-6);
-}
-
-.gap-6 {
-  gap: var(--space-8);
-}
-
-
-.p-6 {
+/* The note a lazy route or a slow config load shows while it waits. Ten
+   copies of `p-6 text-muted` before this had a name. */
+.ui-loading-note {
   padding: var(--space-8);
-}
-
-
-
-
-.mb-2 {
-  margin-bottom: var(--space-4);
-}
-
-
-.mb-6 {
-  margin-bottom: var(--space-8);
+  color: var(--text-muted);
 }
 
 .text-muted {
@@ -784,7 +762,7 @@ body {
     .btn, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
-    .menu-item-hover, .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
+    .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
     .sidebar-media-play-btn, .text-editor-split-resizer, .ui-brighten-hover,
     .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-hover-soft,
     .ui-icon-button, .ui-icon-button--danger,
@@ -919,6 +897,10 @@ input[type='range']:focus-visible::-moz-range-thumb {
   animation: fadeIn 0.5s ease;
 }
 
+/* A row in a dropdown or context menu. The explorer's "new" and "upload" menus
+   wrote the same row inline eight times (with a 16px side padding and no
+   radius); they use this class since 2026-09-19. The sidebar's action menu
+   keeps `.ui-menu-row`, which is the smaller, secondary-text variant. */
 .file-context-menu-item {
   width: 100%;
   min-height: 38px;
@@ -1499,15 +1481,6 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 /* Toolbar dropdown items. The class was already on every menu button but had
    no rule behind it, so the menus had no pointer feedback at all. */
-.menu-item-hover {
-  background: transparent;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-
-.menu-item-hover:hover {
-  background: var(--surface-hover);
-}
-
 /* Row chrome lives here rather than in inline styles so hover and selection
    can be ordinary CSS state. An inline background always outranks a :hover
    rule, which is why the row used to animate its own hover colour - and why
@@ -3734,7 +3707,6 @@ input:checked+.slider:before {
 .treemap-legend-note {
   justify-content: center;
 }
-
 
 
 @media (max-width: 768px) {

@@ -87,7 +87,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 
     if (cell.cell_type === 'markdown') {
         return (
-            <div className="mb-6" style={{ padding: 'var(--space-4) var(--space-11)' }}>
+            <div style={{ marginBottom: 'var(--space-8)', padding: 'var(--space-4) var(--space-11)' }}>
                 <GrowiMarkdownPreview content={source} variant="light" />
             </div>
         );
@@ -96,7 +96,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
     if (cell.cell_type === 'code') {
         return (
             <div style={{ marginBottom: 'var(--space-8)' }}>
-                <div className="flex gap-2">
+                <div className="flex" style={{ gap: 'var(--space-4)' }}>
                     {/* The execution-count gutter is chrome rather than part of the
                         page, so it takes `--text-muted` and not a literal. It still
                         resolves to the light value, because it sits inside the page's
