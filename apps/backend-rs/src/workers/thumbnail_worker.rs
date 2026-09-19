@@ -178,6 +178,8 @@ pub(crate) async fn generate_for_inode(
         bytes = thumb_data.len(),
         "thumbnail worker saved a thumbnail"
     );
+    // The full-size decode above is exactly the kind of burst glibc keeps.
+    crate::common::mem::trim_heap_throttled();
     Ok(())
 }
 

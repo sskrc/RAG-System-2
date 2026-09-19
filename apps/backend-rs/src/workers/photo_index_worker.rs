@@ -1690,6 +1690,7 @@ pub async fn start_photo_index_worker(
 
             // Free the model before releasing the resource to other queues.
             task_ai_client.unload().await;
+            crate::common::mem::trim_heap_throttled();
             if let Some(group) = slot_group.as_deref() {
                 let _ = task_queue.release_slot(group, &worker_id);
             }

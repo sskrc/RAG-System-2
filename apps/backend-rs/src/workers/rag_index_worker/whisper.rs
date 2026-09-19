@@ -370,15 +370,26 @@ impl WhisperRuntime {
         let workspace = TempWorkspace::new("rag-whisper-srv");
         let wav_path = workspace.dir.join("input.wav");
         resample_to_transcription_wav(source_path, &wav_path).await?;
-        let wav_bytes = fs::read(&wav_path)
+        // Stream the WAV from disk instead of holding it in memory: a two-hour
+        // recording is ~230 MB at 16 kHz mono. The workspace stays alive until
+        // the response has been read (efficiency-fixes-2026-09-19.md 段 5).
+        let wav_file = fs::File::open(&wav_path)
             .await
-            .map_err(|error| format!("failed to read normalized wav: {error}"))?;
-        drop(workspace);
+            .map_err(|error| format!("failed to open normalized wav: {error}"))?;
+        let wav_len = wav_file
+            .metadata()
+            .await
+            .map(|meta| meta.len())
+            .map_err(|error| format!("failed to stat normalized wav: {error}"))?;
+        let wav_stream = tokio_util::io::ReaderStream::new(wav_file);
 
-        let part = reqwest::multipart::Part::bytes(wav_bytes)
-            .file_name("input.wav")
-            .mime_str("audio/wav")
-            .map_err(|error| error.to_string())?;
+        let part = reqwest::multipart::Part::stream_with_length(
+            reqwest::Body::wrap_stream(wav_stream),
+            wav_len,
+        )
+        .file_name("input.wav")
+        .mime_str("audio/wav")
+        .map_err(|error| error.to_string())?;
         let form = reqwest::multipart::Form::new()
             .part("file", part)
             .text("response_format", "verbose_json")

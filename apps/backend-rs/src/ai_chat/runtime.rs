@@ -83,7 +83,7 @@ pub(super) async fn run_chat_request(
 
     log_chat_trace(
         "chat_request",
-        json!({
+        || json!({
             "mode": ctx.mode,
             "history_count": request.history.len(),
             "normalized_history_count": normalized_history_count,
@@ -103,7 +103,7 @@ pub(super) async fn run_chat_request(
         let stream_model_text = !tools_enabled;
         log_chat_trace(
             "llm_input",
-            json!({
+            || json!({
                 "step": step,
                 "mode": ctx.mode,
                 "message_count": loop_messages.len(),
@@ -148,7 +148,7 @@ pub(super) async fn run_chat_request(
 
         log_chat_trace(
             "llm_output",
-            json!({
+            || json!({
                 "step": step,
                 "mode": ctx.mode,
                 "content": reply.content.clone(),
@@ -332,7 +332,7 @@ pub(super) async fn run_chat_request(
                     last_tool_turn_had_result = true;
                     log_chat_trace(
                         "tool_result_to_ai",
-                        json!({
+                        || json!({
                             "step": step,
                             "tool": call.name,
                             "call_id": call.id,
@@ -373,7 +373,7 @@ pub(super) async fn run_chat_request(
                     last_tool_turn_had_result = true;
                     log_chat_trace(
                         "tool_result_to_ai",
-                        json!({
+                        || json!({
                             "step": step,
                             "tool": call.name,
                             "call_id": call.id,

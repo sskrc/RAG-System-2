@@ -1050,6 +1050,10 @@ fn score_dense_hits(
     projections: &ProjectionCache,
 ) -> Vec<Value> {
     let mut candidate_map: HashMap<String, Value> = HashMap::new();
+    let variant_tokens: Vec<VariantTokens> = search_variants
+        .iter()
+        .map(|variant| VariantTokens::new(variant))
+        .collect();
     for point in dense_hits {
         let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
         let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
@@ -1088,10 +1092,15 @@ fn score_dense_hits(
         }
 
         let unit_weight = unit_search_weight(&projected_payload);
+        // Lower-case and join the payload's text fields once per hit, and
+        // reuse the per-variant tokens; both used to be redone for every
+        // (hit, variant) pair — up to 3,200 times per search, each over
+        // ~40 KB of text (efficiency-fixes-2026-09-19.md 段 5).
+        let lexical_payload = LexicalPayload::from_payload(&projected_payload);
         let mut best: Option<(usize, f64, String, f64)> = None;
-        for (variant_index, variant) in search_variants.iter().enumerate() {
-            let lexical = lexical_score(variant, &projected_payload);
-            let match_reason = determine_match_reason(variant, &projected_payload);
+        for (variant_index, variant_tokens) in variant_tokens.iter().enumerate() {
+            let lexical = lexical_payload.score(variant_tokens);
+            let match_reason = lexical_payload.match_reason(variant_tokens);
             let mut combined_score = dense_score * dense_weight * unit_weight;
             combined_score += lexical * lexical_weight;
             combined_score += match match_reason.as_str() {
@@ -1542,92 +1551,137 @@ fn photo_asset_visible_in_index(
             .unwrap_or(true)
 }
 
-fn determine_match_reason(query_text: &str, payload: &Value) -> String {
-    let query = normalize_whitespace(query_text).to_lowercase();
-    let filename = normalize_whitespace(&field_string(payload, "filename")).to_lowercase();
-    let path = normalize_whitespace(&field_string(payload, "path")).to_lowercase();
-    let source_text = normalize_whitespace(&field_string(payload, "source_text")).to_lowercase();
-    let display_text = normalize_whitespace(&field_string(payload, "display_text")).to_lowercase();
-    let summary = normalize_whitespace(&field_string(payload, "summary")).to_lowercase();
-    let search_text = normalize_whitespace(&field_string(payload, "search_text")).to_lowercase();
-    let caption_text = normalize_whitespace(&field_string(payload, "caption_text")).to_lowercase();
-    let ocr_text = normalize_whitespace(&field_string(payload, "ocr_text")).to_lowercase();
-
-    if !query.is_empty() && !filename.is_empty() && filename.contains(&query) {
-        return "filename".to_string();
-    }
-    if !query.is_empty() && !path.is_empty() && path.contains(&query) {
-        return "path".to_string();
-    }
-    if !query.is_empty() && !ocr_text.is_empty() && ocr_text.contains(&query) {
-        return "ocr".to_string();
-    }
-    if !query.is_empty() && !caption_text.is_empty() && caption_text.contains(&query) {
-        return "caption".to_string();
-    }
-    let combined = normalize_whitespace(&format!(
-        "{source_text} {display_text} {summary} {search_text}"
-    ));
-    if !query.is_empty() && !combined.is_empty() && combined.contains(&query) {
-        return "text".to_string();
-    }
-
-    let tokens = tokenize_query(query_text);
-    if !tokens.is_empty() {
-        let fields = [
-            ("filename", filename),
-            ("path", path),
-            ("ocr", ocr_text),
-            ("caption", caption_text),
-            ("text", combined),
-        ];
-        let mut best = ("vector", 0usize);
-        for (field, haystack) in fields {
-            let hits = tokens
-                .iter()
-                .filter(|token| haystack.contains(*token))
-                .count();
-            if hits > best.1 {
-                best = (field, hits);
-            }
-        }
-        if best.1 > 0 {
-            return best.0.to_string();
-        }
-    }
-    "vector".to_string()
+/// One search variant, tokenized once: its normalized lower-cased text and
+/// the lexical tokens `tokenize_query` derives from it.
+struct VariantTokens {
+    query: String,
+    tokens: Vec<String>,
 }
 
-fn lexical_score(query: &str, payload: &Value) -> f64 {
-    let tokens = tokenize_query(query);
-    if tokens.is_empty() {
-        return 0.0;
+impl VariantTokens {
+    fn new(query_text: &str) -> Self {
+        Self {
+            query: normalize_whitespace(query_text).to_lowercase(),
+            tokens: tokenize_query(query_text),
+        }
     }
-    let haystack = [
-        "filename",
-        "path",
-        "source_text",
-        "display_text",
-        "summary",
-        "search_text",
-        "caption_text",
-        "ocr_text",
-        "transcription_provider",
-        "transcription_model",
-        "transcription_language",
-        "search_role",
-        "unit_type",
-    ]
-    .iter()
-    .map(|key| field_string(payload, key))
-    .collect::<Vec<_>>()
-    .join(" ")
-    .to_lowercase();
-    let hits = tokens
+}
+
+/// A hit's text fields, normalized and lower-cased once, in the shapes the
+/// two scorers consume.
+struct LexicalPayload {
+    filename: String,
+    path: String,
+    ocr_text: String,
+    caption_text: String,
+    /// source_text + display_text + summary + search_text, for the "text" reason.
+    combined: String,
+    /// Every lexical field joined, for `score`.
+    haystack: String,
+}
+
+impl LexicalPayload {
+    fn from_payload(payload: &Value) -> Self {
+        let lower = |key: &str| normalize_whitespace(&field_string(payload, key)).to_lowercase();
+        let source_text = lower("source_text");
+        let display_text = lower("display_text");
+        let summary = lower("summary");
+        let search_text = lower("search_text");
+        let combined = normalize_whitespace(&format!(
+            "{source_text} {display_text} {summary} {search_text}"
+        ));
+        let haystack = [
+            "filename",
+            "path",
+            "source_text",
+            "display_text",
+            "summary",
+            "search_text",
+            "caption_text",
+            "ocr_text",
+            "transcription_provider",
+            "transcription_model",
+            "transcription_language",
+            "search_role",
+            "unit_type",
+        ]
         .iter()
-        .filter(|token| haystack.contains(token.as_str()))
-        .count();
-    hits as f64 / tokens.len().max(1) as f64
+        .map(|key| field_string(payload, key))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+        Self {
+            filename: lower("filename"),
+            path: lower("path"),
+            ocr_text: lower("ocr_text"),
+            caption_text: lower("caption_text"),
+            combined,
+            haystack,
+        }
+    }
+
+    fn match_reason(&self, variant: &VariantTokens) -> String {
+        let query = variant.query.as_str();
+        if !query.is_empty() {
+            if !self.filename.is_empty() && self.filename.contains(query) {
+                return "filename".to_string();
+            }
+            if !self.path.is_empty() && self.path.contains(query) {
+                return "path".to_string();
+            }
+            if !self.ocr_text.is_empty() && self.ocr_text.contains(query) {
+                return "ocr".to_string();
+            }
+            if !self.caption_text.is_empty() && self.caption_text.contains(query) {
+                return "caption".to_string();
+            }
+            if !self.combined.is_empty() && self.combined.contains(query) {
+                return "text".to_string();
+            }
+        }
+
+        let tokens = &variant.tokens;
+        if !tokens.is_empty() {
+            let fields = [
+                ("filename", &self.filename),
+                ("path", &self.path),
+                ("ocr", &self.ocr_text),
+                ("caption", &self.caption_text),
+                ("text", &self.combined),
+            ];
+            let mut best = ("vector", 0usize);
+            for (field, haystack) in fields {
+                let hits = tokens
+                    .iter()
+                    .filter(|token| haystack.contains(token.as_str()))
+                    .count();
+                if hits > best.1 {
+                    best = (field, hits);
+                }
+            }
+            if best.1 > 0 {
+                return best.0.to_string();
+            }
+        }
+        "vector".to_string()
+    }
+
+    fn score(&self, variant: &VariantTokens) -> f64 {
+        let tokens = &variant.tokens;
+        if tokens.is_empty() {
+            return 0.0;
+        }
+        let hits = tokens
+            .iter()
+            .filter(|token| self.haystack.contains(token.as_str()))
+            .count();
+        hits as f64 / tokens.len().max(1) as f64
+    }
+}
+
+#[cfg(test)]
+fn lexical_score(query: &str, payload: &Value) -> f64 {
+    LexicalPayload::from_payload(payload).score(&VariantTokens::new(query))
 }
 
 /// Lexical tokens for `lexical_score` / `determine_match_reason`.

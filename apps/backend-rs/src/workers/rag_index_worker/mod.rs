@@ -968,6 +968,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 &chosen.group,
             )
             .await;
+            crate::common::mem::trim_heap_throttled();
             let batch_ocr_client = if model_queue == "yomitoku" {
                 BackendClient::new(chosen.url.clone(), config.ai_internal_api_token.clone()).ok()
             } else {
@@ -1030,6 +1031,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         &chosen.group,
                     )
                     .await;
+                    crate::common::mem::trim_heap_throttled();
                 }
                 _ => {}
             }

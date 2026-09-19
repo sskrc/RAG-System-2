@@ -746,7 +746,7 @@
 ## 認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
 #FS_COOKIE_SECURE = "(自動導出)"
 
-## ai-worker.env 固定値: glibc malloc アリーナ数制限 (メモリ解放のため) (生成ファイル内の導出値 -- 設定不可)
+## ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加) (生成ファイル内の導出値 -- 設定不可)
 #MALLOC_ARENA_MAX = "2"
 
 ## backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成 (生成ファイル内の導出値 -- 設定不可)

@@ -74,8 +74,11 @@ pub(super) fn trim_text_for_prompt(text: &str, limit: usize) -> String {
 
 pub(super) fn prepare_indexable_image_bytes(bytes: &[u8], max_pixels: u64) -> Result<Vec<u8>, String> {
     let decoded = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
-    let rgb = decoded.to_rgb8();
-    let image = image::DynamicImage::ImageRgb8(rgb);
+    // `to_rgb8` always copies; most photos decode as RGB8 already.
+    let image = match decoded {
+        image::DynamicImage::ImageRgb8(_) => decoded,
+        other => image::DynamicImage::ImageRgb8(other.to_rgb8()),
+    };
     let pixel_count = u64::from(image.width()) * u64::from(image.height());
     let image = if max_pixels > 0 && pixel_count > max_pixels {
         let scale = (max_pixels as f64 / pixel_count as f64).sqrt();
@@ -433,7 +436,10 @@ pub(super) async fn fetch_image_payload(
         return Err(());
     };
 
-    let mut indexable_bytes = image_bytes.clone();
+    // Filled by whichever preparation succeeds; empty means "send the
+    // original". It used to start as a full copy of the original that the
+    // success path immediately threw away.
+    let mut indexable_bytes = Vec::new();
     let mut indexable_mime = if content_type.trim().is_empty() {
         "application/octet-stream".to_string()
     } else {

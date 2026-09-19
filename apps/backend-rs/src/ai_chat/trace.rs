@@ -3,10 +3,14 @@ use crate::common::env::{env_optional_string, env_u64, env_usize};
 
 const TRACE_TEXT_KEYS: &[&str] = &["content", "text", "prompt", "response", "thinking"];
 
-pub(super) async fn log_chat_trace(event: &str, fields: Value) {
+/// `fields` is a closure so the payload — which includes full message
+/// histories with base64 attachments — is only built when tracing is on
+/// (it is off by default; efficiency-fixes-2026-09-19.md 段 5).
+pub(super) async fn log_chat_trace(event: &str, fields: impl FnOnce() -> Value) {
     if !trace_enabled() {
         return;
     }
+    let fields = fields();
 
     let include_text = trace_include_text();
     let preview_chars = trace_preview_chars();

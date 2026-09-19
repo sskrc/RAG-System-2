@@ -405,7 +405,7 @@ SEARXNG_SECRET|ca|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
 FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
-MALLOC_ARENA_MAX|x|2|ai-worker.env 固定値: glibc malloc アリーナ数制限 (メモリ解放のため)
+MALLOC_ARENA_MAX|x|2|ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加)
 FS_OIDC_ISSUER_URL|x|!code|backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成
 FS_OIDC_CLIENT_ID|x|!code|backend.env 導出値: OIDC_CLIENT_ID の別名
 FS_OIDC_CLIENT_SECRET|x|!code|backend.env 導出値: OIDC_CLIENT_SECRET の別名
@@ -1882,6 +1882,7 @@ write_backend_env() {
       printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
     done
     cat <<EOF
+MALLOC_ARENA_MAX=2
 AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR=/run/rag-system/native-backends/llama
 GGML_BACKEND_STATE_DIR=/run/rag-system/native-backends/llama
 WHISPER_CPP_BACKEND_STATE_DIR=/run/rag-system/native-backends/whisper

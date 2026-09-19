@@ -149,6 +149,7 @@ async fn generate_for_asset(
                 path = %path.display(),
                 "photo preview worker cached a preview"
             );
+            crate::common::mem::trim_heap_throttled();
         }
         Ok(None) => {
             let _ = photo_store.mark_asset_derivative_status(
