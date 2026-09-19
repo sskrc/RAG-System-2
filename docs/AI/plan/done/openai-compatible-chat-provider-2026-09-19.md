@@ -1,6 +1,6 @@
 # チャット / キャプションのプロバイダに OpenAI 互換 API を足す (2026-09-19)
 
-元の調査: [research/open/openai-compatible-chat-provider-2026-09-19.md](../../research/open/openai-compatible-chat-provider-2026-09-19.md)。
+元の調査: [research/done/openai-compatible-chat-provider-2026-09-19.md](../../research/done/openai-compatible-chat-provider-2026-09-19.md)。実装の記録: [prs/openai-compatible-chat-provider-2026-09-20.md](../../prs/openai-compatible-chat-provider-2026-09-20.md)。
 以下「調査 §n」はその節番号。
 
 ## 判断
@@ -149,15 +149,14 @@ remaining.md に別項目として立てる。
 - [x] UnifiedConfigForm: 「チャット / キャプションのプロバイダ」カード (select ×2、クラウド課金の注記)、「OpenAI 互換ランタイム」カード (chat / vision / temperature)、エンドポイント行が `openai` のときだけ API キー (password) の 2 行目。openai に切り替えた行は group を `cloud` に既定、URL/グループのプレースホルダも切替。ヒント文を更新
 - [x] i18n ja / en (`settings.ai.providers.options.openai`、`openai*`、`aiEndpointApiKey*`、`dashboard.services.openai`、`dashboard.benchmarks.items.openai`、キュー名 `キャプション (LLM)`)
 - [x] チャット画面のプロバイダ表示は既存の `aiStatus.models.chat.provider/model` サブタイトルで済んでいる (バックエンド側が実値を返すようになった)
-- [ ] 検証: `tsc` 0 件・`eslint` 新規警告 0。実画面 (headless Chromium) で設定フォームとダッシュボードが描けること
+- [x] 検証: `tsc` 0 件・`eslint` 新規警告 0。headless Chromium (`/settings`, `/dashboard`) で、プロバイダ select ×2 (キャプション=openai で課金注記が橙)、Ollama / OpenAI 互換の 2 カード、エンドポイント表の openai 行の下に API キー欄、Dashboard の「RAG モデル」に `qwen3-vl-2b (openai)`、サービス・トポロジーに「OpenAI 互換 LLM ポート 8081 gpu1」が描けた。処理キューに `openai` 列が余計に出ていたので `enrich_queue_status` から外した (キューは `tasks:ollama` のまま)
 
 ### 段 6. ドキュメントと記録
 
-- [ ] `docs/ai-features.md` (プロバイダ節、`tasks:ollama` = キャプションキューの注記)、`docs/setup.md` (llama-server の起動例:
-  `llama-server -m <gguf> --port 8080 -c 32768 -ngl 99 --jinja --reasoning-format deepseek [--mmproj <mmproj>]`、Bonsai は PrismML のプリビルド)、
-  `docs/architecture.md` の図、`docs/AI_Chat.md`
-- [ ] `docs/AI/prs/openai-compatible-chat-provider-<日付>.md`
-- [ ] 調査を `research/done/` へ、この文書を `plan/done/` へ
+- [x] `docs/ai-features.md` (キュー表・エンドポイント段落・unload・SSE ステージ・AI チャット節)、`docs/setup.md` (新節「チャット / キャプションを Ollama 以外にする」: 行の書き方 4 例、llama-server 起動例、Bonsai の注意、既存挙動の注意)、`docs/architecture.md` の図と status 説明、`docs/AI_Chat.md` の provider 行
+- [x] `docs/AI/prs/openai-compatible-chat-provider-2026-09-20.md`
+- [x] `remaining.md` W-25 (env が完全だと起動時に設定 DB を env で上書きする)
+- [x] 調査を `research/done/` へ、この文書を `plan/done/` へ
 
 ## 後段 (この plan には入れない)
 
@@ -178,5 +177,5 @@ remaining.md に別項目として立てる。
 | 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ✅ 2026-09-20 |
 | 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ✅ 2026-09-20 (クラウド実鍵での確認だけ未実施) |
 | 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ✅ 2026-09-20 |
-| 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ✅ 実装済み 2026-09-20 (実画面確認は残) |
-| 6 | ドキュメントと prs、done へ移動 | ⬜ |
+| 5 | ベンチ・Dashboard・設定 UI・i18n・プロバイダ表示 | ✅ 2026-09-20 |
+| 6 | ドキュメントと prs、done へ移動 | ✅ 2026-09-20 |

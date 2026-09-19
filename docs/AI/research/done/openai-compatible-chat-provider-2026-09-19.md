@@ -1,6 +1,6 @@
 # チャット / キャプション LLM を Ollama 以外 (OpenAI 互換 API) に切り替えられるか — 依存の棚卸し (2026-09-19)
 
-調査だけ。どう足すかの判断は [plan/open/openai-compatible-chat-provider-2026-09-19.md](../../plan/open/openai-compatible-chat-provider-2026-09-19.md)。
+調査だけ。どう足すかの判断は [plan/done/openai-compatible-chat-provider-2026-09-19.md](../../plan/done/openai-compatible-chat-provider-2026-09-19.md)、実装は [prs/openai-compatible-chat-provider-2026-09-20.md](../../prs/openai-compatible-chat-provider-2026-09-20.md) (2026-09-20 に全段完了)。
 
 ## 調べたこと
 

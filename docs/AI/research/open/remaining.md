@@ -24,7 +24,7 @@
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの-6-キュー順次長ポーリング) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの-6-キュー順次長ポーリング) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) ・ [W-25](#w-25-env-が完全だと起動時に設定-db-を-env-で上書きする) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [35](#-35-実機で見ていないフロントの修正) |
 
@@ -203,6 +203,19 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 残りは「inode を 1 回解決して `Arc<Inode>` 付きのイベントを配る dispatcher」への再設計で、全ワーカーの購読を書き換えるため見送った。
 
 ---
+
+
+## W-25. env が「完全」だと起動時に設定 DB を env で上書きする
+
+`main.rs` は `is_env_config_explicitly_complete()` (`FS_MOUNT_POINT` + `FS_API_PORT` + `RAG_DATA_DIR` or `FS_BACKENDS`) が真なら
+`Config::load_from_env()` を採用し、マウント後に `config_store.save(&config)` で**設定 DB をその env で上書き**する。
+`save` は `None` のキーを削除するので、env に無い設定 (`ai_endpoints`、`openai_*` など) は管理画面で保存しても**再起動で消える**。
+async-setup.sh が全設定を env に書く構成では、管理画面の AI 設定は「次の再起動までの一時変更」になっている
+(2026-09-20 に dev で確認: 再起動で `ai_chat_provider` が `openai` → `ollama`、`ai_endpoints` の openai 行が消えた)。
+
+どちらを正にするかの判断が要る: (a) env は「初回だけ」で以後 DB 優先、(b) 今のまま env 優先で管理画面を読み取り専用にする、
+(c) キーごとに「env が Some のときだけ上書き」。(c) でも `ai_endpoints` のように env が空で DB にだけあるものは残る。
+発端は [openai-compatible-chat-provider-2026-09-20](../../prs/openai-compatible-chat-provider-2026-09-20.md)。
 
 ## フロントエンド構造
 

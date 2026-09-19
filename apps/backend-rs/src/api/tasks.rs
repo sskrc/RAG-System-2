@@ -545,9 +545,13 @@ fn enrich_queue_status(
     // Model queues come from the canonical service registry so a new AI
     // service automatically appears in the roster; the internal pipeline
     // queues are appended after them.
+    // `openai` is a service without a queue of its own: the caption queue
+    // keeps its historical `tasks:ollama` name whichever provider serves it
+    // (openai-compatible-chat-provider-2026-09-20.md).
     let known_queues: Vec<&str> = crate::common::config::AI_ENDPOINT_SERVICES
         .iter()
         .copied()
+        .filter(|service| *service != "openai")
         .chain(["rag_index", "photo_index", "rag_delete", "rag_repath"])
         .collect();
     let existing: Vec<serde_json::Value> = status

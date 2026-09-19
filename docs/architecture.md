@@ -72,7 +72,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
                      ├→ ai-worker (OCR・顔認識)          [内部トークン認証]
-                     ├→ Ollama (チャット・ビジョン)
+                     ├→ Ollama または OpenAI 互換 API (チャット・ビジョン。llama-server / OpenAI / Gemini / Anthropic)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant / SearXNG
 ```
@@ -100,6 +100,6 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 起動時に各コンポーネントの性能を自動計測し、ダッシュボードに表示します ([benchmarks/](../benchmarks/) のサンプルメディアを使用)。
 
 - ストレージプールと FUSE マウントの I/O 性能 (シーケンシャル・ランダム・レイテンシ)
-- AI モデルのレイテンシ: Ollama チャット、BGE-M3 埋め込み、whisper.cpp 文字起こし、Real-ESRGAN アップスケール、ai-worker の OCR・顔認識 (初回 + ウォーム 2 回目)
+- AI モデルのレイテンシ: チャット LLM (Ollama か OpenAI 互換)、BGE-M3 埋め込み、whisper.cpp 文字起こし、Real-ESRGAN アップスケール、ai-worker の OCR・顔認識 (初回 + ウォーム 2 回目)
 
-`GET /ai/status` では Ollama / Qdrant / ai-worker / ネイティブバイナリの死活・レイテンシ・バージョンをライブ取得できます。
+`GET /ai/status` では チャット LLM (`chat_backend`: Ollama か OpenAI 互換) / Qdrant / ai-worker / ネイティブバイナリの死活・レイテンシ・バージョンをライブ取得できます。

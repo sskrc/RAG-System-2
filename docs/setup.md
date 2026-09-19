@@ -121,7 +121,7 @@ FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値
 
 | service | URL 例 | 用途 |
 | --- | --- | --- |
-| ollama | `http://100.64.0.20:28090/ollama` | キャプション (2 行目以降に置くとバッチ専用、チャットは常に先頭行) |
+| ollama | `http://100.64.0.20:28090/ollama` | キャプション (2 行目以降に置くとバッチ専用、チャットは常に先頭行。`ai_chat_provider = openai` のときは openai 行の先頭を使う) |
 | yomitoku | `http://100.64.0.20:28090/yomitoku` | OCR |
 | face / clip | `http://100.64.0.20:28090/face` | 写真解析 |
 | whisper | `http://100.64.0.20:28090/whisper` | 文字起こし |
@@ -136,6 +136,46 @@ curl -fsS -H "X-Internal-Token: $FS_AI_INTERNAL_API_TOKEN" http://100.64.0.20:28
 AI ノードが落ちている間、そのサービスのタスクは attempt を消費せずキューに残り、復帰後に自動再開します (ダッシュボードのキューモニターに表示)。
 
 `AI_GATEWAY_ENABLED = true` はフルノードでも使えます。その場合は通常のアプリ/Authentik ポートに加えてゲートウェイポートが開き、別のメインノードから AI サービスを共用できます。
+
+## チャット / キャプションを Ollama 以外 (OpenAI 互換 API) にする
+
+Ollama に無いアーキテクチャ (Ternary Bonsai 2 など llama.cpp 系) や、ChatGPT / Gemini / Claude のクラウドモデルを、
+**インストールせず**に切り替え先として使えます。バックエンドが話すのは OpenAI 互換の `POST /chat/completions` だけで、
+運用者が立てた `llama-server` かクラウド API の URL を登録します。
+
+1. エンドポイント表 (管理画面「AIサービス エンドポイント」/ TOML の `AI_ENDPOINTS`) に `service = openai` の行を足す。
+   `url` は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の `api_key` か `OPENAI_API_KEY`。
+
+   | 先 | url | group | 備考 |
+   | --- | --- | --- | --- |
+   | llama-server (ローカル GPU) | `http://127.0.0.1:8080/v1` | `gpu1` | Ollama と同じ GPU なら同じグループ (排他の対象) |
+   | OpenAI | `https://api.openai.com/v1` | `cloud` | GPU を使わないので専用グループ |
+   | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `cloud` | |
+   | Anthropic | `https://api.anthropic.com/v1` | `cloud` | 互換層は公式に「比較・テスト用」。思考テキストは返らない |
+
+2. `AI_CHAT_PROVIDER = "openai"` にし、`OPENAI_CHAT_MODEL` (任意で `OPENAI_VISION_MODEL`、`OPENAI_TEMPERATURE`) を設定する。
+   モデル ID はサーバーが `GET /models` で返すもの (llama-server はロード済みモデル名か `--alias`)。
+3. 索引のキャプションも切り替えるなら `AI_CAPTION_PROVIDER = "openai"`。**全画像・全動画フレームがバッチで外部へ出て課金される**ので、
+   クラウドでは既定の `ollama` のままにするのが普通です (llama-server ならローカルなので問題ない)。
+
+llama-server の起動例 (ツール呼び出し・思考・画像を全部使う):
+
+```bash
+llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-format deepseek \
+  [--mmproj <mmproj>.gguf] [--api-key <鍵>] [--alias <モデル名>]
+# HF から直接: llama-server -hf ggml-org/Qwen3-VL-2B-Instruct-GGUF:Q8_0 --port 8080 --jinja --reasoning-format deepseek -ngl 99
+```
+
+- `--jinja` が無いとツール呼び出しが効きません。`--reasoning-format deepseek` で思考が `reasoning_content` として届き、チャット画面の思考欄に出ます
+- 画像 (チャットの添付、`inspect_file`、索引キャプション) には `--mmproj` が要ります。無いモデルには自動で送らず、ビジョンモデル (`OPENAI_VISION_MODEL`) へ倒します
+- Ternary Bonsai 2 (PrismML) は本家 llama.cpp では動かず、PrismML のフォーク / プリビルドの `llama-server` を使います。起動後は同じ手順です
+- 別ノードの llama-server を AI ゲートウェイ越しに使う経路は未対応です (ゲートウェイは `/ollama` 等 5 サービスだけを振り分ける)。直接 URL を登録してください
+
+動作確認: 管理画面のサービス一覧 (`/system/services`) に `openai` 行が `GET /models` の結果で並びます。401 なら鍵、`http_404` なら url の `/v1` 忘れです。
+
+**注意 (既存挙動)**: バックエンドは起動時に env が「完全」(`FS_MOUNT_POINT` + `FS_API_PORT` + `RAG_DATA_DIR`) なら env の設定を設定 DB に**上書き保存**します。
+async-setup.sh 経由の構成では管理画面で保存した `AI_ENDPOINTS` / `AI_CHAT_PROVIDER` / `OPENAI_*` が**再起動で TOML / env の値に戻る**ので、
+恒久設定は TOML に書いてください (`rag-deploy.toml.example` の `[ai]` に例)。
 
 ## GPU 対応
 
