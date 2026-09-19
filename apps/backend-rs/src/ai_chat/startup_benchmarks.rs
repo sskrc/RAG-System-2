@@ -299,8 +299,12 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
 }
 
 fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmarkConfig {
+    // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
+    // shared token only when it is unset). Sending the backend's own token
+    // got a 403 on every deployment where the two differ, and the readiness
+    // wait then polled it for 15 minutes per item.
     let internal_token_ok = state
-        .internal_token
+        .ai_internal_token
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -333,8 +337,12 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
 }
 
 fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchmarkConfig {
+    // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
+    // shared token only when it is unset). Sending the backend's own token
+    // got a 403 on every deployment where the two differ, and the readiness
+    // wait then polled it for 15 minutes per item.
     let internal_token_ok = state
-        .internal_token
+        .ai_internal_token
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -826,6 +834,16 @@ async fn wait_for_ai_worker_ready(
                     return Ok(());
                 }
 
+                // A rejected token will not fix itself by waiting: fail the
+                // item now instead of polling until the deadline.
+                if status == reqwest::StatusCode::UNAUTHORIZED
+                    || status == reqwest::StatusCode::FORBIDDEN
+                {
+                    return Err(format!(
+                        "{purpose}: AI worker rejected the internal token ({})",
+                        error_text_from_response(status, &payload)
+                    ));
+                }
                 last_error = Some(if status.is_success() {
                     format!(
                         "AI worker status is not ready yet: {}",
@@ -963,7 +981,7 @@ async fn run_ocr_benchmark(
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
-        .internal_token
+        .ai_internal_token
         .as_deref()
         .unwrap_or_default()
         .to_string();
@@ -1082,7 +1100,7 @@ async fn run_face_benchmark(
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
-        .internal_token
+        .ai_internal_token
         .as_deref()
         .unwrap_or_default()
         .to_string();

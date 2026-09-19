@@ -93,6 +93,11 @@ Ollama chat → llama 埋め込み → Yomitoku (`?ensure_loaded=true`、[`:795`
 Python ワーカーの遅延ロード設計 (下の「問題なし」) がこれで無効化される。読み込んだモデルは 120 秒でアンロードされ、
 600 秒でプロセス自体が再起動するので、**起動のたびに GPU / ディスクを数十秒〜数分使って捨てる**。
 
+**追記 (2026-09-19 21:40 実測、修正中に判明)**: ベンチマークは AI ワーカーへ `state.internal_token` (backend 用) を送っていたが、
+ワーカーが検査するのは `FS_AI_INTERNAL_API_TOKEN`。2 本が異なる dev では `GET /api/ai/status?ensure_loaded=true` が **403** になり、
+`wait_for_ai_worker_ready` (上限 900 秒) が yomitoku・face の 2 項目で合計 30 分ポーリングしていた。つまり鎖は事実上完了せず、
+ダッシュボードの数値も揃わないまま、起動のたびに Ollama チャットと埋め込みのベンチマークだけが走っていた。
+
 ### A-5. 起動時の写真フルスキャンが全 asset を upsert し、A-2 のトリガを全件に撒く
 
 [`api/mod.rs:274`](../../../../apps/backend-rs/src/api/mod.rs#L274) → [`assets.rs:508`](../../../../apps/backend-rs/src/api/photos/assets.rs#L508) `run_photo_index_scan` は

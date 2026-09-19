@@ -13,7 +13,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | --- | --- | --- |
 | 1 | RAG インデックスの重複実行を止める (A-1) | ✅ 2026-09-19 |
 | 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | ✅ 2026-09-19 |
-| 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | 未着手 |
+| 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | ✅ 2026-09-19 |
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | 未着手 |
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | 未着手 |
 | 6 | N+1 (D) | 未着手 |
@@ -65,16 +65,23 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 3. 起動ベンチマークと Python ワーカー (A-4, A-6, A-7)
 
-- [ ] **3a 起動ベンチマーク**: 結果スナップショットを `system_kv` に (バイナリ版 + AI 関連設定の署名つきで) 永続化し、
+- [x] **3a 起動ベンチマーク**: 結果スナップショットを `system_kv` に (バイナリ版 + AI 関連設定の署名つきで) 永続化し、
       起動時は署名が一致するスナップショットが無いときだけ実行、設定保存時は署名が変わったときだけ実行。
       `RAG_STARTUP_BENCHMARKS` (`auto` 既定 / `always` / `off`) を settings_table に 1 行追加し、`docs/settings-reference.toml` を再生成。
-- [ ] **3b Rust → Python の画像**: face / clip へ送る前に長辺 1536px 以下の JPEG に縮小する。RAG 側の縮小関数を共用。
-- [ ] **3c Python の画像パス** ([`face_worker.py`](../../../../apps/ai-worker/face_worker.py)): JPEG は `Image.draft` で縮小デコード /
+      **実装中に見つけた既存バグも同時に修正**: ベンチマークは AI ワーカーに backend 用の `FS_INTERNAL_API_TOKEN` を送っていた
+      (ワーカーが検査するのは `FS_AI_INTERNAL_API_TOKEN`)。2 本が異なる環境では 403 になり、readiness 待ちが項目ごとに **15 分**
+      ポーリングしていたので、鎖は事実上完了せず (dev で実測: yomitoku で `running` のまま 9 分以上)。`state.ai_internal_token` に直し、
+      401/403 は待たずに項目を失敗させる。
+- [x] **3b Rust → Python の画像**: face / clip へ送る前に長辺 1536px 以下の JPEG に縮小する。RAG 側の縮小関数を共用。
+- [x] **3c Python の画像パス** ([`face_worker.py`](../../../../apps/ai-worker/face_worker.py)): JPEG は `Image.draft` で縮小デコード /
       `convert("RGB")` は読み込み時の 1 回だけ / `register_heif_opener` は import 時の 1 回だけ / BGR は `np.ascontiguousarray` /
       phash は `reduce` で縮めてから LANCZOS / 埋め込みは `.cpu()` 1 回で `tolist()`。
-- [ ] **3d fadvise の範囲** ([`ai_worker_common.py:286-312`](../../../../apps/ai-worker/ai_worker_common.py#L286-L312)):
+- [x] **3d fadvise の範囲** ([`ai_worker_common.py:286-312`](../../../../apps/ai-worker/ai_worker_common.py#L286-L312)):
       `AI_WORKER_MODE` に対応するキャッシュディレクトリだけを対象にし、同一アンロード内で 2 回走らない。
-- [ ] **3e 検証**: `apps/ai-worker` のテストをコンテナの venv で実行。`cargo test --lib`。dev 再起動時に journal でベンチマークがスキップされること。
+- [x] **3e 検証**: Python unittest 69 件パス (venv に pytest は無く `python -m unittest discover -s tests`)。draft の実測:
+      4000×3000 JPEG → 2000×1500 でデコード、Orientation=6 付きは 1500×2000。Rust lib テスト 303 件 (downscale 2 件を追加)。
+      dev: トークン修正後は鎖が **約 60 秒で全 6 項目 operational** → `system_kv` に永続化 → 再起動で
+      `startup benchmarks: reusing persisted results (models and endpoints unchanged) items=6`。
 
 ## 段 4. 固定費 (B-1〜B-4)
 
