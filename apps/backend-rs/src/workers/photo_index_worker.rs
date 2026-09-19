@@ -763,10 +763,48 @@ async fn load_image_bytes_for_analysis(
             .await
             .ok_or_else(|| format!("failed to generate thumbnail for {}", file_uuid))
     } else {
-        tokio::fs::read(&read_path)
+        let bytes = tokio::fs::read(&read_path)
             .await
-            .map_err(|error| format!("failed to read photo file {}: {}", file_uuid, error))
+            .map_err(|error| format!("failed to read photo file {}: {}", file_uuid, error))?;
+        downscale_for_analysis(bytes).await
     }
+}
+
+/// Longest edge of the image handed to face / CLIP. insightface detects at
+/// 640 px and CLIP sees 224 px, so a 12 MP original is pure transfer and
+/// decode cost — twice, once per worker process. Above this edge the image
+/// is decoded once here, turned upright (the re-encode drops EXIF) and sent
+/// as JPEG (efficiency-fixes-2026-09-19.md 段 3).
+const PHOTO_ANALYSIS_MAX_EDGE: u32 = 1536;
+
+async fn downscale_for_analysis(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    // Cheap header-only probe first; small images go through untouched
+    // (with their EXIF, which the worker still honours).
+    let dimensions = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok());
+    let Some((width, height)) = dimensions else {
+        return Ok(bytes);
+    };
+    if width.max(height) <= PHOTO_ANALYSIS_MAX_EDGE {
+        return Ok(bytes);
+    }
+    tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let decoded = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
+        let orientation = crate::common::exif_orientation::read_orientation_from_bytes(&bytes)
+            .unwrap_or(1);
+        let upright = crate::common::exif_orientation::apply_orientation(decoded, orientation);
+        let resized = upright.thumbnail(PHOTO_ANALYSIS_MAX_EDGE, PHOTO_ANALYSIS_MAX_EDGE);
+        let rgb = resized.to_rgb8();
+        let mut out = std::io::Cursor::new(Vec::with_capacity(512 * 1024));
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(&rgb)
+            .map_err(|error| error.to_string())?;
+        Ok(out.into_inner())
+    })
+    .await
+    .map_err(|error| format!("downscale task failed: {error}"))?
 }
 
 async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
@@ -1773,3 +1811,40 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod downscale_tests {
+    use super::{downscale_for_analysis, PHOTO_ANALYSIS_MAX_EDGE};
+
+    fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            width,
+            height,
+            image::Rgb([20, 120, 220]),
+        ));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn large_images_are_sent_as_a_bounded_jpeg() {
+        let bytes = png_bytes(4000, 3000);
+        let out = downscale_for_analysis(bytes.clone()).await.unwrap();
+        assert_ne!(out, bytes);
+        let decoded = image::load_from_memory(&out).unwrap();
+        assert_eq!(decoded.width().max(decoded.height()), PHOTO_ANALYSIS_MAX_EDGE);
+        assert_eq!(decoded.width(), PHOTO_ANALYSIS_MAX_EDGE);
+        assert_eq!(decoded.height(), 1152);
+        assert_eq!(image::guess_format(&out).unwrap(), image::ImageFormat::Jpeg);
+        assert!(out.len() < bytes.len());
+    }
+
+    #[tokio::test]
+    async fn small_and_undecodable_inputs_pass_through_unchanged() {
+        let small = png_bytes(800, 600);
+        assert_eq!(downscale_for_analysis(small.clone()).await.unwrap(), small);
+        let junk = b"not an image at all".to_vec();
+        assert_eq!(downscale_for_analysis(junk.clone()).await.unwrap(), junk);
+    }
+}

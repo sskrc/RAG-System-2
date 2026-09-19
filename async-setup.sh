@@ -224,6 +224,7 @@ FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作の�
 FS_ATTR_TTL_SECONDS|cb|1|FUSE がカーネルに許すメタデータ (dentry / 属性) キャッシュの秒数。既定 1 は意図的に短い — Web API / WebDAV / SMB / ワーカーも同じメタデータを書き、書いてもカーネルのキャッシュは無効化されないため、この値がマウントとそれらの食い違う最大時間になる。マウントが唯一の書き手である構成でだけ上げる (getattr / lookup が 1 回ごとに 3 クエリ引くので、読み取り中心の木ではメタデータ問い合わせが桁で減る)。上限 3600
 FS_LOG_FORMAT|cb|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
+RAG_STARTUP_BENCHMARKS|cb|auto|起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
 FS_MEDIA_JOB_SLOTS|cb||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)

@@ -209,6 +209,9 @@
 ## 監査ログを保持する日数 (これより古い行は起動時に削除)
 #RAG_AUDIT_LOG_RETENTION_DAYS = "365"
 
+## 起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
+#RAG_STARTUP_BENCHMARKS = "auto"
+
 ## サムネイル生成の並列数 (空=自動)
 #FS_THUMBNAIL_WORKERS = ""
 

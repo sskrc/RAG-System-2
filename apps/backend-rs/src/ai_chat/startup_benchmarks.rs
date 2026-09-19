@@ -7,7 +7,7 @@ use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
 use crate::workers::image_upscale_worker::benchmark_image_upscale;
 use base64::Engine;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering, Arc};
@@ -32,7 +32,7 @@ const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
 const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
 const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartupBenchmarkItem {
     pub key: String,
     pub enabled: bool,
@@ -53,7 +53,7 @@ pub struct StartupBenchmarkItem {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartupBenchmarksSnapshot {
     pub status: String,
     pub items: Vec<StartupBenchmarkItem>,
@@ -1592,6 +1592,92 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
     }
 }
 
+/// `RAG_STARTUP_BENCHMARKS`: when the chain of model benchmarks runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartupBenchmarksMode {
+    /// Run only when no persisted result matches the current models /
+    /// endpoints / binaries, or the persisted one is older than
+    /// `PERSISTED_SNAPSHOT_TTL`. The default.
+    Auto,
+    /// Run on every start and every config save (the pre-2026-09-19 behaviour).
+    Always,
+    /// Never run; the panel shows the seed with status "skipped".
+    Off,
+}
+
+fn startup_benchmarks_mode() -> StartupBenchmarksMode {
+    match crate::common::env::env_optional_string("RAG_STARTUP_BENCHMARKS")
+        .map(|value| value.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("always") => StartupBenchmarksMode::Always,
+        Some("off") | Some("false") | Some("0") | Some("disabled") => StartupBenchmarksMode::Off,
+        _ => StartupBenchmarksMode::Auto,
+    }
+}
+
+const PERSISTED_SNAPSHOT_KEY: &str = "startup_benchmarks_snapshot";
+/// A persisted result is reused for this long before the chain runs again.
+const PERSISTED_SNAPSHOT_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+
+#[derive(Serialize, Deserialize)]
+struct PersistedBenchmarks {
+    /// The seed snapshot (every enabled item with its model / endpoint /
+    /// binary label) serialized — it changes exactly when the inputs do.
+    signature: String,
+    saved_at: u64,
+    snapshot: StartupBenchmarksSnapshot,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// The persisted result for exactly these inputs, if it is still fresh.
+fn load_persisted_benchmarks(state: &ApiState, signature: &str) -> Option<StartupBenchmarksSnapshot> {
+    let raw = state
+        .metadata
+        .get_system_param(PERSISTED_SNAPSHOT_KEY)
+        .ok()
+        .flatten()?;
+    let persisted: PersistedBenchmarks = serde_json::from_str(&raw).ok()?;
+    if persisted.signature != signature || persisted.snapshot.status != "complete" {
+        return None;
+    }
+    if unix_now().saturating_sub(persisted.saved_at) > PERSISTED_SNAPSHOT_TTL.as_secs() {
+        return None;
+    }
+    Some(persisted.snapshot)
+}
+
+fn persist_benchmarks(state: &ApiState, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
+    let persisted = PersistedBenchmarks {
+        signature: signature.to_string(),
+        saved_at: unix_now(),
+        snapshot: snapshot.clone(),
+    };
+    let Ok(raw) = serde_json::to_string(&persisted) else {
+        return;
+    };
+    if let Err(error) = state
+        .metadata
+        .set_system_param(PERSISTED_SNAPSHOT_KEY.to_string(), raw)
+    {
+        tracing::warn!(%error, "could not persist the startup benchmark results");
+    }
+}
+
+/// Run (or reuse) the model benchmarks that feed the dashboard.
+///
+/// Every run loads every AI model — Ollama chat, the embedding server,
+/// Yomitoku, face / CLIP, the upscaler, whisper — which defeats the Python
+/// workers' lazy loading and idle unload. Until 2026-09-19 this happened on
+/// every backend start and every settings save. Now the result is persisted
+/// with a signature of its inputs and reused while they are unchanged
+/// (efficiency-fixes-2026-09-19.md 段 3).
 pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
     let config = state.config_store.load().ok().flatten();
     let resolved = build_resolved_benchmarks(&state, config.as_ref());
@@ -1599,6 +1685,26 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
         .startup_benchmarks_generation
         .fetch_add(1, Ordering::SeqCst)
         + 1;
+    let mode = startup_benchmarks_mode();
+    let signature = serde_json::to_string(&resolved.snapshot).unwrap_or_default();
+
+    if mode == StartupBenchmarksMode::Off {
+        let mut snapshot = resolved.snapshot.clone();
+        snapshot.status = "skipped".to_string();
+        let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+        tracing::info!("startup benchmarks disabled (RAG_STARTUP_BENCHMARKS=off)");
+        return;
+    }
+    if mode == StartupBenchmarksMode::Auto {
+        if let Some(persisted) = load_persisted_benchmarks(&state, &signature) {
+            let _ = publish_benchmark_snapshot(&state, run_id, &persisted);
+            tracing::info!(
+                items = persisted.items.len(),
+                "startup benchmarks: reusing persisted results (models and endpoints unchanged)"
+            );
+            return;
+        }
+    }
     let _ = publish_benchmark_snapshot(&state, run_id, &resolved.snapshot);
 
     tokio::spawn(async move {
@@ -1710,6 +1816,8 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             return;
         }
         snapshot.status = "complete".to_string();
-        let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+        if publish_benchmark_snapshot(&state, run_id, &snapshot) {
+            persist_benchmarks(&state, &signature, &snapshot);
+        }
     });
 }
