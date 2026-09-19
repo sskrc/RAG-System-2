@@ -26,9 +26,19 @@ export interface AiEndpointEntry {
   service: string;
   url: string;
   group: string;
+  /** Bearer key for `openai` rows only (cloud APIs, llama-server --api-key). */
+  api_key?: string;
 }
 
-export const AI_ENDPOINT_SERVICES = ['ollama', 'whisper', 'yomitoku', 'face', 'clip'] as const;
+/**
+ * `openai` is any OpenAI-compatible `/chat/completions` server (llama-server,
+ * OpenAI, the Gemini / Anthropic compatibility layers). Mirrors
+ * `AI_ENDPOINT_SERVICES` in the backend's common/config.rs.
+ */
+export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'whisper', 'yomitoku', 'face', 'clip'] as const;
+
+/** Chat / caption LLM provider values (`ai_chat_provider` / `ai_caption_provider`). */
+export const LLM_PROVIDERS = ['ollama', 'openai'] as const;
 
 export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] => {
   try {
@@ -36,11 +46,19 @@ export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] =>
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((entry) => entry && typeof entry === 'object')
-      .map((entry) => ({
-        service: String(entry.service || '').toLowerCase(),
-        url: String(entry.url || ''),
-        group: String(entry.group || ''),
-      }));
+      .map((entry) => {
+        const row: AiEndpointEntry = {
+          service: String(entry.service || '').toLowerCase(),
+          url: String(entry.url || ''),
+          group: String(entry.group || ''),
+        };
+        // Preserve the key on round trips; dropping it here would wipe a
+        // saved credential on every unrelated save of the form.
+        if (typeof entry.api_key === 'string' && entry.api_key.length > 0) {
+          row.api_key = entry.api_key;
+        }
+        return row;
+      });
   } catch {
     return [];
   }
@@ -79,8 +97,15 @@ export interface UnifiedConfig {
    * whole thing is one setting rather than five.
    */
   external_services: string;
+  /** 'ollama' | 'openai' — which API family serves chat / indexing captions. */
+  ai_chat_provider: string;
+  ai_caption_provider: string;
   ollama_chat_model: string;
   ollama_vision_model: string;
+  /** OpenAI-compatible provider. Empty vision model = chat model; empty temperature = not sent. */
+  openai_chat_model: string;
+  openai_vision_model: string;
+  openai_temperature: string;
   photo_preview_max_edge: number;
   photo_preview_webp_quality: number;
   photo_preview_video_crf: number;
@@ -152,8 +177,13 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
     { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu1' },
   ]),
   external_services: JSON.stringify(DEFAULT_EXTERNAL_SERVICES),
+  ai_chat_provider: 'ollama',
+  ai_caption_provider: 'ollama',
   ollama_chat_model: 'llama3.2:3b',
   ollama_vision_model: 'llava:7b',
+  openai_chat_model: '',
+  openai_vision_model: '',
+  openai_temperature: '0.2',
   photo_preview_max_edge: 1280,
   photo_preview_webp_quality: 80,
   photo_preview_video_crf: 80,

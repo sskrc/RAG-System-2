@@ -46,6 +46,10 @@ fn default_whisper_transcription_enabled() -> bool {
     true
 }
 
+fn default_openai_temperature() -> String {
+    crate::common::config::DEFAULT_OPENAI_TEMPERATURE.to_string()
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct SetupPayload {
     pub mount_point: String,
@@ -86,6 +90,13 @@ pub struct SetupPayload {
     pub ai_index_video_frame_interval_seconds: u64,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
+    /// OpenAI-compatible provider settings; optional so older wizards still work.
+    #[serde(default)]
+    pub openai_chat_model: String,
+    #[serde(default)]
+    pub openai_vision_model: String,
+    #[serde(default = "default_openai_temperature")]
+    pub openai_temperature: String,
     #[serde(default = "default_photo_preview_max_edge")]
     pub photo_preview_max_edge: u32,
     #[serde(default = "default_photo_preview_webp_quality")]
@@ -288,6 +299,9 @@ struct SetupDefaultsResponse {
     ai_index_video_frame_interval_seconds: u64,
     ollama_chat_model: String,
     ollama_vision_model: String,
+    openai_chat_model: String,
+    openai_vision_model: String,
+    openai_temperature: String,
     photo_preview_max_edge: u32,
     photo_preview_webp_quality: u8,
     photo_preview_video_crf: u8,
@@ -375,6 +389,11 @@ async fn get_setup_defaults() -> impl IntoResponse {
         ollama_vision_model: cfg
             .ollama_vision_model
             .unwrap_or_else(|| "llava:7b".to_string()),
+        openai_chat_model: cfg.openai_chat_model.unwrap_or_default(),
+        openai_vision_model: cfg.openai_vision_model.unwrap_or_default(),
+        openai_temperature: cfg
+            .openai_temperature
+            .unwrap_or_else(default_openai_temperature),
         photo_preview_max_edge: cfg
             .photo_preview_max_edge
             .unwrap_or(DEFAULT_PHOTO_PREVIEW_MAX_EDGE),

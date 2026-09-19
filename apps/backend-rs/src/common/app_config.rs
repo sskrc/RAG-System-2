@@ -6,6 +6,10 @@ use crate::common::config::{
 };
 use serde::{Deserialize, Serialize};
 
+fn default_openai_temperature() -> String {
+    crate::common::config::DEFAULT_OPENAI_TEMPERATURE.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub auth_enabled: bool,
@@ -40,6 +44,15 @@ pub struct AppConfig {
     pub external_services: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
+    /// OpenAI-compatible provider (`ai_chat_provider` / `ai_caption_provider`
+    /// = `openai`). Empty vision model = the chat model. Empty temperature =
+    /// the field is not sent.
+    #[serde(default)]
+    pub openai_chat_model: String,
+    #[serde(default)]
+    pub openai_vision_model: String,
+    #[serde(default = "default_openai_temperature")]
+    pub openai_temperature: String,
     pub photo_preview_max_edge: u32,
     pub photo_preview_webp_quality: u8,
     pub photo_preview_video_crf: u8,
@@ -86,6 +99,9 @@ impl Default for AppConfig {
             external_services: default_external_services_json(),
             ollama_chat_model: "llama3.2:3b".to_string(),
             ollama_vision_model: "llava:7b".to_string(),
+            openai_chat_model: String::new(),
+            openai_vision_model: String::new(),
+            openai_temperature: default_openai_temperature(),
             photo_preview_max_edge: DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
             photo_preview_webp_quality: DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
             photo_preview_video_crf: DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,

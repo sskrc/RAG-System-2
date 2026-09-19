@@ -95,6 +95,15 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     if let Some(value) = cfg.ollama_vision_model {
         app.ollama_vision_model = value;
     }
+    if let Some(value) = cfg.openai_chat_model {
+        app.openai_chat_model = value;
+    }
+    if let Some(value) = cfg.openai_vision_model {
+        app.openai_vision_model = value;
+    }
+    if let Some(value) = cfg.openai_temperature {
+        app.openai_temperature = value;
+    }
     app.photo_preview_max_edge = cfg
         .photo_preview_max_edge
         .unwrap_or(app.photo_preview_max_edge);
@@ -291,6 +300,9 @@ pub struct PatchConfig {
     pub external_services: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
+    pub openai_chat_model: Option<String>,
+    pub openai_vision_model: Option<String>,
+    pub openai_temperature: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
     pub photo_preview_webp_quality: Option<u8>,
     pub photo_preview_video_crf: Option<u8>,
@@ -482,6 +494,23 @@ pub async fn update_config(
     }
     if let Some(val) = payload.ollama_vision_model {
         cfg.ollama_vision_model = Some(val);
+    }
+    if let Some(val) = payload.openai_chat_model {
+        cfg.openai_chat_model = Some(val.trim().to_string());
+    }
+    if let Some(val) = payload.openai_vision_model {
+        cfg.openai_vision_model = Some(val.trim().to_string());
+    }
+    if let Some(val) = payload.openai_temperature {
+        let trimmed = val.trim().to_string();
+        if !trimmed.is_empty() && trimmed.parse::<f64>().is_err() {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                "OpenAI temperature must be a number or empty".to_string(),
+            )
+                .into_response();
+        }
+        cfg.openai_temperature = Some(trimmed);
     }
     if let Some(val) = payload.photo_preview_max_edge {
         cfg.photo_preview_max_edge = Some(val);

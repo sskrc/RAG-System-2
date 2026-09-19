@@ -452,10 +452,10 @@
 ## OCR のデバイス (auto/cuda/cpu)
 #AI_OCR_DEVICE = "auto"
 
-## チャットのプロバイダ
+## チャットのプロバイダ (ollama / openai。openai は AI_ENDPOINTS の先頭 openai 行 = OpenAI 互換 API を使う)
 #AI_CHAT_PROVIDER = "ollama"
 
-## 画像キャプションのプロバイダ
+## 画像キャプションのプロバイダ (ollama / openai。索引は全件バッチなのでクラウドに向けると課金になる)
 #AI_CAPTION_PROVIDER = "ollama"
 
 ## 埋め込みのプロバイダ
@@ -467,7 +467,7 @@
 ## 埋め込みのデバイス (auto/cuda/cpu)
 #AI_EMBEDDING_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。空=OLLAMA_BASE_URL 等から同居構成を生成)
+## AIサービスのエンドポイント表 (JSON配列: service/url/group、openai 行は任意で api_key。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
 #AI_ENDPOINTS = ""
 
 ## 埋め込みベクトルの次元数
@@ -658,6 +658,18 @@
 
 ## 画像キャプション用ビジョンモデル
 #OLLAMA_VISION_MODEL = "llava:7b"
+
+## OpenAI 互換 API のチャットモデル (AI_CHAT_PROVIDER=openai のとき。例 gpt-5-mini / gemini-2.5-flash / claude-sonnet-4-6 / llama-server ならロード済みモデル名)
+#OPENAI_CHAT_MODEL = ""
+
+## OpenAI 互換 API のビジョンモデル (空=チャットモデルと同じ)
+#OPENAI_VISION_MODEL = ""
+
+## OpenAI 互換 API に送る temperature (空=送らない。推論系モデルが temperature を拒否する場合に空にする)
+#OPENAI_TEMPERATURE = "0.2"
+
+## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
+#OPENAI_API_KEY = ""
 
 ## AIワーカーから見たバックエンド内部API
 #INTERNAL_BACKEND_API_URL = "http://127.0.0.1:3000/api/v1/internal"

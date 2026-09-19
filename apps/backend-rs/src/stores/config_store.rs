@@ -131,6 +131,9 @@ impl ConfigStore {
             external_services: get_s("external_services"),
             ollama_chat_model: get_s("ollama_chat_model"),
             ollama_vision_model: get_s("ollama_vision_model"),
+            openai_chat_model: get_s("openai_chat_model"),
+            openai_vision_model: get_s("openai_vision_model"),
+            openai_temperature: get_s("openai_temperature"),
             photo_preview_max_edge: get_s("photo_preview_max_edge")
                 .and_then(|s| s.parse::<u32>().ok()),
             photo_preview_webp_quality: get_s("photo_preview_webp_quality")
@@ -287,6 +290,9 @@ impl ConfigStore {
         upsert("external_services", config.external_services.clone())?;
         upsert("ollama_chat_model", config.ollama_chat_model.clone())?;
         upsert("ollama_vision_model", config.ollama_vision_model.clone())?;
+        upsert("openai_chat_model", config.openai_chat_model.clone())?;
+        upsert("openai_vision_model", config.openai_vision_model.clone())?;
+        upsert("openai_temperature", config.openai_temperature.clone())?;
         upsert(
             "photo_preview_max_edge",
             config.photo_preview_max_edge.map(|v| v.to_string()),

@@ -282,6 +282,9 @@ fn main() {
                 Some(payload.ai_index_video_frame_interval_seconds.max(1));
             config.ollama_chat_model = Some(payload.ollama_chat_model);
             config.ollama_vision_model = Some(payload.ollama_vision_model);
+            config.openai_chat_model = Some(payload.openai_chat_model);
+            config.openai_vision_model = Some(payload.openai_vision_model);
+            config.openai_temperature = Some(payload.openai_temperature);
 
             // Backends
             if !payload.backends.is_empty() {

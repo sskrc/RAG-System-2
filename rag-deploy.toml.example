@@ -59,6 +59,22 @@
 ## チャット/ビジョンモデル
 #OLLAMA_CHAT_MODEL = "llama3.2:3b"
 #OLLAMA_VISION_MODEL = "llava:7b"
+## --- Ollama 以外 (OpenAI 互換 API) をチャット / キャプションに使う ---
+## AI_ENDPOINTS に service=openai の行を足し、プロバイダを openai に切り替える。
+## url は OpenAI SDK の base_url と同じ規約 (バージョン区分まで含む)。鍵は行の api_key か OPENAI_API_KEY。
+## group は GPU を使わないクラウドなら専用名 (cloud)、ローカル llama-server が GPU に載るなら gpu1。
+##   llama-server : {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1"}
+##   OpenAI       : {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","api_key":"sk-..."}
+##   Gemini       : {"service":"openai","url":"https://generativelanguage.googleapis.com/v1beta/openai","group":"cloud","api_key":"..."}
+##   Anthropic    : {"service":"openai","url":"https://api.anthropic.com/v1","group":"cloud","api_key":"sk-ant-..."}
+## (Anthropic の互換層は公式に「比較・テスト用」。思考テキストは返らない)
+#AI_ENDPOINTS = '[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1"},{"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1"}]'
+#AI_CHAT_PROVIDER = "openai"          # ollama / openai
+#AI_CAPTION_PROVIDER = "ollama"       # 索引は全件バッチ。クラウドに向けると課金になるので既定は ollama のまま
+#OPENAI_CHAT_MODEL = "gpt-5-mini"     # llama-server ならロード済みモデル名 (GET /v1/models の id)
+#OPENAI_VISION_MODEL = ""             # 空 = チャットモデルと同じ
+#OPENAI_TEMPERATURE = "0.2"           # 空 = 送らない (temperature を拒否する推論系モデル向け)
+#OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
 
 [features]
 #FS_SMB_ENABLED = false

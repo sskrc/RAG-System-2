@@ -94,11 +94,11 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 
 ### 段 1. 設定と表を通す
 
-- [ ] `AI_ENDPOINT_SERVICES` に `openai` (Rust / TS 両方)。`AiEndpoint` に `api_key: Option<String>` (`#[serde(default, skip_serializing_if)]`)
-- [ ] `chat_endpoint(spec, provider)` を足し、`chat_ollama_endpoint` の呼び元 4 か所 (`ai_chat/config.rs`、`runtime.rs:813`、`tasks.rs:510`、`rag_index_worker/config.rs:107/202`) を provider 付きに
-- [ ] `OPENAI_CHAT_MODEL` / `OPENAI_VISION_MODEL` / `OPENAI_TEMPERATURE` を 9 ファイルチェーンに通す。`AI_CHAT_PROVIDER` / `AI_CAPTION_PROVIDER` の説明を「ollama | openai」に
-- [ ] `settings_table` 3 行、`settings-reference.toml`、`rag-deploy.toml.example` の `[ai]` に例 (llama-server / OpenAI / Gemini / Anthropic の 4 URL)
-- [ ] 検証: `scripts/check-settings-registry.sh`、`cargo test`、管理画面で行を追加・保存・再読込して残ること
+- [x] `AI_ENDPOINT_SERVICES` に `openai` (Rust / TS 両方)。`AiEndpoint` に `api_key: Option<String>` (`#[serde(default, skip_serializing_if)]`)
+- [x] `chat_endpoint(spec, provider)` を足す (`chat_ollama_endpoint` はそのラッパに。呼び元の provider 付け替えは段 3 / 段 4 で各所を触るときに)
+- [x] `OPENAI_CHAT_MODEL` / `OPENAI_VISION_MODEL` / `OPENAI_TEMPERATURE` を 9 ファイルチェーンに通す。`AI_CHAT_PROVIDER` / `AI_CAPTION_PROVIDER` の説明を「ollama | openai」に
+- [x] `settings_table` 3 行、`settings-reference.toml`、`rag-deploy.toml.example` の `[ai]` に例 (llama-server / OpenAI / Gemini / Anthropic の 4 URL)
+- [x] 検証: `scripts/check-settings-registry.sh` OK (a)(b)(c)、`cargo test --lib -- common::config` 5 件、`tsc` 0 件。管理画面の行追加は段 5 (UI) で見る。`parseAiEndpoints` は `api_key` を往復で保存するようにした (落とすと無関係な保存で鍵が消える)
 
 ### 段 2. ワイヤ層 `common/openai_compat.rs`
 
@@ -163,7 +163,7 @@ Ollama クライアントが 2 組に複製されている (§1) のを繰り返
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | 設定と表 (`openai` サービス、`api_key`、`OPENAI_*` 3 つ、レジストリ) | ⬜ |
+| 1 | 設定と表 (`openai` サービス、`api_key`、`OPENAI_*` 3 つ + `OPENAI_API_KEY`、レジストリ) | ✅ 2026-09-19 |
 | 2 | ワイヤ層 `common/openai_compat.rs` + fixture テスト | ⬜ |
 | 3 | チャットのプロバイダ分岐 (ループ・画像・ポーラー・優先権・status・health) | ⬜ |
 | 4 | キャプションのプロバイダ分岐 (選択・解析・unload no-op・WARN) | ⬜ |

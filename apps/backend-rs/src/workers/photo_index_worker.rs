@@ -1431,6 +1431,7 @@ pub async fn start_photo_index_worker(
                         url: crate::common::config::default_service_url(model_queue)
                             .unwrap_or_default(),
                         group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
+                        api_key: None,
                     }]
                 } else {
                     list
