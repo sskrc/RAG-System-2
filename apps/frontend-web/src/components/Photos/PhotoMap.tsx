@@ -47,7 +47,11 @@ const PHOTO_MAP_STYLES = `
   background: #1b1e2b; cursor: pointer; transition: transform var(--duration-fast) var(--ease-standard); box-sizing: border-box;
 }
 .photo-map-marker:hover { transform: scale(1.07); z-index: 10; }
-.photo-map-marker > img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
+/* Leaflet's own rule ".leaflet-container .leaflet-marker-pane img" sets
+   width: auto with two classes, which outranks a one-class selector: a bare
+   ".photo-map-marker > img" kept the thumbnail's natural aspect ratio and let
+   landscape shots spill past the square. Naming the pane puts this rule above it. */
+.photo-map-container .leaflet-marker-pane .photo-map-marker > img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
 .photo-map-marker-count {
   position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 5px;
   border-radius: 999px; background: #4f6ef7; color: #fff; font-size: 11px; font-weight: 800;
