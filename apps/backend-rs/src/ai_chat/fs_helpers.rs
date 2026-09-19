@@ -821,22 +821,37 @@ pub(super) async fn resolve_inode_by_path(
     Ok(current)
 }
 
+/// Visible children of `dir` as tool JSON, at most `limit` of them. The
+/// directory's own path is resolved once and each child's path is
+/// `dir/name`; resolving every child's path with its own query, and only
+/// then truncating, cost a 5,000-entry directory 5,000 lookups for 200
+/// lines of output (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn list_children_as_values(
     state: &ApiState,
     dir: &Inode,
     uid: u32,
+    limit: usize,
 ) -> Result<Vec<Value>, String> {
+    let dir_path = crate::util::get_full_path(state.metadata.as_ref(), dir.id)
+        .unwrap_or_else(|_| "/".to_string());
+    let dir_prefix = if dir_path == "/" {
+        String::new()
+    } else {
+        dir_path.trim_end_matches('/').to_string()
+    };
     let mut out = Vec::new();
     for child in state
         .metadata
         .get_children_metadata(dir.id)
         .map_err(|e| e.to_string())?
     {
+        if out.len() >= limit {
+            break;
+        }
         let name = child.name.clone();
         {
             if check_visible(state, &child, uid) {
-                let path = crate::util::get_full_path(state.metadata.as_ref(), child.id)
-                    .unwrap_or_else(|_| format!("/{name}"));
+                let path = format!("{dir_prefix}/{name}");
                 out.push(json!({
                     "ino": child.id,
                     "parent_ino": child.parent_id,

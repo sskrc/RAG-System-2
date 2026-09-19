@@ -168,7 +168,7 @@ async fn handle_rename(
     if inode.kind == FileKind::Directory {
         // The directory itself is not indexed, but every file under it now
         // reports a different path.
-        let (files, truncated) = collect_subtree_files(metadata, ino);
+        let truncated = enqueue_rag_repath_for_subtree(metadata, task_queue, ino).await;
         if truncated {
             tracing::warn!(
                 ino,
@@ -176,9 +176,6 @@ async fn handle_rename(
                 "RAG event worker: subtree of a renamed directory exceeded the file limit; \
                  the remainder keeps its old indexed path until it is next modified"
             );
-        }
-        for child in files {
-            enqueue_rag_repath_for_ino(metadata, task_queue, child).await;
         }
         return;
     }
@@ -210,7 +207,7 @@ async fn handle_acl_change(
         enqueue_rag_repath_for_ino(metadata, task_queue, ino).await;
         return;
     }
-    let (files, truncated) = collect_subtree_files(metadata, ino);
+    let truncated = enqueue_rag_repath_for_subtree(metadata, task_queue, ino).await;
     if truncated {
         tracing::warn!(
             ino,
@@ -219,8 +216,49 @@ async fn handle_acl_change(
              the remainder keeps its old visibility hints until it is next touched"
         );
     }
-    for child in files {
-        enqueue_rag_repath_for_ino(metadata, task_queue, child).await;
+}
+
+/// Queue a repath for every file below `dir_ino`. Returns whether the
+/// subtree was cut at [`REPATH_SUBTREE_LIMIT`]. Prefers the store's single
+/// `inode_paths` query (one round trip for the whole subtree, no per-file
+/// `get_inode` / `get_full_path`); falls back to the breadth-first walk for
+/// backends without a path table.
+async fn enqueue_rag_repath_for_subtree(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+    dir_ino: u64,
+) -> bool {
+    match metadata.list_descendant_files(dir_ino, REPATH_SUBTREE_LIMIT + 1) {
+        Ok(Some(descendants)) => {
+            let truncated = descendants.len() > REPATH_SUBTREE_LIMIT;
+            let mut seen = std::collections::HashSet::new();
+            for file in descendants.into_iter().take(REPATH_SUBTREE_LIMIT) {
+                let Some(file_uuid) = file.file_uuid else {
+                    continue;
+                };
+                if file.inline || !seen.insert(file_uuid.clone()) {
+                    continue;
+                }
+                let name = file
+                    .path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                if name.starts_with(".noscan_benchmark") {
+                    continue;
+                }
+                enqueue_rag_repath_task(task_queue, &file_uuid, &name, &file.path).await;
+            }
+            truncated
+        }
+        Ok(None) | Err(_) => {
+            let (files, truncated) = collect_subtree_files(metadata, dir_ino);
+            for child in files {
+                enqueue_rag_repath_for_ino(metadata, task_queue, child).await;
+            }
+            truncated
+        }
     }
 }
 
@@ -287,18 +325,24 @@ async fn enqueue_rag_repath_for_ino(
     }
     let full_path =
         crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
+    enqueue_rag_repath_task(task_queue, &file_uuid, &inode.name, &full_path).await;
+}
+
+/// The `rag_repath` task itself, for callers that already know the file's
+/// uuid, name and current path.
+async fn enqueue_rag_repath_task(task_queue: &TaskQueue, file_uuid: &str, name: &str, path: &str) {
     let task = Task {
         id: uuid::Uuid::new_v4().to_string(),
         task_type: "rag_repath".to_string(),
         payload: serde_json::json!({
             "uuid": file_uuid,
-            "filename": inode.name,
-            "path": full_path
+            "filename": name,
+            "path": path
         }),
     };
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
-            name = inode.name,
+            name,
             uuid = file_uuid,
             error = %e,
             "RAG event worker failed to enqueue rag_repath"

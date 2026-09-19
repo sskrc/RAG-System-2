@@ -1424,9 +1424,10 @@ fn expand_photo_people_query(
     let mut matched = Vec::new();
     let mut face_lines = Vec::new();
     for person in people {
-        if !photo_person_has_visible_assets(state, &person, uid) {
-            continue;
-        }
+        // Cheap test first: only a person whose name actually appears in the
+        // query pays for the visibility lookup (a `list_assets` query plus up
+        // to 24 inode reads). It used to run for every person on every query
+        // (efficiency-fixes-2026-09-19.md 段 6).
         let names = std::iter::once(person.display_name.clone())
             .chain(person.aliases.clone())
             .filter(|name| !name.trim().is_empty())
@@ -1435,6 +1436,9 @@ fn expand_photo_people_query(
             .iter()
             .any(|candidate| lowered.contains(&candidate.to_lowercase()))
         {
+            continue;
+        }
+        if !photo_person_has_visible_assets(state, &person, uid) {
             continue;
         }
         let cluster_keys = person

@@ -296,7 +296,7 @@ pub(super) async fn dispatch_tool(
             if inode.kind != FileKind::Directory {
                 return Err("target is not a directory".to_string());
             }
-            let children = list_children_as_values(state, &inode, uid).await?;
+            let children = list_children_as_values(state, &inode, uid, max_entries).await?;
             let mut lines = vec![format!("list_files: {target}")];
             for item in children.iter().take(max_entries) {
                 let path = item.get("path").and_then(Value::as_str).unwrap_or("");

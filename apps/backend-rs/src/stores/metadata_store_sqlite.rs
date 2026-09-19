@@ -951,6 +951,43 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    fn list_descendant_files(
+        &self,
+        dir_ino: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<crate::common::metadata::DescendantFile>>, BoxError> {
+        let Some(dir_path) = self.get_path(dir_ino)? else {
+            return Ok(None);
+        };
+        // Half-open range on the path primary key: everything that starts
+        // with "<dir>/" sorts between "<dir>/" and "<dir>0" ('0' follows '/'
+        // in byte order). No LIKE, no escaping, index order.
+        let prefix = if dir_path == "/" {
+            "/".to_string()
+        } else {
+            format!("{}/", dir_path.trim_end_matches('/'))
+        };
+        let upper = format!("{}0", prefix.trim_end_matches('/'));
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT ip.ino, ip.path, i.blob_id, i.inline_data IS NOT NULL
+               FROM inode_paths ip
+               JOIN inodes i ON i.ino = ip.ino
+              WHERE i.kind = 0 AND ip.path > ?1 AND ip.path < ?2
+              ORDER BY ip.path
+              LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![prefix, upper, limit as i64], |row| {
+            Ok(crate::common::metadata::DescendantFile {
+                ino: row.get::<_, i64>(0)? as u64,
+                path: row.get(1)?,
+                file_uuid: row.get(2)?,
+                inline: row.get::<_, i64>(3)? != 0,
+            })
+        })?;
+        Ok(Some(rows.collect::<Result<Vec<_>, _>>()?))
+    }
+
     fn get_rag_index_state(
         &self,
         blob_id: &str,
@@ -1440,6 +1477,40 @@ mod tests {
         store.save_inode(Arc::new(inode)).unwrap();
         store.link_child(parent, name, id).unwrap();
         id
+    }
+
+    #[test]
+    fn descendant_files_come_from_one_path_range_query() {
+        let store = store();
+        let a = add(&store, create_test_dir(10), ROOT_INODE, "a");
+        let b = add(&store, create_test_dir(11), a, "b");
+        let mut x = create_test_inode(20);
+        x.file_uuid = Some("blob-x".to_string());
+        add(&store, x, a, "x.txt");
+        let mut y = create_test_inode(21);
+        y.file_uuid = Some("blob-y".to_string());
+        add(&store, y, b, "y.txt");
+        let c = add(&store, create_test_dir(12), ROOT_INODE, "ab"); // shares the "/a" prefix bytes
+        let mut z = create_test_inode(22);
+        z.file_uuid = Some("blob-z".to_string());
+        add(&store, z, c, "z.txt");
+
+        let under_a = store.list_descendant_files(a, 100).unwrap().unwrap();
+        let mut paths: Vec<_> = under_a.iter().map(|f| f.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, vec!["/a/b/y.txt", "/a/x.txt"], "no directories, nothing from /ab");
+        assert_eq!(
+            under_a.iter().find(|f| f.path == "/a/x.txt").unwrap().file_uuid.as_deref(),
+            Some("blob-x")
+        );
+
+        let everything = store.list_descendant_files(ROOT_INODE, 100).unwrap().unwrap();
+        assert_eq!(everything.len(), 3);
+
+        let capped = store.list_descendant_files(ROOT_INODE, 2).unwrap().unwrap();
+        assert_eq!(capped.len(), 2);
+
+        assert!(store.list_descendant_files(9_999, 10).unwrap().is_none(), "unknown dir → None");
     }
 
     #[test]

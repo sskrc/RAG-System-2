@@ -157,7 +157,41 @@ pub(super) async fn ollama_pull_model(
     Ok(())
 }
 
+/// `ollama_show_model` with a short cache. The chat loop asked `/api/show`
+/// for the same model on every agent step (up to 40 per turn) and the index
+/// worker once per captioned image or video frame; the answer does not
+/// change within a batch (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn ensure_ollama_model_available(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<Value, String> {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(60);
+    type ShowCache = std::collections::HashMap<(String, String), (std::time::Instant, Value)>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<ShowCache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let key = (
+        base_url.trim().trim_end_matches('/').to_string(),
+        model.trim().to_string(),
+    );
+    if let Ok(cache) = cache.lock() {
+        if let Some((at, payload)) = cache.get(&key) {
+            if at.elapsed() < TTL {
+                return Ok(payload.clone());
+            }
+        }
+    }
+    let payload = ensure_ollama_model_available_uncached(client, base_url, model).await?;
+    if let Ok(mut cache) = cache.lock() {
+        if cache.len() > 64 {
+            cache.retain(|_, (at, _)| at.elapsed() < TTL);
+        }
+        cache.insert(key, (std::time::Instant::now(), payload.clone()));
+    }
+    Ok(payload)
+}
+
+async fn ensure_ollama_model_available_uncached(
     client: &reqwest::Client,
     base_url: &str,
     model: &str,

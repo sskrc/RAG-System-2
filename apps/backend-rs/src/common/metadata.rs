@@ -40,6 +40,17 @@ pub struct DirEntry {
     pub ino: u64,
 }
 
+/// A file somewhere below a directory, as `list_descendant_files` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DescendantFile {
+    pub ino: u64,
+    /// Absolute virtual path (one of them, for a hard-linked file).
+    pub path: String,
+    pub file_uuid: Option<String>,
+    /// Inline (no fetchable content) — the RAG pipelines skip these.
+    pub inline: bool,
+}
+
 /// One row of `rag_index_state`: how a blob was last indexed and what the
 /// inode looked like at that moment.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -282,6 +293,21 @@ pub trait MetadataStore: Send + Sync {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = blob_id;
         Ok(())
+    }
+
+    /// Every file below directory `dir_ino`, any depth, at most `limit` rows,
+    /// from the materialised `inode_paths` table in one query. `Ok(None)`
+    /// means this store cannot answer (the directory is not its own, or the
+    /// backend has no path table) and the caller should walk the tree.
+    /// Renaming or re-ACLing a directory used to `readdir` + `get_inode`
+    /// every descendant (efficiency-fixes-2026-09-19.md 段 6).
+    fn list_descendant_files(
+        &self,
+        dir_ino: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<DescendantFile>>, Box<dyn std::error::Error + Send + Sync>> {
+        let _ = (dir_ino, limit);
+        Ok(None)
     }
 
     /// What was recorded for `blob_id`, if anything. Served to the index

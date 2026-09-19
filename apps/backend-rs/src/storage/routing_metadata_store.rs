@@ -777,6 +777,17 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[0].get_rag_index_state(blob_id)
     }
 
+    fn list_descendant_files(
+        &self,
+        dir_ino: u64,
+        limit: usize,
+    ) -> Result<
+        Option<Vec<crate::common::metadata::DescendantFile>>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        self.backends[0].list_descendant_files(dir_ino, limit)
+    }
+
     fn list_file_inos_after(
         &self,
         after_ino: u64,

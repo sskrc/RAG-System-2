@@ -84,6 +84,17 @@ impl MetadataStore for ObjectStorageBackend {
         self.metadata.get_rag_index_state(blob_id)
     }
 
+    fn list_descendant_files(
+        &self,
+        dir_ino: u64,
+        limit: usize,
+    ) -> Result<
+        Option<Vec<crate::common::metadata::DescendantFile>>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        self.metadata.list_descendant_files(dir_ino, limit)
+    }
+
     fn list_file_inos_after(
         &self,
         after_ino: u64,

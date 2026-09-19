@@ -16,7 +16,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | ✅ 2026-09-19 |
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | ✅ 2026-09-19 |
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | ✅ 2026-09-19 |
-| 6 | N+1 (D) | 未着手 |
+| 6 | N+1 (D) | ✅ 2026-09-19 |
 | 7 | ビルド・依存 (E) | 未着手 |
 | 8 | 記録 — prs / research と plan を done へ | 未着手 |
 
@@ -120,12 +120,13 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 6. N+1 (D)
 
-- [ ] **6a 人名展開** ([`rag_search.rs:1413-1428`](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1413-L1428)): 名前が一致した人物だけ可視性を見る。
-- [ ] **6b ディレクトリ rename / ACL 変更の子孫列挙**: `MetadataStore` に `list_descendant_files(dir_ino)` を足し (inode_paths の前置一致 1 クエリ)、
+- [x] **6a 人名展開** ([`rag_search.rs:1413-1428`](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1413-L1428)): 名前が一致した人物だけ可視性を見る。
+- [x] **6b ディレクトリ rename / ACL 変更の子孫列挙**: `MetadataStore` に `list_descendant_files(dir_ino)` を足し (inode_paths の前置一致 1 クエリ)、
       [`rag_event_worker.rs:229-261`](../../../../apps/backend-rs/src/workers/rag_event_worker.rs#L229-L261) の readdir + get_inode を置き換える。
-- [ ] **6c `list_files` ツール**: `take(max_entries)` を先に、path は親 path + name で組む。
-- [ ] **6d `/api/show` のキャッシュ**: index worker はバッチ内で 1 回、チャットはターン内で 1 回。
-- [ ] **6e 検証**: `cargo test --lib`。
+- [x] **6c `list_files` ツール**: `take(max_entries)` を先に、path は親 path + name で組む。
+- [x] **6d `/api/show` のキャッシュ**: `ensure_ollama_model_available` (chat 側 / worker 側の 2 実装) に (base_url, model) キーの 60 秒キャッシュを
+      置いた。ターンやバッチに状態を配線せず同じ効果になる (40 ステップ / 1 バッチは 60 秒の窓に収まる)。
+- [x] **6e 検証**: `cargo test --lib` 306 件パス (`list_descendant_files` の範囲クエリのテストを追加: `/a` 配下だけ・`/ab` を巻き込まない・上限・未知の dir は None)。
 
 ## 段 7. ビルド・依存 (E)
 
