@@ -90,6 +90,20 @@ pub(super) struct RemoteFlags {
     pub(super) ollama_base_url: String,
     pub(super) ollama_chat_model: String,
     pub(super) ollama_vision_model: String,
+    /// Which API family captions images (`ai_caption_provider`). The queue
+    /// is still called `tasks:ollama`; only the service behind it changes
+    /// (openai-compatible-chat-provider-2026-09-19.md §10-5).
+    pub(super) caption_provider: crate::common::config::LlmProvider,
+    /// The `openai` row the caption batch runs on (set per batch, like
+    /// `ollama_base_url`). `base_url` is empty when no row is configured.
+    pub(super) openai: crate::common::openai_compat::Endpoint,
+    pub(super) openai_chat_model: String,
+    /// Resolved: the configured vision model, else the chat model.
+    pub(super) openai_vision_model: String,
+    pub(super) openai_temperature: Option<f64>,
+    /// False when the batch runs against a hosted API: no local GPU is
+    /// involved, so pausing for an interactive chat turn would free nothing.
+    pub(super) active_group_is_local_resource: bool,
     pub(super) default_language: String,
 }
 
@@ -108,6 +122,19 @@ impl Default for RemoteFlags {
             ollama_base_url: crate::common::config::chat_ollama_endpoint(None).url,
             ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
             ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
+            caption_provider: crate::common::config::LlmProvider::Ollama,
+            openai: crate::common::openai_compat::Endpoint::from_ai_endpoint(
+                &crate::common::config::chat_endpoint(
+                    None,
+                    crate::common::config::LlmProvider::OpenAi,
+                ),
+            ),
+            openai_chat_model: String::new(),
+            openai_vision_model: String::new(),
+            openai_temperature: crate::common::config::DEFAULT_OPENAI_TEMPERATURE
+                .parse::<f64>()
+                .ok(),
+            active_group_is_local_resource: true,
             default_language: "ja".to_string(),
         }
     }
@@ -217,6 +244,40 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
             .filter(|value| !value.is_empty())
         {
             flags.ollama_vision_model = model.to_string();
+        }
+        flags.caption_provider = crate::common::config::LlmProvider::parse(
+            value.get("ai_caption_provider").and_then(Value::as_str),
+        );
+        let openai_row = crate::common::config::chat_endpoint(
+            Some(&flags.ai_endpoints),
+            crate::common::config::LlmProvider::OpenAi,
+        );
+        flags.openai = crate::common::openai_compat::Endpoint::from_ai_endpoint(&openai_row);
+        let openai_chat_model = value
+            .get("openai_chat_model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let openai_vision_model = value
+            .get("openai_vision_model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        flags.openai_vision_model = if openai_vision_model.is_empty() {
+            openai_chat_model.clone()
+        } else {
+            openai_vision_model
+        };
+        flags.openai_chat_model = openai_chat_model;
+        if let Some(temperature) = value.get("openai_temperature").and_then(Value::as_str) {
+            let temperature = temperature.trim();
+            flags.openai_temperature = if temperature.is_empty() {
+                None
+            } else {
+                temperature.parse::<f64>().ok()
+            };
         }
         if let Some(language) = value
             .get("default_language")

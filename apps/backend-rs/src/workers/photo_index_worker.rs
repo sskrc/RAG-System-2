@@ -1219,6 +1219,11 @@ async fn unload_group_neighbors(
         if endpoint.group != chosen.group || endpoint.url == chosen.url {
             continue;
         }
+        if endpoint.service == "openai" {
+            // No unload API on an OpenAI-compatible server, and the ai-worker
+            // unload call below must not be sent to a third party.
+            continue;
+        }
         if endpoint.service == "ollama" {
             // Ask Ollama which models are resident and evict them all.
             if let Ok(response) = http

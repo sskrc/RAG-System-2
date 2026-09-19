@@ -635,13 +635,7 @@ pub(super) async fn build_image_modality(
         let caption_selection = if let Some(pre) = precomputed_image.as_ref() {
             pre.caption_selection.clone()
         } else if remote_flags.image_ai_processing_enabled {
-            select_caption_model(
-                embedding_client,
-                &remote_flags.ollama_base_url,
-                &remote_flags.ollama_chat_model,
-                &remote_flags.ollama_vision_model,
-            )
-            .await
+            select_caption_model(embedding_client, remote_flags).await
         } else {
             CaptionModelSelection {
                 model: None,
@@ -1179,13 +1173,7 @@ pub(super) async fn build_media_modality(
             } else if let Some(mut frame_units) = reused_frame_units {
                 media_units.append(&mut frame_units);
             } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
-                let caption_selection = select_caption_model(
-                    embedding_client,
-                    &remote_flags.ollama_base_url,
-                    &remote_flags.ollama_chat_model,
-                    &remote_flags.ollama_vision_model,
-                )
-                .await;
+                let caption_selection = select_caption_model(embedding_client, remote_flags).await;
                 if !caption_selection.warnings.is_empty() {
                     tracing::warn!(
                         filename,

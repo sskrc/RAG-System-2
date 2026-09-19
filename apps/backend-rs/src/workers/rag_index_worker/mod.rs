@@ -355,6 +355,17 @@ async fn service_reachable(
     service: &str,
     base_url: &str,
 ) -> bool {
+    if service == "openai" {
+        // Dedicated client: the shared one carries the internal token, which
+        // must not reach a third party. Any HTTP answer (401 included) means
+        // the server is up.
+        return crate::common::openai_compat::client()
+            .get(format!("{}/models", base_url.trim_end_matches('/')))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .is_ok();
+    }
     let url = if service == "ollama" {
         format!("{}/api/version", base_url.trim_end_matches('/'))
     } else {
@@ -855,23 +866,30 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             progressed = true;
             tracing::info!(claimed = batch.len(), queue = model_queue, "RAG index worker claimed tasks");
 
+            // The caption queue keeps its historical name; the service that
+            // answers it is whatever `ai_caption_provider` names.
+            let service: &str = if model_queue == "ollama" {
+                remote_flags.caption_provider.service()
+            } else {
+                model_queue
+            };
             // Pick an endpoint for this service whose resource group is
             // free (a group is one physical resource, concurrency 1).
             let service_endpoints = {
                 let all =
                     crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
-                let list = crate::common::config::endpoints_for_service(&all, model_queue);
+                let list = crate::common::config::endpoints_for_service(&all, service);
                 if list.is_empty() {
                     crate::common::config::endpoints_for_service(
                         &crate::common::config::default_ai_endpoints(),
-                        model_queue,
+                        service,
                     )
                 } else {
                     list
                 }
             };
             if service_endpoints.is_empty() {
-                tracing::error!(service = model_queue, "no endpoint configured; releasing the batch");
+                tracing::error!(service, "no endpoint configured; releasing the batch");
                 for task in &batch {
                     let _ = backend
                         .fail_task(&task.id, "no endpoint configured", true)
@@ -897,7 +915,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     if service_reachable(
                         &embedding_client,
                         &backend.ai_token,
-                        model_queue,
+                        service,
                         &endpoint.url,
                     )
                     .await
@@ -911,7 +929,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 release_batch(
                     &backend,
                     &batch,
-                    &format!("no reachable {model_queue} endpoint"),
+                    &format!("no reachable {service} endpoint"),
                 )
                 .await;
                 continue;
@@ -957,8 +975,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 let mut flags = remote_flags.clone();
                 flags.active_group = chosen.group.clone();
                 if model_queue == "ollama" {
-                    flags.ollama_base_url = chosen.url.clone();
+                    match remote_flags.caption_provider {
+                        crate::common::config::LlmProvider::Ollama => {
+                            flags.ollama_base_url = chosen.url.clone();
+                        }
+                        crate::common::config::LlmProvider::OpenAi => {
+                            flags.openai =
+                                crate::common::openai_compat::Endpoint::from_ai_endpoint(&chosen);
+                        }
+                    }
                 }
+                flags.active_group_is_local_resource =
+                    !(chosen.service == "openai"
+                        && crate::common::openai_compat::Endpoint::from_ai_endpoint(&chosen)
+                            .looks_remote());
                 flags
             };
             unload_group_endpoints(

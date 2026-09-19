@@ -185,9 +185,9 @@ pub(super) async fn build_video_frame_caption_units(
             "{}; media=video; frame_timestamp={formatted_timestamp}; frame_seconds={timestamp_seconds:.3}",
             build_image_analysis_context(filename, media_metadata)
         );
-        let caption = match analyze_image_with_ollama(
+        let caption = match analyze_image(
             ollama_client,
-            &remote_flags.ollama_base_url,
+            remote_flags,
             model,
             &caption_bytes,
             &context,

@@ -252,7 +252,68 @@ pub(super) struct CaptionModelSelection {
     pub(super) warnings: Vec<String>,
 }
 
+/// The model that captions images this batch, for whichever provider
+/// `ai_caption_provider` names.
 pub(super) async fn select_caption_model(
+    client: &reqwest::Client,
+    flags: &RemoteFlags,
+) -> CaptionModelSelection {
+    match flags.caption_provider {
+        crate::common::config::LlmProvider::Ollama => {
+            select_ollama_caption_model(
+                client,
+                &flags.ollama_base_url,
+                &flags.ollama_chat_model,
+                &flags.ollama_vision_model,
+            )
+            .await
+        }
+        crate::common::config::LlmProvider::OpenAi => select_openai_caption_model(flags).await,
+    }
+}
+
+/// OpenAI-compatible caption model: the configured vision model (or the
+/// chat model). llama-server says in `/props` whether the loaded model takes
+/// images; a hosted API has no such probe, so the model is tried and a
+/// failure surfaces as a caption warning rather than blocking the batch.
+async fn select_openai_caption_model(flags: &RemoteFlags) -> CaptionModelSelection {
+    use crate::common::openai_compat as oai;
+    let mut warnings = Vec::new();
+    if !flags.openai.is_configured() {
+        warnings.push(
+            "no openai endpoint row is configured for captions (add service=openai to the AI endpoints)"
+                .to_string(),
+        );
+        return CaptionModelSelection {
+            model: None,
+            warnings,
+        };
+    }
+    let model = flags.openai_vision_model.trim();
+    if model.is_empty() {
+        warnings.push("OPENAI_CHAT_MODEL / OPENAI_VISION_MODEL are empty".to_string());
+        return CaptionModelSelection {
+            model: None,
+            warnings,
+        };
+    }
+    let props = oai::llama_server_props(oai::client(), &flags.openai, Duration::from_secs(5)).await;
+    if let Some(false) = props.as_ref().and_then(oai::props_supports_vision) {
+        warnings.push(format!(
+            "llama-server model does not support image input (no --mmproj loaded): {model}"
+        ));
+        return CaptionModelSelection {
+            model: None,
+            warnings,
+        };
+    }
+    CaptionModelSelection {
+        model: Some(model.to_string()),
+        warnings,
+    }
+}
+
+async fn select_ollama_caption_model(
     client: &reqwest::Client,
     base_url: &str,
     chat_model: &str,
@@ -308,6 +369,49 @@ pub(super) fn build_image_caption_prompt(language: &str, context: &str) -> Strin
         format!(
             "You are indexing an image for a private RAG system. State only what is visible and do not guess missing information. Respond in English and cover the following concisely:\n1) Overall description\n2) Important visible text\n3) Objects or UI elements useful for search\n4) 5-10 search keywords someone might use to find this image (include synonyms, paraphrases, and broader terms)\n\nFile info: {context}"
         )
+    }
+}
+
+/// Caption one image with whichever provider the flags name.
+pub(super) async fn analyze_image(
+    client: &reqwest::Client,
+    flags: &RemoteFlags,
+    model: &str,
+    bytes: &[u8],
+    context: &str,
+    language: &str,
+) -> Result<String, String> {
+    match flags.caption_provider {
+        crate::common::config::LlmProvider::Ollama => {
+            analyze_image_with_ollama(
+                client,
+                &flags.ollama_base_url,
+                model,
+                bytes,
+                context,
+                language,
+            )
+            .await
+        }
+        crate::common::config::LlmProvider::OpenAi => {
+            use crate::common::openai_compat as oai;
+            let prompt = build_image_caption_prompt(language, context);
+            let image_b64 = BASE64_STANDARD.encode(bytes);
+            // The bytes were re-encoded by prepare_indexable_image_bytes, so
+            // the format is read off the payload rather than the file name.
+            let mime = oai::guess_image_mime(&image_b64);
+            oai::caption_image(
+                oai::client(),
+                &flags.openai,
+                model,
+                flags.openai_temperature,
+                &prompt,
+                mime,
+                &image_b64,
+                Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
+            )
+            .await
+        }
     }
 }
 
@@ -393,9 +497,9 @@ pub(super) async fn caption_image_payload(
     let mut caption_text = String::new();
     let mut caption_warnings = Vec::new();
     let caption_started_at = Instant::now();
-    match analyze_image_with_ollama(
+    match analyze_image(
         ollama_client,
-        &remote_flags.ollama_base_url,
+        remote_flags,
         model,
         payload,
         &analysis_context,
@@ -415,8 +519,9 @@ pub(super) async fn caption_image_payload(
                 Some("caption"),
                 0,
                 Some(&format!(
-                    "duration_ms={}; provider=ollama; model={}; caption_chars={}",
+                    "duration_ms={}; provider={}; model={}; caption_chars={}",
                     elapsed_ms(&caption_started_at),
+                    remote_flags.caption_provider.as_str(),
                     model,
                     caption_text.chars().count()
                 )),
@@ -456,6 +561,13 @@ pub(super) async fn unload_group_endpoints(
         if endpoint.group != group {
             continue;
         }
+        if endpoint.service == "openai" {
+            // Nothing to evict: a hosted API holds no local VRAM, and a
+            // llama-server keeps its model for its lifetime (unloading via
+            // router mode is a later step). Never send it the ai-worker
+            // unload call either.
+            continue;
+        }
         if endpoint.service == "ollama" {
             unload_all_ollama_models(http, &endpoint.url).await;
         } else {
@@ -482,6 +594,10 @@ pub(super) async fn pause_for_interactive_gpu(
     http: &reqwest::Client,
     flags: &RemoteFlags,
 ) {
+    if !flags.active_group_is_local_resource {
+        // A hosted API: there is no GPU to hand over to the chat turn.
+        return;
+    }
     let group = flags.active_group.as_str();
     if !backend.gpu_priority_active(group).await {
         return;
@@ -588,37 +704,55 @@ pub(super) async fn process_ollama_batch(
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
+    use crate::common::config::LlmProvider;
     let caption_selection = if remote_flags.image_ai_processing_enabled {
-        select_caption_model(
-            ollama_client,
-            &remote_flags.ollama_base_url,
-            &remote_flags.ollama_chat_model,
-            &remote_flags.ollama_vision_model,
-        )
-        .await
+        select_caption_model(ollama_client, remote_flags).await
     } else {
         CaptionModelSelection {
             model: None,
             warnings: Vec::new(),
         }
     };
+    let captions_on_ollama = remote_flags.caption_provider == LlmProvider::Ollama;
+    let caption_service = remote_flags.caption_provider.service();
+    let caption_base_url = match remote_flags.caption_provider {
+        LlmProvider::Ollama => remote_flags.ollama_base_url.clone(),
+        LlmProvider::OpenAi => remote_flags.openai.base_url.clone(),
+    };
     // Clear anything resident (e.g. the chat model) before captioning.
-    if caption_selection.model.is_some() {
+    if caption_selection.model.is_some() && captions_on_ollama {
         unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
+    }
+    if let Some(model) = caption_selection.model.as_deref() {
+        if !captions_on_ollama && remote_flags.openai.looks_remote() {
+            // Every image and video frame in this batch leaves the machine
+            // and is billed (openai-compatible-chat-provider-2026-09-19.md §10-3).
+            tracing::warn!(
+                items = tasks.len(),
+                model,
+                endpoint = %remote_flags.openai.base_url,
+                "caption batch is sending images to an external API"
+            );
+        }
     }
 
     for (index, task) in tasks.iter().enumerate() {
-        // Ollama がバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        // キャプション先がバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if caption_selection.model.is_some()
             && !service_reachable(
                 ollama_client,
                 &backend.ai_token,
-                "ollama",
-                &remote_flags.ollama_base_url,
+                caption_service,
+                &caption_base_url,
             )
             .await
         {
-            release_batch(backend, &tasks[index..], "ollama became unreachable").await;
+            release_batch(
+                backend,
+                &tasks[index..],
+                &format!("{caption_service} became unreachable"),
+            )
+            .await;
             return;
         }
         let (file_uuid, filename, path) = child_payload_fields(task);
@@ -722,7 +856,7 @@ pub(super) async fn process_ollama_batch(
         }
     }
 
-    if caption_selection.model.is_some() {
+    if caption_selection.model.is_some() && captions_on_ollama {
         unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
     }
 }
