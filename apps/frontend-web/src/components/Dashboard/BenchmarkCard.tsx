@@ -2,7 +2,6 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Activity, Cpu, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useIsMobile } from '../../hooks/useIsMobile';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
 type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
@@ -125,7 +124,6 @@ const BenchmarkCard: React.FC<{
     completedCount: number;
 }> = ({ items, overallLabel, completedCount }) => {
     const { t } = useTranslation();
-    const isMobile = useIsMobile();
     const benchmarkPerformanceLabels = [
         t('dashboard.benchmarks.performance.slow'),
         t('dashboard.benchmarks.performance.normal'),
@@ -192,11 +190,9 @@ const BenchmarkCard: React.FC<{
                 maxWidth: '100%',
             }}
         >
-            <div
+            <div className="bench-head"
                 style={{
                     display: 'flex',
-                    flexDirection: isMobile ? 'column' : 'row',
-                    alignItems: isMobile ? 'stretch' : 'flex-start',
                     justifyContent: 'space-between',
                     gap: 'var(--space-5)',
                     flexWrap: 'wrap',
@@ -287,12 +283,11 @@ const BenchmarkCard: React.FC<{
                                     <span
                                         title={item.backend}
                                         aria-label={item.backend}
-                                        className="ui-text-ellipsis"
+                                        className="ui-text-ellipsis bench-name"
                                         style={{
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: 'var(--space-3)',
-                                            maxWidth: isMobile ? '100%' : '180px',
                                             padding: 'var(--space-2) var(--space-4)',
                                             borderRadius: 'var(--radius-pill)',
                                             background: devicePalette?.background,
@@ -342,7 +337,7 @@ const BenchmarkCard: React.FC<{
                                 {item.binary && (
                                     <span
                                         title={item.binary}
-                                        className="ui-text-ellipsis"
+                                        className="ui-text-ellipsis bench-binary"
                                         style={{
                                             fontSize: 'var(--text-1)',
                                             fontWeight: 'var(--weight-bold)',
@@ -352,14 +347,13 @@ const BenchmarkCard: React.FC<{
                                             border: '1px solid var(--border-color)',
                                             borderRadius: 'var(--radius-pill)',
                                             padding: 'var(--space-2) var(--space-4)',
-                                            maxWidth: isMobile ? '100%' : '220px',
                                         }}
                                     >
                                         {formatBinaryLabel(item.binary)}
                                     </span>
                                 )}
                                 {typeof item.duration_ms === 'number' && (
-                                    <span style={{
+                                    <span className="bench-value" style={{
                                         fontSize: 'var(--text-1)',
                                         fontWeight: 'var(--weight-bold)',
                                         letterSpacing: '0.04em',
@@ -369,13 +363,12 @@ const BenchmarkCard: React.FC<{
                                         borderRadius: 'var(--radius-pill)',
                                         padding: 'var(--space-2) var(--space-4)',
                                         whiteSpace: 'nowrap',
-                                        maxWidth: isMobile ? '100%' : undefined,
                                     }}>
                                         {formatBenchmarkDuration(item.duration_ms)}
                                     </span>
                                 )}
                                 {typeof item.metric_value === 'number' && item.metric_label && (
-                                    <span style={{
+                                    <span className="bench-value" style={{
                                         fontSize: 'var(--text-1)',
                                         fontWeight: 'var(--weight-bold)',
                                         letterSpacing: '0.04em',
@@ -385,7 +378,6 @@ const BenchmarkCard: React.FC<{
                                         borderRadius: 'var(--radius-pill)',
                                         padding: 'var(--space-2) var(--space-4)',
                                         whiteSpace: 'nowrap',
-                                        maxWidth: isMobile ? '100%' : undefined,
                                     }}>
                                         {item.metric_value.toFixed(1)} {item.metric_label}
                                     </span>

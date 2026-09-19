@@ -3687,6 +3687,109 @@ input:checked+.slider:before {
 }
 
 /* ---------------------------------------------------------------------------
+   Dashboard: layout that follows the viewport (see the photo section above
+   for why; moved 2026-09-19).
+   --------------------------------------------------------------------------- */
+
+.dash-card-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+}
+
+.bench-head {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.bench-name {
+  max-width: 180px;
+}
+
+.bench-binary {
+  max-width: 220px;
+}
+
+.treemap-card {
+  min-height: 700px;
+}
+
+.treemap-crumb {
+  max-width: none;
+}
+
+.treemap-canvas {
+  min-height: 500px;
+}
+
+.treemap-legend {
+  flex-direction: row;
+  align-items: center;
+}
+
+.treemap-legend-row {
+  flex-direction: row;
+  gap: var(--space-6);
+  align-items: center;
+}
+
+.treemap-legend-note {
+  justify-content: center;
+}
+
+
+
+@media (max-width: 768px) {
+  .dash-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bench-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bench-name {
+    max-width: 100%;
+  }
+
+  .bench-binary {
+    max-width: 100%;
+  }
+
+  .bench-value {
+    max-width: 100%;
+  }
+
+  .treemap-card {
+    min-height: 500px;
+  }
+
+  .treemap-crumb {
+    max-width: 180px;
+  }
+
+  .treemap-canvas {
+    min-height: 300px;
+  }
+
+  .treemap-legend {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .treemap-legend-row {
+    flex-direction: column;
+    gap: var(--space-3);
+    align-items: flex-start;
+  }
+
+  .treemap-legend-note {
+    justify-content: flex-start;
+  }
+
+
+}
+
+/* ---------------------------------------------------------------------------
    Placeholder for a viewer whose third-party host is turned off or missing.
    Rendered by components/common/ExternalServiceUnavailable.tsx.
    --------------------------------------------------------------------------- */

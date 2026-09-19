@@ -46,7 +46,7 @@
 | 3a | `isMobile` の塗りを class + `@media` に —— エクスプローラ (`ExplorerToolbar` / `Breadcrumbs` / `FileDetailsSidebar` / `FileList` / `FileGrid` / `FileExplorer`) | 約 15 宣言 | ✅ 2026-09-19 |
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | ✅ 2026-09-19 |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | ✅ 2026-09-19 |
-| 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | |
+| 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | ✅ 2026-09-19 |
 | 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | |
 | 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.ui-menu-row` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 22 箇所 | |
 | 5 | `remaining.md` (到達点・機構表・決着済み判断) と `docs/AI/README.md` を更新、監査文書を `done/` へ | 文書 | |
@@ -172,6 +172,12 @@ prop を外してクラスにした。**`useIsMobile` の購読が 2 つ消え�
 どちらも塗りしか残っていなかった)。`Settings` は `!isMobile && <戻るボタン>` の挙動が残るので保持。
 `Settings` の `cardPadding` は `16px` / `24px` の生 px で、`dimensionScale` の視界外 (変数) だった。
 合成ページ全件: `checked 110 element×widths, DIFFERENT: 0`。実画面の設定タブ 3 幅 × 2 テーマ: 差分 0。
+
+**✅ 3d (2026-09-19)**。ダッシュボードは **12 要素 / 17 宣言** (`.dash-card-grid` / `.bench-*` 4 / `.treemap-*` 6)。
+`useIsMobile` の購読が **`Dashboard` と `BenchmarkCard` から消えた** (`StorageTreemap` は凡例の区切り点を
+`!isMobile &&` で出し分けるので保持)。合成 24 element×widths DIFFERENT 0。実画面の
+ダッシュボード 3 幅 × 2 テーマ: 段 2 で消えた `header` の 20px 以外に差分なし
+(480px dark にだけ出る幅 6 件は CPU / メモリの数字が変わったもの —— class も style も無い要素で、light 側には出ない)。
 
 ### 段 4. 語彙の drift 2 件
 

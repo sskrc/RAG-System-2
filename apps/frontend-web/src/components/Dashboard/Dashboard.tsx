@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { api, apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { useIsMobile } from '../../hooks/useIsMobile';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
@@ -300,8 +299,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         office: 'down' as 'operational' | 'down' | 'unauthorized' | 'not_configured',
         officeError: undefined as string | undefined
     });
-
-    const isMobile = useIsMobile();
     const isAdmin = user?.is_admin === true;
     const hasObjectBackend = config?.has_object_backend !== false;
     const aiHardwareDevice = status?.models?.chat?.device || status?.models?.caption?.device || status?.models?.embedding?.device;
@@ -1075,7 +1072,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 'var(--space-8)', minWidth: 0 }}>
+            <div className="dash-card-grid" style={{ display: 'grid', gap: 'var(--space-8)', minWidth: 0 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', minWidth: 0 }}>
                     {hasObjectBackend && (
                         <div className="glass" style={{ padding: 'var(--space-8)' }}>

@@ -209,12 +209,11 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
            the rectangles on it are pinned dark, for the reason written there.
            Before 2026-09-17 the whole card was pinned, which put a full-width
            black slab in the middle of the light dashboard. */
-        <div className="glass" style={{
+        <div className="glass treemap-card" style={{
             padding: 'var(--pad-panel)',
             display: 'flex',
             flexDirection: 'column',
             gap: 'var(--space-7)',
-            minHeight: isMobile ? '500px' : '700px',
             minWidth: 0,
             width: '100%',
             maxWidth: '100%'
@@ -243,9 +242,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         >
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                                 <Folder size={14} style={{ color: 'var(--warning)', opacity: 0.8 }} />
-                                <span className="ui-text-ellipsis" style={{
+                                <span className="ui-text-ellipsis treemap-crumb" style={{
                                     fontWeight: isLast ? 'var(--weight-bold)' : 'var(--weight-normal)',
-                                    maxWidth: isMobile ? '180px' : 'none',
 }}>{i === 0 ? "/" : node.name}</span>
                             </div>
                             {/* --text-secondary, not --text-muted: the current level's
@@ -274,7 +272,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                 into each fill - so on a light ground the relief inverts and the
                 shapes stop reading. `--media-ground` is the same floor the file
                 viewers put pixels on. */}
-            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: 'var(--media-ground)', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid var(--on-media-border)', boxShadow: 'var(--shadow-ambient)' }}>
+            <div className="treemap-canvas" style={{ position: 'relative', isolation: 'isolate', flex: 1, background: 'var(--media-ground)', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid var(--on-media-border)', boxShadow: 'var(--shadow-ambient)' }}>
                 <AnimatePresence mode="wait">
                     <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} style={{ position: 'absolute', inset: 0 }}>
                         {layoutRects.map((rect, i) => {
@@ -412,34 +410,28 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                 </AnimatePresence>
             </div>
 
-            <div style={{
+            <div className="treemap-legend" style={{
                 fontSize: 'var(--text-2)',
                 color: 'var(--text-muted)',
                 display: 'flex',
-                flexDirection: isMobile ? 'column' : 'row',
                 justifyContent: 'space-between',
-                alignItems: isMobile ? 'stretch' : 'center',
                 gap: 'var(--gap-section)',
                 padding: '0 var(--space-2)'
             }}>
-                <div style={{
+                <div className="treemap-legend-row" style={{
                     display: 'flex',
-                    flexDirection: isMobile ? 'column' : 'row',
-                    gap: isMobile ? 'var(--space-3)' : 'var(--space-6)',
-                    alignItems: isMobile ? 'flex-start' : 'center'
                 }}>
                     <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.storageTreemap.description')}</span>
                     {!isMobile && <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--border-strong)' }} />}
                     <span>{t('dashboard.storageTreemap.totalVisible')}: <b style={{ color: 'var(--text-primary)' }}>{formatBytes(currentNode.size)}</b></span>
                 </div>
-                <div style={{
+                <div className="treemap-legend-note" style={{
                     display: 'flex',
                     gap: 'var(--space-5)',
                     flexWrap: 'wrap',
                     background: 'var(--bg-inset)',
                     padding: 'var(--space-4) var(--space-5)',
-                    borderRadius: 'var(--radius-1)',
-                    justifyContent: isMobile ? 'flex-start' : 'center'
+                    borderRadius: 'var(--radius-1)'
                 }}>
                     {[
                         { label: t('dashboard.storageTreemap.legend.video'), color: '#3b82f6' },
