@@ -47,7 +47,7 @@
 | 3b | 同 —— 写真 (`PhotoExplorer` / `PeopleWorkspace` / `AlbumsView` / `PlacesView` / `PhotoFilterBar` / `PersonMergeModal` / `DuplicateDeleteModal` / `MapAreaPicker`) | 約 60 宣言 | ✅ 2026-09-19 |
 | 3c | 同 —— 設定 (`Settings` / `UnifiedConfigForm` / `ExternalServicesSection` / `ShortcutsDialog`) | 約 55 宣言 | ✅ 2026-09-19 |
 | 3d | 同 —— ダッシュボード (`Dashboard` / `BenchmarkCard` / `StorageTreemap`) | 約 17 宣言 | ✅ 2026-09-19 |
-| 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | |
+| 3e | 同 —— `AIChat` / `SharedView` / `ImageUpscaleModal` (`isCompact = useIsMobile()`) | 約 55 宣言 | ✅ 2026-09-19 |
 | 4 | 語彙の drift 2 件: `ExplorerToolbar` のメニュー行 8 → `.ui-menu-row` / 名前が段と食い違うユーティリティ 6 → 消す | 8 + 22 箇所 | |
 | 5 | `remaining.md` (到達点・機構表・決着済み判断) と `docs/AI/README.md` を更新、監査文書を `done/` へ | 文書 | |
 
@@ -178,6 +178,22 @@ prop を外してクラスにした。**`useIsMobile` の購読が 2 つ消え�
 `!isMobile &&` で出し分けるので保持)。合成 24 element×widths DIFFERENT 0。実画面の
 ダッシュボード 3 幅 × 2 テーマ: 段 2 で消えた `header` の 20px 以外に差分なし
 (480px dark にだけ出る幅 6 件は CPU / メモリの数字が変わったもの —— class も style も無い要素で、light 側には出ない)。
+
+**✅ 3e (2026-09-19)**。`AIChat` 9 要素 + 変数 5 本 / `SharedView` 11 要素 / `ImageUpscaleModal` 20 要素
+(`.chat-*` / `.shared-*` / `.upscale-*`)。`AIChat` の変数 5 本のうち 2 本は**生の px で段の外**
+(`chatMessageBubblePadding = isMobile ? '10px 10px' : …` / `chatMessageGap = isMobile ? '10px' : …`)。
+変数は `dimensionScale` の視界外なので生き残っていた。段の規約どおり箱は下に丸めて 8px (`--space-4`) にした
+—— **モバイルのチャット吹き出しの padding と行の gap が 2px 縮む**。この段で描画が変わるのはここだけ。
+`useIsMobile` は 3 つとも残る (アイコン `size` / `!isMobile &&` の出し分け)。
+合成 86 element×widths DIFFERENT 0 (丸めた 2 箇所は新しい値で比較)。実画面のチャットタブ: 段 2 の `header` 以外に差分なし。
+`styleConventions` が 2 回落ちた —— インラインの `border` shorthand をクラスの `border-radius` の潰しと判定する
+(接頭辞一致)。どちらも静的だったので `border` もクラスへ。
+
+**段 3 全体**: 画面幅の三項は **200 → 0** (`isMobile` 168 + `isCompact` 32、変数経由の 12 本を含む)。
+`useIsMobile()` の購読は **12 → 6** (残る 6 は全部挙動: `FileExplorer` / `PhotoExplorer` / `Settings` /
+`StorageTreemap` / `AIChat` / `SharedView` / `ImageUpscaleModal` ... のうち塗り専用だった
+`ShortcutsDialog` / `UnifiedConfigForm` / `Dashboard` / `BenchmarkCard` の 4 つと `Breadcrumbs` ほか
+props 6 本が消えた)。新しいクラスは約 170、`index.css` は 3,204 → 約 4,240 行。
 
 ### 段 4. 語彙の drift 2 件
 

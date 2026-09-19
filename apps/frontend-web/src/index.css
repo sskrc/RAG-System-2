@@ -3790,6 +3790,401 @@ input:checked+.slider:before {
 }
 
 /* ---------------------------------------------------------------------------
+   Chat, the shared-link page and the upscale dialog: layout that follows the
+   viewport (see the photo section above for why; moved 2026-09-19). The
+   upscale dialog used the same breakpoint under the name `isCompact`.
+   --------------------------------------------------------------------------- */
+
+.chat-panel {
+  width: 34rem;
+}
+
+.chat-result-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chat-image-results {
+  gap: var(--space-4);
+}
+
+.chat-image-grid {
+  gap: var(--space-4);
+}
+
+.chat-image-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.chat-thread {
+  gap: var(--space-7);
+  padding: var(--space-8);
+}
+
+/* One message row (avatar + bubble); its phone gap was a `10px` variable and
+   now sits on the scale, rounded down like the bubble's padding. */
+.chat-message {
+  gap: var(--space-6);
+}
+
+.chat-composer {
+  padding: var(--space-8);
+}
+
+.chat-bubble-wrap {
+  max-width: 85%;
+}
+
+.chat-bubble {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-4);
+  padding: var(--space-5) var(--space-6);
+}
+
+.shared-header {
+  padding: var(--space-6) var(--space-8) 0;
+}
+
+.shared-tab {
+  padding: var(--space-5) var(--space-6);
+}
+
+.shared-body {
+  padding: var(--space-9) var(--space-8) var(--space-9);
+}
+
+.shared-folder-layout {
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  gap: var(--space-10);
+}
+
+.shared-folder-icon {
+  width: 72px;
+  height: 72px;
+}
+
+.shared-download-block {
+  max-width: 420px;
+  margin-left: auto;
+}
+
+.shared-download-button {
+  padding: var(--space-6) var(--space-7);
+}
+
+.shared-download-note {
+  padding: var(--space-1) var(--space-2) 0;
+}
+
+.shared-drop-overlay {
+  inset: 72px 24px 24px;
+}
+
+.shared-status {
+  padding: var(--space-10);
+}
+
+.shared-empty {
+  padding: var(--space-12) 0;
+}
+
+.upscale-backdrop {
+  padding: var(--space-8);
+}
+
+.upscale-dialog {
+  width: min(920px, 100%);
+  max-height: min(92vh, 940px);
+}
+
+.upscale-head {
+  padding: var(--space-7) var(--space-8);
+}
+
+.upscale-icon {
+  width: 42px;
+  height: 42px;
+}
+
+.upscale-title {
+  font-size: var(--text-5);
+}
+
+.upscale-subtitle {
+  font-size: var(--text-3);
+}
+
+.upscale-body {
+  grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.08fr);
+  gap: var(--space-7);
+  padding: var(--space-8);
+}
+
+.upscale-panel {
+  padding: var(--space-6);
+}
+
+.upscale-panel-head {
+  align-items: center;
+}
+
+.upscale-preview {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-4);
+}
+
+.upscale-row {
+  align-items: center;
+  flex-direction: row;
+}
+
+.upscale-row--baseline {
+  align-items: baseline;
+  flex-direction: row;
+}
+
+.upscale-stage {
+  min-height: 320px;
+}
+
+.upscale-option {
+  padding: var(--space-5) var(--space-6);
+}
+
+.upscale-option-label {
+  font-size: var(--text-4);
+}
+
+.upscale-foot {
+  padding: var(--space-7) var(--space-8);
+  align-items: center;
+  flex-direction: row;
+}
+
+.upscale-actions {
+  flex-direction: row;
+  width: auto;
+}
+
+.upscale-action {
+  min-width: 104px;
+  width: auto;
+}
+
+.upscale-action--wide {
+  min-width: 144px;
+  width: auto;
+}
+
+.upscale-action--primary {
+  min-width: 132px;
+  width: auto;
+}
+
+/* Chat message row: avatar and bubble. The bubble's phone padding was `10px`,
+   written in a variable the dimension scale could not see; it now sits on the
+   scale (8px), rounded down the way the scale rounds boxes. */
+.chat-avatar {
+  width: 32px;
+  height: 32px;
+}
+
+.chat-image-grid {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+@media (max-width: 768px) {
+  .chat-panel {
+    width: 100%;
+  }
+
+  .chat-result-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-image-results {
+    gap: var(--space-3);
+  }
+
+  .chat-image-grid {
+    gap: var(--space-1);
+  }
+
+  .chat-image-frame {
+    aspect-ratio: 1 / 1;
+  }
+
+  .chat-thread {
+    gap: var(--space-6);
+    padding: var(--space-5);
+  }
+
+  .chat-message {
+    gap: var(--space-4);
+  }
+
+  .chat-composer {
+    padding: var(--space-5);
+  }
+
+  .chat-bubble-wrap {
+    max-width: 100%;
+  }
+
+  .chat-bubble {
+    border-radius: var(--radius-3);
+    padding: var(--space-4);
+  }
+
+  .shared-header {
+    padding: var(--space-5) var(--space-5) 0;
+  }
+
+  .shared-tab {
+    padding: var(--space-5);
+  }
+
+  .shared-body {
+    padding: var(--space-6) var(--space-5) var(--space-7);
+  }
+
+  .shared-folder-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-7);
+  }
+
+  .shared-folder-icon {
+    width: 56px;
+    height: 56px;
+  }
+
+  .shared-download-block {
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .shared-download-button {
+    padding: var(--space-6);
+  }
+
+  .shared-download-note {
+    padding: 0;
+  }
+
+  .shared-drop-overlay {
+    inset: 64px 12px 12px;
+  }
+
+  .shared-status {
+    padding: var(--space-7) var(--space-5);
+  }
+
+  .shared-empty {
+    padding: var(--space-11) 0;
+  }
+
+  .upscale-backdrop {
+    padding: var(--space-4);
+  }
+
+  .upscale-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .upscale-head {
+    padding: var(--space-6);
+  }
+
+  .upscale-icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .upscale-title {
+    font-size: var(--text-4);
+  }
+
+  .upscale-subtitle {
+    font-size: var(--text-2);
+  }
+
+  .upscale-body {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+    padding: var(--space-6);
+  }
+
+  .upscale-panel {
+    padding: var(--space-5);
+  }
+
+  .upscale-panel-head {
+    align-items: flex-start;
+  }
+
+  .upscale-preview {
+    border-radius: var(--radius-3);
+  }
+
+  .upscale-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .upscale-row--baseline {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .upscale-stage {
+    min-height: 220px;
+  }
+
+  .upscale-option {
+    padding: var(--space-5);
+  }
+
+  .upscale-option-label {
+    font-size: var(--text-3);
+  }
+
+  .upscale-foot {
+    padding: var(--space-6);
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .upscale-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .upscale-action {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .upscale-action--wide {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .upscale-action--primary {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .chat-avatar {
+    width: 28px;
+    height: 28px;
+  }
+
+  .chat-image-grid {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Placeholder for a viewer whose third-party host is turned off or missing.
    Rendered by components/common/ExternalServiceUnavailable.tsx.
    --------------------------------------------------------------------------- */

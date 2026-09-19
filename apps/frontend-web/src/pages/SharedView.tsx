@@ -841,10 +841,9 @@ const SharedView: React.FC = () => {
                 flexDirection: 'column',
                 overflow: 'hidden'
             }}>
-                <header
+                <header className="shared-header"
                     style={{
                         flexShrink: 0,
-                        padding: isMobile ? 'var(--space-5) var(--space-5) 0' : 'var(--space-6) var(--space-8) 0',
                         borderBottom: '1px solid var(--border-color)',
                         background: 'var(--panel-bg)',
                         backdropFilter: 'blur(18px)',
@@ -883,7 +882,7 @@ const SharedView: React.FC = () => {
                         {sharedPages.map((page, index) => {
                             const isActive = activePage === index;
                             return (
-                                <button
+                                <button className="shared-tab"
                                     key={page.key}
                                     onClick={() => navigateToPage(index)}
                                     aria-selected={isActive}
@@ -894,7 +893,6 @@ const SharedView: React.FC = () => {
                                         borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
                                         borderTopLeftRadius: 'var(--radius-3)',
                                         borderTopRightRadius: 'var(--radius-3)',
-                                        padding: isMobile ? 'var(--space-5)' : 'var(--space-5) var(--space-6)',
                                         background: isActive ? 'var(--accent-soft)' : 'transparent',
                                         color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
                                         fontSize: 'var(--text-3)',
@@ -935,7 +933,7 @@ const SharedView: React.FC = () => {
                             overflow: 'hidden'
                         }}
                     >
-                        <div style={{ position: 'relative', height: '100%', overflowY: 'auto', padding: isMobile ? 'var(--space-6) var(--space-5) var(--space-7)' : 'var(--space-9) var(--space-8) var(--space-9)' }}>
+                        <div className="shared-body" style={{ position: 'relative', height: '100%', overflowY: 'auto' }}>
                             <div
                                 aria-hidden="true"
                                 style={{
@@ -950,7 +948,7 @@ const SharedView: React.FC = () => {
                                     opacity: 0.85
                                 }}
                             />
-                            <motion.div
+                            <motion.div className="shared-folder-layout"
                                 initial={{ opacity: 0, y: 12 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 style={{
@@ -958,8 +956,6 @@ const SharedView: React.FC = () => {
                                     maxWidth: '1180px',
                                     margin: '0 auto',
                                     display: 'grid',
-                                    gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.2fr) minmax(280px, 0.8fr)',
-                                    gap: isMobile ? 'var(--space-7)' : 'var(--space-10)',
                                     alignItems: 'center',
                                     position: 'relative',
                                     zIndex: 1
@@ -967,7 +963,7 @@ const SharedView: React.FC = () => {
                             >
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap-section)' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0 }}>
-                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'var(--accent-soft)', borderRadius: 'var(--radius-5)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
+                                        <div className="shared-folder-icon" style={{ background: 'var(--accent-soft)', borderRadius: 'var(--radius-5)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
                                         </div>
                                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -1006,17 +1002,17 @@ const SharedView: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: 'var(--space-5)', maxWidth: isMobile ? 'none' : '420px', marginLeft: isMobile ? 0 : 'auto' }}>
+                                <div className="shared-download-block" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: 'var(--space-5)', }}>
                                     <button
                                         onClick={handleDownload}
-                                        className="ui-primary-action"
-                                        style={{ width: '100%', padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', borderRadius: 'var(--radius-4)', boxShadow: 'var(--shadow-md)' }}
+                                        className="ui-primary-action shared-download-button"
+                                        style={{ width: '100%', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', borderRadius: 'var(--radius-4)', boxShadow: 'var(--shadow-md)' }}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
                                     </button>
 
-                                    <div style={{ padding: isMobile ? '0' : 'var(--space-1) var(--space-2) 0', color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
+                                    <div className="shared-download-note" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
                                         {info?.is_dir
                                             ? 'ファイルタブで中身を確認し、写真が有効なら写真タブで見られます。'
                                             : 'ダウンロード後はそのまま開けます。'}
@@ -1148,10 +1144,9 @@ const SharedView: React.FC = () => {
                             />
 
                             {dragUploadActive && (
-                                <div
+                                <div className="shared-drop-overlay"
                                     style={{
                                         position: 'absolute',
-                                        inset: isMobile ? '64px 12px 12px' : '72px 24px 24px',
                                         border: '2px dashed var(--accent-border)',
                                         borderRadius: 'var(--radius-3)',
                                         background: 'var(--accent-soft)',
@@ -1288,7 +1283,7 @@ const SharedView: React.FC = () => {
     }
 
     return (
-        <div className="status-pane status-pane--stacked" style={{ padding: isMobile ? 'var(--space-7) var(--space-5)' : 'var(--space-10)' }}>
+        <div className="status-pane status-pane--stacked shared-status">
             <div style={{ width: '100%', maxWidth: '800px', background: 'var(--surface-color)', borderRadius: 'var(--radius-5)', padding: 'var(--pad-card)', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}>
                 {info?.mime_type?.startsWith('image/') ? (
                     <img
@@ -1302,7 +1297,7 @@ const SharedView: React.FC = () => {
                         }}
                     />
                 ) : (
-                    <div style={{ padding: isMobile ? 'var(--space-11) 0' : 'var(--space-12) 0', display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: 'var(--space-7)' }}>
+                    <div className="shared-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: 'var(--space-7)' }}>
                         <FileIcon size={isMobile ? 64 : 80} strokeWidth={1} opacity={0.3} />
                         <div style={{ textAlign: 'center' }}>
                             <p style={{ margin: '0 0 var(--space-4) 0', fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-secondary)' }}>{ui.actions.noPreview}</p>

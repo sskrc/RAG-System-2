@@ -124,13 +124,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     }, []);
 
     const isMobile = useIsMobile();
-    const chatMessagePadding = isMobile ? '12px' : '24px';
-    const chatMessageGap = isMobile ? '10px' : '16px';
-    const chatMessageAvatarSize = isMobile ? '28px' : '32px';
-    const chatMessageBubblePadding = isMobile ? '10px 10px' : '12px 16px';
-    const searchImageGridColumns = isMobile
-        ? 'repeat(auto-fit, minmax(56px, 1fr))'
-        : 'repeat(auto-fit, minmax(160px, 1fr))';
 
     useEffect(() => {
         stoppedTextRef.current = t('chat.stopped');
@@ -1603,7 +1596,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const expanded = expandedThinking.has(index);
         const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
         return (
-            <div
+            <div className="chat-panel"
                 role="button"
                 tabIndex={0}
                 aria-expanded={expanded}
@@ -1616,7 +1609,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     }
                 }}
                 style={{
-                    width: isMobile ? '100%' : '34rem',
                     maxWidth: '100%',
                     boxSizing: 'border-box',
                     color: 'var(--text-primary)',
@@ -1871,14 +1863,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             : [];
         if (visibleSections.length === 0) return null;
         return (
-            <div
+            <div className="chat-result-grid"
                 style={{
                     border: '1px solid var(--border-color)',
                     background: 'var(--surface-color)',
                     borderRadius: 'var(--radius-2)',
                     padding: 'var(--space-5)',
                     display: 'grid',
-                    gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
                     gap: 'var(--space-5)',
                 }}
             >
@@ -1914,7 +1905,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             const expanded = expandedTraceThinking.has(key);
             const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
             return (
-                <div
+                <div className="chat-panel"
                     key={`thinking-${trace.step ?? 'x'}-${traceIndex}`}
                     role="button"
                     tabIndex={0}
@@ -1928,7 +1919,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         }
                     }}
                     style={{
-                        width: isMobile ? '100%' : '34rem',
                         maxWidth: '100%',
                         boxSizing: 'border-box',
                         color: 'var(--text-primary)',
@@ -2204,12 +2194,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const renderSearchImages = (trace: ToolTraceItem) => {
             if (!trace.images || trace.images.length === 0) return null;
             return (
-                <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: isMobile ? 'var(--space-3)' : 'var(--space-4)', width: '100%', minWidth: 0 }}>
+                <div className="chat-image-results" style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         <ImageIcon size={13} />
                         <span>{t('chat.toolTrace.images')}</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: searchImageGridColumns, gap: isMobile ? 'var(--space-1)' : 'var(--space-4)', width: '100%', minWidth: 0 }}>
+                    <div className="chat-image-grid" style={{ display: 'grid', width: '100%', minWidth: 0 }}>
                         {trace.images.map((image, imageIndex) => {
                             const previewSource = image.thumbnail_url || image.image_url;
                             const targetUrl = image.page_url || image.image_url;
@@ -2234,7 +2224,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         width: '100%',
                                     }}
                                 >
-                                    <div style={{ position: 'relative', aspectRatio: isMobile ? '1 / 1' : '4 / 3', background: 'var(--surface-color)' }}>
+                                    <div className="chat-image-frame" style={{ position: 'relative', background: 'var(--surface-color)' }}>
                                         {previewSource ? (
                                             <img
                                                 src={previewSource}
@@ -2663,17 +2653,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
 
-                <div
+                <div className="chat-thread"
                     ref={scrollRef}
                     onScroll={handleMessagesScroll}
                     style={{
                         flex: 1,
                         minHeight: 0,
                         overflowY: 'auto',
-                        padding: chatMessagePadding,
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: isMobile ? 'var(--space-6)' : 'var(--space-7)',
                         overscrollBehaviorY: 'contain',
                         WebkitOverflowScrolling: 'touch',
                     }}
@@ -2681,18 +2669,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     {messages.map((msg, i) => (
                         <motion.div
                             key={i}
+                            className="chat-message"
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             style={{
                                 display: 'flex',
-                                gap: chatMessageGap,
                                 flexDirection: msg.role === 'assistant' ? 'row' : 'row-reverse',
                                 alignItems: 'flex-start'
                             }}
                         >
-                            <div style={{
-                                width: chatMessageAvatarSize,
-                                height: chatMessageAvatarSize,
+                            <div className="chat-avatar" style={{
                                 borderRadius: 'var(--radius-2)',
                                 background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)',
                                 display: 'flex',
@@ -2711,11 +2697,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <User size={isMobile ? 14 : 16} />
                                 )}
                             </div>
-                            <div
+                            <div className="chat-bubble-wrap"
                                 style={{
                                     flex: '0 1 auto',
                                     minWidth: 0,
-                                    maxWidth: isMobile ? '100%' : '85%',
                                     width: 'fit-content',
                                     display: 'flex',
                                     flexDirection: 'column',
@@ -2724,15 +2709,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 }}
                             >
                                 <div
-                                    className="markdown-content"
+                                    className="markdown-content chat-bubble"
                                     style={{
                                         display: 'inline-block',
                                         width: 'fit-content',
                                         maxWidth: '100%',
-                                        padding: chatMessageBubblePadding,
-                                        borderRadius: isMobile ? 'var(--radius-3)' : 'var(--radius-4)',
                                         background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
-                                        border: '1px solid var(--border-color)',
                                         fontSize: 'var(--text-3)',
                                         lineHeight: 'var(--leading-normal)',
                                         minWidth: 0,
@@ -2766,7 +2748,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     ))}
                 </div>
 
-                <div style={{ padding: chatMessagePadding, borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
+                <div className="chat-composer" style={{ borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
                     <AnimatePresence>
                         {(attachments.length > 0 || attachmentNotice) && (
                             <motion.div
