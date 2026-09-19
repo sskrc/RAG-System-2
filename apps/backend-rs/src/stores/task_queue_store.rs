@@ -167,47 +167,102 @@ impl TaskQueueStore {
     }
 
     /// Claim the oldest available task from the given queues (priority = the
-    /// order of `queues`). Expired leases are reclaimed first, so a crashed
-    /// consumer's tasks flow back automatically.
+    /// order of `queues`). Expired leases are reclaimed when nothing is
+    /// pending, so a crashed consumer's tasks flow back automatically.
     pub fn claim(
         &self,
         queues: &[String],
         worker: &str,
         lease_seconds: u64,
     ) -> Result<Option<Task>, rusqlite::Error> {
+        let mut claimed = self.claim_up_to(queues, worker, lease_seconds, 1)?;
+        Ok(claimed.pop())
+    }
+
+    /// Claim up to `limit` tasks from one queue in a single transaction.
+    /// A batch consumer used to pay one writer transaction (and one sort) per
+    /// task; 128 claims per batch became 128 transactions
+    /// (efficiency-fixes-2026-09-19.md 段 4).
+    pub fn claim_many(
+        &self,
+        queue: &str,
+        worker: &str,
+        lease_seconds: u64,
+        limit: usize,
+    ) -> Result<Vec<Task>, rusqlite::Error> {
+        self.claim_up_to(
+            std::slice::from_ref(&queue.to_string()),
+            worker,
+            lease_seconds,
+            limit.max(1),
+        )
+    }
+
+    fn claim_up_to(
+        &self,
+        queues: &[String],
+        worker: &str,
+        lease_seconds: u64,
+        limit: usize,
+    ) -> Result<Vec<Task>, rusqlite::Error> {
         if queues.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let now = now_epoch();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
 
-        // Reclaim expired leases; park tasks that keep expiring.
-        tx.execute(
-            "UPDATE task_queue SET status = 'failed', updated_at = ?1,
-                    last_error = COALESCE(last_error, 'lease expired repeatedly')
-             WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2",
-            params![now, DEFAULT_MAX_ATTEMPTS],
-        )?;
-        tx.execute(
-            "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
-                    lease_expires_at = NULL, updated_at = ?1
-             WHERE status = 'running' AND lease_expires_at < ?1",
-            params![now],
-        )?;
+        let mut claimed = Self::claim_in_tx(&tx, queues, worker, lease_seconds, now, limit)?;
+        if claimed.is_empty() {
+            // Nothing pending: this is the moment to give expired leases back
+            // (and park tasks that keep expiring), then look once more. Doing
+            // this on every claim cost two UPDATE statements per call even when
+            // the queue was busy.
+            tx.execute(
+                "UPDATE task_queue SET status = 'failed', updated_at = ?1,
+                        last_error = COALESCE(last_error, 'lease expired repeatedly')
+                 WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2",
+                params![now, DEFAULT_MAX_ATTEMPTS],
+            )?;
+            let reclaimed = tx.execute(
+                "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
+                        lease_expires_at = NULL, updated_at = ?1
+                 WHERE status = 'running' AND lease_expires_at < ?1",
+                params![now],
+            )?;
+            if reclaimed > 0 {
+                claimed = Self::claim_in_tx(&tx, queues, worker, lease_seconds, now, limit)?;
+            }
+        }
+        tx.commit()?;
+        Ok(claimed)
+    }
 
-        let mut claimed: Option<Task> = None;
+    /// The claim itself: oldest pending rows of the first queue that has any,
+    /// marked running for `worker`. Poison rows (unparsable payload) are
+    /// parked and skipped.
+    fn claim_in_tx(
+        tx: &rusqlite::Transaction<'_>,
+        queues: &[String],
+        worker: &str,
+        lease_seconds: u64,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<Task>, rusqlite::Error> {
+        let mut claimed = Vec::new();
         for queue in queues {
-            let row: Option<(String, String)> = tx
-                .query_row(
+            let rows: Vec<(String, String)> = {
+                let mut statement = tx.prepare_cached(
                     "SELECT id, payload FROM task_queue
                      WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
-                     ORDER BY created_at, id LIMIT 1",
-                    params![queue, now],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            if let Some((id, payload)) = row {
+                     ORDER BY created_at, id LIMIT ?3",
+                )?;
+                let mapped = statement.query_map(params![queue, now, limit as i64], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+                mapped.collect::<Result<Vec<_>, _>>()?
+            };
+            for (id, payload) in rows {
                 tx.execute(
                     "UPDATE task_queue SET status = 'running', claimed_by = ?2,
                             attempts = attempts + 1, lease_expires_at = ?3, updated_at = ?4,
@@ -216,24 +271,21 @@ impl TaskQueueStore {
                     params![id, worker, now + lease_seconds as i64, now],
                 )?;
                 match serde_json::from_str::<Task>(&payload) {
-                    Ok(task) => {
-                        claimed = Some(task);
-                        break;
-                    }
+                    Ok(task) => claimed.push(task),
                     Err(error) => {
-                        // Poison message: park it and keep looking.
                         tx.execute(
                             "UPDATE task_queue SET status = 'failed', last_error = ?2,
                                     updated_at = ?3
                              WHERE id = ?1",
                             params![id, format!("unparsable payload: {error}"), now],
                         )?;
-                        continue;
                     }
                 }
             }
+            if !claimed.is_empty() {
+                break;
+            }
         }
-        tx.commit()?;
         Ok(claimed)
     }
 
@@ -923,6 +975,59 @@ mod tests {
             task_type: task_type.to_string(),
             payload: json!({"uuid": id}),
         }
+    }
+
+    #[test]
+    fn claim_query_reads_the_index_in_order_without_a_temp_sort() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let conn = store.reader();
+        let mut statement = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT id, payload FROM task_queue
+                 WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
+                 ORDER BY created_at, id LIMIT ?3",
+            )
+            .unwrap();
+        let plan: Vec<String> = statement
+            .query_map(params!["tasks:x", 0i64, 1i64], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let joined = plan.join(" | ");
+        assert!(
+            joined.contains("idx_task_queue_claim_order"),
+            "plan should use the ordered index: {joined}"
+        );
+        assert!(
+            !joined.contains("TEMP B-TREE"),
+            "plan should not sort: {joined}"
+        );
+    }
+
+    #[test]
+    fn claim_many_takes_a_batch_in_one_transaction_oldest_first() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        for id in ["p1", "p2", "p3"] {
+            store
+                .enqueue("tasks:photo_index", &make_task(id, "photo_index"))
+                .unwrap();
+        }
+        let batch = store
+            .claim_many("tasks:photo_index", "w1", 60, 2)
+            .unwrap();
+        assert_eq!(
+            batch.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["p1", "p2"]
+        );
+        let rest = store
+            .claim_many("tasks:photo_index", "w1", 60, 10)
+            .unwrap();
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].id, "p3");
+        assert!(store
+            .claim_many("tasks:photo_index", "w1", 60, 10)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

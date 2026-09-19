@@ -56,10 +56,12 @@ pub struct ClaimRequest {
 /// the worker's request timeout.
 const MAX_CLAIM_WAIT_SECONDS: u64 = 20;
 
-/// How often a waiting claim re-checks the queue. The queue is local SQLite,
-/// so this is a cheap indexed lookup; a `Notify` woken by `enqueue` would
-/// avoid even that, but every enqueue site would have to signal it.
-const CLAIM_WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// Fallback re-check interval while a claim waits. Enqueues wake the waiter
+/// through `TaskQueue::claim_or_wait`, so this only bounds how long a missed
+/// signal (there should be none) or a delayed retry could sit unnoticed.
+/// It used to be 250 ms of writer transactions, wake or no wake
+/// (efficiency-fixes-2026-09-19.md 段 4).
+const CLAIM_WAIT_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub async fn claim_task(
     headers: HeaderMap,
@@ -78,9 +80,16 @@ pub async fn claim_task(
     );
     let deadline = std::time::Instant::now() + wait;
     loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         match state
             .task_queue
-            .claim(&request.queues, &request.worker_id, lease)
+            .claim_or_wait(
+                &request.queues,
+                &request.worker_id,
+                lease,
+                CLAIM_WAIT_POLL.min(remaining),
+            )
+            .await
         {
             Ok(Some(task)) => {
                 return Json(serde_json::to_value(task).unwrap_or_default()).into_response()
@@ -91,7 +100,6 @@ pub async fn claim_task(
         if std::time::Instant::now() >= deadline {
             return StatusCode::NO_CONTENT.into_response();
         }
-        tokio::time::sleep(CLAIM_WAIT_POLL.min(deadline - std::time::Instant::now())).await;
     }
 }
 

@@ -191,6 +191,50 @@ pub async fn start_thumbnail_worker(
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "thumbnail worker started, listening for FsEvents");
 
+    // The broadcast receiver must never wait on a permit: while it did, a
+    // burst of uploads overflowed the 1,024-slot bus and events were dropped
+    // (`Lagged`). Inodes are handed to a deep mpsc queue and a separate task
+    // pulls them through the semaphore (efficiency-fixes-2026-09-19.md 段 4).
+    let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<u64>(WORK_QUEUE_DEPTH);
+    {
+        let metadata = metadata.clone();
+        let storage = storage.clone();
+        let event_tx = event_tx.clone();
+        tokio::spawn(async move {
+            while let Some(ino) = work_rx.recv().await {
+                let Ok(permit) = semaphore.clone().acquire_owned().await else {
+                    break;
+                };
+                let metadata = metadata.clone();
+                let storage = storage.clone();
+                let event_tx = event_tx.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let Some(inflight) = InflightGuard::claim(ino) else {
+                        tracing::debug!(ino, "thumbnail worker: generation already running");
+                        return;
+                    };
+                    loop {
+                        if let Err(e) = generate_for_inode(
+                            metadata.clone(),
+                            storage.clone(),
+                            &event_tx,
+                            ino,
+                            MediaJobClass::Thumbnail,
+                        )
+                        .await
+                        {
+                            tracing::error!(ino, error = %e, "thumbnail worker failed");
+                        }
+                        if !inflight.take_rerun() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     loop {
         let event = match event_rx.recv().await {
             Ok(event) => event,
@@ -217,38 +261,17 @@ pub async fn start_thumbnail_worker(
             _ => continue,
         };
 
-        let Ok(permit) = semaphore.clone().acquire_owned().await else {
-            break;
-        };
-        let metadata = metadata.clone();
-        let storage = storage.clone();
-        let event_tx = event_tx.clone();
-
-        tokio::spawn(async move {
-            let _permit = permit;
-            let Some(inflight) = InflightGuard::claim(ino) else {
-                tracing::debug!(ino, "thumbnail worker: generation already running");
-                return;
-            };
-            loop {
-                if let Err(e) = generate_for_inode(
-                    metadata.clone(),
-                    storage.clone(),
-                    &event_tx,
-                    ino,
-                    MediaJobClass::Thumbnail,
-                )
-                .await
-                {
-                    tracing::error!(ino, error = %e, "thumbnail worker failed");
-                }
-                if !inflight.take_rerun() {
-                    break;
-                }
-            }
-        });
+        if let Err(error) = work_tx.try_send(ino) {
+            // Full queue: the periodic backfill pass regenerates what this
+            // drops, so shedding here beats stalling the event bus.
+            tracing::warn!(ino, %error, "thumbnail worker work queue is full; dropping event");
+        }
     }
 }
+
+/// Depth of the per-worker hand-off queue between the event bus and the
+/// bounded generation pool.
+const WORK_QUEUE_DEPTH: usize = 8_192;
 
 /// Delay before the first backfill pass, so the event-driven path gets first
 /// refusal on anything that changed while the process was down.

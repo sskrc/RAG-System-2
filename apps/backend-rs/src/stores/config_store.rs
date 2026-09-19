@@ -4,6 +4,13 @@ use std::path::PathBuf;
 
 pub struct ConfigStore {
     path: PathBuf,
+    /// The last `load()` result. `None` = not loaded (or invalidated by
+    /// `save()`); `Some(None)` = loaded, table empty. This process is the
+    /// only writer of the config database, so the cache never goes stale
+    /// behind our back. Before this every `load()` opened a fresh SQLite
+    /// connection and read the whole table — 17 call sites, several of them
+    /// per event or per 2 s tick (efficiency-fixes-2026-09-19.md 段 4).
+    cache: std::sync::RwLock<Option<Option<Config>>>,
 }
 
 /// The system-config database is opened per call with a bare `Connection`
@@ -32,7 +39,10 @@ impl ConfigStore {
             params!["ai_transformers_model_id"],
         )?;
 
-        Ok(Self { path })
+        Ok(Self {
+            path,
+            cache: std::sync::RwLock::new(None),
+        })
     }
 
     pub fn branding_dir(&self) -> PathBuf {
@@ -43,6 +53,25 @@ impl ConfigStore {
     }
 
     pub fn load(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
+        if let Ok(cache) = self.cache.read() {
+            if let Some(cached) = cache.as_ref() {
+                return Ok(cached.clone());
+            }
+        }
+        let loaded = self.load_uncached()?;
+        if let Ok(mut cache) = self.cache.write() {
+            *cache = Some(loaded.clone());
+        }
+        Ok(loaded)
+    }
+
+    fn invalidate_cache(&self) {
+        if let Ok(mut cache) = self.cache.write() {
+            *cache = None;
+        }
+    }
+
+    fn load_uncached(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = open_config_connection(&self.path)?;
         let mut stmt = conn.prepare("SELECT key, value FROM config")?;
         let rows = stmt.query_map([], |row| {
@@ -286,6 +315,7 @@ impl ConfigStore {
         )?;
 
         tx.commit()?;
+        self.invalidate_cache();
         Ok(())
     }
 }

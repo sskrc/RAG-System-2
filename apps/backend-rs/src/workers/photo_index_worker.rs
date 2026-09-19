@@ -1345,21 +1345,20 @@ pub async fn start_photo_index_worker(
 
         // Coordinator / finalize pass: fan assets out into the face / clip
         // queues, or apply the combined result once both models reported.
-        let mut handled = 0usize;
-        while handled < batch_limit {
-            let claimed = match task_queue.claim(
-                std::slice::from_ref(&queue_name),
-                &worker_id,
-                TASK_LEASE_SECONDS,
-            ) {
-                Ok(claimed) => claimed,
-                Err(error) => {
-                    tracing::error!(queue = queue_name, %error, "photo index worker queue error");
-                    break;
-                }
-            };
-            let Some(task) = claimed else { break };
-            handled += 1;
+        // One transaction for the whole batch instead of one claim per task.
+        let coordinator_batch = match task_queue.claim_many(
+            &queue_name,
+            &worker_id,
+            TASK_LEASE_SECONDS,
+            batch_limit,
+        ) {
+            Ok(batch) => batch,
+            Err(error) => {
+                tracing::error!(queue = queue_name, %error, "photo index worker queue error");
+                Vec::new()
+            }
+        };
+        for task in coordinator_batch {
             progressed = true;
             if task.task_type != "photo_index" {
                 let _ = task_queue.fail(&task.id, "unsupported task type", false);
@@ -1404,21 +1403,18 @@ pub async fn start_photo_index_worker(
         // Model queues: one model at a time, with that queue's own slot.
         for model_queue in ["face", "clip"] {
             let queue_key = format!("tasks:{model_queue}");
-            let mut batch: Vec<Task> = Vec::new();
-            while batch.len() < batch_limit {
-                match task_queue.claim(
-                    std::slice::from_ref(&queue_key),
-                    &worker_id,
-                    TASK_LEASE_SECONDS,
-                ) {
-                    Ok(Some(task)) => batch.push(task),
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
-                        break;
-                    }
+            let batch: Vec<Task> = match task_queue.claim_many(
+                &queue_key,
+                &worker_id,
+                TASK_LEASE_SECONDS,
+                batch_limit,
+            ) {
+                Ok(batch) => batch,
+                Err(error) => {
+                    tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
+                    Vec::new()
                 }
-            }
+            };
             if batch.is_empty() {
                 continue;
             }
@@ -1700,7 +1696,9 @@ pub async fn start_photo_index_worker(
         }
 
         if !progressed {
-            sleep(Duration::from_secs(2)).await;
+            // Woken early by any enqueue; the timeout only re-checks the
+            // config gate and expired leases.
+            task_queue.wait_for_work(Duration::from_secs(5)).await;
         }
     }
 }

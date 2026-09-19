@@ -6,5 +6,7 @@
 -- idx_task_queue_claim_order: claim の `ORDER BY created_at, id` を索引順で読めるように
 --        する。従来の idx_task_queue_claim は available_at の範囲条件が先に来るため
 --        毎回 TEMP B-TREE でソートしていた (同 段 4)。
+-- 旧索引は残すと planner がそちらを選び続ける (EXPLAIN で実測) ので落とす。
 ALTER TABLE task_queue ADD COLUMN rerun INTEGER NOT NULL DEFAULT 0;
+DROP INDEX IF EXISTS idx_task_queue_claim;
 CREATE INDEX idx_task_queue_claim_order ON task_queue(status, queue, created_at, id, available_at);

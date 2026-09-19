@@ -32,6 +32,10 @@ const SWEEP_PAGE: usize = 64;
 const SWEEP_STEP_INTERVAL: Duration = Duration::from_millis(200);
 /// Pause after a full pass over every blob.
 const SWEEP_IDLE_INTERVAL: Duration = Duration::from_secs(300);
+/// The resume cursor is persisted every this many pages (a writer
+/// transaction each), not every page; a restart re-checks at most this many
+/// pages of blobs that were already in sync.
+const SWEEP_CURSOR_SAVE_EVERY_PAGES: usize = 16;
 /// How much older than the freshest copy a mirror may be before the sweep
 /// treats it as stale. The API write paths write each pool in the group in
 /// turn, so their mtimes differ by milliseconds; without a tolerance the sweep
@@ -48,6 +52,35 @@ pub fn start_rebuild_worker(
     let event_storage = storage.clone();
     tokio::spawn(async move {
         tracing::info!("mirror sync worker started (event-driven)");
+        // Forward inodes to a separate task so the broadcast receiver never
+        // waits on the blocking copy (efficiency-fixes-2026-09-19.md 段 4).
+        let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<u64>(8_192);
+        {
+            let metadata = event_metadata.clone();
+            let storage = event_storage.clone();
+            tokio::spawn(async move {
+                while let Some(ino) = work_rx.recv().await {
+                    let Some(uuid) = uuid_for_ino(metadata.as_ref(), ino) else {
+                        continue;
+                    };
+                    let storage_for_task = storage.clone();
+                    let copied = tokio::task::spawn_blocking(move || {
+                        sync_mirrors(&storage_for_task, &uuid, true)
+                    })
+                    .await
+                    .unwrap_or(Ok(0));
+                    if let Err(error) = copied {
+                        crate::util::log_structured_error(
+                            metadata.as_ref(),
+                            0,
+                            None,
+                            None,
+                            &format!("Mirror sync failed for ino {}: {}", ino, error),
+                        );
+                    }
+                }
+            });
+        }
         loop {
             let ino = match event_rx.recv().await {
                 Ok(FsEvent::FileCreated { ino, .. }) | Ok(FsEvent::FileModified { ino, .. }) => ino,
@@ -62,32 +95,38 @@ pub fn start_rebuild_worker(
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             };
-            let Some(uuid) = uuid_for_ino(event_metadata.as_ref(), ino) else {
+            // With a single pool per group there is nothing to copy; skip the
+            // inode lookup as well.
+            if !event_storage.has_mirror_groups() {
                 continue;
-            };
-            let storage = event_storage.clone();
-            let copied = tokio::task::spawn_blocking(move || sync_mirrors(&storage, &uuid, true))
-                .await
-                .unwrap_or(Ok(0));
-            if let Err(error) = copied {
-                crate::util::log_structured_error(
-                    event_metadata.as_ref(),
-                    0,
-                    None,
-                    None,
-                    &format!("Mirror sync failed for ino {}: {}", ino, error),
-                );
+            }
+            if let Err(error) = work_tx.try_send(ino) {
+                tracing::warn!(ino, %error, "mirror sync work queue is full; dropping event");
             }
         }
     });
 
     tokio::spawn(async move {
         tracing::info!("mirror sweep worker started (periodic backstop)");
+        let mut pages_since_cursor_save = 0usize;
         loop {
+            // Nothing to mirror with a single pool per group; check again
+            // each idle interval in case pools are added at runtime.
+            if !storage.has_mirror_groups() {
+                tokio::time::sleep(SWEEP_IDLE_INTERVAL).await;
+                continue;
+            }
             let metadata = metadata.clone();
             let storage = storage.clone();
-            let outcome =
-                tokio::task::spawn_blocking(move || sweep_iteration(&metadata, &storage)).await;
+            pages_since_cursor_save += 1;
+            let save_cursor = pages_since_cursor_save >= SWEEP_CURSOR_SAVE_EVERY_PAGES;
+            if save_cursor {
+                pages_since_cursor_save = 0;
+            }
+            let outcome = tokio::task::spawn_blocking(move || {
+                sweep_iteration(&metadata, &storage, save_cursor)
+            })
+            .await;
             match outcome {
                 Ok(Ok(true)) => tokio::time::sleep(SWEEP_STEP_INTERVAL).await,
                 Ok(Ok(false)) => tokio::time::sleep(SWEEP_IDLE_INTERVAL).await,
@@ -213,15 +252,24 @@ fn sync_mirrors(
 fn sweep_iteration(
     metadata: &Arc<dyn MetadataStore + Send + Sync>,
     storage: &Storage,
+    save_cursor: bool,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     // Walk every blob in id order, a page at a time; the cursor survives
-    // restarts in system_kv and wraps around when the end is reached.
-    let last_blob = metadata
-        .get_system_param("rebuild_last_blob")?
-        .filter(|value| !value.is_empty());
+    // restarts in system_kv (persisted every SWEEP_CURSOR_SAVE_EVERY_PAGES
+    // pages) and wraps around when the end is reached.
+    let last_blob = SWEEP_CURSOR
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .or(metadata
+            .get_system_param("rebuild_last_blob")?
+            .filter(|value| !value.is_empty()));
 
     let blobs = metadata.list_blob_ids(last_blob.clone(), SWEEP_PAGE)?;
     if blobs.is_empty() {
+        *SWEEP_CURSOR
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         if last_blob.is_some() {
             metadata.set_system_param("rebuild_last_blob".to_string(), String::new())?;
         }
@@ -243,10 +291,19 @@ fn sweep_iteration(
     }
 
     if let Some(last) = blobs.last() {
-        metadata.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
+        *SWEEP_CURSOR
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(last.clone());
+        if save_cursor {
+            metadata.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
+        }
     }
     Ok(true)
 }
+
+/// In-memory resume point of the sweep; the persisted copy lags by up to
+/// `SWEEP_CURSOR_SAVE_EVERY_PAGES` pages.
+static SWEEP_CURSOR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests {

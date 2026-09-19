@@ -265,6 +265,20 @@ impl Storage {
 
     /// Returns all paths that SHOULD have the file based on where it currently exists.
     /// This keeps rebuilds within groups that already contain the file.
+    /// Whether any pool group has two or more pools, i.e. whether there is
+    /// anything for the mirror sync / sweep to do. With a single pool the
+    /// sweep used to walk every blob (a stat per pool per blob, a writer
+    /// transaction per page) and find nothing to copy, forever
+    /// (efficiency-fixes-2026-09-19.md 段 4).
+    pub fn has_mirror_groups(&self) -> bool {
+        let pools = self.pools.read();
+        let mut per_group = std::collections::HashMap::<&str, usize>::new();
+        for pool in pools.iter() {
+            *per_group.entry(pool.group.as_str()).or_insert(0) += 1;
+        }
+        per_group.values().any(|count| *count >= 2)
+    }
+
     pub fn get_mirrors_for_uuid(&self, uuid: &str) -> Vec<PathBuf> {
         let pools = self.pools.read();
         let mut groups_to_rebuild = std::collections::HashSet::new();

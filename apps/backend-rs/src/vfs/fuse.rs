@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use tracing::instrument;
 
 impl Filesystem for VirtualFS {
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn lookup(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEntry) {
         self.log_read_action(
             req.uid(),
@@ -18,12 +18,12 @@ impl Filesystem for VirtualFS {
         VirtualFS::lookup(self, req, parent, name, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn getattr(&mut self, req: &Request, ino: u64, reply: ReplyAttr) {
         VirtualFS::getattr(self, req, ino, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn setattr(
         &mut self,
         req: &Request,
@@ -49,12 +49,12 @@ impl Filesystem for VirtualFS {
         );
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn readdir(&mut self, req: &Request, ino: u64, fh: u64, offset: i64, reply: ReplyDirectory) {
         VirtualFS::readdir(self, req, ino, fh, offset, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn opendir(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
         VirtualFS::opendir(self, req, ino, flags, reply);
     }
@@ -63,7 +63,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::releasedir(self, req, ino, fh, flags, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn mkdir(
         &mut self,
         req: &Request,
@@ -83,7 +83,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::mkdir(self, req, parent, name, mode, umask, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn rmdir(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         self.log_action(
             req.uid(),
@@ -108,7 +108,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::mknod(self, req, parent, name, mode, umask, rdev, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn create(
         &mut self,
         req: &Request,
@@ -129,7 +129,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::create(self, req, parent, name, mode, umask, flags, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
         // Opening for write is a state change (O_TRUNC, later writes); a
         // read-only open is read-side and only audited at level `all`.
@@ -154,7 +154,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::release(self, req, ino, fh, flags, lock_owner, flush, reply);
     }
 
-    #[instrument(skip(self, req, reply, data))]
+    #[instrument(level = "debug", skip(self, req, reply, data))]
     fn write(
         &mut self,
         req: &Request,
@@ -182,7 +182,7 @@ impl Filesystem for VirtualFS {
         );
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn read(
         &mut self,
         req: &Request,
@@ -243,7 +243,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::fallocate(self, req, ino, fh, offset, length, mode, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn unlink(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         self.log_action(
             req.uid(),
@@ -255,7 +255,7 @@ impl Filesystem for VirtualFS {
         VirtualFS::unlink(self, req, parent, name, reply);
     }
 
-    #[instrument(skip(self, req, reply))]
+    #[instrument(level = "debug", skip(self, req, reply))]
     fn rename(
         &mut self,
         req: &Request,

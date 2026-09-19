@@ -35,22 +35,85 @@ pub fn photo_index_task_id(file_uuid: &str) -> String {
 /// crashes and forced reboots.
 pub struct TaskQueue {
     store: Arc<TaskQueueStore>,
+    /// Woken whenever a row may have become claimable (enqueue, release,
+    /// retry, child completion, rerun). Consumers wait on it instead of
+    /// polling `claim()` — the API long-poll used to run a writer
+    /// transaction every 250 ms while idle (efficiency-fixes-2026-09-19.md 段 4).
+    work_available: tokio::sync::Notify,
 }
 
 impl TaskQueue {
     pub fn new(store: Arc<TaskQueueStore>) -> Self {
-        Self { store }
+        Self {
+            store,
+            work_available: tokio::sync::Notify::new(),
+        }
+    }
+
+    fn signal_work(&self) {
+        self.work_available.notify_waiters();
+    }
+
+    /// Claim once; when the queues are empty, wait up to `timeout` for a
+    /// signal that something was enqueued and try once more. The waiter is
+    /// registered *before* the first claim, so an enqueue that lands between
+    /// the two cannot be missed.
+    pub async fn claim_or_wait(
+        &self,
+        queues: &[String],
+        worker: &str,
+        lease_seconds: u64,
+        timeout: std::time::Duration,
+    ) -> Result<Option<Task>, rusqlite::Error> {
+        let notified = self.work_available.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if let Some(task) = self.store.claim(queues, worker, lease_seconds)? {
+            return Ok(Some(task));
+        }
+        tokio::select! {
+            _ = &mut notified => {}
+            _ = tokio::time::sleep(timeout) => {}
+        }
+        self.store.claim(queues, worker, lease_seconds)
+    }
+
+    /// Sleep up to `timeout`, returning early when work is signalled.
+    pub async fn wait_for_work(&self, timeout: std::time::Duration) {
+        let notified = self.work_available.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        tokio::select! {
+            _ = &mut notified => {}
+            _ = tokio::time::sleep(timeout) => {}
+        }
+    }
+
+    /// See [`TaskQueueStore::claim_many`].
+    pub fn claim_many(
+        &self,
+        queue: &str,
+        worker: &str,
+        lease_seconds: u64,
+        limit: usize,
+    ) -> Result<Vec<Task>, rusqlite::Error> {
+        self.store.claim_many(queue, worker, lease_seconds, limit)
     }
 
     pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
         self.store
-            .enqueue(&queue_name_for_type(&task.task_type), task)
+            .enqueue(&queue_name_for_type(&task.task_type), task)?;
+        self.signal_work();
+        Ok(())
     }
 
     /// See [`TaskQueueStore::enqueue_with_outcome`].
     pub fn enqueue_with_outcome(&self, task: &Task) -> Result<EnqueueOutcome, rusqlite::Error> {
-        self.store
-            .enqueue_with_outcome(&queue_name_for_type(&task.task_type), task)
+        let outcome = self
+            .store
+            .enqueue_with_outcome(&queue_name_for_type(&task.task_type), task)?;
+        self.signal_work();
+        Ok(outcome)
     }
 
     /// See [`TaskQueueStore::is_active`].
@@ -60,7 +123,9 @@ impl TaskQueue {
 
     pub fn enqueue_sync(&self, task: &Task) -> Result<(), rusqlite::Error> {
         self.store
-            .enqueue(&queue_name_for_type(&task.task_type), task)
+            .enqueue(&queue_name_for_type(&task.task_type), task)?;
+        self.signal_work();
+        Ok(())
     }
 
     /// See [`TaskQueueStore::peek`].
@@ -83,7 +148,11 @@ impl TaskQueue {
     /// See [`TaskQueueStore::complete`]; `true` means the task was re-queued
     /// once because a newer enqueue arrived while it ran.
     pub fn complete(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
-        self.store.complete(task_id)
+        let requeued = self.store.complete(task_id)?;
+        if requeued {
+            self.signal_work();
+        }
+        Ok(requeued)
     }
 
     pub fn fail(
@@ -92,11 +161,17 @@ impl TaskQueue {
         error_message: &str,
         requeue: bool,
     ) -> Result<(), rusqlite::Error> {
-        self.store.fail(task_id, error_message, requeue)
+        self.store.fail(task_id, error_message, requeue)?;
+        // A retry is scheduled with a delay; waking now costs one claim that
+        // finds nothing, which is cheaper than a consumer sleeping past it.
+        self.signal_work();
+        Ok(())
     }
 
     pub fn release(&self, task_id: &str, delay_seconds: u64) -> Result<(), rusqlite::Error> {
-        self.store.release(task_id, delay_seconds)
+        self.store.release(task_id, delay_seconds)?;
+        self.signal_work();
+        Ok(())
     }
 
     pub fn heartbeat(
@@ -162,11 +237,15 @@ impl TaskQueue {
         parent_id: &str,
         children: &[(String, Task)],
     ) -> Result<(), rusqlite::Error> {
-        self.store.spawn_children(parent_id, children)
+        let result = self.store.spawn_children(parent_id, children);
+        self.signal_work();
+        result
     }
 
     pub fn complete_child(&self, child_id: &str, result: &str) -> Result<(), rusqlite::Error> {
-        self.store.complete_child(child_id, result)
+        let outcome = self.store.complete_child(child_id, result);
+        self.signal_work();
+        outcome
     }
 
     pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {

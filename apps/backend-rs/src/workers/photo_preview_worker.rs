@@ -194,26 +194,17 @@ pub async fn start_photo_preview_worker(
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "photo preview worker started, listening for PhotoEvents");
 
-    loop {
-        let event = match event_rx.recv().await {
-            Ok(event) => event,
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(skipped, "photo preview worker skipped lagged events");
-                continue;
-            }
-            Err(broadcast::error::RecvError::Closed) => break,
-        };
-
-        match event {
-            FsEvent::PhotoUpdate {
-                event:
-                    PhotoEvent::AssetChanged {
-                        asset_id, reason, ..
-                    },
-            } => {
-                if !should_generate_preview(&reason) {
-                    continue;
-                }
+    // Same shape as the thumbnail worker: the broadcast receiver only
+    // forwards, a separate task takes permits, so a burst cannot lag the bus.
+    let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<i64>(WORK_QUEUE_DEPTH);
+    {
+        let metadata = metadata.clone();
+        let config_store = config_store.clone();
+        let photo_store = photo_store.clone();
+        let storage = storage.clone();
+        let event_tx = event_tx.clone();
+        tokio::spawn(async move {
+            while let Some(asset_id) = work_rx.recv().await {
                 let Ok(permit) = semaphore.clone().acquire_owned().await else {
                     break;
                 };
@@ -238,6 +229,33 @@ pub async fn start_photo_preview_worker(
                     }
                 });
             }
+        });
+    }
+
+    loop {
+        let event = match event_rx.recv().await {
+            Ok(event) => event,
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(skipped, "photo preview worker skipped lagged events");
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        };
+
+        match event {
+            FsEvent::PhotoUpdate {
+                event:
+                    PhotoEvent::AssetChanged {
+                        asset_id, reason, ..
+                    },
+            } => {
+                if !should_generate_preview(&reason) {
+                    continue;
+                }
+                if let Err(error) = work_tx.try_send(asset_id) {
+                    tracing::warn!(asset_id, %error, "photo preview work queue is full; dropping event");
+                }
+            }
             FsEvent::PhotoUpdate {
                 event: PhotoEvent::AssetDeleted { file_uuid, .. },
             } => {
@@ -258,6 +276,10 @@ pub async fn start_photo_preview_worker(
         }
     }
 }
+
+/// Depth of the hand-off queue between the event bus and the bounded
+/// generation pool.
+const WORK_QUEUE_DEPTH: usize = 8_192;
 
 #[cfg(test)]
 mod tests {
