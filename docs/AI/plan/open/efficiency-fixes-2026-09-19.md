@@ -14,7 +14,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 1 | RAG インデックスの重複実行を止める (A-1) | ✅ 2026-09-19 |
 | 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | ✅ 2026-09-19 |
 | 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | ✅ 2026-09-19 |
-| 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | 未着手 |
+| 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | ✅ 2026-09-19 |
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | 未着手 |
 | 6 | N+1 (D) | 未着手 |
 | 7 | ビルド・依存 (E) | 未着手 |
@@ -85,17 +85,23 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 4. 固定費 (B-1〜B-4)
 
-- [ ] **4a `ConfigStore` のキャッシュ**: `RwLock<Option<Arc<Config>>>` を持ち、`load()` はキャッシュがあれば返す。`save()` / 削除系で無効化。
-- [ ] **4b claim の通知化**: `TaskQueue` に `tokio::sync::Notify`。`enqueue` / `spawn_children` / `release` / `fail` / `complete` (rerun) で通知。
+- [x] **4a `ConfigStore` のキャッシュ**: `RwLock<Option<Arc<Config>>>` を持ち、`load()` はキャッシュがあれば返す。`save()` / 削除系で無効化。
+- [x] **4b claim の通知化**: `TaskQueue` に `tokio::sync::Notify`。`enqueue` / `spawn_children` / `release` / `fail` / `complete` (rerun) で通知。
       API の長ポーリング ([`api/tasks.rs:57-94`](../../../../apps/backend-rs/src/api/tasks.rs#L57-L94)) と photo_index_worker のアイドル待ちは
-      `notify` と timeout の `select!`。期限切れ lease の回収は claim ごとではなく 5 秒に 1 回。
-- [ ] **4c claim の ORDER BY**: マイグレーション `0002` で `(status, queue, created_at, id, available_at)` の索引を足し、
-      `EXPLAIN QUERY PLAN` に `TEMP B-TREE` が出ないことをテストで固定。
-- [ ] **4d `claim_many(queue, n)`**: 1 トランザクションで n 件。photo_index_worker のバッチ取得で使う。
-- [ ] **4e rebuild_worker**: ミラーグループに pool が 2 つ以上あるときだけ sweep。cursor の保存は 16 ページに 1 回。
-- [ ] **4f FUSE のログ**: `#[instrument(level = "debug")]`。
-- [ ] **4g recv ループのブロッキング解消**: thumbnail / preview / rebuild は受信を mpsc に退避して別タスクで処理 (Lagged を出さない)。
-- [ ] **4h 検証**: `cargo test --lib`。dev でアイドル時の writer トランザクション数 (`/system/stats` の `writer_wait.acquisitions` の増分 / 分) が下がること。
+      `notify` と timeout の `select!` (`claim_or_wait` / `wait_for_work`。waiter は claim の**前**に登録するので取りこぼさない)。
+      期限切れ lease の回収は「pending が見つからなかったときだけ」に変えた (時間ではなく必要性でゲート。`expired_lease_is_reclaimed` の
+      テスト意味論を保つ)。
+- [x] **4c claim の ORDER BY**: マイグレーション `0002` で `(status, queue, created_at, id, available_at)` の索引を足し、
+      `EXPLAIN QUERY PLAN` に `TEMP B-TREE` が出ないことをテストで固定。**旧索引 `idx_task_queue_claim` は落とす** —
+      両方あると planner は旧索引 + TEMP B-TREE を選び続けた (EXPLAIN で実測)。dev は 0002 適用後に編集したので手で DROP した。
+- [x] **4d `claim_many(queue, n)`**: 1 トランザクションで n 件。photo_index_worker のバッチ取得で使う。
+- [x] **4e rebuild_worker**: ミラーグループに pool が 2 つ以上あるときだけ sweep。cursor の保存は 16 ページに 1 回。
+- [x] **4f FUSE のログ**: `#[instrument(level = "debug")]`。
+- [x] **4g recv ループのブロッキング解消**: thumbnail / preview / rebuild は受信を mpsc に退避して別タスクで処理 (Lagged を出さない)。
+- [x] **4h 検証**: `cargo test --lib` 305 件パス。dev のアイドル時 writer acquisitions: **351/分 → 96/分** (−73%)。
+      `stat` / `ls` を FUSE 経由で叩いても `fs::vfs::fuse` の INFO 行は 0。残る 96/分の大半は RAG ワーカーが 6 キューを
+      **順に** 長ポーリングする構造 (キューごとに claim_or_wait を 1 回ずつ = 20 秒に約 12 txn) で、複数キューを 1 回の
+      claim にまとめるにはワーカー側ループの再設計が要るため見送り (remaining.md へ)。
 
 ## 段 5. メモリ (C-1, C-2)
 
