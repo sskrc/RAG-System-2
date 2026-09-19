@@ -1,0 +1,119 @@
+# 効率性の監査で出た問題を全部直す (2026-09-19)
+
+元の調査: [efficiency-audit-2026-09-19.md](../../research/open/efficiency-audit-2026-09-19.md)。
+項目番号 (A-1 など) はそちらのもの。ここには**どう直すか**と進捗だけを書く。
+
+**順番の理由**: 重複実行 (GPU 時間がそのまま無駄) → イベント経路 → 起動と Python → 固定費 → メモリ → N+1 → ビルド。
+Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo build --release --bin fs` を通し、
+サービスを再起動して実測 (journal / audit_logs / smaps) を取り直してから ✅ を付ける。
+
+## 進捗
+
+| 段 | 内容 | 状態 |
+| --- | --- | --- |
+| 1 | RAG インデックスの重複実行を止める (A-1) | 未着手 |
+| 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | 未着手 |
+| 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | 未着手 |
+| 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | 未着手 |
+| 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | 未着手 |
+| 6 | N+1 (D) | 未着手 |
+| 7 | ビルド・依存 (E) | 未着手 |
+| 8 | 記録 — prs / research と plan を done へ | 未着手 |
+
+---
+
+## 段 1. RAG インデックスの重複実行を止める (A-1)
+
+3 つの原因をそれぞれ塞ぐ (1 つで止まるが、残りは別経路の保険になる)。
+
+- [ ] **1a タスク id を決定的にする**: `rag_index` は `rag_index:<uuid>`。event worker / reconcile / 手動再インデックスの全経路
+      ([`rag_event_worker.rs:389`](../../../../apps/backend-rs/src/workers/rag_event_worker.rs#L389)、
+      [`rag_reconcile_worker.rs:170`](../../../../apps/backend-rs/src/workers/rag_reconcile_worker.rs#L170)、`api/` の再インデックス)。
+- [ ] **1b enqueue の衝突規則を変える** ([`task_queue_store.rs:63-85`](../../../../apps/backend-rs/src/stores/task_queue_store.rs#L63-L85)):
+      `pending` の行には触らない / `running` の行は `rerun = 1` を立てるだけ (実行中の内容が古い可能性があるので、完了時に 1 回だけ pending に戻す) /
+      `failed` の行は復活。`complete()` は `rerun = 1` なら削除せず pending に戻す。列追加はマイグレーション `0002`。
+- [ ] **1c reconcile は既にタスクがあるファイルを飛ばす**: id で `task_queue` を見て、あれば `queued` に数えず skip。
+- [ ] **1d ワーカー側の鮮度チェック**: `metadata/uuid/{uuid}` の応答に `rag_index_state` (status / indexed_size / indexed_mtime_ns) を載せ、
+      ワーカーは `status == ok` かつ size / mtime が一致し、payload に `force` が無ければ SKIP で完了する。
+      手動再インデックスの経路は `force: true` を付ける。
+- [ ] **1e 検証**: `task_queue_store` のテスト (pending に対する enqueue が no-op / running に対する enqueue は rerun / complete が rerun を pending に戻す)、
+      reconcile のテスト (pending があれば skip)。dev で再デプロイし、次の reconcile パスが `queued=0` になること、
+      新規アップロード 1 件の CAPTION が 1 回であることを audit_logs で確認。
+
+## 段 2. イベント経路の重複 (A-2, A-3, A-5)
+
+- [ ] **2a プレビューワーカー** ([`photo_preview_worker.rs`](../../../../apps/backend-rs/src/workers/photo_preview_worker.rs)):
+      `FileCreated / FileModified / Renamed` は `media_kind_for_name` で画像・動画だけに絞ってから permit を取る /
+      3 秒待ちは permit を取る前に / `ensure_cached_photo_preview` の前に fresh かを見て、fresh なら "generating" / "ready" の書き込みも broadcast もしない。
+- [ ] **2b `ensure_media_metadata` の in-flight guard**: uuid 単位の `Mutex<HashSet>` (thumbnail_worker の `InflightGuard` と同型) で、
+      同じファイルのプローブが同時に 2 本走らないようにする。2 本目は 1 本目の完了後に freshness 判定で返る。
+- [ ] **2c サムネイルの向き**: `media_metadata.orientation` があればそれを使い、無いときだけ exiftool
+      ([`files.rs:1620, 1675`](../../../../apps/backend-rs/src/api/files.rs#L1620))。
+- [ ] **2d 起動スキャン** ([`assets.rs:508-570`](../../../../apps/backend-rs/src/api/photos/assets.rs#L508-L570)):
+      既存 asset を uuid で引き、`size / modified_at / virtual_path / filename` が同じなら upsert も `AssetChanged` も出さない。
+- [ ] **2e 検証**: `cargo test --lib`。dev で再起動 → journal の `cached a preview` が起動後に 0、テキストファイル作成でプレビューワーカーが permit を取らない。
+
+## 段 3. 起動ベンチマークと Python ワーカー (A-4, A-6, A-7)
+
+- [ ] **3a 起動ベンチマーク**: 結果スナップショットを `system_kv` に (バイナリ版 + AI 関連設定の署名つきで) 永続化し、
+      起動時は署名が一致するスナップショットが無いときだけ実行、設定保存時は署名が変わったときだけ実行。
+      `RAG_STARTUP_BENCHMARKS` (`auto` 既定 / `always` / `off`) を settings_table に 1 行追加し、`docs/settings-reference.toml` を再生成。
+- [ ] **3b Rust → Python の画像**: face / clip へ送る前に長辺 1536px 以下の JPEG に縮小する。RAG 側の縮小関数を共用。
+- [ ] **3c Python の画像パス** ([`face_worker.py`](../../../../apps/ai-worker/face_worker.py)): JPEG は `Image.draft` で縮小デコード /
+      `convert("RGB")` は読み込み時の 1 回だけ / `register_heif_opener` は import 時の 1 回だけ / BGR は `np.ascontiguousarray` /
+      phash は `reduce` で縮めてから LANCZOS / 埋め込みは `.cpu()` 1 回で `tolist()`。
+- [ ] **3d fadvise の範囲** ([`ai_worker_common.py:286-312`](../../../../apps/ai-worker/ai_worker_common.py#L286-L312)):
+      `AI_WORKER_MODE` に対応するキャッシュディレクトリだけを対象にし、同一アンロード内で 2 回走らない。
+- [ ] **3e 検証**: `apps/ai-worker` のテストをコンテナの venv で実行。`cargo test --lib`。dev 再起動時に journal でベンチマークがスキップされること。
+
+## 段 4. 固定費 (B-1〜B-4)
+
+- [ ] **4a `ConfigStore` のキャッシュ**: `RwLock<Option<Arc<Config>>>` を持ち、`load()` はキャッシュがあれば返す。`save()` / 削除系で無効化。
+- [ ] **4b claim の通知化**: `TaskQueue` に `tokio::sync::Notify`。`enqueue` / `spawn_children` / `release` / `fail` / `complete` (rerun) で通知。
+      API の長ポーリング ([`api/tasks.rs:57-94`](../../../../apps/backend-rs/src/api/tasks.rs#L57-L94)) と photo_index_worker のアイドル待ちは
+      `notify` と timeout の `select!`。期限切れ lease の回収は claim ごとではなく 5 秒に 1 回。
+- [ ] **4c claim の ORDER BY**: マイグレーション `0002` で `(status, queue, created_at, id, available_at)` の索引を足し、
+      `EXPLAIN QUERY PLAN` に `TEMP B-TREE` が出ないことをテストで固定。
+- [ ] **4d `claim_many(queue, n)`**: 1 トランザクションで n 件。photo_index_worker のバッチ取得で使う。
+- [ ] **4e rebuild_worker**: ミラーグループに pool が 2 つ以上あるときだけ sweep。cursor の保存は 16 ページに 1 回。
+- [ ] **4f FUSE のログ**: `#[instrument(level = "debug")]`。
+- [ ] **4g recv ループのブロッキング解消**: thumbnail / preview / rebuild は受信を mpsc に退避して別タスクで処理 (Lagged を出さない)。
+- [ ] **4h 検証**: `cargo test --lib`。dev でアイドル時の writer トランザクション数 (`/system/stats` の `writer_wait.acquisitions` の増分 / 分) が下がること。
+
+## 段 5. メモリ (C-1, C-2)
+
+- [ ] **5a glibc arena**: settings_table に `MALLOC_ARENA_MAX|cb|2|...` (backend.env にも) — 既存の ai-worker 行と統合。
+      `common/mem.rs` に `trim_heap()` (`libc::malloc_trim(0)`、glibc のみ) を置き、サムネイル / プレビュー / photo_index のバッチ完了と
+      RAG インデックスの stage 終了で呼ぶ。
+- [ ] **5b 一時確保**: [`units.rs:436`](../../../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L436) の `clone()` 削除、`to_rgb8()` は非 RGB8 のときだけ /
+      [`whisper.rs:373-378`](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L373-L378) は `Body::wrap_stream` でファイルから流す。
+- [ ] **5c rag_search のスコアリング**: variant ごとの tokenize を 1 回、payload の小文字化はヒットごとに 1 回にして全 variant で共有。
+- [ ] **5d チャットのトレース**: `log_chat_trace` の引き数構築を `trace_enabled()` の内側へ。
+- [ ] **5e 検証**: `cargo test --lib`。dev で写真 500 枚の再スキャン後に RssAnon を測り、監査時 (773 MB) と比べる。
+
+## 段 6. N+1 (D)
+
+- [ ] **6a 人名展開** ([`rag_search.rs:1413-1428`](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1413-L1428)): 名前が一致した人物だけ可視性を見る。
+- [ ] **6b ディレクトリ rename / ACL 変更の子孫列挙**: `MetadataStore` に `list_descendant_files(dir_ino)` を足し (inode_paths の前置一致 1 クエリ)、
+      [`rag_event_worker.rs:229-261`](../../../../apps/backend-rs/src/workers/rag_event_worker.rs#L229-L261) の readdir + get_inode を置き換える。
+- [ ] **6c `list_files` ツール**: `take(max_entries)` を先に、path は親 path + name で組む。
+- [ ] **6d `/api/show` のキャッシュ**: index worker はバッチ内で 1 回、チャットはターン内で 1 回。
+- [ ] **6e 検証**: `cargo test --lib`。
+
+## 段 7. ビルド・依存 (E)
+
+- [ ] **7a `[profile.release]`**: `lto = "thin"`、`strip = "debuginfo"` (`codegen-units` は開発ビルド時間を守るため既定のまま)。
+- [ ] **7b Cargo.toml**: `image` を `default-features = false` + 使う形式だけ / `ldap3` を `default-features = false, features = ["sync", "tls-rustls"]` /
+      `rayon` `dotenvy` `humantime` を削除 / CI の `libssl-dev pkg-config` 行を削除。
+- [ ] **7c 重複バージョン**: `bzip2 0.4 → 0.6`。`rand 0.8 → 0.9` と `sha1` / `hmac` は API 変更 (`thread_rng` / RC 版) を伴うので見送り、理由を prs に書く。
+- [ ] **7d `pnpm build` のゲート** ([`async-setup.sh:2058-2068`](../../../../async-setup.sh#L2058-L2068)): 入力 (`src/ index.html vite.config.ts package.json pnpm-lock.yaml preview-runtime/`) の
+      sha256 マーカーで skip。`build.copyPublicDir: false` にし、ビルド後に `public/` を `dist/` へ hardlink (`cp -al`、失敗時は copy)。
+- [ ] **7e lucide 入れ子ビルド**: 出力を `node_modules/.cache/tsx-preview/<react+react-dom+lucide の版>/` にキャッシュ。
+- [ ] **7f npm 依存**: 9 つ削除、`@types/three` を devDependencies へ、`uuid` を `crypto.randomUUID` に。lockfile はコンテナで更新。
+- [ ] **7g CI**: `cargo build` を `cargo check --bins` に (テストが lib をコンパイルする)。
+- [ ] **7h 検証**: コンテナで `cargo build --release --bin fs` / `pnpm install --frozen-lockfile` / `pnpm build` / `pnpm test` / `pnpm lint` / `tsc -b`。
+
+## 段 8. 記録
+
+- [ ] `prs/efficiency-fixes-2026-09-19.md` に変更内容と再実測値
+- [ ] research → `done/`、この文書 → `done/`。見送った項目 (7c の rand、B-3 の完全な dispatcher 化) は `remaining.md` に W- 番号で追記

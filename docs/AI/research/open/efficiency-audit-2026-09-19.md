@@ -52,8 +52,7 @@ journal では `Queued by the RAG reconcile pass (no current index state)` が *
    ([`ingestion.rs:946-996`](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L946-L996)) が、
    **静止画のキャプションは永続化されていない** (`media_frame_captions` は動画用で 2 行のみ)。
 
-**派生**: ino=523 (`.psd`) は 7 回キューされたが状態行が書かれないまま。インデクサが対象外として黙って
-終えるファイルは、30 分ごとに永久に再キューされる (今は 1 件なので安いが、パターンとしては livelock)。
+**補足**: ino=523 (`.psd`、29 MB) は 7 回キューされた。状態行は最初のキューから 3.9 時間後に書かれており、その間ワーカーが写真バッチや GPU 優先度で塞がっていた分だけ再キューが積み上がった。対象外の形式でも `METADATA_ONLY` の 1 ユニットで完了して状態行は書かれるので、永久再キューではない。
 
 ### A-2. 写真プレビューのトリガが 1 asset あたり 2.9 回、うち再エンコードは 0 だが writer 書き込みは毎回
 
