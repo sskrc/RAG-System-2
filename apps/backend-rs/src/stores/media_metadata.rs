@@ -604,6 +604,24 @@ impl MediaMetadataStore {
     }
 }
 
+/// One async mutex per file uuid, held while its metadata is being probed.
+/// Entries are dropped once nobody holds them, so the map stays small.
+fn probe_lock_for(file_uuid: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    > =
+        std::sync::OnceLock::new();
+    let locks = LOCKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut locks = locks.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if locks.len() > 256 {
+        locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+    locks
+        .entry(file_uuid.to_string())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
 pub async fn ensure_media_metadata(
     store: &MediaMetadataStore,
     metadata_store: &dyn MetadataStore,
@@ -624,19 +642,29 @@ pub async fn ensure_media_metadata(
         crate::util::get_full_path(metadata_store, inode.id).unwrap_or_else(|_| inode.name.clone());
     let mime = derive_media_mime(&inode.name);
 
-    let existing = store.get_by_uuid(&file_uuid)?;
-    if let Some(existing) = existing.as_ref() {
-        let existing_is_fresh = existing.ino == inode.id
+    let is_fresh = |existing: &MediaMetadata| {
+        existing.ino == inode.id
             && existing.size == inode.size
             && existing.modified_at == modified_at
             && existing.extension == extension
             && existing.media_type == media_type
-            && existing.mime == mime;
-        if existing_is_fresh {
-            return Ok(Some(project_media_metadata(
-                metadata_store,
-                existing.clone(),
-            )));
+            && existing.mime == mime
+    };
+    if let Some(existing) = store.get_by_uuid(&file_uuid)? {
+        if is_fresh(&existing) {
+            return Ok(Some(project_media_metadata(metadata_store, existing)));
+        }
+    }
+
+    // Two workers (media metadata, photo) debounce the same FsEvent for the
+    // same 2 s and both land here; without this lock both saw "stale" and
+    // both spawned exiftool / ffprobe. The second waits and re-reads
+    // (efficiency-fixes-2026-09-19.md 段 2).
+    let probe_lock = probe_lock_for(&file_uuid);
+    let _probe_guard = probe_lock.lock().await;
+    if let Some(existing) = store.get_by_uuid(&file_uuid)? {
+        if is_fresh(&existing) {
+            return Ok(Some(project_media_metadata(metadata_store, existing)));
         }
     }
 

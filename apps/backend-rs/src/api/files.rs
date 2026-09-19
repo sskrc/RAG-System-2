@@ -1637,8 +1637,16 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             decode_thumbnail_image(&read_path_buf, &raw_data, needs_imagemagick)?;
         if !baked_orientation {
             // Direct decodes keep the source orientation metadata, so normalize it here.
-            let orientation =
-                crate::common::exif_orientation::read_orientation_numeric(&read_path_buf);
+            // The bytes are already in memory: read the tag from them and only
+            // fall back to exiftool for formats this reader does not parse.
+            let orientation = crate::common::exif_orientation::read_orientation_from_bytes(&raw_data)
+                .unwrap_or_else(|| {
+                    if crate::common::media_types::is_exif_rotatable_extension(&ext_string) {
+                        crate::common::exif_orientation::read_orientation_numeric(&read_path_buf)
+                    } else {
+                        1
+                    }
+                });
             img = crate::common::exif_orientation::apply_orientation(img, orientation);
         }
         let thumb = img.thumbnail(256, 256);

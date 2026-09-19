@@ -519,11 +519,28 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         Vec::new()
     });
     let mut seen_file_uuids = HashSet::new();
+    let existing_by_ino: std::collections::HashMap<u64, &PhotoAsset> = existing_assets
+        .iter()
+        .map(|asset| (asset.ino, asset))
+        .collect();
 
     let mut indexed = 0usize;
     let mut queued = 0usize;
     let mut skipped = 0usize;
+    let mut unchanged = 0usize;
     for inode in media_inodes {
+        // An asset whose file has not changed since it was indexed (or whose
+        // index task is already queued) is left alone. Before this every
+        // start re-upserted every asset with status "metadata" and queued a
+        // fresh face/CLIP run for the whole library
+        // (efficiency-fixes-2026-09-19.md 段 2).
+        if let Some(existing) = existing_by_ino.get(&inode.id) {
+            if photo_asset_is_current(&state, existing, &inode) {
+                seen_file_uuids.insert(existing.file_uuid.clone());
+                unchanged += 1;
+                continue;
+            }
+        }
         match build_asset_upsert(&state, &inode).await {
             Some(asset) => {
                 seen_file_uuids.insert(asset.file_uuid.clone());
@@ -564,7 +581,14 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
             ),
         }
     }
-    tracing::info!(indexed, queued, skipped, deleted, "photo index scan complete");
+    tracing::info!(
+        indexed,
+        queued,
+        skipped,
+        unchanged,
+        deleted,
+        "photo index scan complete"
+    );
     emit_photo_event(
         &state,
         PhotoEvent::ScanCompleted {
@@ -679,6 +703,39 @@ pub(crate) fn collect_media_inodes(
     }
 }
 
+/// Whether the boot scan can skip this asset: same blob, size and mtime as
+/// when it was recorded, and either already analysed or still queued with a
+/// live task. `error` is deliberately not terminal here so a transient
+/// failure is retried on the next start, as before.
+fn photo_asset_is_current(
+    state: &crate::api::ApiState,
+    existing: &PhotoAsset,
+    inode: &Arc<Inode>,
+) -> bool {
+    let Some(file_uuid) = inode.file_uuid.as_deref() else {
+        return false;
+    };
+    if existing.file_uuid != file_uuid || existing.size != inode.size {
+        return false;
+    }
+    let mtime = inode
+        .mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64);
+    if existing.modified_at != mtime || existing.filename != inode.name {
+        return false;
+    }
+    match existing.photo_index_status.as_str() {
+        "ready" | "skipped" => true,
+        "queued" | "metadata" => state
+            .task_queue
+            .is_active(&crate::workers::task_queue::photo_index_task_id(file_uuid))
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 pub(crate) async fn build_asset_upsert(
     state: &crate::api::ApiState,
     inode: &Arc<Inode>,
@@ -736,7 +793,7 @@ pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: 
     // photo root so face clusters, duplicate groups, and previews are ready if
     // the asset later becomes visible. RAG image/OCR indexing is handled by the
     // separate rag_index task and does not depend on Photo Explorer settings.
-    let task_id = uuid::Uuid::new_v4().to_string();
+    let task_id = crate::workers::task_queue::photo_index_task_id(&asset.file_uuid);
     let task = crate::workers::task_queue::Task {
         id: task_id.clone(),
         task_type: "photo_index".to_string(),

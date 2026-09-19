@@ -421,7 +421,7 @@ async fn queue_photo_index(
     // filters. We still analyze hidden assets so face clusters, duplicate
     // groups, and previews are already populated if the user later changes
     // the visibility rules.
-    let task_id = uuid::Uuid::new_v4().to_string();
+    let task_id = crate::workers::task_queue::photo_index_task_id(&asset.file_uuid);
     let task = Task {
         id: task_id.clone(),
         task_type: "photo_index".to_string(),

@@ -5,10 +5,8 @@ use crate::stores::photo_store::PhotoStore;
 use crate::storage::Storage;
 use std::sync::Arc;
 use tokio::sync::{broadcast, Semaphore};
-use tokio::time::{sleep, Duration};
 
 const MAX_PHOTO_PREVIEW_WORKERS: usize = 4;
-const FILE_EVENT_ASSET_LOOKUP_DELAY: Duration = Duration::from_secs(3);
 
 fn photo_preview_worker_count() -> usize {
     if let Some(raw) = crate::common::env::env_optional_string("PHOTO_PREVIEW_WORKERS") {
@@ -107,6 +105,28 @@ async fn generate_for_asset(
         return Ok(());
     }
 
+    // Most triggers (photo event + index result + index scan) arrive for an
+    // asset whose preview already exists. Answer those with a stat, not with
+    // two status writes and two broadcasts.
+    if let Some(path) = crate::api::photos::fresh_cached_photo_preview(
+        &storage,
+        metadata.as_ref(),
+        &asset,
+    ) {
+        if asset.derivative_status != "ready" {
+            let _ = photo_store.mark_asset_derivative_status(asset.id, "ready", None);
+            if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
+                emit_asset_changed(&event_tx, &updated, "preview_ready");
+            }
+        }
+        tracing::debug!(
+            filename = asset.filename,
+            path = %path.display(),
+            "photo preview worker: preview already current"
+        );
+        return Ok(());
+    }
+
     let _ = photo_store.mark_asset_derivative_status(asset.id, "generating", None);
     if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
         emit_asset_changed(&event_tx, &updated, "preview_generating");
@@ -157,32 +177,6 @@ async fn generate_for_asset(
                 "photo preview worker failed to cache a preview"
             );
         }
-    }
-
-    Ok(())
-}
-
-async fn generate_for_ino(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
-    config_store: Arc<ConfigStore>,
-    photo_store: Arc<PhotoStore>,
-    storage: Storage,
-    event_tx: broadcast::Sender<FsEvent>,
-    ino: u64,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    sleep(FILE_EVENT_ASSET_LOOKUP_DELAY).await;
-
-    let assets = photo_store.list_assets_by_ino(ino)?;
-    for asset in assets {
-        generate_for_asset(
-            metadata.clone(),
-            config_store.clone(),
-            photo_store.clone(),
-            storage.clone(),
-            event_tx.clone(),
-            asset.id,
-        )
-        .await?;
     }
 
     Ok(())
@@ -253,33 +247,13 @@ pub async fn start_photo_preview_worker(
                     crate::api::photos::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }
-            FsEvent::FileCreated { ino, .. }
-            | FsEvent::FileModified { ino, .. }
-            | FsEvent::Renamed { ino, .. } => {
-                let Ok(permit) = semaphore.clone().acquire_owned().await else {
-                    break;
-                };
-                let metadata = metadata.clone();
-                let config_store = config_store.clone();
-                let photo_store = photo_store.clone();
-                let storage = storage.clone();
-                let event_tx = event_tx.clone();
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    if let Err(e) = generate_for_ino(
-                        metadata,
-                        config_store,
-                        photo_store,
-                        storage,
-                        event_tx,
-                        ino,
-                    )
-                    .await
-                    {
-                        tracing::error!(ino, error = %e, "photo preview worker failed");
-                    }
-                });
-            }
+            // FileCreated / FileModified / Renamed used to be handled here too,
+            // with a 3 s sleep while holding one of the 4 permits and no media
+            // filter — a text-file upload blocked a slot for 3 s, and a 500-file
+            // upload lagged the broadcast receiver. The photo event worker
+            // emits `AssetChanged("filesystem_event")` after it upserts the
+            // asset, which is the trigger that matters, so the raw file
+            // events are no longer needed (efficiency-fixes-2026-09-19.md 段 2).
             _ => {}
         }
     }

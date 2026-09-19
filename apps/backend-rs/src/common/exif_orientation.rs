@@ -2,6 +2,93 @@ use image::DynamicImage;
 use std::path::Path;
 use std::process::Command;
 
+/// EXIF Orientation (1-8) read from the bytes already in memory, without a
+/// process spawn. Understands JPEG (APP1 `Exif` segment) and TIFF-headed
+/// files. `Some(1)` means "parsed, no orientation tag"; `None` means the
+/// bytes are not a format this reader knows, so the caller may still ask
+/// exiftool. The thumbnail path used to spawn exiftool (Perl, ~200 ms) per
+/// image for this one tag (efficiency-fixes-2026-09-19.md 段 2).
+pub fn read_orientation_from_bytes(data: &[u8]) -> Option<u16> {
+    if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+        return Some(parse_tiff_orientation(data).unwrap_or(1));
+    }
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut pos = 2usize;
+    while pos + 4 <= data.len() {
+        if data[pos] != 0xFF {
+            return None;
+        }
+        let marker = data[pos + 1];
+        // Standalone markers carry no length.
+        if marker == 0xFF {
+            pos += 1;
+            continue;
+        }
+        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+            pos += 2;
+            continue;
+        }
+        // Start of scan / end of image: metadata segments are all behind us.
+        if marker == 0xDA || marker == 0xD9 {
+            return Some(1);
+        }
+        let len = u16::from_be_bytes([data[pos + 2], data[pos + 3]]) as usize;
+        if len < 2 {
+            return None;
+        }
+        let segment = data.get(pos + 4..pos + 2 + len)?;
+        if marker == 0xE1 && segment.starts_with(b"Exif\0\0") {
+            return Some(parse_tiff_orientation(&segment[6..]).unwrap_or(1));
+        }
+        pos += 2 + len;
+    }
+    None
+}
+
+/// Orientation tag (0x0112) from IFD0 of a TIFF structure.
+fn parse_tiff_orientation(tiff: &[u8]) -> Option<u16> {
+    let big_endian = match tiff.get(0..2)? {
+        b"MM" => true,
+        b"II" => false,
+        _ => return None,
+    };
+    let rd16 = |offset: usize| -> Option<u16> {
+        let b = tiff.get(offset..offset + 2)?;
+        Some(if big_endian {
+            u16::from_be_bytes([b[0], b[1]])
+        } else {
+            u16::from_le_bytes([b[0], b[1]])
+        })
+    };
+    let rd32 = |offset: usize| -> Option<u32> {
+        let b = tiff.get(offset..offset + 4)?;
+        Some(if big_endian {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+        } else {
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        })
+    };
+    if rd16(2)? != 42 {
+        return None;
+    }
+    let ifd = rd32(4)? as usize;
+    let count = rd16(ifd)? as usize;
+    for index in 0..count.min(512) {
+        let entry = ifd + 2 + index * 12;
+        if rd16(entry)? == 0x0112 {
+            let value = match rd16(entry + 2)? {
+                3 => rd16(entry + 8)?,
+                4 => rd32(entry + 8)? as u16,
+                _ => return None,
+            };
+            return (1..=8).contains(&value).then_some(value);
+        }
+    }
+    None
+}
+
 /// Reads the numeric EXIF Orientation tag (1-8) directly from the file via exiftool.
 /// Returns 1 (normal) if the file has no orientation tag or exiftool fails.
 pub fn read_orientation_numeric(path: &Path) -> u16 {
@@ -116,4 +203,65 @@ pub fn normalize_degrees(deg: i32) -> u16 {
     let normalized = deg.rem_euclid(360);
     let snapped = ((normalized as f64 / 90.0).round() as i32 * 90).rem_euclid(360);
     snapped as u16
+}
+
+#[cfg(test)]
+mod orientation_bytes_tests {
+    use super::read_orientation_from_bytes;
+
+    /// A JPEG with one APP1 Exif segment whose IFD0 holds Orientation = `value`.
+    fn jpeg_with_orientation(value: u16, big_endian: bool) -> Vec<u8> {
+        let mut tiff = Vec::new();
+        if big_endian {
+            tiff.extend_from_slice(b"MM\x00\x2a\x00\x00\x00\x08");
+            tiff.extend_from_slice(&1u16.to_be_bytes()); // one entry
+            tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+            tiff.extend_from_slice(&3u16.to_be_bytes());
+            tiff.extend_from_slice(&1u32.to_be_bytes());
+            tiff.extend_from_slice(&value.to_be_bytes());
+            tiff.extend_from_slice(&[0, 0]);
+            tiff.extend_from_slice(&0u32.to_be_bytes());
+        } else {
+            tiff.extend_from_slice(b"II\x2a\x00\x08\x00\x00\x00");
+            tiff.extend_from_slice(&1u16.to_le_bytes());
+            tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+            tiff.extend_from_slice(&3u16.to_le_bytes());
+            tiff.extend_from_slice(&1u32.to_le_bytes());
+            tiff.extend_from_slice(&value.to_le_bytes());
+            tiff.extend_from_slice(&[0, 0]);
+            tiff.extend_from_slice(&0u32.to_le_bytes());
+        }
+        let mut app1 = b"Exif\0\0".to_vec();
+        app1.extend_from_slice(&tiff);
+        let mut jpeg = vec![0xFF, 0xD8];
+        // An APP0 segment first, to prove the walk skips unrelated segments.
+        jpeg.extend_from_slice(&[0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46]);
+        jpeg.extend_from_slice(&[0xFF, 0xE1]);
+        jpeg.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(&app1);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+        jpeg
+    }
+
+    #[test]
+    fn reads_orientation_from_both_byte_orders() {
+        assert_eq!(read_orientation_from_bytes(&jpeg_with_orientation(6, true)), Some(6));
+        assert_eq!(read_orientation_from_bytes(&jpeg_with_orientation(8, false)), Some(8));
+    }
+
+    #[test]
+    fn jpeg_without_exif_is_upright_and_unknown_bytes_are_none() {
+        let plain = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46, 0xFF, 0xDA, 0x00, 0x02];
+        assert_eq!(read_orientation_from_bytes(&plain), Some(1));
+        assert_eq!(read_orientation_from_bytes(b"\x89PNG\r\n\x1a\n...."), None);
+        assert_eq!(read_orientation_from_bytes(&[]), None);
+    }
+
+    #[test]
+    fn out_of_range_or_truncated_values_do_not_panic() {
+        assert_eq!(read_orientation_from_bytes(&jpeg_with_orientation(0, true)), Some(1));
+        let mut truncated = jpeg_with_orientation(3, true);
+        truncated.truncate(20);
+        let _ = read_orientation_from_bytes(&truncated);
+    }
 }

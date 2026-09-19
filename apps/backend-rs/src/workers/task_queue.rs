@@ -24,6 +24,12 @@ pub fn rag_index_task_id(file_uuid: &str) -> String {
     format!("rag_index:{file_uuid}")
 }
 
+/// Same for `photo_index` (face / CLIP): the boot scan and the event worker
+/// both queue it, and every start used to add a fresh copy for every photo.
+pub fn photo_index_task_id(file_uuid: &str) -> String {
+    format!("photo_index:{file_uuid}")
+}
+
 /// Durable task queue facade shared by API handlers and in-process workers.
 /// All state lives in SQLite (see `TaskQueueStore`), so tasks survive
 /// crashes and forced reboots.

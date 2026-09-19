@@ -959,6 +959,35 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
     Ok(Some(primary))
 }
 
+/// The cached preview that is still current for `asset`, if one exists —
+/// a few `stat` calls, no config read, no writes. The preview worker asks
+/// this before it marks an asset "generating", so the 2-3 triggers every
+/// photo receives per upload do not each cost two writer transactions and
+/// two broadcasts (efficiency-fixes-2026-09-19.md 段 2).
+pub(crate) fn fresh_cached_photo_preview(
+    storage: &crate::storage::Storage,
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    asset: &PhotoAsset,
+) -> Option<std::path::PathBuf> {
+    let preview_extension = photo_preview_extension(&asset.media_type)?;
+    let preview_paths = current_photo_preview_paths(storage, &asset.file_uuid, preview_extension);
+    let read_path = storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| metadata.get_local_path(asset.ino))?;
+    let original_modified = std::fs::metadata(&read_path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    let is_heic = is_heic_asset(asset);
+    preview_paths
+        .iter()
+        .find(|path| {
+            cached_preview_is_current(path, original_modified)
+                && (!is_heic
+                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+        })
+        .cloned()
+}
+
 pub(crate) async fn ensure_cached_photo_preview(
     storage: &crate::storage::Storage,
     metadata: &dyn crate::common::metadata::MetadataStore,
@@ -979,15 +1008,7 @@ pub(crate) async fn ensure_cached_photo_preview(
         .and_then(|meta| meta.modified())
         .ok();
     let preview_settings = load_photo_preview_settings(config_store);
-    let is_heic = asset.media_type == "image"
-        && matches!(
-            asset
-                .extension
-                .trim_start_matches('.')
-                .to_ascii_lowercase()
-                .as_str(),
-            "heic" | "heif"
-        );
+    let is_heic = is_heic_asset(asset);
 
     let fresh_cached = |paths: &[std::path::PathBuf]| {
         paths
