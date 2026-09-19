@@ -100,6 +100,11 @@ ino 1 から全ツリーを歩き、全メディア inode で `upsert_asset` (wr
 `should_generate_preview("index_scan")` は true なので、変わっていない asset にも A-2 の 1 トリガ分のコストが乗る。
 10 万枚なら起動直後の数分に writer トランザクション約 30 万本。RAG 側には指紋比較 (`list_rag_stale_inos`) があるが、写真側には無い。
 
+**追記 (2026-09-19 21:05 実測、修正中に判明)**: 影響は書き込みだけではない。`upsert_asset` が `photo_index_status` を
+`"metadata"` に戻し、続く `queue_photo_index` が**全 asset の face / CLIP タスクを再投入**する。
+再起動直後の journal は `photo index scan complete indexed=515 queued=515`、キューは photo_index の親 128 waiting +
+子 128 running + 388 pending。つまり**再起動のたびにライブラリ全体の顔検出と CLIP 埋め込みを GPU でやり直していた**。
+
 ### A-6. Python AI ワーカーへ 12 MP の原本を送り、face と clip の 2 プロセスがそれぞれフル解像度でデコードする
 
 - [`photo_index_worker.rs:749-770`](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L749-L770): heic 等だけ 256px サムネに落とし、

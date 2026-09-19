@@ -12,7 +12,7 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | RAG インデックスの重複実行を止める (A-1) | ✅ 2026-09-19 |
-| 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | 未着手 |
+| 2 | イベント経路の重複 — プレビュー / exiftool / 起動スキャン (A-2, A-3, A-5) | ✅ 2026-09-19 |
 | 3 | 起動ベンチマークと Python ワーカー (A-4, A-6, A-7) | 未着手 |
 | 4 | 固定費 — 設定キャッシュ / claim の通知化 / rebuild / FUSE ログ (B-1〜B-4) | 未着手 |
 | 5 | メモリ — glibc arena / 一時確保 (C-1, C-2) | 未着手 |
@@ -45,16 +45,23 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
 
 ## 段 2. イベント経路の重複 (A-2, A-3, A-5)
 
-- [ ] **2a プレビューワーカー** ([`photo_preview_worker.rs`](../../../../apps/backend-rs/src/workers/photo_preview_worker.rs)):
-      `FileCreated / FileModified / Renamed` は `media_kind_for_name` で画像・動画だけに絞ってから permit を取る /
-      3 秒待ちは permit を取る前に / `ensure_cached_photo_preview` の前に fresh かを見て、fresh なら "generating" / "ready" の書き込みも broadcast もしない。
-- [ ] **2b `ensure_media_metadata` の in-flight guard**: uuid 単位の `Mutex<HashSet>` (thumbnail_worker の `InflightGuard` と同型) で、
+- [x] **2a プレビューワーカー** ([`photo_preview_worker.rs`](../../../../apps/backend-rs/src/workers/photo_preview_worker.rs)):
+      生の `FileCreated / FileModified / Renamed` の腕は**外した** (photo_event_worker が upsert 後に出す `AssetChanged("filesystem_event")` が
+      本来のトリガで、生イベント経路は 3 秒 sleep と permit 占有しか足していなかった) /
+      `ensure_cached_photo_preview` の前に `fresh_cached_photo_preview` で stat し、現行なら "generating" / "ready" の書き込みも broadcast もしない。
+- [x] **2b `ensure_media_metadata` の in-flight guard**: uuid 単位の `Mutex<HashSet>` (thumbnail_worker の `InflightGuard` と同型) で、
       同じファイルのプローブが同時に 2 本走らないようにする。2 本目は 1 本目の完了後に freshness 判定で返る。
-- [ ] **2c サムネイルの向き**: `media_metadata.orientation` があればそれを使い、無いときだけ exiftool
-      ([`files.rs:1620, 1675`](../../../../apps/backend-rs/src/api/files.rs#L1620))。
-- [ ] **2d 起動スキャン** ([`assets.rs:508-570`](../../../../apps/backend-rs/src/api/photos/assets.rs#L508-L570)):
-      既存 asset を uuid で引き、`size / modified_at / virtual_path / filename` が同じなら upsert も `AssetChanged` も出さない。
-- [ ] **2e 検証**: `cargo test --lib`。dev で再起動 → journal の `cached a preview` が起動後に 0、テキストファイル作成でプレビューワーカーが permit を取らない。
+- [x] **2c サムネイルの向き**: 読み込み済みバイト列から JPEG (APP1 Exif) / TIFF ヘッダの Orientation を自前で読み
+      (`exif_orientation::read_orientation_from_bytes`、テスト 3 件)、自前解析できない形式だけ exiftool に落とす。
+      `media_metadata.orientation` 経由は採らなかった — サムネイルワーカーにストアを配線するより、手元のバイト列を読む方が短い。
+- [x] **2d 起動スキャン** ([`assets.rs:508-570`](../../../../apps/backend-rs/src/api/photos/assets.rs#L508-L570)):
+      既存 asset を ino で引き、blob / `size` / `modified_at` / `filename` が同じで状態が ready・skipped (または queued・metadata でタスクが生きている)
+      なら upsert も enqueue も `AssetChanged` も出さない。**実測で判明した追加事実**: 従来は毎起動で全 asset を "metadata" に戻し
+      face/CLIP の photo_index タスクを全件 (dev で 515 件) 再投入していた。photo_index の id も `photo_index:<uuid>` に固定。
+      `virtual_path` は比較しない (従来の `ensure_media_metadata` の鮮度判定も path を見ておらず、挙動を変えない)。
+- [x] **2e 検証**: `cargo test --lib` 301 件パス。dev で再起動 → `photo index scan complete indexed=0 queued=0 unchanged=516`
+      (前回起動は `indexed=515 queued=515`)、起動後の `cached a preview` **0** (前回は 964 件)、新規アップロード 1 件で
+      `cached a preview` **1 回** (前回は 3 回)。
 
 ## 段 3. 起動ベンチマークと Python ワーカー (A-4, A-6, A-7)
 
