@@ -1692,7 +1692,6 @@
             "full": "Full access",
             "askHint": "Edits, moves, deletes, downloads and conversions are confirmed before they run. Click to switch to full access",
             "fullHint": "Edits, moves, deletes, downloads and conversions run without confirmation. Click to go back to asking",
-            "fullNotice": "Full access: file operations run without confirmation (backups before edits and deletes are kept)",
             "disabled": "The administrator has turned full access off. Every operation asks for confirmation"
         },
         "subagent": {

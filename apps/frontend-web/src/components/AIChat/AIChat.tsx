@@ -162,11 +162,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         } catch {
             // Private windows and blocked storage: the choice just does not persist.
         }
-        if (next === 'full') {
-            showComposerNotice(t('chat.permission.fullNotice'));
-        } else {
-            setComposerNotice(null);
-        }
+        setComposerNotice(null);
     };
     const allowKindAlways = (kind: string) => {
         const trimmed = kind.trim();
