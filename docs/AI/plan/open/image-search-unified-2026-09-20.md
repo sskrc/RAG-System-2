@@ -14,6 +14,16 @@
 
 依存: 段 0 → 段 1 → 段 2 → 段 4 → 段 6 → 段 7。段 3 と段 5 (backend 側) は段 1 以降いつでも並行できる。
 
+## 旧システムからの移行は扱わない (2026-09-20 ユーザー指示)
+
+稼働している当システムは dev (`rag-system-dev`) だけで、その dev も**破棄して作り直す**。したがって本計画では次を一切書かない:
+
+- 既存 DB のマイグレーション。DDL は `0001_init.sql` に直接書く (`db.rs:24-31` のコメントどおり)。`0003_*.sql` は作らない。
+- 旧モデルで作った `image_embedding` の再埋め込み、新旧モデル混在の扱い。モデルは段 0 で決めてから構築する。
+- 旧エンドポイント (`/photos/semantic-search`) の互換維持・併存期間。置き換えたら同じコミットで消す。
+- 旧 Qdrant 点の許容 (`acl_prefilter` の `is_empty` 腕のような「payload キーが無かった頃の点」への配慮)。
+- 起動時の「整合」処理は残すが、それは移行ではなく **取りこぼしの補完** (mpsc の `try_send` 満杯、Qdrant の消失) のため。
+
 ## 方針
 
 - **テキスト→画像 (CLIP 系) を内容検索の主経路にする。** 画像側ベクトルは `photo_assets.image_embedding` に全写真分ある
@@ -43,7 +53,7 @@
 | `/photos/assets` は `has_more / next_offset` と `places[]` を既に返す・受ける。`/photos/semantic-search` はページ無し | 統合検索は `PhotoSearchResponse` の形で返し、フロントの `loadMoreAssets` を流用する |
 | 公開共有は同じ `SearchPhotosRequest` を別ハンドラで処理 (`shares.rs:2714`)、semantic-search 無し | 統合検索は scope (所有者 / 共有 root) を引数に取る |
 | `runtime.rs:507-524` が `photo_search` の `raw` を落とす | 写真カードを出すなら例外リストに足す (本計画では後回し) |
-| マイグレーションは `0002` 以降採番追加 (`db.rs:32-35`、メモリ 2026-09-13)。`db.rs:24-31` のコメントは古い | `0003_photo_search.sql` + `MIGRATIONS` + `LATEST_SCHEMA_VERSION` (`db.rs:419`)。コメントも直す |
+| 稼働系は dev だけで、dev も破棄して作り直す (2026-09-20 指示) | DDL は `0001_init.sql` に直接書く。マイグレーション・互換維持・再埋め込みは書かない (上の節) |
 | `check-settings-registry.sh` は Rust / Python の新しい env 名を全部検査 | 新 env は `settings_table` に行を足す。`config_value` 経由のキーは対象外 |
 | フロントにコンポーネント描画テストは無い (vitest は node のみ) | 規約テスト (className 未定義禁止 / 色リテラル禁止 / i18n 両言語) を通すのが条件 |
 
@@ -83,7 +93,7 @@
 - [ ] **1-H テスト** (`tests/test_photo_analyze_batch.py` を鏡に): `StubVisionRuntime` に `encode_texts` を足し、
       `encode-text` の 200 / 403 / 404 (mode=face) / 400 (空) / チャンク回数を検査。`python -m unittest discover -s tests`。
 
-## 段 2. backend 基盤 — 設定・Qdrant 写真コレクション・公開 worker・バックフィル
+## 段 2. backend 基盤 — 設定・Qdrant 写真コレクション・公開 worker・整合
 
 - [ ] **2-A 設定 2 つ** を `settings_table` に:
       `PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP) を有効にするか`、
@@ -96,46 +106,43 @@
 - [ ] **2-B Qdrant 共有クライアント**: `rag_search.rs:897-1000` の `qdrant_query_points / post_qdrant / parse_qdrant_points` を
       `common/qdrant.rs` に移し、コレクション名を引数に。`rag_search.rs` 側は薄いラッパに。`photo_collection_name()`
       (既定 `photo_clip_v1`、env `PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|…`) を同ファイルに。
-      `ensure_photo_collection(size)`: GET で既存の `vectors.size` を見て違えば **drop → create** (次元はモデル依存で、混在は不可)。
-      payload 索引: `ino integer`, `uuid keyword`, `owner_uid integer`, `acl_principals keyword`, `image_embedding_model keyword`, `media_type keyword`。
-- [ ] **2-C `0003_photo_search.sql`** (段 3・段 5 の表もここに同居):
+      `ensure_photo_collection(size)`: 無ければ作る。既存の `vectors.size` が違えば起動を止め、「コレクションを消して全件索引し直す」と
+      メッセージで案内する (自動移行はしない)。payload 索引: `ino integer`, `uuid keyword`, `owner_uid integer`, `acl_principals keyword`, `media_type keyword`。
+- [ ] **2-C `0001_init.sql` に直接足す** (段 3・段 5 の表もここで):
+      `photo_assets` に `clip_published_model TEXT` 列 (Qdrant に載せたモデル ID。NULL = 未公開)。表は `media_frame_captions` (`:210-219`) の隣に:
       ```sql
-      ALTER TABLE photo_assets ADD COLUMN clip_published_model TEXT;   -- Qdrant に載せたモデル。NULL = 未公開
       CREATE TABLE media_image_captions (
           blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
           caption_text TEXT NOT NULL, caption_model TEXT NOT NULL, caption_provider TEXT NOT NULL,
           keywords_json TEXT NOT NULL DEFAULT '[]',
           source_size INTEGER NOT NULL DEFAULT -1, source_mtime INTEGER NOT NULL DEFAULT -1);
       CREATE TABLE photo_asset_labels (
-          ino INTEGER NOT NULL, label_key TEXT NOT NULL, score REAL NOT NULL, model TEXT NOT NULL,
+          ino INTEGER NOT NULL, label_key TEXT NOT NULL, score REAL NOT NULL,
           PRIMARY KEY (ino, label_key));
       CREATE INDEX idx_photo_asset_labels_label ON photo_asset_labels(label_key, ino);
       CREATE VIRTUAL TABLE photo_search_fts USING fts5(ino UNINDEXED, grams, tokenize = 'unicode61');
       ```
-      `db.rs:32-35 MIGRATIONS` に `(3, ...)`、`LATEST_SCHEMA_VERSION = 3` (`db.rs:419`)、`db.rs:24-31` の古いコメントを
-      「0002 以降は採番追加」に書き換える。FTS5 が有効か `PRAGMA compile_options` を起動時に 1 度検査し、無ければ起動を止める。
+      FTS5 が有効か `PRAGMA compile_options` を起動時に 1 度検査し、無ければ起動を止める。`db.rs:412` のテストに新表の存在を足す。
 - [ ] **2-D `photo_search_index_worker`** (新規、`photo_similarity_worker.rs` の mpsc 形を写す):
       `enum Job { Clip { ino }, Text { ino }, Delete { ino, file_uuid } }`。`ApiState.photo_search_index_tx`、`api/mod.rs:233-241` の隣で spawn、
       `shares.rs:3838 test_state()` にも channel を足す。
-      - `Clip`: `photo_assets.image_embedding / image_embedding_model` を読み、モデルが現行と一致するときだけ
+      - `Clip`: `photo_assets.image_embedding / image_embedding_model` を読み、
         point `{id: uuid5("photo-clip:{file_uuid}"), vector, payload {ino, uuid, owner_uid, acl_principals, image_embedding_model, media_type, captured_at}}`
-        を upsert (`wait=true`) → `clip_published_model = 現行` を書く → 段 5 のラベル計算 → `Text { ino }` を自分に投げる。
+        を upsert (`wait=true`) → `clip_published_model` を書く → 段 5 のラベル計算 → `Text { ino }` を自分に投げる。
         `owner_uid / acl_principals` は rag 側 `resolve_virtual_metadata` ハンドラと同じ計算を関数に切り出して共有。
       - `Text`: 段 3-C の文書再構築。
       - `Delete`: Qdrant を `uuid` フィルタで削除、FTS 行・ラベル行を削除。
       - 投入点: `apply_asset_index_result` (`api/photos/assets.rs:55` の隣、`image_embedding.is_some()` のとき `Clip`)、
         `photo_event_worker.rs:257-284` と `api/photos/assets.rs:571-575` の削除 (`Delete`)、
         `FsEvent::AttributesChanged` (ACL/owner 変更 → payload だけ `set_payload`、rag 側 `mod.rs:468` と同じ)。
-- [ ] **2-E バックフィル**: `run_photo_index_scan` (`api/photos/assets.rs:508`) の「索引が要る」判定に
-      `image_embedding_model IS NULL OR image_embedding_model != 現行` を足す (→ `tasks:clip` で再計算)。
-      加えて起動時に `image_embedding_model = 現行 AND clip_published_model IS NOT 現行` の行を `Clip` ジョブに流す (Qdrant 消失や
-      コレクション再作成からの復旧)。件数を `/photos/summary` に `clip_pending` として出す。
+- [ ] **2-E 整合 (取りこぼしの補完)**: 起動時に `image_embedding IS NOT NULL AND clip_published_model IS NULL` の行を `Clip` ジョブに流す
+      (`try_send` 満杯で落ちた分と Qdrant 消失からの復旧)。件数を `/photos/summary` に `clip_pending` として出す。
       `tasks:clip` の起動条件 (`photo_index_worker.rs:1166`) を `similarity_enabled || semantic_search_enabled` に。
 - [ ] **2-F テキストエンコードのクライアント**: `PhotoIndexAiClient` (`photo_index_worker.rs:163-177`) に
       `encode_texts(&[String]) -> Result<(String, Vec<Vec<f32>>)>` (10 s)。エンドポイントは `ai_endpoints` の `clip` 行
       (`:1500` と同じ選び方)。`ApiState` に `LruCache<(model, text), Vec<f32>>` 256 件 (ページングの再エンコード回避)。
-- [ ] **2-G `photo_store::search_by_clip(scope, query_vec, limit) -> Vec<(ino, score)>`**: Qdrant query に
-      `must: [image_embedding_model == 現行]` + `acl_prefilter` (`rag_search.rs:884` を `common` に出して共有)。
+- [ ] **2-G `photo_store::search_by_clip(scope, query_vec, limit) -> Vec<(ino, score)>`**: Qdrant query に `acl_prefilter`
+      (`rag_search.rs:884` を `common` に出して共有。写真コレクションには旧点が無いので `is_empty` 腕は付けない `should` 2 腕の版を使う)。
       `GET /photos/assets/:id/similar?limit=` 用に `search_by_point(scope, file_uuid, limit)` (`query: {"nearest": point_id}`) も。
 - [ ] **2-H テスト**: `photo_store/mod.rs:379 Fixture` で `clip_published_model` の遷移、`Delete` 後の残骸 0 件。
       Qdrant 無しで通るように upsert/query は trait (`PhotoVectorIndex`) にして、テストは in-memory 実装。
@@ -160,11 +167,11 @@
       `common/text_tokens.rs` (新設、`rag_search.rs:1697 tokenize_query` を移動して `pub`) で分割し空白連結 → FTS 行を DELETE+INSERT。
       **Text ジョブの投入点**: `apply_index_result`、`upsert_media_metadata` (EXIF)、`upsert_image_caption`、`upsert_transcription`、
       人物の命名・統合 (`api/mod.rs:510` の `person` 変更系)、逆ジオ解決 (`places.rs:548-586`)、`PhotoEvent::AssetsMoved`。
-      投入は全部 `try_send` (満杯なら落として起動時バックフィルで拾う)。
+      投入は全部 `try_send` (満杯なら落として起動時の整合 3-E で拾う)。
 - [ ] **3-D 検索** `photo_store::search_fts(scope, query, limit) -> Vec<(ino, rank)>`:
       クエリを空白で割り、語ごとに `text_tokens` のバイグラムを `"..."` フレーズにして `AND` で連結、`ORDER BY bm25(photo_search_fts)`。
       分割結果が空 (かな 1 文字など) なら語彙検索は空を返す。ino に `append_user_index_filter` 相当は融合後の SQL 段で掛けるので不要。
-- [ ] **3-E 起動時バックフィル**: FTS の ino 集合と `photo_assets` の差分を `Text` ジョブに流す (段 2-E と同じ場所)。
+- [ ] **3-E 起動時の整合**: FTS に無い ino を `Text` ジョブに流す (`try_send` の取りこぼし補完、段 2-E と同じ場所)。
 - [ ] **3-F テスト**: `media_metadata.rs:1488 frame_captions_expire_with_the_content_and_independently` を写して image-caption 版。
       `text_tokens` は既存 3 テスト (`rag_search.rs:2187-2204`) を移動。`search_fts` は Fixture に「東京タワー」「渋谷区」「IMG_0001」
       「EOS R6」「田中」を種にして 2 文字・3 文字・ASCII・人物名の 5 本。
@@ -194,7 +201,7 @@
       7. `resolved_people` は今と同じく `resolve_people_from_query` (`assets.rs:633-655`) の候補をチップ用に返す (自動 AND はしない)。
       8. 応答は `PhotoSearchResponse` + `search_meta: { retrievers: {clip, text, lexical}, degraded: [] }`。
 - [ ] **4-B ルート**: `POST /api/v1/internal/photos/search` (新、`api/mod.rs:406` の隣)。`POST /photos/semantic-search` は
-      フロント切替 (段 6) 後に削除。`POST /api/v1/public/shares/:token/photos/search` を `shares.rs:2714` の隣に
+      この段で削除し、フロントの切替 (6-A) を同じコミットに入れる (互換期間は設けない)。`POST /api/v1/public/shares/:token/photos/search` を `shares.rs:2714` の隣に
       (`ensure_photo_share_context` → `SearchScope::Share`)。
       `GET /photos/assets/:id/similar?limit=` (2-G `search_by_point` → 同じ SQL/ACL 段 → `PhotoAssetListResponse`)。
 - [ ] **4-C チャット**: `photo_search_impl` (`tools.rs:1466-1678`) の RAG 呼び出し (`:1496-1518`) と `PhotoAssetQuery` 組み立て
@@ -214,10 +221,9 @@
       (スクリーンショット / 書類 / レシート / 名刺 / 料理 / 飲み物 / ペット (犬・猫) / 風景 / 海 / 山 / 夜景 / 花 / 建物 / 乗り物 /
       集合写真 / 自撮り / 子ども / 赤ちゃん / スポーツ / イベント・ステージ / 雪 / 花火 / 手書きメモ / ホワイトボード / 地図 / 図表 …)。
       多言語モデルなら `prompt_ja`、英語 CLIP なら `prompt_en` を使う (モデル ID の接頭で判定、設定で上書き可)。
-- [ ] **5-B 語彙ベクトル**: `photo_search_index_worker` 起動時と `image_embedding_model` 変化時に 2-F `encode_texts` で 1 回だけ計算し
-      メモリに保持 (`(model, key) -> vec`)。worker 不達なら `Clip` ジョブはラベルを飛ばし、次回の再投入で埋める。
+- [ ] **5-B 語彙ベクトル**: `photo_search_index_worker` 起動時に 2-F `encode_texts` で 1 回だけ計算しメモリに保持 (`key -> vec`)。worker 不達なら `Clip` ジョブはラベルを飛ばし、次回の再投入で埋める。
 - [ ] **5-C 採点** (`Clip` ジョブ内): `cosine(image, label)` を全語彙で取り、softmax (温度はモデルの `logit_scale`、無ければ 100) の
-      確率で上位 3、確率 ≥ 0.15 のものだけ `photo_asset_labels` に DELETE+INSERT (`model` 列に現行モデル)。
+      確率で上位 3、確率 ≥ 0.15 のものだけ `photo_asset_labels` に DELETE+INSERT。
       しきい値は設定 `PHOTO_LABEL_MIN_PROB|cb|0.15|…`。
 - [ ] **5-D API / フィルタ**: `GET /photos/labels` (可視 asset のラベル別件数、`group_catalog_*` `assets.rs:678-739` と同じ SQL 形)。
       `PhotoAssetQuery.labels: Vec<String>` → `AND EXISTS (SELECT 1 FROM photo_asset_labels l WHERE l.ino = id AND l.label_key IN (...))`
@@ -246,7 +252,7 @@
 ## 段 7. 実機検証と記録
 
 - [ ] dev (`rag-system-dev`, dev-live-measurement-recipe) に backend を配備 (backend-deploy-and-photo-pagination の手順)、
-      `rag-clip.service` を新モデル env で再起動、`/photos/summary` の `clip_pending` が 0 になるまでの時間と journal のエラーを記録。
+      作り直した dev で全件索引が終わる (`/photos/summary` の `clip_pending` が 0) までの時間と journal のエラーを記録。
 - [ ] 段 0 の正解セット 20 本を `POST /api/v1/internal/photos/search` (無認証 dev) で流し、recall@10 を
       「旧 semantic-search」「CLIP 単独」「融合」で比べる。RRF の重みを 1 回だけ調整して数字を確定。
 - [ ] 2 文字日本語 (「東京」)、人物名、ファイル名、機種名、ラベルチップ、ページング 3 ページ目、「似た写真」を CDP スナップショットで確認
@@ -256,15 +262,14 @@
 
 ## 気を付けること
 
-- **モデル変更中の混在**: 再埋め込み中は旧モデルのベクトルと新モデルのベクトルが同居する。Qdrant 側は `image_embedding_model == 現行`
-  で絞り、SQLite の類似判定 (`similarity.rs`) は `cosine_similarity` が長さ不一致で `None` を返す (`:397-398`) ので壊れないが、
-  新旧の組は比較されない。バックフィル完了までは類似グループの再計算を遅らせる。
+- **モデルを替えるときは作り直す**: `photo_clip_v1` を消し、`photo_assets.image_embedding / clip_published_model` を NULL にして
+  `run_photo_index_scan` を全件でやり直す。新旧混在を扱うコードは書かない (上の「移行は扱わない」)。
 - **SigLIP のテキスト側 `padding="max_length"`**。忘れると精度が大きく落ちる。段 0 のスクリプトで両方測って確認する。
 - **Qdrant の ACL payload は「ヒント」**。正は `asset_visible_in_photo_index` の後段検査 (rag と同じ規約、`rag_search.rs:880-883`)。
-  `should` 形の前置フィルタに `is_empty` 腕を残す。
+  写真コレクションの前置フィルタは `acl_principals any / owner_uid` の `should` 2 腕だけ (`is_empty` は旧点用なので付けない)。
 - **単一 writer**: FTS の DELETE+INSERT とラベルの書き込みは `self.writer()` + `begin_write` (`db.rs:53-69`)。
   Qdrant への HTTP を writer ロックの中で待たない (`photo_store/mod.rs:348-349` の規約)。
-- **`tasks:clip` は GPU グループのスロットを使う** (task-queue-and-stage-batching)。バックフィルは既存キューに載せるだけで、
+- **`tasks:clip` は GPU グループのスロットを使う** (task-queue-and-stage-batching)。作り直し後の全件索引は既存キューに載せるだけで、
   優先度は通常の写真索引と同じにする (変換・サムネより下)。
 - **AI ノード**: `PHOTO_IMAGE_EMBEDDING_MODEL` と `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` を全ノードの `[env]` に同じ値で。
   `docs/setup.md:117` の注意書きに `encode-text` も同じ worker が返す旨を足す。
@@ -282,6 +287,7 @@
 | SQLite BLOB を Rust で全走査 | ページング・ACL 前置・by-id 検索が Qdrant ならただで付く。Qdrant は RAG で既に必須 |
 | sqlite-vec | ネイティブ拡張の配布が増える |
 | Immich / PhotoPrism 同居 | 写真の正は VFS。二重索引と二重 ACL |
+| 既存 DB・旧モデルベクトルの移行、旧エンドポイントの互換 | 稼働系は dev のみで破棄して作り直す (2026-09-20 指示)。段 0 でモデルを決めてから構築する |
 | チャット結果の写真カード (`runtime.rs:507` の例外化) | 提案 1〜5 の外。統合後に別件で |
 | 動画のフレーム CLIP | 提案 1〜5 の外。`frame_units` に載せる設計は容易なので後続 |
 
@@ -291,7 +297,7 @@
 | --- | --- | --- | --- |
 | 0 | モデル計測・しきい値 | 1 日 | ⬜ |
 | 1 | ai-worker: AutoModel / encode-text / ゲート / 常駐 / 既定変更 | 1.5 日 | ⬜ |
-| 2 | backend 基盤: 設定 / Qdrant 共有クライアント / 0003 / 公開 worker / バックフィル / クライアント | 3 日 | ⬜ |
+| 2 | backend 基盤: 設定 / Qdrant 共有クライアント / DDL / 公開 worker / 整合 / クライアント | 2.5 日 | ⬜ |
 | 3 | キャプション RDB 化 / FTS5 バイグラム / 再利用 | 2 日 | ⬜ |
 | 4 | 融合検索 API / 共有 / 似た写真 / チャット 2 ツール | 2.5 日 | ⬜ |
 | 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | 1.5 日 | ⬜ |
