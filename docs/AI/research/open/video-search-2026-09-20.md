@@ -1,6 +1,8 @@
 # 動画の索引と検索 — 現状と実測 (2026-09-20)
 
 調査だけ。どう直すかは [plan/open/video-search-2026-09-20.md](../../plan/open/video-search-2026-09-20.md)。
+他所の実装と文献は [video-search-prior-art-2026-09-20.md](video-search-prior-art-2026-09-20.md) に分けた
+(この文書は**当システムの事実と実測**だけを持つ)。
 画像検索の統合 ([image-search-architecture-2026-09-20.md](image-search-architecture-2026-09-20.md)) の続きで、
 そこで「後続」にした動画を実データで測った。dev の実動画 17 本 (合計 1 時間 50 分、30 秒〜31 分) が対象。
 
