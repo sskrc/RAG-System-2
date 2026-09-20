@@ -876,8 +876,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     if (!nextAsset) return;
     setDetail(null);
     setPreviewAsset(nextAsset);
-    // 送った先は別のファイルなので、前の資産の時刻を持ち越さない。
-    setPreviewStartMs(null);
+    // 前の資産の時刻は持ち越さない。送った先が自分のヒット時刻を持っているなら
+    // そこから始める — サムネイルに出ている時刻とプレイヤーの開始位置が食い違うと、
+    // バッジが何を指しているのか分からなくなる。この項は検索の応答にしか付かないので、
+    // 他のタブから開いたプレビューでは常に null になる。
+    setPreviewStartMs(matchFrameMs(nextAsset));
     void openDetail(nextAsset);
   }, [openDetail, previewIndex, previewItems]);
 
