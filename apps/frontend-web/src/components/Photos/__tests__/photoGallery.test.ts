@@ -10,6 +10,7 @@ import {
     calendarDaysForMonth,
     clamp,
     dateToInputValue,
+    matchFrameMs,
     parseDateInputValue,
     sortPhotoAssets,
     timecodeLabel,
@@ -84,6 +85,21 @@ describe('timecodeLabel', () => {
         for (const bad of [undefined, null, NaN, -1, -60_000, Infinity, -Infinity]) {
             expect(timecodeLabel(bad), String(bad)).toBe('00:00');
         }
+    });
+});
+
+describe('matchFrameMs', () => {
+    it('keeps the first keyframe, which is a real hit at 0ms', () => {
+        expect(matchFrameMs(asset({ id: 1, media_type: 'video', match_frame_ms: 0 }))).toBe(0);
+        expect(matchFrameMs(asset({ id: 2, media_type: 'video', match_frame_ms: 261_000 }))).toBe(261_000);
+    });
+
+    it('ignores the field on anything the server does not put it on', () => {
+        // Stills, and videos the text retriever matched, arrive without it;
+        // the timeline and album pages reuse the same type entirely.
+        expect(matchFrameMs(asset({ id: 3, media_type: 'video' }))).toBeNull();
+        expect(matchFrameMs(asset({ id: 4, media_type: 'image', match_frame_ms: 5_000 }))).toBeNull();
+        expect(matchFrameMs(asset({ id: 5, media_type: 'video', match_frame_ms: NaN }))).toBeNull();
     });
 });
 

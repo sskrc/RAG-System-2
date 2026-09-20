@@ -143,6 +143,9 @@ interface FullPreviewOverlayProps {
     hasPrev?: boolean;
     isPersistent?: boolean;
     hideCloseButton?: boolean;
+    /** 写真検索から「当たった時刻」で開いたときの再生開始位置 (ミリ秒)。
+     *  動画プレイヤーにだけ届き、資産を送ったら呼び出し側が null に戻す。 */
+    videoStartMs?: number | null;
 }
 
 type TextEditorChangeMeta = {
@@ -167,7 +170,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         shareToken, shareSubPath, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
         isPersistent = false,
-        hideCloseButton = false
+        hideCloseButton = false,
+        videoStartMs = null,
     } = props;
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
@@ -886,6 +890,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const mediaInfoFaceThumbnailUrl = shareToken
         ? (faceId: number) => api.public(`shares/${shareToken}/photos/faces/${faceId}/thumbnail`)
         : undefined;
+    // VideoPlayer の seekRequest は**オブジェクトの同一性**で発火するので、
+    // 毎レンダーで作り直すと再生中に頭へ巻き戻る。ミリ秒が変わったときだけ
+    // 新しい要求にする (requestId も同じ値でよい — 識別子として十分に一意)。
+    const videoSeekRequest = React.useMemo(() => (
+        typeof videoStartMs === 'number' && Number.isFinite(videoStartMs) && videoStartMs > 0
+            ? { requestId: videoStartMs, seconds: videoStartMs / 1000 }
+            : null
+    ), [videoStartMs]);
     const previewVideoProps = {
         shareToken,
         shareSubPath,
@@ -899,6 +911,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         loadOriginalRequested: showOriginalPreview,
         deferOriginalLoad: false,
         onPlayStateChange: handlePreviewVideoPlayStateChange,
+        seekRequest: videoSeekRequest,
     };
     const previewFile: Inode = file ?? {
         id: 0,

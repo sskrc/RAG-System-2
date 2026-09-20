@@ -1098,7 +1098,8 @@
             "selectedPeople": "{{count}} people",
             "matchAny": "Any (OR)",
             "matchAll": "All together (AND)",
-            "degradedClip": "Semantic (image) search is temporarily unavailable; only text matching is in use."
+            "degradedClip": "Semantic (image) search is temporarily unavailable; only text matching is in use.",
+            "matchedAt": "Matched at {{time}}"
         },
         "buttons": {
             "refresh": "Refresh",

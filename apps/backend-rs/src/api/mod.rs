@@ -488,6 +488,13 @@ pub async fn start_api_server(
             "/api/v1/internal/photos/assets/by-file/:uuid",
             get(photos::get_asset_by_file_uuid),
         )
+        // Which moments the vision model should describe. Internal: the RAG
+        // worker asks before it samples, so the expensive pass follows the
+        // cheap one instead of a fixed interval.
+        .route(
+            "/api/v1/internal/photos/assets/by-file/:uuid/caption-frames",
+            get(photos::search_unified::caption_frames),
+        )
         .route("/api/v1/internal/photos/assets/:id", get(photos::get_asset))
         .route(
             "/api/v1/internal/photos/assets/:id/similar",

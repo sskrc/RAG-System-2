@@ -85,6 +85,79 @@ pub fn dedupe_frames(
     kept
 }
 
+/// Cosine below which two kept frames are treated as different scenes.
+///
+/// Looser than [`FRAME_DEDUPE_COSINE`] on purpose: the stored frames have
+/// already had near-repeats removed, so "different enough to store" and
+/// "different enough to be worth describing in prose" are different
+/// questions, and the second one is the coarser of the two.
+pub const SCENE_COSINE: f32 = 0.75;
+
+/// How many frames of a video a vision model is asked to describe.
+///
+/// The old behaviour was one per minute with no ceiling, so the cost of
+/// indexing a video grew without bound: a three-hour recording meant 180
+/// captions, each several seconds of GPU. Content search no longer depends on
+/// those captions — the frame vectors carry it — so this only has to be
+/// enough to describe a video in words, and a dozen scenes does that.
+pub const DEFAULT_MAX_CAPTION_FRAMES: usize = 12;
+
+/// Which moments of a video are worth describing in prose.
+///
+/// `frames` are the stored per-moment vectors, oldest first. Scenes are cut
+/// where the picture stops resembling the current scene's opening frame, and
+/// when there are more scenes than `max`, the longest-running ones win:
+/// a shot the video spends a minute on says more about it than a cutaway.
+///
+/// Returns timestamps in milliseconds, in order.
+pub fn caption_timestamps(
+    frames: &[(i64, Vec<f32>)],
+    threshold: f32,
+    max: usize,
+) -> Vec<i64> {
+    if frames.is_empty() || max == 0 {
+        return Vec::new();
+    }
+    // (start index, opening vector)
+    let mut scenes: Vec<usize> = vec![0];
+    for (index, (_, embedding)) in frames.iter().enumerate().skip(1) {
+        let opening = &frames[*scenes.last().unwrap_or(&0)].1;
+        if opening.len() != embedding.len() {
+            scenes.push(index);
+            continue;
+        }
+        let cosine: f32 = opening.iter().zip(embedding).map(|(a, b)| a * b).sum();
+        if cosine < threshold {
+            scenes.push(index);
+        }
+    }
+
+    if scenes.len() <= max {
+        return scenes.iter().map(|index| frames[*index].0).collect();
+    }
+
+    // Rank by how long the scene lasts, keep the top `max`, then put them
+    // back in time order so the captions read as a walk through the video.
+    let end_ms = frames.last().map(|(ms, _)| *ms).unwrap_or(0);
+    let mut ranked: Vec<(i64, usize)> = scenes
+        .iter()
+        .enumerate()
+        .map(|(position, index)| {
+            let start = frames[*index].0;
+            let next = scenes
+                .get(position + 1)
+                .map(|next| frames[*next].0)
+                .unwrap_or(end_ms);
+            (next - start, *index)
+        })
+        .collect();
+    ranked.sort_by(|left, right| right.0.cmp(&left.0));
+    ranked.truncate(max);
+    let mut kept: Vec<i64> = ranked.into_iter().map(|(_, index)| frames[index].0).collect();
+    kept.sort_unstable();
+    kept
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +218,67 @@ mod tests {
             kept.iter().map(|(ms, _)| *ms).collect::<Vec<_>>(),
             vec![0, 2000, 4000]
         );
+    }
+
+    #[test]
+    fn scenes_are_cut_where_the_picture_changes() {
+        let a = unit(&[1.0, 0.0, 0.0]);
+        let b = unit(&[0.0, 1.0, 0.0]);
+        let frames = vec![
+            (0, a.clone()),
+            (1_000, a.clone()),
+            (2_000, b.clone()),
+            (3_000, b.clone()),
+        ];
+        assert_eq!(caption_timestamps(&frames, SCENE_COSINE, 12), vec![0, 2_000]);
+    }
+
+    #[test]
+    fn the_longest_scenes_win_when_there_are_too_many() {
+        let axes: Vec<Vec<f32>> = (0..4)
+            .map(|i| {
+                let mut v = vec![0.0_f32; 4];
+                v[i] = 1.0;
+                v
+            })
+            .collect();
+        // Scene starts at 0 (lasts 1s), 1000 (lasts 10s), 11000 (lasts 1s),
+        // 12000 (lasts 9s).
+        let frames = vec![
+            (0, axes[0].clone()),
+            (1_000, axes[1].clone()),
+            (11_000, axes[2].clone()),
+            (12_000, axes[3].clone()),
+            (21_000, axes[3].clone()),
+        ];
+        let kept = caption_timestamps(&frames, SCENE_COSINE, 2);
+        assert_eq!(kept, vec![1_000, 12_000]);
+    }
+
+    #[test]
+    fn a_video_with_nothing_stored_asks_for_no_captions() {
+        assert!(caption_timestamps(&[], SCENE_COSINE, 12).is_empty());
+        let frames = vec![(0, unit(&[1.0, 0.0]))];
+        assert!(caption_timestamps(&frames, SCENE_COSINE, 0).is_empty());
+    }
+
+    #[test]
+    fn the_result_is_in_time_order_whatever_the_ranking_said() {
+        let axes: Vec<Vec<f32>> = (0..3)
+            .map(|i| {
+                let mut v = vec![0.0_f32; 3];
+                v[i] = 1.0;
+                v
+            })
+            .collect();
+        let frames = vec![
+            (0, axes[0].clone()),
+            (5_000, axes[1].clone()),
+            (6_000, axes[2].clone()),
+            (20_000, axes[2].clone()),
+        ];
+        let kept = caption_timestamps(&frames, SCENE_COSINE, 2);
+        assert!(kept.windows(2).all(|pair| pair[0] < pair[1]), "{kept:?}");
     }
 
     #[test]

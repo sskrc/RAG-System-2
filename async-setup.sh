@@ -369,7 +369,8 @@ AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行�
 AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
 AI_INDEX_MAX_UNITS_PER_FILE|ca|2|1ファイルあたりの最大インデックスユニット数
 AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピクセル数
-AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒
+AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
+AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cb|12|1本の動画でビジョンモデルに説明させる最大フレーム数
 AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
 AI_INDEX_DEVICE_POLICY|cba|auto|インデックスAIのデバイス選択ポリシー
 AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cb|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)

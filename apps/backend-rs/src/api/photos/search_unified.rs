@@ -626,6 +626,48 @@ pub(crate) fn similar_point_id(file_uuid: &str) -> String {
     .to_string()
 }
 
+/// `GET /api/v1/internal/photos/assets/by-file/:uuid/caption-frames`
+///
+/// Which moments of a video a vision model should describe, from the vectors
+/// the photo index already produced. Internal: the RAG worker asks before it
+/// decides where to sample, so the expensive pass follows the cheap one
+/// instead of guessing at a fixed interval.
+///
+/// An empty list means "no opinion" — the caller keeps its own sampling. That
+/// is the honest answer when the photo index has not reached this file yet,
+/// and it is why this returns 200 with nothing rather than 404.
+pub async fn caption_frames(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = crate::api::util::ensure_internal_request(&headers, &state) {
+        return response;
+    }
+    let Ok(Some(asset)) = state.photo_store.get_asset_by_file_uuid(&uuid) else {
+        return (StatusCode::OK, Json(CaptionFramesResponse { frames: Vec::new() }))
+            .into_response();
+    };
+    let frames = state
+        .photo_store
+        .clip_publish_frames(asset.id)
+        .unwrap_or_default();
+    let max = crate::common::env::env_optional_usize("AI_INDEX_VIDEO_MAX_CAPTION_FRAMES")
+        .unwrap_or(crate::common::video_frames::DEFAULT_MAX_CAPTION_FRAMES);
+    let frames = crate::common::video_frames::caption_timestamps(
+        &frames,
+        crate::common::video_frames::SCENE_COSINE,
+        max,
+    );
+    (StatusCode::OK, Json(CaptionFramesResponse { frames })).into_response()
+}
+
+#[derive(Debug, Serialize)]
+pub struct CaptionFramesResponse {
+    /// Milliseconds from the start of the video.
+    pub frames: Vec<i64>,
+}
+
 /// `GET /api/v1/internal/photos/labels`
 pub async fn list_labels(
     headers: axum::http::HeaderMap,

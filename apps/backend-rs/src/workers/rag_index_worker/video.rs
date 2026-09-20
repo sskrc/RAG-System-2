@@ -30,6 +30,32 @@ pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, S
         .filter(|duration| duration.is_finite() && *duration > 0.0))
 }
 
+/// The moments the photo index says are worth describing, or `None` when it
+/// has no opinion yet.
+///
+/// The vision model is the expensive half of indexing a video — seconds per
+/// frame against milliseconds for an embedding — so it follows the cheap half
+/// rather than sampling blind. When the photo index has not reached this file
+/// yet the caller falls back to the interval, capped.
+pub(super) async fn scene_frame_timestamps(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Option<Vec<f64>> {
+    let value = backend
+        .get_json(&format!("photos/assets/by-file/{file_uuid}/caption-frames"))
+        .await
+        .ok()
+        .flatten()?;
+    let frames: Vec<f64> = value
+        .get("frames")?
+        .as_array()?
+        .iter()
+        .filter_map(serde_json::Value::as_i64)
+        .map(|ms| ms as f64 / 1000.0)
+        .collect();
+    (!frames.is_empty()).then_some(frames)
+}
+
 pub(super) fn video_frame_timestamps(duration_seconds: Option<f64>, interval_seconds: u64) -> Vec<f64> {
     let Some(duration) =
         duration_seconds.filter(|duration| duration.is_finite() && *duration > 0.0)
@@ -48,6 +74,19 @@ pub(super) fn video_frame_timestamps(duration_seconds: Option<f64>, interval_sec
     while timestamp < duration {
         timestamps.push(timestamp);
         timestamp += interval;
+    }
+    // The interval used to run to the end of the file with no ceiling, so a
+    // three-hour recording meant 180 captions at several seconds each. Content
+    // search no longer rests on these captions, so a video only needs enough
+    // of them to be described in words; the rest was cost without a reader.
+    let max = crate::common::env::env_optional_usize("AI_INDEX_VIDEO_MAX_CAPTION_FRAMES")
+        .unwrap_or(crate::common::video_frames::DEFAULT_MAX_CAPTION_FRAMES)
+        .max(1);
+    if timestamps.len() > max {
+        let step = timestamps.len() as f64 / max as f64;
+        timestamps = (0..max)
+            .map(|index| timestamps[((index as f64 * step) as usize).min(timestamps.len() - 1)])
+            .collect();
     }
     timestamps
 }
@@ -138,10 +177,16 @@ pub(super) async fn build_video_frame_caption_units(
             None
         }
     };
-    let timestamps = video_frame_timestamps(
-        duration_seconds,
-        remote_flags.ai_index_video_frame_interval_seconds,
-    );
+    // Ask the photo index where the scenes are. It already embedded every
+    // keyframe, so it knows; sampling at a fixed interval both misses short
+    // scenes and describes the same long one over and over.
+    let timestamps = match scene_frame_timestamps(backend, file_uuid).await {
+        Some(scenes) => scenes,
+        None => video_frame_timestamps(
+            duration_seconds,
+            remote_flags.ai_index_video_frame_interval_seconds,
+        ),
+    };
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {

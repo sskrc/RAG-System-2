@@ -137,6 +137,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const surfaceRef = useRef<HTMLDivElement>(null);
     const gestureRef = useRef<SurfaceGestureState>(createGestureState());
     const skipFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // Which seek request has already been honoured, so one request seeks once.
+    const appliedSeekRequestRef = useRef<number | null>(null);
     // True while a long press is holding the video at LONG_PRESS_RATE.
     const [speedBoostActive, setSpeedBoostActive] = useState(false);
     // Which side flashed last for the double-tap skip; `id` retriggers the animation.
@@ -730,7 +732,20 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     useEffect(() => {
         const video = videoRef.current;
-        if (!video || !seekRequest) return undefined;
+        if (!seekRequest) {
+            // Nothing outstanding: forget what was honoured, so the same
+            // offset asked for again later is a new request.
+            appliedSeekRequestRef.current = null;
+            return undefined;
+        }
+        if (!video) return undefined;
+        // One request, one seek. `activeSource` is in the deps because the
+        // element the seek lands on changes with it, but switching to the
+        // original is NOT a reason to seek again: `activateOriginalSource`
+        // already carries the position the viewer is actually at across, and
+        // re-running here would throw them back to the search hit.
+        if (appliedSeekRequestRef.current === seekRequest.requestId) return undefined;
+        appliedSeekRequestRef.current = seekRequest.requestId;
 
         const seek = () => {
             const nextTime = Math.max(0, seekRequest.seconds);

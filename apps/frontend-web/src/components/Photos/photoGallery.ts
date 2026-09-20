@@ -116,6 +116,21 @@ export const timecodeLabel = (milliseconds: number | null | undefined) => {
   return hours > 0 ? `${hours}:${mmss}` : mmss;
 };
 
+/**
+ * 検索が**絵で**当てた動画の時刻 (ミリ秒)、無ければ null。
+ *
+ * `media_type` まで見るのは、この型が検索応答以外 (タイムライン、アルバム、
+ * 「似た写真」) でも使い回されていて、そちらのサーバー経路は `match_frame_ms`
+ * を知らないため。0 は「先頭のキーフレームが当たった」という**正しい値**なので、
+ * 有無の判定に真偽値を使わず null で分ける。
+ */
+export const matchFrameMs = (asset: PhotoAsset): number | null => {
+  if (asset.media_type?.toLowerCase() !== 'video') return null;
+  const value = asset.match_frame_ms;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, value);
+};
+
 export const parseDateInputValue = (value: string) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;

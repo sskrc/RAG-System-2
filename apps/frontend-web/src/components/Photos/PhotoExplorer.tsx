@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, Play, RefreshCw, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
@@ -30,7 +30,7 @@ import PeopleWorkspace from './PeopleWorkspace';
 import { useGalleryZoom } from './utils/useGalleryZoom';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
 
-import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
+import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, previewPosterUrl, sortPhotoAssets, timecodeLabel, upsertPhotoAsset } from './photoGallery';
 import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
@@ -235,6 +235,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const configContext = useOptionalConfig();
   const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
   const [previewItems, setPreviewItems] = useState<PhotoAsset[]>([]);
+  // 検索でその動画を当てたキーフレームの時刻。プレビューを**その位置から**開く
+  // ためだけの値で、資産ごとに 1 回しか意味を持たない (次の資産へ送ったら消す)。
+  const [previewStartMs, setPreviewStartMs] = useState<number | null>(null);
   const [regeneratingPreviewIds, setRegeneratingPreviewIds] = useState<Set<number>>(() => new Set());
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
@@ -568,12 +571,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setDetail(null);
     setPreviewItems(items.length > 0 ? items : [asset]);
     setPreviewAsset(asset);
+    // 検索タブだけ。他のタブの資産は同じ型を使い回しているだけで、
+    // サーバーは `match_frame_ms` を載せていない。
+    setPreviewStartMs(tab === 'search' ? matchFrameMs(asset) : null);
     void openDetail(asset);
   };
 
   const closeFullPreview = useCallback(() => {
     setPreviewAsset(null);
     setPreviewItems([]);
+    setPreviewStartMs(null);
     setDetail(null);
   }, []);
 
@@ -625,6 +632,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setDetail(data);
       setPreviewItems([data.asset]);
       setPreviewAsset(data.asset);
+      // URL 復元は検索結果を経由していないので、当たった時刻は無い。
+      setPreviewStartMs(null);
       return true;
     } catch {
       return false;
@@ -867,6 +876,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     if (!nextAsset) return;
     setDetail(null);
     setPreviewAsset(nextAsset);
+    // 送った先は別のファイルなので、前の資産の時刻を持ち越さない。
+    setPreviewStartMs(null);
     void openDetail(nextAsset);
   }, [openDetail, previewIndex, previewItems]);
 
@@ -906,6 +917,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       onPhotoFaceSelect={openPhotoSubjectFromPreview}
       photoApiBase={apiBasePath}
       onPhotoFacesChanged={loadPeopleAndClusters}
+      videoStartMs={previewStartMs}
       onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
       onNext={hasPreviewNext ? () => movePreview(1) : undefined}
       hasPrev={hasPreviewPrev}
@@ -1480,6 +1492,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
     const selected = selectedPhotoIds.has(asset.id);
+    // 当たった時刻は検索タブにしか無い (他のタブは同じ型を別の経路で埋めている)。
+    const matchMs = tab === 'search' ? matchFrameMs(asset) : null;
     return (
     <div
       key={asset.id}
@@ -1536,6 +1550,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           durationMs={asset.duration_ms}
           label={t('preview.mediaInfo.video', 'Video')}
         />
+        {matchMs !== null && (
+          <span
+            className="photo-match-badge"
+            title={t('photos.search.matchedAt', { time: timecodeLabel(matchMs), defaultValue: 'Matched at {{time}}' })}
+            aria-label={t('photos.search.matchedAt', { time: timecodeLabel(matchMs), defaultValue: 'Matched at {{time}}' })}
+          >
+            <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />
+            {timecodeLabel(matchMs)}
+          </span>
+        )}
         {/* On the thumbnail: the unselected plate, its ring and the glyph are
             on-media (identical in every theme). The selected fill is a solid
             and carries its own label color, so it stays. */}
