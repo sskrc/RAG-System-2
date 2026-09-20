@@ -892,3 +892,74 @@
 .vw-media-scrim input[type='range']:focus-visible::-moz-range-thumb {
   outline-color: var(--on-media-accent);
 }
+
+/* ------------------------------------------------------------------ *
+ * Gerber: the realistic board render
+ * ------------------------------------------------------------------ */
+
+/**
+ * pcb-stackup composites the board from the fab's own layer stack and tags
+ * each part with a class - `pcbv_fr4` for the substrate, `pcbv_cu` for
+ * copper, `pcbv_cf` for copper left bare in a mask opening (the surface
+ * finish), `pcbv_sm` for the solder mask, `pcbv_ss` for silkscreen, `pcbv_sp`
+ * for paste, `pcbv_out` for the plotted edge. The shapes themselves are drawn
+ * with `fill: currentColor`, so setting `color` on the class paints them.
+ *
+ * The library's own way of doing this is a `<style>` element inside the
+ * SVG's `<defs>`. That element never arrives: an inline SVG `<style>` is
+ * document-wide, so `sanitizeSvgMarkup` drops it, and it should. Declaring
+ * the same seven rules here instead - fed by custom properties the component
+ * sets from the chosen mask colour and finish - keeps a colour change to
+ * seven property writes on one element, with no re-parse of the board.
+ *
+ * `pcbv` is the fixed id handed to pcb-stackup, which is what makes these
+ * class names knowable up front. It is also why only one board may be mounted
+ * at a time: the same id prefixes the `url(#...)` masks.
+ *
+ * These colours are the object, not the page, so they do not follow the
+ * theme. The values live in `gerber/pcbColors.ts` beside the layer palette.
+ */
+.pcb-board .pcbv_fr4 {
+  color: var(--pcb-fr4);
+}
+
+.pcb-board .pcbv_cu {
+  color: var(--pcb-cu);
+}
+
+.pcb-board .pcbv_cf {
+  color: var(--pcb-cf);
+}
+
+.pcb-board .pcbv_sm {
+  color: var(--pcb-sm);
+  opacity: var(--pcb-sm-opacity);
+}
+
+.pcb-board .pcbv_ss {
+  color: var(--pcb-ss);
+}
+
+.pcb-board .pcbv_sp {
+  color: var(--pcb-sp);
+}
+
+.pcb-board .pcbv_out {
+  color: var(--pcb-out);
+}
+
+/** A chip of board colour or finish in the picker. */
+.pcb-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-1);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+
+.pcb-swatch.is-active {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}

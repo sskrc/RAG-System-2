@@ -112,45 +112,173 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
     None
 }
 
-fn scan_zip_for_gerber(path: &Path) -> Option<String> {
-    if let Ok(file) = std::fs::File::open(path) {
-        if let Ok(mut archive) = zip::ZipArchive::new(file) {
-            let mut gerber_files = Vec::new();
-            let mut has_gbr = false;
+/// Extensions a fab package uses for board data.
+///
+/// Wider than it looks, because every EDA tool names its output differently
+/// and a JLCPCB upload can come from any of them:
+///   - `gbr` is KiCad 6+ for every layer; the role is in the file NAME there.
+///   - `gtl`/`gbl`/`gts`/`gbs`/`gto`/`gbo`/`gtp`/`gbp` are the Altium-style
+///     per-role extensions, which is what most fab houses document.
+///   - `g1`..`g16` are inner copper. Leaving them out drops the inner layers
+///     of every 4-layer board.
+///   - `gm1`..`gm16`/`gko`/`gkp` are mechanical and keep-out, where the board
+///     outline usually lives.
+///   - `cmp`/`sol`/`stc`/`sts`/`plc`/`pls`/`crc`/`crs` are Eagle.
+///   - `drl`/`xln`/`drd`/`nc`/`tap`/`exc`/`txt` are NC drill. `txt` is
+///     Altium's name for it and is also what a fab-notes readme is called,
+///     which is why it does not count towards `has_board_layer` below and why
+///     the viewer sniffs the contents before treating one as a drill file.
+const GERBER_EXTS: &[&str] = &[
+    // generic / KiCad
+    "gbr", "ger", "pho", "gbrjob", // outer copper, mask, silk, paste
+    "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gpt", "gpb",
+    // inner copper
+    "g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11", "g12", "g13", "g14", "g15",
+    "g16", // mechanical / outline / keep-out
+    "gko", "gkp", "gd1", "gm1", "gm2", "gm3", "gm4", "gm5", "gm6", "gm7", "gm8", "gm9", "gm10",
+    "gm11", "gm12", "gm13", "gm14", "gm15", "gm16", // Eagle
+    "cmp", "sol", "stc", "sts", "plc", "pls", "crc", "crs", // NC drill
+    "drl", "xln", "drd", "nc", "tap", "exc", "txt", // Altium source, kept for the file list only
+    "pcbdoc",
+];
 
-            let gerber_exts = [
-                "gbr", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gkp", "gm1", "gm2", "gm3", "gm4",
-                "gm5", "gm6", "gm7", "gm8", "gm9", "gm10", "gm11", "gm12", "gm13", "gm14", "gm15",
-                "gm16", "drl", "xln", "txt", "pcbdoc",
-            ];
+/// Extensions that are board data but cannot, alone, make an archive a board.
+const AMBIGUOUS_EXTS: &[&str] = &["txt", "pcbdoc", "gbrjob"];
 
-            for i in 0..archive.len() {
-                if let Ok(entry) = archive.by_index(i) {
-                    let name = entry.name().to_lowercase();
-                    if let Some(ext) = name.split('.').last() {
-                        if gerber_exts.contains(&ext) {
-                            gerber_files.push(entry.name().to_string());
-                            if ext != "txt" && ext != "pcbdoc" {
-                                has_gbr = true;
-                            }
-                        }
-                    }
-                }
-            }
+/// Archive members that are never board data whatever they are called.
+///
+/// `__MACOSX/._Gerber_TopLayer.GTL` is the one that bites: macOS writes an
+/// AppleDouble resource fork beside every file it zips, keeping the original
+/// name and so the original extension. It types as top copper from the name
+/// and plots as nothing.
+fn is_ignored_entry(name: &str) -> bool {
+    if name.ends_with('/') {
+        return true;
+    }
+    let base = name.rsplit('/').next().unwrap_or(name);
+    name.starts_with("__MACOSX/")
+        || name.contains("/__MACOSX/")
+        || base.starts_with("._")
+        || base.eq_ignore_ascii_case(".DS_Store")
+        || base.eq_ignore_ascii_case("Thumbs.db")
+}
 
-            if has_gbr {
-                return Some(
-                    serde_json::json!({
-                        "archive_type": "gerber",
-                        "gerber_files": gerber_files
-                    })
-                    .to_string(),
-                );
+/// The board-data members of an archive, given its entry names.
+///
+/// Split out from the zip reading so it can be tested without building an
+/// archive. Returns `None` when nothing in here is a board.
+fn gerber_entries(names: impl IntoIterator<Item = String>) -> Option<Vec<String>> {
+    let mut gerber_files = Vec::new();
+    let mut has_board_layer = false;
+
+    for name in names {
+        if is_ignored_entry(&name) {
+            continue;
+        }
+        let base = name.rsplit('/').next().unwrap_or(&name).to_lowercase();
+        // A name with no dot has no extension; `split('.').last()` would
+        // otherwise hand back the whole name and match `sol`, `nc`, ...
+        let Some((_, ext)) = base.rsplit_once('.') else {
+            continue;
+        };
+        if GERBER_EXTS.contains(&ext) {
+            gerber_files.push(name);
+            if !AMBIGUOUS_EXTS.contains(&ext) {
+                has_board_layer = true;
             }
         }
     }
 
-    None
+    has_board_layer.then_some(gerber_files)
+}
+
+fn scan_zip_for_gerber(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+
+    let names: Vec<String> = (0..archive.len())
+        .filter_map(|i| archive.by_index(i).ok().map(|e| e.name().to_string()))
+        .collect();
+
+    let gerber_files = gerber_entries(names)?;
+
+    Some(
+        serde_json::json!({
+            "archive_type": "gerber",
+            "gerber_files": gerber_files
+        })
+        .to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries(names: &[&str]) -> Option<Vec<String>> {
+        gerber_entries(names.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn keeps_every_role_of_a_kicad_package() {
+        let found = entries(&[
+            "board-F_Cu.gbr",
+            "board-B_Cu.gbr",
+            "board-In1_Cu.gbr",
+            "board-F_Mask.gbr",
+            "board-F_Silkscreen.gbr",
+            "board-Edge_Cuts.gbr",
+            "board-PTH.drl",
+        ])
+        .expect("a KiCad package is a board");
+        assert_eq!(found.len(), 7);
+    }
+
+    #[test]
+    fn keeps_altium_inner_layers_and_paste() {
+        let found = entries(&[
+            "Gerber_TopLayer.GTL",
+            "Gerber_Inner1.G1",
+            "Gerber_Inner2.G2",
+            "Gerber_TopPasteMaskLayer.GTP",
+            "Gerber_BoardOutlineLayer.GKO",
+        ])
+        .expect("an Altium package is a board");
+        // All five used to be dropped except the top layer.
+        assert_eq!(found.len(), 5);
+    }
+
+    #[test]
+    fn drops_macos_resource_forks() {
+        let found = entries(&[
+            "Gerber_TopLayer.GTL",
+            "__MACOSX/._Gerber_TopLayer.GTL",
+            "gerber/__MACOSX/._Gerber_BottomLayer.GBL",
+            ".DS_Store",
+        ])
+        .expect("a board with macOS junk beside it is still a board");
+        assert_eq!(found, vec!["Gerber_TopLayer.GTL"]);
+    }
+
+    #[test]
+    fn a_readme_alone_is_not_a_board() {
+        assert!(entries(&["README.txt", "how-to-order.pdf"]).is_none());
+        // ... but it rides along once there is a real layer, because it may
+        // be the Excellon file. The viewer sniffs the contents.
+        let found = entries(&["board.gtl", "README.txt"]).expect("a board");
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn ignores_extensionless_names_that_spell_an_extension() {
+        assert!(entries(&["sol", "nc", "gerber/cmp"]).is_none());
+    }
+
+    #[test]
+    fn skips_directory_entries() {
+        let found = entries(&["gerber/", "gerber/board.gtl"]).expect("a board");
+        assert_eq!(found, vec!["gerber/board.gtl"]);
+    }
 }
 
 pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<String> {

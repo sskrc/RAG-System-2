@@ -55,7 +55,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/ic/gdsParser.ts']: 'GDSII layer palette',
     [VIEWERS + 'Specialized/ic/icDraw.ts']: 'IC layout layer palette',
     [VIEWERS + 'Specialized/ic/eagleXml.ts']: 'EAGLE layer palette',
-    [VIEWERS + 'Specialized/GerberViewer.tsx']: 'Gerber aperture and layer colors',
+    [VIEWERS + 'Specialized/gerber/pcbColors.ts']:
+        "JLCPCB's solder mask colors and surface finishes, and the layer overlay's false colors",
+    [VIEWERS + 'Specialized/GerberViewer.tsx']: 'the drop shadow under the board, on a stage that never lightens',
     [VIEWERS + 'Specialized/UnityShaderGraphView.tsx']: 'shader-graph port and node type colors',
 
     // Plots and diagrams: the series and the shapes are the data.

@@ -1,11 +1,35 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { Layers, Eye, EyeOff, Settings2, Play } from 'lucide-react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import gerberToSvg from 'gerber-to-svg';
+import pcbStackup from 'pcb-stackup';
+import type { GerberSide, GerberType } from 'whats-that-gerber';
 import { sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
-import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
+import { buildArchiveExtractUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import ViewModeTabs from '../Common/ViewModeTabs';
+import {
+    type GerberUnits,
+    canRenderBoard,
+    isIgnoredEntry,
+    isRenderable,
+    layerRoleKey,
+    looksLikeExcellon,
+    needsExcellonSniff,
+    overlayTransform,
+    sortForOverlay,
+} from './gerber/gerberStack';
+import {
+    type PcbFinish,
+    type PcbMaskColor,
+    PCB_FINISHES,
+    PCB_MASK_COLORS,
+    boardColorVars,
+    finishSwatch,
+    maskSwatch,
+    roleColor,
+} from './gerber/pcbColors';
 
 interface GerberViewerProps {
     fileUuid: string;
@@ -15,248 +39,284 @@ interface GerberViewerProps {
     shareSubPath?: string;
 }
 
-interface GerberLayer {
-    id: string;
-    name: string;
-    svg: string;
-    visible: boolean;
-    color: string;
-    viewBox?: { x: number; y: number; width: number; height: number };
+/**
+ * The id handed to pcb-stackup.
+ *
+ * Fixed rather than random, because it is the prefix of the class names the
+ * `.pcb-board` rules in viewers.css colour. The cost is that only one board
+ * may be in the document at a time - the same prefix is on the `url(#...)`
+ * masks and clips, and a second copy would steal the references. The two
+ * modes below therefore render one stage, never both.
+ */
+const STACKUP_ID = 'pcbv';
+
+/** Strip a generated root `<svg>` so the geometry can be re-parented. */
+const innerSvg = (svg: string): string => svg
+    .replace(/<\?xml[^>]*\?>/g, '')
+    .replace(/<svg\b[^>]*>/i, '')
+    .replace(/<\/svg>\s*$/i, '');
+
+interface ParsedLayer {
+    filename: string;
+    type: GerberType;
+    side: GerberSide;
+    roleKey: string;
+    /** Geometry, sanitized, already wrapped in its alignment transform. */
+    markup: string;
+    transform: string;
 }
 
-/**
- * レイヤーごとの描画色.
- *
- * These are CONTENT, not chrome: the composite below draws each layer in its
- * own colour so copper, silk and drill stay tellable apart, and the same value
- * is what the swatch in the sidebar shows. A gerber file carries no colours of
- * its own, so this palette is the viewer's stand-in for them - it is still the
- * drawing rather than the application, so it is not tokenized and does not move
- * with the theme.
- */
-const LAYER_COLORS = [
-    '#FF5733', // Orange
-    '#33FF57', // Green
-    '#3357FF', // Blue
-    '#F333FF', // Pink
-    '#33FFF3', // Cyan
-    '#F3FF33', // Yellow
-    '#FF3333', // Red
-    '#33FFB5', // Teal
-];
+interface Stack {
+    /** `[xMin, yMin, width, height]`, 1000x real, in `units`. */
+    box: number[];
+    units: GerberUnits;
+    top: string | null;
+    bottom: string | null;
+    layers: ParsedLayer[];
+    hasBoard: boolean;
+    /** Files fetched but dropped because they plotted nothing. */
+    skipped: string[];
+}
 
-const parseSvgViewBox = (svg: string): GerberLayer['viewBox'] => {
-    const match = svg.match(/viewBox\s*=\s*["']([^"']+)["']/);
-    if (!match) return undefined;
-
-    const values = match[1].trim().split(/[\s,]+/).map(Number);
-    if (values.length !== 4 || values.some(value => !Number.isFinite(value))) {
-        return undefined;
-    }
-
-    const [x, y, width, height] = values;
-    return { x, y, width, height };
-};
-
-const getLayerCompositeTransform = (
-    layerViewBox: GerberLayer['viewBox'],
-    combinedViewBox: { minY: number; width: number; height: number },
-) => {
-    if (!layerViewBox || combinedViewBox.width <= 0 || combinedViewBox.height <= 0) {
-        return undefined;
-    }
-
-    const combinedYTranslate = combinedViewBox.minY * 2 + combinedViewBox.height;
-    const layerYTranslate = layerViewBox.y * 2 + layerViewBox.height;
-    const yOffset = combinedYTranslate - layerYTranslate;
-
-    return Math.abs(yOffset) < 0.000001 ? undefined : `translate(0 ${yOffset})`;
-};
+type Mode = 'board' | 'layers';
+type Side = 'top' | 'bottom';
 
 const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, shareToken }) => {
     const { t } = useTranslation();
-    const [layers, setLayers] = useState<GerberLayer[]>([]);
+    const [stack, setStack] = useState<Stack | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [viewBox, setViewBox] = useState<string>("0 0 100 100");
-    const [combinedViewBox, setCombinedViewBox] = useState<{ minX: number; minY: number; width: number; height: number }>({
-        minX: 0,
-        minY: 0,
-        width: 100,
-        height: 100,
-    });
 
-    const gerberFiles = useMemo(() => {
-        return (richMetadata?.gerber_files || []) as string[];
-    }, [richMetadata]);
+    const [mode, setMode] = useState<Mode>('board');
+    const [side, setSide] = useState<Side>('top');
+    const [mask, setMask] = useState<PcbMaskColor>('green');
+    const [finish, setFinish] = useState<PcbFinish>('hasl');
+    const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 
-    const resolveUrl = useCallback((entryPath: string, type: 'extract' | 'list' = 'extract') => (
-        type === 'extract'
-            ? buildArchiveExtractUrl(fileUuid, entryPath, shareToken)
-            : buildArchiveListUrl(fileUuid, shareToken)
-    ), [fileUuid, shareToken]);
+    const gerberFiles = useMemo(
+        () => ((richMetadata?.gerber_files as string[] | undefined) ?? []).filter((p) => !isIgnoredEntry(p)),
+        [richMetadata],
+    );
+
+    const resolveUrl = useCallback(
+        (entryPath: string) => buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
+        [fileUuid, shareToken],
+    );
 
     useEffect(() => {
-        const loadLayers = async () => {
+        let cancelled = false;
+
+        const load = async () => {
             setLoading(true);
             setError(null);
             try {
-                const loadedLayers: GerberLayer[] = [];
-                const combinedViewBox = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-
-                for (let i = 0; i < gerberFiles.length; i++) {
-                    const filePath = gerberFiles[i];
-
-                    if (filePath.toLowerCase().endsWith('.pcbdoc')) continue;
-
+                // One request per layer, all in flight together. The previous
+                // version awaited them in a for loop, so a ten layer board
+                // paid ten round trips end to end.
+                const fetched = await Promise.all(gerberFiles.map(async (path) => {
                     try {
-                        const res = await apiFetch(resolveUrl(filePath, 'extract'));
-                        if (!res.ok) {
-                            console.warn(`Failed to fetch layer ${filePath}: ${res.status}`);
-                            continue;
-                        }
+                        const res = await apiFetch(resolveUrl(path));
+                        if (!res.ok) return null;
                         const text = await res.text();
-                        console.log(`Layer ${filePath}: fetched ${text.length} bytes.`);
-
-                        if (!text || text.trim().length === 0) {
-                            console.warn(`Layer ${filePath} is empty`);
-                            continue;
-                        }
-
-                        // Sanitize input (remove BOM, normalize line endings)
-                        const sanitizedText = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-
-                        const isDrill = filePath.toLowerCase().endsWith('.drl') ||
-                                        filePath.toLowerCase().endsWith('.xln') ||
-                                        filePath.toLowerCase().endsWith('.txt') ||
-                                        filePath.toLowerCase().endsWith('.drill');
-                        const converterOptions = isDrill ? { filetype: 'drill' } : {};
-
-                        const svgStr: string = await new Promise((resolve, reject) => {
-                            try {
-                                const parser = (gerberToSvg as any)(sanitizedText, converterOptions, (err: any, result: string) => {
-                                    if (err) {
-                                        console.error(`gerber-to-svg callback error for ${filePath}:`, err);
-                                        reject(err);
-                                    } else {
-                                        resolve(result);
-                                    }
-                                });
-
-                                // In some versions, it might throw or emit errors on the returned stream-like object
-                                if (parser && typeof parser.on === 'function') {
-                                    parser.on('error', (err: any) => {
-                                        console.error(`gerber-to-svg stream error for ${filePath}:`, err);
-                                        reject(err);
-                                    });
-                                }
-                            } catch (err) {
-                                console.error(`Sync error in gerber-to-svg for ${filePath}:`, err);
-                                reject(err);
-                            }
-                        });
-
-                        if (!svgStr) {
-                            console.warn(`Layer ${filePath} produced no SVG`);
-                            continue;
-                        }
-
-                        const layerViewBox = parseSvgViewBox(svgStr);
-                        if (layerViewBox) {
-                            combinedViewBox.minX = Math.min(combinedViewBox.minX, layerViewBox.x);
-                            combinedViewBox.minY = Math.min(combinedViewBox.minY, layerViewBox.y);
-                            combinedViewBox.maxX = Math.max(combinedViewBox.maxX, layerViewBox.x + layerViewBox.width);
-                            combinedViewBox.maxY = Math.max(combinedViewBox.maxY, layerViewBox.y + layerViewBox.height);
-                        }
-
-                        // gerber-to-svg output is injected with dangerouslySetInnerHTML;
-                        // strip anything that is not plain geometry first.
-                        const cleanSvg = sanitizeSvgMarkup(
-                            svgStr
-                                .replace(/<\?xml[^>]*\?>/g, '')
-                                // Root svg は取り外し、合成時に Y 反転の基準だけ全体 viewBox へ合わせる
-                                .replace(/<svg\b[^>]*>/i, '')
-                                .replace(/<\/svg>/i, '')
-                        );
-
-                        loadedLayers.push({
-                            id: filePath,
-                            name: filePath.split('/').pop() || filePath,
-                            svg: cleanSvg,
-                            color: LAYER_COLORS[loadedLayers.length % LAYER_COLORS.length],
-                            visible: true,
-                            viewBox: layerViewBox,
-                        });
-                    } catch (e) {
-                        console.error(`Failed to process layer ${filePath}:`, e);
+                        if (!text.trim()) return null;
+                        // `.txt` is Altium's name for its Excellon output and
+                        // also what the fab notes are called; only the bytes
+                        // tell them apart.
+                        if (needsExcellonSniff(path) && !looksLikeExcellon(text)) return null;
+                        return { filename: path, gerber: text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n') };
+                    } catch {
+                        return null;
                     }
+                }));
+
+                const inputs = fetched.filter((f): f is { filename: string; gerber: string } => f !== null);
+                if (cancelled) return;
+                if (inputs.length === 0) {
+                    setError(t('preview.gerberNoLayers'));
+                    return;
                 }
 
-                if (loadedLayers.length === 0) {
-                    setError(t('preview.gerberNoLayers', "有効なガーバーレイヤーが見つかりませんでした。"));
-                } else {
-                    setLayers(loadedLayers);
-                    if (combinedViewBox.minX !== Infinity) {
-                        const minX = combinedViewBox.minX;
-                        const minY = combinedViewBox.minY;
-                        const width = combinedViewBox.maxX - combinedViewBox.minX;
-                        const height = combinedViewBox.maxY - combinedViewBox.minY;
-                        setCombinedViewBox({ minX, minY, width, height });
-                        setViewBox(`${minX} ${minY} ${width} ${height}`);
-                    }
-                }
+                const stackup = await pcbStackup(inputs, { id: STACKUP_ID });
+                if (cancelled) return;
+
+                const box = stackup.top.viewBox;
+                const units = (stackup.top.units || 'mm') as GerberUnits;
+
+                const drawable = stackup.layers.filter(isRenderable);
+                const skipped = stackup.layers
+                    .filter((l) => !isRenderable(l))
+                    .map((l) => l.filename ?? '')
+                    .filter(Boolean);
+
+                const layers: ParsedLayer[] = sortForOverlay(drawable).map((layer) => {
+                    const converter = layer.converter;
+                    // Re-render each layer on its own so the overlay can
+                    // colour and hide them one at a time. This reuses the
+                    // converter the stackup already built - nothing is parsed
+                    // twice.
+                    const markup = sanitizeSvgMarkup(
+                        innerSvg(gerberToSvg.render(converter, { id: converter.id })),
+                    );
+                    return {
+                        filename: layer.filename ?? '',
+                        type: layer.type,
+                        side: layer.side,
+                        roleKey: layerRoleKey(layer.type, layer.side),
+                        markup,
+                        transform: overlayTransform(converter, units, box) ?? '',
+                    };
+                });
+
+                const hasBoard = canRenderBoard(drawable);
+                setStack({
+                    box,
+                    units,
+                    top: stackup.top.svg,
+                    bottom: stackup.bottom.svg,
+                    layers,
+                    hasBoard,
+                    skipped,
+                });
+                // A board with no solder mask cannot be rendered as one;
+                // land on the overlay instead of on an empty stage.
+                setMode(hasBoard ? 'board' : 'layers');
+                if (layers.length === 0) setError(t('preview.gerberNoLayers'));
             } catch (e) {
-                console.error("Gerber load error:", e);
-                setError(t('preview.gerberLoadError', "ガーバーデータの読み込みに失敗しました。"));
+                console.error('Gerber load error:', e);
+                if (!cancelled) setError(t('preview.gerberLoadError'));
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
 
         if (gerberFiles.length > 0) {
-            loadLayers();
+            load();
         } else {
             setLoading(false);
-            setError(t('preview.gerberNoMetadata', "ガーバー情報が見つかりません。"));
+            setError(t('preview.gerberNoMetadata'));
         }
-    }, [gerberFiles, fileUuid, shareToken, resolveUrl, t]);
 
-    const toggleLayer = (id: string) => {
-        setLayers(prev => prev.map(l => l.id === id ? { ...l, visible: !l.visible } : l));
+        return () => { cancelled = true; };
+    }, [gerberFiles, resolveUrl, t]);
+
+    /* ---- pan and zoom ------------------------------------------------ */
+
+    const [view, setView] = useState<number[] | null>(null);
+    const drag = useRef<{ x: number; y: number; box: number[] } | null>(null);
+    const stageRef = useRef<HTMLDivElement | null>(null);
+
+    const box = view ?? stack?.box ?? null;
+    const resetView = useCallback(() => setView(null), []);
+    useEffect(() => { setView(null); }, [stack, mode, side]);
+
+    const onWheel = useCallback((e: React.WheelEvent) => {
+        if (!box) return;
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        // Anchor on the pointer so the board zooms where you are looking.
+        const fx = (e.clientX - rect.left) / rect.width;
+        const fy = (e.clientY - rect.top) / rect.height;
+        const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+        const [x, y, w, h] = box;
+        const nw = w * k;
+        const nh = h * k;
+        setView([x + (w - nw) * fx, y + (h - nh) * fy, nw, nh]);
+    }, [box]);
+
+    const onPointerDown = useCallback((e: React.PointerEvent) => {
+        if (!box) return;
+        drag.current = { x: e.clientX, y: e.clientY, box };
+        e.currentTarget.setPointerCapture(e.pointerId);
+    }, [box]);
+
+    const onPointerMove = useCallback((e: React.PointerEvent) => {
+        const start = drag.current;
+        if (!start) return;
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        // The board is letterboxed inside the stage, so one screen pixel is
+        // worth the same amount on both axes: use the tighter fit.
+        const perPx = Math.max(start.box[2] / rect.width, start.box[3] / rect.height);
+        setView([
+            start.box[0] - (e.clientX - start.x) * perPx,
+            start.box[1] - (e.clientY - start.y) * perPx,
+            start.box[2],
+            start.box[3],
+        ]);
+    }, []);
+
+    const endDrag = useCallback(() => { drag.current = null; }, []);
+
+    /* ---- render ------------------------------------------------------ */
+
+    const toggleLayer = (filename: string) => {
+        setHidden((prev) => {
+            const next = new Set(prev);
+            if (next.has(filename)) next.delete(filename); else next.add(filename);
+            return next;
+        });
     };
+
+    const boardMarkup = useMemo(() => {
+        if (!stack || mode !== 'board') return '';
+        const svg = side === 'top' ? stack.top : stack.bottom;
+        return svg ? sanitizeSvgMarkup(innerSvg(svg)) : '';
+    }, [stack, mode, side]);
 
     if (loading) {
         return (
             <div className="status-pane status-pane--filled">
                 <div style={{ textAlign: 'center' }}>
-                    <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ marginBottom: 'var(--space-5)' }}>
-                        <Play size={32} color="var(--accent-primary)" />
+                    <motion.div
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
+                        style={{ marginBottom: 'var(--space-5)' }}
+                    >
+                        <CircuitBoard size={32} color="var(--accent-primary)" />
                     </motion.div>
-                    <p>{t('preview.loadingGerber', "ガーバーデータを解析中...")}</p>
+                    <p>{t('preview.loadingGerber')}</p>
                 </div>
             </div>
         );
     }
 
-    if (error) {
+    if (error || !stack || !box) {
         return (
             <div className="status-pane status-pane--filled status-pane--error" style={{ padding: 'var(--space-7)' }}>
-                <p>{error}</p>
+                <p>{error ?? t('preview.gerberLoadError')}</p>
             </div>
         );
     }
+
+    const visible = stack.layers.filter((l) => !hidden.has(l.filename));
+    const svgSize = {
+        width: `${box[2] / 1000}${stack.units}`,
+        height: `${box[3] / 1000}${stack.units}`,
+    };
 
     return (
         <div className="vw-shell vw-shell--row">
             {/* 基板の描画面.
 
                 A media stage rather than the theme-following viewer canvas,
-                and deliberately so: the layers are composited with
-                `mix-blend-mode: screen`, which only ever ADDS light, so on a
-                pale ground every trace washes out to white and the board
-                disappears. `--media-ground` is fixed in both themes for the
-                same reason a light box is, which is exactly what this needs. */}
-            <div className="vw-stage" style={{ padding: 'var(--space-10)' }}>
+                and deliberately so. In the layer overlay the layers are
+                composited with `mix-blend-mode: screen`, which only ever ADDS
+                light, so on a pale ground every trace washes out to white and
+                the board disappears. The board render has the same need for a
+                different reason: a solder mask colour is judged against a
+                constant, the way a photograph is. `--media-ground` is fixed in
+                both themes, which is exactly what both modes want. */}
+            <div
+                ref={stageRef}
+                className="vw-stage vw-stage--grab"
+                style={{ padding: 'var(--space-10)', touchAction: 'none' }}
+                onWheel={onWheel}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onDoubleClick={resetView}
+            >
                 <div style={{
                     width: '100%',
                     height: '100%',
@@ -268,32 +328,43 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                        whose ground never lightens, whereas `--shadow-ambient`
                        softens to a faint slate tint for the light theme and
                        would be invisible here. */
-                    filter: 'drop-shadow(0 0 30px rgba(0,0,0,0.6))'
+                    filter: 'drop-shadow(0 0 30px rgba(0,0,0,0.6))',
                 }}>
-                    <svg
-                        viewBox={viewBox}
-                        style={{
-                            maxWidth: '100%',
-                            maxHeight: '100%',
-                            transition: 'all var(--duration-slow) var(--ease-standard)',
-                        }}
-                    >
-                        {layers.map((layer, idx) => (
-                            <g
-                                key={idx}
-                                style={{
-                                    display: layer.visible ? 'block' : 'none',
-                                    mixBlendMode: 'screen',
-                                    opacity: 0.85,
-                                    color: layer.color,
-                                }}
-                                transform={getLayerCompositeTransform(layer.viewBox, combinedViewBox)}
-                                dangerouslySetInnerHTML={{
-                                    __html: layer.svg
-                                }}
-                            />
-                        ))}
-                    </svg>
+                    {mode === 'board' ? (
+                        /* `preserveAspectRatio` and the real-world width and
+                           height are not decoration: an SVG carrying only a
+                           viewBox defaults to 100% of its parent on both axes,
+                           so inside a flex stage it stretches and a tall board
+                           overflows. */
+                        <svg
+                            className="pcb-board"
+                            viewBox={box.join(' ')}
+                            {...svgSize}
+                            preserveAspectRatio="xMidYMid meet"
+                            style={{ maxWidth: '100%', maxHeight: '100%', ...boardColorVars(mask, finish) }}
+                            dangerouslySetInnerHTML={{ __html: boardMarkup }}
+                        />
+                    ) : (
+                        <svg
+                            viewBox={box.join(' ')}
+                            {...svgSize}
+                            preserveAspectRatio="xMidYMid meet"
+                            style={{ maxWidth: '100%', maxHeight: '100%' }}
+                        >
+                            {visible.map((layer) => (
+                                <g
+                                    key={layer.filename}
+                                    transform={layer.transform || undefined}
+                                    style={{
+                                        mixBlendMode: 'screen',
+                                        opacity: 0.85,
+                                        color: roleColor(layer.roleKey),
+                                    }}
+                                    dangerouslySetInnerHTML={{ __html: layer.markup }}
+                                />
+                            ))}
+                        </svg>
+                    )}
                 </div>
             </div>
 
@@ -301,51 +372,138 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                 This sits BESIDE the board rather than on it, so it is
                 application chrome and follows the theme - which is the whole
-                reason the stage next to it does not. It stays lighter than
-                that near-black stage in either theme, so it still reads as a
-                surface laid next to the artwork and not as a hole. A
-                three-band column (header, scrolling list, footer), so the
-                middle band owns the scroll rather than the panel. */}
+                reason the stage next to it does not. A three-band column
+                (header, scrolling middle, footer), so the middle band owns the
+                scroll rather than the panel. */}
             <div className="vw-panel vw-panel--wide vw-panel--stack">
                 <div className="vw-bar">
                     <Layers size={20} color="var(--accent-primary)" />
-                    <h4 className="vw-bar-title" style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.layers', "基板レイヤー")}</h4>
+                    <h4
+                        className="vw-bar-title"
+                        style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
+                    >
+                        {t('preview.gerberBoard')}
+                    </h4>
                 </div>
 
                 <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
-                    {layers.map((layer, idx) => (
-                        <div
-                            key={idx}
-                            onClick={() => toggleLayer(layer.id)}
-                            className={`vw-row ${layer.visible ? 'is-active' : 'is-off'}`}
-                            style={{ marginBottom: 'var(--space-3)' }}
-                        >
-                            {/* The chip's fill and the glow around it are the
-                                layer's own colour - drawing data - so they are
-                                passed in inline and `.vw-swatch` contributes
-                                only the theme-following frame. */}
-                            <div
-                                className="vw-swatch"
-                                style={{ background: layer.color, boxShadow: `0 0 10px ${layer.color}88` }}
+                    <ViewModeTabs<Mode>
+                        active={mode}
+                        stretch
+                        onChange={setMode}
+                        items={[
+                            ...(stack.hasBoard ? [{ key: 'board' as const, label: t('preview.gerberModeBoard') }] : []),
+                            { key: 'layers' as const, label: t('preview.gerberModeLayers') },
+                        ]}
+                    />
+
+                    <div style={{ height: 'var(--space-5)' }} />
+
+                    {mode === 'board' ? (
+                        <>
+                            <ViewModeTabs<Side>
+                                active={side}
+                                stretch
+                                onChange={setSide}
+                                items={[
+                                    { key: 'top', label: t('preview.gerberSideTop') },
+                                    { key: 'bottom', label: t('preview.gerberSideBottom') },
+                                ]}
                             />
-                            <span className="vw-row-name" style={{
-                                fontSize: 'var(--text-3)',
-                                fontWeight: layer.visible ? 'var(--weight-medium)' : 'var(--weight-normal)',
-                            }}>{layer.name}</span>
-                            {layer.visible ? <Eye size={16} /> : <EyeOff size={16} />}
-                        </div>
-                    ))}
+
+                            <p className="vw-note">{t('preview.gerberMaskColor')}</p>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                                {PCB_MASK_COLORS.map((color) => (
+                                    <button
+                                        key={color}
+                                        type="button"
+                                        title={t(`preview.gerberMask.${color}`)}
+                                        aria-label={t(`preview.gerberMask.${color}`)}
+                                        aria-pressed={mask === color}
+                                        onClick={() => setMask(color)}
+                                        className={`pcb-swatch ${mask === color ? 'is-active' : ''}`}
+                                        /* The chip has to be the colour it
+                                           selects, so the fill is data. */
+                                        style={{ background: maskSwatch(color) }}
+                                    />
+                                ))}
+                            </div>
+
+                            <p className="vw-note">{t('preview.gerberFinish')}</p>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'center' }}>
+                                {PCB_FINISHES.map((f) => (
+                                    <button
+                                        key={f}
+                                        type="button"
+                                        aria-pressed={finish === f}
+                                        onClick={() => setFinish(f)}
+                                        className={`vw-row ${finish === f ? 'is-active' : ''}`}
+                                        style={{ flex: '1 1 0', minWidth: 0 }}
+                                    >
+                                        <div className="vw-swatch" style={{ background: finishSwatch(f) }} />
+                                        <span className="vw-row-name" style={{ fontSize: 'var(--text-3)' }}>
+                                            {t(`preview.gerberFinishName.${f}`)}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </>
+                    ) : (
+                        stack.layers.map((layer) => {
+                            const shown = !hidden.has(layer.filename);
+                            return (
+                                <div
+                                    key={layer.filename}
+                                    onClick={() => toggleLayer(layer.filename)}
+                                    className={`vw-row ${shown ? 'is-active' : 'is-off'}`}
+                                    style={{ marginBottom: 'var(--space-3)' }}
+                                >
+                                    {/* The chip's fill and the glow around it
+                                        are the layer's own colour - drawing
+                                        data - so they are passed in inline and
+                                        `.vw-swatch` contributes only the
+                                        theme-following frame. */}
+                                    <div
+                                        className="vw-swatch"
+                                        style={{
+                                            background: roleColor(layer.roleKey),
+                                            boxShadow: `0 0 10px ${roleColor(layer.roleKey)}88`,
+                                        }}
+                                    />
+                                    <span className="vw-row-name" style={{
+                                        fontSize: 'var(--text-3)',
+                                        fontWeight: shown ? 'var(--weight-medium)' : 'var(--weight-normal)',
+                                    }}>
+                                        {t(`preview.gerberLayer.${layer.roleKey}`, {
+                                            defaultValue: layer.filename.split('/').pop() ?? layer.filename,
+                                        })}
+                                    </span>
+                                    {shown ? <Eye size={16} /> : <EyeOff size={16} />}
+                                </div>
+                            );
+                        })
+                    )}
                 </div>
 
-                {/* 描画エンジンの表示: the viewer talking about itself, which
-                    is what `.vw-note` is for. The wrapper this replaces only
-                    existed to carry the rule and the padding the class already
-                    has, and the extra `opacity: 0.7` on top of `--text-muted`
-                    went with it - dark ink faded on a light panel costs far
-                    more legibility than light ink faded on a dark one. */}
+                {/* 描画エンジンと寸法: the viewer talking about itself, which is
+                    what `.vw-note` is for. */}
                 <div className="vw-note vw-note--ruled-top" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Settings2 size={12} />
-                    <span>{t('preview.renderingEngine')}: gerber-to-svg</span>
+                    <span>
+                        {(box[2] / 1000).toFixed(1)} x {(box[3] / 1000).toFixed(1)} {stack.units}
+                        {stack.skipped.length > 0 && ` / ${t('preview.gerberSkipped', { count: stack.skipped.length })}`}
+                    </span>
+                    {view && (
+                        <button
+                            type="button"
+                            onClick={resetView}
+                            className="ui-tab-btn"
+                            style={{ marginLeft: 'auto', padding: 'var(--space-1) var(--space-3)' }}
+                            title={t('preview.gerberResetView')}
+                        >
+                            <RotateCcw size={12} />
+                        </button>
+                    )}
                 </div>
             </div>
         </div>

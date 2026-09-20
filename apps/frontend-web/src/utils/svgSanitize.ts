@@ -22,11 +22,31 @@ const URL_ATTRIBUTES = new Set(['href', 'xlink:href', 'src']);
 
 const SAFE_URL = /^(#|\/|https?:\/\/|blob:)/i;
 
+/**
+ * The wrapper the fragment is re-parsed inside.
+ *
+ * `xmlns:xlink` is not optional. Callers hand us the INSIDE of an `<svg>` —
+ * they strip the root element to re-parent the geometry — and the root is
+ * where the generator declared its namespaces. We parse as `image/svg+xml`,
+ * which is real XML: an undeclared prefix is a fatal error, not a warning, so
+ * a single `xlink:href` anywhere in the fragment fails the whole parse and
+ * this function returns '' for the entire layer.
+ *
+ * That is not hypothetical. gerber-to-svg puts every pad in `<defs>` and
+ * places it with `<use xlink:href="#...">`, so before this declaration was
+ * here, every Gerber layer carrying a pad — which is every copper, mask,
+ * paste and drill layer of every real board — came back empty. Only the
+ * silkscreen and the outline, which happen to be pure strokes, survived, and
+ * the viewer drew those and looked plausible. Nothing logs when it happens.
+ */
+const WRAPPER_OPEN =
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">';
+
 export function sanitizeSvgMarkup(markup: string): string {
     if (!markup) return '';
     let doc: Document;
     try {
-        doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml');
+        doc = new DOMParser().parseFromString(`${WRAPPER_OPEN}${markup}</svg>`, 'image/svg+xml');
     } catch {
         return '';
     }

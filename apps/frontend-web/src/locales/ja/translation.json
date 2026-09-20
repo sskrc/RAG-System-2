@@ -937,6 +937,52 @@
         },
         "textEditor": {
             "tsxRuntimeUnavailable": "プレビュー用のランタイム (React) を読み込めませんでした。ページを再読み込みしても直らない場合は管理者に連絡してください。"
+        },
+        "gerberBoard": "基板",
+        "gerberModeBoard": "基板",
+        "gerberModeLayers": "レイヤー",
+        "gerberSideTop": "表",
+        "gerberSideBottom": "裏",
+        "gerberMaskColor": "レジスト色",
+        "gerberFinish": "表面処理",
+        "gerberResetView": "全体表示に戻す",
+        "gerberSkipped": "{{count}} 件を除外",
+        "gerberMask": {
+            "green": "緑",
+            "red": "赤",
+            "yellow": "黄",
+            "blue": "青",
+            "white": "白",
+            "black": "黒",
+            "purple": "紫"
+        },
+        "gerberFinishName": {
+            "hasl": "HASL (はんだ)",
+            "enig": "ENIG (金)"
+        },
+        "gerberLayer": {
+            "copper": {
+                "top": "表面 銅箔",
+                "bottom": "裏面 銅箔",
+                "inner": "内層 銅箔",
+                "all": "銅箔"
+            },
+            "soldermask": {
+                "top": "表面 レジスト",
+                "bottom": "裏面 レジスト"
+            },
+            "silkscreen": {
+                "top": "表面 シルク",
+                "bottom": "裏面 シルク"
+            },
+            "solderpaste": {
+                "top": "表面 メタルマスク",
+                "bottom": "裏面 メタルマスク"
+            },
+            "outline": "外形",
+            "drill": "ドリル",
+            "drawing": "図面",
+            "unknown": "その他"
         }
     },
     "photos": {

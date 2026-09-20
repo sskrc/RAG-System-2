@@ -273,6 +273,7 @@ export default defineConfig(({ mode }) => {
         'buffer',
         'inherits',
         'gerber-to-svg',
+        'pcb-stackup',
       ],
     },
     server: {

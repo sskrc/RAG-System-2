@@ -809,8 +809,16 @@ describe('inline styles do not defeat responsive rules', () => {
    browser's own, not `.vw-media-track`") would otherwise count as a use.
    ------------------------------------------------------------------------- */
 
-/** Scopes whose contents are authored by someone other than this app. */
-const EXTERNAL_SCOPES = ['growi-markdown'];
+/**
+ * Scopes whose contents are authored by someone other than this app.
+ *
+ * `pcb-board` is the Gerber viewer's board render: pcb-stackup composites the
+ * SVG and tags each part (`pcbv_cu`, `pcbv_sm`, ...), so the app writes the
+ * scope but never the names inside it. It colours them from custom
+ * properties because the library's own `<style>` element does not survive the
+ * SVG sanitizer -- see the block in viewers.css.
+ */
+const EXTERNAL_SCOPES = ['growi-markdown', 'pcb-board'];
 
 /** Functional pseudo-classes hold filters, not the thing being styled. */
 const withoutFunctionalPseudos = (selector: string): string =>

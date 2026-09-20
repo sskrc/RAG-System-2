@@ -937,6 +937,52 @@
         },
         "textEditor": {
             "tsxRuntimeUnavailable": "Could not load the preview runtime (React). If reloading the page does not help, contact your administrator."
+        },
+        "gerberBoard": "Board",
+        "gerberModeBoard": "Board",
+        "gerberModeLayers": "Layers",
+        "gerberSideTop": "Top",
+        "gerberSideBottom": "Bottom",
+        "gerberMaskColor": "Solder mask",
+        "gerberFinish": "Surface finish",
+        "gerberResetView": "Fit to board",
+        "gerberSkipped": "{{count}} files skipped",
+        "gerberMask": {
+            "green": "Green",
+            "red": "Red",
+            "yellow": "Yellow",
+            "blue": "Blue",
+            "white": "White",
+            "black": "Black",
+            "purple": "Purple"
+        },
+        "gerberFinishName": {
+            "hasl": "HASL",
+            "enig": "ENIG (gold)"
+        },
+        "gerberLayer": {
+            "copper": {
+                "top": "Top copper",
+                "bottom": "Bottom copper",
+                "inner": "Inner copper",
+                "all": "Copper"
+            },
+            "soldermask": {
+                "top": "Top solder mask",
+                "bottom": "Bottom solder mask"
+            },
+            "silkscreen": {
+                "top": "Top silkscreen",
+                "bottom": "Bottom silkscreen"
+            },
+            "solderpaste": {
+                "top": "Top solder paste",
+                "bottom": "Bottom solder paste"
+            },
+            "outline": "Board outline",
+            "drill": "Drill",
+            "drawing": "Drawing",
+            "unknown": "Other"
         }
     },
     "photos": {
