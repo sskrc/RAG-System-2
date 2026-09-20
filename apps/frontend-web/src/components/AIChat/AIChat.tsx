@@ -61,6 +61,19 @@ import {
     resolvePresentedFileInode,
 } from './chatMessages';
 
+/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
+interface ChatModelOption {
+    id: string;
+    label: string;
+    service: string;
+    provider: string;
+    model: string;
+    url: string;
+    group: string;
+    caption: boolean;
+    chat_default: boolean;
+}
+
 interface ChatInterfaceProps {
     onMenuClick?: () => void;
     onNavigate?: (tab: string) => void;
@@ -82,6 +95,34 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [dragActive, setDragActive] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
     const [aiStatus, setAiStatus] = useState<any>(null);
+    // Which endpoint-table row answers this chat. The choice lives in the
+    // browser; the backend falls back to the `chat_default` row when the id
+    // is absent or no longer in the table (llm-model-rows-2026-09-20.md).
+    const CHAT_MODEL_STORAGE_KEY = 'aiChat.modelId';
+    const [chatModelId, setChatModelId] = useState<string>(() => {
+        try {
+            return window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) || '';
+        } catch {
+            return '';
+        }
+    });
+    const chatModelIdRef = useRef(chatModelId);
+    chatModelIdRef.current = chatModelId;
+    const availableChatModels: ChatModelOption[] = Array.isArray(aiStatus?.models?.chat?.available)
+        ? aiStatus.models.chat.available
+        : [];
+    const activeChatModel = availableChatModels.find((model) => model.id === chatModelId)
+        || availableChatModels.find((model) => model.chat_default)
+        || availableChatModels[0];
+    const selectChatModel = (id: string) => {
+        setChatModelId(id);
+        try {
+            if (id) window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, id);
+            else window.localStorage.removeItem(CHAT_MODEL_STORAGE_KEY);
+        } catch {
+            // Private windows and blocked storage: the choice just does not persist.
+        }
+    };
     const [expandedDetails, setExpandedDetails] = useState<Set<number>>(new Set());
     const [expandedThinking, setExpandedThinking] = useState<Set<number>>(new Set());
     const [expandedTraceThinking, setExpandedTraceThinking] = useState<Set<string>>(new Set());
@@ -94,7 +135,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const now = Date.now();
         if (now - lastTypingPingRef.current < 4000) return;
         lastTypingPingRef.current = now;
-        void apiFetch(api.fs('ai/chat/activity'), { method: 'POST' }).catch(() => {});
+        void apiFetch(api.fs('ai/chat/activity'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model_id: chatModelIdRef.current || null }),
+        }).catch(() => {});
     };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const noticeTimerRef = useRef<number | null>(null);
@@ -1262,6 +1307,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     history: historyForRequest,
                     selected_file_uuid: targetSelectedFileUuid,
                     language: i18n.language,
+                    model_id: chatModelIdRef.current || null,
                 })
             });
 
@@ -1345,9 +1391,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
     };
 
-    const subtitle = aiStatus?.models?.chat?.model && aiStatus.models.chat.model !== 'none'
-        ? `${aiStatus.models.chat.provider}/${aiStatus.models.chat.model}`
-        : t('chat.subtitle');
+    const subtitle = activeChatModel
+        ? `${activeChatModel.provider}/${activeChatModel.model}`
+        : aiStatus?.models?.chat?.model && aiStatus.models.chat.model !== 'none'
+            ? `${aiStatus.models.chat.provider}/${aiStatus.models.chat.model}`
+            : t('chat.subtitle');
 
     const openPresentedFilePreview = (file: PresentedFileItem) => {
         const uuid = file.uuid?.trim();
@@ -2574,7 +2622,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
-                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}>{subtitle}</span>
+                        {availableChatModels.length > 0 ? (
+                            <select
+                                className="glass-input ai-chat-model-switcher"
+                                aria-label={t('chat.modelSwitcher', 'Model')}
+                                title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
+                                value={activeChatModel?.id || ''}
+                                onChange={(event) => selectChatModel(event.target.value)}
+                                disabled={loading}
+                                style={{ marginLeft: 'var(--space-4)', maxWidth: '260px', minWidth: 0, height: '30px', padding: '0 var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}
+                            >
+                                {availableChatModels.map((model) => (
+                                    <option key={model.id} value={model.id}>
+                                        {model.label}{model.caption ? ' · RAG' : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}>{subtitle}</span>
+                        )}
                     </h2>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>

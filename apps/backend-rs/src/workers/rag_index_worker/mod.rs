@@ -866,16 +866,27 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             progressed = true;
             tracing::info!(claimed = batch.len(), queue = model_queue, "RAG index worker claimed tasks");
 
-            // The caption queue keeps its historical name; the service that
-            // answers it is whatever `ai_caption_provider` names.
-            let service: &str = if model_queue == "ollama" {
-                remote_flags.caption_provider.service()
-            } else {
-                model_queue
-            };
+            // The caption queue keeps its historical `ollama` name; the rows
+            // that answer it are the model rows checked for RAG index
+            // (llm-model-rows-2026-09-20.md). No row checked = index without
+            // captions, which is a setting, not a failure.
+            let is_caption_queue = model_queue == "ollama";
+            let service: &str = model_queue;
+            if is_caption_queue && remote_flags.caption_candidates.is_empty() {
+                let mut flags = remote_flags.clone();
+                flags.active_caption = None;
+                process_ollama_batch(&backend, &embedding_client, &batch, &flags).await;
+                continue;
+            }
             // Pick an endpoint for this service whose resource group is
             // free (a group is one physical resource, concurrency 1).
-            let service_endpoints = {
+            let service_endpoints = if is_caption_queue {
+                remote_flags
+                    .caption_candidates
+                    .iter()
+                    .map(|row| row.to_endpoint())
+                    .collect::<Vec<_>>()
+            } else {
                 let all =
                     crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
                 let list = crate::common::config::endpoints_for_service(&all, service);
@@ -915,7 +926,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     if service_reachable(
                         &embedding_client,
                         &backend.ai_token,
-                        service,
+                        &endpoint.service,
                         &endpoint.url,
                     )
                     .await
@@ -923,7 +934,27 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         reachable.push(endpoint.clone());
                     }
                 }
-                reachable
+                if is_caption_queue {
+                    // A checked row whose model turns out to be text-only is
+                    // skipped (and logged) rather than run.
+                    let rows: Vec<crate::common::config::LlmModel> = reachable
+                        .iter()
+                        .filter_map(|endpoint| {
+                            remote_flags
+                                .caption_candidates
+                                .iter()
+                                .find(|row| Some(row.id.as_str()) == endpoint.id.as_deref())
+                                .cloned()
+                        })
+                        .collect();
+                    vision_capable_caption_rows(&embedding_client, &rows)
+                        .await
+                        .into_iter()
+                        .map(|row| row.to_endpoint())
+                        .collect()
+                } else {
+                    reachable
+                }
             };
             if service_endpoints.is_empty() {
                 release_batch(
@@ -974,16 +1005,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let batch_flags = {
                 let mut flags = remote_flags.clone();
                 flags.active_group = chosen.group.clone();
-                if model_queue == "ollama" {
-                    match remote_flags.caption_provider {
-                        crate::common::config::LlmProvider::Ollama => {
-                            flags.ollama_base_url = chosen.url.clone();
-                        }
-                        crate::common::config::LlmProvider::OpenAi => {
-                            flags.openai =
-                                crate::common::openai_compat::Endpoint::from_ai_endpoint(&chosen);
-                        }
-                    }
+                if is_caption_queue {
+                    flags.active_caption = remote_flags
+                        .caption_candidates
+                        .iter()
+                        .find(|row| Some(row.id.as_str()) == chosen.id.as_deref())
+                        .cloned();
                 }
                 flags.active_group_is_local_resource =
                     !(chosen.service == "openai"

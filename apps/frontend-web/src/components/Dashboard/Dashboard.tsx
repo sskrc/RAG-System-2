@@ -260,6 +260,8 @@ interface ServiceHealthItem {
     // An AI service occupied by an inference: healthy, but not free. Without
     // this a long transcription used to read as an outage.
     busy?: boolean;
+    // LLM endpoints: the models the endpoint table lists on this url.
+    models?: string[];
 }
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
@@ -803,6 +805,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
                     item.busy === true ? t('dashboard.services.busy') : undefined,
                     item.kind === 'ai' ? item.group : undefined,
+                    ...(Array.isArray(item.models) ? item.models : []),
                 ].filter(Boolean) as string[],
                 important: item.kind === 'ai',
                 error: item.error,
@@ -1536,7 +1539,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-4)' }}>{t('dashboard.overview.ragModels')}</div>
                             <div style={{ padding: 'var(--space-4)', background: 'var(--surface-color)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', fontSize: 'var(--text-2)' }}>
                                 <div><span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
-                                <div style={{ marginTop: 'var(--space-2)' }}>{describeRuntime(status?.models?.caption)}</div>
+                                <div style={{ marginTop: 'var(--space-2)' }}>
+                                    <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.captionModels', 'RAG index')}:</span>{' '}
+                                    {Array.isArray(status?.models?.caption?.selected) && status.models.caption.selected.length > 0
+                                        ? status.models.caption.selected.map((row: { model: string; provider: string }) => `${row.model} (${row.provider})`).join(', ')
+                                        : describeRuntime(status?.models?.caption)}
+                                </div>
                                 <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
                                 <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
                                 {/* The rose these labels used is --danger; here it only tells the

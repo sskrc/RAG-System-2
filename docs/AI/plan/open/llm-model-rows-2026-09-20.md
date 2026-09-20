@@ -61,7 +61,7 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 - [x] `LlmModel` ビューと `llm_models` / `default_chat_model` / `caption_models` / `find_llm_model`
 - [x] `migrate_legacy_llm_rows(rows, legacy)` を `resolve_app_config` / `app_config_from_env` の出口で適用 (api/config.rs `migrate_llm_rows`)。単体テスト 4 件 (正規化・id の決定性・移行 4 パターン・overlay)
 - [x] 起動時: env が完全でも DB を読み、`Config::overlay(db, env)` (JSON で null 以外を重ねる) で保存。W-25 の本体
-- [ ] 検証: dev を再起動して管理画面の行が残ること (段 2 のデプロイ時に見る)
+- [x] 検証: dev を再起動して行が残った (段 2 の検証と同時)
 
 ### 段 2. チャットの切替
 
@@ -69,22 +69,22 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 - [x] 画像解析のモデル: `resolve_image_model(state, model_id)` が選んだ行 → チェック済み行 → 全行の順でビジョン対応の行 (`/api/show` / `/props` / 名前) を返し、`analyze_image(state, row, …)` がその行で解析。`dispatch_tool` → `analyze_original_file` に `chat_model_id` を通した
 - [x] `chat_activity` が `{model_id}` を受け、優先権・`queue_wait`・ロード状態ポーラーのグループとモデルを選んだ行から取る。`tasks.rs` の既定グループは `default_chat_group`
 - [x] `/ai/status`: `models.chat.available` (全行) と `models.caption.selected` (チェック済み)、`chat_backend` は既定行のプローブ、`ollama` / `openai` は各サービスの先頭行。ベンチは既定行。`/system/services` は同 (service, url) の行を 1 プローブにまとめ `models` を付ける
-- [ ] 検証: dev で行を 2 本 (Ollama gemma4 / llama-server) 登録し、`model_id` を変えて 2 往復。`/ai/status.available` に 2 行。再起動して行が残る (W-25)
+- [x] 検証: dev で gemma4 (ollama, 既定) / llava (ollama, caption) / qwen3-vl-2b (llama-server, caption) の 3 行。`/ai/status.available` に 3 行、`model_id` = qwen 行で「私は Qwen」、gemma 行で Ollama が `model_loading` → 回答、存在しない id は既定行へ。バックエンド再起動後も 3 行が残った (W-25 解消)
 
 ### 段 3. 索引 (キャプション) の行選択
 
-- [ ] `RemoteFlags` を `caption_candidates: Vec<LlmModel>` + `active_caption: Option<LlmModel>` に。旧 `ollama_* / openai_* / caption_provider` を消す
-- [ ] `mod.rs` の "ollama" キュー: 候補 = チェック済み行。到達可能 → 空きグループのスロット → ビジョン対応 (非対応は警告して次) の順で 1 行選び `active_caption` に。候補 0 はスロット無しで「キャプション無し」として完了
-- [ ] `select_caption_model` / `analyze_image` / unload / `service_reachable` は `active_caption` の行を使う。同 URL の ollama 行の unload は 1 回に
+- [x] `RemoteFlags` を `caption_candidates: Vec<LlmModel>` + `active_caption: Option<LlmModel>` に。旧 `ollama_* / openai_* / caption_provider` を消した (`/config` の行から `caption_models` で組む)
+- [x] `mod.rs` の "ollama" キュー: 候補 = チェック済み行。到達可能 → ビジョン対応 (`caption_row_supports_images`: Ollama は `/api/show`、llama-server は `/props`、クラウドは信用) → 空きグループのスロット、の順で 1 行選び `active_caption` に。候補 0 はスロット無しで `process_ollama_batch` に渡し「キャプション無し」で完了
+- [x] `select_caption_model` / `analyze_image` / unload / `service_reachable` は `active_caption` の行 (service ごと) を使う。同 (service, url) の unload は 1 回に
 - [ ] 検証: dev で llama-server 行だけチェック → JPEG をアップロードして `CAPTION provider=openai`。チェック 0 → `caption_model: null` で `COMPLETE`
 
 ### 段 4. 画面
 
-- [ ] 設定: エンドポイント表を LLM 行対応に (model 欄、label、RAG index チェック、チャット既定ラジオ、openai の api_key / temperature)。前段で足したプロバイダ select と Ollama / OpenAI ランタイムの 3 カードを消す
-- [ ] AI チャット: ヘッダにモデル切替 (dropdown)。`localStorage` に保存、`model_id` を `/ai/chat` と `/ai/chat/activity` に付ける
-- [ ] Dashboard: RAG モデル欄はチャット既定 + キャプション選択 (複数) を出す。サービス一覧の LLM 行はモデル名チップ
-- [ ] i18n ja / en
-- [ ] 検証: `tsc` / `eslint`、headless Chromium で 3 画面
+- [x] 設定: エンドポイント表を LLM 行対応に (model / 表示名、RAG index チェック、チャット既定ラジオ、openai の temperature と API キー)。前段の 3 カード (プロバイダ select / Ollama / OpenAI ランタイム) を消した。行追加と LLM 行への切替で `id` を `randomUUID()` で採番
+- [x] AI チャット: ヘッダの副題をモデル切替 (`<select>`、`available` の全行、RAG 行は「· RAG」) に。`localStorage` `aiChat.modelId` に保存、`/ai/chat` と `/ai/chat/activity` に `model_id`
+- [x] Dashboard: RAG モデル欄に「RAG index: llava:7b (ollama), qwen3-vl-2b (openai)」、サービス一覧の LLM 行はモデル名チップ
+- [x] i18n ja / en (前段で足した `providers*` / `openai*` / `ollama*Runtime*` の 17 キーを削除、`endpoint*` 5 キーと `chat.modelSwitcher` / `dashboard.overview.captionModels` を追加)
+- [x] 検証: `tsc` 0 件・`eslint` 新規警告 0。headless Chromium で `/settings` (3 行のモデル表) と `/chat` (ヘッダに「gemma4:e4b @ 127.0.0.1:11434」の切替) を確認。Dashboard は段 3 のデプロイ後に見る
 
 ### 段 5. ドキュメントと記録
 
@@ -95,8 +95,8 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | 行の形と移行、起動時マージ (W-25) | ✅ 実装 2026-09-20 (再起動確認は段 2 で) |
-| 2 | チャットの切替 (`model_id`) | ✅ 実装 2026-09-20 (dev 検証は下) |
-| 3 | 索引の行選択 | ⬜ |
-| 4 | 画面 (設定表 / チャット切替 / Dashboard) | ⬜ |
+| 1 | 行の形と移行、起動時マージ (W-25) | ✅ 2026-09-20 |
+| 2 | チャットの切替 (`model_id`) | ✅ 2026-09-20 |
+| 3 | 索引の行選択 | ✅ 実装 2026-09-20 (dev 検証は下) |
+| 4 | 画面 (設定表 / チャット切替 / Dashboard) | ✅ 2026-09-20 |
 | 5 | ドキュメントと prs | ⬜ |

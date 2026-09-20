@@ -4,31 +4,6 @@
 
 use super::*;
 
-pub(super) fn model_name_suggests_vision(model_id: &str) -> bool {
-    let lowered = model_id.trim().to_ascii_lowercase();
-    if lowered.is_empty() {
-        return false;
-    }
-    let compact = lowered.replace(['_', '-', '.'], "");
-    [
-        "llava",
-        "bakllava",
-        "moondream",
-        "minicpm-v",
-        "minicpmv",
-        "qwen-vl",
-        "qwenvl",
-        "qwen2-vl",
-        "qwen25vl",
-        "qwen2.5-vl",
-        "gemma3",
-        "vision",
-        "vlm",
-    ]
-    .iter()
-    .any(|hint| lowered.contains(hint) || compact.contains(&hint.replace(['-', '.'], "")))
-}
-
 pub(super) fn ollama_values_include_vision(values: Option<&Value>) -> bool {
     match values {
         Some(Value::Array(items)) => items.iter().any(|value| {
@@ -252,107 +227,98 @@ pub(super) struct CaptionModelSelection {
     pub(super) warnings: Vec<String>,
 }
 
-/// The model that captions images this batch, for whichever provider
-/// `ai_caption_provider` names.
+/// The model that captions images this batch: the row the batch was
+/// scheduled on (`active_caption`), or the first checked row when the
+/// caller is the inline path that has no batch (llm-model-rows-2026-09-20.md).
 pub(super) async fn select_caption_model(
     client: &reqwest::Client,
     flags: &RemoteFlags,
 ) -> CaptionModelSelection {
-    match flags.caption_provider {
-        crate::common::config::LlmProvider::Ollama => {
-            select_ollama_caption_model(
-                client,
-                &flags.ollama_base_url,
-                &flags.ollama_chat_model,
-                &flags.ollama_vision_model,
-            )
-            .await
-        }
-        crate::common::config::LlmProvider::OpenAi => select_openai_caption_model(flags).await,
+    let Some(row) = flags
+        .active_caption
+        .clone()
+        .or_else(|| flags.caption_candidates.first().cloned())
+    else {
+        return CaptionModelSelection {
+            model: None,
+            warnings: if flags.caption_candidates.is_empty() {
+                vec!["no model row is checked for RAG index captions".to_string()]
+            } else {
+                Vec::new()
+            },
+        };
+    };
+    match caption_row_supports_images(client, &row).await {
+        Ok(true) => CaptionModelSelection {
+            model: Some(row.model.clone()),
+            warnings: Vec::new(),
+        },
+        Ok(false) => CaptionModelSelection {
+            model: None,
+            warnings: vec![format!(
+                "{} model does not support image input: {}",
+                row.provider.as_str(),
+                row.model
+            )],
+        },
+        Err(error) => CaptionModelSelection {
+            model: None,
+            warnings: vec![error],
+        },
     }
 }
 
-/// OpenAI-compatible caption model: the configured vision model (or the
-/// chat model). llama-server says in `/props` whether the loaded model takes
-/// images; a hosted API has no such probe, so the model is tried and a
-/// failure surfaces as a caption warning rather than blocking the batch.
-async fn select_openai_caption_model(flags: &RemoteFlags) -> CaptionModelSelection {
-    use crate::common::openai_compat as oai;
-    let mut warnings = Vec::new();
-    if !flags.openai.is_configured() {
-        warnings.push(
-            "no openai endpoint row is configured for captions (add service=openai to the AI endpoints)"
-                .to_string(),
-        );
-        return CaptionModelSelection {
-            model: None,
-            warnings,
-        };
-    }
-    let model = flags.openai_vision_model.trim();
-    if model.is_empty() {
-        warnings.push("OPENAI_CHAT_MODEL / OPENAI_VISION_MODEL are empty".to_string());
-        return CaptionModelSelection {
-            model: None,
-            warnings,
-        };
-    }
-    let props = oai::llama_server_props(oai::client(), &flags.openai, Duration::from_secs(5)).await;
-    if let Some(false) = props.as_ref().and_then(oai::props_supports_vision) {
-        warnings.push(format!(
-            "llama-server model does not support image input (no --mmproj loaded): {model}"
-        ));
-        return CaptionModelSelection {
-            model: None,
-            warnings,
-        };
-    }
-    CaptionModelSelection {
-        model: Some(model.to_string()),
-        warnings,
-    }
-}
-
-async fn select_ollama_caption_model(
+/// Whether a caption row's model takes images. Ollama answers from
+/// `/api/show` (pulling the model if missing); llama-server from `/props`;
+/// a hosted API has no probe, so the row is trusted and a failure surfaces
+/// as a caption warning. `Err` = the server could not be asked.
+pub(super) async fn caption_row_supports_images(
     client: &reqwest::Client,
-    base_url: &str,
-    chat_model: &str,
-    vision_model: &str,
-) -> CaptionModelSelection {
-    let mut warnings = Vec::new();
-    let base_url = base_url.trim().trim_end_matches('/').to_string();
-    let mut seen_models = HashSet::new();
-    for model in [chat_model.trim(), vision_model.trim()] {
-        if model.is_empty() {
-            continue;
+    row: &crate::common::config::LlmModel,
+) -> Result<bool, String> {
+    match row.provider {
+        crate::common::config::LlmProvider::Ollama => {
+            let show = ensure_ollama_model_available(client, &row.url, &row.model).await?;
+            Ok(ollama_show_response_supports_images(&show))
         }
-        if !seen_models.insert(model.to_string()) {
-            continue;
-        }
-        match ensure_ollama_model_available(client, &base_url, model).await {
-            Ok(payload) if ollama_show_response_supports_images(&payload) => {
-                return CaptionModelSelection {
-                    model: Some(model.to_string()),
-                    warnings,
-                };
-            }
-            Ok(_) => warnings.push(format!(
-                "ollama model does not support image input: {model}"
-            )),
-            Err(error) => warnings.push(error),
+        crate::common::config::LlmProvider::OpenAi => {
+            use crate::common::openai_compat as oai;
+            let endpoint = openai_endpoint_for(row);
+            let props = oai::llama_server_props(oai::client(), &endpoint, Duration::from_secs(5)).await;
+            Ok(props
+                .as_ref()
+                .and_then(oai::props_supports_vision)
+                .unwrap_or(true))
         }
     }
+}
 
-    if model_name_suggests_vision(vision_model) {
-        warnings.push(format!(
-            "ollama vision support could not be confirmed for {vision_model}"
-        ));
+fn openai_endpoint_for(row: &crate::common::config::LlmModel) -> crate::common::openai_compat::Endpoint {
+    crate::common::openai_compat::Endpoint {
+        base_url: row.url.trim_end_matches('/').to_string(),
+        api_key: row.api_key.clone(),
     }
+}
 
-    CaptionModelSelection {
-        model: None,
-        warnings,
+/// Keep the candidates whose model takes images, in order; rows that do not
+/// are logged and skipped so the batch never runs a text-only model.
+pub(super) async fn vision_capable_caption_rows(
+    client: &reqwest::Client,
+    rows: &[crate::common::config::LlmModel],
+) -> Vec<crate::common::config::LlmModel> {
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        match caption_row_supports_images(client, row).await {
+            Ok(true) => out.push(row.clone()),
+            Ok(false) => tracing::warn!(
+                model = row.model,
+                url = row.url,
+                "caption row skipped: the model does not accept images"
+            ),
+            Err(error) => tracing::warn!(model = row.model, url = row.url, %error, "caption row skipped"),
+        }
     }
+    out
 }
 
 pub(super) fn language_is_japanese(language: &str) -> bool {
@@ -372,7 +338,7 @@ pub(super) fn build_image_caption_prompt(language: &str, context: &str) -> Strin
     }
 }
 
-/// Caption one image with whichever provider the flags name.
+/// Caption one image with the row this batch runs on.
 pub(super) async fn analyze_image(
     client: &reqwest::Client,
     flags: &RemoteFlags,
@@ -381,17 +347,17 @@ pub(super) async fn analyze_image(
     context: &str,
     language: &str,
 ) -> Result<String, String> {
-    match flags.caption_provider {
+    let Some(row) = flags
+        .active_caption
+        .as_ref()
+        .or_else(|| flags.caption_candidates.iter().find(|row| row.model == model))
+        .or_else(|| flags.caption_candidates.first())
+    else {
+        return Err("no model row is checked for RAG index captions".to_string());
+    };
+    match row.provider {
         crate::common::config::LlmProvider::Ollama => {
-            analyze_image_with_ollama(
-                client,
-                &flags.ollama_base_url,
-                model,
-                bytes,
-                context,
-                language,
-            )
-            .await
+            analyze_image_with_ollama(client, &row.url, model, bytes, context, language).await
         }
         crate::common::config::LlmProvider::OpenAi => {
             use crate::common::openai_compat as oai;
@@ -402,9 +368,9 @@ pub(super) async fn analyze_image(
             let mime = oai::guess_image_mime(&image_b64);
             oai::caption_image(
                 oai::client(),
-                &flags.openai,
+                &openai_endpoint_for(row),
                 model,
-                flags.openai_temperature,
+                row.temperature,
                 &prompt,
                 mime,
                 &image_b64,
@@ -521,7 +487,11 @@ pub(super) async fn caption_image_payload(
                 Some(&format!(
                     "duration_ms={}; provider={}; model={}; caption_chars={}",
                     elapsed_ms(&caption_started_at),
-                    remote_flags.caption_provider.as_str(),
+                    remote_flags
+                        .active_caption
+                        .as_ref()
+                        .map(|row| row.provider.as_str())
+                        .unwrap_or("none"),
                     model,
                     caption_text.chars().count()
                 )),
@@ -557,8 +527,14 @@ pub(super) async fn unload_group_endpoints(
     group: &str,
 ) {
     let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
+    // One row per model means the same Ollama url appears several times;
+    // evicting it once is enough.
+    let mut seen_urls: HashSet<String> = HashSet::new();
     for endpoint in endpoints {
         if endpoint.group != group {
+            continue;
+        }
+        if !seen_urls.insert(format!("{}|{}", endpoint.service, endpoint.url)) {
             continue;
         }
         if endpoint.service == "openai" {
@@ -713,24 +689,30 @@ pub(super) async fn process_ollama_batch(
             warnings: Vec::new(),
         }
     };
-    let captions_on_ollama = remote_flags.caption_provider == LlmProvider::Ollama;
-    let caption_service = remote_flags.caption_provider.service();
-    let caption_base_url = match remote_flags.caption_provider {
-        LlmProvider::Ollama => remote_flags.ollama_base_url.clone(),
-        LlmProvider::OpenAi => remote_flags.openai.base_url.clone(),
-    };
+    let active_row = remote_flags.active_caption.clone();
+    let captions_on_ollama = active_row
+        .as_ref()
+        .is_some_and(|row| row.provider == LlmProvider::Ollama);
+    let caption_service = active_row
+        .as_ref()
+        .map(|row| row.provider.service())
+        .unwrap_or("ollama");
+    let caption_base_url = active_row
+        .as_ref()
+        .map(|row| row.url.clone())
+        .unwrap_or_default();
     // Clear anything resident (e.g. the chat model) before captioning.
     if caption_selection.model.is_some() && captions_on_ollama {
-        unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
+        unload_all_ollama_models(ollama_client, &caption_base_url).await;
     }
-    if let Some(model) = caption_selection.model.as_deref() {
-        if !captions_on_ollama && remote_flags.openai.looks_remote() {
+    if let (Some(model), Some(row)) = (caption_selection.model.as_deref(), active_row.as_ref()) {
+        if !captions_on_ollama && openai_endpoint_for(row).looks_remote() {
             // Every image and video frame in this batch leaves the machine
             // and is billed (openai-compatible-chat-provider-2026-09-19.md §10-3).
             tracing::warn!(
                 items = tasks.len(),
                 model,
-                endpoint = %remote_flags.openai.base_url,
+                endpoint = %row.url,
                 "caption batch is sending images to an external API"
             );
         }
@@ -857,6 +839,6 @@ pub(super) async fn process_ollama_batch(
     }
 
     if caption_selection.model.is_some() && captions_on_ollama {
-        unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
+        unload_all_ollama_models(ollama_client, &caption_base_url).await;
     }
 }

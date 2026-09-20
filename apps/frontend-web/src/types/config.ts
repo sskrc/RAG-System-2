@@ -28,7 +28,22 @@ export interface AiEndpointEntry {
   group: string;
   /** Bearer key for `openai` rows only (cloud APIs, llama-server --api-key). */
   api_key?: string;
+  /** LLM rows (ollama / openai): the one model this row serves. One row per model. */
+  model?: string;
+  /** LLM rows: stable id the chat switcher refers to (generated on add). */
+  id?: string;
+  /** LLM rows: display name; empty = `model @ host`. */
+  label?: string;
+  /** LLM rows: use for RAG index captions (several rows may be checked). */
+  caption?: boolean;
+  /** LLM rows: the chat default (exactly one row). */
+  chat_default?: boolean;
+  /** openai rows: temperature as text; '' = do not send the field. */
+  temperature?: string;
 }
+
+/** Rows that carry a model: the chat / caption LLMs. */
+export const isLlmService = (service: string): boolean => service === 'ollama' || service === 'openai';
 
 /**
  * `openai` is any OpenAI-compatible `/chat/completions` server (llama-server,
@@ -36,9 +51,6 @@ export interface AiEndpointEntry {
  * `AI_ENDPOINT_SERVICES` in the backend's common/config.rs.
  */
 export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'whisper', 'yomitoku', 'face', 'clip'] as const;
-
-/** Chat / caption LLM provider values (`ai_chat_provider` / `ai_caption_provider`). */
-export const LLM_PROVIDERS = ['ollama', 'openai'] as const;
 
 export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] => {
   try {
@@ -52,11 +64,15 @@ export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] =>
           url: String(entry.url || ''),
           group: String(entry.group || ''),
         };
-        // Preserve the key on round trips; dropping it here would wipe a
-        // saved credential on every unrelated save of the form.
-        if (typeof entry.api_key === 'string' && entry.api_key.length > 0) {
-          row.api_key = entry.api_key;
-        }
+        // Preserve every optional field on round trips; dropping one here
+        // would wipe it on the next unrelated save of the form.
+        if (typeof entry.api_key === 'string' && entry.api_key.length > 0) row.api_key = entry.api_key;
+        if (typeof entry.model === 'string' && entry.model.length > 0) row.model = entry.model;
+        if (typeof entry.id === 'string' && entry.id.length > 0) row.id = entry.id;
+        if (typeof entry.label === 'string' && entry.label.length > 0) row.label = entry.label;
+        if (entry.caption === true) row.caption = true;
+        if (entry.chat_default === true) row.chat_default = true;
+        if (typeof entry.temperature === 'string') row.temperature = entry.temperature;
         return row;
       });
   } catch {

@@ -15,8 +15,6 @@ pub(super) const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
 pub(super) const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
 pub(super) const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 pub(super) const DEFAULT_YOMITOKU_SERVICE_URL: &str = "http://127.0.0.1:8601";
-pub(super) const DEFAULT_OLLAMA_CHAT_MODEL: &str = "llama3.2:3b";
-pub(super) const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
 pub(super) const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
 pub(super) const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 pub(super) const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
@@ -84,23 +82,14 @@ pub(super) struct RemoteFlags {
     pub(super) ai_index_batch_size: u64,
     /// AI endpoint table (JSON: [{service, url, group}]).
     pub(super) ai_endpoints: String,
-    /// Resource group the current batch runs on (set per batch; defaults to
-    /// the chat Ollama endpoint's group).
+    /// Resource group the current batch runs on (set per batch).
     pub(super) active_group: String,
-    pub(super) ollama_base_url: String,
-    pub(super) ollama_chat_model: String,
-    pub(super) ollama_vision_model: String,
-    /// Which API family captions images (`ai_caption_provider`). The queue
-    /// is still called `tasks:ollama`; only the service behind it changes
-    /// (openai-compatible-chat-provider-2026-09-19.md §10-5).
-    pub(super) caption_provider: crate::common::config::LlmProvider,
-    /// The `openai` row the caption batch runs on (set per batch, like
-    /// `ollama_base_url`). `base_url` is empty when no row is configured.
-    pub(super) openai: crate::common::openai_compat::Endpoint,
-    pub(super) openai_chat_model: String,
-    /// Resolved: the configured vision model, else the chat model.
-    pub(super) openai_vision_model: String,
-    pub(super) openai_temperature: Option<f64>,
+    /// Model rows checked for RAG index captions (`caption: true`), in table
+    /// order. The batch picks one whose group is free and that takes images
+    /// (llm-model-rows-2026-09-20.md). Empty = index without captions.
+    pub(super) caption_candidates: Vec<crate::common::config::LlmModel>,
+    /// The row the current caption batch runs on (set per batch).
+    pub(super) active_caption: Option<crate::common::config::LlmModel>,
     /// False when the batch runs against a hosted API: no local GPU is
     /// involved, so pausing for an interactive chat turn would free nothing.
     pub(super) active_group_is_local_resource: bool,
@@ -118,22 +107,9 @@ impl Default for RemoteFlags {
             ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ai_index_batch_size: crate::common::config::DEFAULT_AI_INDEX_BATCH_SIZE,
             ai_endpoints: crate::common::config::default_ai_endpoints_json(),
-            active_group: crate::common::config::chat_ollama_endpoint(None).group,
-            ollama_base_url: crate::common::config::chat_ollama_endpoint(None).url,
-            ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
-            ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
-            caption_provider: crate::common::config::LlmProvider::Ollama,
-            openai: crate::common::openai_compat::Endpoint::from_ai_endpoint(
-                &crate::common::config::chat_endpoint(
-                    None,
-                    crate::common::config::LlmProvider::OpenAi,
-                ),
-            ),
-            openai_chat_model: String::new(),
-            openai_vision_model: String::new(),
-            openai_temperature: crate::common::config::DEFAULT_OPENAI_TEMPERATURE
-                .parse::<f64>()
-                .ok(),
+            active_group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
+            caption_candidates: Vec::new(),
+            active_caption: None,
             active_group_is_local_resource: true,
             default_language: "ja".to_string(),
         }
@@ -226,59 +202,17 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
         {
             flags.ai_endpoints = endpoints.to_string();
         }
-        let chat_endpoint = crate::common::config::chat_ollama_endpoint(Some(&flags.ai_endpoints));
-        flags.ollama_base_url = chat_endpoint.url;
-        flags.active_group = chat_endpoint.group;
-        if let Some(model) = value
-            .get("ollama_chat_model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            flags.ollama_chat_model = model.to_string();
-        }
-        if let Some(model) = value
-            .get("ollama_vision_model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            flags.ollama_vision_model = model.to_string();
-        }
-        flags.caption_provider = crate::common::config::LlmProvider::parse(
-            value.get("ai_caption_provider").and_then(Value::as_str),
+        // The caption candidates come from the model rows; the legacy
+        // `ollama_*` / `openai_*` / provider keys were folded into those rows
+        // by the backend (`resolve_app_config`), so nothing reads them here.
+        let models = crate::common::config::llm_models(
+            &crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints)),
         );
-        let openai_row = crate::common::config::chat_endpoint(
-            Some(&flags.ai_endpoints),
-            crate::common::config::LlmProvider::OpenAi,
-        );
-        flags.openai = crate::common::openai_compat::Endpoint::from_ai_endpoint(&openai_row);
-        let openai_chat_model = value
-            .get("openai_chat_model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        let openai_vision_model = value
-            .get("openai_vision_model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        flags.openai_vision_model = if openai_vision_model.is_empty() {
-            openai_chat_model.clone()
-        } else {
-            openai_vision_model
-        };
-        flags.openai_chat_model = openai_chat_model;
-        if let Some(temperature) = value.get("openai_temperature").and_then(Value::as_str) {
-            let temperature = temperature.trim();
-            flags.openai_temperature = if temperature.is_empty() {
-                None
-            } else {
-                temperature.parse::<f64>().ok()
-            };
-        }
+        flags.caption_candidates = crate::common::config::caption_models(&models)
+            .into_iter()
+            .cloned()
+            .collect();
+        flags.active_group = crate::common::config::default_chat_group(Some(&flags.ai_endpoints));
         if let Some(language) = value
             .get("default_language")
             .and_then(Value::as_str)
