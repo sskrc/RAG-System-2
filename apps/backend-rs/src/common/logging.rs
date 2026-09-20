@@ -96,11 +96,14 @@ mod tests {
     ///   installed.
     /// - `src/ai_chat/fs_helpers.rs`: not log calls at all — the macro appears
     ///   inside the sample Rust source a search-hint test matches against.
+    /// - `src/ai_chat/edit_match.rs`: likewise sample Rust source, the file
+    ///   the SEARCH/REPLACE matching tests run their strategies over.
     #[test]
     fn source_tree_logs_through_tracing_not_the_console() {
         // Built at runtime so this file's own allowlist does not match.
         let needle = format!("{}{}", "print", "ln!");
         let expected: &[(&str, usize)] = &[
+            ("src/ai_chat/edit_match.rs", 5),
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/api/files.rs", 1),
             ("src/common/pe_icon.rs", 2),
