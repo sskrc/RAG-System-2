@@ -745,9 +745,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // already carries the position the viewer is actually at across, and
         // re-running here would throw them back to the search hit.
         if (appliedSeekRequestRef.current === seekRequest.requestId) return undefined;
-        appliedSeekRequestRef.current = seekRequest.requestId;
 
         const seek = () => {
+            // Marked here rather than above so a re-run that happens BEFORE
+            // metadata arrives still gets to attach its listener to the new
+            // element; only a seek that actually landed counts as honoured.
+            appliedSeekRequestRef.current = seekRequest.requestId;
             const nextTime = Math.max(0, seekRequest.seconds);
             video.currentTime = Number.isFinite(video.duration)
                 ? Math.min(nextTime, video.duration)
