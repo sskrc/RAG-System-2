@@ -3806,7 +3806,10 @@ input:checked+.slider:before {
   gap: var(--space-6);
 }
 
+/* Positioned so it paints above the empty-state overlay (absolute, inset 0)
+   that the panel shows before the first message. */
 .chat-composer {
+  position: relative;
   padding: var(--space-8);
 }
 

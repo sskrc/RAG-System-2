@@ -3077,7 +3077,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
                 {messages.length === 0 && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 'var(--space-5)', opacity: 0.5 }}>
+                    // Decorative only: it spans the whole panel (composer
+                    // included), so it must not take the pointer.
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 'var(--space-5)', opacity: 0.5, pointerEvents: 'none' }}>
                         <Bot size={48} strokeWidth={1} />
                         <p style={{ fontSize: 'var(--text-3)' }}>{t('chat.empty')}</p>
                     </div>
