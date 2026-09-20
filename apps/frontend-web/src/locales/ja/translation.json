@@ -982,7 +982,18 @@
             "outline": "外形",
             "drill": "ドリル",
             "drawing": "図面",
-            "unknown": "その他"
+            "unknown": "その他",
+            "document": "図面",
+            "drilldrawing": "ドリル図",
+            "custom": "カスタム層"
+        },
+        "gerberColorSilkscreen": "JLCPCB マルチカラーシルク",
+        "gerberColorSilkscreenWhy": "絵柄は製造用に暗号化されている (JLCPCB の RSA 鍵で包んだ AES-GCM) ため、ここでは表示できません。基板には通常のシルク層を描いています。",
+        "gerberOnlyColorSilkscreen": "この zip には暗号化された JLCPCB マルチカラーシルクしか入っていないため、表示できません。",
+        "gerberColorLayer": {
+            "top": "カラーシルク (表)",
+            "bottom": "カラーシルク (裏)",
+            "outline": "カラー外形"
         }
     },
     "photos": {

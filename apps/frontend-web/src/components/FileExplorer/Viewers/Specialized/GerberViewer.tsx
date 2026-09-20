@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw } from 'lucide-react';
+import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import gerberToSvg from 'gerber-to-svg';
@@ -10,12 +10,17 @@ import { buildArchiveExtractUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import {
+    type ColorSilkscreenRole,
     type GerberUnits,
+    DEFAULT_HIDDEN_ROLES,
     canRenderBoard,
+    colorSilkscreenRole,
+    isEncryptedColorLayer,
     isIgnoredEntry,
     isRenderable,
     layerRoleKey,
     looksLikeExcellon,
+    looksLikeGerberText,
     needsExcellonSniff,
     overlayTransform,
     sortForOverlay,
@@ -50,6 +55,18 @@ interface GerberViewerProps {
  */
 const STACKUP_ID = 'pcbv';
 
+/**
+ * Ceiling on one parse.
+ *
+ * gerber-parser reports a malformed file by THROWING from inside its stream,
+ * which does not reject the promise pcb-stackup handed us - it escapes as an
+ * unhandled error and the await never settles. Everything known to do that is
+ * screened out before it gets here, but the failure mode is a spinner that
+ * turns for ever, so the last word belongs to a clock rather than to a list.
+ * A real board of this size parses in well under a second.
+ */
+const PARSE_TIMEOUT_MS = 30_000;
+
 /** Strip a generated root `<svg>` so the geometry can be re-parented. */
 const innerSvg = (svg: string): string => svg
     .replace(/<\?xml[^>]*\?>/g, '')
@@ -76,6 +93,8 @@ interface Stack {
     hasBoard: boolean;
     /** Files fetched but dropped because they plotted nothing. */
     skipped: string[];
+    /** JLCPCB colour-silkscreen layers: present, named, but not renderable. */
+    colorSilkscreen: { filename: string; role: ColorSilkscreenRole }[];
 }
 
 type Mode = 'board' | 'layers';
@@ -93,9 +112,22 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     const [finish, setFinish] = useState<PcbFinish>('hasl');
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 
-    const gerberFiles = useMemo(
-        () => ((richMetadata?.gerber_files as string[] | undefined) ?? []).filter((p) => !isIgnoredEntry(p)),
-        [richMetadata],
+    const { gerberFiles, colorFiles } = useMemo(() => {
+        const all = ((richMetadata?.gerber_files as string[] | undefined) ?? []).filter((p) => !isIgnoredEntry(p));
+        return {
+            // JLCPCB's colour artwork is encrypted to the fab, so there is
+            // nothing to gain by downloading it - and on this board that is
+            // 2.6 MB of the 2.8 MB archive.
+            gerberFiles: all.filter((p) => !isEncryptedColorLayer(p)),
+            colorFiles: all.filter(isEncryptedColorLayer),
+        };
+    }, [richMetadata]);
+
+    const colorSilkscreen = useMemo(
+        () => colorFiles
+            .map((filename) => ({ filename, role: colorSilkscreenRole(filename) }))
+            .filter((l): l is { filename: string; role: ColorSilkscreenRole } => l.role !== null),
+        [colorFiles],
     );
 
     const resolveUrl = useCallback(
@@ -122,6 +154,9 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         // `.txt` is Altium's name for its Excellon output and
                         // also what the fab notes are called; only the bytes
                         // tell them apart.
+                        // Anything that is not the parsers' ASCII can throw
+                        // from inside their stream and hang the load.
+                        if (!looksLikeGerberText(text)) return null;
                         if (needsExcellonSniff(path) && !looksLikeExcellon(text)) return null;
                         return { filename: path, gerber: text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n') };
                     } catch {
@@ -136,7 +171,12 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     return;
                 }
 
-                const stackup = await pcbStackup(inputs, { id: STACKUP_ID });
+                const stackup = await Promise.race([
+                    pcbStackup(inputs, { id: STACKUP_ID }),
+                    new Promise<never>((_, reject) => {
+                        setTimeout(() => reject(new Error('gerber parse timed out')), PARSE_TIMEOUT_MS);
+                    }),
+                ]);
                 if (cancelled) return;
 
                 const box = stackup.top.viewBox;
@@ -161,7 +201,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         filename: layer.filename ?? '',
                         type: layer.type,
                         side: layer.side,
-                        roleKey: layerRoleKey(layer.type, layer.side),
+                        roleKey: layerRoleKey(layer.type, layer.side, layer.filename),
                         markup,
                         transform: overlayTransform(converter, units, box) ?? '',
                     };
@@ -176,7 +216,12 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     layers,
                     hasBoard,
                     skipped,
+                    colorSilkscreen,
                 });
+                // Fabrication paperwork starts off; the board itself starts on.
+                setHidden(new Set(
+                    layers.filter((l) => DEFAULT_HIDDEN_ROLES.has(l.roleKey)).map((l) => l.filename),
+                ));
                 // A board with no solder mask cannot be rendered as one;
                 // land on the overlay instead of on an empty stage.
                 setMode(hasBoard ? 'board' : 'layers');
@@ -193,11 +238,15 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
             load();
         } else {
             setLoading(false);
-            setError(t('preview.gerberNoMetadata'));
+            // An export can be nothing but encrypted colour artwork, which
+            // is a different thing from having no Gerber at all.
+            setError(colorSilkscreen.length > 0
+                ? t('preview.gerberOnlyColorSilkscreen')
+                : t('preview.gerberNoMetadata'));
         }
 
         return () => { cancelled = true; };
-    }, [gerberFiles, resolveUrl, t]);
+    }, [gerberFiles, colorSilkscreen, resolveUrl, t]);
 
     /* ---- pan and zoom ------------------------------------------------ */
 
@@ -289,6 +338,37 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     }
 
     const visible = stack.layers.filter((l) => !hidden.has(l.filename));
+
+    /**
+     * The colour artwork, named but not drawable.
+     *
+     * Saying nothing here would be the wrong kind of quiet: someone who
+     * ordered a multi-colour board and sees a plain green render needs to
+     * know the artwork exists and why it is not on screen, rather than
+     * concluding the export is broken.
+     */
+    const colorSilkscreenRows = stack.colorSilkscreen.length > 0 && (
+        <div style={{ marginTop: 'var(--space-5)' }}>
+            <p className="vw-note" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                <Lock size={12} />
+                {t('preview.gerberColorSilkscreen')}
+            </p>
+            {stack.colorSilkscreen.map((layer) => (
+                <div
+                    key={layer.filename}
+                    className="vw-row is-off"
+                    style={{ marginBottom: 'var(--space-3)', cursor: 'default' }}
+                    title={layer.filename}
+                >
+                    <Lock size={14} />
+                    <span className="vw-row-name" style={{ fontSize: 'var(--text-3)' }}>
+                        {t(`preview.gerberColorLayer.${layer.role}`)}
+                    </span>
+                </div>
+            ))}
+            <p className="vw-note">{t('preview.gerberColorSilkscreenWhy')}</p>
+        </div>
+    );
     /**
      * Fill the stage and let `preserveAspectRatio` letterbox the board inside
      * it.
@@ -456,6 +536,8 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                     </button>
                                 ))}
                             </div>
+
+                            {colorSilkscreenRows}
                         </>
                     ) : (
                         stack.layers.map((layer) => {
@@ -492,6 +574,8 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             );
                         })
                     )}
+
+                    {mode === 'layers' && colorSilkscreenRows}
                 </div>
 
                 {/* 描画エンジンと寸法: the viewer talking about itself, which is

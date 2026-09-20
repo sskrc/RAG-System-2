@@ -138,12 +138,24 @@ const GERBER_EXTS: &[&str] = &[
     "gko", "gkp", "gd1", "gm1", "gm2", "gm3", "gm4", "gm5", "gm6", "gm7", "gm8", "gm9", "gm10",
     "gm11", "gm12", "gm13", "gm14", "gm15", "gm16", // Eagle
     "cmp", "sol", "stc", "sts", "plc", "pls", "crc", "crs", // NC drill
-    "drl", "xln", "drd", "nc", "tap", "exc", "txt", // Altium source, kept for the file list only
+    "drl", "xln", "drd", "nc", "tap", "exc", "txt",
+    // EasyEDA Pro's own layers. `gdl`/`gdd`/`gcl` (document, drill drawing,
+    // custom) and `fcbm` are ordinary RS-274X. `fcts`/`fcbs`/`fcbo` are
+    // JLCPCB's multi-colour silkscreen artwork and are NOT: the whole file is
+    // AES-GCM ciphertext under JLCPCB's RSA key. They are listed so the
+    // viewer can tell the user the board carries colour artwork, and the
+    // viewer never fetches or parses them.
+    "gdl", "gdd", "gcl", "fcbm", "fcts", "fcbs", "fcbo",
+    // Altium source, kept for the file list only
     "pcbdoc",
 ];
 
 /// Extensions that are board data but cannot, alone, make an archive a board.
-const AMBIGUOUS_EXTS: &[&str] = &["txt", "pcbdoc", "gbrjob"];
+///
+/// The colour-silkscreen trio is here because it is encrypted: an archive of
+/// nothing but artwork has no board to draw, and the viewer says so rather
+/// than opening on an empty stage.
+const AMBIGUOUS_EXTS: &[&str] = &["txt", "pcbdoc", "gbrjob", "fcts", "fcbs", "fcbo"];
 
 /// Archive members that are never board data whatever they are called.
 ///
@@ -246,6 +258,43 @@ mod tests {
         .expect("an Altium package is a board");
         // All five used to be dropped except the top layer.
         assert_eq!(found.len(), 5);
+    }
+
+    #[test]
+    fn keeps_an_easyeda_pro_multi_colour_package() {
+        // The real Gerber_UNO-TH_Rev3e export. Every one of these used to be
+        // dropped except the six classic layers and the drills.
+        let found = entries(&[
+            "Gerber_TopLayer.GTL",
+            "Gerber_TopPasteMaskLayer.GTP",
+            "Gerber_BoardOutlineLayer.GKO",
+            "Gerber_DocumentLayer.GDL",
+            "Gerber_DrillDrawingLayer.GDD",
+            "Gerber_CustomLayer3.GCL",
+            "Fabrication_ColorfulBoardOutlineMark.FCBM",
+            "Fabrication_ColorfulTopSilkscreen.FCTS",
+            "Fabrication_ColorfulBottomSilkscreen.FCBS",
+            "Fabrication_ColorfulBoardOutlineLayer.FCBO",
+            "Drill_PTH_Through.DRL",
+            "FlyingProbeTesting.json",
+            "How-to-order-PCB.txt",
+        ])
+        .expect("an EasyEDA Pro package is a board");
+        assert!(found.contains(&"Fabrication_ColorfulTopSilkscreen.FCTS".to_string()));
+        assert!(found.contains(&"Gerber_DrillDrawingLayer.GDD".to_string()));
+        // The flying-probe test program is not board data.
+        assert!(!found.contains(&"FlyingProbeTesting.json".to_string()));
+        assert_eq!(found.len(), 12);
+    }
+
+    #[test]
+    fn colour_artwork_alone_is_not_a_board() {
+        // Encrypted artwork with no Gerber beside it has nothing to draw.
+        assert!(entries(&[
+            "Fabrication_ColorfulTopSilkscreen.FCTS",
+            "Fabrication_ColorfulBottomSilkscreen.FCBS",
+        ])
+        .is_none());
     }
 
     #[test]

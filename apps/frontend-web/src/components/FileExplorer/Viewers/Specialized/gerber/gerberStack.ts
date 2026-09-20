@@ -60,6 +60,78 @@ export const isIgnoredEntry = (entryPath: string): boolean => {
     );
 };
 
+/* ------------------------------------------------------------------ *
+ * JLCPCB multi-colour silkscreen
+ * ------------------------------------------------------------------ */
+
+/**
+ * EasyEDA Pro's colour-silkscreen layers, which are ENCRYPTED.
+ *
+ * A board ordered with JLCPCB's multi-colour silkscreen exports its artwork
+ * as `Fabrication_ColorfulTopSilkscreen.FCTS`, `...BottomSilkscreen.FCBS` and
+ * `...BoardOutlineLayer.FCBO`. They are not Gerber: the whole file is
+ * ciphertext from byte 0 - a 256-byte RSA-2048/OAEP-SHA256 wrapped AES-128
+ * key, a 256-byte wrapped GCM nonce, the payload, and a 16-byte GCM tag. Only
+ * JLCPCB holds the private key, so the artwork cannot be rendered by anyone
+ * else; measured entropy is 7.9997 bits/byte with no compression magic and no
+ * repeating-key structure.
+ *
+ * They must be kept away from the parser, not merely ignored, because
+ * whats-that-gerber types them from their names alone and gets it badly
+ * wrong: FCTS and FCBS come out as `drill` and FCBO as `outline`. A drill
+ * layer is punched through the board and an outline CLIPS it, so letting
+ * either through can blank the render - and feeding the ciphertext to
+ * gerber-parser throws "cannot parse coordinate with format undefined" from
+ * inside a stream, where it escapes the promise and hangs the viewer.
+ *
+ * `.FCBM` (ColorfulBoardOutlineMark) is NOT in this list: despite the
+ * matching prefix it is ordinary RS-274X text and renders fine.
+ */
+const ENCRYPTED_COLOR_EXTS = new Set(['fcts', 'fcbs', 'fcbo']);
+
+export type ColorSilkscreenRole = 'top' | 'bottom' | 'outline';
+
+const extensionOf = (entryPath: string): string =>
+    (entryPath.split('/').pop() ?? entryPath).split('.').pop()?.toLowerCase() ?? '';
+
+/** The encrypted colour layers, which are listed but never fetched. */
+export const isEncryptedColorLayer = (entryPath: string): boolean =>
+    ENCRYPTED_COLOR_EXTS.has(extensionOf(entryPath));
+
+/** Which colour-silkscreen slot an encrypted layer fills, for the label. */
+export const colorSilkscreenRole = (entryPath: string): ColorSilkscreenRole | null => {
+    switch (extensionOf(entryPath)) {
+        case 'fcts': return 'top';
+        case 'fcbs': return 'bottom';
+        case 'fcbo': return 'outline';
+        default: return null;
+    }
+};
+
+/**
+ * Whether a fetched entry is the ASCII the Gerber and Excellon parsers want.
+ *
+ * The backstop behind `isEncryptedColorLayer`: any binary that reaches the
+ * parser can throw from inside its stream, and that throw does not reject the
+ * promise we are awaiting - it escapes as an unhandled error and the viewer
+ * sits on its spinner for ever. Since `response.text()` decodes as UTF-8,
+ * binary arrives as U+FFFD replacement characters, which is what this counts.
+ */
+export const looksLikeGerberText = (text: string): boolean => {
+    const head = text.slice(0, 2048);
+    if (head.length === 0) return false;
+    let bad = 0;
+    for (const ch of head) {
+        const code = ch.codePointAt(0)!;
+        // Tab, LF, CR and printable ASCII upwards are fine; NUL and the
+        // replacement character are not.
+        if (code === 0xfffd || code === 0 || (code < 0x20 && code !== 9 && code !== 10 && code !== 13)) {
+            bad += 1;
+        }
+    }
+    return bad / head.length < 0.05;
+};
+
 /**
  * Whether a `.txt` is really an NC drill file.
  *
@@ -202,15 +274,40 @@ export const sortForOverlay = <T extends StackLayerLike>(layers: readonly T[]): 
  * ------------------------------------------------------------------ */
 
 /**
- * i18n key suffix for a layer's role, e.g. `copper.top`. `preview.gerberLayer`
- * holds the translations; an untyped file falls back to `unknown`.
+ * EasyEDA Pro's annotation layers, which whats-that-gerber cannot type.
+ *
+ * They are real RS-274X and worth keeping - a drill drawing is how you read
+ * the hole table - but they are fabrication paperwork rather than board, and
+ * they are drawn OFF the board: this export's drill drawing is 253 mm wide
+ * against a 69 mm board, because the legend sits beside the outline.
  */
-export const layerRoleKey = (type: GerberType, side: GerberSide): string => {
-    if (!type) return 'unknown';
+const ANNOTATION_BY_EXT: Record<string, string> = {
+    gdl: 'document',
+    gdd: 'drilldrawing',
+    gcl: 'custom',
+};
+
+/**
+ * i18n key suffix for a layer's role, e.g. `copper.top`.
+ * `preview.gerberLayer` holds the translations.
+ */
+export const layerRoleKey = (type: GerberType, side: GerberSide, filename?: string): string => {
+    if (!type) {
+        return (filename && ANNOTATION_BY_EXT[extensionOf(filename)]) || 'unknown';
+    }
     const sided: GerberType[] = ['copper', 'soldermask', 'silkscreen', 'solderpaste'];
     if (sided.includes(type) && side) return `${type}.${side}`;
     return type;
 };
+
+/**
+ * Roles the overlay starts with switched off.
+ *
+ * On by default they are just noise over the board, and the drill drawing's
+ * legend hangs so far outside the outline that it reads as a rendering fault
+ * rather than as a layer someone asked for.
+ */
+export const DEFAULT_HIDDEN_ROLES: ReadonlySet<string> = new Set(['document', 'drilldrawing', 'custom']);
 
 /** Whether this set of layers can produce a realistic board render. */
 export const canRenderBoard = (layers: readonly StackLayerLike[]): boolean =>

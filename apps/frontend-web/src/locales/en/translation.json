@@ -982,7 +982,18 @@
             "outline": "Board outline",
             "drill": "Drill",
             "drawing": "Drawing",
-            "unknown": "Other"
+            "unknown": "Other",
+            "document": "Document",
+            "drilldrawing": "Drill drawing",
+            "custom": "Custom layer"
+        },
+        "gerberColorSilkscreen": "JLCPCB multi-color silkscreen",
+        "gerberColorSilkscreenWhy": "The artwork is encrypted for the fab (AES-GCM under JLCPCB’s RSA key), so it cannot be previewed. The board below shows the ordinary silkscreen layer.",
+        "gerberOnlyColorSilkscreen": "This archive holds only JLCPCB multi-color silkscreen layers, which are encrypted and cannot be previewed.",
+        "gerberColorLayer": {
+            "top": "Color silkscreen (top)",
+            "bottom": "Color silkscreen (bottom)",
+            "outline": "Color board outline"
         }
     },
     "photos": {

@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
     type ConverterLike,
     type StackLayerLike,
+    DEFAULT_HIDDEN_ROLES,
     canRenderBoard,
+    colorSilkscreenRole,
+    isEncryptedColorLayer,
     isIgnoredEntry,
     isRenderable,
     layerRoleKey,
     looksLikeExcellon,
+    looksLikeGerberText,
     needsExcellonSniff,
     overlayTransform,
     sortForOverlay,
@@ -38,6 +42,55 @@ describe('isIgnoredEntry', () => {
     it('keeps real layers, including ones in a subdirectory', () => {
         expect(isIgnoredEntry('board-F_Cu.gbr')).toBe(false);
         expect(isIgnoredEntry('gerber/board-F_Cu.gbr')).toBe(false);
+    });
+});
+
+describe('JLCPCB multi-colour silkscreen', () => {
+    /**
+     * These must never reach the parser. whats-that-gerber types them from
+     * the name and gets it dangerously wrong - FCTS/FCBS come out as `drill`
+     * (punched through the board) and FCBO as `outline` (which CLIPS it) -
+     * and the ciphertext then throws out of gerber-parser's stream, where it
+     * escapes the promise and hangs the load.
+     */
+    it('recognises the encrypted artwork layers', () => {
+        expect(isEncryptedColorLayer('Fabrication_ColorfulTopSilkscreen.FCTS')).toBe(true);
+        expect(isEncryptedColorLayer('Fabrication_ColorfulBottomSilkscreen.FCBS')).toBe(true);
+        expect(isEncryptedColorLayer('Fabrication_ColorfulBoardOutlineLayer.FCBO')).toBe(true);
+    });
+
+    it('leaves FCBM alone, which is ordinary Gerber despite the prefix', () => {
+        expect(isEncryptedColorLayer('Fabrication_ColorfulBoardOutlineMark.FCBM')).toBe(false);
+        expect(isEncryptedColorLayer('Gerber_TopSilkscreenLayer.GTO')).toBe(false);
+    });
+
+    it('names the slot each one fills', () => {
+        expect(colorSilkscreenRole('Fabrication_ColorfulTopSilkscreen.FCTS')).toBe('top');
+        expect(colorSilkscreenRole('Fabrication_ColorfulBottomSilkscreen.FCBS')).toBe('bottom');
+        expect(colorSilkscreenRole('Fabrication_ColorfulBoardOutlineLayer.FCBO')).toBe('outline');
+        expect(colorSilkscreenRole('Gerber_TopLayer.GTL')).toBeNull();
+    });
+});
+
+describe('looksLikeGerberText', () => {
+    it('accepts RS-274X and Excellon', () => {
+        expect(looksLikeGerberText('G04 Layer: DocumentLayer*\n%FSLAX46Y46*%\n%MOMM*%\n')).toBe(true);
+        expect(looksLikeGerberText('M48\nMETRIC,TZ\nT1C0.800\n%\n')).toBe(true);
+    });
+
+    /**
+     * `response.text()` decodes as UTF-8, so ciphertext arrives as a run of
+     * U+FFFD. This is the backstop that keeps any binary - not just the
+     * colour layers - out of the parser.
+     */
+    it('rejects binary decoded as UTF-8', () => {
+        expect(looksLikeGerberText('\uFFFD'.repeat(400))).toBe(false);
+        expect(looksLikeGerberText('G04 ok*\n' + '\uFFFD'.repeat(400))).toBe(false);
+        expect(looksLikeGerberText('\u0000\u0001\u0002'.repeat(200))).toBe(false);
+    });
+
+    it('rejects an empty body', () => {
+        expect(looksLikeGerberText('')).toBe(false);
     });
 });
 
@@ -177,6 +230,27 @@ describe('layerRoleKey', () => {
 
     it('falls back for a file it could not type', () => {
         expect(layerRoleKey(null, null)).toBe('unknown');
+        expect(layerRoleKey(null, null, 'FlyingProbe.xyz')).toBe('unknown');
+    });
+
+    /**
+     * whats-that-gerber returns null for EasyEDA Pro's annotation layers, so
+     * four rows of the real UNO export all read "other" until the extension
+     * is consulted.
+     */
+    it('names EasyEDA Pro annotation layers from the extension', () => {
+        expect(layerRoleKey(null, null, 'Gerber_DocumentLayer.GDL')).toBe('document');
+        expect(layerRoleKey(null, null, 'Gerber_DrillDrawingLayer.GDD')).toBe('drilldrawing');
+        expect(layerRoleKey(null, null, 'Gerber_CustomLayer14.GCL')).toBe('custom');
+    });
+
+    it('starts the annotation layers hidden and the board layers shown', () => {
+        for (const role of ['document', 'drilldrawing', 'custom']) {
+            expect(DEFAULT_HIDDEN_ROLES.has(role)).toBe(true);
+        }
+        for (const role of ['copper.top', 'silkscreen.top', 'outline', 'drill']) {
+            expect(DEFAULT_HIDDEN_ROLES.has(role)).toBe(false);
+        }
     });
 });
 
