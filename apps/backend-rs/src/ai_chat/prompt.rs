@@ -250,6 +250,9 @@ pub(super) fn system_prompt(
         - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。\n\
         - {approval_instruction}\n\
         - edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。\n\
+        - ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。\n\
+        - read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。\n\
+        - edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。\n\
         - 既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。\n\
         - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
         - 最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは、利用可能なら SearXNG のネット検索 MCP を使ってください。\n\

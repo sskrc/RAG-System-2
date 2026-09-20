@@ -760,13 +760,17 @@ pub(super) async fn execute_edit_operation(
             }
             let content = read_edit_text_for_inode(state, inode.as_ref())?;
             assert_expected_hash(&content, expected_sha256)?;
-            let (new_content, replacement_count) = prepare_edit_replace_text(&content, args)?;
-            apply_text_edit(state, uid, target, new_content).await?;
+            let outcome = prepare_edit_replace_text(&content, args)?;
+            let (added, removed) = change_counts(&content, &outcome.text);
+            apply_text_edit(state, uid, target, outcome.text).await?;
             Ok(json!({
                 "status": "executed",
                 "action": "edit_file_replace",
                 "target": {"path": target},
-                "replacement_count": replacement_count,
+                "replacement_count": outcome.replacements,
+                "strategies": outcome.strategies,
+                "added_lines": added,
+                "removed_lines": removed,
             }))
         }
         "edit_file_lines" => {

@@ -77,11 +77,15 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "read_file",
-            "テキストファイルを読みます。",
+            "テキストファイルを読みます。start_line / end_line (または start_line + limit) で行範囲を指定すると、その範囲を行番号付き (「番号| 内容」) で返します。大きいファイルは範囲で読み、grep_files の行番号をそのまま渡せます。行頭の番号は表示用でファイルの内容ではありません。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
                     "query": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1, "description": "1-based。指定すると行番号付きで返す"},
+                    "end_line": {"type": "integer", "minimum": 1},
+                    "limit": {"type": "integer", "minimum": 1, "description": "start_line から読む行数 (end_line の代わり)"},
+                    "line_numbers": {"type": "boolean", "description": "範囲指定なしでも行番号を付ける"},
                     "max_chars": {"type": "integer", "minimum": 1, "maximum": 16000},
                 }),
                 &["target"],
@@ -112,17 +116,20 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "edit_file_replace",
-            "検索置換による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。search には read_file の内容と完全一致する文字列を指定してください。",
+            "検索置換でファイルを編集します。事前に read_file で対象を読んでいる必要があります。search (oldString) には read_file の内容にある文字列を指定してください。インデント・行頭行末の空白・空白の並びの違いは自動で吸収され、それでも見つからないときは近い箇所をヒントとして返します。複数箇所に一致すると失敗するので、前後の行を含めて一意にするか replace_all=true を指定してください。複数箇所を一度に直すときは patch (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE のブロック列) を使えます。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
                     "search": {"type": "string"},
                     "replace": {"type": "string"},
+                    "oldString": {"type": "string", "description": "search の別名"},
+                    "newString": {"type": "string", "description": "replace の別名"},
                     "old": {"type": "string"},
                     "new": {"type": "string"},
                     "patch": {"type": "string"},
                     "diff": {"type": "string"},
                     "replace_all": {"type": "boolean"},
+                    "replaceAll": {"type": "boolean"},
                 }),
                 &["target"],
             ),
@@ -248,6 +255,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             None,
         ),
         ];
+    tools.push(grep_tool_definition());
 
     if photo_tools_enabled {
         tools.push(tool_def_schema(

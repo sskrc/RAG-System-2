@@ -35,7 +35,7 @@
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | バックエンド: `permission_mode` / `auto_approve_kinds` / 即実行経路 / 管理者スイッチ (設定チェーン 10 か所) | ✅ 2026-09-20 `approval.rs`。ai_chat テスト 52 件 / tsc / registry OK |
-| 2 | バックエンド: 編集の自動回復 5 戦略 + 差分プレビュー + `read_file` 行範囲 + `grep_files` + 単体テスト | ⬜ |
+| 2 | バックエンド: 編集の自動回復 5 戦略 + 差分プレビュー + `read_file` 行範囲 + `grep_files` + 単体テスト | ✅ 2026-09-20 `edit_match.rs` / `text_diff.rs` / `grep_tool.rs`。ai_chat テスト 75 件 |
 | 3 | バックエンド: `task` (子ループ・並列・GPU クレーム・イベント) + `todo_write` + プロンプト更新 | ⬜ |
 | 4 | フロント: 入力欄の再構成、権限チップ、モデルチップ、「常に許可」、差分表示、todo、サブエージェントの入れ子、i18n、CSS、設定画面のトグル | ⬜ |
 | 5 | 文書: `AI_Chat.md` / `ai-features.md` / `settings-reference.toml` / `async-setup.sh` の表、`prs/` に記録、この表を done へ | ⬜ |

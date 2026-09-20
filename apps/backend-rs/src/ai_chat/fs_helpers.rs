@@ -173,8 +173,13 @@ pub(super) fn parse_edit_replace_blocks(args: &Value) -> Result<Vec<(String, Str
         return parse_search_replace_patch(patch.trim());
     }
 
-    let search = string_arg_exact(args, "search").or_else(|| string_arg_exact(args, "old"));
-    let replace = string_arg_exact(args, "replace").or_else(|| string_arg_exact(args, "new"));
+    // `oldString` / `newString` are what OpenCode-trained models send.
+    let search = ["search", "old", "oldString", "old_string", "old_str"]
+        .iter()
+        .find_map(|key| string_arg_exact(args, key));
+    let replace = ["replace", "new", "newString", "new_string", "new_str"]
+        .iter()
+        .find_map(|key| string_arg_exact(args, key));
     match (search, replace) {
         (Some(search), Some(replace)) => Ok(vec![(search, replace)]),
         _ => Err("search と replace、または patch が必要です".to_string()),
@@ -266,54 +271,171 @@ pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
     ))
 }
 
+/// What an edit would do: the new text and how each SEARCH block was found.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct EditReplaceOutcome {
+    pub text: String,
+    pub replacements: usize,
+    /// Match strategies other than `exact` that had to step in, in block
+    /// order (`edit_match.rs`).
+    pub strategies: Vec<&'static str>,
+}
+
 pub(super) fn apply_edit_replace_blocks(
     text: &str,
     blocks: &[(String, String)],
     replace_all: bool,
-) -> Result<(String, usize), String> {
+) -> Result<EditReplaceOutcome, String> {
     let mut updated = text.to_string();
     let mut replacements = 0usize;
+    let mut strategies = Vec::new();
     for (search, replace) in blocks {
         if search.is_empty() {
             return Err("SEARCH ブロックが空です".to_string());
         }
-        let count = updated.matches(search).count();
-        if count == 0 {
+        let Some(hits) = locate(&updated, search, replace) else {
             let base = "SEARCH ブロックに一致する文字列が見つかりません".to_string();
             return Err(match search_mismatch_hint(&updated, search) {
                 Some(hint) => format!(
-                    "{base}。{hint}\nread_file の内容と完全一致する文字列を search に指定してください。"
+                    "{base}。{hint}\nread_file の内容と一致する文字列を search に指定してください。"
                 ),
                 None => base,
             });
-        }
-        if count > 1 && !replace_all {
+        };
+        if hits.matches.len() > 1 && !replace_all {
+            let lines = hits
+                .matches
+                .iter()
+                .map(|located| located.line.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             return Err(format!(
-                "SEARCH ブロックが {count} 箇所に一致しました。より具体的な文字列にするか replace_all=true を指定してください。"
+                "SEARCH ブロックが {} 箇所に一致しました ({lines} 行目)。前後の行を含めて一意にするか replace_all=true を指定してください。",
+                hits.matches.len()
             ));
         }
-        if replace_all {
-            updated = updated.replace(search, replace);
-            replacements += count;
-        } else {
-            updated = updated.replacen(search, replace, 1);
-            replacements += 1;
+        if hits.strategy != "exact" {
+            strategies.push(hits.strategy);
         }
+        // Back to front, so earlier byte offsets stay valid while replacing.
+        for located in hits.matches.iter().rev() {
+            let replacement = located.replacement.as_deref().unwrap_or(replace);
+            updated.replace_range(located.start..located.end, replacement);
+        }
+        replacements += hits.matches.len();
     }
-    Ok((updated, replacements))
+    Ok(EditReplaceOutcome {
+        text: updated,
+        replacements,
+        strategies,
+    })
 }
 
 pub(super) fn prepare_edit_replace_text(
     text: &str,
     args: &Value,
-) -> Result<(String, usize), String> {
-    let replace_all = as_bool(args.get("replace_all")).unwrap_or(false);
+) -> Result<EditReplaceOutcome, String> {
+    let replace_all = as_bool(args.get("replace_all"))
+        .or_else(|| as_bool(args.get("replaceAll")))
+        .unwrap_or(false);
     let blocks = parse_edit_replace_blocks(args)?;
-    let (updated, replacements) = apply_edit_replace_blocks(text, &blocks, replace_all)?;
-    if updated == text {
+    let outcome = apply_edit_replace_blocks(text, &blocks, replace_all)?;
+    if outcome.text == text {
         return Err("置換後の内容が元ファイルと同じです".to_string());
     }
-    Ok((updated, replacements))
+    Ok(outcome)
+}
+
+/// The change as unified-diff hunks for the approval card, plus line counts
+/// (chat-agent-upgrade-2026-09-20.md).
+pub(super) fn set_pending_diff(pending: &mut Value, before: &str, after: &str) {
+    let diff = unified_diff(before, after, 3, 160);
+    let (added, removed) = change_counts(before, after);
+    if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+        if !diff.is_empty() {
+            preview.insert("diff".to_string(), Value::String(diff));
+        }
+        preview.insert("added_lines".to_string(), json!(added));
+        preview.insert("removed_lines".to_string(), json!(removed));
+    }
+}
+
+/// A `read_file` line range: `start_line` / `end_line`, or `start_line` +
+/// `limit` lines. `None` when the call asked for the whole file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct LineWindow {
+    pub start: usize,
+    pub end: Option<usize>,
+}
+
+pub(super) fn line_window_from_args(args: &Value) -> Result<Option<LineWindow>, String> {
+    let start = usize_arg_any(args, &["start_line", "start", "offset", "from_line"])?;
+    let end = usize_arg_any(args, &["end_line", "end", "to_line"])?;
+    let limit = usize_arg_any(args, &["limit", "line_count", "lines"])?;
+    if start.is_none() && end.is_none() && limit.is_none() {
+        return Ok(None);
+    }
+    let start = start.unwrap_or(1).max(1);
+    let end = end.or_else(|| limit.map(|count| start + count.saturating_sub(1)));
+    if matches!(end, Some(end) if end < start) {
+        return Err("end_line は start_line 以上にしてください".to_string());
+    }
+    Ok(Some(LineWindow { start, end }))
+}
+
+/// Characters of a file `read_file` loads before slicing a line window.
+pub(super) const READ_WINDOW_SOURCE_CHARS: usize = 4_000_000;
+
+/// `read_file` output with `NNN| ` line numbers, for the window (or the whole
+/// file), cut at `max_chars` with a pointer to where to continue.
+pub(super) fn render_numbered_lines(
+    target: &str,
+    text: &str,
+    window: Option<LineWindow>,
+    max_chars: usize,
+) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    if total == 0 {
+        return format!("read_file: {target} (0 行)\n\n(空ファイル)");
+    }
+    let start = window.map(|window| window.start).unwrap_or(1).max(1);
+    if start > total {
+        return format!(
+            "read_file: {target} (全 {total} 行)\n\nstart_line={start} はファイルの行数 {total} を超えています。"
+        );
+    }
+    let end = window
+        .and_then(|window| window.end)
+        .unwrap_or(total)
+        .min(total);
+    let width = end.to_string().len().max(3);
+    let mut out = format!(
+        "read_file: {target} (行 {start}-{end} / 全 {total} 行。行頭の「番号|」は表示用で、ファイルの内容ではありません)\n\n"
+    );
+    let mut used = out.chars().count();
+    let mut shown_end = start - 1;
+    for (offset, line) in lines[start - 1..end].iter().enumerate() {
+        let numbered = format!("{:>width$}| {line}\n", start + offset, width = width);
+        let cost = numbered.chars().count();
+        if used + cost > max_chars {
+            out.push_str(&format!(
+                "... (max_chars に達したため {shown_end} 行目で打ち切り。続きは start_line={} で読んでください)\n",
+                shown_end + 1
+            ));
+            return out;
+        }
+        out.push_str(&numbered);
+        used += cost;
+        shown_end = start + offset;
+    }
+    if end < total {
+        out.push_str(&format!(
+            "... (続きは start_line={} から。全 {total} 行)\n",
+            end + 1
+        ));
+    }
+    out
 }
 
 fn usize_arg_any(args: &Value, keys: &[&str]) -> Result<Option<usize>, String> {
@@ -1109,7 +1231,7 @@ fn join_virtual_child_path(parent: &str, name: &str) -> String {
     }
 }
 
-fn fnmatch_like(text: &str, pattern: &str) -> bool {
+pub(super) fn fnmatch_like(text: &str, pattern: &str) -> bool {
     let text_chars = text.chars().collect::<Vec<_>>();
     let pattern_chars = pattern.chars().collect::<Vec<_>>();
     let mut memo = HashMap::new();
@@ -1286,17 +1408,74 @@ mod tests {
         assert!(error.contains("2 箇所"));
 
         let args = json!({"search": "foo", "replace": "bar", "replace_all": true});
-        let (updated, count) = prepare_edit_replace_text("foo foo", &args).unwrap();
-        assert_eq!(updated, "bar bar");
-        assert_eq!(count, 2);
+        let outcome = prepare_edit_replace_text("foo foo", &args).unwrap();
+        assert_eq!(outcome.text, "bar bar");
+        assert_eq!(outcome.replacements, 2);
+        assert!(outcome.strategies.is_empty());
+    }
+
+    #[test]
+    fn edit_replace_recovers_indentation_and_reports_the_strategy() {
+        let text = "fn main() {\n    let total = 10;\n    print(total);\n}\n";
+        let outcome = prepare_edit_replace_text(
+            text,
+            &json!({
+                "oldString": "let total = 10;\nprint(total);",
+                "newString": "let total = 11;\nprint(total);",
+            }),
+        )
+        .unwrap();
+        assert_eq!(outcome.text, "fn main() {\n    let total = 11;\n    print(total);\n}\n");
+        assert_eq!(outcome.strategies, vec!["indentation"]);
+
+        let ambiguous = prepare_edit_replace_text(
+            "a\n  x\nb\n    x\n",
+            &json!({"search": "x", "replace": "y"}),
+        )
+        .unwrap_err();
+        assert!(ambiguous.contains("2 箇所"), "{ambiguous}");
+        assert!(ambiguous.contains("2, 4 行目"), "{ambiguous}");
+
+        let all = prepare_edit_replace_text(
+            "a\n  x\nb\n    x\n",
+            &json!({"search": "x", "replace": "y", "replaceAll": true}),
+        )
+        .unwrap();
+        assert_eq!(all.text, "a\n  y\nb\n    y\n");
+        assert_eq!(all.replacements, 2);
+    }
+
+    #[test]
+    fn pending_diff_and_line_windows() {
+        let mut pending = pending_operation("edit_file_replace", json!({}), "/".into(), "a".into(), "s".into(), "w");
+        set_pending_diff(&mut pending, "a\nb\n", "a\nB\n");
+        assert_eq!(pending["preview"]["added_lines"], 1);
+        assert_eq!(pending["preview"]["removed_lines"], 1);
+        assert!(pending["preview"]["diff"].as_str().unwrap().contains("-b\n+B"));
+
+        assert_eq!(line_window_from_args(&json!({})).unwrap(), None);
+        assert_eq!(
+            line_window_from_args(&json!({"start_line": 5, "limit": 3})).unwrap(),
+            Some(LineWindow { start: 5, end: Some(7) })
+        );
+        assert!(line_window_from_args(&json!({"start_line": 5, "end_line": 2})).is_err());
+
+        let text = "one\ntwo\nthree\nfour\n";
+        let rendered = render_numbered_lines("/f.txt", text, Some(LineWindow { start: 2, end: Some(3) }), 16_000);
+        assert!(rendered.contains("行 2-3 / 全 4 行"));
+        assert!(rendered.contains("  2| two\n  3| three\n"));
+        assert!(rendered.contains("start_line=4"));
+        let cut = render_numbered_lines("/f.txt", text, None, 80);
+        assert!(cut.contains("max_chars"), "{cut}");
+        assert!(render_numbered_lines("/f.txt", text, Some(LineWindow { start: 9, end: None }), 100).contains("超えています"));
     }
 
     #[test]
     fn edit_replace_preserves_search_and_replace_spaces() {
         let args = json!({"search": "  padded  ", "replace": "  changed  "});
-        let (updated, count) = prepare_edit_replace_text("x  padded  y", &args).unwrap();
-        assert_eq!(updated, "x  changed  y");
-        assert_eq!(count, 1);
+        let outcome = prepare_edit_replace_text("x  padded  y", &args).unwrap();
+        assert_eq!(outcome.text, "x  changed  y");
+        assert_eq!(outcome.replacements, 1);
     }
 
     #[test]
@@ -1313,9 +1492,9 @@ beta = 2
 beta = 20
 >>>>>>> REPLACE";
         let args = json!({"patch": patch});
-        let (updated, count) = prepare_edit_replace_text("alpha = 1\nbeta = 2\n", &args).unwrap();
-        assert_eq!(updated, "alpha = 10\nbeta = 20\n");
-        assert_eq!(count, 2);
+        let outcome = prepare_edit_replace_text("alpha = 1\nbeta = 2\n", &args).unwrap();
+        assert_eq!(outcome.text, "alpha = 10\nbeta = 20\n");
+        assert_eq!(outcome.replacements, 2);
     }
 
     #[test]

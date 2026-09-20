@@ -319,8 +319,18 @@ pub(super) async fn dispatch_tool(
             if inode.kind == FileKind::Directory {
                 return Err("target is a directory".to_string());
             }
-            let content = read_file_content(state, &inode, max_chars).await?;
-            let result_text = format!("read_file: {target}\n\n{}", trim_text(&content, max_chars));
+            // A line window (or an explicit ask) gets `NNN| ` numbered lines,
+            // so grep_files hits and edit_file_lines agree on the numbers
+            // (chat-agent-upgrade-2026-09-20.md). A plain read stays as it was.
+            let window = line_window_from_args(&call.arguments)?;
+            let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
+            let result_text = if numbered {
+                let full = read_file_content(state, &inode, READ_WINDOW_SOURCE_CHARS).await?;
+                render_numbered_lines(target, &full, window, max_chars)
+            } else {
+                let content = read_file_content(state, &inode, max_chars).await?;
+                format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
+            };
             let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
             let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                 .unwrap_or_else(|_| target.to_string());
@@ -371,6 +381,7 @@ pub(super) async fn dispatch_tool(
             result.source_count = Some(1);
             Ok(result)
         }
+        GREP_TOOL_NAME => grep_files_impl(state, uid, &call.arguments, &call.id, step).await,
         "inspect_file" => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
@@ -400,10 +411,20 @@ pub(super) async fn dispatch_tool(
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
             let expected_sha256 = sha256_text(&current);
             verify_read_before_edit(uid, target, &expected_sha256)?;
-            let (_new_content, replacement_count) =
-                prepare_edit_replace_text(&current, &call.arguments)?;
+            let outcome = prepare_edit_replace_text(&current, &call.arguments)?;
             let (parent, name) = virtual_parent_and_name(target);
-            let summary = format!("{target} の SEARCH/REPLACE を {replacement_count} 箇所適用");
+            let mut summary = format!(
+                "{target} の SEARCH/REPLACE を {} 箇所適用",
+                outcome.replacements
+            );
+            let notes = outcome
+                .strategies
+                .iter()
+                .filter_map(|strategy| strategy_note(strategy))
+                .collect::<Vec<_>>();
+            if !notes.is_empty() {
+                summary.push_str(&format!(" ({})", notes.join("、")));
+            }
             let mut pending = pending_operation(
                 "edit_file_replace",
                 call.arguments.clone(),
@@ -413,8 +434,13 @@ pub(super) async fn dispatch_tool(
                 "編集は確認待ち操作です。",
             );
             set_pending_expected_sha256(&mut pending, expected_sha256);
+            set_pending_diff(&mut pending, &current, &outcome.text);
             if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert("replacement_count".to_string(), json!(replacement_count));
+                preview.insert(
+                    "replacement_count".to_string(),
+                    json!(outcome.replacements),
+                );
+                preview.insert("strategies".to_string(), json!(outcome.strategies));
             }
             Ok(ToolResult::pending(
                 &call.name, &call.id, step, summary, pending,
@@ -427,7 +453,7 @@ pub(super) async fn dispatch_tool(
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
             let expected_sha256 = sha256_text(&current);
             verify_read_before_edit(uid, target, &expected_sha256)?;
-            let (_new_content, start_line, end_line) =
+            let (new_content, start_line, end_line) =
                 prepare_edit_lines_text(&current, &call.arguments)?;
             let (parent, name) = virtual_parent_and_name(target);
             let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
@@ -440,6 +466,7 @@ pub(super) async fn dispatch_tool(
                 "編集は確認待ち操作です。",
             );
             set_pending_expected_sha256(&mut pending, expected_sha256);
+            set_pending_diff(&mut pending, &current, &new_content);
             if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
                 preview.insert("start_line".to_string(), json!(start_line));
                 preview.insert("end_line".to_string(), json!(end_line));
@@ -464,6 +491,7 @@ pub(super) async fn dispatch_tool(
                 }
             };
             let mut expected_sha256 = String::new();
+            let mut existing_text = String::new();
             if let Some(inode) = existing.as_ref() {
                 if inode.kind == FileKind::Directory {
                     return Err("target is a directory".to_string());
@@ -477,7 +505,11 @@ pub(super) async fn dispatch_tool(
                 let current = read_edit_text_for_inode(state, inode.as_ref())?;
                 expected_sha256 = sha256_text(&current);
                 verify_read_before_edit(uid, &normalized_target, &expected_sha256)?;
+                existing_text = current;
             }
+            let new_text = field_str_any(&call.arguments, &["content", "new_content", "text"])
+                .unwrap_or("")
+                .to_string();
             let (parent, name) = virtual_parent_and_name(&normalized_target);
             let summary = format!("ファイルを書き込みます: {target}");
             let mut pending = pending_operation(
@@ -490,6 +522,7 @@ pub(super) async fn dispatch_tool(
             );
             set_pending_expected_sha256(&mut pending, expected_sha256);
             set_pending_expected_absent(&mut pending, existing.is_none());
+            set_pending_diff(&mut pending, &existing_text, &new_text);
             set_pending_create_plan(
                 &mut pending,
                 json!({

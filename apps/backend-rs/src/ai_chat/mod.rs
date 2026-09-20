@@ -135,6 +135,7 @@ enum ToolKind {
     ReadFile,
     OpenOriginalFile,
     InspectFile,
+    GrepFiles,
     EditFileReplace,
     EditFileLines,
     WriteFile,
@@ -342,8 +343,10 @@ struct ChatSessionState {
 mod approval;
 mod attachments;
 mod config;
+mod edit_match;
 mod events;
 mod fs_helpers;
+mod grep_tool;
 mod language;
 mod mcp;
 mod ollama;
@@ -360,6 +363,7 @@ mod searxng;
 mod startup_benchmarks;
 #[path = "status_payload.rs"]
 mod status_info;
+mod text_diff;
 mod tools;
 mod trace;
 mod util;
@@ -367,8 +371,10 @@ mod util;
 use approval::*;
 use attachments::*;
 use config::*;
+use edit_match::*;
 use events::*;
 use fs_helpers::*;
+use grep_tool::*;
 use mcp::*;
 use ollama::*;
 use openai::*;
@@ -382,6 +388,7 @@ use schema::*;
 use searxng::*;
 pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarksSnapshot};
 use status_info::*;
+use text_diff::*;
 use tools::*;
 use trace::*;
 use util::*;
