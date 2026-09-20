@@ -638,7 +638,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             // chrome. `data-theme` is matched at any depth, including on the
             // element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
             // resolves white whichever theme the app is in.
-            className="vw-paper-frame"
+            className="vw-paper-frame vw-paper-frame--fill"
             data-theme="light"
         />
     ) : isMarkdown ? (
@@ -671,7 +671,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             title={t('preview.tsxPreview', { defaultValue: 'TSX Preview' })}
             sandbox="allow-scripts allow-popups"
             srcDoc={tsxPreviewContent}
-            className="vw-paper-frame"
+            className="vw-paper-frame vw-paper-frame--fill"
             data-theme="light"
         />
     ) : isLatex ? (

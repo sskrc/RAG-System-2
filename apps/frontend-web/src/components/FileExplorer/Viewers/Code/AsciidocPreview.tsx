@@ -86,7 +86,7 @@ const AsciidocPreview: React.FC<AsciidocPreviewProps> = ({ value }) => {
     // surface belonging to the application.
     return (
         <iframe
-            className="vw-paper-frame"
+            className="vw-paper-frame vw-paper-frame--fill"
             data-theme="light"
             title="asciidoc-preview"
             sandbox=""
