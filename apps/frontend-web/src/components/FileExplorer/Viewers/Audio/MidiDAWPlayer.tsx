@@ -12,6 +12,21 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
+import {
+    type PlaybackAnchor,
+    type TempoEvent,
+    START_LATENCY_SEC,
+    bpmAtTick,
+    buildTempoMap,
+    drumPresetName,
+    melodicPresetName,
+    noteScheduleTime,
+    presetVariableName,
+    secondsToTicks,
+    songSecondsAt,
+    ticksToSeconds,
+    wafNoteDuration,
+} from './midiTiming';
 
 declare global {
     interface Window {
@@ -30,6 +45,8 @@ interface MidiNote {
     velocity: number;
     instrumentNumber: number;
     isPercussion: boolean;
+    /** WebAudioFont file for this note; null plays the synth voice. */
+    presetName: string | null;
     trackId: string;
     trackIndex: number;
     trackName: string;
@@ -70,12 +87,6 @@ The customization panel for Lite mode has been significantly enhanced:
 
 
 */
-interface TempoEvent {
-    ticks: number;
-    bpm: number;
-    cumulativeSeconds: number; // seconds elapsed up to this tempo event
-}
-
 interface MidiDAWPlayerProps {
     fileUuid: string;
     filename: string;
@@ -105,10 +116,61 @@ function findStartIndex(notes: MidiNote[], tick: number): number {
 /* ── Constants ─────────────────────────────────────────── */
 const TOTAL_KEYS = 128;
 
-function getWAFInstrumentName(program: number, isPercussion: boolean): string {
-    if (isPercussion) return '12835_0_GeneralUserGS_sf2_file'; // Drums
-    const normalized = Math.max(0, Math.min(127, Math.round(program || 0)));
-    return `${normalized.toString().padStart(3, '0')}0_GeneralUserGS_sf2_file`;
+/* Scheduler window: how far ahead notes are queued and how often the
+   scheduler runs. The gap between the two absorbs main-thread jitter. */
+const SCHEDULE_AHEAD_SEC = 0.2;
+const LOOKAHEAD_MS = 25;
+/* Ceiling for a soundfont file that neither loads nor errors. A missing file
+   fails fast through the script's onerror, so this only covers a hung CDN. */
+const PRESET_TIMEOUT_MS = 15000;
+
+/* Loads one WebAudioFont preset file and resolves to the decoded preset, or
+   null when the file is missing, times out or carries no zones.
+
+   The loader's own startLoad/waitLoad pair is not used: startLoad attaches
+   no error handler, and waitLoad() waits for *every* queued file, so a
+   single 404 (the old kit-style drum name) used to hold all instruments in
+   the timeout and drop every track to the synth voice
+   (midi-player-timing-2026-09-20.md). */
+interface WafPreset {
+    zones: { buffer?: AudioBuffer }[];
+}
+interface WafPlayerLike {
+    adjustPreset(ctx: AudioContext, preset: WafPreset): void;
+    loader: { loaded(variableName: string): boolean };
+}
+
+async function loadWafPreset(player: WafPlayerLike, rawCtx: AudioContext, url: string, varName: string): Promise<WafPreset | null> {
+    const globals = window as unknown as Record<string, WafPreset | undefined>;
+    if (!globals[varName]) {
+        const fetched = await new Promise<boolean>((resolve) => {
+            const script = document.createElement('script');
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            const settle = (ok: boolean) => {
+                if (timer !== null) clearTimeout(timer);
+                script.onload = null;
+                script.onerror = null;
+                resolve(ok);
+            };
+            timer = setTimeout(() => settle(false), PRESET_TIMEOUT_MS);
+            script.onload = () => settle(true);
+            script.onerror = () => settle(false);
+            script.src = url;
+            document.head.appendChild(script);
+        });
+        if (!fetched) return null;
+    }
+    const preset = globals[varName];
+    if (!preset?.zones?.length) return null;
+    // Decodes each zone's sample into an AudioBuffer (asynchronously);
+    // loader.loaded() reports when every zone of this preset has one.
+    player.adjustPreset(rawCtx, preset);
+    const deadline = performance.now() + PRESET_TIMEOUT_MS;
+    while (!player.loader.loaded(varName)) {
+        if (performance.now() > deadline) return null;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return preset;
 }
 
 function formatTime(seconds: number): string {
@@ -125,68 +187,6 @@ function formatTime(seconds: number): string {
    way `.vw-swatch` takes a layer's own colour as an inline fill. */
 function channelColor(ch: number): string {
     return `hsl(${(ch * 50 + 200) % 360}, 80%, 58%)`;
-}
-
-/* ── Tempo Map: tick → seconds conversion (O(log n) per call) ── */
-function buildTempoMap(tempos: { ticks: number; bpm: number }[], ppq: number): TempoEvent[] {
-    const sorted = tempos
-        .filter(event => Number.isFinite(event.ticks) && Number.isFinite(event.bpm) && event.bpm > 0)
-        .sort((a, b) => a.ticks - b.ticks);
-    if (sorted.length === 0) {
-        return [{ ticks: 0, bpm: 120, cumulativeSeconds: 0 }];
-    }
-    if (!sorted.some(event => event.ticks === 0)) {
-        sorted.unshift({ ticks: 0, bpm: 120 });
-    }
-    const map: TempoEvent[] = [];
-    let cumSec = 0;
-    for (let i = 0; i < sorted.length; i++) {
-        if (i > 0) {
-            const prevBpm = sorted[i - 1].bpm;
-            const deltaTicks = sorted[i].ticks - sorted[i - 1].ticks;
-            cumSec += (deltaTicks / ppq) * (60 / prevBpm);
-        }
-        map.push({ ticks: sorted[i].ticks, bpm: sorted[i].bpm, cumulativeSeconds: cumSec });
-    }
-    return map;
-}
-
-function ticksToSeconds(ticks: number, tempoMap: TempoEvent[], ppq: number): number {
-    // Binary search for the last tempo event at or before `ticks`
-    let low = 0;
-    let high = tempoMap.length - 1;
-    while (low < high) {
-        const mid = (low + high + 1) >>> 1;
-        if (tempoMap[mid].ticks <= ticks) low = mid;
-        else high = mid - 1;
-    }
-    const ev = tempoMap[low];
-    const deltaTicks = ticks - ev.ticks;
-    return ev.cumulativeSeconds + (deltaTicks / ppq) * (60 / ev.bpm);
-}
-
-function secondsToTicks(seconds: number, tempoMap: TempoEvent[], ppq: number): number {
-    let low = 0;
-    let high = tempoMap.length - 1;
-    while (low < high) {
-        const mid = (low + high + 1) >>> 1;
-        if (tempoMap[mid].cumulativeSeconds <= seconds) low = mid;
-        else high = mid - 1;
-    }
-    const ev = tempoMap[low];
-    const deltaSeconds = seconds - ev.cumulativeSeconds;
-    return ev.ticks + deltaSeconds * ev.bpm * ppq / 60;
-}
-
-function bpmAtTick(ticks: number, tempoMap: TempoEvent[]): number {
-    let low = 0;
-    let high = tempoMap.length - 1;
-    while (low < high) {
-        const mid = (low + high + 1) >>> 1;
-        if (tempoMap[mid].ticks <= ticks) low = mid;
-        else high = mid - 1;
-    }
-    return tempoMap[low].bpm;
 }
 
 /* ── Component ─────────────────────────────────────────── */
@@ -318,15 +318,28 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         fallbackSynthRef.current?.releaseAll();
     };
 
+    /* ── Playback clock ──
+       One anchor (song position ⇄ AudioContext time) drives the playhead and
+       every scheduled note on every sound path, so the paths cannot drift
+       apart. The arithmetic lives in midiTiming.ts. */
+    const currentAnchor = (): PlaybackAnchor => ({
+        positionSec: playbackPositionSecRef.current,
+        startedAtCtx: playbackStartedAtSecRef.current,
+    });
+
     const getPlaybackSeconds = () => {
         if (!isPlayingRef.current) return playbackPositionSecRef.current;
-        return playbackPositionSecRef.current + Math.max(0, Tone.context.currentTime - playbackStartedAtSecRef.current);
+        return songSecondsAt(currentAnchor(), Tone.context.currentTime);
     };
 
+    /* Re-anchors the clock at `targetTick`. The anchor sits START_LATENCY_SEC
+       ahead of the context clock so the notes at the target are still in the
+       future when the scheduler first sees them (they used to land up to one
+       interval late, or be dropped). */
     const syncPlaybackPosition = (targetTick: number) => {
         const targetSec = ticksToSeconds(targetTick, tempoMapRef.current, ppqRef.current);
         playbackPositionSecRef.current = targetSec;
-        playbackStartedAtSecRef.current = Tone.context.currentTime;
+        playbackStartedAtSecRef.current = Tone.context.currentTime + START_LATENCY_SEC;
         tickRef.current = targetTick;
         Tone.Transport.seconds = targetSec;
         Tone.Transport.ticks = targetTick;
@@ -339,6 +352,135 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             indices[key] = findStartIndex(instMap[key], targetTick);
         });
         nextNoteIndicesRef.current = indices;
+    };
+
+    /* ── Note scheduler ──
+       Runs every LOOKAHEAD_MS while playing, and once immediately on start
+       and after a seek. Every note is queued at the absolute context time
+       the anchor maps it to, on the WebAudioFont path and the Tone.js
+       fallback alike. Tone.now() is deliberately not used: it adds the
+       context's 100 ms lookAhead, which put the fallback voices 100 ms
+       behind the playhead and behind the soundfont voices. */
+    const pumpScheduler = () => {
+        if (!isPlayingRef.current) return;
+        const actx = Tone.context;
+        if (!actx || !actx.rawContext) return;
+        const player = wafPlayerRef.current;
+        const anchor = currentAnchor();
+        const ctxNow = actx.currentTime;
+        const aheadSec = songSecondsAt(anchor, ctxNow) + SCHEDULE_AHEAD_SEC;
+
+        const enabledTracks = enabledTracksRef.current;
+        const noteMap = notesByInstrumentRef.current;
+        const indices = nextNoteIndicesRef.current;
+
+        Object.keys(noteMap).forEach(instKey => {
+            const notes = noteMap[instKey];
+            if (!notes) return;
+
+            let idx = indices[instKey];
+            if (typeof idx !== 'number') idx = 0;
+
+            while (idx < notes.length) {
+                const note = notes[idx];
+                if (note.startTimeSec > aheadSec) break;
+                idx++;
+
+                const at = noteScheduleTime(anchor, note.startTimeSec, ctxNow);
+                if (at === null) continue; // too far in the past: dropped rather than smeared
+                // Only sound notes whose track is enabled in the UI
+                if (!enabledTracks.has(note.trackId)) continue;
+
+                const preset = note.presetName ? instrumentsRef.current[note.presetName] : null;
+                const useLite = userForcedLiteRef.current ||
+                    !preset?.zones?.length ||
+                    !preset.zones[0].buffer;
+
+                if (!useLite && player && masterGainRef.current) {
+                    // WAF path
+                    try {
+                        player.queueWaveTable(
+                            actx.rawContext,
+                            masterGainRef.current,
+                            preset,
+                            at,
+                            note.pitch,
+                            wafNoteDuration(note.durationSec, note.isPercussion),
+                            note.velocity * 0.5
+                        );
+                    } catch (e) {
+                        console.warn("WAF error", e);
+                    }
+                } else {
+                    // Fallback: Tone.Synth for melodic, NoiseSynth for percussion
+                    try {
+                        if (note.isPercussion) {
+                            fallbackNoiseRef.current?.triggerAttackRelease(
+                                Math.max(0.02, note.durationSec * 0.3),
+                                at,
+                                note.velocity * 0.4
+                            );
+                        } else if (fallbackSynthRef.current) {
+                            const noteName = Tone.Frequency(note.pitch, 'midi').toNote();
+                            fallbackSynthRef.current.triggerAttackRelease(
+                                noteName,
+                                Math.max(0.05, note.durationSec),
+                                at,
+                                note.velocity * 0.5
+                            );
+                        }
+                    } catch {
+                        // Silently ignore
+                    }
+                }
+            }
+            indices[instKey] = idx;
+        });
+    };
+
+    /* Seek (playing or paused): silence what was queued, re-anchor, and
+       refill the scheduler from the new position. */
+    const seekToTick = (targetTick: number) => {
+        cancelQueuedSounds();
+        syncPlaybackPosition(targetTick);
+        resetSchedulerIndices(targetTick);
+        if (isPlayingRef.current) pumpScheduler();
+        else requestAnimationFrame(draw);
+    };
+
+    /* Freeze the clock where it is and silence queued notes. Returns the tick. */
+    const pausePlayback = (): number => {
+        const currentSec = getPlaybackSeconds();
+        const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
+        playbackPositionSecRef.current = currentSec;
+        playbackStartedAtSecRef.current = Tone.context.currentTime;
+        tickRef.current = currentTick;
+        Tone.Transport.pause();
+        cancelQueuedSounds();
+        resetSchedulerIndices(currentTick);
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        return currentTick;
+    };
+
+    /* Start from the current tick (or from the top once the song has ended)
+       and queue the first window right away instead of after the first
+       interval fires. Returns the tick playback starts from. */
+    const startPlayback = (): number => {
+        const isAtEnd = totalDurationRef.current > 0 &&
+            (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
+        if (isAtEnd) {
+            Tone.Transport.stop();
+            tickRef.current = 0;
+            if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+        }
+        syncPlaybackPosition(tickRef.current);
+        resetSchedulerIndices(tickRef.current);
+        Tone.Transport.start();
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+        pumpScheduler();
+        return tickRef.current;
     };
 
     const handleBpmClick = () => {
@@ -711,6 +853,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }
                 }
                 const player = wafPlayerRef.current;
+                // Drum files are one per percussion note; the loader's catalogue
+                // says which variants exist for each note (drumPresetName).
+                const drumCatalog: string[] = player?.loader?.drumKeys?.() ?? [];
 
                 /* 1. Collect Global Program Changes per Channel */
                 const channelPrograms: Record<number, { ticks: number, number: number }[]> = {};
@@ -776,6 +921,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         // Find the most recent Program Change event globally for this channel
                         const instNumber = resolveProgram(channel, n.ticks, fallbackProgram);
+                        // One WebAudioFont file per melodic program, one per percussion note.
+                        const presetName = isPercussion
+                            ? drumPresetName(n.midi, drumCatalog)
+                            : melodicPresetName(instNumber);
 
                         if (!trackInfoMap[trackId]) {
                             trackInfoMap[trackId] = {
@@ -799,6 +948,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             velocity: n.velocity,
                             instrumentNumber: instNumber, // resolved globally per-note
                             isPercussion: isPercussion,
+                            presetName,
                             trackId,
                             trackIndex,
                             trackName,
@@ -814,7 +964,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         if (!byInstrument[instKey]) byInstrument[instKey] = [];
                         byInstrument[instKey].push(note);
 
-                        requiredPresets.add(getWAFInstrumentName(instNumber, isPercussion));
+                        if (presetName) requiredPresets.add(presetName);
                     });
                 });
 
@@ -868,48 +1018,24 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     fallbackNoiseRef.current.toDestination();
                 }
 
-                // With no soundfont host to ask, skip the loads outright rather
-                // than waiting out a 10 s timeout per instrument. Every track
-                // then falls back to the synth voices below, and the banner
+                // With no soundfont host to ask, skip the loads outright. Every
+                // track then falls back to the synth voices below, and the banner
                 // tells the listener why the playback sounds different.
+                //
+                // Each preset is awaited on its own (loadWafPreset): a missing
+                // file fails fast and only silences the notes that use it.
                 const soundfontBase = soundfontBaseRef.current;
-                const presetsToLoad = soundfontBase ? Array.from(requiredPresets) : [];
+                const presetsToLoad = soundfontBase && player ? Array.from(requiredPresets) : [];
 
-                await Promise.all(presetsToLoad.map(name => new Promise<void>((resolve) => {
-                    if (instrumentsRef.current[name]) {
-                        resolve();
-                        return;
-                    }
-                    const varName = '_tone_' + name;
-                    player.loader.startLoad(rawCtx, `${soundfontBase}${name}.js`, varName);
-
-                    // Add timeout – fallback to Tone.Synth if WAF load fails
-                    const timeoutId = setTimeout(() => {
-                        console.warn(`Timeout loading instrument ${name}, using Tone.Synth fallback`);
-                        instrumentsRef.current[name] = null;
-                        resolve();
-                    }, 10000);
-
-                    player.loader.waitLoad(async () => {
-                        clearTimeout(timeoutId);
-                        if (dead) return;
-
-                        const preset = (window as any)[varName];
-
-                        if (preset?.zones) {
-                            await Promise.all(
-                                preset.zones.map((z: any) =>
-                                    z.buffer
-                                        ? Promise.resolve()
-                                        : player.loader.decodeAfterLoading(rawCtx, z)
-                                )
-                            );
-                        }
-
-                        instrumentsRef.current[name] = preset;
-                        resolve();
-                    });
-                })));
+                await Promise.all(presetsToLoad.map(async (name) => {
+                    if (instrumentsRef.current[name]) return;
+                    const preset = await loadWafPreset(player, rawCtx, `${soundfontBase}${name}.js`, presetVariableName(name));
+                    if (dead) return;
+                    if (!preset) console.warn(`Soundfont preset ${name} unavailable, using the synth voice for it`);
+                    // null pins the fallback for this preset. Nothing rewrites the
+                    // entry later, so a slow file cannot switch the sound mid-song.
+                    instrumentsRef.current[name] = preset;
+                }));
 
                 if (dead) return;
 
@@ -918,10 +1044,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 // Determine which tracks fell back to Tone.Synth ("Lite" mode)
                 const liteSet = new Set<string>();
                 Object.keys(byTrack).forEach(trackId => {
-                    const hasMissing = byTrack[trackId].some(n => {
-                        const instName = getWAFInstrumentName(n.instrumentNumber, n.isPercussion);
-                        return !instrumentsRef.current[instName];
-                    });
+                    const hasMissing = byTrack[trackId].some(n => !n.presetName || !instrumentsRef.current[n.presetName]);
                     if (hasMissing) liteSet.add(trackId);
                 });
                 setLiteTracks(liteSet);
@@ -943,9 +1066,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }, 300);
                 }
 
-                // Initialize default position
-                syncPlaybackPosition(0);
-                resetSchedulerIndices(0);
+                // Initialize default position. If the listener pressed play while
+                // the presets were still loading, leave the running clock alone
+                // rather than yanking the song back to the top.
+                if (!isPlayingRef.current) {
+                    syncPlaybackPosition(0);
+                    resetSchedulerIndices(0);
+                }
 
                 setLoading(false);
                 requestAnimationFrame(drawEvent);
@@ -985,161 +1112,34 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     }, [fileUuid, filename, initialData, shareToken, shareSubPath]);
 
     // Sync external play/pause and seek/position changes from props
-    useEffect(() => {
-        if (loading || loadError) return;
-
+    // The transport helpers are re-created every render; the effect reaches
+    // the current ones through this event and re-runs only when a prop moves.
+    const syncFromProps = useEffectEvent(() => {
         // Sync playback state (play / pause)
         if (initialPlaying !== isPlayingRef.current) {
-            if (initialPlaying) {
-                const isAtEnd = totalDurationRef.current > 0 &&
-                    (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
-                if (isAtEnd) {
-                    Tone.Transport.stop();
-                    syncPlaybackPosition(0);
-                    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-                }
-                syncPlaybackPosition(tickRef.current);
-                resetSchedulerIndices(tickRef.current);
-                Tone.Transport.start();
-                playbackStartedAtSecRef.current = Tone.context.currentTime;
-                isPlayingRef.current = true;
-                setIsPlaying(true);
-            } else {
-                const currentSec = getPlaybackSeconds();
-                const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
-                playbackPositionSecRef.current = currentSec;
-                playbackStartedAtSecRef.current = Tone.context.currentTime;
-                tickRef.current = currentTick;
-                Tone.Transport.pause();
-                cancelQueuedSounds();
-                resetSchedulerIndices(currentTick);
-                isPlayingRef.current = false;
-                setIsPlaying(false);
-            }
+            if (initialPlaying) startPlayback();
+            else pausePlayback();
         }
 
         // Sync playback position (tick)
         if (Math.abs(tickRef.current - initialTick) > 1) {
-            const targetTime = ticksToSeconds(initialTick, tempoMapRef.current, ppqRef.current);
-            playbackPositionSecRef.current = targetTime;
-            playbackStartedAtSecRef.current = Tone.context.currentTime;
-            Tone.Transport.seconds = targetTime;
-            Tone.Transport.ticks = initialTick;
-            cancelQueuedSounds();
-
-            tickRef.current = initialTick;
-            resetSchedulerIndices(initialTick);
-
-            if (!isPlayingRef.current) {
-                requestAnimationFrame(drawEvent);
-            }
+            seekToTick(initialTick);
         }
+    });
+    useEffect(() => {
+        if (loading || loadError) return;
+        syncFromProps();
     }, [initialTick, initialPlaying, loading, loadError]);
 
-    /* ── Stage 1: Manual Scheduling ── */
-    /* ── Stage 1 & 3: Manual Scheduling (Partitioned) ── */
+    /* ── Scheduler loop ──
+       `pumpScheduler` is re-created every render (it closes over the latest
+       refs only, but so does everything in this component); the loop binds
+       once per play state and reaches the current body through this event. */
+    const pumpSchedulerEvent = useEffectEvent(pumpScheduler);
     useEffect(() => {
         if (!isPlaying) return;
-
-        const SCHEDULE_AHEAD = 0.2; // seconds
-        const LOOKAHEAD = 25; // ms
-
-        const interval = setInterval(() => {
-            const player = wafPlayerRef.current;
-            if (!player || !masterGainRef.current) return;
-            const actx = Tone.context;
-            if (!actx || !actx.rawContext) return;
-
-            const nowSec = getPlaybackSeconds();
-            const aheadSec = nowSec + SCHEDULE_AHEAD;
-
-            // Stage 3: Iterate INSTRUMENT PARTITIONS
-            const enabledTracks = enabledTracksRef.current;
-            const noteMap = notesByInstrumentRef.current;
-            const indices = nextNoteIndicesRef.current;
-
-            Object.keys(noteMap).forEach(instKey => {
-                const notes = noteMap[instKey];
-                if (!notes) return;
-
-                let idx = indices[instKey];
-                if (typeof idx !== 'number') idx = 0;
-
-                while (idx < notes.length) {
-                    const note = notes[idx];
-
-                    if (note.startTimeSec > aheadSec) break;
-
-                    const when = note.startTimeSec - nowSec;
-                    const duration = note.durationSec;
-
-                    // Skip notes too far in the past
-                    if (when < -0.05) {
-                        idx++;
-                        continue;
-                    }
-
-                    // Only schedule playback if its track is enabled in the UI
-                    if (enabledTracks.has(note.trackId)) {
-                        const instName = getWAFInstrumentName(
-                            note.instrumentNumber,
-                            note.isPercussion
-                        );
-                        const preset = instrumentsRef.current[instName];
-
-                        const useLite = userForcedLiteRef.current ||
-                            !preset ||
-                            !preset.zones ||
-                            !preset.zones.length ||
-                            !preset.zones[0].buffer;
-
-                        if (!useLite && preset) {
-                            // WAF path
-                            try {
-                                player.queueWaveTable(
-                                    actx.rawContext,
-                                    masterGainRef.current,
-                                    preset,
-                                    actx.currentTime + Math.max(0, when),
-                                    note.pitch,
-                                    Math.max(0.1, duration),
-                                    note.velocity * 0.5
-                                );
-                            } catch (e) {
-                                console.warn("WAF error", e);
-                            }
-                        } else {
-                            // Fallback: Tone.Synth for melodic, NoiseSynth for percussion
-                            try {
-                                if (note.isPercussion) {
-                                    if (fallbackNoiseRef.current) {
-                                        fallbackNoiseRef.current.triggerAttackRelease(
-                                            Math.max(0.02, duration * 0.3),
-                                            Tone.now() + Math.max(0, when),
-                                            note.velocity * 0.4
-                                        );
-                                    }
-                                } else if (fallbackSynthRef.current) {
-                                    const noteName = Tone.Frequency(note.pitch, 'midi').toNote();
-                                    fallbackSynthRef.current.triggerAttackRelease(
-                                        noteName,
-                                        Math.max(0.05, duration),
-                                        Tone.now() + Math.max(0, when),
-                                        note.velocity * 0.5
-                                    );
-                                }
-                            } catch {
-                                // Silently ignore
-                            }
-                        }
-                    }
-                    idx++;
-                }
-                indices[instKey] = idx;
-            });
-
-        }, LOOKAHEAD);
-
+        pumpSchedulerEvent();
+        const interval = setInterval(pumpSchedulerEvent, LOOKAHEAD_MS);
         return () => clearInterval(interval);
     }, [isPlaying]);
 
@@ -1159,32 +1159,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         if (Tone.context.state !== 'running') await Tone.start();
 
         if (isPlayingRef.current) {
-            const currentSec = getPlaybackSeconds();
-            const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
-            playbackPositionSecRef.current = currentSec;
-            playbackStartedAtSecRef.current = Tone.context.currentTime;
-            tickRef.current = currentTick;
-            Tone.Transport.pause();
-            cancelQueuedSounds();
-            resetSchedulerIndices(currentTick);
-            isPlayingRef.current = false;
-            setIsPlaying(false);
+            const currentTick = pausePlayback();
             if (onStateChange) onStateChange({ tick: currentTick, isPlaying: false });
         } else {
-            const isAtEnd = totalDurationRef.current > 0 &&
-                (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
-            if (isAtEnd) {
-                Tone.Transport.stop();
-                syncPlaybackPosition(0);
-                if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-            }
-            syncPlaybackPosition(tickRef.current);
-            resetSchedulerIndices(tickRef.current);
-            Tone.Transport.start();
-            playbackStartedAtSecRef.current = Tone.context.currentTime;
-            isPlayingRef.current = true;
-            setIsPlaying(true);
-            if (onStateChange) onStateChange({ tick: tickRef.current, isPlaying: true });
+            const startTick = startPlayback();
+            if (onStateChange) onStateChange({ tick: startTick, isPlaying: true });
         }
     };
 
@@ -1241,16 +1220,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
     const stopPlay = () => {
         Tone.Transport.stop();
-        cancelQueuedSounds();
-        syncPlaybackPosition(0);
-        resetSchedulerIndices(0);
-
-        // Reset visual tick
         isPlayingRef.current = false;
         setIsPlaying(false);
+        seekToTick(0); // paused now, so this also repaints
         if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         if (onStateChange) onStateChange({ tick: 0, isPlaying: false });
-        requestAnimationFrame(draw);
     };
 
     /* ── Piano keys (memoised) ── */
@@ -1621,19 +1595,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             const x = e.clientX - rect.left + target.scrollLeft;
                             const targetTick = Math.max(0, Math.floor(x / tickWidthRef.current));
 
-                            // Use seconds for safer seeking in Tone (pre-computed via tempoMap)
-                            const targetTime = ticksToSeconds(targetTick, tempoMapRef.current, ppqRef.current);
-                            playbackPositionSecRef.current = targetTime;
-                            playbackStartedAtSecRef.current = Tone.context.currentTime;
-                            Tone.Transport.seconds = targetTime;
-                            Tone.Transport.ticks = targetTick;
-                            cancelQueuedSounds();
-
-                            tickRef.current = targetTick; // Visual update
-                            resetSchedulerIndices(targetTick);
-
+                            seekToTick(targetTick);
                             if (onStateChange) onStateChange({ tick: targetTick, isPlaying: isPlayingRef.current });
-                            if (!isPlayingRef.current) requestAnimationFrame(draw);
                         }}
                         onMouseUp={() => { setTimeout(() => { autoScrollRef.current = true; }, 500); }}
                     >
