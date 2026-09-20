@@ -277,13 +277,16 @@ pub(super) async fn run_chat_request(
             let outcome = if ctx.failed_signatures.get(&signature).copied().unwrap_or(0) >= 2 {
                 Err("同じ Tool Call が複数回失敗したため、これ以上同じ引数では実行しません。別の検索語、別のURL、別のpath、または別Toolを使ってください。".to_string())
             } else {
-                dispatch_tool(
+                dispatch_parent_tool(
                     &state,
                     uid,
                     &call,
                     step,
                     &selected_parent_path,
                     request.model_id.as_deref(),
+                    &approval,
+                    &tx,
+                    &mut ctx,
                 )
                 .await
             };
@@ -459,7 +462,7 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
     let _ = tx.send(json!({"type":"done"})).await;
 }
 
-fn should_merge_sources(tool_name: &str) -> bool {
+pub(super) fn should_merge_sources(tool_name: &str) -> bool {
     matches!(
         tool_name,
         "search_rag" | "open_original_file" | "media_search" | "photo_search"
@@ -470,7 +473,7 @@ fn should_send_sources(tool_name: &str) -> bool {
     matches!(tool_name, "search_rag" | "open_original_file")
 }
 
-fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
+pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
     let status_text = if result.error.is_some() {
         "Tool execution failed."
     } else {
@@ -533,11 +536,11 @@ fn is_mcp_tool_event(tool_name: &str) -> bool {
     is_web_search_tool_event(tool_name) || tool_name.starts_with("mcp__")
 }
 
-fn is_web_search_tool_event(tool_name: &str) -> bool {
+pub(super) fn is_web_search_tool_event(tool_name: &str) -> bool {
     tool_name == "web_search" || tool_name == "mcp__searxng__web_search"
 }
 
-fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
+pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
     if is_web_search_tool_event(tool_name) {
         if let Some(query) = field_str(arguments, "query").or_else(|| field_str(arguments, "q")) {
             let mut parts = vec![format!("query: {}", trim_text(query, 220))];
@@ -570,6 +573,7 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
         "list_files" => &["target", "max_entries"],
         "read_file" | "open_original_file" => &["target", "query", "start_line", "end_line", "limit", "max_chars"],
         "grep_files" => &["pattern", "path", "glob", "max_results"],
+        "task" => &["description", "agent", "model_id"],
         "inspect_file" => &["target"],
         "edit_file_replace" => &["target", "search", "old", "oldString", "replace_all"],
         "edit_file_lines" => &["target", "start_line", "start", "end_line", "end"],
@@ -847,15 +851,15 @@ pub(super) fn chat_gpu_group(state: &ApiState, model_id: Option<&str>) -> String
     chat_group(state, model_id)
 }
 
-struct ChatGpuPriorityGuard {
+pub(super) struct ChatGpuPriorityGuard {
     state: Arc<ApiState>,
-    group: String,
+    pub(super) group: String,
     holder: String,
     refresher: tokio::task::JoinHandle<()>,
 }
 
 impl ChatGpuPriorityGuard {
-    fn start(state: Arc<ApiState>, model_id: Option<&str>) -> Option<Self> {
+    pub(super) fn start(state: Arc<ApiState>, model_id: Option<&str>) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
@@ -893,7 +897,7 @@ impl ChatGpuPriorityGuard {
         })
     }
 
-    fn finish(self) {
+    pub(super) fn finish(self) {
         self.refresher.abort();
         let _ = self.state.task_queue.clear_group_priority(
             &self.group,

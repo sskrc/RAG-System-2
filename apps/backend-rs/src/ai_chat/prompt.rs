@@ -184,6 +184,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
         "found_sources": workflow_source_refs(&ctx.sources, 20),
         "presented_files": ai_visible_items(&ctx.presented_files, 20),
         "pending_operations": ai_visible_items(&ctx.pending_operations, 8),
+        "todos": ai_visible_items(&ctx.todos, 30),
         "failed_calls": ai_visible_items(&ctx.failed_calls, 12),
     });
     if !result.llm_images.is_empty() {
@@ -255,6 +256,8 @@ pub(super) fn system_prompt(
         - edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。\n\
         - 既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。\n\
         - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
+        - 3 手順以上かかる依頼では最初に todo_write で作業リストを作り、1 手順終えるごとに状態を更新してください (毎回リスト全体を送る)。1 手順で終わる依頼には使いません。\n\
+        - task が使えるときは、多数のファイルを読む探索や互いに独立した調査・編集をサブエージェントに委任できます (agent=explore は読み取り専用、general は編集可)。tasks に複数入れると並列に走ります。委任した結果は報告文として返るので、必要な path や内容は報告から拾って続けてください。単発の検索や 1 ファイルの読み取りは自分で行ってください。\n\
         - 最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは、利用可能なら SearXNG のネット検索 MCP を使ってください。\n\
         - yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。\n\
         - 写真・動画を、画像内容、登録人物/顔、カメラ、場所、撮影日時のいずれか、またはそれらの組み合わせで探す場合は photo_search を使ってください。一般文書など画像以外も含む横断的な内容検索には search_rag を使ってください。\n\

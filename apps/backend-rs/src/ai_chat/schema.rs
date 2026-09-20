@@ -395,7 +395,12 @@ pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef
         });
         seen_names.insert(name);
     }
-    let _ = state;
+    // The turn's own bookkeeping tools (chat-agent-upgrade-2026-09-20.md).
+    tools.push(todo_tool_definition());
+    let models = chat_models(state);
+    if subagents_available(&models) {
+        tools.push(task_tool_definition(&models));
+    }
     tools
 }
 

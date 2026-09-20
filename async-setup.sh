@@ -323,6 +323,8 @@ AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル�
 AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
 AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限
 AI_AGENT_MAX_STEPS|cb|40|エージェントが 1 応答で回すツール実行の最大ステップ数
+AI_SUBAGENT_MAX_STEPS|cb|12|サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
+AI_GREP_TOOL_TIME_BUDGET_MS|cb|8000|AI チャットの grep_files が 1 回の走査に使える最大時間 (ミリ秒)。超えた分は「一部の結果」として返す
 AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
 AI_CHAT_GPU_PRIORITY_LINGER_SECONDS|cb|15|応答後も GPU 優先を保持する秒数
 AI_CHAT_TYPING_STANDBY_SECONDS|cb|15|入力中にモデルを常駐させておく秒数

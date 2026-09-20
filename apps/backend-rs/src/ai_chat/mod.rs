@@ -150,6 +150,8 @@ enum ToolKind {
     ImageUpscale,
     PresentFiles,
     McpSearxngWebSearch,
+    Task,
+    TodoWrite,
 }
 
 #[derive(Debug, Clone)]
@@ -328,6 +330,8 @@ struct ChatSessionState {
     tool_trace: Vec<Value>,
     transcript: Vec<Value>,
     pending_operations: Vec<Value>,
+    /// The model's checklist for this turn (`todo_write`).
+    todos: Vec<Value>,
     failed_calls: Vec<Value>,
     failed_signatures: HashMap<String, usize>,
     final_answer: String,
@@ -363,7 +367,9 @@ mod searxng;
 mod startup_benchmarks;
 #[path = "status_payload.rs"]
 mod status_info;
+mod subagent;
 mod text_diff;
+mod todo_tool;
 mod tools;
 mod trace;
 mod util;
@@ -388,7 +394,9 @@ use schema::*;
 use searxng::*;
 pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarksSnapshot};
 use status_info::*;
+use subagent::*;
 use text_diff::*;
+use todo_tool::*;
 use tools::*;
 use trace::*;
 use util::*;

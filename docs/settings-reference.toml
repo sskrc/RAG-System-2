@@ -506,6 +506,12 @@
 ## エージェントが 1 応答で回すツール実行の最大ステップ数
 #AI_AGENT_MAX_STEPS = "40"
 
+## サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
+#AI_SUBAGENT_MAX_STEPS = "12"
+
+## AI チャットの grep_files が 1 回の走査に使える最大時間 (ミリ秒)。超えた分は「一部の結果」として返す
+#AI_GREP_TOOL_TIME_BUDGET_MS = "8000"
+
 ## チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
 #AI_CHAT_GPU_PRIORITY = "true"
 
