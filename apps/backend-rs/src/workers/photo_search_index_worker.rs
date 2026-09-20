@@ -51,6 +51,10 @@ pub enum PhotoSearchIndexJob {
 /// Payload index list for the photo collection. `is_empty` never appears in
 /// its ACL filter, because every point here is written by this worker and
 /// always carries the two visibility keys.
+/// Points per upsert request. A long video can produce thousands; one body
+/// carrying all of them is a multi-megabyte JSON the server rejects.
+const UPSERT_CHUNK: usize = 256;
+
 const PAYLOAD_INDEXES: &[(&str, &str)] = &[
     ("ino", "integer"),
     ("uuid", "keyword"),
@@ -184,10 +188,19 @@ async fn publish_vector(
     }
 
     let (owner_uid, acl_principals) = visibility_payload(state, ino);
-    let point = json!({
-        "id": point_id(&row.file_uuid),
-        "vector": row.embedding,
-        "payload": {
+
+    // A still is one point. A video is one point per kept keyframe, so a
+    // query can land on the moment it matches instead of on whatever the
+    // poster frame happened to show — and the search's group-by folds them
+    // back to one row per asset, carrying that moment with it.
+    let store = state.photo_store.clone();
+    let frames = tokio::task::spawn_blocking(move || store.clip_publish_frames(ino))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+
+    let base_payload = |frame_ms: Option<i64>| {
+        json!({
             "ino": row.ino,
             "uuid": row.file_uuid,
             "owner_uid": owner_uid,
@@ -195,9 +208,38 @@ async fn publish_vector(
             "image_embedding_model": row.model,
             "media_type": row.media_type,
             "captured_at": row.captured_at,
-        },
-    });
-    qdrant::upsert_points(&state.ai_client, &worker.collection, &[point]).await?;
+            "frame_ms": frame_ms,
+        })
+    };
+    let points: Vec<Value> = if frames.is_empty() {
+        vec![json!({
+            "id": point_id(&row.file_uuid, None),
+            "vector": row.embedding.clone(),
+            "payload": base_payload(None),
+        })]
+    } else {
+        frames
+            .iter()
+            .map(|(frame_ms, embedding)| {
+                json!({
+                    "id": point_id(&row.file_uuid, Some(*frame_ms)),
+                    "vector": embedding,
+                    "payload": base_payload(Some(*frame_ms)),
+                })
+            })
+            .collect()
+    };
+    // Points from a previous, denser run of the same asset would otherwise
+    // linger: the ids are derived from the timestamps, which move.
+    qdrant::delete_by_filter(
+        &state.ai_client,
+        &worker.collection,
+        qdrant::match_filter("uuid", Value::String(row.file_uuid.clone())),
+    )
+    .await?;
+    for chunk in points.chunks(UPSERT_CHUNK) {
+        qdrant::upsert_points(&state.ai_client, &worker.collection, chunk).await?;
+    }
 
     let store = state.photo_store.clone();
     let model = row.model.clone();
@@ -350,14 +392,15 @@ async fn forget(
     vector
 }
 
-/// A stable point id for one asset: the same asset always lands on the same
-/// point, so a republish overwrites instead of duplicating.
-fn point_id(file_uuid: &str) -> String {
-    uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_URL,
-        format!("photo-clip:{file_uuid}").as_bytes(),
-    )
-    .to_string()
+/// A stable point id: the same asset — and, for a video, the same moment of
+/// it — always lands on the same point, so a republish overwrites instead of
+/// duplicating.
+fn point_id(file_uuid: &str, frame_ms: Option<i64>) -> String {
+    let name = match frame_ms {
+        Some(frame_ms) => format!("photo-clip:{file_uuid}:{frame_ms}"),
+        None => format!("photo-clip:{file_uuid}"),
+    };
+    uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, name.as_bytes()).to_string()
 }
 
 /// The owner and the read principals, in the same shape the RAG collection

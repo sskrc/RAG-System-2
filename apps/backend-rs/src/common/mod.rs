@@ -29,3 +29,4 @@ pub mod native_binaries;
 pub mod openai_compat;
 pub mod thumbnail;
 pub mod util;
+pub mod video_frames;

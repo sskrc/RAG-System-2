@@ -418,11 +418,35 @@ impl PhotoStore {
         });
         let image_embedding_blob = result.image_embedding.as_ref().map(|v| f32_vec_to_blob(v));
         let perceptual_hash = clean_string(result.perceptual_hash);
+
+        // A video's per-moment vectors, replaced wholesale: they are derived
+        // from the file, so a re-index supersedes them rather than adding to
+        // them. `clip_published_model` goes back to NULL in the same
+        // statement below, which is what tells the search index worker that
+        // this asset has to be published again.
+        if !result.frame_embeddings.is_empty() {
+            tx.execute(
+                "DELETE FROM photo_asset_frames WHERE ino = ?1",
+                params![asset_id],
+            )?;
+            for frame in &result.frame_embeddings {
+                if frame.embedding.is_empty() {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT OR REPLACE INTO photo_asset_frames (ino, frame_ms, embedding)
+                     VALUES (?1, ?2, ?3)",
+                    params![asset_id, frame.frame_ms, f32_vec_to_blob(&frame.embedding)],
+                )?;
+            }
+        }
+
         tx.execute(
             r#"
             UPDATE photo_assets
             SET image_embedding_model = ?1,
                 image_embedding = ?2,
+                clip_published_model = NULL,
                 perceptual_hash = ?3,
                 photo_index_task_id = COALESCE(?4, photo_index_task_id),
                 has_faces = ?5,

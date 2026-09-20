@@ -280,6 +280,23 @@ CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
 CREATE INDEX idx_photo_assets_clip_unpublished ON photo_assets(ino)
     WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL;
 
+-- One image vector per kept keyframe of a video, so a text query can reach
+-- any moment in it rather than only the instant the poster frame caught.
+--
+-- Kept here as well as in the vector collection for one reason: republishing
+-- after a lost or rebuilt collection is then a database read instead of a
+-- second pass over the GPU. Stills have no row here; their single vector
+-- lives on photo_assets.
+--
+-- The rows are already thinned (consecutive near-duplicate frames dropped),
+-- which is what keeps this to tens of rows per video rather than thousands.
+CREATE TABLE photo_asset_frames (
+    ino       INTEGER NOT NULL REFERENCES photo_assets(ino) ON DELETE CASCADE,
+    frame_ms  INTEGER NOT NULL,
+    embedding BLOB    NOT NULL,
+    PRIMARY KEY (ino, frame_ms)
+) WITHOUT ROWID;
+
 -- Zero-shot labels scored against a fixed vocabulary with the same image
 -- vector the search uses (no vision model). `ino` matches photo_assets.ino.
 -- Rows are rewritten wholesale per asset, so there is no per-row timestamp.

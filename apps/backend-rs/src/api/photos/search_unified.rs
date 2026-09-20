@@ -22,15 +22,9 @@ use crate::stores::photo_store::{PhotoAsset, PhotoAssetQuery};
 /// Deep enough that the filter bar can discard most of a retriever's answer
 /// and still leave a full page, shallow enough to stay one Qdrant round trip.
 const CANDIDATES_PER_RETRIEVER: usize = 300;
-/// The widened depth used once the caller pages past what the first pass can
-/// serve. Fusion is deterministic, so re-running deeper yields the same
-/// prefix and the page boundary stays stable.
-const DEEP_CANDIDATES_PER_RETRIEVER: usize = 600;
 /// Rows handed to one `IN (...)` — SQLite's default variable ceiling is 999
 /// and the filter bar contributes parameters of its own.
 const SQL_CHUNK: usize = 300;
-/// Pages beyond this are served from the deeper candidate set.
-const DEEP_PAGE_THRESHOLD: i64 = 240;
 
 /// Which library the search runs over, and who may see a row.
 ///
@@ -131,7 +125,15 @@ pub(crate) async fn run(
     let page = run_page(state, scope, payload).await?;
     Ok(UnifiedSearchResponse {
         page: PhotoSearchResponse {
-            assets: page.assets.into_iter().map(asset_response).collect(),
+            assets: page
+                .assets
+                .into_iter()
+                .map(|row| {
+                    let mut response = asset_response(row.asset);
+                    response.match_frame_ms = row.match_frame_ms;
+                    response
+                })
+                .collect(),
             resolved_people: page.resolved_people,
             cluster_keys: page.cluster_keys,
             next_offset: page.next_offset,
@@ -145,8 +147,15 @@ pub(crate) async fn run(
 ///
 /// Public shares need the raw rows: their asset shape carries share-relative
 /// paths and tokenised URLs that the owner's does not.
+/// One row of a result page: the asset, and — for a video matched on its
+/// picture — the moment that matched.
+pub(crate) struct RankedAsset {
+    pub asset: PhotoAsset,
+    pub match_frame_ms: Option<i64>,
+}
+
 pub(crate) struct SearchPage {
-    pub assets: Vec<PhotoAsset>,
+    pub assets: Vec<RankedAsset>,
     pub resolved_people: Vec<PhotoPerson>,
     pub cluster_keys: Vec<String>,
     pub next_offset: i64,
@@ -190,7 +199,13 @@ pub(crate) async fn run_page(
         let (assets, next_offset, has_more) =
             paged_sql_search(state, scope, base_query(scope, &payload), page_size, offset)?;
         return Ok(SearchPage {
-            assets,
+            assets: assets
+                .into_iter()
+                .map(|asset| RankedAsset {
+                    asset,
+                    match_frame_ms: None,
+                })
+                .collect(),
             resolved_people,
             cluster_keys,
             next_offset,
@@ -199,7 +214,7 @@ pub(crate) async fn run_page(
         });
     }
 
-    let (ranked_rows, meta) = ranked_assets(state, scope, &payload, offset).await?;
+    let (ranked_rows, meta) = ranked_assets(state, scope, &payload).await?;
 
     let (page, has_more) = take_page(ranked_rows, offset, page_size);
     let next_offset = offset + page.len() as i64;
@@ -223,15 +238,10 @@ pub(crate) async fn ranked_assets(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     payload: &SearchPhotosRequest,
-    offset: i64,
-) -> Result<(Vec<PhotoAsset>, SearchMeta), (StatusCode, String)> {
+) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let mut base_query = base_query(scope, payload);
-    let depth = if offset >= DEEP_PAGE_THRESHOLD {
-        DEEP_CANDIDATES_PER_RETRIEVER
-    } else {
-        CANDIDATES_PER_RETRIEVER
-    };
+    let depth = CANDIDATES_PER_RETRIEVER;
     let (clip, text, lexical) = tokio::join!(
         clip_candidates(state, scope, &query_text, depth),
         text_candidates(state, scope, &query_text, depth),
@@ -239,7 +249,18 @@ pub(crate) async fn ranked_assets(
     );
 
     let mut meta = SearchMeta::default();
-    let clip = unwrap_retriever(clip, "clip", &mut meta);
+    let (clip, moments) = match clip {
+        Ok((inos, moments)) => {
+            meta.retrievers.insert("clip".to_string(), inos.len());
+            (inos, moments)
+        }
+        Err(error) => {
+            tracing::warn!(retriever = "clip", %error, "photo search retriever failed");
+            meta.retrievers.insert("clip".to_string(), 0);
+            meta.degraded.push("clip".to_string());
+            (Vec::new(), HashMap::new())
+        }
+    };
     let text = unwrap_retriever(text, "text", &mut meta);
     let lexical = unwrap_retriever(lexical, "lexical", &mut meta);
     if meta.degraded.len() == 3 {
@@ -287,7 +308,7 @@ pub(crate) async fn ranked_assets(
 
     // Visibility last, in fusion order, because that check is the authority
     // and a vector payload is only a hint.
-    let mut ordered: Vec<PhotoAsset> = Vec::new();
+    let mut ordered: Vec<RankedAsset> = Vec::new();
     for ino in &ranked {
         if !kept.contains(ino) {
             continue;
@@ -296,7 +317,10 @@ pub(crate) async fn ranked_assets(
             continue;
         };
         if scope.allows(&asset) {
-            ordered.push(asset);
+            ordered.push(RankedAsset {
+                match_frame_ms: moments.get(ino).copied(),
+                asset,
+            });
         }
     }
     Ok((ordered, meta))
@@ -428,27 +452,46 @@ pub(crate) fn paged_sql_search(
 // ------------------------------------------------------------- retrievers
 
 /// Text → image, through the shared embedding space.
+///
+/// Grouped by asset: a video holds one point per keyframe, so an ungrouped
+/// query returns the same video several times over and starves every other
+/// candidate. The surviving hit also carries the moment that matched.
 async fn clip_candidates(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     query: &str,
     depth: usize,
-) -> Result<Vec<i64>, String> {
+) -> Result<(Vec<i64>, HashMap<i64, i64>), String> {
     if !crate::api::config::resolve_app_config(state).photo_semantic_search_enabled {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), HashMap::new()));
     }
     let (_model, vector) = photo_embedding::encode_query(state, query).await?;
-    let points = qdrant::query_points(
+    let hits = qdrant::query_point_groups(
         &state.ai_client,
         &qdrant::photo_collection_name(),
         serde_json::json!(vector),
+        "ino",
         depth,
         scope
             .prefilter_uid
             .map(|uid| qdrant::acl_prefilter(uid, false)),
     )
     .await?;
-    Ok(points_to_inos(&points))
+    let mut inos = Vec::with_capacity(hits.len());
+    let mut moments = HashMap::new();
+    for hit in &hits {
+        let Some(payload) = hit.get("payload") else {
+            continue;
+        };
+        let Some(ino) = payload.get("ino").and_then(serde_json::Value::as_i64) else {
+            continue;
+        };
+        inos.push(ino);
+        if let Some(frame_ms) = payload.get("frame_ms").and_then(serde_json::Value::as_i64) {
+            moments.insert(ino, frame_ms);
+        }
+    }
+    Ok((inos, moments))
 }
 
 /// Caption, OCR and file-name units from the RAG collection.

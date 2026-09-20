@@ -2768,7 +2768,7 @@ pub async fn search_public_photo_assets(
         assets: page
             .assets
             .into_iter()
-            .map(|asset| public_photo_asset_response(&token, &root, asset))
+            .map(|row| public_photo_asset_response(&token, &root, row.asset))
             .collect(),
         resolved_people,
         cluster_keys,

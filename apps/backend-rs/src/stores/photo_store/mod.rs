@@ -180,6 +180,10 @@ pub struct PhotoIndexResult {
     pub error: Option<String>,
     pub image_embedding_model: Option<String>,
     pub image_embedding: Option<Vec<f32>>,
+    /// One vector per kept keyframe, for a video. Empty for a still, whose
+    /// single vector is `image_embedding` and needs no timestamp.
+    #[serde(default)]
+    pub frame_embeddings: Vec<FrameEmbedding>,
     pub perceptual_hash: Option<String>,
     #[serde(default)]
     pub faces: Vec<PhotoIndexFaceInput>,
@@ -227,6 +231,13 @@ pub struct PhotoAssetQuery {
     pub index_uid: Option<u32>,
     pub limit: i64,
     pub offset: i64,
+}
+
+/// A moment in a video and what it looks like.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrameEmbedding {
+    pub frame_ms: i64,
+    pub embedding: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy)]

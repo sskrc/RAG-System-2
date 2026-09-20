@@ -1519,19 +1519,25 @@ async fn unified_photo_records(
     };
 
     if filters.query_terms.is_empty() {
-        let (rows, _) = ranked_assets(state, &scope, &build(None), 0)
+        let (rows, _) = ranked_assets(state, &scope, &build(None))
             .await
             .map_err(|(_, message)| message)?;
         let total = rows.len();
-        return Ok((rows.into_iter().take(filters.limit).collect(), total));
+        return Ok((
+            rows.into_iter()
+                .take(filters.limit)
+                .map(|row| row.asset)
+                .collect(),
+            total,
+        ));
     }
 
     let mut per_term: Vec<Vec<crate::stores::photo_store::PhotoAsset>> = Vec::new();
     for term in &filters.query_terms {
-        let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())), 0)
+        let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())))
             .await
             .map_err(|(_, message)| message)?;
-        per_term.push(rows);
+        per_term.push(rows.into_iter().map(|row| row.asset).collect());
     }
     let candidate_count: usize = per_term.iter().map(Vec::len).sum();
 

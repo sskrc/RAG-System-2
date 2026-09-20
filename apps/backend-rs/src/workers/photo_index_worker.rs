@@ -395,6 +395,16 @@ fn photo_index_queue_name() -> String {
     env_string(PHOTO_INDEX_QUEUE_NAME_ENV, DEFAULT_PHOTO_INDEX_QUEUE_NAME)
 }
 
+/// Long edge for a frame shipped to the embedding service. The model resizes
+/// to its own input anyway; anything larger is bytes on the wire.
+const PHOTO_FRAME_EDGE: u32 = 256;
+
+fn photo_video_keyframe_max_fps() -> f64 {
+    crate::common::env::env_optional_f64("PHOTO_VIDEO_KEYFRAME_MAX_FPS")
+        .filter(|value| *value >= 0.0)
+        .unwrap_or(crate::common::video_frames::DEFAULT_KEYFRAME_MAX_FPS)
+}
+
 fn photo_video_max_frames() -> usize {
     env_usize(PHOTO_VIDEO_MAX_FRAMES_ENV, DEFAULT_PHOTO_VIDEO_MAX_FRAMES)
 }
@@ -504,6 +514,7 @@ fn build_base_result(context: &PhotoIndexTaskContext) -> PhotoIndexResult {
         error: None,
         image_embedding_model: None,
         image_embedding: None,
+        frame_embeddings: Vec::new(),
         perceptual_hash: None,
         faces: Vec::new(),
     }
@@ -917,7 +928,163 @@ async fn prepare_face_inputs(
     }
 }
 
-/// CLIP タスクの入力。画像そのもの (動画は最初の 1 フレームだけ)。
+/// A directory that deletes itself, including on the error paths below.
+///
+/// One ffmpeg pass writes hundreds of files; forgetting them on a failure
+/// would leave the temp filesystem to fill up over a library's worth of
+/// videos.
+struct ScratchDirectory(std::path::PathBuf);
+
+impl ScratchDirectory {
+    fn new(prefix: &str) -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&path)?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Keyframe timestamps in milliseconds, read from the container without
+/// decoding anything.
+///
+/// Measured at 0.09 s per minute of video, against 1.25 s per minute to
+/// decode — so asking where the keyframes are is free next to reading them.
+async fn keyframe_timestamps_ms(path: &Path) -> Result<Vec<i64>, String> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags",
+            "-of", "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .await
+        .map_err(|error| format!("ffprobe execution failed: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(format!("ffprobe failed to list keyframes: {stderr}"));
+    }
+    let mut timestamps = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut parts = line.split(',');
+        let (Some(pts), Some(flags)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if !flags.starts_with('K') {
+            continue;
+        }
+        if let Ok(seconds) = pts.trim().parse::<f64>() {
+            timestamps.push((seconds * 1000.0).round() as i64);
+        }
+    }
+    timestamps.sort_unstable();
+    Ok(timestamps)
+}
+
+/// Every keyframe of a video, small, as one ffmpeg pass.
+///
+/// `-skip_frame nokey` decodes only keyframes, which is where the speed comes
+/// from: measured on a 31-minute file, 390 frames in 8.6 s against 46 s for
+/// one frame every ten seconds, because that has to decode everything in
+/// between. The frames are scaled here rather than shipped at native size —
+/// the old single-frame path sent full-resolution PNGs, so 390 scaled JPEGs
+/// are *fewer* bytes than the four PNGs they replace.
+async fn extract_video_keyframes(
+    path: &Path,
+    max_fps: f64,
+) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    let _permit =
+        crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index).await;
+    let directory = ScratchDirectory::new("rag-video-frames")
+        .map_err(|error| format!("failed to create a frame directory: {error}"))?;
+    let pattern = directory.path().join("f_%06d.jpg");
+    let output = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-skip_frame", "nokey"])
+        .arg("-i")
+        .arg(path)
+        .args([
+            "-an",
+            "-fps_mode", "passthrough",
+            "-vf", &format!("scale={PHOTO_FRAME_EDGE}:-2"),
+            "-q:v", "4",
+        ])
+        .arg(&pattern)
+        .output()
+        .await
+        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(format!("ffmpeg failed to extract keyframes: {stderr}"));
+    }
+
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(directory.path())
+        .map_err(|error| format!("failed to read the frame directory: {error}"))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jpg"))
+        .collect();
+    files.sort();
+    if files.is_empty() {
+        return Err("no decodable keyframes".to_string());
+    }
+
+    // The probe and the decode can disagree (a first frame that is not a
+    // keyframe, a stream that reports no packet times). Spreading the
+    // timestamps over the duration is wrong by a fraction of a shot, which
+    // still points the viewer at the right moment; refusing to index would
+    // lose the video entirely.
+    let probed = keyframe_timestamps_ms(path).await.unwrap_or_default();
+    let timestamps: Vec<i64> = if probed.len() == files.len() {
+        probed
+    } else {
+        let duration_ms = video_duration_seconds(path)
+            .await
+            .ok()
+            .flatten()
+            .map(|seconds| (seconds * 1000.0).round() as i64)
+            .unwrap_or(0);
+        tracing::debug!(
+            probed = probed.len(),
+            extracted = files.len(),
+            "keyframe timestamps did not line up; spreading them over the duration"
+        );
+        (0..files.len())
+            .map(|index| {
+                if files.len() <= 1 || duration_ms <= 0 {
+                    0
+                } else {
+                    duration_ms * index as i64 / (files.len() as i64 - 1)
+                }
+            })
+            .collect()
+    };
+
+    let keep = crate::common::video_frames::thin_by_rate(&timestamps, max_fps);
+    let mut inputs = Vec::with_capacity(keep.len());
+    for index in keep {
+        let bytes = std::fs::read(&files[index])
+            .map_err(|error| format!("failed to read a frame: {error}"))?;
+        inputs.push(PhotoAnalyzeInput {
+            frame_ms: Some(timestamps[index]),
+            bytes,
+        });
+    }
+    if inputs.is_empty() {
+        return Err("no keyframes survived thinning".to_string());
+    }
+    Ok(inputs)
+}
+
+/// CLIP タスクの入力。画像そのもの、動画は全キーフレーム。
 async fn prepare_clip_inputs(
     storage: &Storage,
     context: &PhotoIndexTaskContext,
@@ -926,13 +1093,9 @@ async fn prepare_clip_inputs(
         let read_path = storage
             .get_read_path(&context.file_uuid)
             .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
-        let frame = extract_video_frames(&read_path, 1)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| "no decodable frames".to_string())?;
-        Ok(vec![frame])
-    } else {
+        return extract_video_keyframes(&read_path, photo_video_keyframe_max_fps()).await;
+    }
+    {
         Ok(vec![PhotoAnalyzeInput {
             frame_ms: None,
             bytes: load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension)
@@ -975,18 +1138,84 @@ fn face_child_result(
 }
 
 /// CLIP の子タスク結果 (画像埋め込み + 知覚ハッシュ)。
-fn clip_child_result(results: Vec<PhotoAnalyzeResponse>) -> Result<serde_json::Value, String> {
-    let analysis = results
-        .into_iter()
-        .next()
-        .ok_or_else(|| "no analysis result".to_string())?;
-    if let Some(error) = analysis.error {
-        return Err(error);
+///
+/// A still has one frame and keeps the old shape. A video now has every
+/// keyframe: the first becomes the asset's own vector so the duplicate
+/// detector and the perceptual hash still have a partner, and the thinned
+/// remainder become the per-moment vectors the search groups over.
+fn clip_child_result(
+    inputs: &[PhotoAnalyzeInput],
+    results: Vec<PhotoAnalyzeResponse>,
+) -> Result<serde_json::Value, String> {
+    if results.is_empty() {
+        return Err("no analysis result".to_string());
     }
+    let total = results.len();
+    let mut frames: Vec<(i64, Vec<f32>)> = Vec::new();
+    let mut model = None;
+    let mut first_embedding = None;
+    let mut perceptual_hash = None;
+    let mut errors = Vec::new();
+    for (index, analysis) in results.into_iter().enumerate() {
+        if let Some(error) = analysis.error {
+            errors.push(error);
+            continue;
+        }
+        if model.is_none() {
+            model = analysis.image_embedding_model.clone();
+        }
+        if perceptual_hash.is_none() {
+            perceptual_hash = analysis.perceptual_hash.clone();
+        }
+        let Some(embedding) = analysis.image_embedding else {
+            continue;
+        };
+        if first_embedding.is_none() {
+            first_embedding = Some(embedding.clone());
+        }
+        let frame_ms = inputs
+            .get(index)
+            .and_then(|input| input.frame_ms)
+            .unwrap_or(0);
+        frames.push((frame_ms, embedding));
+    }
+    if first_embedding.is_none() {
+        return Err(if errors.is_empty() {
+            "no embedding was produced".to_string()
+        } else {
+            errors.join("; ")
+        });
+    }
+    if !errors.is_empty() {
+        tracing::warn!(
+            skipped = errors.len(),
+            total,
+            errors = %errors.join("; "),
+            "photo embedding skipped frames"
+        );
+    }
+
+    // Only a video has more than one, and only a video lands in the per-frame
+    // table; a still is fully described by the column on photo_assets.
+    let frame_embeddings: Vec<serde_json::Value> = if frames.len() > 1 {
+        crate::common::video_frames::dedupe_frames(
+            frames,
+            crate::common::video_frames::FRAME_DEDUPE_COSINE,
+        )
+        .into_iter()
+        .map(|(frame_ms, embedding)| {
+            serde_json::json!({ "frame_ms": frame_ms, "embedding": embedding })
+        })
+        .collect()
+    } else {
+        Vec::new()
+    };
+
     Ok(serde_json::json!({
-        "image_embedding_model": analysis.image_embedding_model,
-        "image_embedding": analysis.image_embedding,
-        "perceptual_hash": analysis.perceptual_hash,
+        "image_embedding_model": model,
+        "image_embedding": first_embedding,
+        "perceptual_hash": perceptual_hash,
+        "frame_embeddings": frame_embeddings,
     }))
 }
 
@@ -1081,6 +1310,11 @@ async fn coordinate_photo_task(
                         .get("perceptual_hash")
                         .and_then(serde_json::Value::as_str)
                         .map(str::to_string);
+                    result.frame_embeddings = value
+                        .get("frame_embeddings")
+                        .cloned()
+                        .and_then(|frames| serde_json::from_value(frames).ok())
+                        .unwrap_or_default();
                     any_success = true;
                 }
                 _ => {}
@@ -1128,11 +1362,17 @@ async fn coordinate_photo_task(
     let video_enabled = config.photo_video_analysis_enabled.unwrap_or(true);
     let is_image = is_image_media(&context.media_type, &context.filename);
     let is_video = is_video_media(&context.media_type, &context.filename);
+    let semantic_search_enabled = config.photo_semantic_search_enabled.unwrap_or(true);
     let video_face_enabled = is_video && face_enabled && video_enabled;
+    // The embedding has nothing to do with faces. Tying them together meant a
+    // library with face detection off lost every video's vector, its
+    // perceptual hash and therefore its place in search.
+    let video_clip_enabled =
+        is_video && video_enabled && (similarity_enabled || semantic_search_enabled);
 
-    if is_video && !video_face_enabled {
+    if is_video && !video_face_enabled && !video_clip_enabled {
         return PhotoCoordinationOutcome::Completed(
-            apply_skip("photo video face analysis is disabled".to_string()).await,
+            apply_skip("photo video analysis is disabled".to_string()).await,
         );
     }
     if !is_supported_photo_media(&context.media_type, &context.filename) {
@@ -1163,7 +1403,7 @@ async fn coordinate_photo_task(
     if (is_image && face_enabled) || video_face_enabled {
         children.push(spawn("face"));
     }
-    if similarity_enabled && (is_image || video_face_enabled) {
+    if (is_image && similarity_enabled) || video_clip_enabled {
         children.push(spawn("clip"));
     }
     if children.is_empty() {
@@ -1644,7 +1884,7 @@ pub async fn start_photo_index_worker(
                         results.by_ref().take(prepared_task.inputs.len()).collect();
                     let outcome = match model_queue {
                         "face" => face_child_result(&prepared_task.context.filename, task_results),
-                        _ => clip_child_result(task_results),
+                        _ => clip_child_result(&prepared_task.inputs, task_results),
                     };
                     match outcome {
                         Ok(result) => {
@@ -1712,7 +1952,7 @@ pub async fn start_photo_index_worker(
 #[cfg(test)]
 mod tests {
     use super::{
-        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full,
+        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full, PhotoAnalyzeInput,
         thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
@@ -1753,7 +1993,24 @@ mod tests {
     fn analyze_ok(perceptual_hash: &str) -> PhotoAnalyzeResponse {
         PhotoAnalyzeResponse {
             perceptual_hash: Some(perceptual_hash.to_string()),
+            image_embedding_model: Some("test/model".to_string()),
+            image_embedding: Some(vec![1.0, 0.0]),
             ..Default::default()
+        }
+    }
+
+    fn analyze_vector(values: &[f32]) -> PhotoAnalyzeResponse {
+        PhotoAnalyzeResponse {
+            image_embedding_model: Some("test/model".to_string()),
+            image_embedding: Some(values.to_vec()),
+            ..Default::default()
+        }
+    }
+
+    fn frame_input(frame_ms: i64) -> PhotoAnalyzeInput {
+        PhotoAnalyzeInput {
+            frame_ms: Some(frame_ms),
+            bytes: Vec::new(),
         }
     }
 
@@ -1803,15 +2060,77 @@ mod tests {
 
     #[test]
     fn clip_child_result_propagates_a_per_item_error() {
+        let one = [frame_input(0)];
         assert_eq!(
-            clip_child_result(vec![analyze_err("decode failed")]).unwrap_err(),
+            clip_child_result(&one, vec![analyze_err("decode failed")]).unwrap_err(),
             "decode failed"
         );
-        let ok = clip_child_result(vec![analyze_ok("phash64:00")]).expect("first item is fine");
+        let ok = clip_child_result(&one, vec![analyze_ok("phash64:00")])
+            .expect("first item is fine");
         assert_eq!(
             ok.get("perceptual_hash").and_then(|value| value.as_str()),
             Some("phash64:00")
         );
+    }
+
+    #[test]
+    fn a_still_gets_no_per_frame_rows() {
+        let ok = clip_child_result(&[frame_input(0)], vec![analyze_ok("phash64:00")]).unwrap();
+        assert_eq!(
+            ok.get("frame_embeddings").and_then(|value| value.as_array()),
+            Some(&Vec::new())
+        );
+        assert!(ok.get("image_embedding").is_some_and(|v| !v.is_null()));
+    }
+
+    #[test]
+    fn a_video_keeps_one_row_per_distinct_shot_with_its_timestamp() {
+        let inputs = [
+            frame_input(0),
+            frame_input(1_000),
+            frame_input(2_000),
+            frame_input(3_000),
+        ];
+        let results = vec![
+            analyze_vector(&[1.0, 0.0]),
+            analyze_vector(&[1.0, 0.0]),
+            analyze_vector(&[0.0, 1.0]),
+            analyze_vector(&[0.0, 1.0]),
+        ];
+        let ok = clip_child_result(&inputs, results).unwrap();
+        let frames = ok
+            .get("frame_embeddings")
+            .and_then(|value| value.as_array())
+            .expect("frames");
+        let stamps: Vec<i64> = frames
+            .iter()
+            .filter_map(|frame| frame.get("frame_ms").and_then(serde_json::Value::as_i64))
+            .collect();
+        assert_eq!(stamps, vec![0, 2_000]);
+        // The asset's own vector is the first frame, so the duplicate
+        // detector and the perceptual hash still have something to compare.
+        assert_eq!(
+            ok.get("image_embedding")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn a_video_whose_middle_frames_failed_still_indexes_the_rest() {
+        let inputs = [frame_input(0), frame_input(1_000), frame_input(2_000)];
+        let results = vec![
+            analyze_vector(&[1.0, 0.0]),
+            analyze_err("decode failed"),
+            analyze_vector(&[0.0, 1.0]),
+        ];
+        let ok = clip_child_result(&inputs, results).unwrap();
+        let frames = ok
+            .get("frame_embeddings")
+            .and_then(|value| value.as_array())
+            .expect("frames");
+        assert_eq!(frames.len(), 2);
     }
 }
 

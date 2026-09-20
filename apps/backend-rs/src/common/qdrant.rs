@@ -165,6 +165,59 @@ pub async fn query_points(
         .await
 }
 
+/// One hit per group, best first.
+///
+/// A video contributes one point per keyframe, so a plain query comes back as
+/// several moments of the same video and crowds every other asset out of the
+/// candidate set. Grouping by the asset folds them to one row and — unlike a
+/// multivector, whose combined score cannot say which sub-vector won — keeps
+/// the payload of the point that actually matched, which is where the
+/// timestamp comes from.
+pub async fn query_point_groups(
+    client: &reqwest::Client,
+    collection: &str,
+    query: Value,
+    group_by: &str,
+    limit: usize,
+    filter: Option<Value>,
+) -> Result<Vec<Value>, String> {
+    let mut body = json!({
+        "query": query,
+        "group_by": group_by,
+        "limit": limit,
+        "group_size": 1,
+        "with_payload": true,
+        "with_vector": false,
+    });
+    if let (Some(filter), Some(object)) = (filter, body.as_object_mut()) {
+        object.insert("filter".to_string(), filter);
+    }
+    let path = format!("collections/{collection}/points/query/groups");
+    let response = request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| format!("Qdrant request failed: {error}"))?;
+    let status = response.status();
+    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        let detail = payload
+            .get("status")
+            .or_else(|| payload.get("error"))
+            .map(Value::to_string)
+            .unwrap_or_default();
+        return Err(format!("Qdrant group search failed: HTTP {status}: {detail}"));
+    }
+    let groups = payload
+        .pointer("/result/groups")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Qdrant returned an unexpected group response".to_string())?;
+    Ok(groups
+        .iter()
+        .filter_map(|group| group.get("hits").and_then(Value::as_array)?.first().cloned())
+        .collect())
+}
+
 async fn send_for_status(builder: reqwest::RequestBuilder, what: &str) -> Result<(), String> {
     let response = builder
         .send()

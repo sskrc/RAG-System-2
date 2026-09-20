@@ -81,6 +81,30 @@ impl PhotoStore {
             .collect())
     }
 
+    /// A video's per-moment vectors, oldest first. Empty for a still.
+    ///
+    /// Read back from SQLite rather than recomputed, so recovering from a
+    /// deleted collection is a database scan and not a second pass over every
+    /// video on the GPU.
+    pub fn clip_publish_frames(
+        &self,
+        ino: i64,
+    ) -> Result<Vec<(i64, Vec<f32>)>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT frame_ms, embedding FROM photo_asset_frames WHERE ino = ?1 ORDER BY frame_ms",
+        )?;
+        let rows = stmt
+            .query_map(params![ino], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(frame_ms, blob)| Some((frame_ms, blob_to_f32_vec(&blob)?)))
+            .collect())
+    }
+
     /// Assets that hold a vector nobody has published yet.
     ///
     /// This is the startup reconcile, not a migration: it recovers the jobs a

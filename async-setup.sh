@@ -364,6 +364,7 @@ PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの�
 PHOTO_LABEL_MIN_PROB|cb|0.15|ゼロショットラベルを付ける最小確率
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
+PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
 AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか
 AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
 AI_INDEX_MAX_UNITS_PER_FILE|ca|2|1ファイルあたりの最大インデックスユニット数

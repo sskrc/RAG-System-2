@@ -629,6 +629,9 @@
 ## 動画から解析する最大フレーム数
 #PHOTO_VIDEO_MAX_FRAMES = "3"
 
+## 動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
+#PHOTO_VIDEO_KEYFRAME_MAX_FPS = "2.0"
+
 ## インデックスをアイドル時のみ実行するか
 #AI_INDEX_REQUIRE_IDLE = "true"
 

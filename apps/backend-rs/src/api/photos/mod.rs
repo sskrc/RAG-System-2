@@ -86,6 +86,11 @@ pub struct PhotoAssetResponse {
     pub content_url: String,
     pub preview_url: String,
     pub high_quality_url: Option<String>,
+    /// For a video found by its picture: the moment that matched. Absent for
+    /// a still, and absent when the match came from text rather than from the
+    /// image vectors, because only those carry a timestamp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_frame_ms: Option<i64>,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoAssetListResponse {
@@ -454,6 +459,7 @@ fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
         preview_url,
         high_quality_url,
         asset,
+        match_frame_ms: None,
     }
 }
 fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGroupResponse {
