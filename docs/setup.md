@@ -113,7 +113,7 @@ FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値
 - **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (置くとセットアップがエラーで止まります)。あちらは `X-User-ID` を自由に選べる万能鍵で、AI ノード 1 台の侵害が全ユーザーのファイルへの管理者アクセスになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
 - セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
 - 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
-- AI ノードにはバックエンドが無いため、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を逆引きしません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` 等を与えます。CLIP モデルはメインノードと同じものにしてください (埋め込み次元が変わると類似検索が壊れます)
+- AI ノードにはバックエンドが無いため、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を逆引きしません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます。**画像埋め込みモデルはメインノードと同じものにしてください** (次元が変わると類似検索も写真の意味検索も壊れます)。テキスト→画像のクエリ埋め込み (`POST /api/ai/photo/encode-text`) も同じ `clip` サービスが返すので、AI ノードに clip を置くならこの 1 台で両方が動きます
 
 ### メインノード側
 

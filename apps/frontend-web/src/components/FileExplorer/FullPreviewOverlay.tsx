@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Save, Clock, Globe, Download, ChevronLeft, ChevronRight, Layers, Play, Info, Image as ImageIcon, RotateCcw, RotateCw } from 'lucide-react';
+import { X, Save, Clock, Globe, Download, ChevronLeft, ChevronRight, Layers, Play, Info, Image as ImageIcon, RotateCcw, RotateCw, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FileIcon } from './Components/FileIcon';
 import { Thumbnail } from './Components/Thumbnail';
@@ -126,6 +126,9 @@ interface FullPreviewOverlayProps {
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     photoApiBase?: string;
     onPhotoFacesChanged?: () => void | Promise<void>;
+    /** 写真ギャラリーからのみ渡る「似た写真を探す」。所有者マウント限定なので、
+     *  共有ビューでは undefined = ボタンを出さない。 */
+    onFindSimilarPhotos?: () => void;
     forceEmulatorActive?: boolean;
     setForceEmulatorActive?: (active: boolean) => void;
     midiHandoff?: { tick: number, isPlaying: boolean };
@@ -157,6 +160,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         sidebarMediaPlaying, setSidebarMediaPlaying,
         sidebarAudioRef, sidebarVideoRef,
         photoDetail, onPhotoFaceSelect, photoApiBase = api.fs('photos'), onPhotoFacesChanged,
+        onFindSimilarPhotos,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,
@@ -1439,6 +1443,21 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         style={{ padding: 'var(--space-4)', flexShrink: 0 }}
                                     >
                                         {previewSection === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
+                                    </button>
+                                )}
+                                {onFindSimilarPhotos && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onFindSimilarPhotos();
+                                        }}
+                                        title={t('photos.similar.action', 'Find similar photos')}
+                                        aria-label={t('photos.similar.action', 'Find similar photos')}
+                                        className="ui-secondary-action"
+                                        style={{ padding: 'var(--space-4)', flexShrink: 0 }}
+                                    >
+                                        <Sparkles size={18} />
                                     </button>
                                 )}
                                 {canDownloadContent && (

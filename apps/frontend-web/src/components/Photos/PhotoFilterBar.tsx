@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronDown, MapPin, Search, Sparkles, Users, X } from 'lucide-react';
+import { Check, ChevronDown, MapPin, Search, Users, X } from 'lucide-react';
 
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PhotoDatePicker from './PhotoDatePicker';
@@ -16,20 +16,22 @@ export interface PhotoCameraOption {
 }
 
 /** 検索タブの絞り込み条件。値は `PhotoExplorer` が持つ — 資産リクエストの
- *  ペイロード生成 (`buildAssetSearchPayload`)、SSE 差分の再判定
+ *  ペイロード生成 (`buildPhotoSearchPayload`)、SSE 差分の再判定
  *  (`assetFilterSnapshot`)、イベント購読のスコープ (`photoEventQuery`) が
  *  同じ値を読むため。ここで閉じるのは「開いている / フォーカスされている」
- *  という表示だけの状態。 */
+ *  という表示だけの状態。
+ *  `selectedLabels` の UI はこのバーの外 (`PhotoLabelChips`) にあるが、値は
+ *  同じ入れ物に置く — 条件クリアが 1 か所で済み、ペイロードも 1 つで済む。 */
 export interface PhotoFilterValues {
   query: string;
   camera: string;
-  aiSearch: boolean;
   dateFrom: string;
   dateTo: string;
   gpsBounds: GpsBoundsValue | null;
   selectedPersonIds: number[];
   personMatch: 'any' | 'all';
   selectedClusterId: number | '';
+  selectedLabels: string[];
 }
 
 type SearchPersonFilterOption =
@@ -45,7 +47,6 @@ interface PhotoFilterBarProps {
   /** 人物のアバター候補は face クラスタを引くので、解決は親に置いたまま渡す。 */
   getAvatarFaceId: (person: PhotoPerson) => number | null;
   apiBasePath: string;
-  isSharedGallery: boolean;
   /** 地図モーダル自体は親が `<main>` の外に描くので、開く合図だけ受け取る。 */
   onOpenMapPicker: () => void;
 }
@@ -57,20 +58,19 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   cameraOptions,
   getAvatarFaceId,
   apiBasePath,
-  isSharedGallery,
   onOpenMapPicker,
 }) => {
   const { t } = useTranslation();
   const {
     query,
     camera,
-    aiSearch,
     dateFrom,
     dateTo,
     gpsBounds,
     selectedPersonIds,
     personMatch,
     selectedClusterId,
+    selectedLabels,
   } = values;
   const [cameraInputFocused, setCameraInputFocused] = useState(false);
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
@@ -145,45 +145,15 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
       <div className="photo-filter-grid" style={{ display: 'grid', gap: 'var(--space-4)', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          {/* 入口は 1 つ。内容・人物・場所・画像内の文字を同じ 1 本のクエリで
+              引く (トグルは 2026-09-20 に撤去)。 */}
           <input
             value={query}
             onChange={(e) => onChange({ query: e.target.value })}
             className="glass-input"
-            style={{ paddingLeft: 'var(--space-9)', paddingRight: isSharedGallery ? undefined : 'var(--space-12)' }}
-            placeholder={aiSearch
-              ? t('photos.searchPlaceholderAi', 'AI search')
-              : t('photos.searchPlaceholder', 'Search photos')}
+            style={{ paddingLeft: 'var(--space-9)' }}
+            placeholder={t('photos.searchPlaceholder', 'Search photos')}
           />
-          {!isSharedGallery && <button
-            type="button"
-            onClick={() => {
-              onChange({ aiSearch: !aiSearch });
-            }}
-            aria-pressed={aiSearch}
-            aria-label={t('photos.search.aiToggle', 'AI semantic search')}
-            title={t('photos.search.aiToggle', 'AI semantic search')}
-            style={{
-              position: 'absolute',
-              right: 6,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              minHeight: '30px',
-              padding: '0 var(--space-4)',
-              borderRadius: 'var(--radius-1)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-              fontSize: 'var(--text-2)',
-              fontWeight: 'var(--weight-bold)',
-              cursor: 'pointer',
-              border: aiSearch ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-              background: aiSearch ? 'var(--accent-soft)' : 'var(--surface-hover)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Sparkles size={12} />
-            AI
-          </button>}
         </div>
         <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
           <button
@@ -469,7 +439,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
+          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || selectedLabels.length > 0) && (
             <button
               onClick={() => onChange({
                 query: '',
@@ -480,6 +450,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 selectedPersonIds: [],
                 personMatch: 'any',
                 selectedClusterId: '',
+                selectedLabels: [],
               })}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}

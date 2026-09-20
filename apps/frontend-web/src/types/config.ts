@@ -90,6 +90,7 @@ export interface UnifiedConfig {
   photo_derivative_generation_enabled: boolean;
   photo_heic_high_quality_enabled: boolean;
   photo_similarity_detection_enabled: boolean;
+  photo_semantic_search_enabled: boolean;
   photo_video_analysis_enabled: boolean;
   media_conversion_enabled: boolean;
   image_upscale_enabled: boolean;
@@ -172,6 +173,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   photo_derivative_generation_enabled: true,
   photo_heic_high_quality_enabled: true,
   photo_similarity_detection_enabled: true,
+  photo_semantic_search_enabled: true,
   photo_video_analysis_enabled: true,
   media_conversion_enabled: true,
   image_upscale_enabled: true,

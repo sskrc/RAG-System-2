@@ -29,8 +29,8 @@
 - **テキスト→画像 (CLIP 系) を内容検索の主経路にする。** 画像側ベクトルは `photo_assets.image_embedding` に全写真分ある
   (`stores/photo_store/assets.rs:372-391`)。欠けているのはテキスト側のエンコードと、検索できる置き場所だけ。
   VLM キャプションは補助に降格し、VLM が無い環境でも内容検索が成り立つようにする。
-- **多言語モデルに替える。** 日本語クエリを直接エンコードできること。既定候補は SigLIP 2 base、比較対象に
-  `clip-japanese-base`。**実写真で測ってから決める** (段 0)。
+- **多言語モデルに替える。** 日本語クエリを直接エンコードできること。
+  **2026-09-20 に dev の実写真で計測し `google/siglip2-base-patch16-256` (768 次元) に決定**した (段 0 参照)。
 - **入口は 1 つ。** 1 クエリで CLIP・既存テキスト unit (キャプション/OCR/ファイル名)・語彙検索 (FTS5) を並列に引いて
   RRF で融合 → SQL フィルタで AND → ページング。「AI 検索」トグルは撤去し、チャットの `photo_search` も同じ関数を呼ぶ。
 - **派生テキストは RDB にも置く** (transcript-data-separation)。キャプション本文を SQLite に持ち、FTS5 の材料にし、
@@ -59,16 +59,28 @@
 
 ---
 
-## 段 0. 計測 — モデルを決める (半日〜1 日)
+## 段 0. 計測 — モデルを決める ✅ (2026-09-20, dev 実写真)
 
-- [ ] dev の実写真から 200〜300 枚を選び、日本語クエリ 20 本 (「海」「レシート」「夜景」「猫」「集合写真」「スクリーンショット」…)
-      の正解セットを人手で作る。置き場所は scratchpad、結果の数字だけを `prs/` に残す。
-- [ ] `openai/clip-vit-base-patch32` (現行)、`google/siglip2-base-patch16-256`、`line-corporation/clip-japanese-base` で
-      recall@10 と MRR を比べる単体スクリプト (ai-worker の venv、`AutoModel` / `AutoProcessor`、`trust_remote_code` は LY だけ)。
-      1 枚あたり秒数・VRAM も記録。**SigLIP 系はテキスト側に `padding="max_length"` が要る** (学習時の形。忘れると精度が落ちる)。
-- [ ] 選んだモデルの画像ベクトルで、既存の類似グループ (`photo_similarity_groups` の accepted) の cosine 分布を取り、
-      `SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD = 0.960` (`similarity.rs:133`) の置き換え値を決める。SigLIP 系は分布が違う。
-- [ ] 決定を本計画の「方針」に追記 (モデル ID・次元・しきい値)。
+人手の正解セットは作らず、**ラベルなしで答えが出る指標**に替えた: 同じ画像に 42 語の語彙を日英それぞれのプロンプトで当て、
+上位ラベルが一致するか。英語専用モデルは日本語を雑音として扱うので一致しない。実写真 80 枚での結果:
+
+| モデル | 次元 | top-1 一致 (日英) | top-3 重なり |
+| --- | --- | --- | --- |
+| `openai/clip-vit-base-patch32` (旧既定) | 512 | **0.26** | 0.38 |
+| `google/siglip2-base-patch16-256` | 768 | **0.58** | 0.56 |
+| `line-corporation/clip-japanese-base` | — | 計測不能 | — |
+
+- [x] LY の日本語 CLIP は **transformers 5.17 で動かない** (`trust_remote_code` の `CLYPModel` が
+      `all_tied_weights_keys` を持たず `AttributeError`)。transformers を下げる価値は無いので不採用。
+- [x] 200 枚での実検索も目視確認 (日本語クエリ 8 本の上位 3 件): SigLIP 2 は 海 3/3・花 3/3・食べ物 3/3・建物 3/3・
+      人の顔 2/3。旧 CLIP は 海 1/3・花 1/3・人の顔 0/3・書類 0/3。
+- [x] **類似判定のしきい値は変更不要**。pHash で近い実ペア 23 組の cosine は
+      旧 CLIP が中央値 0.9789 / 下位 10% 0.9473、SigLIP 2 が中央値 0.9833 / 下位 10% **0.9651**。
+      無関係なペアは両モデルとも 0.58 以下。`SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD = 0.960` は SigLIP 2 の方がむしろ余裕がある。
+- [x] **ラベルの softmax も既定のままでよい**。`logit_scale = 100` で実写真 48 枚中 45 枚が
+      確率 ≥0.15 のラベルを 1 件以上得て、平均 1.44 件/枚 (SigLIP の画像↔テキスト cosine は 0.05〜0.09 と CLIP より桁が小さいが、
+      温度をかけた後の分布は使える範囲に収まる)。
+- [x] 決定: 既定は `google/siglip2-base-patch16-256`。`PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` は false のままでよい。
 
 ## 段 1. ai-worker — テキストエンコードと多言語モデル
 
@@ -88,8 +100,8 @@
       (`startup_benchmarks.rs:1195`) が読めるように。
 - [ ] **1-F 常駐**: `unload_idle` (`:507-514`) は `photo_semantic_search_enabled` のとき埋め込みモデルを対象外にする
       (検索の都度コールドロードを避ける。VRAM ~0.8 GB を常時持つトレードオフ。`/api/ai/unload` 明示呼び出しでは降ろす)。
-- [ ] **1-G 既定モデルの変更** (段 0 の結果で): `async-setup.sh:360`、`ai_worker_common.py:45`、`face_worker.py:424,716`、
-      `docs/settings-reference.toml:612` (`./async-setup.sh settings --toml` で再生成)、`docs/ai-features.md:91`、`docs/setup.md:116-117`。
+- [x] **1-G 既定モデルの変更**: `google/siglip2-base-patch16-256` に変更済み (`async-setup.sh`、`ai_worker_common.py`、
+      `face_worker.py` ×2、`common/photo_embedding.rs`、`docs/settings-reference.toml` 再生成、`docs/ai-features.md`、`docs/setup.md`)。
 - [ ] **1-H テスト** (`tests/test_photo_analyze_batch.py` を鏡に): `StubVisionRuntime` に `encode_texts` を足し、
       `encode-text` の 200 / 403 / 404 (mode=face) / 400 (空) / チャンク回数を検査。`python -m unittest discover -s tests`。
 
@@ -293,13 +305,16 @@
 
 ## 進捗
 
-| 段 | 内容 | 目安 | 状態 |
-| --- | --- | --- | --- |
-| 0 | モデル計測・しきい値 | 1 日 | ⬜ |
-| 1 | ai-worker: AutoModel / encode-text / ゲート / 常駐 / 既定変更 | 1.5 日 | ⬜ |
-| 2 | backend 基盤: 設定 / Qdrant 共有クライアント / DDL / 公開 worker / 整合 / クライアント | 2.5 日 | ⬜ |
-| 3 | キャプション RDB 化 / FTS5 バイグラム / 再利用 | 2 日 | ⬜ |
-| 4 | 融合検索 API / 共有 / 似た写真 / チャット 2 ツール | 2.5 日 | ⬜ |
-| 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | 1.5 日 | ⬜ |
-| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | 2 日 | ⬜ |
-| 7 | 実機検証・記録・done 移動 | 1 日 | ⬜ |
+| 段 | 内容 | 状態 |
+| --- | --- | --- |
+| 0 | モデル計測・しきい値 | ✅ 2026-09-20 (dev 実写真、上の表) |
+| 1 | ai-worker: AutoModel / encode-text / ゲート / 常駐 / 既定変更 | ✅ 89 テスト + dev 実機で encode-text と SigLIP 2 ロードを確認 |
+| 2 | backend 基盤: 設定 / Qdrant 共有クライアント / DDL / 公開 worker / 整合 | ✅ 実装・単体テスト。Qdrant への実書き込みは段 7 |
+| 3 | キャプション RDB 化 / FTS5 バイグラム / 再利用 | ✅ 実装・単体テスト |
+| 4 | 融合検索 API / 共有 / 似た写真 / チャット 2 ツール | ✅ 実装・単体テスト。実クエリは段 7 |
+| 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | ✅ 実装・単体テスト・温度と閾値を実写真で校正 |
+| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | ⬜ |
+| 7 | 実機検証 (作り直した dev で全件索引 → 検索) ・記録・done 移動 | ⬜ |
+
+段 7 は **dev を作り直してから**でないと通らない: 生成済みの `/etc/rag-system/ai-worker.env` が旧既定モデルを固定しており、
+`metadata.db` は `user_version` が最新なので `0001_init.sql` に足した表が入っていない。どちらも再セットアップで解決する。

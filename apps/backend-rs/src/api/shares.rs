@@ -1639,6 +1639,12 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/photos/assets",
             get(list_public_photo_assets).post(search_public_photo_assets),
         )
+        // Same path shape as the owner's gallery so the one Photo Explorer
+        // component posts to `${apiBase}/search` either way.
+        .route(
+            "/api/v1/public/shares/:token/photos/search",
+            post(search_public_photo_assets),
+        )
         .route(
             "/api/v1/public/shares/:token/photos/summary",
             get(get_public_photo_summary),

@@ -941,7 +941,7 @@
     },
     "photos": {
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
-        "searchPlaceholder": "写真を検索",
+        "searchPlaceholder": "写真を検索 (内容・人物・場所・画像内の文字)",
         "anyPerson": "すべての人物",
         "cameraPlaceholder": "カメラ",
         "dateFromPlaceholder": "開始日",
@@ -956,7 +956,6 @@
             "zoomOut": "表示範囲を広げる",
             "today": "今日"
         },
-        "searchPlaceholderAi": "AI検索",
         "mapFilter": {
             "button": "地図で範囲を指定",
             "placeholder": "場所(地図で指定)",
@@ -1042,7 +1041,7 @@
             "selectedPeople": "{{count}}人を選択",
             "matchAny": "いずれか (OR)",
             "matchAll": "全員が同時 (AND)",
-            "aiToggle": "AI検索(意味検索)"
+            "degradedClip": "意味検索 (画像) が一時的に使えません。文字の一致だけで検索しています。"
         },
         "buttons": {
             "refresh": "更新",
@@ -1204,7 +1203,8 @@
             "loadSimilarGroups": "類似写真の読み込みに失敗しました",
             "loadAssets": "写真アセットの読み込みに失敗しました",
             "loadPlaces": "場所の読み込みに失敗しました",
-            "semanticSearch": "AI検索に失敗しました",
+            "search": "検索に失敗しました",
+            "similarSearch": "似た写真の検索に失敗しました",
             "loadDetail": "写真の詳細読み込みに失敗しました",
             "createPerson": "人物の作成に失敗しました",
             "updatePerson": "人物の更新に失敗しました",
@@ -1220,6 +1220,56 @@
         "preview": {
             "generating": "プレビューを生成中...",
             "retry": "再試行"
+        },
+        "similar": {
+            "action": "似た写真を探す",
+            "chip": "{{filename}} に似た写真",
+            "clear": "検索に戻る"
+        },
+        "labels": {
+            "groupLabel": "カテゴリ",
+            "screenshot": "スクリーンショット",
+            "document": "書類",
+            "receipt": "レシート",
+            "business_card": "名刺",
+            "handwriting": "手書きメモ",
+            "whiteboard": "ホワイトボード",
+            "slide": "スライド",
+            "chart": "図表",
+            "map": "地図",
+            "food": "料理",
+            "drink": "飲み物",
+            "cake": "ケーキ",
+            "dog": "犬",
+            "cat": "猫",
+            "animal": "動物",
+            "flower": "花",
+            "plant": "植物",
+            "landscape": "風景",
+            "mountain": "山",
+            "sea": "海",
+            "river_lake": "川・湖",
+            "sky": "空",
+            "snow": "雪",
+            "night_view": "夜景",
+            "fireworks": "花火",
+            "sunset": "夕焼け",
+            "building": "建物",
+            "interior": "室内",
+            "street": "街並み",
+            "shrine_temple": "神社・寺",
+            "vehicle": "乗り物",
+            "train": "電車",
+            "aircraft": "飛行機",
+            "portrait": "人物",
+            "group_photo": "集合写真",
+            "selfie": "自撮り",
+            "child": "子ども",
+            "baby": "赤ちゃん",
+            "sports": "スポーツ",
+            "stage_event": "イベント・ステージ",
+            "product": "商品",
+            "book": "本"
         }
     },
     "common": {
@@ -1776,6 +1826,7 @@
             "photoDerivativeGenerationEnabled": "軽量プレビューを生成",
             "photoHeicHighQualityEnabled": "HEICの高品質PNGを生成",
             "photoSimilarityDetectionEnabled": "類似画像検出",
+            "photoSemanticSearchEnabled": "意味検索 (画像)",
             "photoVideoAnalysisEnabled": "動画解析",
             "photoPreviewTuningTitle": "プレビュー調整",
             "photoPreviewTuningDescription": "軽量プレビュー生成時のサイズと品質を調整します。",

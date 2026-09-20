@@ -359,7 +359,7 @@ SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た 
 SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
 SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
-PHOTO_IMAGE_EMBEDDING_MODEL|cba|openai/clip-vit-base-patch32|画像埋め込みモデル (検索と類似判定で共用。変えたら全件索引し直す)
+PHOTO_IMAGE_EMBEDDING_MODEL|cba|google/siglip2-base-patch16-256|画像埋め込みモデル (検索と類似判定で共用。多言語。変えたら全件索引し直す)
 PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの読み込みで trust_remote_code を許すか
 PHOTO_LABEL_MIN_PROB|cb|0.15|ゼロショットラベルを付ける最小確率
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度

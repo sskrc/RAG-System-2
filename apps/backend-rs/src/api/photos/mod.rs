@@ -489,23 +489,12 @@ mod tests {
         build_legacy_image_preview_args, build_reverse_geocoded_full_address,
         build_reverse_geocoded_place_label, build_video_preview_args, coordinate_like_place_label,
         is_heic_extension, photo_preview_content_type, photo_preview_extension,
-        requested_ids_match, resolve_preview_range, serve_preview_file,
+        resolve_preview_range, serve_preview_file,
         video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
         NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
     use std::collections::{HashMap, HashSet};
-
-    #[test]
-    fn semantic_id_filters_support_any_and_all_matching() {
-        let available = HashSet::from([10, 20]);
-
-        assert!(requested_ids_match(&[], &available, false));
-        assert!(requested_ids_match(&[20, 30], &available, false));
-        assert!(!requested_ids_match(&[30, 40], &available, false));
-        assert!(requested_ids_match(&[10, 20], &available, true));
-        assert!(!requested_ids_match(&[10, 30], &available, true));
-    }
 
     #[test]
     fn video_previews_use_webm() {

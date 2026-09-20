@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
@@ -24,12 +24,14 @@ import AlbumsView, { AlbumPickerModal } from './AlbumsView';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
+import type { PhotoSelectionToolbarAction } from './PhotoSelectionToolbar';
+import PhotoLabelChips from './PhotoLabelChips';
 import PeopleWorkspace from './PeopleWorkspace';
 import { useGalleryZoom } from './utils/useGalleryZoom';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
 
-import { PHOTO_PAGE_SIZE, SEMANTIC_SEARCH_LIMIT, buildGalleryColumns, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
-import type { AssetFilterSnapshot } from './photoGallery';
+import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
+import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
   CLUSTER_QUERY_PARAM,
@@ -59,7 +61,16 @@ interface PhotoSearchResponse {
   // ページサイズを下回り得るため、続きはこの値から要求する。
   next_offset?: number;
   has_more?: boolean;
+  // どの retriever が何件返したか / この 1 回で落ちたのはどれか。
+  // `degraded` に "clip" があれば意味検索が効いていない。
+  search_meta?: {
+    retrievers?: Record<string, number>;
+    degraded?: string[];
+  };
 }
+
+/** 「似た写真」は近傍 N 件だけ。ページングは無い (サーバーも返さない)。 */
+const SIMILAR_SEARCH_LIMIT = 120;
 
 interface PhotoSummaryResponse {
   asset_count?: number;
@@ -150,39 +161,61 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [personAssets, setPersonAssets] = useState<PhotoAsset[]>([]);
   const [people, setPeople] = useState<PhotoPerson[]>([]);
   const [searchPeopleCandidates, setSearchPeopleCandidates] = useState<PhotoPerson[]>([]);
+  // 直近の検索で落ちた retriever 名 ("clip" / "text" / "lexical")。
+  const [searchDegraded, setSearchDegraded] = useState<string[]>([]);
   const [clusters, setClusters] = useState<FaceCluster[]>([]);
   const [similarGroups, setSimilarGroups] = useState<SimilarityGroup[]>([]);
   const [cameraOptions, setCameraOptions] = useState<PhotoCameraOption[]>([]);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
   // 絞り込みの UI は <PhotoFilterBar> に出してあるが、値はここが持つ:
   // ペイロード生成 / SSE 差分の再判定 / イベント購読スコープが同じ値を読む。
-  // 共有ギャラリーにはセマンティック検索の API ルートが無いため、AI 検索は
-  // 所有者ビュー限定 (共有側は従来のテキスト検索のみ)。
+  // 検索の入口は 1 本 (`POST {apiBase}/search`) で、共有ギャラリーにも同名の
+  // public ルートがあるため、モードによる出し分けはもう無い。
   const [filterValues, setFilterValues] = useState<PhotoFilterValues>(() => ({
     query: '',
     camera: '',
-    aiSearch: !isSharedGallery,
     dateFrom: '',
     dateTo: '',
     gpsBounds: null,
     selectedPersonIds: [],
     personMatch: 'any',
     selectedClusterId: '',
+    selectedLabels: [],
   }));
+  // 「似た写真」モード: 画像ベクトルの近傍を検索タブに出している間だけ非 null。
+  // 値と ref を同時に更新するのは、条件が変わったときにモードを抜ける判定を
+  // `updateFilterValues` (deps を増やしたくない) から読むため。
+  const [similarSource, setSimilarSource] = useState<PhotoAsset | null>(null);
+  const similarSourceRef = useRef<PhotoAsset | null>(null);
+  const setSimilarMode = useCallback((asset: PhotoAsset | null) => {
+    similarSourceRef.current = asset;
+    setSimilarSource(asset);
+    // モードを出入りしたら、同じ条件でも通常検索を取り直す。
+    lastAssetsKeyRef.current = null;
+  }, []);
   const updateFilterValues = useCallback((patch: Partial<PhotoFilterValues>) => {
     setFilterValues((current) => ({ ...current, ...patch }));
-  }, []);
+    // 条件に触ったら「似た写真」は終わり、通常の検索に戻る。
+    if (similarSourceRef.current) setSimilarMode(null);
+  }, [setSimilarMode]);
   const {
     query,
     camera,
-    aiSearch,
     dateFrom,
     dateTo,
     gpsBounds,
     selectedPersonIds,
     personMatch,
     selectedClusterId,
+    selectedLabels,
   } = filterValues;
+  const toggleLabel = useCallback((key: string) => {
+    updateFilterValues({
+      selectedLabels: selectedLabels.includes(key)
+        ? selectedLabels.filter((item) => item !== key)
+        : [...selectedLabels, key],
+    });
+  }, [selectedLabels, updateFilterValues]);
   const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
   const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
@@ -270,43 +303,32 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }
   }, [apiBasePath]);
 
-  const buildAssetSearchPayload = useCallback(() => {
-    const payload: Record<string, unknown> = { limit: PHOTO_PAGE_SIZE };
-    if (tab === 'search') {
-      if (!aiSearch && query.trim()) payload.query = query.trim();
-      if (camera.trim()) payload.camera = camera.trim();
-      if (gpsBounds) payload.gps_bounds = gpsBounds;
-      if (dateFrom) payload.date_from = dateFrom;
-      if (dateTo) payload.date_to = dateTo;
-      if (selectedPersonIds.length > 0) {
-        payload.person_ids = selectedPersonIds;
-        payload.person_match = personMatch;
+  // 検索タブの条件一式。他のタブ (タイムライン) は絞り込みを持たないので
+  // null を渡し、ページだけのペイロードになる。
+  const searchFilters = useMemo<PhotoSearchFilters | null>(() => (
+    tab === 'search'
+      ? {
+        query,
+        camera,
+        dateFrom,
+        dateTo,
+        gpsBounds,
+        selectedPersonIds,
+        personMatch,
+        selectedClusterId,
+        selectedLabels,
       }
-      if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
-    }
-    return payload;
-  }, [aiSearch, camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
-
-  const buildSemanticSearchPayload = useCallback(() => {
-    const payload: Record<string, unknown> = { query: query.trim(), limit: SEMANTIC_SEARCH_LIMIT };
-    if (camera.trim()) payload.camera = camera.trim();
-    if (gpsBounds) payload.gps_bounds = gpsBounds;
-    if (dateFrom) payload.date_from = dateFrom;
-    if (dateTo) payload.date_to = dateTo;
-    if (selectedPersonIds.length > 0) {
-      payload.person_ids = selectedPersonIds;
-      payload.person_match = personMatch;
-    }
-    if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
-    return payload;
-  }, [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds]);
+      : null
+  ), [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedLabels, selectedPersonIds, tab]);
 
   const loadAssets = useCallback(async (force = false) => {
-    const semantic = tab === 'search' && aiSearch && query.trim().length > 0;
-    const payload = semantic ? buildSemanticSearchPayload() : buildAssetSearchPayload();
-    // Re-renders retrigger this loader (e.g. while typing in AI mode); skip
-    // the request when nothing about it changed.
-    const requestKey = JSON.stringify({ semantic, payload });
+    // 入口は 1 本。`query` が空ならサーバーが時系列の SQL 経路に委譲するので、
+    // タイムラインも検索もここを通る。
+    const payload = buildPhotoSearchPayload(searchFilters);
+    const fusedOrder = typeof payload.query === 'string';
+    // Re-renders retrigger this loader (e.g. while typing); skip the request
+    // when nothing about it changed.
+    const requestKey = JSON.stringify(payload);
     if (!force && lastAssetsKeyRef.current === requestKey) return;
     lastAssetsKeyRef.current = requestKey;
     // 応答の順序は保証されない。遅れて届いた古い応答が新しい結果を
@@ -316,38 +338,30 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setLoading(true);
     setError(null);
     try {
-      if (semantic) {
-        const { data } = await apiClient.post<{ assets?: PhotoAsset[] }>(`${apiBasePath}/semantic-search`, payload);
-        if (isStale()) return;
-        const batch = Array.isArray(data?.assets) ? data.assets : [];
-        setAssets(batch);
-        setHasMoreAssets(false);
-        setSearchPeopleCandidates([]);
-      } else {
-        const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
-        if (isStale()) return;
-        const batch = Array.isArray(data?.assets) ? data.assets : [];
-        // Re-sort locally on the same captured_at/modified_at fallback the
-        // date labels use, so timeline grouping stays monotonic even when
-        // server and client disagree on timezone interpretation.
-        setAssets(sortPhotoAssets(batch));
-        assetsNextOffsetRef.current = typeof data?.next_offset === 'number' ? data.next_offset : batch.length;
-        setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
-        setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
-      }
+      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/search`, payload);
+      if (isStale()) return;
+      const batch = Array.isArray(data?.assets) ? data.assets : [];
+      // クエリがあるときの並びは融合 (CLIP / テキスト / 語彙の RRF) の成果物
+      // なので、そのまま出す。空クエリのときだけ、日付見出しが単調になるよう
+      // captured_at/modified_at の同じ優先順で並べ直す。
+      setAssets(fusedOrder ? batch : sortPhotoAssets(batch));
+      assetsNextOffsetRef.current = typeof data?.next_offset === 'number' ? data.next_offset : batch.length;
+      setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
+      setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
+      setSearchDegraded(Array.isArray(data?.search_meta?.degraded) ? data.search_meta.degraded : []);
     } catch (e: unknown) {
       if (isStale()) return;
       lastAssetsKeyRef.current = null;
       setError(readError(
         e,
-        semantic
-          ? t('photos.errors.semanticSearch', 'AI search failed')
+        fusedOrder
+          ? t('photos.errors.search', 'Search failed')
           : t('photos.errors.loadAssets', 'Failed to load photo assets'),
       ));
     } finally {
       if (!isStale()) setLoading(false);
     }
-  }, [aiSearch, apiBasePath, buildAssetSearchPayload, buildSemanticSearchPayload, query, tab, t]);
+  }, [apiBasePath, searchFilters, tab, t]);
 
   const loadMoreAssets = useCallback(async () => {
     if (loadMoreLockRef.current || !hasMoreAssetsRef.current) return;
@@ -357,9 +371,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     // 旧フィルタの結果なので捨てる。
     const requestId = assetsRequestSeqRef.current;
     try {
-      const payload = buildAssetSearchPayload();
-      payload.offset = assetsNextOffsetRef.current;
-      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
+      const payload = buildPhotoSearchPayload(searchFilters, assetsNextOffsetRef.current);
+      const fusedOrder = typeof payload.query === 'string';
+      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/search`, payload);
       if (requestId !== assetsRequestSeqRef.current) return;
       const batch = Array.isArray(data?.assets) ? data.assets : [];
       assetsNextOffsetRef.current = typeof data?.next_offset === 'number'
@@ -370,7 +384,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         setAssets((prev) => {
           const seen = new Set(prev.map((asset) => asset.id));
           const fresh = batch.filter((asset) => !seen.has(asset.id));
-          return fresh.length > 0 ? sortPhotoAssets([...prev, ...fresh]) : prev;
+          if (fresh.length === 0) return prev;
+          // 融合順のページは後ろに継ぐだけ。並べ替えると次ページで崩れる。
+          return fusedOrder ? [...prev, ...fresh] : sortPhotoAssets([...prev, ...fresh]);
         });
       }
     } catch (e: unknown) {
@@ -380,7 +396,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setLoadingMoreAssets(false);
       loadMoreLockRef.current = false;
     }
-  }, [apiBasePath, buildAssetSearchPayload, t]);
+  }, [apiBasePath, searchFilters, t]);
 
   const loadPersonAssets = useCallback(async (personId: number) => {
     setLoadingPersonAssets(true);
@@ -436,6 +452,46 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }
   }, [apiBasePath, t]);
 
+  /**
+   * 「似た写真」— 画像ベクトルの近傍を検索タブに出す。所有者マウント限定
+   * (共有側に `/assets/:id/similar` は無い)。検索欄は空にしてチップだけを
+   * 出し、× で通常の検索に戻る。
+   */
+  const runSimilarSearch = useCallback(async (asset: PhotoAsset) => {
+    if (isSharedGallery) return;
+    // 走っている通常検索の応答は捨てる (応答順は保証されない)。
+    const requestId = ++assetsRequestSeqRef.current;
+    setPhotoSelectionMode(false);
+    setSelectedPhotoIds(new Set());
+    setActivePersonId(null);
+    setActiveClusterId(null);
+    setDetail(null);
+    setFilterValues((current) => ({ ...current, query: '' }));
+    setSimilarMode(asset);
+    setTab('search');
+    setSearchPeopleCandidates([]);
+    setSearchDegraded([]);
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await apiClient.get<{ assets?: PhotoAsset[] }>(
+        `${apiBasePath}/assets/${asset.id}/similar`,
+        { params: { limit: SIMILAR_SEARCH_LIMIT } },
+      );
+      if (requestId !== assetsRequestSeqRef.current) return;
+      const batch = Array.isArray(data?.assets) ? data.assets : [];
+      // 近い順がそのまま成果物。並べ替えない。ページングも無い。
+      setAssets(batch);
+      assetsNextOffsetRef.current = batch.length;
+      setHasMoreAssets(false);
+    } catch (e: unknown) {
+      if (requestId !== assetsRequestSeqRef.current) return;
+      setError(readError(e, t('photos.errors.similarSearch', 'Failed to find similar photos')));
+    } finally {
+      if (requestId === assetsRequestSeqRef.current) setLoading(false);
+    }
+  }, [apiBasePath, isSharedGallery, setSimilarMode, t]);
+
   useEffect(() => {
     hasMoreAssetsRef.current = hasMoreAssets;
   }, [hasMoreAssets]);
@@ -450,8 +506,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   useEffect(() => {
     if (activePersonId !== null || activeClusterId !== null) return;
     if (tab === 'places' || tab === 'albums') return;
+    // 「似た写真」の結果は自前で入れてある。抜けた瞬間 (similarSource が
+    // null に戻る) にこの effect が通常検索を取り直す。
+    if (similarSource) return;
     loadAssets();
-  }, [activeClusterId, activePersonId, loadAssets, tab]);
+  }, [activeClusterId, activePersonId, loadAssets, similarSource, tab]);
 
   useEffect(() => {
     setPhotoSelectionMode(false);
@@ -853,6 +912,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       hasNext={hasPreviewNext}
       shareToken={shareToken}
       shareSubPath={previewAsset.share_path || previewAsset.virtual_path.replace(/^\/+/, '')}
+      onFindSimilarPhotos={isSharedGallery ? undefined : () => {
+        const source = previewAsset;
+        requestCloseFullPreview();
+        void runSimilarSearch(source);
+      }}
     />
   ) : null;
 
@@ -951,14 +1015,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setPersonNameDraft('');
   }, [activeCluster, activePerson]);
 
+  // 融合検索と近傍検索の並びはサーバーの成果物。SSE の差分で並べ替えない。
+  const serverOrderedAssets = tab === 'search' && (similarSource !== null || query.trim().length > 0);
+
   const assetFilterSnapshot = useMemo<AssetFilterSnapshot>(() => ({
-    query: tab === 'search' && !aiSearch ? query : '',
+    query: tab === 'search' ? query : '',
     camera: tab === 'search' ? camera : '',
     gpsBounds: tab === 'search' ? gpsBounds : null,
     dateFrom: tab === 'search' ? dateFrom : '',
     dateTo: tab === 'search' ? dateTo : '',
     selectedClusterId: tab === 'search' ? selectedClusterId : '',
-  }), [aiSearch, camera, dateFrom, dateTo, gpsBounds, query, selectedClusterId, tab]);
+  }), [camera, dateFrom, dateTo, gpsBounds, query, selectedClusterId, tab]);
 
   const photoEventQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -1065,7 +1132,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         const updatedDetails = details.filter((item): item is PhotoAssetDetail => item !== null);
         if (updatedDetails.length === 0) return;
         const updatedAssets = updatedDetails.map((item) => item.asset);
-        setAssets((prev) => updatedAssets.reduce((next, asset) => upsertPhotoAsset(next, asset, assetFilterSnapshot), prev));
+        setAssets((prev) => updatedAssets.reduce((next, asset) => (
+          serverOrderedAssets
+            // 並びが成果物のときは、その場で差し替えるだけ。
+            ? next.map((item) => (item.id === asset.id ? asset : item))
+            : upsertPhotoAsset(next, asset, assetFilterSnapshot)
+        ), prev));
         if (activePersonId !== null || activeClusterId !== null) {
           setPersonAssets((prev) => updatedAssets.reduce((next, asset) => upsertPhotoAsset(next, asset, undefined, true), prev));
         }
@@ -1082,7 +1154,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
     if (needsPeople) void loadPeopleAndClusters();
     if (needsSimilarity) void loadSimilarity();
-    if (needsAssetsReload && activePersonId === null && activeClusterId === null) void loadAssets(true);
+    if (needsAssetsReload && activePersonId === null && activeClusterId === null && similarSource === null) {
+      void loadAssets(true);
+    }
     if (needsFocusedAssetsReload) {
       if (activePersonId !== null) void loadPersonAssets(activePersonId);
       if (activeClusterId !== null) void loadClusterAssets(activeClusterId);
@@ -1103,6 +1177,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     loadSimilarity,
     selectedClusterId,
     selectedPersonIds,
+    serverOrderedAssets,
+    similarSource,
     tab,
   ]);
 
@@ -1278,6 +1354,46 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setSelectedIds: setSelectedPhotoIds,
   });
 
+  /** 選択 1 件から「似た写真」へ。カードがこの画面に無い (場所タブなど) 場合は
+   *  ファイル名のために詳細を 1 回引く。 */
+  const findSimilarToSelection = useCallback(async () => {
+    const [onlyId] = Array.from(selectedPhotoIds);
+    if (onlyId == null) return;
+    const known = assets.find((item) => item.id === onlyId)
+      ?? personAssets.find((item) => item.id === onlyId);
+    if (known) {
+      await runSimilarSearch(known);
+      return;
+    }
+    try {
+      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${onlyId}`);
+      await runSimilarSearch(data.asset);
+    } catch (e: unknown) {
+      setError(readError(e, t('photos.errors.similarSearch', 'Failed to find similar photos')));
+    }
+  }, [apiBasePath, assets, personAssets, runSimilarSearch, selectedPhotoIds, t]);
+
+  const photoSelectionActions: PhotoSelectionToolbarAction[] = [{
+    key: 'add-to-album',
+    label: t('photos.albums.addSelected', {
+      count: selectedPhotoIds.size,
+      defaultValue: 'Add {{count}} to album',
+    }),
+    icon: <FolderOpen size={18} />,
+    onClick: () => setAlbumPickerOpen(true),
+    tone: 'accent',
+  }];
+  if (!isSharedGallery) {
+    photoSelectionActions.push({
+      key: 'find-similar',
+      label: t('photos.similar.action', 'Find similar photos'),
+      icon: <Sparkles size={18} />,
+      onClick: () => void findSimilarToSelection(),
+      // 近傍は 1 枚の画像ベクトルからしか引けない。
+      disabled: selectedPhotoIds.size !== 1,
+    });
+  }
+
   const photoSelectionToolbar = (
     <PhotoSelectionToolbar
       open={canSelectPhotos && photoSelectionMode}
@@ -1285,22 +1401,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       alignRight={selectionToolbarAlignRight}
       closeLabel={t('common.cancel', 'Cancel')}
       onClose={photoSelection.clearSelection}
-      actions={[{
-        key: 'add-to-album',
-        label: t('photos.albums.addSelected', {
-          count: selectedPhotoIds.size,
-          defaultValue: 'Add {{count}} to album',
-        }),
-        icon: <FolderOpen size={18} />,
-        onClick: () => setAlbumPickerOpen(true),
-        tone: 'accent',
-      }]}
+      actions={photoSelectionActions}
     />
   );
 
   const handleTabNavigation = (nextTab: PhotoTab) => {
     photoSelection.clearSelection();
     setAlbumPickerOpen(false);
+    setSimilarMode(null);
     setActivePersonId(null);
     setActiveClusterId(null);
     setDetail(null);
@@ -1680,16 +1788,42 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           }}
         >
           {tab === 'search' && (
-            <PhotoFilterBar
-              values={filterValues}
-              onChange={updateFilterValues}
-              people={people}
-              cameraOptions={cameraOptions}
-              getAvatarFaceId={getPersonAvatarFaceId}
-              apiBasePath={apiBasePath}
-              isSharedGallery={isSharedGallery}
-              onOpenMapPicker={() => setMapPickerOpen(true)}
-            />
+            <>
+              <PhotoFilterBar
+                values={filterValues}
+                onChange={updateFilterValues}
+                people={people}
+                cameraOptions={cameraOptions}
+                getAvatarFaceId={getPersonAvatarFaceId}
+                apiBasePath={apiBasePath}
+                onOpenMapPicker={() => setMapPickerOpen(true)}
+              />
+              {/* CLIP 側だけが落ちた回は、語彙・テキストの結果は出ている。
+                  「何も出ない」ではなく「意味検索が今は効いていない」と言う。 */}
+              {searchDegraded.includes('clip') && (
+                <div
+                  role="status"
+                  style={{
+                    marginBottom: 'var(--space-5)',
+                    padding: 'var(--space-4) var(--space-5)',
+                    borderRadius: 'var(--radius-2)',
+                    border: '1px solid var(--warning-border)',
+                    background: 'var(--warning-soft)',
+                    color: 'var(--text-primary)',
+                    fontSize: 'var(--text-2)',
+                  }}
+                >
+                  {t('photos.search.degradedClip', 'Semantic (image) search is temporarily unavailable; only text matching is in use.')}
+                </div>
+              )}
+              {!isSharedGallery && (
+                <PhotoLabelChips
+                  apiBasePath={apiBasePath}
+                  selected={selectedLabels}
+                  onToggle={toggleLabel}
+                />
+              )}
+            </>
           )}
 
           {tab === 'albums' && !isSharedGallery && (
@@ -1756,6 +1890,35 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
           {tab === 'search' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              {similarSource && (
+                <section
+                  className="glass"
+                  style={{
+                    borderRadius: 'var(--radius-2)',
+                    padding: 'var(--space-4) var(--space-5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 'var(--space-4)',
+                  }}
+                >
+                  <Sparkles size={16} style={{ flex: '0 0 auto', color: 'var(--accent-primary)' }} />
+                  <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+                    {t('photos.similar.chip', {
+                      filename: similarSource.filename,
+                      defaultValue: 'Similar to {{filename}}',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSimilarMode(null)}
+                    className="ui-icon-button"
+                    aria-label={t('photos.similar.clear', 'Back to search')}
+                    title={t('photos.similar.clear', 'Back to search')}
+                  >
+                    <X size={14} />
+                  </button>
+                </section>
+              )}
               {searchPeopleCandidates.length > 0 && (
                 <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>

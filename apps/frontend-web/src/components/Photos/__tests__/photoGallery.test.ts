@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+    PHOTO_PAGE_SIZE,
     addCalendarMonths,
     assetMatchesLocalFilters,
     assetTime,
     buildGalleryColumns,
+    buildPhotoSearchPayload,
     buildZoomedWidth,
     calendarDaysForMonth,
     clamp,
@@ -12,6 +14,7 @@ import {
     sortPhotoAssets,
     upsertPhotoAsset,
     type AssetFilterSnapshot,
+    type PhotoSearchFilters,
 } from '../photoGallery';
 import type { PhotoAsset } from '../photoShared';
 
@@ -182,5 +185,79 @@ describe('upsertPhotoAsset', () => {
         const filters = { ...NO_FILTERS, query: 'photo-1' };
         expect(upsertPhotoAsset(existing, asset({ id: 2 }), filters, true).map((a) => a.id).sort())
             .toEqual([1, 2]);
+    });
+});
+
+/**
+ * 検索ペイロード。入口が 1 本になったので (`POST {apiBase}/search`)、
+ * 「AI 検索かどうか」で宛先も形も変わらない — 空でない項目だけを載せる
+ * 1 つの純関数が全部を決める。
+ */
+describe('buildPhotoSearchPayload', () => {
+    const EMPTY: PhotoSearchFilters = {
+        query: '',
+        camera: '',
+        dateFrom: '',
+        dateTo: '',
+        gpsBounds: null,
+        selectedPersonIds: [],
+        personMatch: 'any',
+        selectedClusterId: '',
+        selectedLabels: [],
+    };
+
+    it('sends only the page for a tab with no filters', () => {
+        expect(buildPhotoSearchPayload(null)).toEqual({ limit: PHOTO_PAGE_SIZE });
+    });
+
+    it('leaves an empty filter out rather than sending a blank one', () => {
+        // 空文字を送るとサーバー側で「空クエリ」と「クエリ無し」の区別が
+        // 消え、時系列経路に落ちない。
+        expect(buildPhotoSearchPayload(EMPTY)).toEqual({ limit: PHOTO_PAGE_SIZE });
+    });
+
+    it('trims the query and the camera', () => {
+        expect(buildPhotoSearchPayload({ ...EMPTY, query: '  海  ', camera: ' EOS R6 ' }))
+            .toEqual({ limit: PHOTO_PAGE_SIZE, query: '海', camera: 'EOS R6' });
+    });
+
+    it('carries every filter the search tab can set', () => {
+        expect(buildPhotoSearchPayload({
+            query: '猫',
+            camera: 'EOS',
+            dateFrom: '2026-01-01',
+            dateTo: '2026-02-01',
+            gpsBounds: { min_lat: 1, max_lat: 2, min_lon: 3, max_lon: 4 },
+            selectedPersonIds: [7, 9],
+            personMatch: 'all',
+            selectedClusterId: 3,
+            selectedLabels: ['cat', 'night_view'],
+        })).toEqual({
+            limit: PHOTO_PAGE_SIZE,
+            query: '猫',
+            camera: 'EOS',
+            date_from: '2026-01-01',
+            date_to: '2026-02-01',
+            gps_bounds: { min_lat: 1, max_lat: 2, min_lon: 3, max_lon: 4 },
+            person_ids: [7, 9],
+            person_match: 'all',
+            cluster_ids: [3],
+            labels: ['cat', 'night_view'],
+            label_match: 'any',
+        });
+    });
+
+    it('only sends person_match alongside a person', () => {
+        expect(buildPhotoSearchPayload({ ...EMPTY, personMatch: 'all' }))
+            .toEqual({ limit: PHOTO_PAGE_SIZE });
+    });
+
+    it('pages from the offset the previous response reported', () => {
+        expect(buildPhotoSearchPayload({ ...EMPTY, query: '海' }, 200))
+            .toEqual({ limit: PHOTO_PAGE_SIZE, offset: 200, query: '海' });
+    });
+
+    it('omits offset on the first page', () => {
+        expect(buildPhotoSearchPayload(EMPTY, 0)).not.toHaveProperty('offset');
     });
 });

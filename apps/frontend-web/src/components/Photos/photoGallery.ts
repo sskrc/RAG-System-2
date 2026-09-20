@@ -19,7 +19,53 @@ export const GALLERY_ZOOM_MAX = 2.05;
 export const GALLERY_WHEEL_ZOOM_SENSITIVITY = 0.0012;
 
 export const PHOTO_PAGE_SIZE = 200;
-export const SEMANTIC_SEARCH_LIMIT = 30;
+
+/**
+ * 検索タブが持つ絞り込み条件。`PhotoExplorer` の `filterValues` から
+ * 表示だけの項目を落としたもので、`buildPhotoSearchPayload` の入力になる。
+ */
+export interface PhotoSearchFilters {
+  query: string;
+  camera: string;
+  dateFrom: string;
+  dateTo: string;
+  gpsBounds: GpsBoundsValue | null;
+  selectedPersonIds: number[];
+  personMatch: 'any' | 'all';
+  selectedClusterId: number | '';
+  selectedLabels: string[];
+}
+
+/**
+ * 写真検索の唯一のペイロード。`POST {apiBase}/search` は所有者ビューにも
+ * 共有ビューにもあり、`query` が空ならサーバーが時系列の SQL 経路に委譲する
+ * ので、タブやモードで宛先を分ける必要はない (2026-09-20 に AI 検索トグルを
+ * 撤去した)。`filters` が null のタブ (タイムラインなど) はページだけを送る。
+ */
+export const buildPhotoSearchPayload = (
+  filters: PhotoSearchFilters | null,
+  offset = 0,
+): Record<string, unknown> => {
+  const payload: Record<string, unknown> = { limit: PHOTO_PAGE_SIZE };
+  if (offset > 0) payload.offset = offset;
+  if (!filters) return payload;
+  if (filters.query.trim()) payload.query = filters.query.trim();
+  if (filters.camera.trim()) payload.camera = filters.camera.trim();
+  if (filters.gpsBounds) payload.gps_bounds = filters.gpsBounds;
+  if (filters.dateFrom) payload.date_from = filters.dateFrom;
+  if (filters.dateTo) payload.date_to = filters.dateTo;
+  if (filters.selectedPersonIds.length > 0) {
+    payload.person_ids = filters.selectedPersonIds;
+    payload.person_match = filters.personMatch;
+  }
+  if (filters.selectedClusterId) payload.cluster_ids = [filters.selectedClusterId];
+  if (filters.selectedLabels.length > 0) {
+    payload.labels = filters.selectedLabels;
+    // チップは絞り込みではなく「どれかに当たる」選び方なので OR。
+    payload.label_match = 'any';
+  }
+  return payload;
+};
 
 export const previewPosterUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
 

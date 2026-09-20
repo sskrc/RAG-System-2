@@ -21,10 +21,7 @@ const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 /// worker reads the same variable from its own environment and the two must
 /// agree; an AI-only node never sees the backend's config store at all.
 pub fn model_id() -> String {
-    env_string(
-        "PHOTO_IMAGE_EMBEDDING_MODEL",
-        "openai/clip-vit-base-patch32",
-    )
+    env_string("PHOTO_IMAGE_EMBEDDING_MODEL", "google/siglip2-base-patch16-256")
 }
 
 /// Minimum softmax probability for a zero-shot label to be stored.

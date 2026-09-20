@@ -1091,6 +1091,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
+                name="photo_semantic_search_enabled"
+                checked={config.photo_semantic_search_enabled}
+                onChange={handleChange}
+                label={ai('photoSemanticSearchEnabled', 'Semantic (image) search')}
+                disabled={disablePhotoChildren}
+              />
+              <ToggleRow
                 name="photo_video_analysis_enabled"
                 checked={config.photo_video_analysis_enabled}
                 onChange={handleChange}

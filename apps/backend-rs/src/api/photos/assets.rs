@@ -229,19 +229,6 @@ pub async fn search_assets(
         .into_response()
 }
 
-/// Do the requested ids intersect (or cover, with `require_all`) the ones
-/// this asset actually has? Shared by the people and cluster facets.
-pub(crate) fn requested_ids_match(requested: &[i64], available: &HashSet<i64>, require_all: bool) -> bool {
-    if requested.is_empty() {
-        return true;
-    }
-    if require_all {
-        requested.iter().all(|id| available.contains(id))
-    } else {
-        requested.iter().any(|id| available.contains(id))
-    }
-}
-
 pub async fn list_directories(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,

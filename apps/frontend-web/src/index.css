@@ -763,7 +763,7 @@ body {
     .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
-    .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
+    .photo-calendar-day, .photo-label-chip, .photo-picker-option, .preview-layer-tree-row,
     .sidebar-media-play-btn, .text-editor-split-resizer, .ui-brighten-hover,
     .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-hover-soft,
     .ui-icon-button, .ui-icon-button--danger,
@@ -2848,6 +2848,47 @@ input:checked+.slider:before {
 
 .photo-candidate-grid {
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+/* ゼロショットラベルのチップ列。`.photo-filter-grid` の列数には触らず、
+   絞り込みバーの下に独立した 1 行として折り返す。 */
+.photo-label-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.photo-label-chip {
+  min-height: 32px;
+  max-width: 240px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard);
+}
+
+.photo-label-chip.is-selected {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+/* `.is-selected` の後: ポインタの色が選択の塗りに勝つ (.photo-picker-option と同じ順序)。 */
+.photo-label-chip:hover {
+  background: var(--surface-active);
+}
+
+.photo-label-chip-count {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
 }
 
 .albums-detail-card {
