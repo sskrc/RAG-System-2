@@ -201,21 +201,13 @@ pub(crate) async fn run_page(
 
     let (ranked_rows, meta) = ranked_assets(state, scope, &payload, offset).await?;
 
-    let mut page: Vec<PhotoAsset> = Vec::new();
-    let mut has_more = false;
-    for asset in ranked_rows.into_iter().skip(offset.max(0) as usize) {
-        if page.len() as i64 >= page_size {
-            has_more = true;
-            break;
-        }
-        page.push(asset);
-    }
-
+    let (page, has_more) = take_page(ranked_rows, offset, page_size);
+    let next_offset = offset + page.len() as i64;
     Ok(SearchPage {
         assets: page,
         resolved_people,
         cluster_keys,
-        next_offset: offset + page_size,
+        next_offset,
         has_more,
         search_meta: meta,
     })
@@ -308,6 +300,21 @@ pub(crate) async fn ranked_assets(
         }
     }
     Ok((ordered, meta))
+}
+
+/// Slice one page out of the ranked list.
+///
+/// `has_more` has to mean "ask again", not "the page was full": a page that
+/// ends exactly on the last row must not invite a request that comes back
+/// empty, and a short page in the middle cannot happen because the list is
+/// already filtered.
+fn take_page<T>(ranked: Vec<T>, offset: i64, page_size: i64) -> (Vec<T>, bool) {
+    let start = offset.max(0) as usize;
+    let size = page_size.max(1) as usize;
+    let total = ranked.len();
+    let page: Vec<T> = ranked.into_iter().skip(start).take(size).collect();
+    let has_more = start.saturating_add(page.len()) < total;
+    (page, has_more)
 }
 
 fn unwrap_retriever(
@@ -610,4 +617,35 @@ pub struct PhotoLabelResponse {
 #[derive(Debug, Serialize)]
 pub struct PhotoLabelListResponse {
     pub labels: Vec<PhotoLabelResponse>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_page;
+
+    #[test]
+    fn a_page_that_ends_on_the_last_row_does_not_ask_for_another() {
+        let (page, has_more) = take_page(vec![1, 2, 3, 4], 0, 4);
+        assert_eq!(page, vec![1, 2, 3, 4]);
+        assert!(!has_more);
+    }
+
+    #[test]
+    fn paging_walks_the_ranked_list_without_gaps_or_repeats() {
+        let ranked: Vec<i32> = (1..=7).collect();
+        let (first, more_after_first) = take_page(ranked.clone(), 0, 3);
+        let (second, more_after_second) = take_page(ranked.clone(), 3, 3);
+        let (third, more_after_third) = take_page(ranked, 6, 3);
+        assert_eq!(first, vec![1, 2, 3]);
+        assert_eq!(second, vec![4, 5, 6]);
+        assert_eq!(third, vec![7]);
+        assert!(more_after_first && more_after_second && !more_after_third);
+    }
+
+    #[test]
+    fn an_offset_past_the_end_is_an_empty_last_page() {
+        let (page, has_more) = take_page(vec![1, 2], 5, 10);
+        assert!(page.is_empty());
+        assert!(!has_more);
+    }
 }
