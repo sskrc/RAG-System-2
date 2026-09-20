@@ -14,6 +14,35 @@ pub fn heic_primary_cache_marker_path(path: &Path) -> PathBuf {
     PathBuf::from(marker)
 }
 
+/// How long a negative marker (see [`thumbnail_negative_marker_path`]) keeps
+/// the reconcile pass from retrying. Long enough that a library of cover-less
+/// audio is not re-probed every half hour; short enough that a transient
+/// failure (ffmpeg taken down by a restart, a full disk) is retried
+/// eventually.
+pub const THUMBNAIL_NEGATIVE_MARKER_TTL: std::time::Duration =
+    std::time::Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Marker written next to the thumbnail path when generation ran and produced
+/// nothing (audio without cover art, a file no decoder accepts).
+/// `needs_thumbnail` treats a marker younger than the TTL as "done", so the
+/// reconcile pass stops running ffmpeg on the same files every pass and stops
+/// reporting them as generated (photo-preview-cache-loss-2026-09-20.md). It is
+/// removed together with the thumbnail whenever the file changes.
+pub fn thumbnail_negative_marker_path(path: &Path) -> PathBuf {
+    let mut marker = path.as_os_str().to_os_string();
+    marker.push(".nothumb");
+    PathBuf::from(marker)
+}
+
+/// Whether a negative marker exists and is still within its TTL.
+pub fn thumbnail_negative_marker_is_current(marker: &Path) -> bool {
+    std::fs::metadata(marker)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age < THUMBNAIL_NEGATIVE_MARKER_TTL)
+}
+
 fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
     let mut last_error = None;
     for program in ["magick", "convert"] {
@@ -316,5 +345,39 @@ mod tests {
             heic_primary_cache_marker_path(std::path::Path::new("/cache/image.webp")),
             std::path::PathBuf::from("/cache/image.webp.heic-primary-v1")
         );
+    }
+
+    #[test]
+    fn negative_marker_sits_next_to_the_thumbnail_and_expires() {
+        use super::{thumbnail_negative_marker_is_current, thumbnail_negative_marker_path};
+
+        let thumb = std::path::Path::new("/pool/thumbnails/abc.webp");
+        let marker = thumbnail_negative_marker_path(thumb);
+        assert_eq!(marker, std::path::Path::new("/pool/thumbnails/abc.webp.nothumb"));
+
+        let dir = std::env::temp_dir().join(format!(
+            "rag-nothumb-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = thumbnail_negative_marker_path(&dir.join("x.webp"));
+        assert!(!thumbnail_negative_marker_is_current(&marker));
+        std::fs::write(&marker, b"").unwrap();
+        assert!(thumbnail_negative_marker_is_current(&marker));
+        // Older than the TTL: retried again.
+        let old = std::time::SystemTime::now() - super::THUMBNAIL_NEGATIVE_MARKER_TTL
+            - std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&marker)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!thumbnail_negative_marker_is_current(&marker));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1739,10 +1739,13 @@ pub async fn rotate_image_file(
                 let _ = bg_state
                     .photo_store
                     .update_asset_orientation(asset.id, bg_orientation_string);
-                let _ =
-                    bg_state
-                        .photo_store
-                        .mark_asset_derivative_status(asset.id, "generating", None);
+                if let Err(error) = bg_state.photo_store.mark_asset_derivative_status(
+                    asset.id,
+                    crate::stores::photo_store::derivative_status::PENDING,
+                    None,
+                ) {
+                    tracing::warn!(asset_id = asset.id, %error, "failed to mark the derivative pending");
+                }
                 super::photos::remove_cached_photo_previews(&bg_state.storage, &asset.file_uuid)
                     .await;
                 // The preview worker rebuilds it: this reason is the one it

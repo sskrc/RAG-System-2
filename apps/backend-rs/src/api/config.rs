@@ -356,6 +356,24 @@ pub struct PatchConfig {
 }
 use crate::api::util::extract_uid;
 
+/// Whether a PATCH actually changes one of the preview settings. A field the
+/// body leaves out means "unchanged", the same rule every other field follows
+/// in `update_config` (`if let Some(val) = payload.x`). Comparing the bare
+/// `Option`s made an absent field (`None`) differ from the stored `Some(1280)`,
+/// so every partial PATCH dropped the whole preview cache
+/// (photo-preview-cache-loss-2026-09-20.md).
+fn preview_settings_changed(cfg: &Config, payload: &PatchConfig) -> bool {
+    fn changed<T: PartialEq + Copy>(stored: Option<T>, patch: Option<T>) -> bool {
+        patch.is_some() && stored != patch
+    }
+    changed(cfg.photo_preview_max_edge, payload.photo_preview_max_edge)
+        || changed(
+            cfg.photo_preview_webp_quality,
+            payload.photo_preview_webp_quality,
+        )
+        || changed(cfg.photo_preview_video_crf, payload.photo_preview_video_crf)
+}
+
 fn root_mount_count(backends: &[BackendConfig]) -> usize {
     backends
         .iter()
@@ -389,9 +407,7 @@ pub async fn update_config(
                 .into_response()
         }
     };
-    let preview_settings_changed = cfg.photo_preview_max_edge != payload.photo_preview_max_edge
-        || cfg.photo_preview_webp_quality != payload.photo_preview_webp_quality
-        || cfg.photo_preview_video_crf != payload.photo_preview_video_crf;
+    let preview_settings_changed = preview_settings_changed(&cfg, &payload);
     let heic_high_quality_changed = payload.photo_heic_high_quality_enabled.is_some()
         && cfg.photo_heic_high_quality_enabled != payload.photo_heic_high_quality_enabled;
 
@@ -615,11 +631,18 @@ pub async fn update_config(
             .set(crate::common::audit::AuditLevel::parse(level));
     }
 
-    if preview_settings_changed {
-        crate::api::photos::clear_photo_preview_cache(&state.storage).await;
-    }
-    if heic_high_quality_changed {
-        crate::api::photos::clear_photo_heic_high_quality_cache(&state.storage).await;
+    // A real change drops the derivative cache. That is one operation with
+    // the status reset and the reconcile kick, never the file deletion alone:
+    // the files went away while every asset stayed `ready`
+    // (photo-preview-cache-loss-2026-09-20.md).
+    if preview_settings_changed || heic_high_quality_changed {
+        crate::api::photos::invalidate_photo_derivatives(
+            &state,
+            preview_settings_changed,
+            heic_high_quality_changed,
+            "config_update",
+        )
+        .await;
     }
 
     // Re-run startup benchmarks so dashboard metrics reflect the new config.
@@ -646,5 +669,71 @@ fn clean_patch_string(value: String) -> Option<String> {
         None
     } else {
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{preview_settings_changed, PatchConfig};
+    use crate::common::config::Config;
+
+    fn stored() -> Config {
+        Config {
+            photo_preview_max_edge: Some(1280),
+            photo_preview_webp_quality: Some(80),
+            photo_preview_video_crf: Some(80),
+            ..Config::default()
+        }
+    }
+
+    fn patch(json: &str) -> PatchConfig {
+        serde_json::from_str(json).expect("PatchConfig json")
+    }
+
+    #[test]
+    fn absent_preview_fields_are_not_a_change() {
+        // The partial PATCH that wiped the cache 23 times in one day.
+        assert!(!preview_settings_changed(
+            &stored(),
+            &patch(r#"{"default_language":"ja"}"#)
+        ));
+        assert!(!preview_settings_changed(&stored(), &patch("{}")));
+    }
+
+    #[test]
+    fn equal_preview_fields_are_not_a_change() {
+        // What the settings form sends: every field, echoed back unchanged.
+        assert!(!preview_settings_changed(
+            &stored(),
+            &patch(
+                r#"{"photo_preview_max_edge":1280,"photo_preview_webp_quality":80,"photo_preview_video_crf":80}"#
+            )
+        ));
+    }
+
+    #[test]
+    fn a_different_preview_field_is_a_change() {
+        assert!(preview_settings_changed(
+            &stored(),
+            &patch(r#"{"photo_preview_max_edge":1600}"#)
+        ));
+        assert!(preview_settings_changed(
+            &stored(),
+            &patch(r#"{"photo_preview_webp_quality":81}"#)
+        ));
+        assert!(preview_settings_changed(
+            &stored(),
+            &patch(r#"{"photo_preview_video_crf":40}"#)
+        ));
+    }
+
+    #[test]
+    fn first_explicit_value_over_an_unset_store_is_a_change() {
+        let unset = Config::default();
+        assert!(preview_settings_changed(
+            &unset,
+            &patch(r#"{"photo_preview_max_edge":1280}"#)
+        ));
+        assert!(!preview_settings_changed(&unset, &patch("{}")));
     }
 }

@@ -75,8 +75,10 @@ fn thumbnail_worker_count() -> usize {
 async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
     for path in storage.get_thumbnail_paths(uuid) {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
+        let negative = crate::common::thumbnail::thumbnail_negative_marker_path(&path);
         let _ = tokio::fs::remove_file(path).await;
         let _ = tokio::fs::remove_file(marker).await;
+        let _ = tokio::fs::remove_file(negative).await;
     }
 }
 
@@ -98,44 +100,54 @@ async fn refresh_zip_metadata(
     }
 }
 
+/// Generate the thumbnail for one inode. `Ok(true)` when a thumbnail was
+/// written; `Ok(false)` when there was nothing to do — not a file, not a
+/// thumbnail-able type, or a type the decoders produce nothing for (audio
+/// without cover art). The last case leaves a negative marker so the
+/// reconcile pass does not redo the work every half hour.
 pub(crate) async fn generate_for_inode(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
     class: MediaJobClass,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let Some(inode) = metadata.get_inode(ino)? else {
-        return Ok(());
+        return Ok(false);
     };
     if inode.kind != FileKind::File {
-        return Ok(());
+        return Ok(false);
     }
 
     let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Ok(());
+        return Ok(false);
     };
     if uuid.chars().all(|c| c.is_ascii_digit()) {
-        return Ok(());
+        return Ok(false);
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
     let Some(read_path) = storage.get_read_path(uuid) else {
         tracing::warn!(uuid, "thumbnail worker: read path not found");
-        return Ok(());
+        return Ok(false);
     };
 
     if ext == "zip" {
         refresh_zip_metadata(metadata, read_path, inode).await;
-        return Ok(());
+        return Ok(false);
     }
 
     if !crate::api::files::is_thumbnail_supported_ext(&ext) {
         remove_cached_thumbnails(&storage, uuid).await;
-        return Ok(());
+        return Ok(false);
     }
 
     remove_cached_thumbnails(&storage, uuid).await;
+    let thumb_paths = storage.get_thumbnail_paths(uuid);
+    if thumb_paths.is_empty() {
+        return Ok(false);
+    }
+
     let _permit = media_jobs::acquire(class).await;
     let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
     else {
@@ -144,13 +156,15 @@ pub(crate) async fn generate_for_inode(
             uuid,
             "thumbnail worker: generation returned nothing"
         );
-        return Ok(());
+        for path in &thumb_paths {
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            let marker = crate::common::thumbnail::thumbnail_negative_marker_path(path);
+            tokio::fs::write(marker, b"").await?;
+        }
+        return Ok(false);
     };
-
-    let thumb_paths = storage.get_thumbnail_paths(uuid);
-    if thumb_paths.is_empty() {
-        return Ok(());
-    }
 
     for path in &thumb_paths {
         if let Some(parent) = path.parent() {
@@ -180,7 +194,7 @@ pub(crate) async fn generate_for_inode(
     );
     // The full-size decode above is exactly the kind of burst glibc keeps.
     crate::common::mem::trim_heap_throttled();
-    Ok(())
+    Ok(true)
 }
 
 pub async fn start_thumbnail_worker(
@@ -282,9 +296,9 @@ const RECONCILE_FIRST_PASS_DELAY: std::time::Duration = std::time::Duration::fro
 const RECONCILE_PASS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// Inodes examined per pass (a stat each).
 const RECONCILE_SCAN_PER_PASS: usize = 5_000;
-/// Thumbnails actually generated per pass, so a large backlog drains over
-/// several passes instead of monopolising the media slots in one go.
-const RECONCILE_GENERATE_PER_PASS: usize = 200;
+/// Generations attempted per pass, so a large backlog drains over several
+/// passes instead of monopolising the media slots in one go.
+const RECONCILE_ATTEMPTS_PER_PASS: usize = 200;
 
 /// Catches files whose thumbnail was never produced.
 ///
@@ -293,8 +307,8 @@ const RECONCILE_GENERATE_PER_PASS: usize = 200;
 /// (media-job-queue-2026-09-16.md). Now that it only serves what
 /// exists, the event-driven path needs the same safety net the RAG index has
 /// (`rag_reconcile_worker`): the bus is a lossy broadcast, and a bulk import
-/// can outrun a subscriber. Photos recover through the startup
-/// `run_photo_index_scan`; every other file type recovers here.
+/// can outrun a subscriber. This covers the file-grid thumbnail of every
+/// type; photo previews have their own pass in `photo_preview_worker`.
 pub async fn start_thumbnail_reconcile_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
@@ -308,12 +322,25 @@ pub async fn start_thumbnail_reconcile_worker(
     tokio::time::sleep(RECONCILE_FIRST_PASS_DELAY).await;
     let mut cursor = 0u64;
     loop {
-        let generated = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
-        if generated > 0 {
-            tracing::info!(generated, "thumbnail reconcile pass generated backfills");
+        let outcome = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
+        if outcome.attempted > 0 {
+            tracing::info!(
+                generated = outcome.generated,
+                attempted = outcome.attempted,
+                "thumbnail reconcile pass generated backfills"
+            );
         }
         tokio::time::sleep(RECONCILE_PASS_INTERVAL).await;
     }
+}
+
+#[derive(Default)]
+struct ReconcileOutcome {
+    /// Inodes the pass ran the generator for.
+    attempted: usize,
+    /// Of those, the ones that produced a thumbnail. The rest left a negative
+    /// marker and are not retried until it expires or the file changes.
+    generated: usize,
 }
 
 /// One pass over up to [`RECONCILE_SCAN_PER_PASS`] inodes from `cursor`.
@@ -324,16 +351,16 @@ async fn reconcile_pass(
     storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     cursor: &mut u64,
-) -> usize {
+) -> ReconcileOutcome {
     let mut scanned = 0usize;
-    let mut generated = 0usize;
+    let mut outcome = ReconcileOutcome::default();
 
-    while scanned < RECONCILE_SCAN_PER_PASS && generated < RECONCILE_GENERATE_PER_PASS {
+    while scanned < RECONCILE_SCAN_PER_PASS && outcome.attempted < RECONCILE_ATTEMPTS_PER_PASS {
         let page = match metadata.list_file_inos_after(*cursor, 500) {
             Ok(page) => page,
             Err(error) => {
                 tracing::error!(%error, "thumbnail reconcile could not list inodes");
-                return generated;
+                return outcome;
             }
         };
         if page.is_empty() {
@@ -348,7 +375,8 @@ async fn reconcile_pass(
             }
             // Backfill is catch-up work: it queues below previews and below
             // the indexers, so a large sweep never delays a fresh upload.
-            if let Err(error) = generate_for_inode(
+            outcome.attempted += 1;
+            match generate_for_inode(
                 metadata.clone(),
                 storage.clone(),
                 event_tx,
@@ -357,16 +385,18 @@ async fn reconcile_pass(
             )
             .await
             {
-                tracing::warn!(ino, %error, "thumbnail reconcile failed for an inode");
-                continue;
+                Ok(true) => outcome.generated += 1,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(ino, %error, "thumbnail reconcile failed for an inode");
+                }
             }
-            generated += 1;
-            if generated >= RECONCILE_GENERATE_PER_PASS {
+            if outcome.attempted >= RECONCILE_ATTEMPTS_PER_PASS {
                 break;
             }
         }
     }
-    generated
+    outcome
 }
 
 /// Whether this inode is a thumbnail-able file with nothing cached yet.
@@ -392,5 +422,11 @@ fn needs_thumbnail(
         return false;
     }
     let paths = storage.get_thumbnail_paths(uuid);
-    !paths.is_empty() && !paths.iter().any(|path| path.exists())
+    !paths.is_empty()
+        && !paths.iter().any(|path| {
+            path.exists()
+                || crate::common::thumbnail::thumbnail_negative_marker_is_current(
+                    &crate::common::thumbnail::thumbnail_negative_marker_path(path),
+                )
+        })
 }

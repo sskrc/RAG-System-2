@@ -327,8 +327,10 @@ impl Storage {
         // Also delete thumbnails
         for tp in thumb_paths {
             let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&tp);
+            let negative = crate::common::thumbnail::thumbnail_negative_marker_path(&tp);
             let _ = std::fs::remove_file(tp);
             let _ = std::fs::remove_file(marker);
+            let _ = std::fs::remove_file(negative);
         }
         for pp in preview_paths {
             let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&pp);

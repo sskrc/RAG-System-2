@@ -219,6 +219,12 @@ impl PhotoStore {
         Ok(())
     }
 
+    /// Record the derivative (preview) state of one asset. `status` must be
+    /// one of [`derivative_status`]'s constants: the column carries a CHECK
+    /// constraint, and a value outside it makes this return `Err` — which the
+    /// worker used to swallow while writing "generating" and "missing", so
+    /// the column never showed anything but `pending` → `ready`
+    /// (photo-preview-cache-loss-2026-09-20.md).
     pub fn mark_asset_derivative_status(
         &self,
         asset_id: i64,
@@ -238,6 +244,47 @@ impl PhotoStore {
             params![status, error, unix_now(), asset_id],
         )?;
         Ok(())
+    }
+
+    /// Set every asset's derivative status at once. Used when the derivative
+    /// cache is dropped as a whole, so no row keeps claiming `ready` for a
+    /// file that no longer exists (photo-preview-cache-loss-2026-09-20.md).
+    /// Returns the number of rows touched.
+    pub fn reset_all_derivative_status(
+        &self,
+        status: &str,
+        error: Option<&str>,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let changed = conn.execute(
+            r#"
+            UPDATE photo_assets
+            SET derivative_status = ?1,
+                derivative_error = ?2,
+                derivative_updated_at = ?3,
+                updated_at = ?3
+            "#,
+            params![status, error, unix_now()],
+        )?;
+        Ok(changed)
+    }
+
+    /// One page of asset ids (= inode numbers) above `after`, ascending. For
+    /// sweeps over the whole library that must not load every row, with its
+    /// embedding, in one go.
+    pub fn list_asset_ids_after(
+        &self,
+        after: i64,
+        limit: usize,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT ino FROM photo_assets WHERE ino > ?1 ORDER BY ino ASC LIMIT ?2",
+        )?;
+        let ids = stmt
+            .query_map(params![after, limit as i64], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ids)
     }
 
     pub fn apply_index_result(

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useOptionalConfig } from '../../contexts/ConfigContext';
 import type { Inode } from '../../types';
 import { galleryThumbnailUrl, readError } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
@@ -110,6 +111,14 @@ type PhotoEvent =
       old_path: string;
       new_path: string;
       count: number;
+    }
+  | {
+      // The derivative cache was dropped as a whole (a preview setting
+      // changed); every asset is `generating` again until the preview worker
+      // rebuilds it and sends `asset_changed` with reason `preview_ready`.
+      type: 'derivatives_invalidated';
+      count: number;
+      reason: string;
     };
 
 interface PhotoExplorerProps {
@@ -188,6 +197,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<PhotoAssetDetail | null>(null);
   const [previewAsset, setPreviewAsset] = useState<PhotoAsset | null>(null);
+  // With generation switched off every asset stays `pending` for good; that
+  // is not "busy", so the badge below must not say so.
+  const configContext = useOptionalConfig();
+  const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
   const [previewItems, setPreviewItems] = useState<PhotoAsset[]>([]);
   const [regeneratingPreviewIds, setRegeneratingPreviewIds] = useState<Set<number>>(() => new Set());
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
@@ -695,7 +708,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     event?.stopPropagation();
     setError(null);
     setRegeneratingPreviewIds((prev) => new Set(prev).add(asset.id));
-    replaceVisibleAsset({ ...asset, derivative_status: 'generating', derivative_error: null });
+    replaceVisibleAsset({ ...asset, derivative_status: 'pending', derivative_error: null });
     try {
       const { data } = await apiClient.post<PhotoAsset>(`${apiBasePath}/assets/${asset.id}/preview/regenerate`);
       replaceVisibleAsset(data);
@@ -713,9 +726,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }, [apiBasePath, replaceVisibleAsset, t]);
 
   const previewDerivativeOverlay = (asset: PhotoAsset) => {
+    if (!photoDerivativeGenerationEnabled) return null;
     const status = asset.derivative_status || '';
-    const busy = regeneratingPreviewIds.has(asset.id) || status === 'generating';
-    const failed = status === 'error' || status === 'missing';
+    // The schema knows three states: `pending` (ingested or queued for
+    // (re)generation — the worker's preview run takes seconds), `ready` and
+    // `error` (with the message; a missing original is one of those). The
+    // old "generating" / "missing" values never passed the column's CHECK,
+    // so this badge never actually showed until now.
+    const busy = regeneratingPreviewIds.has(asset.id) || status === 'pending';
+    const failed = status === 'error';
     if (!busy && !failed) return null;
 
     if (busy) {
@@ -987,6 +1006,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           needsAssetsReload = true;
           needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
           needsSummaryReload = true;
+          break;
+        case 'derivatives_invalidated':
+          // Every asset's derivative status changed at once; a reload shows
+          // the `generating` badges instead of preview URLs that now 404.
+          needsAssetsReload = true;
+          needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
           break;
         case 'asset_deleted':
           deletedAssetIds.add(event.asset_id);

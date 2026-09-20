@@ -365,6 +365,21 @@ impl PhotoStore {
     }
 }
 
+/// The `derivative_status` values the schema accepts
+/// (`CHECK (derivative_status IN ('pending', 'ready', 'error'))` in
+/// `0001_init.sql`). `PENDING` covers everything from "just ingested" to
+/// "queued for (re)generation"; there is no separate "generating" — a
+/// preview takes seconds, and the row would lie for the length of a restart
+/// anyway. An original that cannot be found is `ERROR` with a message, not a
+/// fourth state.
+pub mod derivative_status {
+    pub const PENDING: &str = "pending";
+    pub const READY: &str = "ready";
+    pub const ERROR: &str = "error";
+    /// `derivative_error` text for an asset whose original file is gone.
+    pub const ORIGINAL_NOT_FOUND: &str = "Original file not found";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1636,5 +1651,74 @@ mod tests {
             vec![("Canon".to_string(), 1), ("Nikon".to_string(), 1)]
         );
         let _ = (nested, outside);
+    }
+
+    #[test]
+    fn derivative_status_reset_and_id_paging_cover_every_asset() {
+        let fx = fixture();
+        let a = fx
+            .seed(test_asset_upsert("uuid-a", 30, "a.jpg"))
+            .unwrap();
+        let b = fx
+            .seed(test_asset_upsert("uuid-b", 10, "b.jpg"))
+            .unwrap();
+        let c = fx
+            .seed(test_asset_upsert("uuid-c", 20, "c.jpg"))
+            .unwrap();
+        for asset in [&a, &b, &c] {
+            fx.store
+                .mark_asset_derivative_status(asset.id, "ready", None)
+                .unwrap();
+        }
+
+        // Paging walks ids ascending and terminates with an empty page.
+        assert_eq!(fx.store.list_asset_ids_after(0, 2).unwrap(), vec![10, 20]);
+        assert_eq!(fx.store.list_asset_ids_after(20, 2).unwrap(), vec![30]);
+        assert!(fx.store.list_asset_ids_after(30, 2).unwrap().is_empty());
+
+        // Dropping the cache flips every row, not just the ones a listing
+        // happened to show.
+        assert_eq!(
+            fx.store
+                .reset_all_derivative_status(derivative_status::PENDING, None)
+                .unwrap(),
+            3
+        );
+        for asset in [&a, &b, &c] {
+            let row = fx.store.get_asset(asset.id).unwrap().unwrap();
+            assert_eq!(row.derivative_status, derivative_status::PENDING);
+            assert_eq!(row.derivative_error, None);
+        }
+    }
+
+    #[test]
+    fn every_derivative_status_constant_passes_the_schema_check() {
+        let fx = fixture();
+        let asset = fx
+            .seed(test_asset_upsert("uuid-a", 30, "a.jpg"))
+            .unwrap();
+        for status in [
+            derivative_status::PENDING,
+            derivative_status::READY,
+            derivative_status::ERROR,
+        ] {
+            fx.store
+                .mark_asset_derivative_status(asset.id, status, None)
+                .unwrap_or_else(|e| panic!("{status}: {e}"));
+            assert_eq!(
+                fx.store.get_asset(asset.id).unwrap().unwrap().derivative_status,
+                status
+            );
+        }
+        // The values the worker used to write. The CHECK rejects them, and
+        // that rejection is what silently kept the column at `ready`.
+        for rejected in ["generating", "missing"] {
+            assert!(
+                fx.store
+                    .mark_asset_derivative_status(asset.id, rejected, None)
+                    .is_err(),
+                "{rejected} should not pass the schema CHECK"
+            );
+        }
     }
 }

@@ -52,9 +52,13 @@ pub async fn regenerate_asset_preview(
 
     remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;
     remove_cached_photo_heic_high_quality(&state.storage, &asset.file_uuid).await;
-    let _ = state
-        .photo_store
-        .mark_asset_derivative_status(asset.id, "generating", None);
+    if let Err(error) = state.photo_store.mark_asset_derivative_status(
+        asset.id,
+        crate::stores::photo_store::derivative_status::PENDING,
+        None,
+    ) {
+        tracing::warn!(asset_id = asset.id, %error, "failed to mark the derivative pending");
+    }
 
     // Hand the work to the preview worker and answer immediately: the
     // regenerate button must not hold a request open for the length of a
@@ -293,6 +297,18 @@ pub(crate) fn photo_heic_high_quality_enabled(config_store: &ConfigStore) -> boo
                 .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
         })
         .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED)
+}
+
+/// Whether photo derivatives (previews) are generated at all: the stored
+/// setting, default on. The preview worker and the invalidation path share
+/// this so they cannot disagree about it.
+pub(crate) fn photo_derivative_generation_enabled(config_store: &ConfigStore) -> bool {
+    config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
+        .unwrap_or(true)
 }
 
 pub(crate) fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
@@ -826,7 +842,19 @@ pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage
     }
 }
 
+/// Bumped every time the preview cache is dropped as a whole. A generation
+/// that runs across a drop loses its output directory under ffmpeg; the
+/// worker compares this before and after to tell that apart from a real
+/// failure (see `photo_preview_worker::generate_for_asset`).
+static DERIVATIVE_CACHE_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn derivative_cache_generation() -> u64 {
+    DERIVATIVE_CACHE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub(crate) async fn clear_photo_preview_cache(storage: &crate::storage::Storage) {
+    DERIVATIVE_CACHE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     for pool in storage.get_pools() {
         let _ =
             tokio::fs::remove_dir_all(std::path::PathBuf::from(pool.path).join("photo-previews"))
@@ -843,6 +871,63 @@ pub(crate) async fn clear_photo_heic_high_quality_cache(storage: &crate::storage
         .await;
     }
     let _ = tokio::fs::remove_dir_all(fallback_photo_heic_high_quality_base_dir()).await;
+}
+
+/// Drop the derivative cache *and* make the rest of the system agree with
+/// that. `clear_*_cache` alone left every asset `ready` while three files
+/// remained on disk, and nothing rebuilt them
+/// (photo-preview-cache-loss-2026-09-20.md). So, in one step: delete the
+/// files, put every asset back to `pending` (the API stops advertising a
+/// `preview_url` that 404s and the grid shows the spinner), and tell the
+/// preview worker to run its reconcile pass now instead of at the next
+/// interval. Generation itself still happens only in the worker.
+pub(crate) async fn invalidate_photo_derivatives(
+    state: &crate::api::ApiState,
+    previews: bool,
+    heic_high_quality: bool,
+    reason: &str,
+) {
+    if !previews && !heic_high_quality {
+        return;
+    }
+    if previews {
+        clear_photo_preview_cache(&state.storage).await;
+    }
+    if heic_high_quality {
+        clear_photo_heic_high_quality_cache(&state.storage).await;
+    }
+    // `derivative_status` tracks the preview only; the HEIC PNG has no row
+    // state, so a HEIC-only invalidation leaves the statuses alone. With
+    // generation disabled nothing would ever move the rows out of
+    // `pending`, so they are left alone too — the reconcile pass picks the
+    // missing files up once generation is enabled again.
+    let mut count = 0usize;
+    if previews && photo_derivative_generation_enabled(&state.config_store) {
+        match state.photo_store.reset_all_derivative_status(
+            crate::stores::photo_store::derivative_status::PENDING,
+            None,
+        ) {
+            Ok(changed) => count = changed,
+            Err(error) => tracing::error!(
+                %error,
+                "failed to reset derivative statuses after dropping the preview cache"
+            ),
+        }
+    }
+    tracing::info!(
+        previews,
+        heic_high_quality,
+        count,
+        reason,
+        "photo derivative cache dropped; reconcile pass requested"
+    );
+    emit_photo_event(
+        state,
+        PhotoEvent::DerivativesInvalidated {
+            count,
+            reason: reason.to_string(),
+        },
+    );
 }
 
 /// Per-output-path locks, so two triggers for the same derivative collapse
@@ -872,10 +957,34 @@ async fn lock_derivative(path: &std::path::Path) -> tokio::sync::OwnedMutexGuard
     lock.lock_owned().await
 }
 
+/// The cached HEIC high-quality PNG that is still current for `asset`, if
+/// one exists — stat only, like [`fresh_cached_photo_preview`].
+pub(crate) fn fresh_cached_photo_heic_high_quality(
+    storage: &crate::storage::Storage,
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    asset: &PhotoAsset,
+) -> Option<std::path::PathBuf> {
+    if !is_heic_asset(asset) {
+        return None;
+    }
+    let read_path = storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| metadata.get_local_path(asset.ino))?;
+    let original_modified = std::fs::metadata(&read_path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    current_photo_heic_high_quality_paths(storage, &asset.file_uuid)
+        .into_iter()
+        .find(|path| cached_preview_is_current(path, original_modified))
+}
+
+/// `class` is the media-job class the conversion queues under: `Preview`
+/// from the upload pipeline, `Index` from the reconcile pass.
 pub(crate) async fn ensure_cached_photo_heic_high_quality(
     storage: &crate::storage::Storage,
     metadata: &dyn crate::common::metadata::MetadataStore,
     asset: &PhotoAsset,
+    class: MediaJobClass,
 ) -> Result<Option<std::path::PathBuf>, String> {
     if !is_heic_asset(asset) {
         return Err("High-quality PNG is only available for HEIC images".to_string());
@@ -911,7 +1020,7 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
     {
         return Ok(Some(current.clone()));
     }
-    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
+    let _permit = media_jobs::acquire(class).await;
     let task_read_path = read_path;
     let task_output_path = primary.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -961,7 +1070,7 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
 
 /// The cached preview that is still current for `asset`, if one exists —
 /// a few `stat` calls, no config read, no writes. The preview worker asks
-/// this before it marks an asset "generating", so the 2-3 triggers every
+/// this before it marks an asset `pending`, so the 2-3 triggers every
 /// photo receives per upload do not each cost two writer transactions and
 /// two broadcasts (efficiency-fixes-2026-09-19.md 段 2).
 pub(crate) fn fresh_cached_photo_preview(
@@ -988,11 +1097,14 @@ pub(crate) fn fresh_cached_photo_preview(
         .cloned()
 }
 
+/// `class` is the media-job class the conversion queues under: `Preview`
+/// from the upload pipeline, `Index` from the reconcile pass.
 pub(crate) async fn ensure_cached_photo_preview(
     storage: &crate::storage::Storage,
     metadata: &dyn crate::common::metadata::MetadataStore,
     config_store: &ConfigStore,
     asset: &PhotoAsset,
+    class: MediaJobClass,
 ) -> Result<Option<std::path::PathBuf>, String> {
     let preview_extension = photo_preview_extension(&asset.media_type)
         .ok_or_else(|| format!("Unsupported photo media type: {}", asset.media_type))?;
@@ -1051,6 +1163,7 @@ pub(crate) async fn ensure_cached_photo_preview(
         asset.width,
         asset.height,
         preview_settings,
+        class,
     )
     .await?;
     if is_heic {
@@ -1098,6 +1211,10 @@ pub(crate) async fn ensure_cached_photo_preview(
     Ok(Some(primary))
 }
 
+// One argument over the limit since the media-job class rides along; the
+// alternative (folding it into `PhotoPreviewSettings`) would mix a queue
+// concern into an encoder-settings struct.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn generate_photo_preview_file(
     read_path: std::path::PathBuf,
     output_path: std::path::PathBuf,
@@ -1106,8 +1223,9 @@ pub(crate) async fn generate_photo_preview_file(
     source_width: Option<i64>,
     source_height: Option<i64>,
     settings: PhotoPreviewSettings,
+    class: MediaJobClass,
 ) -> Result<(), String> {
-    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
+    let _permit = media_jobs::acquire(class).await;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let ext = source_extension
             .trim_start_matches('.')

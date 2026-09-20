@@ -117,4 +117,11 @@ pub enum PhotoEvent {
         new_path: String,
         count: usize,
     },
+    /// The derivative cache (previews and/or HEIC high-quality PNGs) was
+    /// dropped as a whole, e.g. a preview setting changed. `count` assets
+    /// went back to `generating`; the preview worker's reconcile pass
+    /// rebuilds them and each one announces itself with
+    /// `AssetChanged("preview_ready")`. Clients reload their listing so the
+    /// status they show stops pointing at a `preview_url` that now 404s.
+    DerivativesInvalidated { count: usize, reason: String },
 }
