@@ -547,6 +547,9 @@ pub struct Config {
     pub photo_video_analysis_enabled: Option<bool>,
     pub media_conversion_enabled: Option<bool>,
     pub image_upscale_enabled: Option<bool>,
+    /// Whether users may switch the chat composer to "full access"
+    /// (chat-agent-upgrade-2026-09-20.md). `None` = allowed.
+    pub ai_chat_full_access_enabled: Option<bool>,
     pub ai_processing_enabled: Option<bool>,
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
@@ -653,6 +656,9 @@ impl Config {
             .ok()
             .and_then(|s| s.parse().ok());
         let image_upscale_enabled = std::env::var("FS_IMAGE_UPSCALE_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_chat_full_access_enabled = std::env::var("FS_AI_CHAT_FULL_ACCESS_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
         let ai_processing_enabled = std::env::var("FS_AI_PROCESSING_ENABLED")
@@ -764,6 +770,7 @@ impl Config {
             photo_video_analysis_enabled,
             media_conversion_enabled,
             image_upscale_enabled,
+            ai_chat_full_access_enabled,
             ai_processing_enabled,
             image_ai_processing_enabled,
             yomitoku_ocr_enabled,

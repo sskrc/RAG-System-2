@@ -1804,7 +1804,11 @@
             "aiEndpoints": "AIサービス エンドポイント",
             "aiEndpointsDescription": "各AIサービスは独立プロセスとして動作します。同じグループ(gpu1, remote1 など)のエンドポイントは同時に実行されず、切り替え時に前のモデルをアンロードしてから次をロードします。ollama / openai の行は 1 行 = 1 モデルです。行ごとにモデル名を入れ、画像キャプションに使ってよい行に「RAG index に使う」を付け (バッチは空いている行を選びます)、1 行をチャット既定にします (チャット画面のヘッダで切り替えられます)。openai 行の url は SDK の base_url と同じでバージョン区分まで含めます (http://host:8080/v1、https://api.openai.com/v1、https://generativelanguage.googleapis.com/v1beta/openai、https://api.anthropic.com/v1)。クラウド API はローカル GPU を使わないので専用グループ (cloud) に。クラウドにキャプションを向けると全画像が外部へ送られ 1 枚ごとに課金されます。",
             "aiEndpointAdd": "エンドポイントを追加",
-            "aiEndpointRemove": "エンドポイントを削除"
+            "aiEndpointRemove": "エンドポイントを削除",
+            "chatGroupTitle": "AI チャット",
+            "chatGroupDescription": "チャットがどこまで確認なしに動けるか。",
+            "chatFullAccessEnabled": "チャットの「フルアクセス」を許可",
+            "chatFullAccessEnabledDesc": "入力欄をフルアクセスに切り替えると、編集・移動・削除・取得・変換が確認クリックなしで実行されます。バックアップと編集前の read 強制はそのまま効きます。オフにすると全ユーザーが毎回確認する形になります。"
         },
         "retry_connection": "再接続",
         "ai_enabled": "全般的なAI処理",

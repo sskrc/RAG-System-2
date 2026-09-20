@@ -85,6 +85,15 @@ pub struct ChatRequest {
     /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
     #[serde(default)]
     pub model_id: Option<String>,
+    /// `ask` (default): tools that change files stop for the user's click.
+    /// `full`: they run at once and the loop continues, while the admin
+    /// leaves `ai_chat_full_access_enabled` on (chat-agent-upgrade-2026-09-20.md).
+    #[serde(default)]
+    pub permission_mode: Option<String>,
+    /// Operation kinds the user answered "always allow" for in this browser
+    /// session; the server runs those at once as well.
+    #[serde(default)]
+    pub auto_approve_kinds: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -217,6 +226,10 @@ struct ToolResult {
     llm_images: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_operation: Option<Value>,
+    /// Set when the pending operation ran without the user's click:
+    /// `full_access` or `always` (chat-agent-upgrade-2026-09-20.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_approved: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     operation_result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -260,6 +273,7 @@ impl ToolResult {
             images: Vec::new(),
             llm_images: Vec::new(),
             pending_operation: None,
+            auto_approved: None,
             operation_result: None,
             raw: None,
         }
@@ -325,6 +339,7 @@ struct ChatSessionState {
     language: language::ReplyLanguage,
 }
 
+mod approval;
 mod attachments;
 mod config;
 mod events;
@@ -349,6 +364,7 @@ mod tools;
 mod trace;
 mod util;
 
+use approval::*;
 use attachments::*;
 use config::*;
 use events::*;

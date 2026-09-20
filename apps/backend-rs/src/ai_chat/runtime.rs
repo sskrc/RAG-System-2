@@ -25,6 +25,7 @@ pub(super) async fn run_chat_request(
         accept_language.as_deref(),
         &crate::api::config::resolve_app_config(&state).default_language,
     );
+    let approval = ApprovalPolicy::from_request(&state, &request);
     let request_text = normalize_whitespace(&request.text);
     let attachment_context = prepare_attachment_context(&state, &request, &request_text).await;
     let effective_prompt = request_message_content(&request, &attachment_context);
@@ -45,7 +46,7 @@ pub(super) async fn run_chat_request(
     messages.push(json!({
         "role": "system",
         "content": if tools_enabled {
-            system_prompt(&tool_defs, language)
+            system_prompt(&tool_defs, language, &approval)
         } else {
             direct_system_prompt(language)
         }
@@ -103,6 +104,8 @@ pub(super) async fn run_chat_request(
             "tools_enabled": tools_enabled,
             "tools_count": tool_schema.len(),
             "tool_names": tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>(),
+            "permission_mode": approval.mode_label(),
+            "auto_approve_kinds": approval.auto_kinds.iter().cloned().collect::<Vec<_>>(),
             "selected_file_uuid": request.selected_file_uuid.clone(),
             "text": request_text.clone(),
             "effective_prompt": effective_prompt.clone(),
@@ -285,7 +288,11 @@ pub(super) async fn run_chat_request(
                 .await
             };
             match outcome {
-                Ok(mut result) => {
+                Ok(result) => {
+                    // Full access / "always allow" run the operation now instead
+                    // of ending the turn (chat-agent-upgrade-2026-09-20.md).
+                    let (mut result, still_pending) =
+                        settle_pending_result(&state, uid, &approval, result).await;
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
                     let tool_returned_error = result.error.is_some();
@@ -308,7 +315,7 @@ pub(super) async fn run_chat_request(
                             "retryable": result.retryable,
                         }));
                     }
-                    if let Some(pending) = result.pending_operation.clone() {
+                    if let Some(pending) = still_pending {
                         // 承認時はサーバー側に登録した内容だけを実行する
                         register_pending_operation(&pending, uid);
                         ctx.pending_operations.push(pending.clone());
@@ -490,7 +497,9 @@ fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult 
             .summary
             .clone()
             .unwrap_or_else(|| status_text.to_string());
-        result.operation_result = None;
+        if result.auto_approved.is_none() {
+            result.operation_result = None;
+        }
         result.raw = None;
     } else if tool_name != "present_files"
         && !tool_name.starts_with("ffmpeg")
@@ -505,7 +514,9 @@ fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult 
             .clone()
             .unwrap_or_else(|| status_text.to_string());
         result.images.clear();
-        result.operation_result = None;
+        if result.auto_approved.is_none() {
+            result.operation_result = None;
+        }
         result.raw = None;
     }
     if tool_name != "present_files" {

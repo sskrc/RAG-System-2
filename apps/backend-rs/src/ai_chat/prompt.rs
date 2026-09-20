@@ -146,6 +146,14 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
             ai_visible_value(pending, 0),
         );
     }
+    if let Some(reason) = &result.auto_approved {
+        // Ran without a click (full access / always allow): the model must
+        // not wait for a confirmation that will never come.
+        visible.insert("auto_approved".to_string(), Value::String(reason.clone()));
+        if let Some(outcome) = &result.operation_result {
+            visible.insert("operation_result".to_string(), ai_visible_value(outcome, 0));
+        }
+    }
     if let Some(error) = &result.error {
         let retryable = result.retryable.unwrap_or(true);
         visible.insert(
@@ -219,7 +227,11 @@ pub(super) fn call_signature(name: &str, arguments: &Value) -> String {
     format!("{name}:{args}")
 }
 
-pub(super) fn system_prompt(tool_defs: &[ToolDef], language: ReplyLanguage) -> String {
+pub(super) fn system_prompt(
+    tool_defs: &[ToolDef],
+    language: ReplyLanguage,
+    approval: &ApprovalPolicy,
+) -> String {
     let tool_names = tool_defs
         .iter()
         .map(|tool| tool.name.as_str())
@@ -227,6 +239,7 @@ pub(super) fn system_prompt(tool_defs: &[ToolDef], language: ReplyLanguage) -> S
         .join(", ");
     let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
     let reply_instruction = language.reply_instruction();
+    let approval_instruction = approval_instruction(approval);
 
     format!(
         "あなたは社内向けのRAG/メディア操作アシスタントです。\n\
@@ -235,7 +248,7 @@ pub(super) fn system_prompt(tool_defs: &[ToolDef], language: ReplyLanguage) -> S
         - Tool が失敗したら error, retryable, hint, recommended_retry を読み、別 Tool や別引数で解決できる場合は再試行してください。同じ失敗を同じ引数で繰り返さないでください。\n\
         - retryable な Tool error の直後に、用件を聞き返すだけの最終回答を出してはいけません。\n\
         - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。\n\
-        - edit_file_replace, edit_file_lines, write_file, move_file, delete_file, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, mcp_call は確認待ち操作を返します。pending_operation が返ったらそこで止めてユーザー確認を待ってください。\n\
+        - {approval_instruction}\n\
         - edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。\n\
         - 既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。\n\
         - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
@@ -257,6 +270,28 @@ pub(super) fn system_prompt(tool_defs: &[ToolDef], language: ReplyLanguage) -> S
         - Tool の詳細な引数仕様は native tools schema として別途渡されています。\n\
         - 利用可能な tools: {tool_names}"
     )
+}
+
+/// How the destructive tools behave this turn (chat-agent-upgrade-2026-09-20.md).
+pub(super) fn approval_instruction(approval: &ApprovalPolicy) -> String {
+    const DESTRUCTIVE: &str = "edit_file_replace, edit_file_lines, write_file, move_file, delete_file, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, image_upscale";
+    if approval.full_access {
+        return format!(
+            "現在は【フルアクセス】モードです。{DESTRUCTIVE} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、削除・上書き・移動の前に read_file / inspect_file / list_files で対象を確かめ、依頼された範囲だけを変更してください。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"
+        );
+    }
+    let mut text = format!(
+        "{DESTRUCTIVE}, mcp_call は確認待ち操作を返します。pending_operation が返ったらそこで止めてユーザー確認を待ってください。"
+    );
+    if !approval.auto_kinds.is_empty() {
+        let mut kinds = approval.auto_kinds.iter().cloned().collect::<Vec<_>>();
+        kinds.sort();
+        text.push_str(&format!(
+            " ただしユーザーが「常に許可」した {} は確認なしに即時実行され、auto_approved=always 付きの結果が返るので、待たずに続けてください。",
+            kinds.join(", ")
+        ));
+    }
+    text
 }
 
 fn ai_visible_items(items: &[Value], limit: usize) -> Vec<Value> {

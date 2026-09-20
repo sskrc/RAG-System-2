@@ -50,6 +50,12 @@ pub(super) fn photo_explorer_enabled(state: &ApiState) -> bool {
     resolve_config_bool(state, |cfg| cfg.photo_explorer_enabled, true)
 }
 
+/// Admin switch for the composer's "full access" mode
+/// (chat-agent-upgrade-2026-09-20.md). Off = every user confirms each operation.
+pub(super) fn chat_full_access_enabled(state: &ApiState) -> bool {
+    resolve_config_bool(state, |cfg| cfg.ai_chat_full_access_enabled, true)
+}
+
 /// The chat context window, and whether it is still to be decided.
 ///
 /// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",

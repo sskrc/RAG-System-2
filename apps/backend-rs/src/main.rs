@@ -241,6 +241,7 @@ fn main() {
             config.photo_video_analysis_enabled = Some(payload.photo_video_analysis_enabled);
             config.media_conversion_enabled = Some(payload.media_conversion_enabled);
             config.image_upscale_enabled = Some(payload.image_upscale_enabled);
+            config.ai_chat_full_access_enabled = Some(payload.ai_chat_full_access_enabled);
             config.photo_preview_max_edge = Some(payload.photo_preview_max_edge);
             config.photo_preview_webp_quality = Some(payload.photo_preview_webp_quality);
             config.photo_preview_video_crf = Some(payload.photo_preview_video_crf);

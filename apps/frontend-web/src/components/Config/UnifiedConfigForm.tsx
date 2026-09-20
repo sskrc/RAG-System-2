@@ -20,6 +20,7 @@ import {
   Settings,
   ChevronDown,
   ExternalLink,
+  MessageSquare,
 } from 'lucide-react';
 import type { AiEndpointEntry, UnifiedConfig } from '../../types/config';
 import { AI_ENDPOINT_SERVICES, isLlmService, parseAiEndpoints } from '../../types/config';
@@ -699,6 +700,34 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disableAiChildren}
                   />
                 </div>
+              </div>
+
+              <div
+                style={{
+                  padding: 'var(--space-6)',
+                  borderRadius: 'var(--radius-4)',
+                  background: 'var(--bar-sunken)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--warning-soft)', color: 'var(--warning)', flexShrink: 0 }}>
+                    <MessageSquare size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('chatGroupTitle', 'AI Chat')}</div>
+                    <div className="ui-field-hint">
+                      {ai('chatGroupDescription', 'How much the chat may do without asking.')}
+                    </div>
+                  </div>
+                </div>
+                <ToggleRow
+                  name="ai_chat_full_access_enabled"
+                  checked={config.ai_chat_full_access_enabled}
+                  onChange={handleChange}
+                  label={ai('chatFullAccessEnabled', 'Allow "full access" in the chat')}
+                  description={ai('chatFullAccessEnabledDesc', 'Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.')}
+                />
               </div>
 
               <div
