@@ -1,6 +1,6 @@
 # ガーバービュワーが基板を描けていない (2026-09-20)
 
-調査だけ。直し方は `docs/AI/plan/open/gerber-viewer-2026-09-20.md` に分けた。
+調査だけ。直し方は `docs/AI/plan/done/gerber-viewer-2026-09-20.md`、入った修正は `docs/AI/prs/gerber-viewer-2026-09-20.md`。
 
 対象は `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GerberViewer.tsx` と
 `apps/frontend-web/src/utils/svgSanitize.ts`、`apps/backend-rs/src/common/metadata_extractor.rs` の
@@ -119,7 +119,9 @@ drill       all     board-PTH.drl / Drill_NPTH_Through.DRL / Gerber_Drill.TXT
   AppleDouble のリソースフォークで、中身はバイナリ。除外していない。
 
 `board.dri` (Eagle のドリル統計) は `null`、`board.drd` (Eagle のドリル本体) は `outline` と
-誤判定されるが、バックエンドがそもそも両方拾っていないので現状は無害。
+誤判定される。調査時点ではバックエンドが両方とも拾っていなかったので無害だったが、
+2026-09-20 の修正で `.drd` を拾うようになったため**残課題に変わった**
+(`docs/AI/prs/gerber-viewer-2026-09-20.md` の「残っていること」)。手元に Eagle の実ファイルが無く未確認。
 
 ## 5. 合成 SVG に寸法が無く、はみ出す
 

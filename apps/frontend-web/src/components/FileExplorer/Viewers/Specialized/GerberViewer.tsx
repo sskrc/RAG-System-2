@@ -289,10 +289,19 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     }
 
     const visible = stack.layers.filter((l) => !hidden.has(l.filename));
-    const svgSize = {
-        width: `${box[2] / 1000}${stack.units}`,
-        height: `${box[3] / 1000}${stack.units}`,
-    };
+    /**
+     * Fill the stage and let `preserveAspectRatio` letterbox the board inside
+     * it.
+     *
+     * The obvious alternative - the board's real size, which is what
+     * pcb-stackup hands back - makes a 40 x 25 mm board render 151 px wide on
+     * a 1500 px stage, because `max-width` caps an intrinsic size but never
+     * grows it. Leaving the size off entirely is worse again: an SVG with
+     * only a viewBox defaults to 100% on both axes with no aspect ratio kept,
+     * so the board stretches to the shape of the stage.
+     */
+    const svgSize = { width: '100%', height: '100%' } as const;
+    const svgFit: React.CSSProperties = { width: '100%', height: '100%' };
 
     return (
         <div className="vw-shell vw-shell--row">
@@ -341,7 +350,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={{ maxWidth: '100%', maxHeight: '100%', ...boardColorVars(mask, finish) }}
+                            style={{ ...svgFit, ...boardColorVars(mask, finish) }}
                             dangerouslySetInnerHTML={{ __html: boardMarkup }}
                         />
                     ) : (
@@ -349,7 +358,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={{ maxWidth: '100%', maxHeight: '100%' }}
+                            style={svgFit}
                         >
                             {visible.map((layer) => (
                                 <g

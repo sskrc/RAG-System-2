@@ -48,16 +48,16 @@ per-layer コンバータ。今は「レイヤー重ねモードのために自�
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 0 | `pcb-stackup` / `whats-that-gerber` を追加、`optimizeDeps.include` に載せる |  |
-| 1 | `svgSanitize.ts` に `xmlns:xlink` を宣言する (主因) |  |
-| 2 | `gerber/gerberStack.ts` — 除外判定・Excellon 判定・単位・合成変換・並び (純ロジック) |  |
-| 3 | `gerber/pcbColors.ts` — JLCPCB のレジスト 7 色 / 表面処理 2 種 / 種別色 |  |
-| 4 | `GerberViewer.tsx` を書き直す — 2 モード・表裏・色・レイヤー一覧・パン/ズーム |  |
-| 5 | `viewers.css` に `.pcb-board` の 7 本を足す |  |
-| 6 | i18n (ja / en) |  |
-| 7 | バックエンド `scan_zip_for_gerber` の拡張子表と除外 |  |
-| 8 | テスト — `gerberStack` の単体、`viewerColors` の許可リスト更新 |  |
-| 9 | 検証 — lint / tsc / vitest / headless Chrome で実描画 |  |
+| 0 | `pcb-stackup` / `whats-that-gerber` を追加、`optimizeDeps.include` に載せる | ✅ |
+| 1 | `svgSanitize.ts` に `xmlns:xlink` を宣言する (主因) | ✅ |
+| 2 | `gerber/gerberStack.ts` — 除外判定・Excellon 判定・単位・合成変換・並び (純ロジック) | ✅ |
+| 3 | `gerber/pcbColors.ts` — JLCPCB のレジスト 7 色 / 表面処理 2 種 / 種別色 | ✅ |
+| 4 | `GerberViewer.tsx` を書き直す — 2 モード・表裏・色・レイヤー一覧・パン/ズーム | ✅ |
+| 5 | `viewers.css` に `.pcb-board` の 7 本を足す | ✅ |
+| 6 | i18n (ja / en) | ✅ |
+| 7 | バックエンド `scan_zip_for_gerber` の拡張子表と除外 | ✅ |
+| 8 | テスト — `gerberStack` の単体、`viewerColors` の許可リスト更新 | ✅ |
+| 9 | 検証 — lint / tsc / vitest / headless Chrome で実描画 | ✅ |
 
 ## 段ごとの中身
 
