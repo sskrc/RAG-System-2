@@ -305,12 +305,12 @@ AI_EMBEDDING_NATIVE_BATCH|cb|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cb|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cb|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|ca|auto|OCR のデバイス (auto/cuda/cpu)
-AI_CHAT_PROVIDER|cb|ollama|チャットのプロバイダ (ollama / openai。openai は AI_ENDPOINTS の先頭 openai 行 = OpenAI 互換 API を使う)
-AI_CAPTION_PROVIDER|cb|ollama|画像キャプションのプロバイダ (ollama / openai。索引は全件バッチなのでクラウドに向けると課金になる)
+AI_CHAT_PROVIDER|cb|ollama|旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
+AI_CAPTION_PROVIDER|cb|ollama|旧: 同上。その値のサービスの先頭行を RAG index (caption) にして行を合成する
 AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
 AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
 AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
-AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group、openai 行は任意で api_key。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
+AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
 AI_VECTOR_SIZE|ca|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|ca|false|yt-dlp でプライベートURLを許可するか
 AI_CHAT_TRACE_ENABLED|cba|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
@@ -372,11 +372,11 @@ OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|ca|1|Ollama のクラウド機能を無効化
 OLLAMA_BASE_URL|cba|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
-OLLAMA_CHAT_MODEL|cba|llama3.2:3b|チャットに使う Ollama モデル
-OLLAMA_VISION_MODEL|cba|llava:7b|画像キャプション用ビジョンモデル
-OPENAI_CHAT_MODEL|cb||OpenAI 互換 API のチャットモデル (AI_CHAT_PROVIDER=openai のとき。例 gpt-5-mini / gemini-2.5-flash / claude-sonnet-4-6 / llama-server ならロード済みモデル名)
-OPENAI_VISION_MODEL|cb||OpenAI 互換 API のビジョンモデル (空=チャットモデルと同じ)
-OPENAI_TEMPERATURE|cb|0.2|OpenAI 互換 API に送る temperature (空=送らない。推論系モデルが temperature を拒否する場合に空にする)
+OLLAMA_CHAT_MODEL|cba|llama3.2:3b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定) に合成するために読む
+OLLAMA_VISION_MODEL|cba|llava:7b|旧: 同上。ollama 行をこのモデルの行 (RAG index) に合成する
+OPENAI_CHAT_MODEL|cb||旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
+OPENAI_VISION_MODEL|cb||旧: 同上 (RAG index の行)
+OPENAI_TEMPERATURE|cb|0.2|旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
 OPENAI_API_KEY|cb||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 INTERNAL_BACKEND_API_URL|ca|http://127.0.0.1:3000/api/v1/internal|AIワーカーから見たバックエンド内部API
 YOMITOKU_SERVICE_URL|cb|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)

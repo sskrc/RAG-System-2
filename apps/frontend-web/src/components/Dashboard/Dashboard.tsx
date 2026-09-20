@@ -799,13 +799,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 name: serviceHealthLabel(item),
                 state: serviceStateFromHealth(item),
                 port: servicePortFromUrl(item.url),
-                detail: item.error || item.url,
+                // Model rows on this url go into the detail line: as chips they
+                // squeezed the url into a one-character-wide column.
+                detail: item.error
+                    || (Array.isArray(item.models) && item.models.length > 0
+                        ? `${item.url} · ${item.models.join(', ')}`
+                        : item.url),
                 chips: [
                     formatVersionTag(item.version),
                     typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
                     item.busy === true ? t('dashboard.services.busy') : undefined,
                     item.kind === 'ai' ? item.group : undefined,
-                    ...(Array.isArray(item.models) ? item.models : []),
                 ].filter(Boolean) as string[],
                 important: item.kind === 'ai',
                 error: item.error,
