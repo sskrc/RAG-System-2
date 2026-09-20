@@ -136,11 +136,43 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     }
 }
 
+/// Rewrite `ai_endpoints` from the pre-2026-09-20 shape (one model per
+/// provider in `ollama_*` / `openai_*`, provider switches) into model rows.
+/// Idempotent: a table already carrying models is returned unchanged
+/// (llm-model-rows-2026-09-20.md). Every reader of the endpoint table goes
+/// through `resolve_app_config`, so the legacy settings are only ever read
+/// here.
+fn migrate_llm_rows(app: &mut AppConfig) {
+    use crate::common::config::{
+        migrate_legacy_llm_rows, parse_ai_endpoints, resolve_ai_endpoints, LegacyLlmSettings,
+        LlmProvider,
+    };
+    let legacy = LegacyLlmSettings {
+        chat_provider: LlmProvider::parse(Some(&app.ai_chat_provider)),
+        caption_provider: LlmProvider::parse(Some(&app.ai_caption_provider)),
+        ollama_chat_model: app.ollama_chat_model.clone(),
+        ollama_vision_model: app.ollama_vision_model.clone(),
+        openai_chat_model: app.openai_chat_model.clone(),
+        openai_vision_model: app.openai_vision_model.clone(),
+        openai_temperature: app.openai_temperature.clone(),
+    };
+    let rows = if parse_ai_endpoints(&app.ai_endpoints).is_empty() {
+        resolve_ai_endpoints(None)
+    } else {
+        parse_ai_endpoints(&app.ai_endpoints)
+    };
+    let migrated = migrate_legacy_llm_rows(rows, &legacy);
+    if let Ok(json) = serde_json::to_string(&migrated) {
+        app.ai_endpoints = json;
+    }
+}
+
 fn app_config_from_env() -> AppConfig {
     let mut app = AppConfig::default();
     if let Ok(cfg) = Config::load_from_env() {
         apply_config_to_app(&mut app, cfg);
     }
+    migrate_llm_rows(&mut app);
     app
 }
 
@@ -149,6 +181,7 @@ pub(crate) fn resolve_app_config(state: &ApiState) -> AppConfig {
     if let Ok(Some(cfg)) = state.config_store.load() {
         apply_config_to_app(&mut app, cfg);
     }
+    migrate_llm_rows(&mut app);
     app
 }
 

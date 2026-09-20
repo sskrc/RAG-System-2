@@ -1431,13 +1431,12 @@ pub async fn start_photo_index_worker(
             let service_endpoints = {
                 let list = endpoints_for_service(&all_endpoints, model_queue);
                 if list.is_empty() {
-                    vec![AiEndpoint {
-                        service: model_queue.to_string(),
-                        url: crate::common::config::default_service_url(model_queue)
+                    vec![AiEndpoint::new(
+                        model_queue,
+                        &crate::common::config::default_service_url(model_queue)
                             .unwrap_or_default(),
-                        group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
-                        api_key: None,
-                    }]
+                        crate::common::config::DEFAULT_AI_ENDPOINT_GROUP,
+                    )]
                 } else {
                     list
                 }

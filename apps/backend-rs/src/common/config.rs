@@ -65,6 +65,11 @@ impl LlmProvider {
 
 /// One AI service endpoint: which model service it is, where it listens,
 /// and which physical resource (group) it occupies while working.
+///
+/// LLM rows (`ollama` / `openai`) are **one row = one model**: the same URL
+/// appears once per model it should serve, each row carrying its own
+/// `model`, an `id` the chat switcher refers to, the `caption` checkbox for
+/// RAG indexing and the `chat_default` radio (llm-model-rows-2026-09-20.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiEndpoint {
     pub service: String,
@@ -76,9 +81,87 @@ pub struct AiEndpoint {
     /// credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
+    /// LLM rows: the one model this row serves (Ollama model name, or the
+    /// id an OpenAI-compatible server lists at `GET /models`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// LLM rows: stable identifier for the chat switcher and the browser's
+    /// saved choice. The UI generates one on add; rows without one (TOML)
+    /// get a deterministic id from service, url and model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// LLM rows: display name. Empty = `model @ host`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// LLM rows: use this model for RAG index captions (several may be
+    /// checked; the batch picks one whose group is free).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub caption: bool,
+    /// LLM rows: the chat model unless the user switches. At most one row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_default: bool,
+    /// `openai` rows: sampling temperature as text. Absent = the default
+    /// (`DEFAULT_OPENAI_TEMPERATURE`); empty string = do not send the field
+    /// (reasoning models that reject it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<String>,
+}
+
+/// Services whose rows are LLM model rows.
+pub fn is_llm_service(service: &str) -> bool {
+    matches!(service, "ollama" | "openai")
+}
+
+/// Deterministic id for an LLM row that has none: the first 12 hex digits of
+/// `sha256(service|url|model)`. Stable across boots and parses, so a row
+/// written in TOML keeps its identity without anyone storing one.
+pub fn derive_llm_row_id(service: &str, url: &str, model: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(service.trim().to_ascii_lowercase().as_bytes());
+    hasher.update(b"|");
+    hasher.update(url.trim().trim_end_matches('/').as_bytes());
+    hasher.update(b"|");
+    hasher.update(model.trim().as_bytes());
+    let digest = hasher.finalize();
+    digest.iter().take(6).map(|byte| format!("{byte:02x}")).collect()
 }
 
 impl AiEndpoint {
+    /// A row with only the three original fields.
+    pub fn new(service: &str, url: &str, group: &str) -> Self {
+        Self {
+            service: service.to_string(),
+            url: url.to_string(),
+            group: group.to_string(),
+            api_key: None,
+            model: None,
+            id: None,
+            label: None,
+            caption: false,
+            chat_default: false,
+            temperature: None,
+        }
+    }
+
+    pub fn is_llm(&self) -> bool {
+        is_llm_service(&self.service)
+    }
+
+    /// Host part of the url, for default labels.
+    pub fn host(&self) -> String {
+        let without_scheme = self
+            .url
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(&self.url);
+        without_scheme
+            .split('/')
+            .next()
+            .unwrap_or(without_scheme)
+            .to_string()
+    }
+
     /// The key to send to an `openai` row: the row's own, else the
     /// `OPENAI_API_KEY` environment fallback for env-only deployments. Note
     /// the fallback applies to every `openai` row without a key of its own.
@@ -110,6 +193,7 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
             }
             if endpoint.service != "openai" {
                 endpoint.api_key = None;
+                endpoint.temperature = None;
             }
             if endpoint.group.is_empty() {
                 endpoint.group = if endpoint.service == "openai" {
@@ -118,9 +202,235 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
                     DEFAULT_AI_ENDPOINT_GROUP.to_string()
                 };
             }
+            let trimmed = |value: Option<String>| {
+                value
+                    .map(|text| text.trim().to_string())
+                    .filter(|text| !text.is_empty())
+            };
+            endpoint.model = trimmed(endpoint.model);
+            endpoint.label = trimmed(endpoint.label);
+            endpoint.id = trimmed(endpoint.id);
+            endpoint.temperature = endpoint.temperature.map(|text| text.trim().to_string());
+            if endpoint.is_llm() {
+                if endpoint.id.is_none() {
+                    if let Some(model) = endpoint.model.as_deref() {
+                        endpoint.id = Some(derive_llm_row_id(
+                            &endpoint.service,
+                            &endpoint.url,
+                            model,
+                        ));
+                    }
+                }
+            } else {
+                // Model fields mean nothing on a whisper / OCR / face / clip row.
+                endpoint.model = None;
+                endpoint.id = None;
+                endpoint.label = None;
+                endpoint.caption = false;
+                endpoint.chat_default = false;
+            }
+            Some(endpoint)
+        })
+        .collect::<Vec<AiEndpoint>>()
+        .into_iter()
+        .scan(false, |seen_default, mut endpoint| {
+            // The chat default is a radio: the first row that claims it wins,
+            // and a row with no model cannot be the default.
+            if endpoint.chat_default {
+                if *seen_default || endpoint.model.is_none() {
+                    endpoint.chat_default = false;
+                } else {
+                    *seen_default = true;
+                }
+            }
             Some(endpoint)
         })
         .collect()
+}
+
+/// An LLM row as the chat and caption code use it: the row's own model,
+/// resolved id and label, and the parsed temperature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LlmModel {
+    pub id: String,
+    pub provider: LlmProvider,
+    pub service: String,
+    pub url: String,
+    pub group: String,
+    pub api_key: Option<String>,
+    pub model: String,
+    pub label: String,
+    pub caption: bool,
+    pub chat_default: bool,
+    /// `None` = do not send `temperature`.
+    pub temperature: Option<f64>,
+}
+
+impl LlmModel {
+    fn from_endpoint(endpoint: &AiEndpoint) -> Option<Self> {
+        if !endpoint.is_llm() {
+            return None;
+        }
+        let model = endpoint.model.as_deref()?.trim().to_string();
+        if model.is_empty() {
+            return None;
+        }
+        let provider = LlmProvider::parse(Some(&endpoint.service));
+        let temperature = match provider {
+            LlmProvider::Ollama => DEFAULT_OPENAI_TEMPERATURE.parse::<f64>().ok(),
+            LlmProvider::OpenAi => match endpoint.temperature.as_deref() {
+                None => DEFAULT_OPENAI_TEMPERATURE.parse::<f64>().ok(),
+                Some(text) if text.trim().is_empty() => None,
+                Some(text) => text.trim().parse::<f64>().ok(),
+            },
+        };
+        Some(Self {
+            id: endpoint
+                .id
+                .clone()
+                .unwrap_or_else(|| derive_llm_row_id(&endpoint.service, &endpoint.url, &model)),
+            provider,
+            service: endpoint.service.clone(),
+            url: endpoint.url.clone(),
+            group: endpoint.group.clone(),
+            api_key: endpoint.bearer_token(),
+            label: endpoint
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("{model} @ {}", endpoint.host())),
+            model,
+            caption: endpoint.caption,
+            chat_default: endpoint.chat_default,
+            temperature,
+        })
+    }
+
+    /// The row as an endpoint again (for code that still takes `AiEndpoint`).
+    pub fn to_endpoint(&self) -> AiEndpoint {
+        let mut endpoint = AiEndpoint::new(&self.service, &self.url, &self.group);
+        endpoint.api_key = self.api_key.clone();
+        endpoint.model = Some(self.model.clone());
+        endpoint.id = Some(self.id.clone());
+        endpoint.label = Some(self.label.clone());
+        endpoint.caption = self.caption;
+        endpoint.chat_default = self.chat_default;
+        endpoint
+    }
+}
+
+/// Every LLM row with a model, in table order.
+pub fn llm_models(endpoints: &[AiEndpoint]) -> Vec<LlmModel> {
+    endpoints.iter().filter_map(LlmModel::from_endpoint).collect()
+}
+
+/// The chat model when the user has not switched: the `chat_default` row,
+/// else the first LLM row.
+pub fn default_chat_model(models: &[LlmModel]) -> Option<&LlmModel> {
+    models
+        .iter()
+        .find(|model| model.chat_default)
+        .or_else(|| models.first())
+}
+
+/// Rows checked for RAG index captions, in table order.
+pub fn caption_models(models: &[LlmModel]) -> Vec<&LlmModel> {
+    models.iter().filter(|model| model.caption).collect()
+}
+
+pub fn find_llm_model<'a>(models: &'a [LlmModel], id: &str) -> Option<&'a LlmModel> {
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    models.iter().find(|model| model.id == id)
+}
+
+/// The per-provider settings that predate model rows. Read only to migrate.
+#[derive(Debug, Clone, Default)]
+pub struct LegacyLlmSettings {
+    pub chat_provider: LlmProvider,
+    pub caption_provider: LlmProvider,
+    pub ollama_chat_model: String,
+    pub ollama_vision_model: String,
+    pub openai_chat_model: String,
+    pub openai_vision_model: String,
+    pub openai_temperature: String,
+}
+
+impl Default for LlmProvider {
+    fn default() -> Self {
+        Self::Ollama
+    }
+}
+
+/// Turn the pre-2026-09-20 shape (one chat model and one vision model per
+/// provider, provider switches) into model rows. Runs only while **no** LLM
+/// row carries a model, so it is a no-op the moment the table has been
+/// saved in the new shape. Per provider, the FIRST row gets the flags the
+/// old "first row of the provider" rule implied.
+pub fn migrate_legacy_llm_rows(
+    rows: Vec<AiEndpoint>,
+    legacy: &LegacyLlmSettings,
+) -> Vec<AiEndpoint> {
+    if rows
+        .iter()
+        .any(|row| row.is_llm() && row.model.as_deref().is_some_and(|m| !m.trim().is_empty()))
+    {
+        return rows;
+    }
+    let mut out = Vec::with_capacity(rows.len() + 2);
+    let mut seen_service: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for row in rows {
+        if !row.is_llm() {
+            out.push(row);
+            continue;
+        }
+        let provider = LlmProvider::parse(Some(&row.service));
+        let first_of_service = seen_service.insert(row.service.clone());
+        let (chat_model, vision_model, temperature) = match provider {
+            LlmProvider::Ollama => (
+                legacy.ollama_chat_model.trim().to_string(),
+                legacy.ollama_vision_model.trim().to_string(),
+                None,
+            ),
+            LlmProvider::OpenAi => (
+                legacy.openai_chat_model.trim().to_string(),
+                legacy.openai_vision_model.trim().to_string(),
+                Some(legacy.openai_temperature.trim().to_string()),
+            ),
+        };
+        let vision_model = if vision_model.is_empty() {
+            chat_model.clone()
+        } else {
+            vision_model
+        };
+        let is_chat_provider = first_of_service && legacy.chat_provider == provider;
+        let is_caption_provider = first_of_service && legacy.caption_provider == provider;
+        if !chat_model.is_empty() {
+            let mut chat_row = row.clone();
+            chat_row.model = Some(chat_model.clone());
+            chat_row.id = Some(derive_llm_row_id(&row.service, &row.url, &chat_model));
+            chat_row.chat_default = is_chat_provider;
+            chat_row.caption = is_caption_provider && vision_model == chat_model;
+            chat_row.temperature = temperature.clone();
+            out.push(chat_row);
+        }
+        if !vision_model.is_empty() && vision_model != chat_model {
+            let mut vision_row = row.clone();
+            vision_row.model = Some(vision_model.clone());
+            vision_row.id = Some(derive_llm_row_id(&row.service, &row.url, &vision_model));
+            vision_row.chat_default = false;
+            vision_row.caption = is_caption_provider;
+            vision_row.temperature = temperature.clone();
+            out.push(vision_row);
+        }
+        if chat_model.is_empty() && vision_model.is_empty() {
+            // Nothing to name this row's model after; keep it so the admin
+            // can fill the model in.
+            out.push(row);
+        }
+    }
+    out
 }
 
 /// Default endpoint table: every service local, sharing one group. The URLs
@@ -133,12 +443,7 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| default.to_string())
     };
-    let entry = |service: &str, url: String| AiEndpoint {
-        service: service.to_string(),
-        url,
-        group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
-        api_key: None,
-    };
+    let entry = |service: &str, url: String| AiEndpoint::new(service, &url, DEFAULT_AI_ENDPOINT_GROUP);
     vec![
         entry(
             "ollama",
@@ -211,18 +516,10 @@ pub fn chat_endpoint(spec: Option<&str>, provider: LlmProvider) -> AiEndpoint {
         .into_iter()
         .find(|endpoint| endpoint.service == service)
         .unwrap_or_else(|| match provider {
-            LlmProvider::Ollama => AiEndpoint {
-                service: "ollama".to_string(),
-                url: "http://127.0.0.1:11434".to_string(),
-                group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
-                api_key: None,
-            },
-            LlmProvider::OpenAi => AiEndpoint {
-                service: "openai".to_string(),
-                url: String::new(),
-                group: DEFAULT_OPENAI_ENDPOINT_GROUP.to_string(),
-                api_key: None,
-            },
+            LlmProvider::Ollama => {
+                AiEndpoint::new("ollama", "http://127.0.0.1:11434", DEFAULT_AI_ENDPOINT_GROUP)
+            }
+            LlmProvider::OpenAi => AiEndpoint::new("openai", "", DEFAULT_OPENAI_ENDPOINT_GROUP),
         })
 }
 
@@ -509,6 +806,27 @@ impl Config {
     }
 }
 
+impl Config {
+    /// `overlay` wins wherever it has a value; everything else comes from
+    /// `base`. Used at boot so an environment that is "complete" adds to the
+    /// settings DB instead of replacing it: settings only the admin UI knows
+    /// (model rows, api keys) used to vanish on every restart (W-25).
+    pub fn overlay(base: Config, overlay: Config) -> Config {
+        let mut merged = serde_json::to_value(&base).unwrap_or(serde_json::Value::Null);
+        let top = serde_json::to_value(&overlay).unwrap_or(serde_json::Value::Null);
+        if let (Some(merged_map), Some(top_map)) = (merged.as_object_mut(), top.as_object()) {
+            for (key, value) in top_map {
+                let keep_base = value.is_null()
+                    || (key == "mount_point" && value.as_str().is_some_and(|s| s.trim().is_empty()));
+                if !keep_base {
+                    merged_map.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        serde_json::from_value(merged).unwrap_or(overlay)
+    }
+}
+
 #[cfg(test)]
 mod ai_endpoint_tests {
     use super::*;
@@ -580,13 +898,160 @@ mod ai_endpoint_tests {
     }
 
     #[test]
+    fn llm_rows_get_ids_and_one_default_and_non_llm_rows_lose_model_fields() {
+        let rows = parse_ai_endpoints(
+            r#"[
+                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":" gemma4:e4b ","chat_default":true},
+                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"llava:7b","caption":true,"chat_default":true},
+                {"service":"openai","url":"http://127.0.0.1:8081/v1/","group":"gpu1","model":"qwen3-vl-2b","id":"my-row","label":" local vl ","temperature":" "},
+                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","chat_default":true},
+                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1","model":"junk","caption":true,"chat_default":true,"id":"x"}
+            ]"#,
+        );
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0].model.as_deref(), Some("gemma4:e4b"));
+        assert_eq!(
+            rows[0].id.as_deref(),
+            Some(derive_llm_row_id("ollama", "http://127.0.0.1:11434", "gemma4:e4b").as_str())
+        );
+        assert!(rows[0].chat_default);
+        // The radio: the second claimant loses.
+        assert!(!rows[1].chat_default);
+        assert!(rows[1].caption);
+        assert_ne!(rows[0].id, rows[1].id, "different models on one url are different rows");
+        // A given id is kept; label trimmed; blank temperature kept as "" (= do not send).
+        assert_eq!(rows[2].id.as_deref(), Some("my-row"));
+        assert_eq!(rows[2].label.as_deref(), Some("local vl"));
+        assert_eq!(rows[2].temperature.as_deref(), Some(""));
+        // A model-less LLM row cannot be the default and gets no id.
+        assert!(!rows[3].chat_default);
+        assert_eq!(rows[3].id, None);
+        // Non-LLM rows carry none of it.
+        assert_eq!(rows[4].model, None);
+        assert_eq!(rows[4].id, None);
+        assert!(!rows[4].caption && !rows[4].chat_default);
+
+        let models = llm_models(&rows);
+        assert_eq!(models.len(), 3, "the model-less ollama row is not a model");
+        assert_eq!(default_chat_model(&models).unwrap().model, "gemma4:e4b");
+        assert_eq!(
+            caption_models(&models)
+                .iter()
+                .map(|m| m.model.as_str())
+                .collect::<Vec<_>>(),
+            vec!["llava:7b"]
+        );
+        assert_eq!(models[0].label, "gemma4:e4b @ 127.0.0.1:11434");
+        assert_eq!(models[2].label, "local vl");
+        assert_eq!(models[2].temperature, None, "blank = do not send");
+        assert_eq!(models[0].temperature, Some(0.2));
+        assert_eq!(find_llm_model(&models, "my-row").unwrap().model, "qwen3-vl-2b");
+        assert!(find_llm_model(&models, "").is_none());
+        // Serialization keeps the table compact: false flags are omitted.
+        let json = serde_json::to_string(&rows).unwrap();
+        assert_eq!(json.matches("\"caption\":true").count(), 1);
+        assert!(!json.contains("\"caption\":false"));
+    }
+
+    #[test]
+    fn derived_ids_are_stable_and_ignore_trailing_slashes() {
+        let a = derive_llm_row_id("ollama", "http://h:11434/", "m");
+        let b = derive_llm_row_id("Ollama", "http://h:11434", " m ");
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 12);
+        assert_ne!(a, derive_llm_row_id("ollama", "http://h:11434", "n"));
+    }
+
+    fn legacy(chat: LlmProvider, caption: LlmProvider) -> LegacyLlmSettings {
+        LegacyLlmSettings {
+            chat_provider: chat,
+            caption_provider: caption,
+            ollama_chat_model: "gemma4:e4b".to_string(),
+            ollama_vision_model: "llava:7b".to_string(),
+            openai_chat_model: "qwen3-vl-2b".to_string(),
+            openai_vision_model: String::new(),
+            openai_temperature: "0.2".to_string(),
+        }
+    }
+
+    #[test]
+    fn legacy_settings_become_model_rows_once() {
+        let rows = parse_ai_endpoints(
+            r#"[
+                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1"},
+                {"service":"openai","url":"http://127.0.0.1:8081/v1","group":"gpu1"},
+                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"}
+            ]"#,
+        );
+        // Chat on openai, captions on ollama: the old two switches.
+        let migrated = migrate_legacy_llm_rows(rows.clone(), &legacy(LlmProvider::OpenAi, LlmProvider::Ollama));
+        let models = llm_models(&migrated);
+        assert_eq!(
+            models.iter().map(|m| (m.service.as_str(), m.model.as_str(), m.chat_default, m.caption)).collect::<Vec<_>>(),
+            vec![
+                ("ollama", "gemma4:e4b", false, false),
+                ("ollama", "llava:7b", false, true),
+                ("openai", "qwen3-vl-2b", true, false),
+            ]
+        );
+        assert_eq!(migrated.len(), 4, "whisper row untouched");
+        assert_eq!(migrated[3].service, "whisper");
+        // Same vision and chat model: one row carrying both flags.
+        let mut same = legacy(LlmProvider::Ollama, LlmProvider::Ollama);
+        same.ollama_vision_model = "gemma4:e4b".to_string();
+        let one = llm_models(&migrate_legacy_llm_rows(rows.clone(), &same));
+        assert_eq!(one[0].model, "gemma4:e4b");
+        assert!(one[0].chat_default && one[0].caption);
+        assert_eq!(one.iter().filter(|m| m.service == "ollama").count(), 1);
+        // Idempotent: a table with models is left alone.
+        let again = migrate_legacy_llm_rows(migrated.clone(), &legacy(LlmProvider::Ollama, LlmProvider::OpenAi));
+        assert_eq!(again, migrated);
+        // Only the first row of a provider inherits the flags.
+        let two_ollama = parse_ai_endpoints(
+            r#"[
+                {"service":"ollama","url":"http://a:11434","group":"gpu1"},
+                {"service":"ollama","url":"http://b:11434","group":"remote1"}
+            ]"#,
+        );
+        let models = llm_models(&migrate_legacy_llm_rows(two_ollama, &legacy(LlmProvider::Ollama, LlmProvider::Ollama)));
+        assert_eq!(models.iter().filter(|m| m.chat_default).count(), 1);
+        assert_eq!(models.iter().filter(|m| m.caption).count(), 1);
+        assert!(models.iter().all(|m| m.url == "http://a:11434" || !(m.chat_default || m.caption)));
+    }
+
+    #[test]
+    fn overlay_keeps_db_values_the_environment_does_not_mention() {
+        let stored = Config {
+            mount_point: "/mnt/db".to_string(),
+            ai_endpoints: Some("[{\"service\":\"openai\",\"url\":\"http://x/v1\",\"group\":\"cloud\"}]".to_string()),
+            ollama_chat_model: Some("from-db".to_string()),
+            api_port: Some(3000),
+            ..Config::default()
+        };
+        let env = Config {
+            mount_point: "/mnt/env".to_string(),
+            ollama_chat_model: Some("from-env".to_string()),
+            default_language: Some("en".to_string()),
+            ..Config::default()
+        };
+        let merged = Config::overlay(stored, env);
+        assert_eq!(merged.mount_point, "/mnt/env");
+        assert_eq!(merged.ollama_chat_model.as_deref(), Some("from-env"));
+        assert_eq!(merged.default_language.as_deref(), Some("en"));
+        assert!(merged.ai_endpoints.as_deref().unwrap().contains("http://x/v1"));
+        assert_eq!(merged.api_port, Some(3000));
+        // An empty env mount point does not wipe the stored one.
+        let blank_env = Config::default();
+        let kept = Config::overlay(Config { mount_point: "/mnt/db".to_string(), ..Config::default() }, blank_env);
+        assert_eq!(kept.mount_point, "/mnt/db");
+    }
+
+    #[test]
     fn bearer_token_is_only_ever_for_openai_rows() {
         crate::common::env::set_for_test("OPENAI_API_KEY", Some("env-key"));
         let with_key = AiEndpoint {
-            service: "openai".to_string(),
-            url: "https://x/v1".to_string(),
-            group: "cloud".to_string(),
             api_key: Some("row-key".to_string()),
+            ..AiEndpoint::new("openai", "https://x/v1", "cloud")
         };
         assert_eq!(with_key.bearer_token().as_deref(), Some("row-key"));
         let without_key = AiEndpoint {

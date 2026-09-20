@@ -166,7 +166,14 @@ fn main() {
     let env_config_complete = is_env_config_explicitly_complete();
     let (mut config, config_source) = if env_config_complete {
         match Config::load_from_env() {
-            Ok(cfg) => (cfg, ConfigSource::Env),
+            // The environment adds to the settings DB rather than replacing
+            // it: whatever the admin saved in the UI and the environment does
+            // not mention (model rows, api keys, endpoint table) survives a
+            // restart. Where both speak, the environment wins (W-25).
+            Ok(cfg) => match config_store.load().unwrap_or(None) {
+                Some(stored) => (Config::overlay(stored, cfg), ConfigSource::Env),
+                None => (cfg, ConfigSource::Env),
+            },
             Err(e) => {
                 tracing::error!(error = %e, "failed to load the config from the environment");
                 (Config::default(), ConfigSource::Env)
