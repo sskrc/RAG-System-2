@@ -244,21 +244,21 @@
 
 ## 段 6. UI
 
-- [ ] **6-A トグル撤去** (`PhotoFilterBar.tsx:149-181`、`PhotoExplorer.tsx:152-162 filterValues.aiSearch`、`:260-289` の 2 つの payload 関数、
+- [x] **6-A トグル撤去** (`PhotoFilterBar.tsx:149-181`、`PhotoExplorer.tsx:152-162 filterValues.aiSearch`、`:260-289` の 2 つの payload 関数、
       `:291-337 loadAssets` の分岐、`:339-370 loadMoreAssets`): 検索タブは常に `POST {apiBasePath}/search` (共有は同名の public ルート)。
       `query` が空でも同じエンドポイント (backend が SQL 経路に委譲)。**`query` が非空のときは `sortPhotoAssets` を掛けず融合順を保つ**。
       `SEMANTIC_SEARCH_LIMIT` (`photoGallery.ts:22`) を削除、ページは `PHOTO_PAGE_SIZE`。
       i18n: `photos.search.aiToggle`、`photos.searchPlaceholderAi`、`photos.errors.semanticSearch` を ja/en から削除し、
       `photos.errors.search` に統一 (`translationKeys.test.ts` が両言語を検査)。
-- [ ] **6-B 「似た写真」**: 2 か所。(1) `PhotoSelectionToolbar` (`PhotoExplorer.tsx:1256-1274`) に選択 1 件のときだけ出る action、
+- [x] **6-B 「似た写真」**: 2 か所。(1) `PhotoSelectionToolbar` (`PhotoExplorer.tsx:1256-1274`) に選択 1 件のときだけ出る action、
       (2) `FullPreviewOverlay` のツールバーにボタン。どちらも `GET /photos/assets/:id/similar` を叩き、検索タブを
       「〈ファイル名〉に似た写真」モード (検索欄を空にし、ヘッダにチップ + × で解除) にして結果を表示。
-- [ ] **6-C ラベルチップ**: 検索タブのフィルタバー下に `PhotoLabelChips` (新規、`GET /photos/labels` の件数付き、複数選択 → `labels[]`)。
+- [x] **6-C ラベルチップ**: 検索タブのフィルタバー下に `PhotoLabelChips` (新規、`GET /photos/labels` の件数付き、複数選択 → `labels[]`)。
       クラスは `index.css` に `.photo-label-chip` / `.is-selected` を定義 (`styleConventions.test.ts`)、色はトークンのみ (`viewerColors.test.ts`)。
       `.photo-filter-grid` (`index.css:2881-2883`, `:3088-3090`) は触らず、チップは別行。ラベル名は `photos.labels.<key>` を ja/en 両方に。
-- [ ] **6-D `search_meta.degraded`** が非空なら検索欄の下に 1 行「意味検索が一時的に使えません (語彙検索のみ)」。
-- [ ] **6-E 設定画面**: `UnifiedConfigForm.tsx:1086` の隣に `photo_semantic_search_enabled` のトグル。
-- [ ] **6-F テスト**: `photoGallery.test.ts` に payload 組み立ての純関数 (`buildSearchPayload`) を切り出して検査。
+- [x] **6-D `search_meta.degraded`** が非空なら検索欄の下に 1 行「意味検索が一時的に使えません (語彙検索のみ)」。
+- [x] **6-E 設定画面**: `UnifiedConfigForm.tsx:1086` の隣に `photo_semantic_search_enabled` のトグル。
+- [x] **6-F テスト**: `photoGallery.test.ts` に payload 組み立ての純関数 (`buildSearchPayload`) を切り出して検査。
       `pnpm test` (規約テスト群 + i18n) と `eslint` / `tsc` を通す (react-hooks-lint-conventions)。
 
 ## 段 7. 実機検証と記録
@@ -313,7 +313,7 @@
 | 3 | キャプション RDB 化 / FTS5 バイグラム / 再利用 | ✅ 実装・単体テスト |
 | 4 | 融合検索 API / 共有 / 似た写真 / チャット 2 ツール | ✅ 実装・単体テスト。実クエリは段 7 |
 | 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | ✅ 実装・単体テスト・温度と閾値を実写真で校正 |
-| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | ⬜ |
+| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | ✅ lint 0 エラー・vitest 489 件・tsc クリーン。ブラウザでの目視は段 7 |
 | 7 | 実機検証 (作り直した dev で全件索引 → 検索) ・記録・done 移動 | ⬜ |
 
 段 7 は **dev を作り直してから**でないと通らない: 生成済みの `/etc/rag-system/ai-worker.env` が旧既定モデルを固定しており、
