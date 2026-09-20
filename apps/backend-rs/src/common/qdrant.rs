@@ -8,7 +8,7 @@
 //! live here now and `rag_search` uses them too.
 
 use crate::common::env::{env_optional_string, env_url};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Qdrant is on the same host as the backend in every deployment we ship, so
@@ -25,6 +25,285 @@ pub fn collection_name() -> String {
 
 pub fn api_key() -> Option<String> {
     env_optional_string("QDRANT_API_KEY")
+}
+
+/// The collection holding one image vector per photo asset.
+///
+/// Separate from [`collection_name`] on purpose: a RAG unit is a chunk of a
+/// file and a photo point is a whole asset, so they have different lifetimes,
+/// different ACL refresh points and — since the image encoder is not the text
+/// encoder — different dimensions. A named vector in one collection would tie
+/// all three together.
+pub fn photo_collection_name() -> String {
+    env_optional_string("PHOTO_CLIP_COLLECTION_NAME").unwrap_or_else(|| "photo_clip_v1".to_string())
+}
+
+/// Qdrant answers vector searches in milliseconds; anything near this bound
+/// means the service is wedged, and a search must never hang a request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Writes wait for the index, so they get the slack a read does not need.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Narrow a search to points the caller could plausibly see.
+///
+/// Deliberately permissive and **not** the authority: every caller re-checks
+/// each surviving hit against the live tree. It only has to avoid excluding
+/// something visible, hence the `should` (OR) shape.
+///
+/// `allow_missing_principals` adds an `is_empty` arm for collections that
+/// still hold points written before those payload keys existed. The photo
+/// collection is built by this code and always carries them, so it passes
+/// `false`; `rag_units_v3` passes `true`.
+pub fn acl_prefilter(uid: u32, allow_missing_principals: bool) -> Value {
+    let mut should = vec![
+        json!({ "key": "acl_principals", "match": { "any": [uid.to_string(), "*"] } }),
+        json!({ "key": "owner_uid", "match": { "value": uid as u64 } }),
+    ];
+    if allow_missing_principals {
+        should.push(json!({ "is_empty": { "key": "acl_principals" } }));
+    }
+    json!({ "should": should })
+}
+
+fn request(
+    client: &reqwest::Client,
+    method: reqwest::Method,
+    path: &str,
+    timeout: Duration,
+) -> reqwest::RequestBuilder {
+    let mut builder = client
+        .request(
+            method,
+            format!("{}/{}", url().trim_end_matches('/'), path.trim_start_matches('/')),
+        )
+        .timeout(timeout);
+    if let Some(key) = api_key() {
+        builder = builder.header("api-key", key);
+    }
+    builder
+}
+
+async fn send_for_points(builder: reqwest::RequestBuilder) -> Result<Vec<Value>, String> {
+    let response = builder
+        .send()
+        .await
+        .map_err(|error| format!("Qdrant request failed: {error}"))?;
+    let status = response.status();
+    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        let detail = payload
+            .get("status")
+            .or_else(|| payload.get("error"))
+            .map(Value::to_string)
+            .unwrap_or_default();
+        return Err(format!("Qdrant search failed: HTTP {status}: {detail}"));
+    }
+    parse_points(&payload)
+}
+
+fn parse_points(payload: &Value) -> Result<Vec<Value>, String> {
+    if let Some(points) = payload
+        .get("result")
+        .and_then(|result| result.get("points"))
+        .and_then(Value::as_array)
+    {
+        return Ok(points.clone());
+    }
+    if let Some(points) = payload.get("result").and_then(Value::as_array) {
+        return Ok(points.clone());
+    }
+    Err("Qdrant returned an unexpected search response".to_string())
+}
+
+/// Run one query against `collection`.
+///
+/// `query` is whatever the Query API accepts: a bare vector, or a recommend
+/// form such as `{"nearest": <point id>}` for "more like this one". A bare
+/// vector falls back to the pre-Query-API `/points/search` shape when the
+/// server does not know `/points/query`; the recommend form has no such
+/// fallback because the old endpoint could not express it.
+pub async fn query_points(
+    client: &reqwest::Client,
+    collection: &str,
+    query: Value,
+    limit: usize,
+    filter: Option<Value>,
+) -> Result<Vec<Value>, String> {
+    let mut body = json!({
+        "query": query,
+        "limit": limit,
+        "with_payload": true,
+        "with_vector": false,
+    });
+    if let (Some(filter), Some(object)) = (filter.clone(), body.as_object_mut()) {
+        object.insert("filter".to_string(), filter);
+    }
+    let path = format!("collections/{collection}/points/query");
+    match send_for_points(request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT).json(&body))
+        .await
+    {
+        Ok(points) => return Ok(points),
+        Err(error) if error.contains("HTTP 404") || error.contains("HTTP 405") => {}
+        Err(error) => return Err(error),
+    }
+
+    let vector = match body.get("query").cloned() {
+        Some(vector @ Value::Array(_)) => vector,
+        _ => return Err("Qdrant does not support the Query API on this collection".to_string()),
+    };
+    let mut legacy = json!({
+        "vector": vector,
+        "limit": limit,
+        "with_payload": true,
+        "with_vector": false,
+    });
+    if let (Some(filter), Some(object)) = (filter, legacy.as_object_mut()) {
+        object.insert("filter".to_string(), filter);
+    }
+    let path = format!("collections/{collection}/points/search");
+    send_for_points(request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT).json(&legacy))
+        .await
+}
+
+async fn send_for_status(builder: reqwest::RequestBuilder, what: &str) -> Result<(), String> {
+    let response = builder
+        .send()
+        .await
+        .map_err(|error| format!("Qdrant {what} failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() && status != reqwest::StatusCode::CONFLICT {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Qdrant {what} failed: HTTP {status}: {body}"));
+    }
+    Ok(())
+}
+
+/// The configured vector size of an existing collection, or `None` when the
+/// collection does not exist yet.
+pub async fn collection_vector_size(
+    client: &reqwest::Client,
+    collection: &str,
+) -> Result<Option<usize>, String> {
+    let response = request(
+        client,
+        reqwest::Method::GET,
+        &format!("collections/{collection}"),
+        REQUEST_TIMEOUT,
+    )
+    .send()
+    .await
+    .map_err(|error| format!("Qdrant collection probe failed: {error}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let status = response.status();
+    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!("Qdrant collection probe failed: HTTP {status}"));
+    }
+    Ok(payload
+        .pointer("/result/config/params/vectors/size")
+        .and_then(Value::as_u64)
+        .map(|size| size as usize))
+}
+
+/// Create `collection` if it is absent and make sure the payload indexes a
+/// filter touches exist. Creating an index that is already there answers 409,
+/// which is treated as success, so this is safe to call on every startup.
+pub async fn ensure_collection(
+    client: &reqwest::Client,
+    collection: &str,
+    vector_size: usize,
+    payload_indexes: &[(&str, &str)],
+) -> Result<(), String> {
+    send_for_status(
+        request(
+            client,
+            reqwest::Method::PUT,
+            &format!("collections/{collection}"),
+            REQUEST_TIMEOUT,
+        )
+        .json(&json!({ "vectors": { "size": vector_size, "distance": "Cosine" } })),
+        "collection creation",
+    )
+    .await?;
+    for (field_name, field_schema) in payload_indexes {
+        send_for_status(
+            request(
+                client,
+                reqwest::Method::PUT,
+                &format!("collections/{collection}/index"),
+                REQUEST_TIMEOUT,
+            )
+            .json(&json!({ "field_name": field_name, "field_schema": field_schema })),
+            &format!("payload index creation for {field_name}"),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn upsert_points(
+    client: &reqwest::Client,
+    collection: &str,
+    points: &[Value],
+) -> Result<(), String> {
+    if points.is_empty() {
+        return Ok(());
+    }
+    send_for_status(
+        request(
+            client,
+            reqwest::Method::PUT,
+            &format!("collections/{collection}/points?wait=true"),
+            WRITE_TIMEOUT,
+        )
+        .json(&json!({ "points": points })),
+        "upsert",
+    )
+    .await
+}
+
+pub async fn delete_by_filter(
+    client: &reqwest::Client,
+    collection: &str,
+    filter: Value,
+) -> Result<(), String> {
+    send_for_status(
+        request(
+            client,
+            reqwest::Method::POST,
+            &format!("collections/{collection}/points/delete?wait=true"),
+            WRITE_TIMEOUT,
+        )
+        .json(&json!({ "filter": filter })),
+        "delete",
+    )
+    .await
+}
+
+pub async fn set_payload_by_filter(
+    client: &reqwest::Client,
+    collection: &str,
+    payload: &Value,
+    filter: Value,
+) -> Result<(), String> {
+    send_for_status(
+        request(
+            client,
+            reqwest::Method::POST,
+            &format!("collections/{collection}/points/payload?wait=true"),
+            WRITE_TIMEOUT,
+        )
+        .json(&json!({ "payload": payload, "filter": filter })),
+        "set_payload",
+    )
+    .await
+}
+
+/// `{"must": [{"key": "<key>", "match": {"value": <value>}}]}`.
+pub fn match_filter(key: &str, value: Value) -> Value {
+    json!({ "must": [{ "key": key, "match": { "value": value } }] })
 }
 
 /// Does the collection hold any vector for this file?

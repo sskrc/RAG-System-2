@@ -544,6 +544,7 @@ pub struct Config {
     pub photo_derivative_generation_enabled: Option<bool>,
     pub photo_heic_high_quality_enabled: Option<bool>,
     pub photo_similarity_detection_enabled: Option<bool>,
+    pub photo_semantic_search_enabled: Option<bool>,
     pub photo_video_analysis_enabled: Option<bool>,
     pub media_conversion_enabled: Option<bool>,
     pub image_upscale_enabled: Option<bool>,
@@ -649,6 +650,9 @@ impl Config {
             std::env::var("PHOTO_SIMILARITY_DETECTION_ENABLED")
                 .ok()
                 .and_then(|s| s.parse().ok());
+        let photo_semantic_search_enabled = std::env::var("PHOTO_SEMANTIC_SEARCH_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
         let photo_video_analysis_enabled = std::env::var("PHOTO_VIDEO_ANALYSIS_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
@@ -767,6 +771,7 @@ impl Config {
             photo_derivative_generation_enabled,
             photo_heic_high_quality_enabled,
             photo_similarity_detection_enabled,
+            photo_semantic_search_enabled,
             photo_video_analysis_enabled,
             media_conversion_enabled,
             image_upscale_enabled,

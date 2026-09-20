@@ -15,6 +15,7 @@ mod faces;
 mod people;
 mod similarity;
 mod places;
+mod search;
 mod settings;
 mod sql;
 
@@ -29,6 +30,7 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
+pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
 
@@ -196,6 +198,15 @@ pub struct PhotoAssetQuery {
     pub media_type: Option<String>,
     pub q: Option<String>,
     pub file_uuids: Vec<String>,
+    /// Restrict to these assets, in addition to every other filter. The
+    /// unified search uses it to apply the filter bar to a fused candidate
+    /// set; the caller keeps its own ordering, since SQL returns rows in the
+    /// view's order and not the fusion's.
+    pub inos: Vec<i64>,
+    /// Zero-shot label keys (`common::photo_labels`). Several labels are OR
+    /// unless `label_match_all`.
+    pub labels: Vec<String>,
+    pub label_match_all: bool,
     pub camera: Option<String>,
     pub cameras: Vec<String>,
     pub camera_match_all: bool,

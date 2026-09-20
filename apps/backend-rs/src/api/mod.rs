@@ -46,6 +46,11 @@ pub struct ApiState {
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
     pub photo_similarity_tx:
         tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
+    /// Rebuilds of the photo vector points and the lexical index. Bounded and
+    /// lossy on purpose: every job is recomputable and the worker's startup
+    /// reconcile picks up whatever a full queue dropped.
+    pub photo_search_index_tx:
+        tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
@@ -232,6 +237,9 @@ pub async fn start_api_server(
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
     let (photo_similarity_tx, photo_similarity_rx) =
         tokio::sync::mpsc::channel(crate::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
+    let (photo_search_index_tx, photo_search_index_rx) = tokio::sync::mpsc::channel(
+        crate::workers::photo_search_index_worker::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY,
+    );
     tokio::spawn(
         crate::workers::photo_similarity_worker::start_photo_similarity_worker(
             photo_store.clone(),
@@ -246,6 +254,7 @@ pub async fn start_api_server(
         media_metadata_store,
         photo_store,
         photo_similarity_tx,
+        photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,
         admin_uids,
         oidc_admin_uids,
@@ -269,6 +278,16 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    // Spawned after the state exists because it needs the HTTP client and the
+    // endpoint table to reach the embedding worker, unlike the similarity
+    // worker which only touches SQLite.
+    tokio::spawn(
+        crate::workers::photo_search_index_worker::start_photo_search_index_worker(
+            state.clone(),
+            photo_search_index_rx,
+            photo_search_index_tx,
+        ),
+    );
     // 写真インデックスが有効なら、オブジェクトストレージ上の全メディアを起動時に
     // 照合する (イベント駆動の取りこぼし回復。photo root の登録は存在しない)
     tokio::spawn(photos::run_photo_index_scan(state.clone()));

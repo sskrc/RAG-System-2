@@ -188,13 +188,16 @@ impl QdrantClient {
         }
 
         // Every field a filter touches: `uuid` for delete / set_payload /
-        // scroll, and the two visibility hints the search pre-filters on.
-        // Without an index Qdrant still answers, it just scans.
+        // scroll, the two visibility hints the search pre-filters on, and
+        // `modality` for the photo path. Without an index Qdrant still
+        // answers, it just scans.
         for (field_name, field_schema) in [
             ("unit_index", "integer"),
             ("uuid", "keyword"),
             ("owner_uid", "integer"),
             ("acl_principals", "keyword"),
+            // Photo search asks this collection for image/video units only.
+            ("modality", "keyword"),
         ] {
             let index_payload = json!({
                 "field_name": field_name,

@@ -24,6 +24,9 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.photo_similarity_detection_enabled = cfg
         .photo_similarity_detection_enabled
         .unwrap_or(app.photo_similarity_detection_enabled);
+    app.photo_semantic_search_enabled = cfg
+        .photo_semantic_search_enabled
+        .unwrap_or(app.photo_semantic_search_enabled);
     app.photo_video_analysis_enabled = cfg
         .photo_video_analysis_enabled
         .unwrap_or(app.photo_video_analysis_enabled);
@@ -242,6 +245,10 @@ pub struct AiWorkerConfigResponse {
     pub yomitoku_ocr_enabled: bool,
     pub photo_face_detection_enabled: bool,
     pub photo_similarity_detection_enabled: bool,
+    /// The photo worker loads the image embedding model when either the
+    /// similarity detector or the semantic search needs it, so it has to see
+    /// both switches, not just the one that used to own the model.
+    pub photo_semantic_search_enabled: bool,
 }
 
 /// GET /api/v1/internal/ai/worker-config — AI feature switches for workers.
@@ -257,6 +264,7 @@ pub async fn get_ai_worker_config(
         yomitoku_ocr_enabled: app.yomitoku_ocr_enabled,
         photo_face_detection_enabled: app.photo_face_detection_enabled,
         photo_similarity_detection_enabled: app.photo_similarity_detection_enabled,
+        photo_semantic_search_enabled: app.photo_semantic_search_enabled,
     })
     .into_response()
 }
@@ -316,6 +324,7 @@ pub struct PatchConfig {
     pub photo_derivative_generation_enabled: Option<bool>,
     pub photo_heic_high_quality_enabled: Option<bool>,
     pub photo_similarity_detection_enabled: Option<bool>,
+    pub photo_semantic_search_enabled: Option<bool>,
     pub photo_video_analysis_enabled: Option<bool>,
     pub media_conversion_enabled: Option<bool>,
     pub image_upscale_enabled: Option<bool>,
@@ -431,6 +440,9 @@ pub async fn update_config(
     }
     if let Some(val) = payload.photo_heic_high_quality_enabled {
         cfg.photo_heic_high_quality_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_semantic_search_enabled {
+        cfg.photo_semantic_search_enabled = Some(val);
     }
     if let Some(val) = payload.photo_similarity_detection_enabled {
         cfg.photo_similarity_detection_enabled = Some(val);

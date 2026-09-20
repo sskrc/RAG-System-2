@@ -251,6 +251,9 @@
 ## 類似写真検出を有効にするか
 #PHOTO_SIMILARITY_DETECTION_ENABLED = "true"
 
+## 写真の意味検索 (CLIP テキスト→画像) を有効にするか
+#PHOTO_SEMANTIC_SEARCH_ENABLED = "true"
+
 ## 動画のフレーム解析を有効にするか
 #PHOTO_VIDEO_ANALYSIS_ENABLED = "true"
 
@@ -313,6 +316,9 @@
 
 ## Qdrant のコレクション名
 #RAG_COLLECTION_NAME = "rag_units_v3"
+
+## 写真の画像ベクトル用 Qdrant コレクション名
+#PHOTO_CLIP_COLLECTION_NAME = "photo_clip_v1"
 
 ## AIサービス (yomitoku/face/clip) のバインドアドレス
 #AI_WORKER_HOST = "127.0.0.1"
@@ -608,8 +614,14 @@
 ## 写真AI (face/clip) のデバイス選択ポリシー
 #PHOTO_AI_DEVICE_POLICY = "auto"
 
-## CLIP 埋め込みモデル
+## 画像埋め込みモデル (検索と類似判定で共用。変えたら全件索引し直す)
 #PHOTO_IMAGE_EMBEDDING_MODEL = "openai/clip-vit-base-patch32"
+
+## 画像埋め込みモデルの読み込みで trust_remote_code を許すか
+#PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE = "false"
+
+## ゼロショットラベルを付ける最小確率
+#PHOTO_LABEL_MIN_PROB = "0.15"
 
 ## 顔検出の入力解像度
 #PHOTO_FACE_DET_SIZE = "640"

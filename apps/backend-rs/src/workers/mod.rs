@@ -5,6 +5,7 @@ pub mod media_metadata_event_worker;
 pub mod photo_event_worker;
 pub mod photo_index_worker;
 pub mod photo_preview_worker;
+pub mod photo_search_index_worker;
 pub mod photo_similarity_worker;
 pub mod rag_event_worker;
 pub mod rag_reconcile_worker;

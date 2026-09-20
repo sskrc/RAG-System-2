@@ -218,6 +218,23 @@ CREATE TABLE media_frame_captions (
     source_mtime INTEGER NOT NULL DEFAULT -1
 );
 
+-- The vision caption for a still image, with the same fingerprint rule as the
+-- two tables above. Video frames go to media_frame_captions; this is the
+-- single caption a photo gets. It is stored for two reasons the Qdrant payload
+-- cannot serve: the lexical index (photo_search_fts) needs the text in SQL,
+-- and re-embedding with a different model must not re-run the vision model.
+-- `keywords_json` is the search-keyword line the caption prompt asks for,
+-- split into an array, or `[]` when the model did not produce one.
+CREATE TABLE media_image_captions (
+    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    caption_text TEXT NOT NULL,
+    caption_model TEXT NOT NULL DEFAULT '',
+    caption_provider TEXT NOT NULL DEFAULT '',
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    source_size INTEGER NOT NULL DEFAULT -1,
+    source_mtime INTEGER NOT NULL DEFAULT -1
+);
+
 ------------------------------------------------------------------------
 -- Photos
 ------------------------------------------------------------------------
@@ -235,6 +252,10 @@ CREATE TABLE photo_assets (
     geocode_cache_key     TEXT,
     image_embedding_model TEXT,
     image_embedding       BLOB,
+    -- The model whose vector is currently published to the photo vector
+    -- collection. NULL means "not published yet", which is what the startup
+    -- reconcile looks for after a dropped collection or a lost queue slot.
+    clip_published_model  TEXT,
     perceptual_hash       TEXT,
     photo_index_task_id   TEXT,
     has_faces             INTEGER NOT NULL DEFAULT 0 CHECK (has_faces IN (0, 1)),
@@ -254,6 +275,37 @@ CREATE INDEX idx_photo_assets_blob ON photo_assets(blob_id);
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
 CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
+-- The startup reconcile asks "which assets have a vector that was never
+-- published", so the partial index only carries the rows that can answer yes.
+CREATE INDEX idx_photo_assets_clip_unpublished ON photo_assets(ino)
+    WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL;
+
+-- Zero-shot labels scored against a fixed vocabulary with the same image
+-- vector the search uses (no vision model). `ino` matches photo_assets.ino.
+-- Rows are rewritten wholesale per asset, so there is no per-row timestamp.
+CREATE TABLE photo_asset_labels (
+    ino       INTEGER NOT NULL REFERENCES photo_assets(ino) ON DELETE CASCADE,
+    label_key TEXT    NOT NULL,
+    score     REAL    NOT NULL,
+    PRIMARY KEY (ino, label_key)
+) WITHOUT ROWID;
+CREATE INDEX idx_photo_asset_labels_label ON photo_asset_labels(label_key, ino);
+
+-- The lexical half of photo search: filename, path, place, camera, people,
+-- caption and OCR text for one asset, pre-tokenised by common::text_tokens
+-- (CJK character bigrams, Latin words whole) and joined by spaces.
+--
+-- unicode61 does not segment Japanese, and FTS5's own `trigram` tokeniser
+-- cannot match a two-character query at all -- `MATCH '東京'` returned nothing
+-- when it was measured on 2026-09-08, which is why the repo had no FTS table
+-- until now. Pre-tokenising into bigrams moves the segmentation decision into
+-- our code, where the query side can use the identical function, so a
+-- two-character query is a one-token phrase and matches.
+--
+-- `rowid` is the asset's ino: FTS5 gives a virtual table a rowid for free and
+-- deleting by it is an index lookup, while an UNINDEXED ino column would make
+-- every delete a table scan.
+CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, tokenize = 'unicode61');
 
 -- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
 -- LEFT JOINs keep assets listable even when their inode lives in another

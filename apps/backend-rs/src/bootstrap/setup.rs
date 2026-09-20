@@ -66,6 +66,8 @@ pub struct SetupPayload {
     #[serde(default = "default_true")]
     pub photo_similarity_detection_enabled: bool,
     #[serde(default = "default_true")]
+    pub photo_semantic_search_enabled: bool,
+    #[serde(default = "default_true")]
     pub photo_video_analysis_enabled: bool,
     #[serde(default = "default_true")]
     pub media_conversion_enabled: bool,
@@ -281,6 +283,7 @@ struct SetupDefaultsResponse {
     photo_derivative_generation_enabled: bool,
     photo_heic_high_quality_enabled: bool,
     photo_similarity_detection_enabled: bool,
+    photo_semantic_search_enabled: bool,
     photo_video_analysis_enabled: bool,
     media_conversion_enabled: bool,
     image_upscale_enabled: bool,
@@ -355,6 +358,7 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .photo_heic_high_quality_enabled
             .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED),
         photo_similarity_detection_enabled: cfg.photo_similarity_detection_enabled.unwrap_or(true),
+        photo_semantic_search_enabled: cfg.photo_semantic_search_enabled.unwrap_or(true),
         photo_video_analysis_enabled: cfg.photo_video_analysis_enabled.unwrap_or(true),
         media_conversion_enabled: cfg.media_conversion_enabled.unwrap_or(true),
         image_upscale_enabled: cfg.image_upscale_enabled.unwrap_or(true),

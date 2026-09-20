@@ -238,6 +238,7 @@ fn main() {
             config.photo_heic_high_quality_enabled = Some(payload.photo_heic_high_quality_enabled);
             config.photo_similarity_detection_enabled =
                 Some(payload.photo_similarity_detection_enabled);
+            config.photo_semantic_search_enabled = Some(payload.photo_semantic_search_enabled);
             config.photo_video_analysis_enabled = Some(payload.photo_video_analysis_enabled);
             config.media_conversion_enabled = Some(payload.media_conversion_enabled);
             config.image_upscale_enabled = Some(payload.image_upscale_enabled);

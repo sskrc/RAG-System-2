@@ -63,6 +63,7 @@ pub(super) async fn rag_search_impl(
             top_k,
             Some(profile),
             &projections,
+            None,
         )
         .await?;
         if let Some(obj) = result.stats.as_object_mut() {
@@ -81,6 +82,7 @@ pub(super) async fn rag_search_impl(
             query_match,
             top_k,
             &projections,
+            None,
         )
         .await?
     };
@@ -151,6 +153,11 @@ pub(super) async fn rag_search_impl(
     Ok(result)
 }
 
+/// The `modality` payload values a photo search may return. Without this the
+/// photo path pays for every document hit Qdrant ranks above a photo and then
+/// throws it away in Rust.
+pub(crate) const PHOTO_MODALITIES: &[&str] = &["image", "video"];
+
 /// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
 /// expansion included) and returns the ranked file UUIDs, so callers such as
 /// the photo explorer can map hits back to their own asset records.
@@ -206,6 +213,7 @@ pub(crate) async fn rag_search_photo_files(
             top_k,
             Some(profile),
             &projections,
+            Some(PHOTO_MODALITIES),
         )
         .await?
     } else {
@@ -216,6 +224,7 @@ pub(crate) async fn rag_search_photo_files(
             if query_match_all { "all" } else { "any" },
             top_k,
             &projections,
+            Some(PHOTO_MODALITIES),
         )
         .await?
     };
@@ -248,6 +257,7 @@ async fn search_units(
     top_k: usize,
     query_profile: Option<Value>,
     projections: &ProjectionCache,
+    modalities: Option<&[&str]>,
 ) -> Result<RagSearchResult, String> {
     let query_profile = query_profile.unwrap_or_else(|| build_query_profile(query_text, top_k));
     let normalized_query = normalize_whitespace(query_text);
@@ -309,7 +319,7 @@ async fn search_units(
             Vec::new()
         }
     };
-    let acl_prefilter = acl_prefilter(state, uid);
+    let acl_prefilter = search_prefilter(state, uid, modalities);
     let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
     for (variant, embedding) in search_variants.iter().zip(embeddings) {
         if searched_embeddings
@@ -465,6 +475,7 @@ async fn search_units_boolean(
     match_mode: &str,
     top_k: usize,
     projections: &ProjectionCache,
+    modalities: Option<&[&str]>,
 ) -> Result<RagSearchResult, String> {
     let normalized_queries = dedupe_strings(
         queries
@@ -474,11 +485,12 @@ async fn search_units_boolean(
             .collect(),
     );
     if normalized_queries.is_empty() {
-        return search_units(state, uid, "", top_k, None, projections).await;
+        return search_units(state, uid, "", top_k, None, projections, modalities).await;
     }
     if normalized_queries.len() == 1 {
         let mut result =
-            search_units(state, uid, &normalized_queries[0], top_k, None, projections).await?;
+            search_units(state, uid, &normalized_queries[0], top_k, None, projections, modalities)
+                .await?;
         if let Some(obj) = result.stats.as_object_mut() {
             obj.insert("queries".to_string(), json!(normalized_queries));
             obj.insert(
@@ -509,6 +521,7 @@ async fn search_units_boolean(
                 candidate_top_k,
                 Some(profile),
                 projections,
+                modalities,
             )
             .await?,
         );
@@ -868,119 +881,55 @@ fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
     dot / (norm_a.sqrt() * norm_b.sqrt())
 }
 
-/// Narrow the vector search to points the caller could plausibly see.
+/// Narrow the vector search to points the caller could plausibly see, and to
+/// the modalities the caller asked about.
 ///
 /// Visibility used to be decided only *after* Qdrant returned `limit` hits
 /// (`resolve_current_projection` drops the rest), so a user with access to a
 /// small slice of the corpus could have their whole candidate set discarded
 /// and come back with nothing (remaining.md 7).
 ///
-/// The filter is deliberately permissive and is **not** the authority:
+/// The ACL half is deliberately permissive and is **not** the authority:
 /// `resolve_current_projection` still checks every surviving hit. It only has
 /// to avoid excluding something visible, hence the `should` (OR) shape and the
 /// `is_empty` arm, which lets points indexed before these payload keys existed
 /// through to the post-filter as before. Callers whose visibility this cannot
-/// express — admins, and the physical-storage ACL bypass — get no filter.
-fn acl_prefilter(state: &Arc<ApiState>, uid: u32) -> Option<Value> {
-    if state.is_admin_uid(uid) || crate::api::util::physical_storage_acl_bypass_enabled() {
-        return None;
+/// express — admins, and the physical-storage ACL bypass — get no ACL arm.
+///
+/// The modality half is an ordinary `must`: a photo search that does not send
+/// it pays for every document hit Qdrant returns and then discards it in Rust.
+/// The two are nested rather than flattened so the meaning does not depend on
+/// how Qdrant combines a sibling `must` and `should`.
+fn search_prefilter(state: &Arc<ApiState>, uid: u32, modalities: Option<&[&str]>) -> Option<Value> {
+    let acl = (!state.is_admin_uid(uid)
+        && !crate::api::util::physical_storage_acl_bypass_enabled())
+    .then(|| crate::common::qdrant::acl_prefilter(uid, true));
+    let modality = modalities.filter(|values| !values.is_empty()).map(|values| {
+        json!({ "key": "modality", "match": { "any": values } })
+    });
+    match (acl, modality) {
+        (None, None) => None,
+        (Some(acl), None) => Some(acl),
+        (None, Some(modality)) => Some(json!({ "must": [modality] })),
+        (Some(acl), Some(modality)) => Some(json!({ "must": [modality, acl] })),
     }
-    Some(json!({
-        "should": [
-            { "key": "acl_principals", "match": { "any": [uid.to_string(), "*"] } },
-            { "key": "owner_uid", "match": { "value": uid as u64 } },
-            { "is_empty": { "key": "acl_principals" } },
-        ]
-    }))
 }
 
+/// Ask the RAG collection for the nearest units to `vector`.
 async fn qdrant_query_points(
     state: &Arc<ApiState>,
     vector: Vec<f64>,
     limit: usize,
     filter: Option<Value>,
 ) -> Result<Vec<Value>, String> {
-    let collection = crate::common::qdrant::collection_name();
-    let base_url = crate::common::qdrant::url();
-    let query_url = format!(
-        "{}/collections/{}/points/query",
-        base_url.trim_end_matches('/'),
-        collection
-    );
-    let mut query_body = json!({
-        "query": vector,
-        "limit": limit,
-        "with_payload": true,
-        "with_vector": false,
-    });
-    if let (Some(filter), Some(body)) = (filter.clone(), query_body.as_object_mut()) {
-        body.insert("filter".to_string(), filter);
-    }
-    match post_qdrant(state, &query_url, &query_body).await {
-        Ok(points) => return Ok(points),
-        Err(error) if error.contains("HTTP 404") || error.contains("HTTP 405") => {}
-        Err(error) => return Err(error),
-    }
-
-    let search_url = format!(
-        "{}/collections/{}/points/search",
-        base_url.trim_end_matches('/'),
-        collection
-    );
-    let mut search_body = json!({
-        "vector": query_body.get("query").cloned().unwrap_or_else(|| json!([])),
-        "limit": limit,
-        "with_payload": true,
-        "with_vector": false,
-    });
-    if let (Some(filter), Some(body)) = (filter, search_body.as_object_mut()) {
-        body.insert("filter".to_string(), filter);
-    }
-    post_qdrant(state, &search_url, &search_body).await
-}
-
-/// Qdrant answers vector searches in milliseconds; anything near this bound
-/// means the service is wedged, and a search must never hang a chat request.
-const QDRANT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
-async fn post_qdrant(state: &Arc<ApiState>, url: &str, body: &Value) -> Result<Vec<Value>, String> {
-    let mut request = state
-        .ai_client
-        .post(url)
-        .json(body)
-        .timeout(QDRANT_REQUEST_TIMEOUT);
-    if let Some(api_key) = crate::common::qdrant::api_key() {
-        request = request.header("api-key", api_key);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("Qdrant request failed: {error}"))?;
-    let status = response.status();
-    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        let detail = payload
-            .get("status")
-            .or_else(|| payload.get("error"))
-            .map(Value::to_string)
-            .unwrap_or_default();
-        return Err(format!("Qdrant search failed: HTTP {status}: {detail}"));
-    }
-    parse_qdrant_points(&payload)
-}
-
-fn parse_qdrant_points(payload: &Value) -> Result<Vec<Value>, String> {
-    if let Some(points) = payload
-        .get("result")
-        .and_then(|result| result.get("points"))
-        .and_then(Value::as_array)
-    {
-        return Ok(points.clone());
-    }
-    if let Some(points) = payload.get("result").and_then(Value::as_array) {
-        return Ok(points.clone());
-    }
-    Err("Qdrant returned an unexpected search response".to_string())
+    crate::common::qdrant::query_points(
+        &state.ai_client,
+        &crate::common::qdrant::collection_name(),
+        json!(vector),
+        limit,
+        filter,
+    )
+    .await
 }
 
 fn embedding_native_model(state: &Arc<ApiState>) -> String {
@@ -1507,6 +1456,9 @@ fn photo_person_has_visible_assets(
             media_type: None,
             q: None,
             file_uuids: Vec::new(),
+            inos: Vec::new(),
+            labels: Vec::new(),
+            label_match_all: false,
             camera: None,
             cameras: Vec::new(),
             camera_match_all: false,
@@ -1690,67 +1642,13 @@ fn lexical_score(query: &str, payload: &Value) -> f64 {
 
 /// Lexical tokens for `lexical_score` / `determine_match_reason`.
 ///
-/// Whitespace/punctuation splitting alone leaves a Japanese phrase as a single
-/// token (`char::is_alphanumeric` is true for kanji and kana), so lexical
-/// scoring degraded to "whole phrase present or not". CJK runs are therefore
-/// expanded into character bi-grams; Latin/digit runs stay whole words.
+/// The splitting itself lives in `common::text_tokens` because the photo
+/// lexical index has to agree with it exactly: what it stores and what it
+/// searches for are produced by the same functions.
 fn tokenize_query(text: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    for word in text.to_lowercase().split(|ch: char| {
-        !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':' | '@' | '#'))
-    }) {
-        if word.is_empty() {
-            continue;
-        }
-        let mut run: Vec<char> = Vec::new();
-        let mut run_is_cjk = false;
-        let flush = |run: &mut Vec<char>, run_is_cjk: bool, tokens: &mut Vec<String>| {
-            if run.is_empty() {
-                return;
-            }
-            if run_is_cjk {
-                if run.len() == 1 {
-                    // A lone kanji ("山") still matters in Japanese; kana alone does not.
-                    if is_han(run[0]) {
-                        tokens.push(run.iter().collect());
-                    }
-                } else {
-                    tokens.extend(run.windows(2).map(|pair| pair.iter().collect::<String>()));
-                }
-            } else if run.len() >= 2 {
-                tokens.push(run.iter().collect());
-            }
-            run.clear();
-        };
-        for ch in word.chars() {
-            let cjk = is_cjk(ch);
-            if !run.is_empty() && cjk != run_is_cjk {
-                flush(&mut run, run_is_cjk, &mut tokens);
-            }
-            run_is_cjk = cjk;
-            run.push(ch);
-        }
-        flush(&mut run, run_is_cjk, &mut tokens);
-    }
-    dedupe_strings(tokens)
+    crate::common::text_tokens::unique_tokens(text)
 }
 
-fn is_han(ch: char) -> bool {
-    matches!(ch as u32,
-        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F)
-}
-
-fn is_cjk(ch: char) -> bool {
-    is_han(ch)
-        || matches!(ch as u32,
-            0x3040..=0x309F   // hiragana
-            | 0x30A0..=0x30FF // katakana
-            | 0x31F0..=0x31FF // katakana phonetic extensions
-            | 0xFF66..=0xFF9F // half-width katakana
-            | 0x3005..=0x3007 // 々 〆 〇
-            | 0xAC00..=0xD7AF // hangul syllables
-        )
-}
 
 fn unit_search_weight(payload: &Value) -> f64 {
     let role = field_string(payload, "search_role")
@@ -2183,27 +2081,7 @@ mod tests {
         assert_eq!(value_usize(profile.get("candidate_limit"), 0), 800);
     }
 
-    #[test]
-    fn tokenize_query_splits_japanese_into_character_bigrams() {
-        let tokens = tokenize_query("会議の議事録の場所");
-        assert_eq!(
-            tokens,
-            vec!["会議", "議の", "の議", "議事", "事録", "録の", "の場", "場所"]
-        );
-    }
-
-    #[test]
-    fn tokenize_query_keeps_latin_words_whole_and_mixes_scripts() {
-        let tokens = tokenize_query("iPhone15 の写真 report_2024.pdf");
-        assert_eq!(tokens, vec!["iphone15", "の写", "写真", "report_2024.pdf"]);
-    }
-
-    #[test]
-    fn tokenize_query_keeps_a_lone_kanji_but_drops_lone_kana() {
-        assert_eq!(tokenize_query("山"), vec!["山"]);
-        assert!(tokenize_query("の").is_empty());
-        assert!(tokenize_query("a").is_empty());
-    }
+    // The tokeniser's own cases moved to `common::text_tokens` with it.
 
     #[test]
     fn lexical_score_is_graded_for_japanese_queries() {

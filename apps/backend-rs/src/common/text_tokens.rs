@@ -1,0 +1,189 @@
+//! Splitting Japanese-and-Latin text the same way everywhere.
+//!
+//! Whitespace and punctuation alone leave a Japanese phrase as one token
+//! (`char::is_alphanumeric` is true for kanji and kana), so any matcher built
+//! on them degrades to "whole phrase present or not". CJK runs are expanded
+//! into character bi-grams; Latin and digit runs stay whole words.
+//!
+//! Two consumers share this: the lexical half of the RAG scorer, which wants
+//! a deduplicated bag of tokens, and the photo lexical index, which wants the
+//! ordered stream so that a bi-gram *phrase* still matches. They must agree,
+//! because `photo_search_fts` stores what [`fts_document`] produces and is
+//! queried with what [`fts_match_query`] produces from the user's words.
+
+/// Ordered tokens, duplicates kept.
+///
+/// Order and repetition matter to the FTS index: "東京タワー 東京駅" has to
+/// keep the second 東京 or the phrase `"東京 京駅"` no longer sits on
+/// consecutive positions and the query for 東京駅 misses.
+pub fn tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in text.to_lowercase().split(|ch: char| {
+        !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':' | '@' | '#'))
+    }) {
+        if word.is_empty() {
+            continue;
+        }
+        push_word_tokens(word, &mut out);
+    }
+    out
+}
+
+/// Tokens with duplicates removed, order of first appearance kept.
+pub fn unique_tokens(text: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    tokens(text)
+        .into_iter()
+        .filter(|token| seen.insert(token.clone()))
+        .collect()
+}
+
+/// The text to store in `photo_search_fts.grams` for one asset.
+///
+/// FTS5's `unicode61` tokeniser does not segment Japanese and its `trigram`
+/// tokeniser cannot match a two-character query at all (measured 2026-09-08:
+/// `MATCH '東京'` returned nothing), so the segmentation happens here and the
+/// index only ever sees space-separated tokens.
+pub fn fts_document(text: &str) -> String {
+    tokens(text).join(" ")
+}
+
+/// The `MATCH` expression for a user's query, or `None` when nothing in it is
+/// searchable (a lone kana, a single Latin letter, punctuation only).
+///
+/// Each whitespace-separated word becomes one quoted phrase so its bi-grams
+/// must appear consecutively, and the words are ANDed. A double quote can
+/// never appear inside a token — it is a separator for [`tokens`] — but it is
+/// stripped anyway so a crafted query cannot break out of the phrase.
+pub fn fts_match_query(query: &str) -> Option<String> {
+    let mut phrases = Vec::new();
+    for word in query.split_whitespace() {
+        let word_tokens: Vec<String> = tokens(word)
+            .into_iter()
+            .map(|token| token.replace('"', ""))
+            .filter(|token| !token.is_empty())
+            .collect();
+        if word_tokens.is_empty() {
+            continue;
+        }
+        phrases.push(format!("\"{}\"", word_tokens.join(" ")));
+    }
+    if phrases.is_empty() {
+        return None;
+    }
+    Some(phrases.join(" AND "))
+}
+
+fn push_word_tokens(word: &str, out: &mut Vec<String>) {
+    let mut run: Vec<char> = Vec::new();
+    let mut run_is_cjk = false;
+    for ch in word.chars() {
+        let cjk = is_cjk(ch);
+        if !run.is_empty() && cjk != run_is_cjk {
+            flush_run(&mut run, run_is_cjk, out);
+        }
+        run_is_cjk = cjk;
+        run.push(ch);
+    }
+    flush_run(&mut run, run_is_cjk, out);
+}
+
+fn flush_run(run: &mut Vec<char>, run_is_cjk: bool, out: &mut Vec<String>) {
+    if run.is_empty() {
+        return;
+    }
+    if run_is_cjk {
+        if run.len() == 1 {
+            // A lone kanji ("山") still matters in Japanese; kana alone does not.
+            if is_han(run[0]) {
+                out.push(run.iter().collect());
+            }
+        } else {
+            out.extend(run.windows(2).map(|pair| pair.iter().collect::<String>()));
+        }
+    } else if run.len() >= 2 {
+        out.push(run.iter().collect());
+    }
+    run.clear();
+}
+
+pub fn is_han(ch: char) -> bool {
+    matches!(ch as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F)
+}
+
+pub fn is_cjk(ch: char) -> bool {
+    is_han(ch)
+        || matches!(ch as u32,
+            0x3040..=0x309F   // hiragana
+            | 0x30A0..=0x30FF // katakana
+            | 0x31F0..=0x31FF // katakana phonetic extensions
+            | 0xFF66..=0xFF9F // half-width katakana
+            | 0x3005..=0x3007 // 々 〆 〇
+            | 0xAC00..=0xD7AF // hangul syllables
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn japanese_is_split_into_character_bigrams() {
+        assert_eq!(
+            unique_tokens("会議の議事録の場所"),
+            vec!["会議", "議の", "の議", "議事", "事録", "録の", "の場", "場所"]
+        );
+    }
+
+    #[test]
+    fn latin_words_stay_whole_and_scripts_can_mix() {
+        assert_eq!(
+            unique_tokens("iPhone15 の写真 report_2024.pdf"),
+            vec!["iphone15", "の写", "写真", "report_2024.pdf"]
+        );
+    }
+
+    #[test]
+    fn a_lone_kanji_survives_but_a_lone_kana_does_not() {
+        assert_eq!(unique_tokens("山"), vec!["山"]);
+        assert!(unique_tokens("の").is_empty());
+        assert!(unique_tokens("a").is_empty());
+    }
+
+    #[test]
+    fn the_document_stream_keeps_repeats_so_phrases_stay_consecutive() {
+        // Deduplicating here would drop the second 東京 and leave 京駅 sitting
+        // next to ワー, so the phrase for 東京駅 would no longer match.
+        let document = fts_document("東京タワー 東京駅");
+        assert_eq!(document, "東京 京タ タワ ワー 東京 京駅");
+        let query = fts_match_query("東京駅").unwrap();
+        assert_eq!(query, "\"東京 京駅\"");
+    }
+
+    #[test]
+    fn each_word_becomes_its_own_anded_phrase() {
+        assert_eq!(fts_match_query("東京 夜景").unwrap(), "\"東京\" AND \"夜景\"");
+        assert_eq!(fts_match_query("IMG_0001.jpg").unwrap(), "\"img_0001.jpg\"");
+        assert_eq!(
+            fts_match_query("渋谷区 神南").unwrap(),
+            "\"渋谷 谷区\" AND \"神南\""
+        );
+    }
+
+    #[test]
+    fn an_unsearchable_query_has_no_expression() {
+        assert!(fts_match_query("の").is_none());
+        assert!(fts_match_query("  ").is_none());
+        assert!(fts_match_query("!!").is_none());
+    }
+
+    #[test]
+    fn quotes_cannot_escape_the_phrase() {
+        // The quote is a token separator, so it never reaches a phrase body;
+        // the assertion guards that property rather than the exact output.
+        let expression = fts_match_query("東京\" OR \"夜景").unwrap();
+        assert_eq!(expression.matches('"').count() % 2, 0, "{expression}");
+        assert!(!expression.contains("\"\""), "{expression}");
+    }
+}

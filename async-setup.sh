@@ -238,6 +238,7 @@ PHOTO_PREVIEW_MAX_EDGE|cba|1280|プレビュー画像の最大辺ピクセル (S
 PHOTO_PREVIEW_WEBP_QUALITY|cba|80|プレビュー WebP の品質
 PHOTO_PREVIEW_VIDEO_CRF|cba|80|動画プレビューの品質
 PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
+PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
 PHOTO_VIDEO_ANALYSIS_ENABLED|cba|true|動画のフレーム解析を有効にするか
 PHOTO_PREVIEW_WORKERS|cb||プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
 PHOTO_PREVIEW_CACHE_DIR|cb|/tmp/rag_photo_previews|プレビュー派生画像のフォールバック置き場
@@ -259,6 +260,7 @@ FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabor
 QDRANT_URL|cb|http://127.0.0.1:6333|Qdrant の接続URL
 QDRANT_API_KEY|cb||Qdrant の APIキー (空=認証なし)
 RAG_COLLECTION_NAME|cb|rag_units_v3|Qdrant のコレクション名
+PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
 AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
 AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
 AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得する pip インデックス (auto=GPUから自動判定)
@@ -357,7 +359,9 @@ SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た 
 SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
 SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
-PHOTO_IMAGE_EMBEDDING_MODEL|ca|openai/clip-vit-base-patch32|CLIP 埋め込みモデル
+PHOTO_IMAGE_EMBEDDING_MODEL|cba|openai/clip-vit-base-patch32|画像埋め込みモデル (検索と類似判定で共用。変えたら全件索引し直す)
+PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの読み込みで trust_remote_code を許すか
+PHOTO_LABEL_MIN_PROB|cb|0.15|ゼロショットラベルを付ける最小確率
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
 AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか

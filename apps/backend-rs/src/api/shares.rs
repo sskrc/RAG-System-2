@@ -2499,6 +2499,9 @@ pub async fn list_public_photo_assets(
             media_type: query.media_type,
             q: query.q,
             file_uuids: Vec::new(),
+            inos: Vec::new(),
+            labels: Vec::new(),
+            label_match_all: false,
             camera: query.camera,
             cameras: Vec::new(),
             camera_match_all: false,
@@ -2740,6 +2743,9 @@ pub async fn search_public_photo_assets(
             media_type: payload.media_type,
             q: payload.query,
             file_uuids: Vec::new(),
+            inos: Vec::new(),
+            labels: Vec::new(),
+            label_match_all: false,
             camera: payload.camera,
             cameras: payload.cameras,
             camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
@@ -3843,6 +3849,7 @@ mod public_share_access_tests {
             Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
         let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
         let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
+        let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
         let config_dir = std::env::temp_dir().join(format!(
             "rag-share-test-{}-{}",
             std::process::id(),
@@ -3861,6 +3868,7 @@ mod public_share_access_tests {
             ),
             photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
             photo_similarity_tx,
+            photo_search_index_tx,
             task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(
                 crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap(),
             ))),

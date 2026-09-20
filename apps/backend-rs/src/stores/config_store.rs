@@ -108,6 +108,7 @@ impl ConfigStore {
             photo_derivative_generation_enabled: get_b("photo_derivative_generation_enabled"),
             photo_heic_high_quality_enabled: get_b("photo_heic_high_quality_enabled"),
             photo_similarity_detection_enabled: get_b("photo_similarity_detection_enabled"),
+            photo_semantic_search_enabled: get_b("photo_semantic_search_enabled"),
             photo_video_analysis_enabled: get_b("photo_video_analysis_enabled"),
             media_conversion_enabled: get_b("media_conversion_enabled"),
             image_upscale_enabled: get_b("image_upscale_enabled"),
@@ -217,6 +218,10 @@ impl ConfigStore {
             config
                 .photo_similarity_detection_enabled
                 .map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_semantic_search_enabled",
+            config.photo_semantic_search_enabled.map(|b| b.to_string()),
         )?;
         // The old Photo RAG switch is intentionally removed: RAG image/OCR
         // indexing follows the AI Image/OCR settings, not Photo Explorer.
