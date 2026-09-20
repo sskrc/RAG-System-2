@@ -2634,7 +2634,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             >
                                 {availableChatModels.map((model) => (
                                     <option key={model.id} value={model.id}>
-                                        {model.label}{model.caption ? ' · RAG' : ''}
+                                        {model.label}
                                     </option>
                                 ))}
                             </select>

@@ -90,7 +90,8 @@ pub struct AiEndpoint {
     /// get a deterministic id from service, url and model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// LLM rows: display name. Empty = `model @ host`.
+    /// LLM rows: display name. Empty = `model @ group` (the group names the
+    /// backend the row runs on: gpu1, remote1, cloud, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// LLM rows: use this model for RAG index captions (several may be
@@ -146,20 +147,6 @@ impl AiEndpoint {
 
     pub fn is_llm(&self) -> bool {
         is_llm_service(&self.service)
-    }
-
-    /// Host part of the url, for default labels.
-    pub fn host(&self) -> String {
-        let without_scheme = self
-            .url
-            .split_once("://")
-            .map(|(_, rest)| rest)
-            .unwrap_or(&self.url);
-        without_scheme
-            .split('/')
-            .next()
-            .unwrap_or(without_scheme)
-            .to_string()
     }
 
     /// The key to send to an `openai` row: the row's own, else the
@@ -297,7 +284,7 @@ impl LlmModel {
             label: endpoint
                 .label
                 .clone()
-                .unwrap_or_else(|| format!("{model} @ {}", endpoint.host())),
+                .unwrap_or_else(|| format!("{model} @ {}", endpoint.group)),
             model,
             caption: endpoint.caption,
             chat_default: endpoint.chat_default,
@@ -950,7 +937,7 @@ mod ai_endpoint_tests {
                 .collect::<Vec<_>>(),
             vec!["llava:7b"]
         );
-        assert_eq!(models[0].label, "gemma4:e4b @ 127.0.0.1:11434");
+        assert_eq!(models[0].label, "gemma4:e4b @ gpu1");
         assert_eq!(models[2].label, "local vl");
         assert_eq!(models[2].temperature, None, "blank = do not send");
         assert_eq!(models[0].temperature, Some(0.2));

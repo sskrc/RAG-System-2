@@ -895,7 +895,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   type="text"
                                   className="glass-input"
                                   value={entry.label || ''}
-                                  placeholder={ai('endpointLabelPlaceholder', 'Display name (optional)')}
+                                  placeholder={entry.model ? `${entry.model} @ ${entry.group || 'gpu1'}` : ai('endpointLabelPlaceholder', 'Display name (optional)')}
                                   disabled={disableAiChildren}
                                   onChange={(e) => {
                                     const value = e.target.value;
