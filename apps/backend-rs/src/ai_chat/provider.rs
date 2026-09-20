@@ -1,26 +1,25 @@
-//! Which LLM serves this chat turn: Ollama's native API or an
-//! OpenAI-compatible server (openai-compatible-chat-provider-2026-09-19.md).
+//! Which LLM serves this chat turn (llm-model-rows-2026-09-20.md).
 //!
-//! Everything in the agent loop that used to call `ollama_*` directly goes
-//! through here, so the loop itself stays provider-neutral. The Ollama
-//! implementations keep their names in `ollama.rs` / `attachments.rs`; the
-//! OpenAI ones live in `openai.rs`.
+//! The endpoint table holds one row per (endpoint, model). The chat turn
+//! names a row by `model_id`, or falls back to the `chat_default` row; the
+//! row decides the API family (Ollama native or OpenAI-compatible), the URL,
+//! the credential and the GPU group. Everything in the agent loop that used
+//! to call `ollama_*` directly goes through here, so the loop itself stays
+//! provider-neutral. The Ollama implementations keep their names in
+//! `ollama.rs` / `attachments.rs`; the OpenAI ones live in `openai.rs`.
 
 use super::*;
-use crate::common::app_config::AppConfig;
-use crate::common::config::{chat_endpoint, LlmProvider};
+use crate::common::config::{
+    caption_models, default_chat_model, find_llm_model, llm_models, resolve_ai_endpoints,
+    LlmModel, LlmProvider, DEFAULT_AI_ENDPOINT_GROUP,
+};
 use crate::common::openai_compat as oai;
 
 #[derive(Debug, Clone)]
 pub(super) struct OpenAiConfig {
     pub(super) endpoint: oai::Endpoint,
-    /// Resource group of the endpoint row (`cloud` for a hosted API, the GPU
-    /// group for a local llama-server).
-    pub(super) group: String,
     pub(super) chat_model: String,
-    /// Resolved: the configured vision model, else the chat model.
-    pub(super) vision_model: String,
-    /// `None` when the operator blanked `openai_temperature`.
+    /// `None` when the row blanks `temperature`.
     pub(super) temperature: Option<f64>,
 }
 
@@ -30,79 +29,77 @@ pub(super) enum ChatBackend {
     OpenAi(OpenAiConfig),
 }
 
-impl ChatBackend {
-    pub(super) fn chat_model(&self) -> &str {
-        match self {
-            Self::Ollama(cfg) => &cfg.chat_model,
-            Self::OpenAi(cfg) => &cfg.chat_model,
-        }
-    }
-
-    /// Resource group the chat turn claims priority on. A hosted API sits in
-    /// its own group, so the claim then pauses nothing.
-    pub(super) fn group(&self) -> &str {
-        match self {
-            Self::Ollama(cfg) => &cfg.group,
-            Self::OpenAi(cfg) => &cfg.group,
-        }
-    }
-}
-
-pub(super) fn openai_config_from_app(app: &AppConfig) -> OpenAiConfig {
-    let row = chat_endpoint(Some(&app.ai_endpoints), LlmProvider::OpenAi);
-    let chat_model = app.openai_chat_model.trim().to_string();
-    let vision_model = {
-        let configured = app.openai_vision_model.trim();
-        if configured.is_empty() {
-            chat_model.clone()
-        } else {
-            configured.to_string()
-        }
-    };
-    let temperature = {
-        let text = app.openai_temperature.trim();
-        if text.is_empty() {
-            None
-        } else {
-            text.parse::<f64>().ok()
-        }
-    };
-    OpenAiConfig {
-        endpoint: oai::Endpoint::from_ai_endpoint(&row),
-        group: row.group,
-        chat_model,
-        vision_model,
-        temperature,
-    }
-}
-
-pub(super) fn resolve_chat_backend(state: &ApiState) -> ChatBackend {
+/// Every LLM row with a model, in table order (what the chat switcher lists).
+pub(super) fn chat_models(state: &ApiState) -> Vec<LlmModel> {
     let app = crate::api::config::resolve_app_config(state);
-    match LlmProvider::parse(Some(&app.ai_chat_provider)) {
-        LlmProvider::Ollama => ChatBackend::Ollama(ollama_config(state)),
-        LlmProvider::OpenAi => ChatBackend::OpenAi(openai_config_from_app(&app)),
+    llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)))
+}
+
+/// The row a turn runs on: the one named by `model_id` when it still exists,
+/// else the `chat_default` row (else the first row). `None` only when the
+/// table has no LLM row with a model.
+pub(super) fn selected_chat_model(state: &ApiState, model_id: Option<&str>) -> Option<LlmModel> {
+    let models = chat_models(state);
+    model_id
+        .and_then(|id| find_llm_model(&models, id).cloned())
+        .or_else(|| default_chat_model(&models).cloned())
+}
+
+pub(super) fn backend_for(row: &LlmModel) -> ChatBackend {
+    match row.provider {
+        LlmProvider::Ollama => ChatBackend::Ollama(ollama_config_for(row)),
+        LlmProvider::OpenAi => ChatBackend::OpenAi(OpenAiConfig {
+            endpoint: oai::Endpoint {
+                base_url: row.url.trim_end_matches('/').to_string(),
+                api_key: row.api_key.clone(),
+            },
+            chat_model: row.model.clone(),
+            temperature: row.temperature,
+        }),
     }
+}
+
+pub(super) fn no_chat_model_error() -> String {
+    "no chat model is configured: add an ollama or openai row with a model to the AI service endpoints"
+        .to_string()
+}
+
+pub(super) fn resolve_chat_backend(
+    state: &ApiState,
+    model_id: Option<&str>,
+) -> Result<ChatBackend, String> {
+    selected_chat_model(state, model_id)
+        .map(|row| backend_for(&row))
+        .ok_or_else(no_chat_model_error)
+}
+
+/// GPU group of the selected chat row (the default group when there is no
+/// row at all, which is also what the batch workers assume).
+pub(super) fn chat_group(state: &ApiState, model_id: Option<&str>) -> String {
+    selected_chat_model(state, model_id)
+        .map(|row| row.group)
+        .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
 }
 
 /// One model step of the agent loop.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn chat_once(
     state: &ApiState,
+    backend: &ChatBackend,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
-    model: String,
     stream: bool,
     content_tx: Option<&mpsc::Sender<Value>>,
     thinking_tx: Option<&mpsc::Sender<Value>>,
     thinking_step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    match resolve_chat_backend(state) {
-        ChatBackend::Ollama(_) => {
+    match backend {
+        ChatBackend::Ollama(cfg) => {
             ollama_chat_once(
                 state,
+                cfg,
                 messages,
                 tools,
-                model,
                 stream,
                 content_tx,
                 thinking_tx,
@@ -112,10 +109,10 @@ pub(super) async fn chat_once(
         }
         ChatBackend::OpenAi(cfg) => {
             openai_chat_once(
-                &cfg,
+                cfg,
                 messages,
                 tools,
-                &model,
+                &cfg.chat_model,
                 stream,
                 content_tx,
                 thinking_tx,
@@ -126,44 +123,110 @@ pub(super) async fn chat_once(
     }
 }
 
-/// Whether the chat model itself takes images (so tool results can attach
-/// them directly instead of captioning first).
-pub(super) async fn chat_model_supports_images(state: &ApiState) -> bool {
-    match resolve_chat_backend(state) {
-        ChatBackend::Ollama(_) => ollama_chat_model_supports_images(state).await,
-        ChatBackend::OpenAi(cfg) => {
-            let model = cfg.chat_model.trim();
-            !model.is_empty() && openai_model_supports_images(&cfg, model).await
+/// Whether `row`'s model takes images: Ollama says so in `/api/show`,
+/// llama-server in `/props`, a hosted API by its model name. Both lookups
+/// are cached for a minute.
+pub(super) async fn model_supports_images(state: &ApiState, row: &LlmModel) -> bool {
+    match backend_for(row) {
+        ChatBackend::Ollama(cfg) => {
+            ollama_model_supports_images(&state.ai_client, &cfg.base_url, &cfg.chat_model).await
         }
+        ChatBackend::OpenAi(cfg) => openai_model_supports_images(&cfg, &cfg.chat_model).await,
     }
 }
 
-/// The model to caption an image with: the chat model when it takes images,
-/// else the configured vision model.
-pub(super) async fn resolve_image_model(state: &ApiState) -> Result<String, String> {
-    match resolve_chat_backend(state) {
-        ChatBackend::Ollama(_) => resolve_ollama_image_model(state).await,
-        ChatBackend::OpenAi(cfg) => resolve_openai_image_model(&cfg).await,
+/// Whether the chat model itself takes images (so tool results can attach
+/// them directly instead of captioning first).
+pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Option<&str>) -> bool {
+    match selected_chat_model(state, model_id) {
+        Some(row) => model_supports_images(state, &row).await,
+        None => false,
     }
+}
+
+/// The row to caption an image with: the selected chat row when it takes
+/// images, else the first RAG-index (`caption`) row that does, else any row
+/// that does. The caption rows come first because the admin already vetted
+/// them as vision models.
+pub(super) async fn resolve_image_model(
+    state: &ApiState,
+    model_id: Option<&str>,
+) -> Result<LlmModel, String> {
+    let models = chat_models(state);
+    if models.is_empty() {
+        return Err(no_chat_model_error());
+    }
+    let selected = model_id
+        .and_then(|id| find_llm_model(&models, id).cloned())
+        .or_else(|| default_chat_model(&models).cloned());
+    let mut candidates: Vec<LlmModel> = Vec::new();
+    if let Some(row) = selected {
+        candidates.push(row);
+    }
+    for row in caption_models(&models) {
+        if !candidates.iter().any(|seen| seen.id == row.id) {
+            candidates.push(row.clone());
+        }
+    }
+    for row in &models {
+        if !candidates.iter().any(|seen| seen.id == row.id) {
+            candidates.push(row.clone());
+        }
+    }
+    for row in &candidates {
+        if model_supports_images(state, row).await {
+            return Ok(row.clone());
+        }
+    }
+    Err(format!(
+        "no configured model accepts image input (tried {})",
+        candidates
+            .iter()
+            .map(|row| row.model.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 pub(super) async fn analyze_image(
     state: &ApiState,
-    model: &str,
+    row: &LlmModel,
     bytes: &[u8],
     mime: &str,
     query_text: &str,
 ) -> Result<String, String> {
-    match resolve_chat_backend(state) {
-        ChatBackend::Ollama(_) => {
-            analyze_image_with_ollama(state, model, bytes, mime, query_text).await
+    match backend_for(row) {
+        ChatBackend::Ollama(cfg) => {
+            analyze_image_with_ollama(state, &cfg.base_url, &cfg.chat_model, bytes, mime, query_text)
+                .await
         }
         ChatBackend::OpenAi(cfg) => {
             let prompt = format!(
                 "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {}",
                 trim_text(query_text, 400)
             );
-            openai_analyze_image(&cfg, model, bytes, mime, &prompt).await
+            openai_analyze_image(&cfg, &cfg.chat_model, bytes, mime, &prompt).await
         }
     }
+}
+
+/// The chat switcher's view of the table, for `/ai/status`.
+pub(super) fn chat_models_json(models: &[LlmModel]) -> Vec<Value> {
+    let default_id = default_chat_model(models).map(|row| row.id.clone());
+    models
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.id,
+                "label": row.label,
+                "service": row.service,
+                "provider": row.provider.as_str(),
+                "model": row.model,
+                "url": row.url,
+                "group": row.group,
+                "caption": row.caption,
+                "chat_default": default_id.as_deref() == Some(row.id.as_str()),
+            })
+        })
+        .collect()
 }

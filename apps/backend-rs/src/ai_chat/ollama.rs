@@ -2,31 +2,6 @@ use super::*;
 
 const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
 
-fn model_name_suggests_vision(model_id: &str) -> bool {
-    let lowered = model_id.trim().to_ascii_lowercase();
-    if lowered.is_empty() {
-        return false;
-    }
-    let compact = lowered.replace(['_', '-', '.'], "");
-    [
-        "llava",
-        "bakllava",
-        "moondream",
-        "minicpm-v",
-        "minicpmv",
-        "qwen-vl",
-        "qwenvl",
-        "qwen2-vl",
-        "qwen25vl",
-        "qwen2.5-vl",
-        "gemma3",
-        "vision",
-        "vlm",
-    ]
-    .iter()
-    .any(|hint| lowered.contains(hint) || compact.contains(&hint.replace(['-', '.'], "")))
-}
-
 fn ollama_values_include_vision(values: Option<&Value>) -> bool {
     match values {
         Some(Value::Array(items)) => items.iter().any(|value| {
@@ -279,76 +254,43 @@ async fn ensure_ollama_model_available_uncached(
     }
 }
 
-/// チャットループのモデル自体が画像入力に対応しているか。
-/// 対応していれば tool 結果に画像を直接添付できる。
-pub(super) async fn ollama_chat_model_supports_images(state: &ApiState) -> bool {
-    let cfg = resolve_state_config(state);
-    let chat_model = cfg.chat_model.trim();
-    if chat_model.is_empty() {
+/// Whether `model` on this Ollama takes images (`/api/show`, cached a
+/// minute by `ensure_ollama_model_available`). Pulls the model if missing.
+pub(super) async fn ollama_model_supports_images(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> bool {
+    let model = model.trim();
+    if model.is_empty() {
         return false;
     }
-    match ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await {
+    match ensure_ollama_model_available(client, base_url, model).await {
         Ok(show) => ollama_show_response_supports_images(&show),
         Err(error) => {
-            tracing::warn!(model = chat_model, %error, "Ollama chat model vision check failed");
+            tracing::warn!(model, %error, "Ollama vision check failed");
             false
         }
     }
 }
 
-pub(super) async fn resolve_ollama_image_model(state: &ApiState) -> Result<String, String> {
-    let cfg = resolve_state_config(state);
-    let chat_model = cfg.chat_model.trim();
-    let vision_model = cfg.vision_model.trim();
-
-    if !chat_model.is_empty() {
-        let chat_show =
-            ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await?;
-        if ollama_show_response_supports_images(&chat_show) {
-            tracing::info!(model = chat_model, "Ollama image analysis now uses the chat model");
-            return Ok(chat_model.to_string());
-        }
-    }
-
-    if !vision_model.is_empty() {
-        let vision_show =
-            ensure_ollama_model_available(&state.ai_client, &cfg.base_url, vision_model).await?;
-        if ollama_show_response_supports_images(&vision_show) {
-            tracing::info!(model = vision_model, "Ollama image analysis fallback model selected");
-            return Ok(vision_model.to_string());
-        }
-        if model_name_suggests_vision(vision_model) {
-            tracing::warn!(model = vision_model, "Ollama vision support could not be confirmed");
-        }
-    }
-
-    if vision_model.is_empty() && chat_model.is_empty() {
-        Err("Ollama chat model and vision model are both empty".to_string())
-    } else if !vision_model.is_empty() {
-        Err(format!(
-            "ollama model does not support image input: {vision_model}"
-        ))
-    } else {
-        Err(format!(
-            "ollama model does not support image input: {chat_model}"
-        ))
-    }
-}
-
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn ollama_chat_once(
     state: &ApiState,
+    cfg: &OllamaConfig,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
-    model: String,
     stream: bool,
     content_tx: Option<&mpsc::Sender<Value>>,
     thinking_tx: Option<&mpsc::Sender<Value>>,
     thinking_step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    let cfg = resolve_state_config(state);
-    let model = model.trim().to_string();
+    let model = cfg.chat_model.trim().to_string();
+    if model.is_empty() {
+        return Err("Ollama model name is empty".to_string());
+    }
     let show = ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
-    let num_ctx = resolve_num_ctx(&cfg, &show);
+    let num_ctx = resolve_num_ctx(cfg, &show);
     let mut body = json!({
         "model": model.clone(),
         "messages": messages,
@@ -532,9 +474,7 @@ mod num_ctx_tests {
     fn cfg(num_ctx: usize, auto: bool) -> OllamaConfig {
         OllamaConfig {
             base_url: "http://127.0.0.1:11434".to_string(),
-            group: "gpu1".to_string(),
             chat_model: "m".to_string(),
-            vision_model: "v".to_string(),
             num_ctx,
             num_ctx_auto: auto,
         }

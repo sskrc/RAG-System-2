@@ -936,6 +936,7 @@ pub(super) async fn analyze_original_file(
     inode: &Inode,
     query: &str,
     max_chars: usize,
+    chat_model_id: Option<&str>,
 ) -> Result<OriginalFileContent, String> {
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
@@ -955,7 +956,7 @@ pub(super) async fn analyze_original_file(
             .unwrap_or_else(|| "image/*".to_string());
         if direct_image_input_enabled()
             && bytes.len() <= direct_image_max_bytes()
-            && chat_model_supports_images(state).await
+            && chat_model_supports_images(state, chat_model_id).await
         {
             return Ok(OriginalFileContent {
                 text: format!(
@@ -966,7 +967,7 @@ pub(super) async fn analyze_original_file(
                 llm_images: vec![BASE64_STANDARD.encode(&bytes)],
             });
         }
-        let model = resolve_image_model(state).await?;
+        let model = resolve_image_model(state, chat_model_id).await?;
         let caption = analyze_image(state, &model, &bytes, &mime, query).await?;
         return Ok(OriginalFileContent {
             text: caption,

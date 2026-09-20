@@ -337,6 +337,15 @@ pub fn caption_models(models: &[LlmModel]) -> Vec<&LlmModel> {
     models.iter().filter(|model| model.caption).collect()
 }
 
+/// Group of the default chat row, or the default group when the table has
+/// no LLM row (what the batch workers then assume as well).
+pub fn default_chat_group(spec: Option<&str>) -> String {
+    let models = llm_models(&resolve_ai_endpoints(spec));
+    default_chat_model(&models)
+        .map(|row| row.group.clone())
+        .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
+}
+
 pub fn find_llm_model<'a>(models: &'a [LlmModel], id: &str) -> Option<&'a LlmModel> {
     let id = id.trim();
     if id.is_empty() {

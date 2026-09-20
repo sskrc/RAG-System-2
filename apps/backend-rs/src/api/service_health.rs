@@ -44,6 +44,10 @@ pub struct ServiceHealth {
     /// long transcription does not read as an outage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub busy: Option<bool>,
+    /// LLM endpoints: the models the table lists on this url (one row per
+    /// model in the table, one probe per url here).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub models: Vec<String>,
 }
 
 enum Probe {
@@ -69,6 +73,7 @@ struct ProbeTarget {
     probe: Probe,
     /// Only ever set for `openai` rows.
     api_key: Option<String>,
+    models: Vec<String>,
 }
 
 fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHealth {
@@ -84,6 +89,7 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
         error: Some(error),
         version: None,
         busy: None,
+        models: target.models.clone(),
     }
 }
 
@@ -166,6 +172,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
                 error: None,
                 version,
                 busy,
+                models: target.models,
             }
         }
         Ok(resp) => ServiceHealth {
@@ -195,6 +202,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             url: env_url("FS_COLLABORA_INTERNAL_URL", DEFAULT_COLLABORA_INTERNAL_URL),
             probe: Probe::HttpOk("/hosting/discovery"),
             api_key: None,
+            models: Vec::new(),
         },
         ProbeTarget {
             id: "qdrant".to_string(),
@@ -204,6 +212,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             url: env_url("QDRANT_URL", DEFAULT_QDRANT_URL),
             probe: Probe::HttpOk("/healthz"),
             api_key: None,
+            models: Vec::new(),
         },
     ];
     // llama.cpp embedding server, present only when deployed as a service.
@@ -218,16 +227,42 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
                 url,
                 probe: Probe::HttpOk("/health"),
                 api_key: None,
+                models: Vec::new(),
             });
         }
     }
 
-    let config = state.config_store.load().ok().flatten();
-    let endpoints = crate::common::config::resolve_ai_endpoints(
-        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    );
-    for (index, endpoint) in endpoints.iter().enumerate() {
-        let duplicated = endpoints
+    // One probe per (service, url): the table lists LLM endpoints once per
+    // model, and probing the same server three times tells nothing new.
+    let app = crate::api::config::resolve_app_config(state);
+    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints));
+    let mut merged: Vec<crate::common::config::AiEndpoint> = Vec::new();
+    let mut models_by_index: Vec<Vec<String>> = Vec::new();
+    for endpoint in &endpoints {
+        let key = (
+            endpoint.service.clone(),
+            endpoint.url.trim_end_matches('/').to_string(),
+        );
+        let position = merged.iter().position(|seen| {
+            (seen.service.clone(), seen.url.trim_end_matches('/').to_string()) == key
+        });
+        let index = match position {
+            Some(index) => index,
+            None => {
+                merged.push(endpoint.clone());
+                models_by_index.push(Vec::new());
+                merged.len() - 1
+            }
+        };
+        if let Some(model) = endpoint.model.as_deref().filter(|m| !m.trim().is_empty()) {
+            models_by_index[index].push(model.to_string());
+        }
+        if merged[index].api_key.is_none() {
+            merged[index].api_key = endpoint.api_key.clone();
+        }
+    }
+    for (index, endpoint) in merged.iter().enumerate() {
+        let duplicated = merged
             .iter()
             .filter(|other| other.service == endpoint.service)
             .count()
@@ -250,6 +285,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             url: endpoint.url.clone(),
             probe,
             api_key: endpoint.bearer_token(),
+            models: models_by_index[index].clone(),
         });
     }
     targets
@@ -319,6 +355,7 @@ async fn probe_all(state: &ApiState) -> Vec<ServiceHealth> {
         error: None,
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
         busy: None,
+        models: Vec::new(),
     }];
     services.extend(futures::future::join_all(probes).await);
     services

@@ -19,7 +19,6 @@ use uuid::Uuid;
 
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
-const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
 const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
 const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
@@ -219,57 +218,35 @@ fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<Stri
     }
 }
 
-fn resolve_ollama_config(config: Option<&Config>) -> OllamaBenchmarkConfig {
-    use crate::common::config::{chat_endpoint, LlmProvider};
-    let provider = LlmProvider::parse(config.and_then(|cfg| cfg.ai_chat_provider.as_deref()));
-    let endpoint = chat_endpoint(config.and_then(|cfg| cfg.ai_endpoints.as_deref()), provider);
-    match provider {
-        LlmProvider::Ollama => {
-            let chat_model = config
-                .and_then(|cfg| cfg.ollama_chat_model.as_deref())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let chat_model = if chat_model.is_empty() {
-                DEFAULT_CHAT_MODEL.to_string()
-            } else {
-                chat_model
-            };
-            OllamaBenchmarkConfig {
-                enabled: !endpoint.url.trim().is_empty() && !chat_model.trim().is_empty(),
-                provider,
-                base_url: endpoint.url.clone(),
-                api_key: None,
-                temperature: None,
-                model: chat_model.clone(),
-                detail: format!("model {} · prompt \"Hi\" · think=false", chat_model),
-            }
-        }
-        LlmProvider::OpenAi => {
-            let chat_model = config
-                .and_then(|cfg| cfg.openai_chat_model.as_deref())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let temperature = config
-                .and_then(|cfg| cfg.openai_temperature.as_deref())
-                .map(str::trim)
-                .unwrap_or(crate::common::config::DEFAULT_OPENAI_TEMPERATURE)
-                .parse::<f64>()
-                .ok();
-            OllamaBenchmarkConfig {
-                enabled: !endpoint.url.trim().is_empty() && !chat_model.is_empty(),
-                provider,
-                api_key: endpoint.bearer_token(),
-                base_url: endpoint.url.clone(),
-                temperature,
-                model: chat_model.clone(),
-                detail: format!(
+/// The chat benchmark runs on the `chat_default` model row (llm-model-rows-2026-09-20.md).
+fn resolve_ollama_config(app: &crate::common::app_config::AppConfig) -> OllamaBenchmarkConfig {
+    use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints, LlmProvider};
+    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    match default_chat_model(&models) {
+        None => OllamaBenchmarkConfig {
+            enabled: false,
+            provider: LlmProvider::Ollama,
+            base_url: String::new(),
+            api_key: None,
+            temperature: None,
+            model: String::new(),
+            detail: "no chat model row is configured".to_string(),
+        },
+        Some(row) => OllamaBenchmarkConfig {
+            enabled: !row.url.trim().is_empty() && !row.model.trim().is_empty(),
+            provider: row.provider,
+            base_url: row.url.trim_end_matches('/').to_string(),
+            api_key: row.api_key.clone(),
+            temperature: row.temperature,
+            model: row.model.clone(),
+            detail: match row.provider {
+                LlmProvider::Ollama => format!("model {} · prompt \"Hi\" · think=false", row.model),
+                LlmProvider::OpenAi => format!(
                     "openai-compatible {} · model {} · prompt \"Hi\"",
-                    endpoint.url, chat_model
+                    row.url, row.model
                 ),
-            }
-        }
+            },
+        },
     }
 }
 
@@ -1681,7 +1658,8 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
 }
 
 fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> ResolvedBenchmarks {
-    let ollama = resolve_ollama_config(config);
+    let app = crate::api::config::resolve_app_config(state);
+    let ollama = resolve_ollama_config(&app);
     let embedding = resolve_embedding_config(config);
     let ocr = resolve_ocr_config(state, config);
     let face = resolve_face_config(state, config);

@@ -7,7 +7,19 @@ pub(super) async fn run_chat_request(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let backend = resolve_chat_backend(&state);
+    let backend = match resolve_chat_backend(&state, request.model_id.as_deref()) {
+        Ok(backend) => backend,
+        Err(error) => {
+            let _ = tx
+                .send(json_event(
+                    "token",
+                    [("content", Value::String(format!("(エラー: {error})")))],
+                ))
+                .await;
+            let _ = tx.send(json!({"type":"done"})).await;
+            return;
+        }
+    };
     let language = language::resolve_reply_language(
         request.language.as_deref(),
         accept_language.as_deref(),
@@ -119,13 +131,13 @@ pub(super) async fn run_chat_request(
         .await;
         let reply = match chat_once(
             &state,
+            &backend,
             loop_messages.clone(),
             if tools_enabled {
                 Some(tool_schema.clone())
             } else {
                 None
             },
-            backend.chat_model().to_string(),
             true,
             if stream_model_text { Some(&tx) } else { None },
             Some(&tx),
@@ -262,7 +274,15 @@ pub(super) async fn run_chat_request(
             let outcome = if ctx.failed_signatures.get(&signature).copied().unwrap_or(0) >= 2 {
                 Err("同じ Tool Call が複数回失敗したため、これ以上同じ引数では実行しません。別の検索語、別のURL、別のpath、または別Toolを使ってください。".to_string())
             } else {
-                dispatch_tool(&state, uid, &call, step, &selected_parent_path).await
+                dispatch_tool(
+                    &state,
+                    uid,
+                    &call,
+                    step,
+                    &selected_parent_path,
+                    request.model_id.as_deref(),
+                )
+                .await
             };
             match outcome {
                 Ok(mut result) => {
@@ -808,11 +828,11 @@ fn chat_gpu_priority_linger_seconds() -> u64 {
 /// soon as the currently running item finishes. The claim leases out after
 /// 30s if this process dies, and lingers briefly after the turn so
 /// back-to-back conversation turns are not interleaved with batch work.
-/// Resource group of the endpoint AI chat uses (from the endpoint table and
-/// the chat provider); batch workers on this group yield to interactive
-/// turns. A hosted API sits in its own group, so the claim pauses nothing.
-pub(super) fn chat_gpu_group(state: &ApiState) -> String {
-    resolve_chat_backend(state).group().to_string()
+/// Resource group of the model row the chat turn runs on; batch workers on
+/// this group yield to interactive turns. A hosted API sits in its own
+/// group, so the claim pauses nothing.
+pub(super) fn chat_gpu_group(state: &ApiState, model_id: Option<&str>) -> String {
+    chat_group(state, model_id)
 }
 
 struct ChatGpuPriorityGuard {
@@ -823,11 +843,11 @@ struct ChatGpuPriorityGuard {
 }
 
 impl ChatGpuPriorityGuard {
-    fn start(state: Arc<ApiState>) -> Option<Self> {
+    fn start(state: Arc<ApiState>, model_id: Option<&str>) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
-        let group = chat_gpu_group(&state);
+        let group = chat_gpu_group(&state, model_id);
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
         if let Err(error) =
             state
@@ -880,11 +900,22 @@ fn chat_typing_standby_seconds() -> u64 {
 /// are already paused (and models unloaded) by the time the user hits send.
 /// The claim expires on its own once the input has been quiet for the
 /// standby window, so no explicit release is needed.
-pub async fn chat_activity(State(state): State<Arc<ApiState>>) -> StatusCode {
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ChatActivityRequest {
+    /// The row the chat is switched to, so standby claims its group.
+    #[serde(default)]
+    pub model_id: Option<String>,
+}
+
+pub async fn chat_activity(
+    State(state): State<Arc<ApiState>>,
+    body: Option<Json<ChatActivityRequest>>,
+) -> StatusCode {
     if !chat_gpu_priority_enabled() {
         return StatusCode::OK;
     }
-    let group = chat_gpu_group(&state);
+    let model_id = body.and_then(|Json(request)| request.model_id);
+    let group = chat_gpu_group(&state, model_id.as_deref());
     if let Err(error) =
         state
             .task_queue
@@ -902,8 +933,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// GPU slot holders that have not yet yielded to the chat turn. A batch
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
-fn gpu_busy_holders(state: &Arc<ApiState>) -> i64 {
-    let group = chat_gpu_group(state);
+fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
     let held = state.task_queue.group_slot_count(&group).unwrap_or(0);
     let yielded = state
         .task_queue
@@ -914,14 +944,14 @@ fn gpu_busy_holders(state: &Arc<ApiState>) -> i64 {
 
 /// Report "queue_wait" while batch workers still hold the GPU, waiting
 /// (bounded) for them to reach an item boundary and yield.
-async fn wait_for_gpu_slots(state: &Arc<ApiState>, tx: &mpsc::Sender<Value>) {
-    if gpu_busy_holders(state) <= 0 {
+async fn wait_for_gpu_slots(state: &Arc<ApiState>, group: &str, tx: &mpsc::Sender<Value>) {
+    if gpu_busy_holders(state, group) <= 0 {
         return;
     }
     send_status_stage(tx, "queue_wait");
     for _ in 0..120 {
         tokio::time::sleep(Duration::from_millis(500)).await;
-        if gpu_busy_holders(state) <= 0 {
+        if gpu_busy_holders(state, group) <= 0 {
             return;
         }
     }
@@ -939,11 +969,11 @@ fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
 fn spawn_model_status_poller(
     state: Arc<ApiState>,
     tx: mpsc::Sender<Value>,
-    wants_vision: bool,
+    backend: ChatBackend,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        match resolve_chat_backend(&state) {
-            ChatBackend::Ollama(cfg) => ollama_model_status(&state, &cfg, &tx, wants_vision).await,
+        match backend {
+            ChatBackend::Ollama(cfg) => ollama_model_status(&state, &cfg, &tx).await,
             ChatBackend::OpenAi(cfg) => openai_model_status(&cfg, &tx).await,
         }
     })
@@ -975,17 +1005,8 @@ async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
     send_status_stage(tx, "inference");
 }
 
-async fn ollama_model_status(
-    state: &ApiState,
-    cfg: &OllamaConfig,
-    tx: &mpsc::Sender<Value>,
-    wants_vision: bool,
-) {
-    let target_model = if wants_vision {
-        cfg.vision_model.clone()
-    } else {
-        cfg.chat_model.clone()
-    };
+async fn ollama_model_status(state: &ApiState, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
+    let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
     let client = state.ai_client.clone();
@@ -1038,16 +1059,20 @@ pub(super) async fn chat_stream_inner(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let priority = ChatGpuPriorityGuard::start(state.clone());
+    let model_id = request.model_id.clone();
+    let backend = resolve_chat_backend(&state, model_id.as_deref()).ok();
+    let priority = ChatGpuPriorityGuard::start(state.clone(), model_id.as_deref());
     // Batch workers pause at the next item boundary once the priority claim
     // is up; surface that as "queue_wait" until they let go of the GPU.
-    if priority.is_some() {
-        wait_for_gpu_slots(&state, &tx).await;
+    if let Some(guard) = priority.as_ref() {
+        wait_for_gpu_slots(&state, &guard.group.clone(), &tx).await;
     }
-    let wants_vision = request.image.is_some();
-    let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), wants_vision);
+    let status_poller =
+        backend.map(|backend| spawn_model_status_poller(state.clone(), tx.clone(), backend));
     run_chat_request(state, uid, request, accept_language, tx).await;
-    status_poller.abort();
+    if let Some(poller) = status_poller {
+        poller.abort();
+    }
     if let Some(priority) = priority {
         priority.finish();
     }

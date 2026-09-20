@@ -203,12 +203,14 @@ pub(super) async fn resolve_image_upscale_source(
     Ok((inode, source_uuid, source_path))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch_tool(
     state: &Arc<ApiState>,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
     selected_parent_path: &str,
+    chat_model_id: Option<&str>,
 ) -> Result<ToolResult, String> {
     match call.name.as_str() {
         "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
@@ -342,7 +344,8 @@ pub(super) async fn dispatch_tool(
             if inode.kind == FileKind::Directory {
                 return Err("target is a directory".to_string());
             }
-            let content = analyze_original_file(state, &inode, query, max_chars).await?;
+            let content =
+                analyze_original_file(state, &inode, query, max_chars, chat_model_id).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,

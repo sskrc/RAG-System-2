@@ -52,7 +52,7 @@ pub(super) async fn prepare_attachment_context(
     let needs_image_analysis =
         request.image.is_some() || request.attachments.iter().any(is_image_attachment);
     let caption_model = if needs_image_analysis {
-        match resolve_image_model(state).await {
+        match resolve_image_model(state, request.model_id.as_deref()).await {
             Ok(model) => Some(model),
             Err(error) => {
                 tracing::warn!(%error, "chat image model resolution failed");
@@ -66,7 +66,7 @@ pub(super) async fn prepare_attachment_context(
     if let Some(image_data) = request.image.as_ref() {
         if let Some((mime, bytes)) = parse_data_url(image_data) {
             if mime.starts_with("image/") {
-                if let Some(model) = caption_model.as_deref() {
+                if let Some(model) = caption_model.as_ref() {
                     if let Ok(caption) =
                         analyze_image(state, model, &bytes, &mime, query_text).await
                     {
@@ -111,7 +111,7 @@ pub(super) async fn prepare_attachment_context(
                 decoded_mime.to_ascii_lowercase()
             };
             if is_image_attachment(att) {
-                if let Some(model) = caption_model.as_deref() {
+                if let Some(model) = caption_model.as_ref() {
                     if let Ok(caption) =
                         analyze_image(state, model, &bytes, &mime_l, query_text).await
                     {
@@ -162,12 +162,12 @@ pub(super) async fn prepare_attachment_context(
 
 pub(super) async fn analyze_image_with_ollama(
     state: &ApiState,
+    base_url: &str,
     model: &str,
     bytes: &[u8],
     mime: &str,
     query_text: &str,
 ) -> Result<String, String> {
-    let cfg = resolve_state_config(state);
     let model = model.trim();
     if model.is_empty() {
         return Err("Ollama image model is empty".to_string());
@@ -192,7 +192,7 @@ pub(super) async fn analyze_image_with_ollama(
     });
     let response = state
         .ai_client
-        .post(ollama_url(&cfg.base_url, "/api/chat"))
+        .post(ollama_url(base_url, "/api/chat"))
         .json(&body)
         .timeout(crate::common::http::INFERENCE_REQUEST_TIMEOUT)
         .send()

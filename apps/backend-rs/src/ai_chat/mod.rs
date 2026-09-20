@@ -40,8 +40,6 @@ use crate::api::files::delete_recursive;
 // tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set
 // it to 0 to explicitly opt into an unbounded loop).
 const DEFAULT_AGENT_MAX_STEPS: usize = 40;
-const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
-const DEFAULT_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_MAX_SEARCH_RESULTS: usize = 12;
 const DEFAULT_MAX_SCAN_DIRS: usize = 500;
 const DEFAULT_MAX_SEARCH_DEPTH: usize = 8;
@@ -83,6 +81,10 @@ pub struct ChatRequest {
     /// language beats `Accept-Language`, which reflects OS settings rather
     /// than what the user switched the app to.
     pub language: Option<String>,
+    /// Endpoint-table row (`id`) the user switched the chat to. Absent or
+    /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
+    #[serde(default)]
+    pub model_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -96,13 +98,11 @@ struct ChatAttachmentContext {
     text: String,
 }
 
+/// An Ollama model row as the chat code uses it.
 #[derive(Debug, Clone)]
 struct OllamaConfig {
     base_url: String,
-    /// Resource group of the chat Ollama endpoint row (GPU priority claims).
-    group: String,
     chat_model: String,
-    vision_model: String,
     /// Context window to request, or the fallback when `num_ctx_auto` is set
     /// and the model's own length cannot be read.
     num_ctx: usize,

@@ -328,44 +328,23 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
 }
 
 pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
+    use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
     let config = state.config_store.load().ok().flatten();
-    let chat_model = config
-        .as_ref()
-        .map(|cfg| {
-            cfg.ollama_chat_model
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .to_string()
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string());
-    let vision_model = config
-        .as_ref()
-        .map(|cfg| {
-            cfg.ollama_vision_model
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .to_string()
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
-    let base_url = crate::common::config::chat_ollama_endpoint(
-        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    )
-    .url;
-    // Which API family serves chat and indexing captions. The `ollama`
-    // probe is only meaningful while one of them is Ollama; a deployment
-    // that moved both to an OpenAI-compatible server may not run Ollama.
+    // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
+    // checked for RAG index captions, and the whole list for the switcher.
     let app = crate::api::config::resolve_app_config(state);
-    let chat_provider = LlmProvider::parse(Some(&app.ai_chat_provider));
-    let caption_provider = LlmProvider::parse(Some(&app.ai_caption_provider));
-    let openai_cfg = openai_config_from_app(&app);
-    let ollama_in_use =
-        chat_provider == LlmProvider::Ollama || caption_provider == LlmProvider::Ollama;
-    let openai_in_use =
-        chat_provider == LlmProvider::OpenAi || caption_provider == LlmProvider::OpenAi;
+    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    let default_chat = default_chat_model(&models).cloned();
+    let caption_rows: Vec<crate::common::config::LlmModel> =
+        caption_models(&models).into_iter().cloned().collect();
+    let first_ollama_url = models
+        .iter()
+        .find(|row| row.provider == LlmProvider::Ollama)
+        .map(|row| row.url.clone());
+    let first_openai = models
+        .iter()
+        .find(|row| row.provider == LlmProvider::OpenAi)
+        .cloned();
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
             .or_else(|| native_binaries::resolve_llama_embedding_binary())
@@ -431,49 +410,64 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
     // All three probes carry their own 2s timeout; run them concurrently so
     // the endpoint's worst case stays one timeout instead of their sum. The
     // dashboard gives this call 2s in total.
-    let (ollama, qdrant, ai_worker, openai) = tokio::join!(
+    let disabled_probe = |base_url: &str, error: &str| {
+        json!({
+            "status": "disabled",
+            "available": false,
+            "base_url": base_url,
+            "error": error,
+            "latency_ms": null,
+            "monitored_by": "Rust",
+        })
+    };
+    let probe_row = |row: &crate::common::config::LlmModel| {
+        let row = row.clone();
+        async move {
+            match backend_for(&row) {
+                ChatBackend::Ollama(cfg) => probe_ollama(state, &cfg.base_url).await,
+                ChatBackend::OpenAi(cfg) => probe_openai(&cfg).await,
+            }
+        }
+    };
+    let (ollama, qdrant, ai_worker, openai, chat_backend) = tokio::join!(
         async {
-            if ollama_in_use {
-                probe_ollama(state, &base_url).await
-            } else {
-                json!({
-                    "status": "disabled",
-                    "available": false,
-                    "base_url": base_url,
-                    "error": "neither chat nor caption uses ollama",
-                    "latency_ms": null,
-                    "monitored_by": "Rust",
-                })
+            match first_ollama_url.as_deref() {
+                Some(url) => probe_ollama(state, url).await,
+                None => disabled_probe("", "no ollama model row is configured"),
             }
         },
         probe_qdrant(state, &qdrant_base_url),
         probe_ai_worker(state, &ai_worker_base_url),
         async {
-            if openai_in_use {
-                probe_openai(&openai_cfg).await
-            } else {
-                Value::Null
+            match first_openai.as_ref() {
+                Some(row) => probe_row(row).await,
+                None => Value::Null,
+            }
+        },
+        async {
+            match default_chat.as_ref() {
+                Some(row) => probe_row(row).await,
+                None => disabled_probe("", "no chat model row is configured"),
             }
         },
     );
-    // The backend the chat actually talks to, whichever provider that is,
-    // so the dashboard has one card that does not depend on the provider.
-    let mut chat_backend = match chat_provider {
-        LlmProvider::Ollama => ollama.clone(),
-        LlmProvider::OpenAi => openai.clone(),
-    };
+    // The backend the chat actually talks to, whichever row that is, so the
+    // dashboard has one card that does not depend on the provider.
+    let mut chat_backend = chat_backend;
     if let Some(object) = chat_backend.as_object_mut() {
-        object.insert(
-            "provider".to_string(),
-            Value::String(chat_provider.as_str().to_string()),
-        );
-        object.insert(
-            "model".to_string(),
-            Value::String(match chat_provider {
-                LlmProvider::Ollama => chat_model.clone(),
-                LlmProvider::OpenAi => openai_cfg.chat_model.clone(),
-            }),
-        );
+        let (provider, model, id, label) = match default_chat.as_ref() {
+            Some(row) => (
+                row.provider.as_str().to_string(),
+                row.model.clone(),
+                row.id.clone(),
+                row.label.clone(),
+            ),
+            None => ("disabled".to_string(), "none".to_string(), String::new(), String::new()),
+        };
+        object.insert("provider".to_string(), Value::String(provider));
+        object.insert("model".to_string(), Value::String(model));
+        object.insert("id".to_string(), Value::String(id));
+        object.insert("label".to_string(), Value::String(label));
     }
     let benchmarks = state
         .startup_benchmarks
@@ -492,23 +486,41 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "ai_worker": ai_worker,
         "benchmarks": benchmarks,
         "models": {
-            "chat": {
-                "provider": chat_provider.as_str(),
-                "model": match chat_provider {
-                    LlmProvider::Ollama => chat_model,
-                    LlmProvider::OpenAi => openai_cfg.chat_model.clone(),
-                },
-                "base_url": match chat_provider {
-                    LlmProvider::Ollama => base_url.clone(),
-                    LlmProvider::OpenAi => openai_cfg.endpoint.base_url.clone(),
-                },
+            "chat": match default_chat.as_ref() {
+                Some(row) => json!({
+                    "provider": row.provider.as_str(),
+                    "model": row.model,
+                    "base_url": row.url,
+                    "id": row.id,
+                    "label": row.label,
+                    "group": row.group,
+                    "available": chat_models_json(&models),
+                }),
+                None => json!({
+                    "provider": "disabled",
+                    "model": "none",
+                    "available": chat_models_json(&models),
+                }),
             },
-                "caption": {
-                    "provider": caption_provider.as_str(),
-                    "model": match caption_provider {
-                        LlmProvider::Ollama => vision_model,
-                        LlmProvider::OpenAi => openai_cfg.vision_model.clone(),
-                    },
+                "caption": match caption_rows.first() {
+                    Some(row) => json!({
+                        "provider": row.provider.as_str(),
+                        "model": row.model,
+                        "base_url": row.url,
+                        "selected": caption_rows.iter().map(|row| json!({
+                            "id": row.id,
+                            "label": row.label,
+                            "provider": row.provider.as_str(),
+                            "model": row.model,
+                            "url": row.url,
+                            "group": row.group,
+                        })).collect::<Vec<Value>>(),
+                    }),
+                    None => json!({
+                        "provider": "disabled",
+                        "model": "none",
+                        "selected": Vec::<Value>::new(),
+                    }),
                 },
                 "embedding": {
                     "provider": "llama.cpp",

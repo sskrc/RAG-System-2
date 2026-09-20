@@ -65,11 +65,11 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 
 ### 段 2. チャットの切替
 
-- [ ] `ChatRequest.model_id`、`resolve_chat_backend(state, model_id)` は行から `ChatBackend` を作る (Ollama 行は `num_ctx` 自動決定も今どおり)
-- [ ] 画像解析のモデル: 選んだ行がビジョン対応ならそれ、無ければチェック済み行 → 全 LLM 行の順でビジョン対応の行を探す (`/api/show` / `/props` / 名前)
-- [ ] `chat_activity` が `model_id` を受け、優先権のグループを行から取る。`tasks.rs` の既定グループは既定行
-- [ ] `/ai/status` の `available` と `models.caption.selected`、ベンチは既定行
-- [ ] 検証: dev で行を 2 本 (Ollama gemma4 / llama-server) 登録し、`model_id` を変えて 2 往復。`/ai/status.available` に 2 行
+- [x] `ChatRequest.model_id`、`resolve_chat_backend(state, model_id)` は行 (`selected_chat_model` = 指定 id → `chat_default` → 先頭) から `ChatBackend` を作る。Ollama 行は `num_ctx` 自動決定も今どおり。行が 1 つも無ければチャットは設定を促すエラー
+- [x] 画像解析のモデル: `resolve_image_model(state, model_id)` が選んだ行 → チェック済み行 → 全行の順でビジョン対応の行 (`/api/show` / `/props` / 名前) を返し、`analyze_image(state, row, …)` がその行で解析。`dispatch_tool` → `analyze_original_file` に `chat_model_id` を通した
+- [x] `chat_activity` が `{model_id}` を受け、優先権・`queue_wait`・ロード状態ポーラーのグループとモデルを選んだ行から取る。`tasks.rs` の既定グループは `default_chat_group`
+- [x] `/ai/status`: `models.chat.available` (全行) と `models.caption.selected` (チェック済み)、`chat_backend` は既定行のプローブ、`ollama` / `openai` は各サービスの先頭行。ベンチは既定行。`/system/services` は同 (service, url) の行を 1 プローブにまとめ `models` を付ける
+- [ ] 検証: dev で行を 2 本 (Ollama gemma4 / llama-server) 登録し、`model_id` を変えて 2 往復。`/ai/status.available` に 2 行。再起動して行が残る (W-25)
 
 ### 段 3. 索引 (キャプション) の行選択
 
@@ -96,7 +96,7 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | 行の形と移行、起動時マージ (W-25) | ✅ 実装 2026-09-20 (再起動確認は段 2 で) |
-| 2 | チャットの切替 (`model_id`) | ⬜ |
+| 2 | チャットの切替 (`model_id`) | ✅ 実装 2026-09-20 (dev 検証は下) |
 | 3 | 索引の行選択 | ⬜ |
 | 4 | 画面 (設定表 / チャット切替 / Dashboard) | ⬜ |
 | 5 | ドキュメントと prs | ⬜ |

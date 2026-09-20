@@ -56,33 +56,6 @@ pub(super) async fn openai_model_supports_images(cfg: &OpenAiConfig, model: &str
     supports
 }
 
-pub(super) async fn resolve_openai_image_model(cfg: &OpenAiConfig) -> Result<String, String> {
-    if !cfg.endpoint.is_configured() {
-        return Err(unconfigured_endpoint_error());
-    }
-    let chat_model = cfg.chat_model.trim();
-    let vision_model = cfg.vision_model.trim();
-    if !chat_model.is_empty() && openai_model_supports_images(cfg, chat_model).await {
-        return Ok(chat_model.to_string());
-    }
-    if !vision_model.is_empty() && vision_model != chat_model {
-        if !model_name_suggests_vision(vision_model) {
-            tracing::warn!(
-                model = vision_model,
-                "openai-compatible vision support could not be confirmed; trying anyway"
-            );
-        }
-        return Ok(vision_model.to_string());
-    }
-    if chat_model.is_empty() {
-        Err("OPENAI_CHAT_MODEL is empty".to_string())
-    } else {
-        Err(format!(
-            "openai-compatible model does not appear to support image input: {chat_model} (set OPENAI_VISION_MODEL)"
-        ))
-    }
-}
-
 fn unconfigured_endpoint_error() -> String {
     "no openai endpoint is configured: add a row with service=openai to the AI service endpoints (url = the SDK base_url, e.g. http://127.0.0.1:8080/v1)".to_string()
 }
