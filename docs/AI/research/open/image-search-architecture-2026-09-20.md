@@ -91,8 +91,10 @@ CLIP に届くツールは無い。
 - Qdrant は `docker.io/qdrant/qdrant:latest` (`async-setup.sh:192`)、検索は `points/query` を使用 (`rag_search.rs:906`)。
   Query API (prefetch / fusion / offset) は使える。
 - ai-worker は `transformers==5.17.0` (`requirements.lock:67`)。SigLIP 2 系は追加依存無しで載る。
-- 設定名 `photo_image_embedding_model` は ai-worker が `str_config` で読むだけで (`face_worker.py:424`)、
-  backend の `settings_table` には無い (grep 0 件)。
+- 設定 `PHOTO_IMAGE_EMBEDDING_MODEL` は `async-setup.sh:360` の `settings_table` に宛先 `ca` (コンテナ + ai-worker.env) で登録済み。
+  ai-worker が env 経由で `str_config` で読むだけで (`face_worker.py:424`)、backend の Rust 側は読まず、
+  `GET /ai/worker-config` の応答 3 キー (`api/config.rs:240-245`) にも無い。AI ノードは backend に問い合わせない (`ai_worker_common.py:196-199`)。
+- ai-worker のモデル読み込みは `CLIPModel` / `CLIPProcessor` 固定 (`face_worker.py:432,454-455`)。`AutoModel` は使っていない。
 - `search_assets` は可視ページが埋まるまで DB を舐め直す (`MAX_SCAN_ROWS = 10_000`, `api/photos/assets.rs:180-215`)。`list_assets` は 500 件上限。
 
 ## 6. 他の実装 (一次ソース)
