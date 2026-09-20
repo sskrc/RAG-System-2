@@ -907,7 +907,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                               </button>
                             </div>
                             {llm && (
-                              <div className="config-endpoint-model-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr 1fr 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
+                              <div className="config-endpoint-model-row">
                                 <label className="ui-field-label" style={{ margin: 0 }}>{ai('endpointModel', 'Model')}</label>
                                 <input
                                   type="text"

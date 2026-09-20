@@ -1,4 +1,4 @@
-import type { ChatAttachment, Message, PresentedFileItem, SearchImageItem, ToolTraceItem } from './chatTypes';
+import type { ChatAttachment, Message, PresentedFileItem, SearchImageItem, SubagentInfo, TodoItem, ToolTraceItem } from './chatTypes';
 import { MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS } from './chatAttachments';
 import { randomUUID } from '../../utils/randomId';
 
@@ -36,6 +36,9 @@ export type PersistedHistoryJobItem = {
 export type PersistedOperationPreview = {
     summary?: string;
     warning?: string;
+    diff?: string;
+    added_lines?: number;
+    removed_lines?: number;
 };
 
 export type PersistedPendingOperation = {
@@ -63,10 +66,14 @@ export type PersistedSearchImageItem = {
 };
 
 export type PersistedToolTraceItem = {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error';
+    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent';
     tool: string;
     call_id?: string;
     step?: number;
+    agent_id?: string;
+    auto_approved?: string;
+    subagent?: SubagentInfo;
+    children?: PersistedToolTraceItem[];
     label?: string;
     detail?: string;
     content?: string;
@@ -107,6 +114,7 @@ export type PersistedChatMessage = {
     attachments?: PersistedChatAttachment[];
     presentedFiles?: PersistedPresentedFileItem[];
     toolTrace?: PersistedToolTraceItem[];
+    todos?: TodoItem[];
     isStreaming?: boolean;
 };
 
@@ -190,12 +198,42 @@ export const sanitizeHistoryOperation = (operation: Record<string, any> | undefi
     const targetPath = persistHistoryText(target?.path, aggressive, 512);
     const summary = persistHistoryText(preview?.summary, aggressive, 512);
     const warning = persistHistoryText(preview?.warning, aggressive, 512);
+    // The diff is the biggest part of a card; the aggressive pass drops it.
+    const diff = aggressive ? undefined : truncatePersistedText(preview?.diff, 6000);
+    const addedLines = typeof preview?.added_lines === 'number' ? preview.added_lines : undefined;
+    const removedLines = typeof preview?.removed_lines === 'number' ? preview.removed_lines : undefined;
     const argumentsValue = sanitizeHistoryPendingArguments(operation, aggressive);
+    const hasPreview = Boolean(summary || warning || diff || addedLines !== undefined || removedLines !== undefined);
     return {
         kind: persistHistoryText(operation.kind, aggressive, 64),
         ...(argumentsValue ? { arguments: argumentsValue } : {}),
         ...(targetPath ? { target: { path: targetPath } } : {}),
-        ...((summary || warning) ? { preview: { summary, warning } } : {}),
+        ...(hasPreview ? {
+            preview: {
+                summary,
+                warning,
+                ...(diff ? { diff } : {}),
+                ...(addedLines !== undefined ? { added_lines: addedLines } : {}),
+                ...(removedLines !== undefined ? { removed_lines: removedLines } : {}),
+            },
+        } : {}),
+    };
+};
+
+const sanitizeHistorySubagent = (info: SubagentInfo | undefined, aggressive: boolean): SubagentInfo | undefined => {
+    if (!info) return undefined;
+    return {
+        description: persistHistoryText(info.description, aggressive, 160) || '',
+        agent: persistHistoryText(info.agent, aggressive, 32) || 'explore',
+        model_id: persistHistoryText(info.model_id, aggressive, 128) || '',
+        model_label: persistHistoryText(info.model_label, aggressive, 128) || '',
+        // A reload cannot resume a run that was still going.
+        status: info.status === 'running' ? 'error' : info.status,
+        report: persistHistoryText(info.report, aggressive, 2000),
+        steps: typeof info.steps === 'number' ? info.steps : undefined,
+        tool_calls: typeof info.tool_calls === 'number' ? info.tool_calls : undefined,
+        error: persistHistoryText(info.error, aggressive, 256),
+        pending: info.pending ? true : undefined,
     };
 };
 
@@ -211,6 +249,12 @@ export const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boole
     tool: persistHistoryText(trace.tool, aggressive, 128) || 'tool',
     call_id: persistHistoryText(trace.call_id, aggressive, 128),
     step: typeof trace.step === 'number' ? trace.step : undefined,
+    agent_id: persistHistoryText(trace.agent_id, aggressive, 64),
+    auto_approved: persistHistoryText(trace.auto_approved, aggressive, 32),
+    subagent: sanitizeHistorySubagent(trace.subagent, aggressive),
+    children: Array.isArray(trace.children) && trace.children.length > 0
+        ? trace.children.slice(0, aggressive ? 8 : 40).map((child) => sanitizeHistoryToolTrace(child, aggressive))
+        : undefined,
     label: persistHistoryText(trace.label, aggressive, 128),
     detail: persistHistoryText(trace.detail, aggressive, 256),
     content: persistHistoryText(trace.content, aggressive, trace.type === 'thinking' ? 4000 : 2000),
@@ -302,6 +346,14 @@ export const sanitizeHistoryMessage = (message: Message, aggressive: boolean): P
     toolTrace: message.toolTrace && message.toolTrace.length > 0
         ? message.toolTrace.slice(0, aggressive ? 12 : 100).map((trace) => sanitizeHistoryToolTrace(trace, aggressive))
         : undefined,
+    todos: message.todos && message.todos.length > 0
+        ? message.todos.slice(0, 30).map((item) => ({
+            id: persistHistoryText(item.id, aggressive, 64) || 'todo',
+            content: persistHistoryText(item.content, aggressive, 200) || '',
+            status: item.status,
+            ...(item.priority ? { priority: item.priority } : {}),
+        }))
+        : undefined,
     isStreaming: message.isStreaming ? true : undefined,
 });
 
@@ -312,6 +364,9 @@ export const buildPersistedChatHistory = (messages: Message[], aggressive: boole
 
 export const hydratePersistedToolTrace = (trace: PersistedToolTraceItem): ToolTraceItem => ({
     ...trace,
+    children: Array.isArray(trace.children) && trace.children.length > 0
+        ? trace.children.map((child) => hydratePersistedToolTrace(child))
+        : undefined,
     operation_status: trace.operation_status || (trace.pending_operation ? 'pending' : trace.operation_result ? 'executed' : undefined),
 });
 
@@ -338,5 +393,6 @@ export const hydratePersistedMessage = (message: PersistedChatMessage): Message 
     toolTrace: message.toolTrace && message.toolTrace.length > 0
         ? message.toolTrace.map((trace) => hydratePersistedToolTrace(trace))
         : undefined,
+    todos: Array.isArray(message.todos) && message.todos.length > 0 ? message.todos : undefined,
     isStreaming: Boolean(message.isStreaming),
 });

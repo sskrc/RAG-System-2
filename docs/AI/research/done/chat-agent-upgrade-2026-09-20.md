@@ -1,6 +1,6 @@
 # AI チャットのエージェント機構の現状 (2026-09-20)
 
-調査だけ。何を入れるかの判断は [plan/open/chat-agent-upgrade-2026-09-20.md](../../plan/open/chat-agent-upgrade-2026-09-20.md)。
+調査だけ (2026-09-20 時点の現状)。判断は [plan/done/chat-agent-upgrade-2026-09-20.md](../../plan/done/chat-agent-upgrade-2026-09-20.md)、修正は [prs/chat-agent-upgrade-2026-09-20.md](../../prs/chat-agent-upgrade-2026-09-20.md) に入った。
 
 依頼: チャットの入力欄を「+ / フルアクセス / モデル切替 / 送信」の 1 段バーにし、ファイル操作の許可を
 「都度許可」と「フルアクセス」の 2 段にする。OpenCode を参考に編集ツールを強化し、LLM 行が複数あるときは

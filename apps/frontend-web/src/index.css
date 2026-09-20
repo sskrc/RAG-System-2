@@ -759,7 +759,8 @@ body {
  */
 @media (hover: hover) {
   button:not(:where(
-    .btn, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
+    .btn, .chat-composer-icon, .chat-mode-chip, .chat-model-chip, .chat-send-button,
+    .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
     .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
@@ -3437,8 +3438,12 @@ input:checked+.slider:before {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-.config-grid-2col {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* One model row of the endpoint table: model / label / caption / remove. */
+.config-endpoint-model-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 120px) 1fr 1fr 32px;
+  gap: var(--space-4);
+  align-items: center;
 }
 
 .config-grid-3col {
@@ -3643,9 +3648,12 @@ input:checked+.slider:before {
   .config-grid-260,
   .config-grid-240,
   .config-grid-220,
-  .config-grid-2col,
   .config-grid-3col {
     grid-template-columns: 1fr;
+  }
+
+  .config-endpoint-model-row {
+    grid-template-columns: 1fr 1fr;
   }
 
   .config-backend-types {
@@ -3810,6 +3818,360 @@ input:checked+.slider:before {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-4);
   padding: var(--space-5) var(--space-6);
+}
+
+/* Composer (chat-agent-upgrade-2026-09-20.md): one rounded shell holding the
+   textarea, and a bar under it with attach / permission mode / model / send.
+   The shell carries the focus ring (`:focus-within`), so the textarea itself
+   draws none. */
+.chat-composer-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-4);
+  background: var(--surface-color);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.chat-composer-shell:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.chat-composer-shell.is-full {
+  border-color: var(--warning-border);
+}
+
+.chat-composer-input {
+  width: 100%;
+  min-height: 40px;
+  padding: var(--space-3) var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  resize: none;
+}
+
+.chat-composer-input:focus,
+.chat-composer-input:focus-visible {
+  outline: none;
+}
+
+.chat-composer-input::placeholder {
+  color: var(--text-muted);
+}
+
+/* One row; the model chip is the part that gives way (ellipsis), so the send
+   button stays at the right edge on a phone. */
+.chat-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.chat-composer-spacer {
+  flex: 1 1 auto;
+}
+
+.chat-composer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.chat-composer-icon:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* The permission chip: quiet while asking, warning-toned under full access.
+   The `.is-full` rule sits after `:hover` so the tone holds under the pointer. */
+.chat-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.chat-mode-chip:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.chat-mode-chip.is-full {
+  color: var(--warning);
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+
+.chat-mode-chip[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.chat-model-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 280px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.chat-model-chip:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.chat-model-chip > svg {
+  position: absolute;
+  right: var(--space-3);
+  pointer-events: none;
+}
+
+.chat-model-select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-4);
+  overflow: hidden;
+  white-space: nowrap;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.chat-model-select:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.chat-send-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent-solid);
+  color: var(--text-on-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+.chat-send-button:hover {
+  filter: brightness(1.08);
+}
+
+.chat-send-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-send-button.is-stop {
+  background: var(--danger-solid);
+}
+
+.chat-composer-notice {
+  margin-top: var(--space-3);
+  color: var(--warning);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+/* Approval card: the unified diff the server attached to the operation. */
+.chat-diff {
+  margin: 0;
+  padding: var(--space-4);
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--code-bg);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: pre;
+  tab-size: 4;
+}
+
+.chat-diff-line--add {
+  color: var(--success);
+}
+
+.chat-diff-line--del {
+  color: var(--danger);
+}
+
+.chat-diff-line--hunk {
+  color: var(--text-muted);
+}
+
+/* The model's checklist (`todo_write`). */
+.chat-todo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-hover);
+}
+
+.chat-todo-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.chat-todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.chat-todo-item > svg {
+  flex-shrink: 0;
+  margin-top: var(--space-1);
+}
+
+.chat-todo-item.is-completed {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.chat-todo-item.is-cancelled {
+  color: var(--text-muted);
+}
+
+.chat-todo-item.is-in_progress {
+  font-weight: var(--weight-semibold);
+}
+
+/* One `task` sub-agent, folded: header row, then its tool events and report. */
+.chat-subagent {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+}
+
+.chat-subagent.is-done {
+  border-color: var(--success-border);
+}
+
+.chat-subagent.is-error {
+  border-color: var(--danger-border);
+}
+
+.chat-subagent-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-4);
+  border: none;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.chat-subagent-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.chat-subagent-title {
+  min-width: 0;
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.chat-subagent-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-subagent-status {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.chat-subagent-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.chat-subagent-report {
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-hover);
+  font-size: var(--text-3);
 }
 
 .shared-header {
@@ -4005,6 +4367,14 @@ input:checked+.slider:before {
   .chat-bubble {
     border-radius: var(--radius-3);
     padding: var(--space-4);
+  }
+
+  .chat-composer-shell {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .chat-model-chip {
+    max-width: 180px;
   }
 
   .shared-header {

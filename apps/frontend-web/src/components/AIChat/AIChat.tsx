@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { Send, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Paperclip, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useConversion } from '../../contexts/ConversionContext';
@@ -21,6 +21,7 @@ import type {
     ChatAttachmentPayload,
     ChatHistoryEntry,
     Message,
+    PermissionMode,
     PresentedFileItem,
     SearchImageItem,
     ToolTraceItem,
@@ -58,7 +59,9 @@ import {
     messageHasTimelineActivity,
     messageHasTimelineThinking,
     presentedFileToInode,
+    presentedFilesFromUploaded,
     resolvePresentedFileInode,
+    todoItemsFromPayload,
 } from './chatMessages';
 
 /** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
@@ -123,9 +126,57 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             // Private windows and blocked storage: the choice just does not persist.
         }
     };
+    // Two-step permission (chat-agent-upgrade-2026-09-20.md): `ask` stops
+    // destructive tools for a click, `full` lets them run inside the turn.
+    // The admin can take `full` away (`ai_chat_full_access_enabled`).
+    const PERMISSION_MODE_STORAGE_KEY = 'aiChat.permissionMode';
+    const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => {
+        try {
+            return window.localStorage.getItem(PERMISSION_MODE_STORAGE_KEY) === 'full' ? 'full' : 'ask';
+        } catch {
+            return 'ask';
+        }
+    });
+    const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
+    const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
+    const permissionModeRef = useRef<PermissionMode>(effectivePermissionMode);
+    permissionModeRef.current = effectivePermissionMode;
+    // "Always allow" answers, per operation kind, for this page session only.
+    const autoApproveKindsRef = useRef<Set<string>>(new Set());
+    const [composerNotice, setComposerNotice] = useState<string | null>(null);
+    const composerNoticeTimerRef = useRef<number | null>(null);
+    const showComposerNotice = (text: string) => {
+        setComposerNotice(text);
+        if (composerNoticeTimerRef.current) window.clearTimeout(composerNoticeTimerRef.current);
+        composerNoticeTimerRef.current = window.setTimeout(() => setComposerNotice(null), 7000);
+    };
+    const togglePermissionMode = () => {
+        if (!fullAccessAllowed) {
+            showComposerNotice(t('chat.permission.disabled'));
+            return;
+        }
+        const next: PermissionMode = permissionMode === 'full' ? 'ask' : 'full';
+        setPermissionMode(next);
+        try {
+            window.localStorage.setItem(PERMISSION_MODE_STORAGE_KEY, next);
+        } catch {
+            // Private windows and blocked storage: the choice just does not persist.
+        }
+        if (next === 'full') {
+            showComposerNotice(t('chat.permission.fullNotice'));
+        } else {
+            setComposerNotice(null);
+        }
+    };
+    const allowKindAlways = (kind: string) => {
+        const trimmed = kind.trim();
+        if (trimmed) autoApproveKindsRef.current.add(trimmed);
+    };
     const [expandedDetails, setExpandedDetails] = useState<Set<number>>(new Set());
     const [expandedThinking, setExpandedThinking] = useState<Set<number>>(new Set());
     const [expandedTraceThinking, setExpandedTraceThinking] = useState<Set<string>>(new Set());
+    const [expandedDiffs, setExpandedDiffs] = useState<Set<string>>(new Set());
+    const [expandedSubagents, setExpandedSubagents] = useState<Set<string>>(new Set());
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Any edit in the chat box puts the GPU queues on standby so the answer
@@ -487,8 +538,81 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     };
 
+    // A `task` sub-agent's own card, created on `subagent_start` (or on its
+    // first tool event, if that arrives first) and settled on `subagent_done`.
+    const upsertSubagentTrace = (payload: Record<string, unknown>) => {
+        const agentId = String(payload.agent_id || '');
+        if (!agentId) return;
+        updateLastAssistantMessage((message) => {
+            const toolTrace = [...(message.toolTrace || [])];
+            const index = toolTrace.findIndex((trace) => trace.type === 'subagent' && trace.agent_id === agentId);
+            const existing = index >= 0 ? toolTrace[index] : undefined;
+            const done = payload.type === 'subagent_done';
+            const next: ToolTraceItem = {
+                type: 'subagent',
+                tool: 'task',
+                agent_id: agentId,
+                label: String(payload.description || existing?.label || 'task'),
+                step: typeof payload.step === 'number' ? payload.step : existing?.step,
+                call_id: typeof payload.call_id === 'string' ? payload.call_id : existing?.call_id,
+                children: existing?.children || [],
+                duration_ms: typeof payload.duration_ms === 'number' ? payload.duration_ms : existing?.duration_ms,
+                subagent: {
+                    description: String(payload.description || existing?.subagent?.description || ''),
+                    agent: String(payload.agent || existing?.subagent?.agent || 'explore'),
+                    model_id: String(payload.model_id || existing?.subagent?.model_id || ''),
+                    model_label: String(payload.model_label || existing?.subagent?.model_label || ''),
+                    status: done ? (payload.error ? 'error' : 'done') : 'running',
+                    report: typeof payload.report === 'string' ? payload.report : existing?.subagent?.report,
+                    steps: typeof payload.steps === 'number' ? payload.steps : existing?.subagent?.steps,
+                    tool_calls: typeof payload.tool_calls === 'number' ? payload.tool_calls : existing?.subagent?.tool_calls,
+                    error: typeof payload.error === 'string' ? payload.error : existing?.subagent?.error,
+                    pending: payload.pending === true || existing?.subagent?.pending === true,
+                },
+            };
+            if (index >= 0) {
+                toolTrace[index] = next;
+            } else {
+                toolTrace.push(next);
+            }
+            return { ...message, toolTrace };
+        });
+    };
+
+    const appendChildTrace = (agentId: string, agentLabel: string, child: ToolTraceItem) => {
+        updateLastAssistantMessage((message) => {
+            const toolTrace = [...(message.toolTrace || [])];
+            let index = toolTrace.findIndex((trace) => trace.type === 'subagent' && trace.agent_id === agentId);
+            if (index < 0) {
+                toolTrace.push({
+                    type: 'subagent',
+                    tool: 'task',
+                    agent_id: agentId,
+                    label: agentLabel || 'task',
+                    children: [],
+                    subagent: { description: agentLabel, agent: 'explore', model_id: '', model_label: '', status: 'running' },
+                });
+                index = toolTrace.length - 1;
+            }
+            const parent = toolTrace[index];
+            toolTrace[index] = { ...parent, children: [...(parent.children || []), child] };
+            return { ...message, toolTrace };
+        });
+    };
+
     const applyStreamPayload = (parsed: any, fullContentRef: { current: string }) => {
         if (!parsed || typeof parsed !== 'object') return;
+
+        if (parsed.type === 'todo') {
+            const items = todoItemsFromPayload(parsed.items);
+            updateLastAssistantMessage((message) => ({ ...message, todos: items }));
+            return;
+        }
+
+        if (parsed.type === 'subagent_start' || parsed.type === 'subagent_done') {
+            upsertSubagentTrace(parsed);
+            return;
+        }
 
         if (parsed.type === 'status') {
             const stage = typeof parsed.stage === 'string' ? parsed.stage : '';
@@ -534,11 +658,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         if (parsed.type === 'tool_start' || parsed.type === 'tool_result' || parsed.type === 'tool_error') {
-            appendToolTrace({
+            const traceItem: ToolTraceItem = {
                 type: parsed.type,
                 tool: String(parsed.tool || 'tool'),
                 call_id: parsed.call_id,
                 step: typeof parsed.step === 'number' ? parsed.step : undefined,
+                agent_id: typeof parsed.agent_id === 'string' && parsed.agent_id ? parsed.agent_id : undefined,
+                auto_approved: typeof parsed.auto_approved === 'string' && parsed.auto_approved ? parsed.auto_approved : undefined,
                 label: parsed.label,
                 detail: parsed.detail,
                 content: parsed.content,
@@ -602,9 +728,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         })
                         .filter((image: SearchImageItem | null): image is SearchImageItem => Boolean(image))
                     : undefined,
-            });
+            };
+            if (traceItem.agent_id) {
+                appendChildTrace(traceItem.agent_id, String(parsed.agent_label || ''), traceItem);
+            } else {
+                appendToolTrace(traceItem);
+            }
             if (parsed.type === 'tool_result' && parsed.tool === 'ffmpeg_convert' && Array.isArray(parsed.jobs)) {
                 registerFfmpegJobs(parsed.jobs);
+            }
+            // A download that ran without a click reports its files on the
+            // event; the click path builds the same cards in executePendingOperation.
+            if (parsed.type === 'tool_result' && parsed.auto_approved && Array.isArray(parsed.uploaded)) {
+                const uploadedFiles = presentedFilesFromUploaded(parsed.uploaded);
+                if (uploadedFiles.length > 0) {
+                    updateLastAssistantMessage((message) => ({
+                        ...message,
+                        presentedFiles: mergePresentedFiles(message.presentedFiles, uploadedFiles),
+                    }));
+                }
             }
             if (parsed.type === 'tool_result' && parsed.tool === 'image_upscale' && parsed.job_id) {
                 const imageUpscaleJobId = String(parsed.job_id || '').trim();
@@ -829,24 +971,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 uploaded_count: uploadedCount,
             }));
             if (resultUploaded.length > 0) {
-                const uploadedPresentedFiles = resultUploaded.map((item: unknown) => {
-                    const typed = item as Record<string, any>;
-                    const path = String(typed.path || typed.virtual_path || '').trim();
-                    return {
-                        path,
-                        filename: String(
-                            typed.filename
-                            || typed.name
-                            || path.split('/').filter(Boolean).pop()
-                            || path
-                            || 'File',
-                        ),
-                        uuid: String(typed.uuid || typed.file_uuid || '').trim() || undefined,
-                        kind: typeof typed.kind === 'string' ? typed.kind : undefined,
-                        size: typeof typed.size === 'number' ? typed.size : undefined,
-                        is_dir: typeof typed.is_dir === 'boolean' ? typed.is_dir : undefined,
-                    } as PresentedFileItem;
-                }).filter((item: PresentedFileItem): item is PresentedFileItem => Boolean(item.path));
+                const uploadedPresentedFiles = presentedFilesFromUploaded(resultUploaded);
                 if (uploadedPresentedFiles.length > 0) {
                     setMessages((prev) => prev.map((message, index) => (
                         index === messageIndex
@@ -1166,6 +1291,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         setExpandedDetails(new Set());
         setExpandedThinking(new Set());
         setExpandedTraceThinking(new Set());
+        setExpandedDiffs(new Set());
+        setExpandedSubagents(new Set());
         setDragActive(false);
     };
 
@@ -1308,6 +1435,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     selected_file_uuid: targetSelectedFileUuid,
                     language: i18n.language,
                     model_id: chatModelIdRef.current || null,
+                    permission_mode: permissionModeRef.current,
+                    auto_approve_kinds: Array.from(autoApproveKindsRef.current),
                 })
             });
 
@@ -1476,6 +1605,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     const toggleTraceThinking = (key: string) => {
         setExpandedTraceThinking((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) {
+                next.delete(key);
+            } else {
+                next.add(key);
+            }
+            return next;
+        });
+    };
+
+    const toggleKeyIn = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string) => {
+        setter((prev) => {
             const next = new Set(prev);
             if (next.has(key)) {
                 next.delete(key);
@@ -1905,6 +2046,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             shellConfig?.media_conversion_enabled !== false,
             shellConfig?.image_upscale_enabled !== false,
             true,
+            availableChatModels.length >= 2,
         ];
         const visibleSections = Array.isArray(sections)
             ? sections.filter((_, index) => visibility[index] ?? true)
@@ -2134,17 +2276,69 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             );
         };
 
-        const renderPendingOperation = (trace: ToolTraceItem, traceIndex: number) => {
+        // The change a pending edit would make, as the server's unified diff
+        // (chat-agent-upgrade-2026-09-20.md). Collapsed past a few lines.
+        const renderDiff = (diff: string, key: string, added?: number, removed?: number) => {
+            const lines = diff.split('\n');
+            const expanded = expandedDiffs.has(key);
+            const limit = 8;
+            const shown = expanded ? lines : lines.slice(0, limit);
+            const lineClass = (line: string) => (
+                line.startsWith('+') ? 'chat-diff-line--add'
+                    : line.startsWith('-') ? 'chat-diff-line--del'
+                        : (line.startsWith('@@') || line.startsWith('...')) ? 'chat-diff-line--hunk'
+                            : ''
+            );
+            return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                        <span>{t('chat.operations.diff')}</span>
+                        {(typeof added === 'number' || typeof removed === 'number') && (
+                            <span>{t('chat.operations.lineCounts', { added: added ?? 0, removed: removed ?? 0 })}</span>
+                        )}
+                        {lines.length > limit && (
+                            <button
+                                type="button"
+                                className="ui-quiet-action"
+                                onClick={() => toggleKeyIn(setExpandedDiffs, key)}
+                                aria-expanded={expanded}
+                            >
+                                {expanded ? t('chat.operations.hideDiff') : t('chat.operations.showDiff', { count: lines.length })}
+                            </button>
+                        )}
+                    </div>
+                    <pre className="chat-diff">
+                        {shown.map((line, index) => (
+                            <span key={index} className={lineClass(line)}>{line}{'\n'}</span>
+                        ))}
+                        {!expanded && lines.length > limit && (
+                            <span className="chat-diff-line--hunk">{`... (+${lines.length - limit})`}</span>
+                        )}
+                    </pre>
+                </div>
+            );
+        };
+
+        const renderPendingOperation = (trace: ToolTraceItem, traceIndex: number, nested = false) => {
             const operation = trace.pending_operation;
             const result = trace.operation_result;
             const status = trace.operation_status || (result ? 'executed' : operation ? 'pending' : undefined);
             if (!operation && !result && !trace.operation_error) return null;
 
-            const preview = operation?.preview || {};
-            const warning = preview.warning || (operation?.kind === 'delete_file' ? t('chat.operations.deleteWarning') : '');
+            const preview = (operation?.preview || result?.preview || {}) as Record<string, unknown>;
+            const previewSummary = typeof preview.summary === 'string' ? preview.summary : '';
+            const warning = typeof preview.warning === 'string' && preview.warning
+                ? preview.warning
+                : (operation?.kind === 'delete_file' ? t('chat.operations.deleteWarning') : '');
             const busy = status === 'executing';
             const executed = status === 'executed';
             const rejected = status === 'rejected';
+            const autoLabel = trace.auto_approved === 'full_access'
+                ? t('chat.operations.autoFull')
+                : trace.auto_approved === 'always'
+                    ? t('chat.operations.autoAlways')
+                    : '';
+            const diffKey = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:diff`;
 
             return (
                 <div
@@ -2171,11 +2365,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         ? t('chat.operations.executing')
                                         : t('chat.operations.pending')}
                         </span>
+                        {autoLabel && (
+                            <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>· {autoLabel}</span>
+                        )}
                     </div>
-                    {(preview.summary || trace.operation_summary) && (
+                    {(previewSummary || trace.operation_summary) && (
                         <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
-                            {preview.summary || trace.operation_summary}
+                            {previewSummary || trace.operation_summary}
                         </div>
+                    )}
+                    {typeof preview.diff === 'string' && preview.diff.trim() && renderDiff(
+                        preview.diff,
+                        diffKey,
+                        typeof preview.added_lines === 'number' ? preview.added_lines : undefined,
+                        typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
                     )}
                     {warning && status !== 'executed' && (
                         <div style={{ color: 'var(--warning)' }}>{warning}</div>
@@ -2193,7 +2396,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             {t('chat.operations.resultPath')}: {result.target.path}
                         </div>
                     )}
-                    {operation && status === 'pending' && (
+                    {operation && status === 'pending' && nested && (
+                        <div style={{ color: 'var(--text-muted)' }}>{t('chat.operations.nestedPending')}</div>
+                    )}
+                    {operation && status === 'pending' && !nested && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                             <button
                                 type="button"
@@ -2214,6 +2420,31 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 <Check size={13} />
                                 {t('chat.operations.execute')}
                             </button>
+                            {operation.kind && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        allowKindAlways(String(operation.kind));
+                                        void executePendingOperation(messageIndex, traceIndex, operation);
+                                    }}
+                                    title={t('chat.operations.alwaysAllowHint')}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 'var(--space-3)',
+                                        border: '1px solid var(--info-border)',
+                                        background: 'var(--info-soft)',
+                                        color: 'var(--info)',
+                                        borderRadius: 'var(--radius-2)',
+                                        padding: 'var(--space-3) var(--space-4)',
+                                        cursor: 'pointer',
+                                        fontSize: 'var(--text-2)',
+                                    }}
+                                >
+                                    <ShieldCheck size={13} />
+                                    {t('chat.operations.alwaysAllow')}
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => rejectPendingOperation(messageIndex, traceIndex, operation)}
@@ -2336,14 +2567,72 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             );
         };
 
-        return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', width: '100%', minWidth: 0 }}>
-                {traces.map((trace, traceIndex) => {
+        // One `task` sub-agent: header (status, model, steps), then its own
+        // tool events and report folded underneath.
+        const renderSubagent = (trace: ToolTraceItem, traceIndex: number) => {
+            const info = trace.subagent;
+            const key = `${messageIndex}:${traceIndex}:${trace.agent_id || 'agent'}`;
+            const expanded = expandedSubagents.has(key);
+            const status = info?.status || 'running';
+            const statusLabel = status === 'running'
+                ? t('chat.subagent.running')
+                : status === 'error'
+                    ? t('chat.subagent.failed')
+                    : t('chat.subagent.done');
+            const children = trace.children || [];
+            return (
+                <div key={`subagent-${trace.agent_id || traceIndex}`} className={`chat-subagent is-${status}`}>
+                    <button
+                        type="button"
+                        className="chat-subagent-toggle"
+                        onClick={() => toggleKeyIn(setExpandedSubagents, key)}
+                        aria-expanded={expanded}
+                    >
+                        {status === 'running' ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}
+                        <span className="chat-subagent-title">{trace.label || info?.description || t('chat.subagent.title')}</span>
+                        <span className="chat-subagent-meta">
+                            {[
+                                info?.model_label,
+                                info?.agent,
+                                typeof info?.steps === 'number'
+                                    ? t('chat.subagent.steps', { steps: info.steps, calls: info.tool_calls ?? children.length })
+                                    : (children.length > 0 ? t('chat.subagent.steps', { steps: '…', calls: children.length }) : ''),
+                                typeof trace.duration_ms === 'number' ? `${trace.duration_ms} ms` : '',
+                            ].filter(Boolean).join(' · ')}
+                        </span>
+                        <span className="chat-subagent-status">{statusLabel}</span>
+                        {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    </button>
+                    {expanded && (
+                        <div className="chat-subagent-body">
+                            {children.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                                    {children.map((child, childIndex) => renderTraceItem(child, childIndex, true))}
+                                </div>
+                            )}
+                            {info?.report && (
+                                <div className="chat-subagent-report">
+                                    <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters />
+                                </div>
+                            )}
+                            {info?.error && (
+                                <div style={{ color: 'var(--danger)', overflowWrap: 'anywhere' }}>{info.error}</div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const renderTraceItem = (trace: ToolTraceItem, traceIndex: number, nested: boolean): React.ReactNode => {
                     if (trace.type === 'thinking') {
                         return renderTraceThinking(trace, traceIndex);
                     }
                     if (trace.type === 'assistant_text') {
                         return renderAssistantText(trace, traceIndex);
+                    }
+                    if (trace.type === 'subagent') {
+                        return renderSubagent(trace, traceIndex);
                     }
                     const tone = trace.type === 'tool_error'
                         ? {
@@ -2396,9 +2685,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 <div style={{ marginTop: 'var(--space-2)', color: 'var(--danger)' }}>{trace.error}</div>
                             )}
                             {renderSearchImages(trace)}
-                            {renderInlineProgress(trace)}
+                            {!nested && renderInlineProgress(trace)}
                             {renderFfmpegJobs(trace)}
-                            {renderPendingOperation(trace, traceIndex)}
+                            {renderPendingOperation(trace, traceIndex, nested)}
                             {trace.tool.startsWith('yt_dlp_download') && trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
                                 <div style={{ marginTop: 'var(--space-3)', color: 'var(--text-muted)' }}>
                                     {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
@@ -2456,7 +2745,38 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             )}
                         </div>
                     );
-                })}
+        };
+
+        return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', width: '100%', minWidth: 0 }}>
+                {traces.map((trace, traceIndex) => renderTraceItem(trace, traceIndex, false))}
+            </div>
+        );
+    };
+
+    // The model's checklist (`todo_write`), above the tool trace.
+    const renderTodos = (message: Message) => {
+        const todos = message.todos || [];
+        if (todos.length === 0) return null;
+        const completed = todos.filter((item) => item.status === 'completed').length;
+        return (
+            <div className="chat-todo">
+                <div className="chat-todo-title">
+                    <ListChecks size={13} />
+                    <span>{t('chat.todo.title')}</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>{completed}/{todos.length}</span>
+                </div>
+                <ul className="chat-todo-list">
+                    {todos.map((item) => (
+                        <li key={item.id} className={`chat-todo-item is-${item.status}`}>
+                            {item.status === 'completed' ? <CircleCheck size={14} style={{ color: 'var(--success)' }} />
+                                : item.status === 'in_progress' ? (message.isStreaming ? <Loader2 size={14} className="animate-spin" style={{ color: 'var(--info)' }} /> : <CircleDot size={14} style={{ color: 'var(--info)' }} />)
+                                    : item.status === 'cancelled' ? <CircleX size={14} style={{ color: 'var(--text-muted)' }} />
+                                        : <Circle size={14} style={{ color: 'var(--text-muted)' }} />}
+                            <span>{item.content}</span>
+                        </li>
+                    ))}
+                </ul>
             </div>
         );
     };
@@ -2622,25 +2942,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
-                        {availableChatModels.length > 0 ? (
-                            <select
-                                className="glass-input ai-chat-model-switcher"
-                                aria-label={t('chat.modelSwitcher', 'Model')}
-                                title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
-                                value={activeChatModel?.id || ''}
-                                onChange={(event) => selectChatModel(event.target.value)}
-                                disabled={loading}
-                                style={{ marginLeft: 'var(--space-4)', maxWidth: '260px', minWidth: 0, height: '30px', padding: '0 var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}
-                            >
-                                {availableChatModels.map((model) => (
-                                    <option key={model.id} value={model.id}>
-                                        {model.label}
-                                    </option>
-                                ))}
-                            </select>
-                        ) : (
-                            <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}>{subtitle}</span>
-                        )}
+                        <span
+                            className="ui-text-ellipsis"
+                            title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
+                            style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}
+                        >
+                            {subtitle}
+                        </span>
                     </h2>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
@@ -2793,6 +3101,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         </div>
                                     )}
                                     {msg.role === 'assistant' && !messageHasTimelineThinking(msg) && renderThinkingStream(msg, i)}
+                                    {msg.role === 'assistant' && renderTodos(msg)}
                                     {msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0 && renderToolTrace(msg.toolTrace, i)}
                                     <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters />
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
@@ -2827,7 +3136,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         )}
                     </AnimatePresence>
 
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}>
+                    <div className={`chat-composer-shell${effectivePermissionMode === 'full' ? ' is-full' : ''}`}>
                         <input
                             type="file"
                             ref={fileInputRef}
@@ -2836,25 +3145,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             multiple
                             style={{ display: 'none' }}
                         />
-                        <button
-                            onClick={() => fileInputRef.current?.click()}
-                            style={{
-                                padding: 'var(--space-5)',
-                                background: 'var(--surface-color)',
-                                border: '1px solid var(--border-color)',
-                                borderRadius: 'var(--radius-3)',
-                                color: 'var(--text-muted)',
-                                cursor: 'pointer',
-                                transition: 'all var(--duration-base)',
-                                display: 'flex'
-                            }}
-                            onMouseOver={(e) => (e.currentTarget.style.color = 'var(--accent-primary)')}
-                            onMouseOut={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-                        >
-                            <Paperclip size={20} />
-                        </button>
                         <textarea
-                            className="glass-input"
+                            className="chat-composer-input"
                             ref={textareaRef}
                             value={input}
                             onChange={(e) => { setInput(e.target.value); notifyChatActivity(); }}
@@ -2867,37 +3159,68 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             onPaste={handlePaste}
                             placeholder={attachments.some((attachment) => attachment.kind === 'image') ? t('chat.placeholderImage') : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder')}
                             rows={1}
-                            style={{
-                                padding: 'var(--space-5) var(--space-11) var(--space-5) var(--space-7)',
-                                borderRadius: 'var(--radius-3)',
-                                fontSize: 'var(--text-3)',
-                                transition: 'border-color var(--duration-base)',
-                                resize: 'none',
-                                lineHeight: 'var(--leading-normal)',
-                                minHeight: '46px',
-                            }}
                         />
-                        <button
-                            onClick={() => void handleSend()}
-                            disabled={!loading && (!input.trim() && attachments.length === 0)}
-                            aria-label={loading ? t('chat.stop') : t('chat.send')}
-                            style={{
-                                position: 'absolute',
-                                right: '8px',
-                                bottom: '8px',
-                                background: loading ? 'var(--danger-solid)' : 'var(--accent-primary)',
-                                border: 'none',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-4)',
-                                cursor: loading || input.trim() || attachments.length > 0 ? 'pointer' : 'not-allowed',
-                                display: 'flex',
-                                color: 'var(--text-on-accent)',
-                                opacity: !loading && (!input.trim() && attachments.length === 0) ? 0.5 : 1
-                            }}
-                        >
-                            {loading ? <Square size={18} fill="currentColor" /> : <Send size={18} />}
-                        </button>
+                        <div className="chat-composer-bar">
+                            <button
+                                type="button"
+                                className="chat-composer-icon"
+                                onClick={() => fileInputRef.current?.click()}
+                                aria-label={t('chat.attach')}
+                                title={t('chat.attach')}
+                            >
+                                <Plus size={20} />
+                            </button>
+                            <button
+                                type="button"
+                                className={`chat-mode-chip${effectivePermissionMode === 'full' ? ' is-full' : ''}`}
+                                onClick={togglePermissionMode}
+                                aria-pressed={effectivePermissionMode === 'full'}
+                                aria-disabled={!fullAccessAllowed}
+                                title={!fullAccessAllowed
+                                    ? t('chat.permission.disabled')
+                                    : effectivePermissionMode === 'full'
+                                        ? t('chat.permission.fullHint')
+                                        : t('chat.permission.askHint')}
+                            >
+                                {effectivePermissionMode === 'full' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+                                <span>{effectivePermissionMode === 'full' ? t('chat.permission.full') : t('chat.permission.ask')}</span>
+                            </button>
+                            <div className="chat-composer-spacer" />
+                            {availableChatModels.length > 0 && (
+                                <label
+                                    className="chat-model-chip"
+                                    title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
+                                >
+                                    <select
+                                        className="chat-model-select"
+                                        aria-label={t('chat.modelSwitcher', 'Model')}
+                                        value={activeChatModel?.id || ''}
+                                        onChange={(event) => selectChatModel(event.target.value)}
+                                        disabled={loading}
+                                    >
+                                        {availableChatModels.map((model) => (
+                                            <option key={model.id} value={model.id}>
+                                                {model.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown size={14} />
+                                </label>
+                            )}
+                            <button
+                                type="button"
+                                className={`chat-send-button${loading ? ' is-stop' : ''}`}
+                                onClick={() => void handleSend()}
+                                disabled={!loading && (!input.trim() && attachments.length === 0)}
+                                aria-label={loading ? t('chat.stop') : t('chat.send')}
+                            >
+                                {loading ? <Square size={16} fill="currentColor" /> : <ArrowUp size={18} />}
+                            </button>
+                        </div>
                     </div>
+                    {composerNotice && (
+                        <div className="chat-composer-notice" role="status">{composerNotice}</div>
+                    )}
                 </div>
             </div>
             {previewTarget && (

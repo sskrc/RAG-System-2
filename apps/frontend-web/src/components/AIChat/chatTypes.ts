@@ -58,10 +58,42 @@ export interface Message {
     presentedFiles?: PresentedFileItem[];
     sources?: SourceItem[];
     toolTrace?: ToolTraceItem[];
+    /** The model's checklist for this turn (`todo_write`). */
+    todos?: TodoItem[];
     context?: string;
     rawDetails?: Record<string, unknown>;
     isStreaming?: boolean;
     statusStage?: string;
+}
+
+/**
+ * Two-step permission for tools that change files
+ * (chat-agent-upgrade-2026-09-20.md): `ask` stops for a click, `full` runs
+ * them inside the turn.
+ */
+export type PermissionMode = 'ask' | 'full';
+
+export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface TodoItem {
+    id: string;
+    content: string;
+    status: TodoStatus;
+    priority?: 'high' | 'medium' | 'low';
+}
+
+/** What a `task` sub-agent reported back, kept on its trace item. */
+export interface SubagentInfo {
+    description: string;
+    agent: string;
+    model_id: string;
+    model_label: string;
+    status: 'running' | 'done' | 'error';
+    report?: string;
+    steps?: number;
+    tool_calls?: number;
+    error?: string;
+    pending?: boolean;
 }
 
 export type ChatHistoryEntry = {
@@ -93,10 +125,16 @@ export interface SourceItem {
 }
 
 export interface ToolTraceItem {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error';
+    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent';
     tool: string;
     call_id?: string;
     step?: number;
+    /** Set on events a `task` sub-agent produced; groups them under one card. */
+    agent_id?: string;
+    /** `full_access` / `always`: the operation ran without a click. */
+    auto_approved?: string;
+    subagent?: SubagentInfo;
+    children?: ToolTraceItem[];
     label?: string;
     detail?: string;
     content?: string;

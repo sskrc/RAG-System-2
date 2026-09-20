@@ -1,6 +1,6 @@
 import type { Inode } from '../../types';
 import { api, apiClient } from '../../lib/api';
-import type { Message, PresentedFileItem, SourceItem } from './chatTypes';
+import type { Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
@@ -70,6 +70,63 @@ export const resolvePresentedFileInode = async (token: string): Promise<Inode | 
             return undefined;
         }
     }
+};
+
+/**
+ * Files an executed download reported (`uploaded`), as cards. The click path
+ * built these inline; the auto-approved path gets them from the tool event,
+ * so both read the same shape here.
+ */
+export const presentedFilesFromUploaded = (uploaded: unknown): PresentedFileItem[] => {
+    if (!Array.isArray(uploaded)) return [];
+    return uploaded
+        .map((item): PresentedFileItem | null => {
+            if (!item || typeof item !== 'object') return null;
+            const typed = item as Record<string, unknown>;
+            const path = String(typed.path || typed.virtual_path || '').trim();
+            if (!path) return null;
+            const uuid = String(typed.uuid || typed.file_uuid || '').trim();
+            return {
+                path,
+                filename: String(
+                    typed.filename
+                    || typed.name
+                    || path.split('/').filter(Boolean).pop()
+                    || path,
+                ),
+                uuid: uuid || undefined,
+                kind: typeof typed.kind === 'string' ? typed.kind : undefined,
+                size: typeof typed.size === 'number' ? typed.size : undefined,
+                is_dir: typeof typed.is_dir === 'boolean' ? typed.is_dir : undefined,
+            };
+        })
+        .filter((item): item is PresentedFileItem => item !== null);
+};
+
+const TODO_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'completed', 'cancelled'];
+
+/** The `todo` event's items, dropping anything malformed. */
+export const todoItemsFromPayload = (items: unknown): TodoItem[] => {
+    if (!Array.isArray(items)) return [];
+    return items
+        .map((item, index): TodoItem | null => {
+            if (!item || typeof item !== 'object') return null;
+            const typed = item as Record<string, unknown>;
+            const content = typeof typed.content === 'string' ? typed.content.trim() : '';
+            if (!content) return null;
+            const status = TODO_STATUSES.includes(typed.status as TodoStatus) ? typed.status as TodoStatus : 'pending';
+            const priority = typed.priority === 'high' || typed.priority === 'medium' || typed.priority === 'low'
+                ? typed.priority
+                : undefined;
+            return {
+                id: typeof typed.id === 'string' && typed.id.trim() ? typed.id.trim() : `t${index + 1}`,
+                content,
+                status,
+                ...(priority ? { priority } : {}),
+            };
+        })
+        .filter((item): item is TodoItem => item !== null)
+        .slice(0, 30);
 };
 
 export const messageHasTimelineThinking = (message: Message) => (
