@@ -3933,51 +3933,108 @@ input:checked+.slider:before {
   opacity: 0.55;
 }
 
-.chat-model-chip {
+/* Model switcher: a chip that opens a listbox UPWARD (the composer sits at
+   the bottom edge). Rows reuse `.file-context-menu-item`; the board is the
+   same `--panel-strong` plate as the explorer's context menu. */
+.chat-model-menu-anchor {
   position: relative;
   display: inline-flex;
-  align-items: center;
   flex: 0 1 auto;
   min-width: 48px;
   max-width: 280px;
+}
+
+.chat-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-secondary);
+  font: inherit;
   font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
-.chat-model-chip:hover {
+.chat-model-chip:hover,
+.chat-model-chip.is-open {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.chat-model-chip > svg {
-  position: absolute;
-  right: var(--space-3);
-  pointer-events: none;
-}
-
-.chat-model-select {
-  appearance: none;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-4);
-  overflow: hidden;
-  white-space: nowrap;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.chat-model-select:disabled {
+.chat-model-chip:disabled {
   cursor: default;
   opacity: 0.7;
+}
+
+.chat-model-chevron {
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.chat-model-chip.is-open .chat-model-chevron {
+  transform: rotate(180deg);
+}
+
+.chat-model-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-3));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  background: var(--panel-strong);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-lg);
+}
+
+.chat-model-option {
+  justify-content: space-between;
+}
+
+.chat-model-option.is-selected {
+  color: var(--accent-primary);
+}
+
+.chat-model-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.chat-model-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-model-option-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-model-option-check {
+  flex-shrink: 0;
 }
 
 .chat-send-button {
@@ -4373,7 +4430,7 @@ input:checked+.slider:before {
     padding: var(--space-3) var(--space-4);
   }
 
-  .chat-model-chip {
+  .chat-model-menu-anchor {
     max-width: 180px;
   }
 
