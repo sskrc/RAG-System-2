@@ -15,7 +15,7 @@
 | 撮影時刻 | `media_metadata.captured_at` | EXIF `DateTimeOriginal` を **UTC 秒として保存** (ゾーン無視、`common/media_values.rs` の規約)。`OffsetTimeOriginal` は読んでいない |
 | GPS | `media_metadata.gps_lat / gps_lon / gps_alt` | あり |
 | 逆ジオコーディング | `api/photos/places.rs` → Nominatim reverse (`zoom=18`) → `photo_geocode_cache` | `place_label` (POI か地名)・`full_address`・`postal_code` の 3 列だけ。日本の `full_address` は都道府県+市区+…を**区切り無しで連結**しており、都道府県・市を後から取り出せない |
-| キャプション / CLIP | `media_frame_captions.units_json`, `photo_assets.image_embedding` | あり (`rag_index_worker` / `photo_index_worker` の clip) |
+| キャプション / CLIP | キャプションは Qdrant payload のみ (静止画は `media_frame_captions` に書かれない、動画フレームだけ)、CLIP は `photo_assets.image_embedding` | あり (`rag_index_worker` / `photo_index_worker` の clip)。詳細は image-search-architecture-2026-09-20.md §2 |
 | 人物 | `photo_people` / `photo_face_clusters` | あり |
 | アルバム | `photo_albums(owner_uid, title 1..100, cover)` + `photo_album_items(position)` | 手動のみ。自動/手動の区別や「ユーザーが改名した」の列は無い |
 | 自動生成 + ユーザー判定の先例 | `photo_similarity_groups(group_key UNIQUE, status pending/notified/accepted/dismissed)` | 類似写真で既にこの形 |
