@@ -183,11 +183,14 @@ pub(super) fn verify_read_before_edit(
     Ok(())
 }
 
-/// Require that a destructive op (delete/move) target a file the model has
+/// Require that a destructive op (delete) target a file the model has
 /// actually read this session. Unlike `verify_read_before_edit` this does not
 /// hash-compare, so it also applies to binary files; callers skip directories
 /// (which cannot be `read_file`'d). Gated by the same `AI_EDIT_REQUIRE_READ`
-/// flag so prompt-injection can't delete/move files the model never inspected.
+/// flag so prompt-injection can't delete files the model never inspected.
+/// `move_file` deliberately does not call this: a move keeps the content and
+/// is reversible, and typical move targets (video/image) cannot be read_file'd
+/// (ai-chat-move-without-read-2026-09-20.md).
 pub(super) fn verify_read_before_destructive(
     uid: u32,
     path: &str,

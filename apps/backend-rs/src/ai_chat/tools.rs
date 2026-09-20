@@ -540,13 +540,12 @@ pub(super) async fn dispatch_tool(
         "move_file" => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
-            // Resolve first so existence/permission are enforced at proposal time,
-            // then require the model to have read the source (files only; dirs
-            // can't be read_file'd) before proposing a destructive move.
-            let inode = resolve_inode_by_path(state, target, uid).await?;
-            if inode.kind != FileKind::Directory {
-                verify_read_before_destructive(uid, target, "移動/リネーム")?;
-            }
+            // Resolve so existence/permission are enforced at proposal time.
+            // Unlike delete_file, a move does not require a prior read_file:
+            // the content is untouched (reversible by moving back) and most
+            // move targets are binaries (video/image/archive) that cannot be
+            // read_file'd anyway (ai-chat-move-without-read-2026-09-20.md).
+            resolve_inode_by_path(state, target, uid).await?;
             let (_, name) = virtual_parent_and_name(target);
             let summary = format!("{target} を移動/リネームします。");
             let pending = pending_operation(
