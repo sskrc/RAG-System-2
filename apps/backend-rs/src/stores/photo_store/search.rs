@@ -302,7 +302,12 @@ impl PhotoStore {
             parts.push(keywords_json.replace(['[', ']', '"', ','], " "));
         }
 
-        let ocr: Option<Option<String>> = conn
+        // `media_transcriptions` holds whatever was read *off* the file: the
+        // OCR layout for a still, the spoken words for a video. Both expose
+        // `.text`, and both are things a person types into the search box, so
+        // one query serves both — but the name has to say that, because
+        // reading it as "OCR" is what left the video branch unexamined.
+        let read_text: Option<Option<String>> = conn
             .query_row(
                 "SELECT json_extract(transcription_json, '$.text')
                  FROM media_transcriptions WHERE blob_id = ?1",
@@ -310,8 +315,43 @@ impl PhotoStore {
                 |row| row.get(0),
             )
             .optional()?;
-        if let Some(Some(text)) = ocr {
+        if let Some(Some(text)) = read_text {
             parts.push(truncate_chars(&text, SEARCH_TEXT_LIMIT));
+        }
+
+        // A video's captions live in `media_frame_captions` (one entry per
+        // sampled frame) rather than in `media_image_captions`, so the still
+        // query above never sees them. Without this a video was findable by
+        // what was said in it but not by anything the vision model saw.
+        let frame_captions: Option<String> = conn
+            .query_row(
+                "SELECT units_json FROM media_frame_captions WHERE blob_id = ?1",
+                params![&file_uuid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(units_json) = frame_captions {
+            parts.push(truncate_chars(
+                &frame_caption_text(&units_json),
+                SEARCH_TEXT_LIMIT,
+            ));
+        }
+
+        // Chapter titles and subtitle-track names, straight out of the
+        // container probe. Somebody wrote them, they name what is in the
+        // video, and they cost nothing to index.
+        let raw_metadata: Option<Option<String>> = conn
+            .query_row(
+                "SELECT raw_metadata FROM media_metadata WHERE blob_id = ?1",
+                params![&file_uuid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(Some(raw_metadata)) = raw_metadata {
+            let container = container_text(&raw_metadata);
+            if !container.is_empty() {
+                parts.push(container);
+            }
         }
 
         let mut labels =
@@ -456,6 +496,79 @@ impl PhotoStore {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(inos)
     }
+}
+
+/// Chapter titles and subtitle-track names from an ffprobe dump.
+///
+/// Both are already in `raw_metadata` because the probe asks for chapters and
+/// for every stream; this only lifts the human-written parts out of it.
+fn container_text(raw_metadata: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw_metadata) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    if let Some(chapters) = value.get("chapters").and_then(serde_json::Value::as_array) {
+        for chapter in chapters {
+            if let Some(title) = chapter
+                .pointer("/tags/title")
+                .and_then(serde_json::Value::as_str)
+            {
+                let title = title.trim();
+                if !title.is_empty() {
+                    parts.push(title.to_string());
+                }
+            }
+        }
+    }
+    if let Some(streams) = value.get("streams").and_then(serde_json::Value::as_array) {
+        for stream in streams {
+            if stream.get("codec_type").and_then(serde_json::Value::as_str) != Some("subtitle") {
+                continue;
+            }
+            for key in ["title", "language"] {
+                if let Some(text) = stream
+                    .pointer(&format!("/tags/{key}"))
+                    .and_then(serde_json::Value::as_str)
+                {
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        parts.push(text.to_string());
+                    }
+                }
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+/// The caption prose out of a stored frame-caption unit array.
+///
+/// The units are serialised index units, so the caption is in the metadata
+/// map beside the provider and the model. Anything unparseable yields an
+/// empty string rather than an error: a malformed cache must not stop an
+/// asset being indexed by everything else about it.
+fn frame_caption_text(units_json: &str) -> String {
+    let Ok(units) = serde_json::from_str::<serde_json::Value>(units_json) else {
+        return String::new();
+    };
+    let Some(units) = units.as_array() else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for unit in units {
+        let caption = unit
+            .get("metadata")
+            .and_then(|metadata| metadata.get("caption_text"))
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| unit.get("summary").and_then(serde_json::Value::as_str));
+        if let Some(caption) = caption {
+            let caption = caption.trim();
+            if !caption.is_empty() {
+                parts.push(caption.to_string());
+            }
+        }
+    }
+    parts.join(" ")
 }
 
 fn truncate_chars(value: &str, limit: usize) -> String {

@@ -13,6 +13,12 @@ export interface PhotoAsset {
   width?: number | null;
   height?: number | null;
   duration_ms?: number | null;
+  /**
+   * 検索が当てたキーフレームの時刻 (ミリ秒)。`POST {apiBase}/search` が
+   * **動画を絵で当てたときだけ**返す。静止画、テキスト経路で当たった動画、
+   * `GET {apiBase}/assets/:id/similar` では**キーごと落ちる** (null ではない)。
+   */
+  match_frame_ms?: number;
   captured_at?: string | null;
   modified_at?: number | null;
   gps_lat?: number | null;

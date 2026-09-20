@@ -91,6 +91,31 @@ export const dateLabel = (asset: PhotoAsset, locale: string | undefined, unknown
   return unknownDate;
 };
 
+/**
+ * ミリ秒を再生位置の表記に直す。1 時間未満は `mm:ss`、1 時間以上は `h:mm:ss`。
+ *
+ * 検索が返す `match_frame_ms` を動画サムネの隅に出すためのもの。値はサーバー
+ * 由来で、欠けていたり壊れていたりし得るので、**有限でない値と負の値は 0 に
+ * 倒す** — バッジに `NaN:NaN` を出すくらいなら先頭を指した方がよく、プレイヤー
+ * 側のシークもどのみち 0 に丸める。
+ *
+ * 分を 2 桁に詰めるのは、尺バッジ (`PhotoThumbnails.tsx` の
+ * `formatVideoDuration`) と違って**並んだ数字を読み比べる**ためではなく、
+ * 1 桁と 2 桁で幅が飛ばないようにするため。
+ */
+export const timecodeLabel = (milliseconds: number | null | undefined) => {
+  const safe = typeof milliseconds === 'number' && Number.isFinite(milliseconds) && milliseconds > 0
+    ? milliseconds
+    : 0;
+  const totalSeconds = Math.floor(safe / 1000);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  const mmss = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  return hours > 0 ? `${hours}:${mmss}` : mmss;
+};
+
 export const parseDateInputValue = (value: string) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;

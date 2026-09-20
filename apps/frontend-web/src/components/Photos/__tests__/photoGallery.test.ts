@@ -12,6 +12,7 @@ import {
     dateToInputValue,
     parseDateInputValue,
     sortPhotoAssets,
+    timecodeLabel,
     upsertPhotoAsset,
     type AssetFilterSnapshot,
     type PhotoSearchFilters,
@@ -52,6 +53,36 @@ describe('date parsing', () => {
     it('rejects anything that is not YYYY-MM-DD', () => {
         for (const bad of ['', '2026-9-10', '10/09/2026', 'yesterday', '2026-09-10T00:00']) {
             expect(parseDateInputValue(bad), bad).toBeNull();
+        }
+    });
+});
+
+describe('timecodeLabel', () => {
+    it('writes the minute in two digits so the badge never changes width', () => {
+        expect(timecodeLabel(0)).toBe('00:00');
+        expect(timecodeLabel(7_000)).toBe('00:07');
+        expect(timecodeLabel(61_000)).toBe('01:01');
+        expect(timecodeLabel(261_000)).toBe('04:21');
+    });
+
+    it('truncates rather than rounds, so the label names a frame that exists', () => {
+        // 9,999ms is still inside the 9th second; rounding up would point at
+        // a moment the player has not reached.
+        expect(timecodeLabel(9_999)).toBe('00:09');
+        expect(timecodeLabel(59_999)).toBe('00:59');
+    });
+
+    it('grows an hour field only once there is an hour to show', () => {
+        expect(timecodeLabel(3_599_000)).toBe('59:59');
+        expect(timecodeLabel(3_600_000)).toBe('1:00:00');
+        expect(timecodeLabel(7_384_000)).toBe('2:03:04');
+    });
+
+    it('falls back to the head of the file for a value it cannot use', () => {
+        // The field comes from the search response, so a missing or broken
+        // number has to read as "start here", not as `NaN:NaN`.
+        for (const bad of [undefined, null, NaN, -1, -60_000, Infinity, -Infinity]) {
+            expect(timecodeLabel(bad), String(bad)).toBe('00:00');
         }
     });
 });

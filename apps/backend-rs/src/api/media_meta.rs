@@ -342,7 +342,13 @@ pub async fn post_frame_captions(
         .media_metadata_store
         .upsert_frame_captions(&uuid, &payload, source)
     {
-        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Ok(()) => {
+            // The lexical index reads these; without the rebuild a video
+            // stayed findable by its spoken words but not by anything the
+            // vision model saw in it.
+            enqueue_photo_search_text(&state, &uuid);
+            (StatusCode::NO_CONTENT, "").into_response()
+        }
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }

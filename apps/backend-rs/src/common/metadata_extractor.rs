@@ -70,6 +70,9 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
                 "json",
                 "-show_format",
                 "-show_streams",
+                // Chapters are human-authored titles with time ranges, and
+                // they come out of the same probe for nothing.
+                "-show_chapters",
                 path.to_str().unwrap_or_default(),
             ],
         )

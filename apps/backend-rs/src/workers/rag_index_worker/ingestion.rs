@@ -1101,8 +1101,42 @@ pub(super) async fn build_media_modality(
                 None
             };
 
+            // A file that already carries its words needs no model. This is
+            // checked before the whisper switch on purpose: reading an
+            // existing subtitle track is a remux, and refusing to do it
+            // because ASR is turned off would throw away a transcript that
+            // costs nothing.
+            let subtitle_transcription = match (&precomputed_transcription, downloaded_path.as_ref())
+            {
+                (None, Some(temp_path)) => {
+                    super::subtitles::transcription_from_subtitles(temp_path, filename).await
+                }
+                _ => None,
+            };
+            if let Some(found) = &subtitle_transcription {
+                log_index_event(
+                    backend,
+                    "TRANSCRIBE",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    0,
+                    Some(&format!(
+                        "provider=subtitles; language={}; text_chars={}; chunks={}; media_kind={}",
+                        found.language,
+                        found.text.chars().count(),
+                        found.chunks.len(),
+                        media_kind
+                    )),
+                )
+                .await;
+            }
             let transcription = if let Some(pre) = precomputed_transcription {
                 Some(pre)
+            } else if let Some(found) = subtitle_transcription {
+                Some(found)
             } else if !remote_flags.whisper_transcription_enabled {
                 None
             } else if let Some(temp_path) = downloaded_path.as_ref() {
