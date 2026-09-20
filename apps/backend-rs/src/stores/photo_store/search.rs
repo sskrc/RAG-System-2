@@ -364,6 +364,32 @@ impl PhotoStore {
         Ok(inos)
     }
 
+    /// Map file uuids to asset inos, keeping the caller's order and dropping
+    /// uuids with no asset (the RAG collection also holds documents).
+    pub fn inos_for_file_uuids(
+        &self,
+        file_uuids: &[String],
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        if file_uuids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.reader();
+        let mut sql = String::from("SELECT blob_id, ino FROM photo_assets WHERE blob_id IN (");
+        append_placeholders(&mut sql, file_uuids.len());
+        sql.push(')');
+        let mut stmt = conn.prepare(&sql)?;
+        let pairs = stmt
+            .query_map(params_from_iter(file_uuids.iter()), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let by_uuid: HashMap<String, i64> = pairs.into_iter().collect();
+        Ok(file_uuids
+            .iter()
+            .filter_map(|uuid| by_uuid.get(uuid).copied())
+            .collect())
+    }
+
     /// Assets whose path starts with `prefix`, for re-indexing after a move.
     pub fn inos_under_path_prefix(
         &self,

@@ -633,6 +633,12 @@ pub(super) async fn dispatch_tool(
             }
             photo_search_impl(state, uid, &call.arguments, &call.id, step).await
         }
+        "find_similar_photos" => {
+            if !photo_explorer_enabled(state) {
+                return Err("Photo Explorer is disabled".to_string());
+            }
+            find_similar_photos_impl(state, uid, &call.arguments, &call.id, step).await
+        }
         "photo_people" => {
             if !photo_explorer_enabled(state) {
                 return Err("Photo Explorer is disabled".to_string());
@@ -918,6 +924,8 @@ struct PhotoMediaFilters {
     date_to: Option<String>,
     media_type: Option<String>,
     dir_prefixes: Vec<String>,
+    /// Zero-shot label keys (`common::photo_labels`), e.g. `receipt`.
+    labels: Vec<String>,
     limit: usize,
 }
 
@@ -956,6 +964,15 @@ impl PhotoMediaFilters {
                 .map(|path| normalize_virtual_path(&path))
                 .filter(|path| !path.is_empty())
                 .collect(),
+            labels: text_list_from_keys(args, &["label", "labels"])
+                .into_iter()
+                .map(|label| label.trim().to_ascii_lowercase())
+                .filter(|label| {
+                    crate::common::photo_labels::LABELS
+                        .iter()
+                        .any(|known| known.key == label)
+                })
+                .collect(),
             limit: as_usize(args.get("limit").or_else(|| args.get("max_results")), 20).clamp(1, 80),
         }
     }
@@ -976,6 +993,7 @@ impl PhotoMediaFilters {
             || !self.cameras.is_empty()
             || !self.places.is_empty()
             || !self.people.is_empty()
+            || !self.labels.is_empty()
             || self.date_from.is_some()
             || self.date_to.is_some()
     }
@@ -1463,6 +1481,100 @@ pub(super) async fn media_search_impl(
     Ok(result)
 }
 
+/// Run the unified photo search once per `query` term and merge.
+///
+/// `queries` with `any` is a union ordered by fused rank; with `all` it is an
+/// intersection. A single term — the common case — is one call.
+async fn unified_photo_records(
+    state: &Arc<ApiState>,
+    uid: u32,
+    filters: &PhotoMediaFilters,
+    resolved: &ResolvedPhotoPeople,
+) -> Result<(Vec<crate::stores::photo_store::PhotoAsset>, usize), String> {
+    use crate::api::photos::search_unified::{ranked_assets, SearchScope};
+    use crate::api::photos::SearchPhotosRequest;
+
+    let scope = SearchScope::owner(state, uid);
+    let build = |query: Option<String>| SearchPhotosRequest {
+        query,
+        media_type: filters.media_type.clone(),
+        camera: None,
+        cameras: filters.cameras.clone(),
+        camera_match: Some(if filters.camera_match_all { "all" } else { "any" }.to_string()),
+        place: None,
+        places: filters.places.clone(),
+        place_match: Some(if filters.place_match_all { "all" } else { "any" }.to_string()),
+        gps_bounds: None,
+        date_from: filters.date_from.clone(),
+        date_to: filters.date_to.clone(),
+        dir_prefixes: filters.dir_prefixes.clone(),
+        person_ids: resolved.person_ids.clone(),
+        person_match: None,
+        cluster_ids: Vec::new(),
+        cluster_keys: Vec::new(),
+        labels: filters.labels.clone(),
+        label_match: Some("any".to_string()),
+        limit: Some(filters.limit_i64()),
+        offset: Some(0),
+    };
+
+    if filters.query_terms.is_empty() {
+        let (rows, _) = ranked_assets(state, &scope, &build(None), 0)
+            .await
+            .map_err(|(_, message)| message)?;
+        let total = rows.len();
+        return Ok((rows.into_iter().take(filters.limit).collect(), total));
+    }
+
+    let mut per_term: Vec<Vec<crate::stores::photo_store::PhotoAsset>> = Vec::new();
+    for term in &filters.query_terms {
+        let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())), 0)
+            .await
+            .map_err(|(_, message)| message)?;
+        per_term.push(rows);
+    }
+    let candidate_count: usize = per_term.iter().map(Vec::len).sum();
+
+    let mut by_ino: HashMap<i64, crate::stores::photo_store::PhotoAsset> = HashMap::new();
+    let mut rankings: Vec<Vec<i64>> = Vec::new();
+    for rows in per_term {
+        let mut ids = Vec::with_capacity(rows.len());
+        for asset in rows {
+            ids.push(asset.id);
+            by_ino.entry(asset.id).or_insert(asset);
+        }
+        rankings.push(ids);
+    }
+    let fused = crate::common::rank_fusion::fuse(
+        &rankings
+            .iter()
+            .map(|ids| crate::common::rank_fusion::Ranking {
+                name: "query",
+                weight: 1.0,
+                ids,
+            })
+            .collect::<Vec<_>>(),
+    );
+    let required = if filters.query_match_all {
+        rankings.len()
+    } else {
+        1
+    };
+    let records = fused
+        .into_iter()
+        .filter(|row| {
+            rankings
+                .iter()
+                .filter(|ids| ids.contains(&row.id))
+                .count()
+                >= required
+        })
+        .filter_map(|row| by_ino.remove(&row.id))
+        .take(filters.limit)
+        .collect();
+    Ok((records, candidate_count))
+}
+
 pub(super) async fn photo_search_impl(
     state: &Arc<ApiState>,
     uid: u32,
@@ -1493,85 +1605,23 @@ pub(super) async fn photo_search_impl(
         ));
     }
 
-    let semantic_candidate_limit = filters.limit.saturating_mul(8).clamp(80, 500);
-    let semantic_files = if filters.query_terms.is_empty() {
-        Vec::new()
-    } else {
-        crate::ai_chat::rag_search_photo_files(
-            state,
-            uid,
-            &filters.query_terms,
-            filters.query_match_all,
-            semantic_candidate_limit,
-        )
-        .await?
-    };
-    if !filters.query_terms.is_empty() && semantic_files.is_empty() {
+    // One retrieval path for the chat tool and the gallery: the image vector,
+    // the caption/OCR vectors and the lexical index, fused by rank, then the
+    // metadata and person filters as SQL. The tool used to build its own
+    // candidate set out of the RAG hits alone, which is why a photo findable
+    // in the gallery could be invisible to the assistant.
+    let (records, semantic_candidate_count) =
+        unified_photo_records(state, uid, &filters, &resolved).await?;
+    if !filters.query_terms.is_empty() && records.is_empty() {
         return Ok(empty_photo_search_result(
             call_id,
             step,
             &filters,
             resolved.people,
             &resolved.unresolved_terms,
-            0,
+            semantic_candidate_count,
         ));
     }
-    let semantic_by_uuid = semantic_files
-        .iter()
-        .filter_map(|file| {
-            file.get("uuid")
-                .and_then(Value::as_str)
-                .map(|uuid| (uuid.to_string(), file.clone()))
-        })
-        .collect::<HashMap<_, _>>();
-    let semantic_rank = semantic_files
-        .iter()
-        .enumerate()
-        .filter_map(|(rank, file)| {
-            file.get("uuid")
-                .and_then(Value::as_str)
-                .map(|uuid| (uuid.to_string(), rank))
-        })
-        .collect::<HashMap<_, _>>();
-
-    let mut query_struct = crate::stores::photo_store::PhotoAssetQuery::default();
-    // `query` is semantic image-content text. It must not also be required to
-    // match filename/path metadata, otherwise valid RAG candidates disappear.
-    query_struct.q = None;
-    query_struct.file_uuids = semantic_files
-        .iter()
-        .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
-        .collect();
-    query_struct.media_type = filters.media_type.clone();
-    query_struct.cameras = filters.cameras.clone();
-    query_struct.camera_match_all = filters.camera_match_all;
-    query_struct.places = filters.places.clone();
-    query_struct.place_match_all = filters.place_match_all;
-    query_struct.date_from = filters.date_from.clone();
-    query_struct.date_to = filters.date_to.clone();
-    query_struct.dir_prefixes = filters.dir_prefixes.clone();
-    query_struct.person_ids = resolved.person_ids.clone();
-    query_struct.person_match_all = false;
-    query_struct.person_id_groups = resolved.person_id_groups.clone();
-    query_struct.limit = if semantic_files.is_empty() {
-        filters.limit_i64()
-    } else {
-        semantic_files.len().min(500) as i64
-    };
-    query_struct.offset = 0;
-    let mut records = state
-        .photo_store
-        .list_assets(query_struct)
-        .map_err(|e| e.to_string())?;
-    if !semantic_rank.is_empty() {
-        records.sort_by_key(|asset| {
-            semantic_rank
-                .get(&asset.file_uuid)
-                .copied()
-                .unwrap_or(usize::MAX)
-        });
-    }
-    records.truncate(filters.limit);
 
     let mut lines = vec!["統合写真検索結果:".to_string()];
     if let Some(line) = filters.describe() {
@@ -1613,18 +1663,11 @@ pub(super) async fn photo_search_impl(
         if !inode_visible {
             continue;
         }
-        let semantic_file = semantic_by_uuid.get(&asset.file_uuid);
-        let relevance = semantic_file
-            .and_then(|file| {
-                file.get("best_relevance")
-                    .or_else(|| file.get("best_score"))
-            })
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0);
-        let matched_queries = semantic_file
-            .and_then(|file| file.get("matched_queries"))
-            .cloned()
-            .unwrap_or_else(|| json!(filters.query_terms));
+        // Fused rank, not a retriever score: the three retrievers' numbers
+        // are not comparable, so position is all that survives the merge.
+        // Expressed as a descending 1.0..0 so the chat UI's sort still works.
+        let relevance = 1.0 - (visible_assets.len() as f64 / (filters.limit.max(1) as f64 * 2.0));
+        let matched_queries = json!(filters.query_terms);
         visible_assets.push(serde_json::to_value(&asset).unwrap_or_else(|_| json!({})));
         lines.push(format!(
             "{}. {}{}",
@@ -1652,7 +1695,7 @@ pub(super) async fn photo_search_impl(
             "display_role_ja": "写真検索",
             "score": relevance,
             "relevance": relevance,
-            "match_reason": if filters.query_terms.is_empty() { "metadata/person filters" } else { "RAG image content + metadata/person filters" },
+            "match_reason": if filters.query_terms.is_empty() { "metadata/person filters" } else { "image vector + caption/OCR + lexical, fused; then metadata/person filters" },
             "matched_queries": matched_queries,
         }));
     }
@@ -1671,7 +1714,104 @@ pub(super) async fn photo_search_impl(
             "assets": visible_assets,
             "resolved_people": resolved.people,
             "unresolved_people": resolved.unresolved_terms,
-            "semantic_candidate_count": semantic_files.len(),
+            "semantic_candidate_count": semantic_candidate_count,
+        }
+    }));
+    Ok(result)
+}
+
+/// "More photos like this one", using the stored image vector as the query.
+///
+/// There is nothing to encode: the asset's own vector is already in the
+/// collection, so this is a recommend-by-point. It is the only photo search
+/// that works without any text at all, which is the point — a picture whose
+/// subject nobody can name is exactly the one that is hard to find.
+pub(super) async fn find_similar_photos_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let limit = as_usize(args.get("limit").or_else(|| args.get("max_results")), 20).clamp(1, 80);
+    let asset = match args.get("asset_id").and_then(Value::as_i64) {
+        Some(asset_id) => state
+            .photo_store
+            .get_asset(asset_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("写真が見つかりません: asset_id={asset_id}"))?,
+        None => {
+            let path = field_str_any(args, &["path", "file", "source"])
+                .ok_or_else(|| "find_similar_photos には path か asset_id が必要です".to_string())?;
+            let inode = super::fs_helpers::resolve_inode_by_path(state, path, uid).await?;
+            state
+                .photo_store
+                .get_asset(inode.id as i64)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("写真として索引されていません: {path}"))?
+        }
+    };
+    let inode_visible = state
+        .metadata
+        .get_inode(asset.ino)
+        .ok()
+        .flatten()
+        .map(|inode| check_visible(state, &inode, uid))
+        .unwrap_or(false);
+    if !inode_visible {
+        return Err("この写真を参照する権限がありません".to_string());
+    }
+
+    let similar =
+        crate::api::photos::search_unified::similar_assets_for(state, uid, &asset, limit as i64)
+            .await
+            .map_err(|(_, message)| message)?;
+
+    let mut lines = vec![format!("「{}」に似た写真:", asset.filename)];
+    let mut result = ToolResult::ok("find_similar_photos", call_id, step, String::new());
+    let mut assets_json = Vec::new();
+    for (index, found) in similar.iter().enumerate() {
+        assets_json.push(serde_json::to_value(found).unwrap_or_else(|_| json!({})));
+        lines.push(format!(
+            "{}. {}{}",
+            index + 1,
+            found.virtual_path,
+            media_detail_suffix(
+                found.captured_at.as_deref(),
+                found.camera_model.as_deref(),
+                found.place_label.as_deref(),
+                Some(found.face_count),
+                found.iso.as_deref(),
+                found.f_number.as_deref(),
+                found.exposure_time.as_deref(),
+                found.focal_length.as_deref(),
+            )
+        ));
+        result.sources.push(json!({
+            "source_key": format!("{}:photo_asset", found.virtual_path),
+            "filename": found.filename,
+            "uuid": found.file_uuid,
+            "path": found.virtual_path,
+            "unit_index": Value::Null,
+            "unit_type": "photo_asset",
+            "search_role": "photo_similar",
+            "display_role_ja": "類似写真",
+            "score": 1.0 - (index as f64 / (limit.max(1) as f64 * 2.0)),
+            "relevance": 1.0 - (index as f64 / (limit.max(1) as f64 * 2.0)),
+            "match_reason": "image vector nearest neighbours",
+            "matched_queries": json!([asset.filename]),
+        }));
+    }
+    lines.insert(1, format!("件数: {}", assets_json.len()));
+    result.content = lines.join("\n");
+    result.source_count = Some(result.sources.len());
+    result.raw = Some(json!({
+        "meta": {
+            "operation": "find_similar_photos",
+            "source_path": asset.virtual_path,
+            "source_asset_id": asset.id,
+            "result_count": assets_json.len(),
+            "assets": assets_json,
         }
     }));
     Ok(result)

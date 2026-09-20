@@ -410,6 +410,14 @@ pub async fn start_api_server(
             get(media_meta::get_fresh_frame_captions),
         )
         .route(
+            "/api/v1/internal/files/:uuid/metadata/image-caption",
+            post(media_meta::post_image_caption),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/image-caption/fresh",
+            get(media_meta::get_fresh_image_caption),
+        )
+        .route(
             "/api/v1/internal/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )
@@ -424,6 +432,18 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/photos/assets",
             post(photos::search_assets),
+        )
+        // The one photo search: the image vector, the caption/OCR vectors and
+        // the lexical index, fused by rank, then the filter bar as SQL. It
+        // replaced `/photos/semantic-search`, which reached only the caption
+        // vectors, returned at most 60 rows and could not page.
+        .route(
+            "/api/v1/internal/photos/search",
+            post(photos::search_unified::search_photos),
+        )
+        .route(
+            "/api/v1/internal/photos/labels",
+            get(photos::search_unified::list_labels),
         )
         .route("/api/v1/internal/photos/summary", get(photos::get_summary))
         .route(
@@ -453,10 +473,6 @@ pub async fn start_api_server(
             get(photos::list_place_options),
         )
         .route(
-            "/api/v1/internal/photos/semantic-search",
-            post(photos::semantic_search_assets),
-        )
-        .route(
             "/api/v1/internal/photos/directories",
             get(photos::list_directories),
         )
@@ -473,6 +489,10 @@ pub async fn start_api_server(
             get(photos::get_asset_by_file_uuid),
         )
         .route("/api/v1/internal/photos/assets/:id", get(photos::get_asset))
+        .route(
+            "/api/v1/internal/photos/assets/:id/similar",
+            get(photos::search_unified::similar_assets),
+        )
         .route(
             "/api/v1/internal/photos/assets/:id/preview",
             get(photos::preview_asset),

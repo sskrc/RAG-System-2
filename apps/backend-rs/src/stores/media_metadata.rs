@@ -42,7 +42,7 @@ impl ContentFingerprint {
         size >= 0 && mtime >= 0 && size == self.size as i64 && mtime == self.mtime
     }
 }
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -100,6 +100,29 @@ pub struct MediaMetadataQuery {
     pub dir_prefixes: Vec<String>,
     pub limit: i64,
     pub offset: i64,
+}
+
+/// The vision caption of one still image, as it is stored and handed back.
+///
+/// The video twin (`media_frame_captions`) keeps whole IndexUnits because a
+/// video has many of them and their shape is the worker's business. A photo
+/// has exactly one caption, and two readers that are not the RAG worker want
+/// it — the lexical index and a later re-embedding — so the pieces are named
+/// here instead of hidden inside a unit blob.
+///
+/// `keywords` is the "検索キーワード" line the caption prompt asks for, split
+/// into terms. It is kept beside the text rather than carved out of it: the
+/// lexical index wants the terms as separate tokens, while the Qdrant unit
+/// must stay exactly the text the model wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageCaptionRecord {
+    pub caption_text: String,
+    #[serde(default)]
+    pub caption_model: String,
+    #[serde(default)]
+    pub caption_provider: String,
+    #[serde(default)]
+    pub keywords: Vec<String>,
 }
 
 pub struct MediaMetadataStore {
@@ -421,6 +444,107 @@ impl MediaMetadataStore {
         Ok(removed > 0)
     }
 
+    /// Store the caption of a still image, replacing any earlier one.
+    pub fn upsert_image_caption(
+        &self,
+        file_uuid: &str,
+        caption: &ImageCaptionRecord,
+        source: ContentFingerprint,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // `keywords` is an array in Rust and a JSON array in SQL; serialising
+        // here (rather than storing a joined string) keeps the separator out
+        // of the terms, which may themselves contain `、` inside a phrase.
+        let keywords_json = serde_json::to_string(&caption.keywords)?;
+        let conn = self.writer();
+        // Same reason as the twins above: the blob row is normally already
+        // there, but the FK must hold if the caption lands first.
+        conn.execute(
+            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
+            params![file_uuid, unix_now()],
+        )?;
+        conn.execute(
+            r#"
+            INSERT INTO media_image_captions (
+                blob_id, caption_text, caption_model, caption_provider,
+                keywords_json, source_size, source_mtime
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(blob_id) DO UPDATE SET
+                caption_text = excluded.caption_text,
+                caption_model = excluded.caption_model,
+                caption_provider = excluded.caption_provider,
+                keywords_json = excluded.keywords_json,
+                source_size = excluded.source_size,
+                source_mtime = excluded.source_mtime
+            "#,
+            params![
+                file_uuid,
+                caption.caption_text,
+                caption.caption_model,
+                caption.caption_provider,
+                keywords_json,
+                source.size as i64,
+                source.mtime
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The stored image caption, only while it still describes the file's
+    /// current content. See [`Self::get_fresh_transcription_by_uuid`].
+    pub fn get_fresh_image_caption_by_uuid(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<Option<ImageCaptionRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT caption_text, caption_model, caption_provider, keywords_json,
+                        source_size, source_mtime
+                 FROM media_image_captions WHERE blob_id = ?1",
+                params![file_uuid],
+                |row| {
+                    Ok((
+                        ImageCaptionRecord {
+                            caption_text: row.get::<_, String>(0)?,
+                            caption_model: row.get::<_, String>(1)?,
+                            caption_provider: row.get::<_, String>(2)?,
+                            // A row whose keywords never parsed is still a
+                            // usable caption; only the terms are lost.
+                            keywords: serde_json::from_str(&row.get::<_, String>(3)?)
+                                .unwrap_or_default(),
+                        },
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((caption, size, mtime)) = row else {
+            return Ok(None);
+        };
+        if !current.matches(size, mtime) {
+            return Ok(None);
+        }
+        Ok(Some(caption))
+    }
+
+    /// Drop the image caption when it no longer matches the file's content.
+    pub fn delete_stale_image_caption(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let removed = conn.execute(
+            "DELETE FROM media_image_captions
+             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
+            params![file_uuid, current.size as i64, current.mtime],
+        )?;
+        Ok(removed > 0)
+    }
+
     /// Drop the transcription when it no longer matches the file's content.
     /// Returns whether a row was removed.
     pub fn delete_stale_transcription(
@@ -453,18 +577,22 @@ impl MediaMetadataStore {
         Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
     }
 
-    /// Forget everything derived from this inode's content: the transcription
-    /// and the frame captions.
+    /// Forget everything derived from this inode's content: the transcription,
+    /// the frame captions, and the image caption.
     ///
-    /// Both are reused to skip GPU work (remaining.md 5), so a file that stops
-    /// being media — or stops existing — has to take them with it, or the next
-    /// file to land on the same blob would inherit them.
+    /// All three are reused to skip GPU work (remaining.md 5), so a file that
+    /// stops being media — or stops existing — has to take them with it, or
+    /// the next file to land on the same blob would inherit them.
     pub fn delete_transcription_by_ino(
         &self,
         ino: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
-        for table in ["media_transcriptions", "media_frame_captions"] {
+        for table in [
+            "media_transcriptions",
+            "media_frame_captions",
+            "media_image_captions",
+        ] {
             conn.execute(
                 &format!(
                     "DELETE FROM {table}
@@ -1525,6 +1653,68 @@ mod tests {
                 .unwrap(),
             Some(text)
         );
+    }
+
+    /// The image caption obeys the same rule as the other two derived texts,
+    /// and is independent of them: dropping a stale caption must not take the
+    /// OCR text with it, because the two are written by different passes and
+    /// only one of them may have gone stale in the reader's eyes.
+    #[test]
+    fn image_caption_expires_with_the_content_and_independently() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db).unwrap();
+        let caption = ImageCaptionRecord {
+            caption_text: "白い猫がソファに座っている\n検索キーワード: 猫, ソファ".to_string(),
+            caption_model: "qwen2.5vl:7b".to_string(),
+            caption_provider: "ollama".to_string(),
+            keywords: vec!["猫".to_string(), "ソファ".to_string()],
+        };
+        let text = serde_json::json!({"text": "meow", "chunks": []});
+        let original = ContentFingerprint { size: 512, mtime: 1_700_000_000 };
+        let changed = ContentFingerprint { size: 512, mtime: 1_700_000_001 };
+
+        store
+            .upsert_image_caption("file-1", &caption, original)
+            .unwrap();
+        store
+            .upsert_transcription("file-1", 1, &text, original)
+            .unwrap();
+
+        // Round-trips whole, keywords included.
+        assert_eq!(
+            store
+                .get_fresh_image_caption_by_uuid("file-1", original)
+                .unwrap(),
+            Some(caption.clone())
+        );
+        assert_eq!(
+            store
+                .get_fresh_image_caption_by_uuid("file-1", changed)
+                .unwrap(),
+            None
+        );
+
+        // Dropping the stale caption leaves the transcription alone.
+        assert!(store.delete_stale_image_caption("file-1", changed).unwrap());
+        assert_eq!(
+            store
+                .get_fresh_image_caption_by_uuid("file-1", original)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .get_fresh_transcription_by_uuid("file-1", original)
+                .unwrap(),
+            Some(text)
+        );
+        // ...and matching content is never swept.
+        store
+            .upsert_image_caption("file-1", &caption, original)
+            .unwrap();
+        assert!(!store
+            .delete_stale_image_caption("file-1", original)
+            .unwrap());
     }
 
     /// A row from before the fingerprint existed carries `-1`, which must read

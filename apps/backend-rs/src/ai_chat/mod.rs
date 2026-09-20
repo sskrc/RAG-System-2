@@ -146,6 +146,7 @@ enum ToolKind {
     YtDlpDownload,
     YtDlpDownloadSearch,
     PhotoSearch,
+    FindSimilarPhotos,
     FfmpegConvert,
     ImageUpscale,
     PresentFiles,
@@ -360,7 +361,7 @@ mod operations;
 mod prompt;
 mod provider;
 mod rag_search;
-pub(crate) use rag_search::{rag_search_photo_files, rag_search_photo_uuids};
+pub(crate) use rag_search::rag_search_photo_uuids;
 mod runtime;
 mod safety;
 mod schema;

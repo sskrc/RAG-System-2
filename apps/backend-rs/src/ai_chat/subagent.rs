@@ -39,6 +39,7 @@ const EXPLORE_TOOLS: &[&str] = &[
     "inspect_file",
     GREP_TOOL_NAME,
     "photo_search",
+    "find_similar_photos",
     "media_search",
     "photo_people",
 ];

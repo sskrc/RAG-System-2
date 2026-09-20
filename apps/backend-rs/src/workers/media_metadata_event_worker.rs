@@ -142,6 +142,14 @@ async fn process_media_event(
                 "frame captions",
                 media_metadata_store.delete_stale_frame_captions(&file_uuid, current),
             ),
+            (
+                // Load-bearing for search, not just for re-indexing: the
+                // photo lexical document reads this row without checking the
+                // fingerprint, so an overwritten photo would keep answering
+                // searches for the picture it used to be.
+                "image caption",
+                media_metadata_store.delete_stale_image_caption(&file_uuid, current),
+            ),
         ];
         for (what, outcome) in dropped {
             match outcome {

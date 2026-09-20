@@ -559,6 +559,223 @@ mod tests {
         }
     }
 
+    // ---------------------------------------------------------------- search
+
+    #[test]
+    fn the_lexical_index_finds_two_character_japanese_and_exact_identifiers() {
+        // The reason this index exists: FTS5's own tokenisers cannot answer
+        // a two-character Japanese query, so the bi-gram split happens in
+        // `common::text_tokens` on both the document and the query side.
+        let fx = fixture();
+        let mut tower = test_asset_upsert("uuid-tower", 21, "IMG_0001.jpg");
+        tower.virtual_path = "/photos/2026/旅行/IMG_0001.jpg".to_string();
+        tower.place_label = Some("東京タワー".to_string());
+        tower.full_address = Some("東京都港区芝公園".to_string());
+        tower.camera_model = Some("EOS R6".to_string());
+        let mut sea = test_asset_upsert("uuid-sea", 22, "DSC_9000.jpg");
+        sea.virtual_path = "/photos/2026/海/DSC_9000.jpg".to_string();
+        sea.place_label = Some("松島".to_string());
+        sea.camera_model = Some("ILCE-7M4".to_string());
+        for asset in [tower.clone(), sea.clone()] {
+            fx.seed(asset).unwrap();
+        }
+        for ino in [21_i64, 22] {
+            let text = fx.store.search_text_for_asset(ino).unwrap().unwrap();
+            fx.store.update_search_text(ino, &text).unwrap();
+        }
+
+        assert_eq!(fx.store.search_fts("東京", 10).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("タワー", 10).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("松島", 10).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("IMG_0001.jpg", 10).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("ILCE-7M4", 10).unwrap(), vec![22]);
+        // Two words are ANDed, so a term from each photo matches neither.
+        assert!(fx.store.search_fts("東京 松島", 10).unwrap().is_empty());
+        // Nothing searchable in it, and that is not an error.
+        assert!(fx.store.search_fts("の", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_asset_leaves_no_lexical_row() {
+        let fx = fixture();
+        fx.seed(test_asset_upsert("uuid-gone", 31, "gone.jpg")).unwrap();
+        let text = fx.store.search_text_for_asset(31).unwrap().unwrap();
+        fx.store.update_search_text(31, &text).unwrap();
+        assert_eq!(fx.store.search_fts("gone.jpg", 10).unwrap(), vec![31]);
+
+        fx.store.delete_asset(31).unwrap();
+        // The row is only dropped when the worker is told to; until then the
+        // asset is gone but the index still answers, which is exactly the
+        // state the Delete job exists to clean up.
+        assert!(fx.store.search_text_for_asset(31).unwrap().is_none());
+        fx.store.delete_search_text(31).unwrap();
+        assert!(fx.store.search_fts("gone.jpg", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_caption_and_its_keywords_become_searchable_text() {
+        let fx = fixture();
+        fx.seed(test_asset_upsert("uuid-cap", 41, "cap.jpg")).unwrap();
+        {
+            let conn = fx.store.db.writer();
+            conn.execute(
+                "INSERT INTO media_image_captions
+                 (blob_id, caption_text, caption_model, caption_provider, keywords_json,
+                  source_size, source_mtime)
+                 VALUES ('uuid-cap', '夜の展望台から見た街の明かり', 'm', 'p', '[\"夜景\"]', 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
+        fx.store.update_search_text(41, &text).unwrap();
+        assert_eq!(fx.store.search_fts("展望台", 10).unwrap(), vec![41]);
+        assert_eq!(fx.store.search_fts("夜景", 10).unwrap(), vec![41]);
+    }
+
+    #[test]
+    fn publishing_a_vector_clears_it_from_the_reconcile_list() {
+        let fx = fixture();
+        fx.seed(test_asset_upsert("uuid-vec", 51, "vec.jpg")).unwrap();
+        // No vector yet: nothing to publish.
+        assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
+
+        {
+            let conn = fx.store.db.writer();
+            conn.execute(
+                "UPDATE photo_assets SET image_embedding_model = 'test/model',
+                 image_embedding = ?1 WHERE ino = 51",
+                rusqlite::params![f32_vec_to_blob(&[0.0, 1.0])],
+            )
+            .unwrap();
+        }
+        assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
+        let rows = fx.store.clip_publish_rows(&[51]).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].model, "test/model");
+        assert_eq!(rows[0].embedding, vec![0.0, 1.0]);
+        assert_eq!(rows[0].file_uuid, "uuid-vec");
+
+        fx.store.mark_clip_published(51, "test/model").unwrap();
+        assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn labels_filter_a_listing_and_are_counted_per_key() {
+        let fx = fixture();
+        fx.seed(test_asset_upsert("uuid-r1", 61, "r1.jpg")).unwrap();
+        fx.seed(test_asset_upsert("uuid-r2", 62, "r2.jpg")).unwrap();
+        fx.seed(test_asset_upsert("uuid-x", 63, "x.jpg")).unwrap();
+        fx.store.replace_asset_labels(61, &[("receipt", 0.9), ("document", 0.4)]).unwrap();
+        fx.store.replace_asset_labels(62, &[("receipt", 0.7)]).unwrap();
+        fx.store.replace_asset_labels(63, &[("cat", 0.8)]).unwrap();
+
+        let receipts = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                labels: vec!["receipt".to_string()],
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        let mut ids: Vec<i64> = receipts.iter().map(|asset| asset.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![61, 62]);
+
+        // `all` means every label on the same photo, not any of them.
+        let both = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                labels: vec!["receipt".to_string(), "document".to_string()],
+                label_match_all: true,
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(both.len(), 1);
+        assert_eq!(both[0].id, 61);
+
+        let counts = fx
+            .store
+            .label_counts(
+                None,
+                AssetVisibilityFilter {
+                    unrestricted: true,
+                    uid: 0,
+                    physical_storage_bypass: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(counts.first().map(|(key, count)| (key.as_str(), *count)), Some(("receipt", 2)));
+
+        // Rescoring replaces the whole set rather than merging into it.
+        fx.store.replace_asset_labels(61, &[("cat", 0.6)]).unwrap();
+        assert_eq!(
+            fx.store.labels_for_asset(61).unwrap(),
+            vec![("cat".to_string(), 0.6_f32)]
+        );
+    }
+
+    #[test]
+    fn restricting_to_a_candidate_set_still_applies_the_other_filters() {
+        let fx = fixture();
+        let mut canon = test_asset_upsert("uuid-c", 71, "c.jpg");
+        canon.camera_model = Some("EOS R6".to_string());
+        let mut sony = test_asset_upsert("uuid-s", 72, "s.jpg");
+        sony.camera_model = Some("ILCE-7M4".to_string());
+        fx.seed(canon).unwrap();
+        fx.seed(sony).unwrap();
+
+        let both = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                inos: vec![71, 72],
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(both.len(), 2);
+
+        let filtered = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                inos: vec![71, 72],
+                cameras: vec!["EOS".to_string()],
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, 71);
+
+        // An ino outside the candidate set is never reachable, filters or not.
+        let outside = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                inos: vec![71],
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(outside.len(), 1);
+        assert_eq!(outside[0].id, 71);
+    }
+
+    #[test]
+    fn file_uuids_map_to_inos_in_the_order_the_caller_asked() {
+        let fx = fixture();
+        fx.seed(test_asset_upsert("uuid-a", 81, "a.jpg")).unwrap();
+        fx.seed(test_asset_upsert("uuid-b", 82, "b.jpg")).unwrap();
+        let order = vec![
+            "uuid-b".to_string(),
+            "uuid-missing".to_string(),
+            "uuid-a".to_string(),
+        ];
+        // Rank order is the product here, and the RAG collection also holds
+        // documents that map to no asset.
+        assert_eq!(fx.store.inos_for_file_uuids(&order).unwrap(), vec![82, 81]);
+    }
+
     #[test]
     fn asset_paths_follow_the_inode_tree() {
         let fx = fixture();

@@ -9,7 +9,26 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use super::util::{check_visible, extract_uid, VisibleInode};
-use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadata, MediaMetadataQuery};
+use crate::stores::media_metadata::{
+    ensure_media_metadata, ImageCaptionRecord, MediaMetadata, MediaMetadataQuery,
+};
+
+/// Ask for this file's lexical photo document to be rebuilt.
+///
+/// The caption and the OCR text are both materials of `photo_search_fts`, and
+/// both are written here by the index worker long after the asset row existed
+/// — nothing downstream would otherwise notice that the document changed. The
+/// job is best-effort by design: `enqueue` drops it when the queue is full and
+/// the worker's reconcile pass collects the gap at the next start, which is
+/// cheaper than blocking a metadata write on the index.
+fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str) {
+    if let Some(asset) = state.photo_store.get_asset_by_file_uuid(uuid).ok().flatten() {
+        crate::workers::photo_search_index_worker::enqueue(
+            state,
+            crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino: asset.id },
+        );
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct SearchMediaMetadataRequest {
@@ -239,7 +258,12 @@ pub async fn post_transcription(
         .media_metadata_store
         .upsert_transcription(&uuid, inode.id, &normalized_payload, source)
     {
-        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Ok(()) => {
+            // The OCR text of a photo is part of its lexical document, so the
+            // same write that makes it readable has to make it searchable.
+            enqueue_photo_search_text(&state, &uuid);
+            (StatusCode::NO_CONTENT, "").into_response()
+        }
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }
@@ -319,6 +343,66 @@ pub async fn post_frame_captions(
         .upsert_frame_captions(&uuid, &payload, source)
     {
         Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// GET .../metadata/image-caption/fresh — the stored caption of a still
+/// image, only while it still matches the file's current content.
+///
+/// Same contract as [`get_fresh_frame_captions`]: 204 means "recompute".
+pub async fn get_fresh_image_caption(
+    visible: VisibleInode,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    match state
+        .media_metadata_store
+        .get_fresh_image_caption_by_uuid(&uuid, source)
+    {
+        Ok(Some(caption)) => (StatusCode::OK, Json(caption)).into_response(),
+        Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// POST .../metadata/image-caption — store the caption the vision model
+/// produced for a still image, stamped with the content it describes.
+pub async fn post_image_caption(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<ImageCaptionRecord>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    // An empty caption is indistinguishable from "the model never ran", so
+    // storing one would pin the file to no text forever — the reuse path
+    // would keep finding a fresh row and keep skipping the vision model.
+    if payload.caption_text.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "Image caption must not be empty").into_response();
+    }
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+    if !super::util::check_writable(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+    // Stamped here, not by the worker: the worker captioned a downloaded copy
+    // and has no view of the live inode (see [`post_transcription`]).
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
+    match state
+        .media_metadata_store
+        .upsert_image_caption(&uuid, &payload, source)
+    {
+        Ok(()) => {
+            // The caption is the richest material of the lexical document;
+            // without this the photo stays unfindable by its own contents
+            // until the next reconcile pass.
+            enqueue_photo_search_text(&state, &uuid);
+            (StatusCode::NO_CONTENT, "").into_response()
+        }
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }

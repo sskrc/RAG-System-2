@@ -45,6 +45,7 @@ pub mod albums;
 pub mod places;
 pub mod events;
 pub mod settings;
+pub mod search_unified;
 pub mod visibility;
 
 pub use assets::*;
@@ -170,6 +171,10 @@ pub struct SearchPhotosRequest {
     pub cluster_ids: Vec<i64>,
     #[serde(default)]
     pub cluster_keys: Vec<String>,
+    /// Zero-shot label keys (`common::photo_labels`).
+    #[serde(default)]
+    pub labels: Vec<String>,
+    pub label_match: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -257,21 +262,6 @@ impl From<GpsBoundsRequest> for PhotoGpsBounds {
             max_lon: value.max_lon.clamp(-180.0, 180.0),
         }
     }
-}
-#[derive(Debug, Deserialize)]
-pub struct SemanticSearchPhotosRequest {
-    pub query: String,
-    pub limit: Option<usize>,
-    pub camera: Option<String>,
-    pub place: Option<String>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    pub gps_bounds: Option<GpsBoundsRequest>,
-    #[serde(default)]
-    pub person_ids: Vec<i64>,
-    pub person_match: Option<String>,
-    #[serde(default)]
-    pub cluster_ids: Vec<i64>,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoSimilarityItemResponse {

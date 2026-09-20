@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::stores::photo_store::{
-    CatalogScope, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson,
+    CatalogScope, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoPerson,
     PhotoSimilarityGroup,
 };
 
@@ -2065,6 +2065,10 @@ pub struct PublicPhotoSearchResponse {
     pub assets: Vec<PublicPhotoAssetResponse>,
     pub resolved_people: Vec<PhotoPerson>,
     pub cluster_keys: Vec<String>,
+    /// Paging, so a shared gallery stops guessing end-of-list from a short
+    /// page the way it had to when this route returned neither.
+    pub next_offset: i64,
+    pub has_more: bool,
 }
 
 #[derive(Serialize)]
@@ -2724,57 +2728,46 @@ pub async fn search_public_photo_assets(
     let summaries = build_share_person_summaries(&state, &root, share.created_by)?;
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
-    let mut person_ids = payload.person_ids;
-    let mut cluster_keys = payload.cluster_keys;
-    for person in &resolved_people {
-        person_ids.push(person.id);
-        cluster_keys.extend(person.cluster_keys.clone());
-    }
-    person_ids.sort_unstable();
-    person_ids.dedup();
-    cluster_keys.sort();
-    cluster_keys.dedup();
 
-    let assets = list_share_photo_assets(
-        &state,
-        &root,
-        share.created_by,
-        PhotoAssetQuery {
-            media_type: payload.media_type,
-            q: payload.query,
-            file_uuids: Vec::new(),
-            inos: Vec::new(),
-            labels: Vec::new(),
-            label_match_all: false,
-            camera: payload.camera,
-            cameras: payload.cameras,
-            camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
-            place: payload.place,
-            places: payload.places,
-            place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
-            gps_bounds: payload.gps_bounds.map(PhotoGpsBounds::from),
-            date_from: payload.date_from,
-            date_to: payload.date_to,
-            dir_prefixes: payload.dir_prefixes,
-            person_ids,
-            person_match_all: crate::api::photos::is_match_all(payload.person_match.as_deref()),
-            person_id_groups: Vec::new(),
-            cluster_ids: payload.cluster_ids,
-            cluster_keys: cluster_keys.clone(),
-            album_id: None,
-            album_owner_uid: None,
-            index_uid: Some(share.created_by),
-            limit: payload.limit.unwrap_or(120),
-            offset: payload.offset.unwrap_or(0),
-        },
-    )?;
+    let mut payload = payload;
+    for person in &resolved_people {
+        payload.person_ids.push(person.id);
+        payload.cluster_keys.extend(person.cluster_keys.clone());
+    }
+    payload.person_ids.sort_unstable();
+    payload.person_ids.dedup();
+    payload.cluster_keys.sort();
+    payload.cluster_keys.dedup();
+    let cluster_keys = payload.cluster_keys.clone();
+
+    // A shared gallery searches the same three ways the owner's does. It used
+    // to be the SQL `LIKE` only, which is why the AI toggle was hidden on a
+    // share: there was nothing behind it. The share's own visibility rule
+    // replaces the owner's, and the pre-filter speaks for the share creator
+    // because the points carry their ACL.
+    let share_state = state.clone();
+    let share_root = root.clone();
+    let creator = share.created_by;
+    let visible = move |asset: &crate::stores::photo_store::PhotoAsset| {
+        photo_asset_visible_for_share(&share_state, &share_root, asset, creator)
+    };
+    let scope = crate::api::photos::search_unified::SearchScope {
+        index_uid: share.created_by,
+        prefilter_uid: Some(share.created_by),
+        album_scope: root.album_query_scope(),
+        visible: crate::api::photos::search_unified::Visibility::Custom(&visible),
+    };
+    let page = crate::api::photos::search_unified::run_page(&state, &scope, payload).await?;
     Ok(Json(PublicPhotoSearchResponse {
-        assets: assets
+        assets: page
+            .assets
             .into_iter()
             .map(|asset| public_photo_asset_response(&token, &root, asset))
             .collect(),
         resolved_people,
         cluster_keys,
+        next_offset: page.next_offset,
+        has_more: page.has_more,
     }))
 }
 

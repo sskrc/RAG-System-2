@@ -632,8 +632,29 @@ pub(super) async fn build_image_modality(
     let mut stage = "fetch";
     let units = {
         let precomputed_image = precomputed.image.take();
+        // The caption already in the RDB describes exactly these bytes, so
+        // the vision model has nothing to add — and the model probe that
+        // picks it has nothing to decide either. Same trade as
+        // `reusable_frame_captions` on the video side, and the same gate:
+        // reuse exists to skip the work the feature would otherwise do, so
+        // it does not resurrect captions while the feature is off.
+        let reused_caption = if precomputed_image.is_none()
+            && remote_flags.image_ai_processing_enabled
+        {
+            reusable_image_caption(backend, file_uuid).await
+        } else {
+            None
+        };
         let caption_selection = if let Some(pre) = precomputed_image.as_ref() {
             pre.caption_selection.clone()
+        } else if let Some(stored) = reused_caption.as_ref() {
+            // Carry the stored model id through as the "selection" so the
+            // caption unit's metadata reads the same as it did when the
+            // caption was first produced.
+            CaptionModelSelection {
+                model: Some(stored.caption_model.clone()),
+                warnings: Vec::new(),
+            }
         } else if remote_flags.image_ai_processing_enabled {
             select_caption_model(embedding_client, remote_flags).await
         } else {
@@ -689,6 +710,25 @@ pub(super) async fn build_image_modality(
                 )),
             )
             .await;
+            if let Some(stored) = reused_caption.as_ref() {
+                // Said separately from the line above, which reports what is
+                // *enabled*: the caption is enabled and still will not run.
+                log_index_event(
+                    backend,
+                    "ANALYZE",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    0,
+                    Some(&format!(
+                        "reused the stored image caption (content unchanged); caption_chars={}",
+                        stored.caption_text.chars().count()
+                    )),
+                )
+                .await;
+            }
             if media_metadata.is_none() {
                 media_metadata = match backend.get_media_metadata(&file_uuid).await {
                     Ok(value) => value,
@@ -709,6 +749,7 @@ pub(super) async fn build_image_modality(
                 remote_flags,
                 media_metadata.as_ref(),
                 &caption_selection,
+                reused_caption,
                 precomputed_image,
             )
             .await

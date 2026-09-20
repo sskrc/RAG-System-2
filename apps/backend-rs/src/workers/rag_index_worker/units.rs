@@ -528,6 +528,7 @@ pub(super) async fn build_image_units(
     remote_flags: &RemoteFlags,
     media_metadata: Option<&Value>,
     caption_selection: &CaptionModelSelection,
+    reused_caption: Option<StoredImageCaption>,
     precomputed: Option<PrecomputedImage>,
 ) -> Vec<IndexUnit> {
     let mut units = vec![build_path_only_unit(filename, _path, "image")];
@@ -546,8 +547,16 @@ pub(super) async fn build_image_units(
         return units;
     }
 
+    // A reused caption must not be written back: it is already in the RDB
+    // under this same fingerprint, and re-posting it would only churn the
+    // lexical index.
+    let reused = reused_caption.is_some();
     let (caption_text, caption_warnings, ocr) = if let Some(pre) = precomputed {
         (pre.caption_text, pre.caption_warnings, pre.ocr)
+    } else if let (Some(stored), false) = (reused_caption.as_ref(), use_ocr) {
+        // Caption from the RDB and no OCR pass: nothing left needs the
+        // pixels, so skip the download that every other branch pays for.
+        (stored.caption_text.clone(), Vec::new(), OcrOutcome::default())
     } else {
         let Ok(payload) =
             fetch_image_payload(backend, file_uuid, remote_flags.ai_index_max_image_pixels).await
@@ -557,7 +566,9 @@ pub(super) async fn build_image_units(
 
         let mut caption_text = String::new();
         let mut caption_warnings = Vec::new();
-        if let Some(model) = caption_selection.model.as_ref() {
+        if let Some(stored) = reused_caption {
+            caption_text = stored.caption_text;
+        } else if let Some(model) = caption_selection.model.as_ref() {
             let (text, warnings) = caption_image_payload(
                 backend,
                 ollama_client,
@@ -657,6 +668,31 @@ pub(super) async fn build_image_units(
             search_role: "caption".to_string(),
             metadata,
         });
+
+        if !reused {
+            // Store the caption the same moment the unit is built, from the
+            // same text: the RDB copy feeds the lexical index and lets a
+            // re-embedding with a different model skip the vision pass, and
+            // both only hold if the two copies say the same thing. The
+            // provider is the unit's own literal rather than the LLM row's,
+            // so the two records can never disagree.
+            let caption_model = caption_selection.model.clone().unwrap_or_default();
+            let keywords = extract_caption_keywords(&caption_text);
+            if let Err(error) = persist_image_caption(
+                backend,
+                file_uuid,
+                &caption_text,
+                &caption_model,
+                "ollama",
+                &keywords,
+            )
+            .await
+            {
+                // Losing the copy costs a re-caption later, never the index
+                // being built now, so it is a warning and not a failure.
+                tracing::warn!(file_uuid, %error, "could not store the image caption");
+            }
+        }
     }
 
     if !ocr_text.is_empty() {
@@ -936,6 +972,139 @@ pub(super) async fn persist_frame_captions(
         .map(|_| ())
 }
 
+/// The caption row `media_image_captions` hands back.
+///
+/// Declared here rather than imported from `stores::media_metadata`: this
+/// worker reaches the database only over HTTP (it runs against a remote
+/// backend just as well as an in-process one), so the wire shape is its own
+/// type and the two are kept in step by the route, not by the compiler.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct StoredImageCaption {
+    pub(super) caption_text: String,
+    #[serde(default)]
+    pub(super) caption_model: String,
+    #[serde(default)]
+    pub(super) caption_provider: String,
+    #[serde(default)]
+    pub(super) keywords: Vec<String>,
+}
+
+/// The caption already in the RDB, when it still describes this image's
+/// current content (remaining.md 5).
+///
+/// The still-image twin of [`reusable_frame_captions`], and reusable for the
+/// same reason: the vision model is the whole cost of indexing a photo, and
+/// the RDB row — unlike the Qdrant payload it became — is neither trimmed to
+/// a length limit nor unstamped.
+pub(super) async fn reusable_image_caption(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Option<StoredImageCaption> {
+    let payload = match backend
+        .get_json(&format!("files/{file_uuid}/metadata/image-caption/fresh"))
+        .await
+    {
+        Ok(payload) => payload?,
+        Err(error) => {
+            tracing::debug!(file_uuid, %error, "could not read the stored image caption");
+            return None;
+        }
+    };
+    let caption: StoredImageCaption = serde_json::from_value(payload).ok()?;
+    // Empty text is indistinguishable from "we never ran", same as an empty
+    // frame-caption set.
+    if caption.caption_text.trim().is_empty() {
+        return None;
+    }
+    Some(caption)
+}
+
+/// Store the caption so a later re-index of the same content can skip the
+/// vision model — and so the lexical index has the text in SQL.
+pub(super) async fn persist_image_caption(
+    backend: &BackendClient,
+    file_uuid: &str,
+    caption_text: &str,
+    caption_model: &str,
+    caption_provider: &str,
+    keywords: &[String],
+) -> Result<(), String> {
+    if caption_text.trim().is_empty() {
+        return Ok(());
+    }
+    let payload = json!({
+        "caption_text": caption_text,
+        "caption_model": caption_model,
+        "caption_provider": caption_provider,
+        "keywords": keywords,
+    });
+    backend
+        .post_json(
+            &format!("files/{file_uuid}/metadata/image-caption"),
+            &payload,
+            Duration::from_secs(10),
+        )
+        .await
+        .map(|_| ())
+}
+
+/// Lift the "検索キーワード" line out of a caption into separate terms.
+///
+/// Item 4 of [`build_image_caption_prompt`] asks the model for 5–10 search
+/// keywords, which it writes as one line inside the caption. The lexical
+/// index wants them as tokens of their own, so they are *copied* out here —
+/// never removed: the caption unit that goes to Qdrant has to stay exactly
+/// the text the model produced, or reused and freshly-captioned files would
+/// index differently.
+///
+/// No such line means no keywords. Mining the prose for likely terms instead
+/// would put words in the model's mouth that the ranker then treats as the
+/// model's own answer.
+pub(super) fn extract_caption_keywords(caption_text: &str) -> Vec<String> {
+    // The prompt has a Japanese and an English branch; both label the line.
+    const MARKERS: [&str; 2] = ["検索キーワード", "search keywords"];
+    let Some(line) = caption_text.lines().find(|line| {
+        // Only ASCII is folded, so the Japanese marker is unaffected.
+        let lowered = line.to_ascii_lowercase();
+        MARKERS.iter().any(|marker| lowered.contains(marker))
+    }) else {
+        return Vec::new();
+    };
+
+    // "4) 検索キーワード: 猫、ソファ" — everything after the colon is the
+    // list. Without a colon the label itself is the boundary.
+    let body = match line
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, ':' | '：'))
+    {
+        Some((at, ch)) => &line[at + ch.len_utf8()..],
+        None => {
+            let lowered = line.to_ascii_lowercase();
+            match MARKERS
+                .iter()
+                .filter_map(|marker| lowered.find(marker).map(|at| at + marker.len()))
+                .min()
+            {
+                Some(at) => &line[at..],
+                None => line,
+            }
+        }
+    };
+
+    let mut keywords: Vec<String> = Vec::new();
+    for term in body.split(|ch| matches!(ch, '、' | ',' | '/')) {
+        let term = term
+            .trim()
+            .trim_matches(|ch| matches!(ch, '*' | '`' | '・' | '-' | '。' | '，'))
+            .trim();
+        if term.is_empty() || keywords.iter().any(|kept| kept == term) {
+            continue;
+        }
+        keywords.push(term.to_string());
+    }
+    keywords
+}
+
 pub(super) async fn persist_media_transcription(
     backend: &BackendClient,
     file_uuid: &str,
@@ -1006,4 +1175,39 @@ pub(super) fn media_kind_for_filename(filename: &str, media_metadata: Option<&Va
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keyword line is a convention the model follows loosely: the label
+    /// may be numbered or bolded, the separator may be Japanese or ASCII, and
+    /// the English branch of the prompt labels it in English. What must never
+    /// happen is inventing keywords when the line is absent.
+    #[test]
+    fn caption_keywords_come_only_from_the_keyword_line() {
+        assert_eq!(
+            extract_caption_keywords(
+                "白い猫がソファに座っている。\n4) 検索キーワード: 猫、ねこ、ソファ / リビング"
+            ),
+            vec!["猫", "ねこ", "ソファ", "リビング"]
+        );
+        assert_eq!(
+            extract_caption_keywords("A cat.\n**Search keywords**: cat, kitten, sofa"),
+            vec!["cat", "kitten", "sofa"]
+        );
+        // No colon: the label itself ends the prose.
+        assert_eq!(
+            extract_caption_keywords("検索キーワード 猫、ソファ"),
+            vec!["猫", "ソファ"]
+        );
+        // Duplicates and empty fragments are dropped, not indexed twice.
+        assert_eq!(
+            extract_caption_keywords("検索キーワード: 猫、、猫、ソファ。"),
+            vec!["猫", "ソファ"]
+        );
+        // Prose that merely talks about a cat yields nothing.
+        assert!(extract_caption_keywords("白い猫がソファに座っている。").is_empty());
+    }
 }

@@ -1,0 +1,613 @@
+//! One photo search, three retrievers.
+//!
+//! Before this, a photo could be found by *either* its name, place and camera
+//! (a SQL `LIKE`) *or* its caption and OCR text (a vector search), and the
+//! person searching had to pick which, with a toggle, before knowing which
+//! one would work. The image vector — computed for every photo — reached
+//! neither. This module asks all three at once and merges the answers.
+//!
+//! The three cannot be compared by score: a CLIP cosine, a bge-m3 cosine and
+//! a BM25 rank live on different scales. They are merged by position instead
+//! ([`crate::common::rank_fusion`]), and the filter bar is then applied to
+//! the merged candidates as ordinary SQL. Visibility is decided last and in
+//! Rust, exactly as the SQL-only path decides it, because that check is the
+//! authority and a vector payload is only a hint.
+
+use super::*;
+use crate::common::{photo_embedding, qdrant, rank_fusion};
+use crate::stores::photo_store::{PhotoAsset, PhotoAssetQuery};
+
+/// Candidates pulled from each retriever before fusion.
+///
+/// Deep enough that the filter bar can discard most of a retriever's answer
+/// and still leave a full page, shallow enough to stay one Qdrant round trip.
+const CANDIDATES_PER_RETRIEVER: usize = 300;
+/// The widened depth used once the caller pages past what the first pass can
+/// serve. Fusion is deterministic, so re-running deeper yields the same
+/// prefix and the page boundary stays stable.
+const DEEP_CANDIDATES_PER_RETRIEVER: usize = 600;
+/// Rows handed to one `IN (...)` — SQLite's default variable ceiling is 999
+/// and the filter bar contributes parameters of its own.
+const SQL_CHUNK: usize = 300;
+/// Pages beyond this are served from the deeper candidate set.
+const DEEP_PAGE_THRESHOLD: i64 = 240;
+
+/// Which library the search runs over, and who may see a row.
+///
+/// The owner's gallery and a public share differ only in these two answers,
+/// so they share everything else.
+pub(crate) struct SearchScope<'a> {
+    /// Whose per-user index rules apply (`photo_user_index_*`).
+    pub index_uid: u32,
+    /// Whose ACL the vector pre-filter should express. `None` skips the
+    /// pre-filter, for an admin or the physical-storage bypass.
+    pub prefilter_uid: Option<u32>,
+    /// Restrict to one album, for an album share.
+    pub album_scope: Option<(i64, u32)>,
+    /// The authority on whether a row may be returned.
+    pub visible: Visibility<'a>,
+}
+
+/// How a row's visibility is decided. A closure would be simpler to read but
+/// would have to outlive the borrow, and leaking one per request to buy that
+/// is not a trade worth making.
+pub(crate) enum Visibility<'a> {
+    /// The signed-in owner: inode ACL plus their per-user index rules.
+    Owner {
+        state: &'a Arc<crate::api::ApiState>,
+        uid: u32,
+    },
+    /// A public share, which answers the question its own way.
+    Custom(&'a (dyn Fn(&PhotoAsset) -> bool + Send + Sync)),
+}
+
+impl SearchScope<'_> {
+    /// The scope for a signed-in user looking at their own gallery.
+    pub(crate) fn owner<'a>(state: &'a Arc<crate::api::ApiState>, uid: u32) -> SearchScope<'a> {
+        SearchScope {
+            index_uid: uid,
+            prefilter_uid: (!state.is_admin_uid(uid)
+                && !crate::api::util::physical_storage_acl_bypass_enabled())
+            .then_some(uid),
+            album_scope: None,
+            visible: Visibility::Owner { state, uid },
+        }
+    }
+
+    /// Named `allows` rather than `is_visible` so it cannot be mistaken for
+    /// `Inode::is_visible`, which the API layer must never call directly
+    /// (`api::util::check_visible` is the authority, and a convention test
+    /// enforces it by name).
+    fn allows(&self, asset: &PhotoAsset) -> bool {
+        match &self.visible {
+            Visibility::Owner { state, uid } => {
+                visibility::asset_visible_in_photo_index(state, asset, *uid)
+            }
+            Visibility::Custom(predicate) => predicate(asset),
+        }
+    }
+}
+
+/// Which retrievers answered, and which could not.
+#[derive(Debug, Serialize, Default)]
+pub struct SearchMeta {
+    /// Candidate counts per retriever, for the UI and for the dev harness.
+    pub retrievers: BTreeMap<String, usize>,
+    /// Retrievers that failed this time. The search still returns results
+    /// from the others; the UI says so rather than pretending.
+    pub degraded: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnifiedSearchResponse {
+    #[serde(flatten)]
+    pub page: PhotoSearchResponse,
+    pub search_meta: SearchMeta,
+}
+
+/// `POST /api/v1/internal/photos/search`
+pub async fn search_photos(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<SearchPhotosRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let scope = SearchScope::owner(&state, uid);
+    match run(&state, &scope, payload).await {
+        Ok(response) => (StatusCode::OK, Json(response)).into_response(),
+        Err((status, message)) => (status, message).into_response(),
+    }
+}
+
+/// The search itself, independent of how the caller authenticated.
+pub(crate) async fn run(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: SearchPhotosRequest,
+) -> Result<UnifiedSearchResponse, (StatusCode, String)> {
+    let page = run_page(state, scope, payload).await?;
+    Ok(UnifiedSearchResponse {
+        page: PhotoSearchResponse {
+            assets: page.assets.into_iter().map(asset_response).collect(),
+            resolved_people: page.resolved_people,
+            cluster_keys: page.cluster_keys,
+            next_offset: page.next_offset,
+            has_more: page.has_more,
+        },
+        search_meta: page.search_meta,
+    })
+}
+
+/// One page of matching assets, before they are turned into API rows.
+///
+/// Public shares need the raw rows: their asset shape carries share-relative
+/// paths and tokenised URLs that the owner's does not.
+pub(crate) struct SearchPage {
+    pub assets: Vec<PhotoAsset>,
+    pub resolved_people: Vec<PhotoPerson>,
+    pub cluster_keys: Vec<String>,
+    pub next_offset: i64,
+    pub has_more: bool,
+    pub search_meta: SearchMeta,
+}
+
+pub(crate) async fn run_page(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: SearchPhotosRequest,
+) -> Result<SearchPage, (StatusCode, String)> {
+    let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
+    let page_size = payload.limit.unwrap_or(60).clamp(1, 200);
+    let offset = payload.offset.unwrap_or(0).max(0);
+
+    // Person names typed into the box become chips the UI can offer. They are
+    // not applied as a filter here: the vector retrievers already rank a
+    // named person's photos highly, and ANDing on a guessed name would hide
+    // everything else the query asked for.
+    let resolved_people = resolve_people_from_query(state, &query_text);
+    let cluster_keys: Vec<String> = {
+        let mut keys: Vec<String> = payload
+            .cluster_keys
+            .iter()
+            .cloned()
+            .chain(
+                resolved_people
+                    .iter()
+                    .flat_map(|person| person.cluster_keys.clone()),
+            )
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    };
+
+    if query_text.is_empty() {
+        // Nothing to rank by: this is the timeline with a filter bar, and the
+        // newest-first SQL order is the right one.
+        let (assets, next_offset, has_more) =
+            paged_sql_search(state, scope, base_query(scope, &payload), page_size, offset)?;
+        return Ok(SearchPage {
+            assets,
+            resolved_people,
+            cluster_keys,
+            next_offset,
+            has_more,
+            search_meta: SearchMeta::default(),
+        });
+    }
+
+    let (ranked_rows, meta) = ranked_assets(state, scope, &payload, offset).await?;
+
+    let mut page: Vec<PhotoAsset> = Vec::new();
+    let mut has_more = false;
+    for asset in ranked_rows.into_iter().skip(offset.max(0) as usize) {
+        if page.len() as i64 >= page_size {
+            has_more = true;
+            break;
+        }
+        page.push(asset);
+    }
+
+    Ok(SearchPage {
+        assets: page,
+        resolved_people,
+        cluster_keys,
+        next_offset: offset + page_size,
+        has_more,
+        search_meta: meta,
+    })
+}
+
+/// Every visible asset that matches, in fused-relevance order.
+///
+/// The ordering is the product, so this returns the whole ranked list rather
+/// than a page: the HTTP handler slices it, and the chat tool merges several
+/// of them. Deterministic for a given query and filter set, which is what
+/// lets a second page be served by re-running instead of by holding state.
+pub(crate) async fn ranked_assets(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: &SearchPhotosRequest,
+    offset: i64,
+) -> Result<(Vec<PhotoAsset>, SearchMeta), (StatusCode, String)> {
+    let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
+    let mut base_query = base_query(scope, payload);
+    let depth = if offset >= DEEP_PAGE_THRESHOLD {
+        DEEP_CANDIDATES_PER_RETRIEVER
+    } else {
+        CANDIDATES_PER_RETRIEVER
+    };
+    let (clip, text, lexical) = tokio::join!(
+        clip_candidates(state, scope, &query_text, depth),
+        text_candidates(state, scope, &query_text, depth),
+        lexical_candidates(state, &query_text, depth),
+    );
+
+    let mut meta = SearchMeta::default();
+    let clip = unwrap_retriever(clip, "clip", &mut meta);
+    let text = unwrap_retriever(text, "text", &mut meta);
+    let lexical = unwrap_retriever(lexical, "lexical", &mut meta);
+    if meta.degraded.len() == 3 {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "写真検索の索引にアクセスできませんでした".to_string(),
+        ));
+    }
+
+    let fused = rank_fusion::fuse(&[
+        rank_fusion::Ranking {
+            name: "clip",
+            weight: 1.0,
+            ids: &clip,
+        },
+        rank_fusion::Ranking {
+            name: "text",
+            weight: 1.0,
+            ids: &text,
+        },
+        rank_fusion::Ranking {
+            name: "lexical",
+            weight: 1.0,
+            ids: &lexical,
+        },
+    ]);
+    let ranked: Vec<i64> = fused.into_iter().map(|row| row.id).collect();
+
+    // The filter bar, as SQL, over the fused candidates only.
+    base_query.limit = SQL_CHUNK as i64;
+    let mut kept: HashSet<i64> = HashSet::new();
+    let mut rows: HashMap<i64, PhotoAsset> = HashMap::new();
+    for chunk in ranked.chunks(SQL_CHUNK) {
+        let mut query = base_query.clone();
+        query.inos = chunk.to_vec();
+        let batch = state
+            .photo_store
+            .list_assets(query)
+            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        for asset in batch {
+            kept.insert(asset.id);
+            rows.insert(asset.id, asset);
+        }
+    }
+
+    // Visibility last, in fusion order, because that check is the authority
+    // and a vector payload is only a hint.
+    let mut ordered: Vec<PhotoAsset> = Vec::new();
+    for ino in &ranked {
+        if !kept.contains(ino) {
+            continue;
+        }
+        let Some(asset) = rows.remove(ino) else {
+            continue;
+        };
+        if scope.allows(&asset) {
+            ordered.push(asset);
+        }
+    }
+    Ok((ordered, meta))
+}
+
+fn unwrap_retriever(
+    result: Result<Vec<i64>, String>,
+    name: &str,
+    meta: &mut SearchMeta,
+) -> Vec<i64> {
+    match result {
+        Ok(ids) => {
+            meta.retrievers.insert(name.to_string(), ids.len());
+            ids
+        }
+        Err(error) => {
+            tracing::warn!(retriever = name, %error, "photo search retriever failed");
+            meta.retrievers.insert(name.to_string(), 0);
+            meta.degraded.push(name.to_string());
+            Vec::new()
+        }
+    }
+}
+
+fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAssetQuery {
+    let mut person_ids = payload.person_ids.clone();
+    person_ids.sort_unstable();
+    person_ids.dedup();
+    PhotoAssetQuery {
+        media_type: payload.media_type.clone(),
+        // The free text is answered by the retrievers, not by a `LIKE` over
+        // the name: requiring both would make a caption-only match disappear.
+        q: None,
+        file_uuids: Vec::new(),
+        inos: Vec::new(),
+        labels: payload.labels.clone(),
+        label_match_all: is_match_all(payload.label_match.as_deref()),
+        camera: payload.camera.clone(),
+        cameras: payload.cameras.clone(),
+        camera_match_all: is_match_all(payload.camera_match.as_deref()),
+        place: payload.place.clone(),
+        places: payload.places.clone(),
+        place_match_all: is_match_all(payload.place_match.as_deref()),
+        gps_bounds: payload.gps_bounds.map(PhotoGpsBounds::from),
+        date_from: payload.date_from.clone(),
+        date_to: payload.date_to.clone(),
+        dir_prefixes: payload.dir_prefixes.clone(),
+        person_ids,
+        person_match_all: is_match_all(payload.person_match.as_deref()),
+        person_id_groups: Vec::new(),
+        cluster_ids: payload.cluster_ids.clone(),
+        cluster_keys: payload.cluster_keys.clone(),
+        album_id: scope.album_scope.map(|(album_id, _)| album_id),
+        album_owner_uid: scope.album_scope.map(|(_, owner_uid)| owner_uid),
+        index_uid: Some(scope.index_uid),
+        limit: 120,
+        offset: 0,
+    }
+}
+
+/// The newest-first path: SQL pages, Rust visibility, rescan until the page
+/// is full.
+///
+/// ACL is decided per inode *after* the SQL query, so a DB page can shrink
+/// below the requested size and a client would read the short page as
+/// end-of-list. Keep scanning until the response page is full or the rows run
+/// out, and report the consumed DB offset so the next request resumes there.
+pub(crate) fn paged_sql_search(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    base_query: PhotoAssetQuery,
+    page_size: i64,
+    start_offset: i64,
+) -> Result<(Vec<PhotoAsset>, i64, bool), (StatusCode, String)> {
+    const MAX_SCAN_ROWS: i64 = 10_000;
+    let mut next_offset = start_offset.max(0);
+    let mut scanned: i64 = 0;
+    let mut visible: Vec<PhotoAsset> = Vec::new();
+    let mut has_more = false;
+    'scan: loop {
+        let mut query = base_query.clone();
+        query.limit = page_size;
+        query.offset = next_offset;
+        let batch = state
+            .photo_store
+            .list_assets(query)
+            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        let batch_len = batch.len() as i64;
+        for (index, asset) in batch.into_iter().enumerate() {
+            if !scope.allows(&asset) {
+                continue;
+            }
+            visible.push(asset);
+            if visible.len() as i64 >= page_size {
+                let consumed = index as i64 + 1;
+                next_offset += consumed;
+                has_more = consumed < batch_len || batch_len >= page_size;
+                break 'scan;
+            }
+        }
+        next_offset += batch_len;
+        scanned += batch_len;
+        if batch_len < page_size {
+            break;
+        }
+        if scanned >= MAX_SCAN_ROWS {
+            has_more = true;
+            break;
+        }
+    }
+    Ok((visible, next_offset, has_more))
+}
+
+// ------------------------------------------------------------- retrievers
+
+/// Text → image, through the shared embedding space.
+async fn clip_candidates(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    query: &str,
+    depth: usize,
+) -> Result<Vec<i64>, String> {
+    if !crate::api::config::resolve_app_config(state).photo_semantic_search_enabled {
+        return Ok(Vec::new());
+    }
+    let (_model, vector) = photo_embedding::encode_query(state, query).await?;
+    let points = qdrant::query_points(
+        &state.ai_client,
+        &qdrant::photo_collection_name(),
+        serde_json::json!(vector),
+        depth,
+        scope
+            .prefilter_uid
+            .map(|uid| qdrant::acl_prefilter(uid, false)),
+    )
+    .await?;
+    Ok(points_to_inos(&points))
+}
+
+/// Caption, OCR and file-name units from the RAG collection.
+async fn text_candidates(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    query: &str,
+    depth: usize,
+) -> Result<Vec<i64>, String> {
+    let uuids = crate::ai_chat::rag_search_photo_uuids(state, scope.index_uid, query, depth).await?;
+    if uuids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let store = state.photo_store.clone();
+    let mapped = tokio::task::spawn_blocking(move || store.inos_for_file_uuids(&uuids))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    Ok(mapped)
+}
+
+/// The lexical index: exact words, names and identifiers the vectors blur.
+async fn lexical_candidates(
+    state: &Arc<crate::api::ApiState>,
+    query: &str,
+    depth: usize,
+) -> Result<Vec<i64>, String> {
+    let store = state.photo_store.clone();
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+fn points_to_inos(points: &[serde_json::Value]) -> Vec<i64> {
+    points
+        .iter()
+        .filter_map(|point| {
+            point
+                .get("payload")
+                .and_then(|payload| payload.get("ino"))
+                .and_then(serde_json::Value::as_i64)
+        })
+        .collect()
+}
+
+/// `GET /api/v1/internal/photos/assets/:id/similar`
+pub async fn similar_assets(
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    axum::extract::Query(params): axum::extract::Query<SimilarQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let scope = SearchScope::owner(&state, uid);
+    let limit = params.limit.unwrap_or(60).clamp(1, 200);
+
+    let Ok(Some(source)) = state.photo_store.get_asset(asset_id) else {
+        return (StatusCode::NOT_FOUND, "asset not found").into_response();
+    };
+    if !scope.allows(&source) {
+        return (StatusCode::NOT_FOUND, "asset not found").into_response();
+    }
+    match similar_assets_for(&state, uid, &source, limit).await {
+        Ok(assets) => (
+            StatusCode::OK,
+            Json(PhotoAssetListResponse {
+                assets: assets.into_iter().map(asset_response).collect(),
+            }),
+        )
+            .into_response(),
+        Err((status, message)) => (status, message).into_response(),
+    }
+}
+
+/// Nearest neighbours of one asset's image vector, visible ones only.
+///
+/// The one search that needs no text: the asset's vector is already in the
+/// collection, so Qdrant recommends against a point it holds rather than
+/// encoding anything.
+pub(crate) async fn similar_assets_for(
+    state: &Arc<crate::api::ApiState>,
+    uid: u32,
+    source: &PhotoAsset,
+    limit: i64,
+) -> Result<Vec<PhotoAsset>, (StatusCode, String)> {
+    let scope = SearchScope::owner(state, uid);
+    let points = qdrant::query_points(
+        &state.ai_client,
+        &qdrant::photo_collection_name(),
+        serde_json::json!({ "nearest": similar_point_id(&source.file_uuid) }),
+        (limit as usize).saturating_add(1),
+        scope
+            .prefilter_uid
+            .map(|uid| qdrant::acl_prefilter(uid, false)),
+    )
+    .await
+    .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error))?;
+
+    let mut assets = Vec::new();
+    for ino in points_to_inos(&points) {
+        if ino == source.id {
+            continue;
+        }
+        if let Ok(Some(asset)) = state.photo_store.get_asset(ino) {
+            if scope.allows(&asset) {
+                assets.push(asset);
+            }
+        }
+        if assets.len() as i64 >= limit {
+            break;
+        }
+    }
+    Ok(assets)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SimilarQuery {
+    pub limit: Option<i64>,
+}
+
+/// Must match `photo_search_index_worker::point_id`.
+pub(crate) fn similar_point_id(file_uuid: &str) -> String {
+    uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("photo-clip:{file_uuid}").as_bytes(),
+    )
+    .to_string()
+}
+
+/// `GET /api/v1/internal/photos/labels`
+pub async fn list_labels(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let visibility = visibility::asset_visibility_filter(&state, uid);
+    match state.photo_store.label_counts(Some(uid), visibility) {
+        Ok(rows) => (
+            StatusCode::OK,
+            Json(PhotoLabelListResponse {
+                labels: rows
+                    .into_iter()
+                    .map(|(key, asset_count)| PhotoLabelResponse { key, asset_count })
+                    .collect(),
+            }),
+        )
+            .into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoLabelResponse {
+    pub key: String,
+    pub asset_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoLabelListResponse {
+    pub labels: Vec<PhotoLabelResponse>,
+}
