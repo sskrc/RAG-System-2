@@ -1,6 +1,7 @@
 # LLM を「エンドポイント行 = 1 モデル」で何本でも登録し、RAG index はチェックで選び、チャットは切り替える (2026-09-20)
 
 前段: [prs/openai-compatible-chat-provider-2026-09-20.md](../../prs/openai-compatible-chat-provider-2026-09-20.md) で
+(実装の記録: [prs/llm-model-rows-2026-09-20.md](../../prs/llm-model-rows-2026-09-20.md))
 `ai_chat_provider` / `ai_caption_provider` (ollama | openai) と、プロバイダごとに 1 つのモデル名 (`ollama_chat_model` /
 `ollama_vision_model` / `openai_chat_model` / `openai_vision_model`) という形にした。これは設定画面として筋が悪い:
 Ollama と OpenAI 互換を**それぞれ 1 つ**しか実質使えず、モデル名が行と別の場所にあり、チャットで切り替えられない。
@@ -76,7 +77,7 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 - [x] `RemoteFlags` を `caption_candidates: Vec<LlmModel>` + `active_caption: Option<LlmModel>` に。旧 `ollama_* / openai_* / caption_provider` を消した (`/config` の行から `caption_models` で組む)
 - [x] `mod.rs` の "ollama" キュー: 候補 = チェック済み行。到達可能 → ビジョン対応 (`caption_row_supports_images`: Ollama は `/api/show`、llama-server は `/props`、クラウドは信用) → 空きグループのスロット、の順で 1 行選び `active_caption` に。候補 0 はスロット無しで `process_ollama_batch` に渡し「キャプション無し」で完了
 - [x] `select_caption_model` / `analyze_image` / unload / `service_reachable` は `active_caption` の行 (service ごと) を使う。同 (service, url) の unload は 1 回に
-- [ ] 検証: dev で llama-server 行だけチェック → JPEG をアップロードして `CAPTION provider=openai`。チェック 0 → `caption_model: null` で `COMPLETE`
+- [x] 検証: dev で llama-server 行だけチェック → JPEG をアップロード → `running a batch endpoint=http://127.0.0.1:8081/v1`、`CAPTION provider=openai; model=qwen3-vl-2b`。全行のチェックを外す → `ANALYZE caption_generation=disabled`、`COMPLETE unit_types={"image_ocr":1,"metadata":1}`。ワーカーの行表は 30 秒ごとの再読込なので、変更直後のアップロードは旧行 (llava) を選び pull が始まった (30 秒の話。prs に記録)
 
 ### 段 4. 画面
 
@@ -88,8 +89,9 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 
 ### 段 5. ドキュメントと記録
 
-- [ ] `settings_table` の旧キー 6 つの説明を「旧。行の model へ移行」に、`settings-reference.toml` 再生成、`rag-deploy.toml.example`、`docs/ai-features.md` / `setup.md` / `AI_Chat.md`
-- [ ] `docs/AI/prs/llm-model-rows-<日付>.md`、この文書を `plan/done/` へ
+- [x] `settings_table` の旧キー 7 つ (`OLLAMA_CHAT_MODEL` / `OLLAMA_VISION_MODEL` / `OPENAI_CHAT_MODEL` / `OPENAI_VISION_MODEL` / `OPENAI_TEMPERATURE` / `AI_CHAT_PROVIDER` / `AI_CAPTION_PROVIDER`) の説明を「旧: 行に model が無いときだけ行を合成するために読む」に。`AI_ENDPOINTS` の説明に行のフィールド。`settings-reference.toml` 再生成、`rag-deploy.toml.example` の `[ai]` は行の例に。`docs/ai-features.md` / `setup.md` / `AI_Chat.md` を行ベースの説明に
+- [x] `remaining.md` W-25 は解消として本文を消した (番号は再利用しない)
+- [x] `docs/AI/prs/llm-model-rows-2026-09-20.md`、この文書を `plan/done/` へ
 
 ## 進捗
 
@@ -97,6 +99,6 @@ ollama 行 → `ollama_chat_model` の行 (先頭行に `chat_default` = 旧 `ai
 | --- | --- | --- |
 | 1 | 行の形と移行、起動時マージ (W-25) | ✅ 2026-09-20 |
 | 2 | チャットの切替 (`model_id`) | ✅ 2026-09-20 |
-| 3 | 索引の行選択 | ✅ 実装 2026-09-20 (dev 検証は下) |
+| 3 | 索引の行選択 | ✅ 2026-09-20 |
 | 4 | 画面 (設定表 / チャット切替 / Dashboard) | ✅ 2026-09-20 |
-| 5 | ドキュメントと prs | ⬜ |
+| 5 | ドキュメントと prs | ✅ 2026-09-20 |
