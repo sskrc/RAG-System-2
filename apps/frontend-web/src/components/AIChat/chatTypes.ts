@@ -64,6 +64,8 @@ export interface Message {
     rawDetails?: Record<string, unknown>;
     isStreaming?: boolean;
     statusStage?: string;
+    /** Bytes of the blob Ollama is pulling while `statusStage` is `model_downloading`. */
+    statusProgress?: { completed: number; total: number };
 }
 
 /**

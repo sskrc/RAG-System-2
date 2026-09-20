@@ -1,7 +1,5 @@
 use super::*;
 
-const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
-
 fn ollama_values_include_vision(values: Option<&Value>) -> bool {
     match values {
         Some(Value::Array(items)) => items.iter().any(|value| {
@@ -91,7 +89,7 @@ pub(super) fn ollama_show_response_supports_images(show_data: &Value) -> bool {
     false
 }
 
-fn ollama_error_text(body: &str) -> String {
+pub(super) fn ollama_error_text(body: &str) -> String {
     if let Ok(payload) = serde_json::from_str::<Value>(body) {
         if let Some(error) = payload.get("error").and_then(Value::as_str) {
             return error.trim().to_string();
@@ -170,31 +168,10 @@ pub(super) async fn ollama_pull_model(
     }
 
     tracing::info!(model, "Ollama model is missing; pulling it");
-    let response = client
-        .post(ollama_url(base_url, "/api/pull"))
-        .json(&json!({
-            "model": model,
-            "stream": false,
-        }))
-        .timeout(Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "ollama pull failed for {model}: HTTP {status}: {body}"
-        ));
-    }
-
-    let body = response.text().await.unwrap_or_default();
-    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
-        if let Some(error) = payload.get("error").and_then(Value::as_str) {
-            return Err(format!("ollama pull failed for {model}: {}", error.trim()));
-        }
-    }
-
+    // Streams progress into the registry the chat status poller reads
+    // (model_pull.rs), so the user sees "downloading N%" rather than
+    // "loading" for the whole pull.
+    pull_model_streaming(client, base_url, model).await?;
     tracing::info!(model, "Ollama model is ready");
     Ok(())
 }

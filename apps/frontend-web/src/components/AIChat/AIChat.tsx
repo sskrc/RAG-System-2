@@ -14,6 +14,7 @@ import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
 import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { formatSize } from '../../utils/fileUtils';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../../utils/chatHistoryStorage';
 
 import type {
@@ -656,6 +657,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     };
 
+    /** "Downloading the model... 42% (1.1 GB / 2.6 GB)"; bytes are per blob, as `ollama pull` shows them. */
+    const formatDownloadStage = (progress: Message['statusProgress']) => {
+        const label = t('chat.stageModelDownloading', 'Downloading the model...');
+        if (!progress) return label;
+        const percent = Math.min(100, Math.floor((progress.completed / progress.total) * 100));
+        return `${label} ${percent}% (${formatSize(progress.completed)} / ${formatSize(progress.total)})`;
+    };
+
     const applyStreamPayload = (parsed: any, fullContentRef: { current: string }) => {
         if (!parsed || typeof parsed !== 'object') return;
 
@@ -672,7 +681,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         if (parsed.type === 'status') {
             const stage = typeof parsed.stage === 'string' ? parsed.stage : '';
-            updateLastAssistantMessage((message) => ({ ...message, statusStage: stage }));
+            const total = typeof parsed.total === 'number' && parsed.total > 0 ? parsed.total : null;
+            const completed = typeof parsed.completed === 'number' ? parsed.completed : 0;
+            updateLastAssistantMessage((message) => ({
+                ...message,
+                statusStage: stage,
+                statusProgress: total === null ? undefined : { completed, total },
+            }));
             return;
         }
 
@@ -3167,9 +3182,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', fontStyle: 'italic' }}>
                                             {msg.statusStage === 'queue_wait'
                                                 ? t('chat.stageQueueWait', 'Waiting for the GPU queue...')
-                                                : msg.statusStage === 'model_loading'
-                                                    ? t('chat.stageModelLoading', 'Loading the model...')
-                                                    : t('chat.thinking')}
+                                                : msg.statusStage === 'model_downloading'
+                                                    ? formatDownloadStage(msg.statusProgress)
+                                                    : msg.statusStage === 'model_loading'
+                                                        ? t('chat.stageModelLoading', 'Loading the model...')
+                                                        : t('chat.thinking')}
                                         </div>
                                     )}
                                 </div>

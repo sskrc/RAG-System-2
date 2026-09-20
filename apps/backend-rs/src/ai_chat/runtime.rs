@@ -1021,14 +1021,22 @@ async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
     send_status_stage(tx, "inference");
 }
 
+/// Emit `model_downloading` (with the pulled blob's bytes) while a pull of
+/// the chat model is registered, `model_loading` while Ollama loads it, and
+/// `inference` once `/api/ps` lists it. Each stage change is one event; a
+/// download re-sends whenever its byte count moves (the 500 ms poll is the
+/// throttle). The loop is bounded while loading, but a download keeps it
+/// alive for as long as the pull runs, since that is what the user waits on
+/// (ollama-pull-progress-in-chat-2026-09-20.md).
 async fn ollama_model_status(state: &ApiState, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
     let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
     let client = state.ai_client.clone();
     let ps_url = ollama_url(&cfg.base_url, "api/ps");
-    let mut announced_loading = false;
-    for _ in 0..240 {
+    let mut last_sent: Option<Value> = None;
+    let mut polls_without_download = 0usize;
+    while polls_without_download < 240 {
         let loaded = match client
             .get(&ps_url)
             .timeout(Duration::from_secs(5))
@@ -1060,12 +1068,32 @@ async fn ollama_model_status(state: &ApiState, cfg: &OllamaConfig, tx: &mpsc::Se
             send_status_stage(tx, "inference");
             return;
         }
-        if !announced_loading {
-            send_status_stage(tx, "model_loading");
-            announced_loading = true;
+        let event = match active_pull(&cfg.base_url, &target_model) {
+            Some(progress) => download_status_event(&progress),
+            None => {
+                polls_without_download += 1;
+                json!({"type": "status", "stage": "model_loading"})
+            }
+        };
+        if last_sent.as_ref() != Some(&event) {
+            let _ = tx.try_send(event.clone());
+            last_sent = Some(event);
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
+/// the byte fields are absent until Ollama has resolved the manifest.
+fn download_status_event(progress: &PullProgress) -> Value {
+    let mut event = json!({"type": "status", "stage": "model_downloading"});
+    if let Some(total) = progress.total {
+        event["total"] = Value::from(total);
+    }
+    if let Some(completed) = progress.completed {
+        event["completed"] = Value::from(completed);
+    }
+    event
 }
 
 pub(super) async fn chat_stream_inner(

@@ -149,7 +149,7 @@ ChatGPT / Gemini / Claude のクラウドモデルは、**インストールせ�
 
    | 先 | url | group | model の例 | 備考 |
    | --- | --- | --- | --- | --- |
-   | Ollama | `http://127.0.0.1:11434` | `gpu1` | `gemma4:e4b`、`llava:7b` | モデルごとに 1 行。無いモデルは初回に pull される |
+   | Ollama | `http://127.0.0.1:11434` | `gpu1` | `gemma4:e4b`、`llava:7b` | モデルごとに 1 行。無いモデルは初回に pull される (チャットからならその間「モデルをダウンロード中 NN%」と出る) |
    | llama-server (ローカル GPU) | `http://127.0.0.1:8080/v1` | `gpu1` | `GET /v1/models` の id か `--alias` | Ollama と同じ GPU なら同じグループ (排他の対象) |
    | OpenAI | `https://api.openai.com/v1` | `cloud` | `gpt-5-mini` | GPU を使わないので専用グループ |
    | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `cloud` | `gemini-2.5-flash` | |
