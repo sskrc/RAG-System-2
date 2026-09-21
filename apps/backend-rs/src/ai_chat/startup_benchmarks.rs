@@ -34,6 +34,11 @@ const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartupBenchmarkItem {
     pub key: String,
+    /// Display name when the key is not one the dashboard knows: the LLM
+    /// items are one per model row, so the row names itself here rather
+    /// than the frontend keeping a table of ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub enabled: bool,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -67,26 +72,31 @@ impl Default for StartupBenchmarksSnapshot {
     }
 }
 
-/// The chat LLM benchmark, for whichever provider `ai_chat_provider` names.
-/// The item key stays `ollama` for Ollama and is `openai` for an
-/// OpenAI-compatible server, so the dashboard can label them apart.
+/// One LLM benchmark: one Ollama model row. Every row gets its own item,
+/// because rows are separate backends now — a second box is exactly the
+/// thing an admin adds to make indexing faster, and the dashboard has to
+/// say whether it is any faster (llm-rows-in-benchmarks-2026-09-21.md).
+///
+/// `openai` rows are deliberately absent: an OpenAI-compatible server is
+/// monitored (`api/service_health.rs`) but not benchmarked — a hosted API
+/// would be billed for it, and its timings say more about the network than
+/// about this machine.
 #[derive(Clone)]
-struct OllamaBenchmarkConfig {
+struct LlmBenchmarkConfig {
+    /// `llm:<row id>`; the row id is stable, so a persisted result still
+    /// matches its row after a restart.
+    key: String,
+    /// `<model> @ <group>`, or the row's own label when it has one.
+    label: String,
     enabled: bool,
-    provider: crate::common::config::LlmProvider,
-    /// Ollama base URL, or the OpenAI-compatible base URL (SDK convention).
     base_url: String,
-    api_key: Option<String>,
-    temperature: Option<f64>,
     model: String,
     detail: String,
 }
 
-impl OllamaBenchmarkConfig {
-    fn key(&self) -> &'static str {
-        self.provider.as_str()
-    }
-}
+/// The item every dashboard shows when no row can be benchmarked, so the
+/// empty slot explains itself instead of just being missing.
+const LLM_PLACEHOLDER_KEY: &str = "llm";
 
 #[derive(Clone)]
 struct EmbeddingBenchmarkConfig {
@@ -157,7 +167,7 @@ struct WhisperBenchmarkConfig {
 #[derive(Clone)]
 struct ResolvedBenchmarks {
     snapshot: StartupBenchmarksSnapshot,
-    ollama: OllamaBenchmarkConfig,
+    llms: Vec<LlmBenchmarkConfig>,
     embedding: EmbeddingBenchmarkConfig,
     ocr: OcrBenchmarkConfig,
     face: FaceBenchmarkConfig,
@@ -218,35 +228,49 @@ fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<Stri
     }
 }
 
-/// The chat benchmark runs on the `chat_default` model row (llm-model-rows-2026-09-20.md).
-fn resolve_ollama_config(app: &crate::common::app_config::AppConfig) -> OllamaBenchmarkConfig {
-    use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints, LlmProvider};
+/// One benchmark per Ollama model row, the chat default first so the model
+/// people actually talk to is measured before the rest of the table
+/// (llm-model-rows-2026-09-20.md). `openai` rows are skipped.
+fn resolve_llm_configs(app: &crate::common::app_config::AppConfig) -> Vec<LlmBenchmarkConfig> {
+    use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
-    match default_chat_model(&models) {
-        None => OllamaBenchmarkConfig {
-            enabled: false,
-            provider: LlmProvider::Ollama,
-            base_url: String::new(),
-            api_key: None,
-            temperature: None,
-            model: String::new(),
-            detail: "no chat model row is configured".to_string(),
-        },
-        Some(row) => OllamaBenchmarkConfig {
-            enabled: !row.url.trim().is_empty() && !row.model.trim().is_empty(),
-            provider: row.provider,
-            base_url: row.url.trim_end_matches('/').to_string(),
-            api_key: row.api_key.clone(),
-            temperature: row.temperature,
-            model: row.model.clone(),
-            detail: match row.provider {
-                LlmProvider::Ollama => format!("model {} · prompt \"Hi\" · think=false", row.model),
-                LlmProvider::OpenAi => format!(
-                    "openai-compatible {} · model {} · prompt \"Hi\"",
-                    row.url, row.model
-                ),
-            },
-        },
+    let mut rows: Vec<&crate::common::config::LlmModel> = models
+        .iter()
+        .filter(|row| row.provider == LlmProvider::Ollama)
+        .collect();
+    // Stable sort: the chat default moves to the front, the table order
+    // holds for everything else.
+    rows.sort_by_key(|row| !row.chat_default);
+    rows.into_iter()
+        .map(|row| {
+            let label = if row.label.trim().is_empty() {
+                format!("{} @ {}", row.model, row.group)
+            } else {
+                row.label.trim().to_string()
+            };
+            LlmBenchmarkConfig {
+                key: format!("llm:{}", row.id),
+                label,
+                enabled: !row.url.trim().is_empty() && !row.model.trim().is_empty(),
+                base_url: row.url.trim_end_matches('/').to_string(),
+                model: row.model.clone(),
+                detail: format!("{} · prompt \"Hi\" · think=false", row.url),
+            }
+        })
+        .collect()
+}
+
+/// Why the LLM slot is empty, for the placeholder item.
+fn llm_placeholder_detail(app: &crate::common::app_config::AppConfig) -> String {
+    use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
+    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    if models
+        .iter()
+        .any(|row| row.provider == LlmProvider::OpenAi)
+    {
+        "OpenAI-compatible rows are monitored but not benchmarked".to_string()
+    } else {
+        "no chat model row is configured".to_string()
     }
 }
 
@@ -478,32 +502,52 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
 }
 
 fn seed_snapshot(
-    ollama: &OllamaBenchmarkConfig,
+    llms: &[LlmBenchmarkConfig],
+    llm_placeholder_detail: &str,
     embedding: &EmbeddingBenchmarkConfig,
     ocr: &OcrBenchmarkConfig,
     face: &FaceBenchmarkConfig,
     image_upscale: &ImageUpscaleBenchmarkConfig,
     whisper: &WhisperBenchmarkConfig,
 ) -> StartupBenchmarksSnapshot {
-    let mut items = Vec::with_capacity(6);
-    items.push(StartupBenchmarkItem {
-        key: ollama.key().to_string(),
-        enabled: ollama.enabled,
-        status: if ollama.enabled {
-            "pending".to_string()
-        } else {
-            "disabled".to_string()
-        },
-        binary: None,
-        backend: None,
-        duration_ms: None,
-        metric_label: None,
-        metric_value: None,
-        detail: Some(ollama.detail.clone()),
-        error: None,
-    });
+    let mut items = Vec::with_capacity(llms.len() + 5);
+    for llm in llms {
+        items.push(StartupBenchmarkItem {
+            key: llm.key.clone(),
+            label: Some(llm.label.clone()),
+            enabled: llm.enabled,
+            status: if llm.enabled {
+                "pending".to_string()
+            } else {
+                "disabled".to_string()
+            },
+            binary: None,
+            backend: None,
+            duration_ms: None,
+            metric_label: None,
+            metric_value: None,
+            detail: Some(llm.detail.clone()),
+            error: None,
+        });
+    }
+    if llms.is_empty() {
+        items.push(StartupBenchmarkItem {
+            key: LLM_PLACEHOLDER_KEY.to_string(),
+            label: Some("LLM".to_string()),
+            enabled: false,
+            status: "disabled".to_string(),
+            binary: None,
+            backend: None,
+            duration_ms: None,
+            metric_label: None,
+            metric_value: None,
+            detail: Some(llm_placeholder_detail.to_string()),
+            error: None,
+        });
+    }
     items.push(StartupBenchmarkItem {
         key: RAG_EMBEDDING_BENCHMARK_KEY.to_string(),
+        label: None,
         enabled: embedding.enabled,
         status: if embedding.enabled {
             "pending".to_string()
@@ -523,6 +567,7 @@ fn seed_snapshot(
     });
     items.push(StartupBenchmarkItem {
         key: "yomitoku".to_string(),
+        label: None,
         enabled: ocr.enabled,
         status: if ocr.enabled {
             "pending".to_string()
@@ -539,6 +584,7 @@ fn seed_snapshot(
     });
     items.push(StartupBenchmarkItem {
         key: "face_detection".to_string(),
+        label: None,
         enabled: face.enabled,
         status: if face.enabled {
             "pending".to_string()
@@ -555,6 +601,7 @@ fn seed_snapshot(
     });
     items.push(StartupBenchmarkItem {
         key: "image_upscale".to_string(),
+        label: None,
         enabled: image_upscale.enabled,
         status: if image_upscale.enabled {
             "pending".to_string()
@@ -571,6 +618,7 @@ fn seed_snapshot(
     });
     items.push(StartupBenchmarkItem {
         key: "whisper".to_string(),
+        label: None,
         enabled: whisper.enabled,
         status: if whisper.enabled {
             "pending".to_string()
@@ -898,11 +946,8 @@ async fn wait_for_ai_worker_ready(
 
 async fn run_ollama_benchmark(
     client: &reqwest::Client,
-    config: &OllamaBenchmarkConfig,
+    config: &LlmBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    if config.provider == crate::common::config::LlmProvider::OpenAi {
-        return run_openai_benchmark(config).await;
-    }
     // Pull the model up front so the benchmark does not fail on a missing model.
     ensure_ollama_model_available(client, &config.base_url, &config.model).await?;
     let payload = json!({
@@ -954,43 +999,23 @@ async fn run_ollama_benchmark(
     ))
 }
 
-/// One short non-stream completion. Speed is llama-server's own
-/// `timings.predicted_per_second` when present, else completion tokens over
-/// wall-clock time; a hosted API that reports no usage yields no metric.
-async fn run_openai_benchmark(config: &OllamaBenchmarkConfig) -> Result<BenchmarkResult, String> {
-    use crate::common::openai_compat as oai;
-    let endpoint = oai::Endpoint {
-        base_url: config.base_url.clone(),
-        api_key: config.api_key.clone(),
-    };
-    let messages = vec![json!({"role": "user", "content": "Hi"})];
-    let body = oai::build_chat_body(&oai::ChatBody {
-        model: &config.model,
-        messages: &messages,
-        tools: None,
-        temperature: config.temperature,
-        max_tokens: None,
-        stream: false,
+/// Free the VRAM the benchmark just filled. Without this, a table with
+/// several rows on one machine leaves every model resident until Ollama's
+/// own timer expires — at startup, right when the index worker wants the
+/// GPU.
+async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
+    let payload = json!({
+        "model": model,
+        "messages": [],
+        "keep_alive": 0,
+        "stream": false,
     });
-    let started = Instant::now();
-    let reply = oai::chat_completion(
-        oai::client(),
-        &endpoint,
-        &body,
-        Duration::from_secs(120),
-    )
-    .await?;
-    let elapsed = started.elapsed();
-    let tokens = reply.completion_tokens();
-    Ok(result_with_metric(
-        elapsed.as_millis() as u64,
-        "tokens/sec",
-        reply.tokens_per_second(elapsed),
-        Some(match tokens {
-            Some(count) => format!("{count} tokens"),
-            None => "usage not reported".to_string(),
-        }),
-    ))
+    let _ = client
+        .post(ollama_url(base_url, "/api/chat"))
+        .timeout(Duration::from_secs(30))
+        .json(&payload)
+        .send()
+        .await;
 }
 
 async fn run_embedding_benchmark(
@@ -1497,12 +1522,11 @@ mod tests {
         });
 
         let client = reqwest::Client::new();
-        let config = OllamaBenchmarkConfig {
+        let config = LlmBenchmarkConfig {
+            key: "llm:test".to_string(),
+            label: "llama3.2:3b @ gpu1".to_string(),
             enabled: true,
-            provider: crate::common::config::LlmProvider::Ollama,
             base_url: format!("http://{}", addr),
-            api_key: None,
-            temperature: None,
             model: "llama3.2:3b".to_string(),
             detail: "model llama3.2:3b · prompt \"Hi\" · think=false".to_string(),
         };
@@ -1659,16 +1683,25 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
 
 fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> ResolvedBenchmarks {
     let app = crate::api::config::resolve_app_config(state);
-    let ollama = resolve_ollama_config(&app);
+    let llms = resolve_llm_configs(&app);
+    let placeholder_detail = llm_placeholder_detail(&app);
     let embedding = resolve_embedding_config(config);
     let ocr = resolve_ocr_config(state, config);
     let face = resolve_face_config(state, config);
     let image_upscale = resolve_image_upscale_config(config);
     let whisper = resolve_whisper_config();
-    let snapshot = seed_snapshot(&ollama, &embedding, &ocr, &face, &image_upscale, &whisper);
+    let snapshot = seed_snapshot(
+        &llms,
+        &placeholder_detail,
+        &embedding,
+        &ocr,
+        &face,
+        &image_upscale,
+        &whisper,
+    );
     ResolvedBenchmarks {
         snapshot,
-        ollama,
+        llms,
         embedding,
         ocr,
         face,
@@ -1795,21 +1828,27 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
     tokio::spawn(async move {
         let mut snapshot = resolved.snapshot.clone();
 
-        if resolved.ollama.enabled {
+        // One row at a time: two of these on one GPU would measure each
+        // other. The model is unloaded afterwards so a table of rows does
+        // not leave a table of resident models behind.
+        for llm in &resolved.llms {
+            if !llm.enabled {
+                continue;
+            }
             if !benchmark_run_is_current(&state, run_id) {
                 return;
             }
-            let key = resolved.ollama.key();
-            set_item_running(&mut snapshot, key);
+            set_item_running(&mut snapshot, &llm.key);
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
-            match run_ollama_benchmark(&state.ai_client, &resolved.ollama).await {
+            match run_ollama_benchmark(&state.ai_client, llm).await {
                 Ok(result) => {
-                    set_item_success(&mut snapshot, key, result);
+                    set_item_success(&mut snapshot, &llm.key, result);
                 }
                 Err(error) => {
-                    set_item_error(&mut snapshot, key, error);
+                    set_item_error(&mut snapshot, &llm.key, error);
                 }
             }
+            unload_ollama_model(&state.ai_client, &llm.base_url, &llm.model).await;
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
         }
 

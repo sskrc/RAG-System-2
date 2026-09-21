@@ -46,6 +46,14 @@ export const describeBenchmarkPerformance = (entry?: BenchmarkPerformanceEntryLi
 
     let score: BenchmarkPerformanceScore | undefined;
 
+    // One item per LLM model row (`llm:<row id>`); they all score on
+    // tokens/sec, as the single `ollama` item used to.
+    if (entry.key.startsWith('llm:')) {
+        return typeof entry.metric_value === 'number'
+            ? { score: scoreHigherIsBetter(entry.metric_value, [100, 50, 30]) }
+            : undefined;
+    }
+
     switch (entry.key) {
         case 'rag_embedding':
             if (typeof entry.duration_ms === 'number') {

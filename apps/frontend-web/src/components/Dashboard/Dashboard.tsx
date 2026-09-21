@@ -227,6 +227,9 @@ interface AiWorkerStatus {
 
 interface StartupBenchmarkItem {
     key: string;
+    /// Display name for keys the label switch does not know: one item per
+    /// LLM model row, named by the row.
+    label?: string | null;
     enabled?: boolean;
     status?: string;
     binary?: string | null;
@@ -670,8 +673,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         }
     };
 
-    const describeBenchmarkLabel = (key: string) => {
-        switch (key) {
+    const describeBenchmarkLabel = (item: StartupBenchmarkItem) => {
+        const label = (item.label || '').trim();
+        if (label) return label;
+        switch (item.key) {
             case 'ollama':
                 return t('dashboard.benchmarks.items.ollama');
             case 'openai':
@@ -687,7 +692,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             case 'whisper':
                 return t('dashboard.benchmarks.items.whisper');
             default:
-                return key;
+                return item.key;
         }
     };
 
@@ -1611,7 +1616,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             <div style={{ minWidth: 0, flex: 1 }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                                     <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)' }}>
-                                                        {describeBenchmarkLabel(item.key)}
+                                                        {describeBenchmarkLabel(item)}
                                                     </span>
                                                     {!item.enabled && (
                                                         <span style={{

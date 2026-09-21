@@ -8,6 +8,9 @@ type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_
 
 export interface BenchmarkItem {
     key: string;
+    /// Display name for items whose key the switch below does not know:
+    /// the LLM items are one per model row, so the row names itself.
+    label?: string | null;
     enabled?: boolean;
     status?: string;
     binary?: string | null;
@@ -153,8 +156,10 @@ const BenchmarkCard: React.FC<{
         }
     };
 
-    const describeBenchmarkLabel = (key: string) => {
-        switch (key) {
+    const describeBenchmarkLabel = (item: BenchmarkItem) => {
+        const label = (item.label || '').trim();
+        if (label) return label;
+        switch (item.key) {
             case 'ollama':
                 return t('dashboard.benchmarks.items.ollama');
             case 'openai':
@@ -170,7 +175,7 @@ const BenchmarkCard: React.FC<{
             case 'whisper':
                 return t('dashboard.benchmarks.items.whisper');
             default:
-                return key;
+                return item.key;
         }
     };
 
@@ -254,7 +259,7 @@ const BenchmarkCard: React.FC<{
                             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                     <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>
-                                        {describeBenchmarkLabel(item.key)}
+                                        {describeBenchmarkLabel(item)}
                                     </span>
                                 </div>
                                 <span style={{
