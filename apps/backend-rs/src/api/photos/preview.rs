@@ -1525,32 +1525,26 @@ pub(crate) async fn generate_face_thumbnail_data(
             return None;
         }
 
+        // The box is a fraction of the image the detector saw, never its
+        // pixels: that image is a downscaled copy (the backend caps the JPEG
+        // it ships, and a video frame is scaled on extraction) while the crop
+        // here is cut from the full-size original, so the two scales differ by
+        // whatever the original happened to measure (face-crop-scale-2026-09-21.md).
+        // A row above 1 predates that rule and is in the old pixel space; its
+        // scale was never recorded, so there is nothing to convert it from —
+        // leave it to the next index run.
         let max_coord = face
             .bbox_x
             .max(face.bbox_y)
             .max(face.bbox_w)
             .max(face.bbox_h);
-        let normalized = max_coord <= 1.5;
-        let bbox_x = if normalized {
-            face.bbox_x * image_w as f64
-        } else {
-            face.bbox_x
-        };
-        let bbox_y = if normalized {
-            face.bbox_y * image_h as f64
-        } else {
-            face.bbox_y
-        };
-        let bbox_w = if normalized {
-            face.bbox_w * image_w as f64
-        } else {
-            face.bbox_w
-        };
-        let bbox_h = if normalized {
-            face.bbox_h * image_h as f64
-        } else {
-            face.bbox_h
-        };
+        if !(0.0..=1.5).contains(&max_coord) {
+            return None;
+        }
+        let bbox_x = face.bbox_x * image_w as f64;
+        let bbox_y = face.bbox_y * image_h as f64;
+        let bbox_w = face.bbox_w * image_w as f64;
+        let bbox_h = face.bbox_h * image_h as f64;
         if bbox_w <= 1.0 || bbox_h <= 1.0 {
             return None;
         }
