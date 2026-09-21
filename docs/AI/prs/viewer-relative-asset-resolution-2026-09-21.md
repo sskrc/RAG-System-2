@@ -62,6 +62,28 @@ HTML の CSS) の解決を、**ディレクトリ一覧 API + 名前表**から
 - 書き換えは `DOMParser` ではなく**文字列**で行う。再直列化は doctype や実体参照など頼まれて
   いないものまで変えるし、DOM 無しの vitest 環境でテストできる。16 本のテストを追加。
 
+## 追記: FBX はフォルダを自分で持っているが、three が捨てる (同日)
+
+実物の FBX (`miku_isyou_unity.fbx`) で `relative?path=miku unity hair.png` が 404 になった。
+テクスチャは `texture/miku unity hair.png` にあり、**FBX 自身は
+`RelativeFilename: texture\miku unity hair.png` を持っている**のに、three の
+`FBXLoader.parseImages` が `images[id].split('\\').pop()` で **basename に削っている**
+(他人の機械の絶対パスが役に立たないため)。つまり参照の解決ではなくローダの情報落ちだった。
+
+- `Specialized/fbxTextureRefs.ts`: FBX のバイト列から `RelativeFilename` を読み出し、
+  **basename → 記録されたパス**の表を作る。バイナリ (`NameLen` + トークン + `S` + u32 + 値) と
+  ASCII (`RelativeFilename: "..."`) の両方。**同じ basename を 2 つのフォルダが主張したら
+  その項目を捨てる** (この配布物は `texture/` と `UV/` に同名 png があり、推測すると UV 図を
+  貼ってしまう)。
+- `createAssetResolver` に `remapReference` を足し、**フォルダを持たない参照だけ**表で差し替える。
+- `ThreeDPreview` の fbx 経路は `loader.load(url)` をやめ、自分で `apiFetch` → `arrayBuffer` →
+  表を作って `loader.parse(buffer, ...)`。**ダウンロード回数は変わらない** (ローダが取っていたのを
+  こちらが取るだけ)。
+- 実機: `texture/miku unity hair.png` と `texture/miku_body_unity.png` が 200 になり、
+  77,973 頂点のモデルがテクスチャ付きで描画された。テスト 10 本。
+- **既知の穴**: `.3ds` は 8.3 の名前しか持たず、フォルダを記録する場所が形式に無い。
+  サブフォルダに置かれた `.3ds` のテクスチャは出ない (推測しないという判断)。
+
 ## 実機確認 (無認証 dev + CDP, 2026-09-21)
 
 `/mnt/rag/asset-resolve-test/` に fixture を置いて確認した (確認後に削除、共有も削除済み)。

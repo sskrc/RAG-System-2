@@ -140,6 +140,13 @@ export interface AssetResolverOptions {
     /** The document the references were found in. */
     baseFileUuid?: string;
     shareToken?: string;
+    /**
+     * Give a reference a better path before it is resolved, for the formats
+     * whose loader drops the folder the file itself records - an FBX's
+     * `RelativeFilename` is cut down to a basename by three.js
+     * (`fbxTextureRefs.ts`). Returning `null` keeps the reference as written.
+     */
+    remapReference?: (relativePath: string) => string | null;
 }
 
 /**
@@ -149,13 +156,17 @@ export interface AssetResolverOptions {
  * runs as a three.js `setURLModifier` - it also sees the model's own URL, and
  * every `data:`/`blob:`/external URL the loader builds.
  */
-export const createAssetResolver = ({ baseFileUuid, shareToken }: AssetResolverOptions) => (
-    requested: string
-): string => {
+export const createAssetResolver = ({
+    baseFileUuid,
+    shareToken,
+    remapReference,
+}: AssetResolverOptions) => (requested: string): string => {
     if (!baseFileUuid) return requested;
     const relative = normalizeAssetReference(requested);
     if (!relative) return requested;
-    return buildRelativeAssetUrl(baseFileUuid, relative, shareToken);
+    const remapped = remapReference?.(relative);
+    const target = (remapped && normalizeAssetReference(remapped)) || relative;
+    return buildRelativeAssetUrl(baseFileUuid, target, shareToken);
 };
 
 /** True once a reference has been rewritten to a URL this app can fetch. */

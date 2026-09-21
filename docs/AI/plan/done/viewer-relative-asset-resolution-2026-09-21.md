@@ -84,8 +84,13 @@
       **認証と共有リンクの両方**で確認 (2026-09-21)。`relative?path=` は全部 200 で、
       `/api/fs/files/<相対パス>` 形の 404 は 0 件。OBJ はテクスチャの赤 (160,0,10) が
       実描画に出た。手順は prs/viewer-relative-asset-resolution-2026-09-21.md
-- [ ] `3ds` と `pmx` (`tex/` 深さ 4) は実ファイルが無く**未確認**。経路は他と同じ
+- [x] 実物の `fbx` (`miku_isyou_unity.fbx`) で確認 → **three が FBX の `RelativeFilename` を
+      basename に削っていた**ので、FBX のバイト列から読み直す `fbxTextureRefs.ts` を追加した
+      (prs の「追記」)。テクスチャ付きで描画されるところまで確認
+- [ ] `pmx` (`tex/` 深さ 4) は実ファイルが無く**未確認**。経路は他と同じ
       (`assetManager()` + sentinel resourcePath) なので、実物が入ったときに見る
+- [ ] `.3ds` は形式自体がフォルダを持たない (8.3 名のみ) ため、サブフォルダのテクスチャは
+      出ない。**推測して探しに行かない**という判断なので、直すなら別の方針が必要
 - [x] `remaining.md` §35 の mmd 縮退動作の記述を落とした
 
 ### 段 5 — HTML / Markdown プレビューも同じ穴

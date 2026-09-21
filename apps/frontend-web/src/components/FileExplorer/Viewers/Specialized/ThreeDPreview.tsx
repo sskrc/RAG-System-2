@@ -5,6 +5,7 @@ import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/cont
 import { Box, RotateCcw } from 'lucide-react';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
+import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -96,8 +97,10 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     // `ASSET_REFERENCE_BASE` as their resource path so that what reaches the
     // `LoadingManager` is the reference itself rather than the model's URL with
     // the reference glued on (viewer-relative-asset-resolution-2026-09-21.md).
-    const resolveAsset = useEffectEvent((requested: string) =>
-        createAssetResolver({ baseFileUuid: fileUuid, shareToken })(requested));
+    const resolveAsset = useEffectEvent((
+        requested: string,
+        remapReference?: (relativePath: string) => string | null
+    ) => createAssetResolver({ baseFileUuid: fileUuid, shareToken, remapReference })(requested));
 
     useEffect(() => {
         const container = containerRef.current;
@@ -203,9 +206,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         };
 
         /** A manager that rewrites every reference the loader asks for. */
-        const assetManager = () => {
+        const assetManager = (remapReference?: (relativePath: string) => string | null) => {
             const manager = new THREE.LoadingManager();
-            manager.setURLModifier((requested) => resolveAsset(requested));
+            manager.setURLModifier((requested) => resolveAsset(requested, remapReference));
             return manager;
         };
 
@@ -503,11 +506,27 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     }
                 }).catch(onError);
             } else if (ext === 'fbx') {
-                import('three/examples/jsm/loaders/FBXLoader.js').then(({ FBXLoader }) => {
-                    const loader = new FBXLoader(assetManager());
-                    loader.setResourcePath(ASSET_REFERENCE_BASE);
-                    loader.load(url, (fbx) => onModelLoaded(fbx, fbx.animations), undefined, onError);
-                }).catch(onError);
+                (async () => {
+                    try {
+                        const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
+                        // Fetched here rather than by the loader, because the
+                        // bytes are also what say where the textures are: three
+                        // cuts an FBX's `RelativeFilename` down to a basename,
+                        // so `texture/body.png` arrives as `body.png` and the
+                        // folder has to be read back out of the file
+                        // (fbxTextureRefs.ts). Same single download either way.
+                        const res = await apiFetch(url);
+                        const buffer = await res.arrayBuffer();
+                        if (disposed) return;
+                        const remap = fbxReferenceRemap(fbxRelativeTexturePaths(buffer));
+                        const loader = new FBXLoader(assetManager(remap));
+                        loader.setResourcePath(ASSET_REFERENCE_BASE);
+                        const fbx = loader.parse(buffer, ASSET_REFERENCE_BASE);
+                        onModelLoaded(fbx, fbx.animations);
+                    } catch (err) {
+                        onError(err);
+                    }
+                })();
             } else if (ext === 'stl') {
                 import('three/examples/jsm/loaders/STLLoader.js').then(({ STLLoader }) => {
                     const loader = new STLLoader();
