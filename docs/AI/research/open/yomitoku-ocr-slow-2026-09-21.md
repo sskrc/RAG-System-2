@@ -108,3 +108,36 @@ venv は `async-setup.sh:3504` の `python3 -m venv` で作られ、コンテナ
   バッチ末尾でアンロードするので、画像ごとには乗らない (`ocr.rs:183`)。
 - `ai-worker` で `DataLoader` を使っているのは Yomitoku の内部だけ。CLIP は transformers を
   直接、顔は onnxruntime で、同じ問題は持たない。
+
+## 追記: サービス越しだともっと遅い (同日、修正の実装時に判明)
+
+上の内訳はベンチスクリプトを直接走らせたもの。**実際の `rag-yomitoku` サービス越しはさらに遅く、
+1 枚 8〜10 秒**だった。forkserver の子は main モジュールを import し直すので、
+ベンチスクリプトの短い `__main__` ではなく `apps/ai-worker/main.py` (fastapi + torch +
+transformers + insightface) を毎回読むことになるため。**ワーカーが重い import を持つほど高くつく。**
+
+dev の実写真 20 枚 (`/srv/rag-data/files/photo-previews/*.webp`、`rag-index-worker` を止めて計測、
+`POST /api/ai/ocr` の往復時間):
+
+| 条件 | 20 枚の合計 | 1 枚の中央値 |
+| --- | --- | --- |
+| num_workers=4 (3 回) | 175.6 / 182.2 / 169.2 s | 8.35 / 8.45 / 8.28 s |
+| num_workers=0 (4 回) | 12.5 / 5.7 / 26.1 / 12.8 s | 0.28 / 0.27 / 1.36 / 0.34 s |
+
+修正前は 3 回とも ±4% に収まる。**固定費なので、ホストが空いていようが混んでいようが 8.3 秒払う。**
+修正後のばらつきが大きいのは、隠れていた実処理 (検出 + 認識、0.2〜3 秒) が
+ホストの負荷変動をそのまま受けるようになったから。
+
+## 追記: 次に効くのは TextDetector
+
+num_workers=0 にしたあとの段別 (実写真での実測):
+
+| 段 | 時間 |
+| --- | --- |
+| TextRecognizer | 0.0004 – 2.88 s (文字が無い画像では 1 ms 未満) |
+| **TextDetector** | **0.44 – 4.70 s** |
+| LayoutParser | 0.08 – 0.39 s |
+| TableStructureRecognizer | 0.0005 – 0.016 s |
+
+**検出器が新しい律速。** 写真によって 10 倍ぶれるので、DBNet の GPU 推論ではなく
+CPU 側の後処理 (pyclipper のポリゴン膨張) が箱の候補数に比例している可能性が高い。未調査。

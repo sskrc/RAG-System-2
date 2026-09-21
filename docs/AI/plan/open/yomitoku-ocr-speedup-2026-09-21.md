@@ -9,32 +9,32 @@ forkserver) と Yomitoku の DataLoader の作り方が噛み合っていない�
 エンジンを載せ替えると、日本語の縦書き・帳票の精度と、`ocrRegions.ts` が要求する箱つきの
 出力を作り直すことになる。まずコストのかかっていない側から直す。
 
-段は効果の確かさの順に並べてある。段 1 だけで大半が取れる。
+段は効果の確かさの順に並べてある。段 1 だけで大半が取れる (実際、段 1 だけで 31 倍になった)。
 
 ---
 
 ## 段 1. 認識器の DataLoader をワーカー無しにする
 
 画像 1 枚 7.7 秒 → 1.9 秒、文字の無い写真 5.1 秒 → 0.30 秒。**これが本体。**
+**実装済み (2026-09-21)。サービス越しの実測は実写真 20 枚で 175.6 秒 → 5.7 秒。**
 
-- [ ] `apps/ai-worker/ocr_worker.py` の `YomitokuOcrProvider._load_on_device` で、
+- [x] `apps/ai-worker/ocr_worker.py` の `YomitokuOcrProvider._load_on_device` で、
       `DocumentAnalyzer` を作ったあとに認識器のワーカー数を 0 にする
 
   ```python
   self.analyzer = DocumentAnalyzer(configs={}, visualize=False, device=device)
-  # Python 3.14 の multiprocessing 既定は forkserver。Yomitoku の認識器は __call__
-  # ごとに DataLoader を作り直すので、ワーカー 4 本の起動 (= 子プロセスでの torch
-  # 再 import) が画像 1 枚あたり約 5 秒乗る。切り出しの実処理は 42 行のページで
-  # 0.10 秒しかなく、並列化する仕事が無い (yomitoku-ocr-slow-2026-09-21.md)。
-  self.analyzer.ocr.recognizer._cfg.data.num_workers = 0
+  _disable_recognizer_dataloader_workers(self.analyzer)
   ```
 
-  `_cfg` は private だが、0.4.1 の公開経路 (`configs={"ocr": {"text_recognizer":
-  {"path_cfg": ...}}}`) は yaml ファイルを 1 枚配る必要がある。1 属性のためにファイルを
-  増やすより、理由を書いた 1 行のほうが読める。
+  実際は理由を書いたモジュール関数に出した。`_cfg` は private で、0.4.1 の公開経路
+  (`configs={"ocr": {"text_recognizer": {"path_cfg": ...}}}`) は yaml ファイルを 1 枚
+  配る必要がある。1 属性のためにファイルを増やすより関数 1 個のほうが読める。
+  属性名が変わっても OCR 全体は止まらないよう `AttributeError` だけ拾ってログに落とす。
 
-- [ ] 検証: dev で `rag-yomitoku` を再起動し、画像を 1 枚索引して
-      `journalctl -u rag-yomitoku | grep TextRecognizer` が 5 秒台から 1 秒未満に落ちることを見る
+- [x] 検証: dev で `rag-yomitoku` を再起動し、実写真 20 枚を `POST /api/ai/ocr` に通す。
+      修正の有無を切り替えて 3 回 / 4 回ずつ測り、**175.6 秒 → 5.7 秒** (1 枚の中央値
+      8.35 秒 → 0.27 秒)。出力の JSON は num_workers=4 と **sha256 まで一致**。
+      ai-worker の unittest 89 件パス (skip 1)
 
 ## 段 2. 認識器の forward を fp16 にする
 
@@ -45,7 +45,17 @@ forkserver) と Yomitoku の DataLoader の作り方が噛み合っていない�
       (`.half()` は入力が float32 のままで落ちる。実測済み)
 - [ ] 文字の取りこぼし・化けが出ないか、日本語ページ数枚で段 1 の出力と突き合わせる
 
-## 段 3. AR デコードの上限を下げる
+## 段 3. TextDetector を調べる (段 1 のあとの新しい律速)
+
+段 1 のあと、実写真での段別は TextRecognizer 0.0004〜2.88 秒に対し **TextDetector 0.44〜4.70 秒**。
+写真によって 10 倍ぶれるので、GPU 推論ではなく CPU 側の後処理 (pyclipper のポリゴン膨張) が
+箱の候補数に比例している疑いがある。
+
+- [ ] 検出器の中で GPU 推論と後処理の時間を分けて測る
+- [ ] 箱の候補数と時間の相関を見る。ノイズの多い写真で候補が爆発しているなら、
+      `cfg_text_detector_dbnet` の閾値で落とせる
+
+## 段 4. AR デコードの上限を下げる
 
 `max_label_length=100` に対し、返ってくる logits は毎回 101 ステップ。1 箱でも EOS を
 出さないと全体が打ち切れないため。32 まで下げると速くなる**気配**はあるが、今の計測では
@@ -54,22 +64,22 @@ DataLoader の揺れに埋もれている。
 - [ ] 段 1 のあとに、32 / 48 / 64 / 100 で速度と欠落文字を測り直す
 - [ ] 下げる場合、1 箱に 32 文字を超える行 (横に長い表のセル、URL) が切れないか確認する
 
-## 段 4. 1 枚あたりの OCR 時間を索引イベントに残す
+## 段 5. 1 枚あたりの OCR 時間を索引イベントに残す
 
 今は Yomitoku の INFO ログを journal から拾うしかなく、遅くなったことに気づけない。
 
 - [ ] `ocr_image_payload` の結果に所要ミリ秒を足し、`log_index_event` に出す
 - [ ] ダッシュボードのベンチマークカードに 1 枚あたりの OCR 時間を出すかは、出してから決める
 
-## 段 5. (別件・大きい) venv の Python を 3.13 に下げて Yomitoku を 0.15 系へ
+## 段 6. (別件・大きい) venv の Python を 3.13 に下げて Yomitoku を 0.15 系へ
 
 今の 0.4.1 は Python 3.14 が原因の上限。下げれば `lite` モデル・ONNX 推論経路・PDF 入力が
 使えるようになる。ただし **Ubuntu 26.04 の apt に python3.13 は無い** ので、deadsnakes か
 uv の管理する standalone build を持ち込むことになり、`async-setup.sh` の venv 生成と
-`requirements.lock` の作り方に手が入る。段 1〜4 とは費用が桁違いなので、**段 1 を入れて
+`requirements.lock` の作り方に手が入る。段 1〜5 とは費用が桁違いなので、**段 1 を入れて
 なお足りないときに初めて検討する**。
 
-- [ ] 段 1〜3 の後の実測を見て、着手するかを決める
+- [ ] 段 2〜5 の後の実測を見て、着手するかを決める
 
 ---
 
