@@ -1120,6 +1120,54 @@ fn resolve_shared_inode(
     Ok(current_inode)
 }
 
+/// Whether `candidate` is the share root or lives under it, with every step of
+/// the way visible to the share's owner.
+///
+/// Two shapes, because an album share is a synthetic directory whose entries'
+/// real parents are elsewhere in the tree: the chain walk would never reach it,
+/// so its children are matched against the listing instead.
+fn ensure_under_share_root(
+    state: &Arc<ApiState>,
+    root_inode: &Arc<crate::common::inode::Inode>,
+    candidate: &Arc<crate::common::inode::Inode>,
+    uid: u32,
+) -> Result<(), (StatusCode, String)> {
+    let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
+
+    if share_children(state, root_inode)?
+        .iter()
+        .any(|(_, inode_id)| *inode_id == candidate.id)
+    {
+        if crate::api::util::check_visible(state, candidate, uid) {
+            return Ok(());
+        }
+        return Err(missing());
+    }
+
+    let mut current_inode = candidate.clone();
+    loop {
+        if !crate::api::util::check_visible(state, &current_inode, uid) {
+            return Err(missing());
+        }
+
+        if current_inode.id == root_inode.id {
+            return Ok(());
+        }
+
+        if current_inode.parent_id == 0 || current_inode.parent_id == current_inode.id {
+            break;
+        }
+
+        current_inode = state
+            .metadata
+            .get_inode(current_inode.parent_id)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .ok_or_else(missing)?;
+    }
+
+    Err(missing())
+}
+
 fn resolve_shared_inode_by_uuid(
     state: &Arc<ApiState>,
     root_inode: Arc<crate::common::inode::Inode>,
@@ -1132,38 +1180,51 @@ fn resolve_shared_inode_by_uuid(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
 
-    if share_children(state, &root_inode)?
-        .iter()
-        .any(|(_, inode_id)| *inode_id == candidate.id)
-    {
-        if crate::api::util::check_visible(state, &candidate, uid) {
-            return Ok(candidate);
-        }
+    ensure_under_share_root(state, &root_inode, &candidate, uid)?;
+    Ok(candidate)
+}
+
+/// A reference written inside a shared file (`tex/body.png` in a PMX,
+/// `images/a.png` in a markdown file), resolved against the directory holding
+/// that file.
+///
+/// The base is the file rather than the share root because a viewer knows the
+/// uuid it was handed and not its path below the root - `?path=` alone cannot
+/// serve a model in a subfolder. A file share is refused: it says "this one
+/// file", and resolving from its parent would hand out the neighbours.
+///
+/// `resolve_relative_inode` allows `..` (OBJ/MTL and PMX write it), so
+/// containment is not assumed from the walk - it is proven on the result.
+fn resolve_shared_relative(
+    state: &Arc<ApiState>,
+    root_inode: Arc<crate::common::inode::Inode>,
+    query_uuid: &str,
+    relative: &str,
+    uid: u32,
+) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
+    if root_inode.kind != crate::common::inode::FileKind::Directory {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Share is a single file".to_string(),
+        ));
+    }
+
+    let base = resolve_shared_inode_by_uuid(state, root_inode.clone(), query_uuid, uid)?;
+    let start = if base.kind == crate::common::inode::FileKind::Directory {
+        base.id
+    } else {
+        base.parent_id
+    };
+    if start == 0 {
         return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
     }
 
-    let mut current_inode = candidate.clone();
-    loop {
-        if !crate::api::util::check_visible(state, &current_inode, uid) {
-            return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
-        }
-
-        if current_inode.id == root_inode.id {
-            return Ok(candidate);
-        }
-
-        if current_inode.parent_id == 0 || current_inode.parent_id == current_inode.id {
-            break;
-        }
-
-        current_inode = state
-            .metadata
-            .get_inode(current_inode.parent_id)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-            .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
-    }
-
-    Err((StatusCode::NOT_FOUND, "File not found".to_string()))
+    let target =
+        crate::api::files::resolve_relative_inode(state, start, relative, uid, |parent, name| {
+            share_lookup(state, parent, name)
+        })?;
+    ensure_under_share_root(state, &root_inode, &target, uid)?;
+    Ok(target)
 }
 
 /// Everything that can act as a share's owner.
@@ -1234,15 +1295,19 @@ mod share_scope {
         query_uuid: Option<&String>,
         query_path: Option<&String>,
     ) -> Result<(Inode, ScopedShare), Failure> {
-        let inode = if let Some(uuid) = query_uuid.filter(|uuid| !uuid.trim().is_empty()) {
-            super::resolve_shared_inode_by_uuid(state, root_inode, uuid, owner_uid)?
-        } else {
-            super::resolve_shared_inode(
-                state,
-                root_inode,
-                query_path.filter(|path| !path.trim().is_empty()),
-                owner_uid,
-            )?
+        let query_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty());
+        let query_path = query_path.filter(|path| !path.trim().is_empty());
+        let inode = match (query_uuid, query_path) {
+            // Both: `path` is relative to the file `uuid`, which is how a
+            // viewer resolves a reference found inside the file it is showing
+            // (viewer-relative-asset-resolution-2026-09-21.md).
+            (Some(uuid), Some(path)) => {
+                super::resolve_shared_relative(state, root_inode, uuid, path, owner_uid)?
+            }
+            (Some(uuid), None) => {
+                super::resolve_shared_inode_by_uuid(state, root_inode, uuid, owner_uid)?
+            }
+            (None, path) => super::resolve_shared_inode(state, root_inode, path, owner_uid)?,
         };
         Ok((inode, ScopedShare::mint(visitor_headers, owner_uid)))
     }
@@ -3829,103 +3894,10 @@ mod public_share_access_tests {
         assert_eq!(redacted.expires_at, Some(1_800_000_000));
         assert!(!redacted.is_dir);
     }
-    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-    use crate::common::metadata::{MetadataStore, ROOT_INODE};
-    use crate::storage::Storage;
-    use axum_extra::extract::cookie::Key;
-    use std::sync::atomic::AtomicU64;
-    use std::sync::RwLock;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::{FileKind, Inode};
+    use crate::common::metadata::ROOT_INODE;
     use std::time::SystemTime;
-
-    /// A minimal but *real* `ApiState`: the share code reads `metadata`,
-    /// `photo_store` and `admin_uids` directly, so a stub would not exercise
-    /// the traversal we care about here.
-    fn test_state() -> Arc<ApiState> {
-        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata: Arc<dyn MetadataStore> =
-            Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
-        let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
-        let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
-        let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
-        let config_dir = std::env::temp_dir().join(format!(
-            "rag-share-test-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(&config_dir).unwrap();
-
-        Arc::new(ApiState {
-            metadata: metadata.clone(),
-            config_store: Arc::new(
-                crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
-            ),
-            storage: Storage::empty(),
-            media_metadata_store: Arc::new(
-                crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),
-            ),
-            photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
-            photo_similarity_tx,
-            photo_search_index_tx,
-            task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(
-                crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap(),
-            ))),
-            admin_uids: std::collections::HashSet::new(),
-            oidc_admin_uids: Arc::new(RwLock::new(std::collections::HashSet::new())),
-            db_type: "sqlite".to_string(),
-            mount_point: "/mnt/rag".to_string(),
-            ai_processing_enabled: false,
-            conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
-                metadata.clone(),
-                event_tx.clone(),
-            )),
-            image_upscale_manager: Arc::new(
-                crate::workers::image_upscale_worker::ImageUpscaleManager::new(
-                    metadata.clone(),
-                    event_tx.clone(),
-                ),
-            ),
-            ai_client: reqwest::Client::new(),
-            event_tx,
-            audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
-            editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
-            cookie_key: Key::generate(),
-            internal_token: None,
-            ai_internal_token: None,
-            wopi_token_secret: "test-secret".to_string(),
-            branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(
-                config_dir.join("branding"),
-            )),
-            startup_benchmarks: Arc::new(RwLock::new(Default::default())),
-            startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
-        })
-    }
-
-    fn make_inode(id: u64, parent_id: u64, name: &str, kind: FileKind, owner_uid: u32) -> Inode {
-        let is_dir = matches!(kind, FileKind::Directory);
-        Inode {
-            id,
-            parent_id,
-            name: name.to_string(),
-            kind,
-            owner_uid,
-            owner_gid: owner_uid,
-            mode: if is_dir { 0o755 } else { 0o644 },
-            acl: Acl::default(),
-            file_uuid: Some(format!("uuid-{id}")),
-            size: 0,
-            atime: SystemTime::now(),
-            mtime: SystemTime::now(),
-            ctime: SystemTime::now(),
-            crtime: SystemTime::now(),
-            nlink: 1,
-            rdev: 0,
-            xattrs: Default::default(),
-            flags: 0,
-            inline_pattern: None,
-            symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
-        }
-    }
 
     fn share_with(expires_at: Option<u64>, password_hash: Option<String>) -> Share {
         Share {
@@ -4005,16 +3977,27 @@ mod public_share_access_tests {
 
     // ------------------------------------------------------- escaping a share
 
+    /// ```text
     /// root(1) -> shared(2, dir) -> inside(3, file)
-    ///         -> outside(4, file)
+    ///                           -> model.pmx(5, file)
+    ///                           -> tex(6, dir) -> body.png(7, file)
+    ///         -> outside.txt(4, file)
+    ///         -> elsewhere(8, dir) -> other.png(9, file)
+    /// ```
     ///
-    /// The share targets inode 2, so `inside` is reachable and `outside` is not.
+    /// The share targets inode 2, so `inside`, `model.pmx` and `tex/body.png`
+    /// are reachable; `outside.txt` and `elsewhere/` are not.
     fn seed_tree(state: &Arc<ApiState>) {
         let uid = 1000;
         for (id, parent, name, kind) in [
             (2u64, ROOT_INODE, "shared", FileKind::Directory),
             (3, 2, "inside.txt", FileKind::File),
             (4, ROOT_INODE, "outside.txt", FileKind::File),
+            (5, 2, "model.pmx", FileKind::File),
+            (6, 2, "tex", FileKind::Directory),
+            (7, 6, "body.png", FileKind::File),
+            (8, ROOT_INODE, "elsewhere", FileKind::Directory),
+            (9, 8, "other.png", FileKind::File),
         ] {
             state
                 .metadata
@@ -4086,26 +4069,29 @@ mod public_share_access_tests {
     }
 
     #[test]
-    fn share_scope_resolve_prefers_uuid_and_still_confines_it() {
+    fn share_scope_resolve_reads_path_as_relative_to_the_uuid() {
         let state = test_state();
         seed_tree(&state);
         let root = shared_root(&state);
 
-        // uuid wins over path when both are present...
+        // Both present: the path is resolved from the directory holding the
+        // uuid, which is how a viewer resolves a reference found inside the
+        // file it is showing. `tex/` is a level below the share root, and the
+        // old share listing could not address it at all.
         let got = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
             root.clone(),
             1000,
-            Some(&"uuid-3".to_string()),
-            Some(&"inside.txt".to_string()),
+            Some(&"uuid-5".to_string()),
+            Some(&"tex/body.png".to_string()),
         )
         .map(|(inode, _scope)| inode)
         .unwrap();
-        assert_eq!(got.id, 3);
+        assert_eq!(got.id, 7);
 
-        // ...but the uuid branch is confined to the share just the same, so
-        // passing an outside uuid cannot be used to bypass the path check.
+        // The uuid branch stays confined to the share, so an outside uuid
+        // cannot be used to bypass the path check.
         let err = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
@@ -4123,7 +4109,7 @@ mod public_share_access_tests {
         let got = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
-            root,
+            root.clone(),
             1000,
             Some(&"   ".to_string()),
             Some(&"inside.txt".to_string()),
@@ -4131,6 +4117,90 @@ mod public_share_access_tests {
         .map(|(inode, _scope)| inode)
         .unwrap();
         assert_eq!(got.id, 3);
+
+        // A uuid on its own still resolves to that file.
+        let got = share_scope::resolve_inode(
+            &state,
+            &axum::http::HeaderMap::new(),
+            root,
+            1000,
+            Some(&"uuid-3".to_string()),
+            None,
+        )
+        .map(|(inode, _scope)| inode)
+        .unwrap();
+        assert_eq!(got.id, 3);
+    }
+
+    #[test]
+    fn relative_reference_resolves_from_the_files_own_directory() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        for reference in ["tex/body.png", "./tex/body.png", "tex/./body.png", "tex/../tex/body.png"] {
+            let got = resolve_shared_relative(&state, root.clone(), "uuid-5", reference, 1000)
+                .unwrap_or_else(|e| panic!("{reference} must resolve, got {e:?}"));
+            assert_eq!(got.id, 7, "{reference}");
+        }
+
+        // A sibling of the model, i.e. the `mtllib` case.
+        let got = resolve_shared_relative(&state, root, "uuid-5", "inside.txt", 1000).unwrap();
+        assert_eq!(got.id, 3);
+    }
+
+    /// `..` is allowed during the walk because OBJ/MTL and PMX write it, so the
+    /// containment check on the *result* is what keeps a share closed.
+    #[test]
+    fn relative_reference_cannot_climb_out_of_the_share() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        // Inside the share, `..` is a legitimate step: from tex/body.png back
+        // up to a sibling of the model.
+        let got = resolve_shared_relative(&state, root.clone(), "uuid-7", "../inside.txt", 1000)
+            .expect("climbing back inside the share is fine");
+        assert_eq!(got.id, 3);
+
+        for attempt in [
+            "../outside.txt",
+            "../elsewhere/other.png",
+            "tex/../../outside.txt",
+            "../../outside.txt",
+        ] {
+            let err = resolve_shared_relative(&state, root.clone(), "uuid-5", attempt, 1000)
+                .err()
+                .unwrap_or_else(|| panic!("{attempt} must not resolve"));
+            assert_eq!(err.0, StatusCode::NOT_FOUND, "{attempt}");
+        }
+
+        // A root-absolute reference is refused rather than quietly treated as
+        // relative: only the caller knows what its root is.
+        let err = resolve_shared_relative(&state, root.clone(), "uuid-5", "/outside.txt", 1000)
+            .err()
+            .expect("an absolute path must not resolve");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+
+        // The share root itself is not a way out either.
+        let err = resolve_shared_relative(&state, root, "uuid-4", "outside.txt", 1000)
+            .err()
+            .expect("a base outside the share must not resolve");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    /// A single-file share says "this one file". Resolving from its parent
+    /// would hand out the neighbours it deliberately did not share.
+    #[test]
+    fn relative_reference_needs_a_directory_share() {
+        let state = test_state();
+        seed_tree(&state);
+        let file_root = Arc::new((*state.metadata.get_inode(5).unwrap().unwrap()).clone());
+
+        let err = resolve_shared_relative(&state, file_root, "uuid-5", "tex/body.png", 1000)
+            .err()
+            .expect("a file share must not resolve relative references");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
 
     /// Public-share handlers run unauthenticated but call internal handlers as

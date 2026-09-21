@@ -52,13 +52,13 @@
 
 ### 段 1 — バックエンド 2 本
 
-- [ ] `GET /api/v1/internal/files/:uuid/relative?path=...` 新設。基準 uuid の inode → 親から段歩き →
+- [x] `GET /api/v1/internal/files/:uuid/relative?path=...` 新設。基準 uuid の inode → 親から段歩き →
       段ごとに `check_visible` → `get_file_content_impl` に委譲 (ETag / Range / Content-Type をそのまま継承)
-- [ ] `share_scope::resolve_inode` の `uuid` / `path` 排他を解除し、両方あるときは
+- [x] `share_scope::resolve_inode` の `uuid` / `path` 排他を解除し、両方あるときは
       「uuid を封じ込め確認 → その親から `path` を歩く」にする。ルートがファイル単体なら拒否
-- [ ] 歩いた結果への祖先チェーン確認を共有経路に追加
-- [ ] テスト: 深い相対パス / `..` でルート外 → 404 / 単体ファイル共有 → 拒否 / 不可視ファイル → 404 /
-      アルバム共有の合成ディレクトリ
+- [x] 歩いた結果への祖先チェーン確認を共有経路に追加 (`ensure_under_share_root` に切り出し)
+- [x] テスト: 深い相対パス / `..` でルート外 → 404 / 単体ファイル共有 → 拒否 / 不可視ファイル → 404 /
+      絶対パス → 400 / ファイルの下へ → 400 / 段数上限 → 400 (`api::files` 3 本 + `api::shares` 4 本、85 passed)
 
 ### 段 2 — フロントの解決器 1 本
 
@@ -83,6 +83,32 @@
       `pmx` (`tex/` 深さ 4) / 同じものを共有リンクで。
       **ネットワークログに `/api/fs/files/<相対パス>` 形の 404 が 0 件**であることを見る
 - [ ] `remaining.md` §35 の mmd 縮退動作の項目を落とす
+
+### 段 5 — HTML / Markdown プレビューも同じ穴
+
+同じ「相対参照を app のページ URL に対して解決してしまう」問題が、テキストエディタの
+プレビュー面にもある。ただし解決の入口が 3D と違うので別段にする。
+
+- **Markdown** ([TextEditor.tsx:666](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L666))
+  は `GrowiMarkdownPreview content={value}` を渡すだけで、基準が一切無い。
+  `![](images/a.png)` は `<img src="images/a.png">` のまま出るので、**エクスプローラの
+  ルート (`/explorer/...`) を基準に解決されて壊れる**。react-markdown は v10 なので
+  `urlTransform` で 1 か所で差し替えられる。
+- **HTML** ([TextEditor.tsx:629](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L629))
+  は `srcDoc` + `sandbox="allow-scripts allow-popups"` の**opaque origin** なので、
+  そもそも相対 URL の基準が無く、Cookie も無いので API の絶対 URL に直しても 401 になる。
+  `allow-same-origin` を足すのは sandbox の意図を壊すので採らない。
+  **X3D と同じ「親で取ってきて data: で埋め込む」方式**にする (取得先が段 2 の解決器になる)。
+
+- [ ] `GrowiMarkdownPreview` に任意 prop `resolveAssetUrl` を足し、`urlTransform` に配線。
+      渡さない呼び出し元 (AIChat / ipynb / pages) は現状のまま
+- [ ] `TextEditor` の markdown 面に `fileUuid` + `shareToken` から作った解決器を渡す
+- [ ] `Viewers/Common/inlineHtmlAssets.ts`: `img[src]` / `source[src,srcset]` /
+      `link[rel=stylesheet]` / `script[src]` / `video,audio[src]` / インライン CSS と
+      `<style>` の `url()` を解決器で引いて data: に埋め込む。取得した CSS の中の `url()` も
+      1 段だけ解決する。**合計サイズと件数に上限** (X3D の 20MB を踏襲)
+- [ ] `TextEditor` の HTML 面を埋め込み済み srcDoc に差し替え (埋め込み中は元の srcDoc を表示)
+- [ ] `md` と `html` の両方を、認証・共有リンクの両方で実機確認
 
 ## 採らなかった案
 

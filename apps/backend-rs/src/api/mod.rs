@@ -32,6 +32,8 @@ pub mod service_health;
 pub mod shares;
 pub mod smb;
 pub mod system;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod tasks;
 pub mod upload;
 pub mod util;
@@ -348,6 +350,10 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/files/:uuid/editor/save",
             post(editor_collab::save_document),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/relative",
+            get(files::get_file_relative_content),
         )
         .route(
             "/api/v1/internal/files/:uuid/:filename",

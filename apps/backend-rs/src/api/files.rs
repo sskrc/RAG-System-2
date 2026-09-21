@@ -779,6 +779,156 @@ pub async fn get_file_content_with_filename(
     get_file_content_impl(headers, uuid, state).await
 }
 
+/// How deep a single reference may reach. A texture path is a handful of
+/// segments; anything longer is a malformed reference, not a deep folder.
+const RELATIVE_PATH_MAX_STEPS: usize = 32;
+
+#[derive(Deserialize)]
+pub struct RelativeAssetQuery {
+    pub path: String,
+}
+
+/// Walk `relative` from the directory `start_ino`, checking visibility at every
+/// step. `lookup` resolves one name inside one directory, so a share can pass
+/// its own (album shares are synthetic directories whose entries come from the
+/// photo store).
+///
+/// `..` is allowed on purpose: OBJ/MTL and PMX really do write `..\tex\body.png`.
+/// What keeps the walk inside the caller's world is the `check_visible` on every
+/// step - and, for a share, the containment check the caller runs on the result.
+/// Segments are split on `/` only; a backslash is a legal filename byte here, so
+/// normalizing `tex\body.png` is the client's job.
+pub(crate) fn resolve_relative_inode<F>(
+    state: &Arc<super::ApiState>,
+    start_ino: u64,
+    relative: &str,
+    uid: u32,
+    mut lookup: F,
+) -> Result<Arc<Inode>, (StatusCode, String)>
+where
+    F: FnMut(&Inode, &str) -> Result<Option<u64>, (StatusCode, String)>,
+{
+    let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
+    let load = |ino: u64| -> Result<Arc<Inode>, (StatusCode, String)> {
+        state
+            .metadata
+            .get_inode(ino)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .ok_or_else(missing)
+    };
+
+    if relative.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+    }
+    // A root-absolute reference has no meaning here: only the caller knows what
+    // its root is, so it sends a path relative to the base file.
+    if relative.starts_with('/') {
+        return Err((StatusCode::BAD_REQUEST, "Path must be relative".to_string()));
+    }
+
+    // Counted before walking, so "this reference is malformed" does not depend
+    // on where in the tree it would have run out of directories.
+    let steps: Vec<&str> = relative
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if steps.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+    }
+    if steps.len() > RELATIVE_PATH_MAX_STEPS {
+        return Err((StatusCode::BAD_REQUEST, "Path too deep".to_string()));
+    }
+
+    let mut current = load(start_ino)?;
+    if !check_visible(state, &current, uid) {
+        return Err(missing());
+    }
+
+    for part in steps {
+        if part == ".." {
+            if current.parent_id == 0 || current.parent_id == current.id {
+                return Err(missing());
+            }
+            current = load(current.parent_id)?;
+            if !check_visible(state, &current, uid) {
+                return Err(missing());
+            }
+            continue;
+        }
+
+        if current.kind != FileKind::Directory {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Cannot navigate into a file".to_string(),
+            ));
+        }
+        let child_ino = lookup(&current, part)?.ok_or_else(missing)?;
+        let child = load(child_ino)?;
+        if !check_visible(state, &child, uid) {
+            return Err(missing());
+        }
+        current = child;
+    }
+
+    Ok(current)
+}
+
+/// A reference written inside a document - `tex/body.png` in a PMX, `map_Kd
+/// textures/body.png` in an MTL, `images/a.png` in a markdown file - resolved
+/// against the directory holding the file `uuid`, and served like any other
+/// content (same ETag, Range and Content-Type path).
+///
+/// Viewers used to do this with `metadata/:ino/children`: list the parent,
+/// index it by name, rewrite the reference to `files/:uuid`. A listing API
+/// standing in for a path lookup cost the whole folder's metadata plus a
+/// recursive size per subdirectory *per texture*, capped the depth at 3, and
+/// matched by basename, so `tex/body.png` and `spa/body.png` collided
+/// (viewer-external-asset-api-2026-09-21.md).
+pub async fn get_file_relative_content(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    Query(query): Query<RelativeAssetQuery>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let base = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(inode)) => inode,
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+    if !check_visible(&state, &base, uid) {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+
+    // References are relative to the directory *holding* the base file.
+    let start = if base.kind == FileKind::Directory {
+        base.id
+    } else {
+        base.parent_id
+    };
+    if start == 0 {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+
+    let target = match resolve_relative_inode(&state, start, &query.path, uid, |parent, name| {
+        state
+            .metadata
+            .lookup(parent.id, name)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    }) {
+        Ok(inode) => inode,
+        Err((status, message)) => return (status, message).into_response(),
+    };
+
+    let Some(target_uuid) = target.file_uuid.clone() else {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    };
+
+    get_file_content_impl(headers, target_uuid, state)
+        .await
+        .into_response()
+}
+
 pub async fn get_file_content_impl(
     headers: axum::http::HeaderMap,
     uuid: String,
@@ -3241,5 +3391,117 @@ mod sevenz_reader_tests {
             .unwrap();
         assert_eq!(body, b"hello seven zip");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod relative_reference_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::metadata::ROOT_INODE;
+
+    /// ```text
+    /// root(1) -> project(2, dir) -> model.obj(3)
+    ///                            -> textures(4, dir) -> body.png(5)
+    ///                            -> nested(6, dir) -> deep(7, dir) -> x.png(8)
+    ///                            -> hidden.png(11, owned by 2000)
+    ///         -> private(9, dir owned by 2000) -> secret.png(10, owned by 2000)
+    /// ```
+    fn seed(state: &Arc<super::super::ApiState>) {
+        for (id, parent, name, kind, uid) in [
+            (2u64, ROOT_INODE, "project", FileKind::Directory, 1000u32),
+            (3, 2, "model.obj", FileKind::File, 1000),
+            (4, 2, "textures", FileKind::Directory, 1000),
+            (5, 4, "body.png", FileKind::File, 1000),
+            (6, 2, "nested", FileKind::Directory, 1000),
+            (7, 6, "deep", FileKind::Directory, 1000),
+            (8, 7, "x.png", FileKind::File, 1000),
+            (9, ROOT_INODE, "private", FileKind::Directory, 2000),
+            (10, 9, "secret.png", FileKind::File, 2000),
+            (11, 2, "hidden.png", FileKind::File, 2000),
+        ] {
+            state
+                .metadata
+                .save_inode(Arc::new(make_inode(id, parent, name, kind, uid)))
+                .unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+    }
+
+    fn resolve(
+        state: &Arc<super::super::ApiState>,
+        start: u64,
+        relative: &str,
+    ) -> Result<Arc<Inode>, (StatusCode, String)> {
+        resolve_relative_inode(state, start, relative, 1000, |parent, name| {
+            state
+                .metadata
+                .lookup(parent.id, name)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        })
+    }
+
+    #[test]
+    fn a_reference_into_a_subfolder_resolves_in_one_walk() {
+        let state = test_state();
+        seed(&state);
+
+        // What the old sibling listing could only do by recursing into every
+        // subdirectory, capped at depth 3.
+        assert_eq!(resolve(&state, 2, "textures/body.png").unwrap().id, 5);
+        assert_eq!(resolve(&state, 2, "nested/deep/x.png").unwrap().id, 8);
+        assert_eq!(resolve(&state, 2, "./nested/./deep/x.png").unwrap().id, 8);
+        assert_eq!(resolve(&state, 2, "model.obj").unwrap().id, 3);
+    }
+
+    /// OBJ/MTL and PMX really do write `..\tex\body.png`, so the walk allows
+    /// `..` and leans on `check_visible` at every step instead.
+    #[test]
+    fn climbing_up_is_allowed_and_still_permission_checked() {
+        let state = test_state();
+        seed(&state);
+
+        assert_eq!(resolve(&state, 4, "../nested/deep/x.png").unwrap().id, 8);
+        assert_eq!(resolve(&state, 7, "../../textures/body.png").unwrap().id, 5);
+
+        // Another user's file is not visible, whether it is reached directly
+        // or through their directory.
+        for attempt in ["hidden.png", "../private/secret.png"] {
+            let err = resolve(&state, 2, attempt)
+                .err()
+                .unwrap_or_else(|| panic!("{attempt} must not resolve"));
+            assert_eq!(err.0, StatusCode::NOT_FOUND, "{attempt}");
+        }
+
+        // Past the top there is nowhere to go.
+        let err = resolve(&state, 2, "../../../../x.png").err().expect("no such file");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn malformed_references_are_refused_rather_than_guessed() {
+        let state = test_state();
+        seed(&state);
+
+        // Root-absolute: only the caller knows what its root is.
+        assert_eq!(
+            resolve(&state, 2, "/textures/body.png").err().unwrap().0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(resolve(&state, 2, "   ").err().unwrap().0, StatusCode::BAD_REQUEST);
+        // A file is not a directory.
+        assert_eq!(
+            resolve(&state, 2, "model.obj/body.png").err().unwrap().0,
+            StatusCode::BAD_REQUEST
+        );
+        // A handful of segments is a texture path; hundreds is a malformed
+        // reference, not a deep folder.
+        let deep = vec!["a"; RELATIVE_PATH_MAX_STEPS + 1].join("/");
+        assert_eq!(resolve(&state, 2, &deep).err().unwrap().0, StatusCode::BAD_REQUEST);
+        // A name that is simply not there.
+        assert_eq!(
+            resolve(&state, 2, "textures/missing.png").err().unwrap().0,
+            StatusCode::NOT_FOUND
+        );
     }
 }
