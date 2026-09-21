@@ -36,11 +36,34 @@ import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
 import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
+import { createAssetResolver } from '../Common/siblings';
+import { inlineHtmlAssets, type InlinedAsset } from '../Common/inlineHtmlAssets';
+import { apiFetchOptional } from '../../../../lib/api';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
+
+/** How long after the last keystroke the HTML pane re-embeds its assets. */
+const HTML_INLINE_DEBOUNCE_MS = 400;
+
+const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+});
+
+/** Fetched out here, with the app's session, because the frame has none. */
+const fetchInlineAsset = async (url: string, wantText: boolean): Promise<InlinedAsset | null> => {
+    const res = await apiFetchOptional(url, { credentials: 'include' });
+    if (!res) return null;
+    const blob = await res.blob();
+    const contentType = res.headers.get('content-type') || blob.type || undefined;
+    const text = wantText || (contentType || '').includes('text/css') ? await blob.text() : undefined;
+    return { dataUrl: await blobToDataUrl(blob), bytes: blob.size, text, contentType };
+};
 
 type StructuredData = null | string | number | boolean | StructuredData[] | { [key: string]: StructuredData };
 type StructuredRecord = Record<string, StructuredData>;
@@ -198,6 +221,43 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isAdoc = ['adoc', 'asciidoc'].includes(extension);
     const isMermaid = extension === 'mmd';
     const isPlantUml = ['puml', 'plantuml', 'pu'].includes(extension);
+
+    // `images/a.png` in a markdown file, `logo.png` in an HTML one: a reference
+    // relative to the file being previewed, which the app's own route is not a
+    // base for (viewer-relative-asset-resolution-2026-09-21.md).
+    const resolveAssetUrl = useMemo(
+        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken }),
+        [fileUuid, shareToken]
+    );
+
+    // The HTML pane renders in a sandbox without `allow-same-origin`: an opaque
+    // origin with no cookies, so it cannot fetch anything itself. The referenced
+    // files are embedded as `data:` URLs out here instead. Until that finishes
+    // the pane shows the document as written, and it is keyed by source so a
+    // half-typed document is never shown with a previous document's assets.
+    const [inlinedHtml, setInlinedHtml] = useState<{ source: string; html: string } | null>(null);
+    useEffect(() => {
+        if (!isHtml || !fileUuid || !value) return;
+        let cancelled = false;
+        const timer = window.setTimeout(() => {
+            void (async () => {
+                try {
+                    const html = await inlineHtmlAssets({
+                        html: value,
+                        resolveUrl: resolveAssetUrl,
+                        fetchAsset: fetchInlineAsset,
+                    });
+                    if (!cancelled) setInlinedHtml({ source: value, html });
+                } catch {
+                    // Show the document as written; the assets simply stay blank.
+                }
+            })();
+        }, HTML_INLINE_DEBOUNCE_MS);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [isHtml, value, fileUuid, resolveAssetUrl]);
     const isCsv = extension === 'csv' || (!isSubtitle && !isJsonl && !isDot && !isAdoc && value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
@@ -632,7 +692,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             // for fidelity, but without `allow-same-origin` they cannot touch the
             // app's cookies/localStorage or make authenticated same-origin requests.
             sandbox="allow-scripts allow-popups"
-            srcDoc={value}
+            srcDoc={inlinedHtml?.source === value ? inlinedHtml.html : value}
             // The document in here draws its own page, so the frame around it
             // is PAPER: pinned to the light theme rather than following the
             // chrome. `data-theme` is matched at any depth, including on the
@@ -663,7 +723,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             }}
         >
             <div style={{ maxWidth: '800px', margin: '0 auto' }}>
-                <GrowiMarkdownPreview content={value} variant="light" />
+                <GrowiMarkdownPreview content={value} variant="light" resolveAssetUrl={resolveAssetUrl} />
             </div>
         </div>
     ) : isTsx ? (

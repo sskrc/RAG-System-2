@@ -2,6 +2,7 @@ import React from 'react';
 import Editor from '@monaco-editor/react';
 import { useTranslation } from 'react-i18next';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
+import { createAssetResolver } from '../Common/siblings';
 import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
@@ -30,7 +31,12 @@ interface IpynbPreviewProps {
 
 const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, shareSubPath }) => {
     const { t } = useTranslation();
-    const { contentUrl } = useFileUrls({ shareToken, shareSubPath });
+    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken, shareSubPath });
+    // A markdown cell writes `![](img/plot.png)` relative to the notebook.
+    const resolveAssetUrl = React.useMemo(
+        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken: activeShareToken }),
+        [fileUuid, activeShareToken]
+    );
     const [data, setData] = React.useState<IpynbData | null>(null);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState<string | null>(null);
@@ -75,20 +81,23 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, share
         <div className="vw-paper vw-scroll h-full overflow-auto" data-theme="light">
             <div className="vw-paper-column">
                 {data.cells.map((cell, idx) => (
-                    <NotebookCell key={idx} cell={cell} />
+                    <NotebookCell key={idx} cell={cell} resolveAssetUrl={resolveAssetUrl} />
                 ))}
             </div>
         </div>
     );
 };
 
-const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
+const NotebookCell: React.FC<{
+    cell: IpynbCell;
+    resolveAssetUrl: (reference: string) => string;
+}> = ({ cell, resolveAssetUrl }) => {
     const source = Array.isArray(cell.source) ? cell.source.join('') : cell.source;
 
     if (cell.cell_type === 'markdown') {
         return (
             <div style={{ marginBottom: 'var(--space-8)', padding: 'var(--space-4) var(--space-11)' }}>
-                <GrowiMarkdownPreview content={source} variant="light" />
+                <GrowiMarkdownPreview content={source} variant="light" resolveAssetUrl={resolveAssetUrl} />
             </div>
         );
     }

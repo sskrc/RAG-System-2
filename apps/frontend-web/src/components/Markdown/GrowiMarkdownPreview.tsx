@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkEmoji from 'remark-emoji';
@@ -47,6 +47,19 @@ interface GrowiMarkdownPreviewProps {
      * AI chat opts in; file previews keep the source untouched.
      */
     normalizeMathDelimiters?: boolean;
+    /**
+     * Resolve a relative URL found in the document (`![](images/a.png)`).
+     *
+     * A document rendered from a file passes the resolver for the folder that
+     * file lives in; without one, a relative image is resolved against the app's
+     * own route and simply breaks. The AI chat and the wiki pages have no folder
+     * and leave this out.
+     *
+     * Only image-like URLs are rewritten: a relative `href` is a link to another
+     * document, and pointing it at raw bytes would replace navigation with a
+     * download.
+     */
+    resolveAssetUrl?: (reference: string) => string;
 }
 
 interface MermaidDiagramProps {
@@ -605,12 +618,22 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
         () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
         [content, normalizeMathDelimiters],
+    );
+    // `defaultUrlTransform` stays in the chain either way: it is what drops
+    // `javascript:` and friends, and this only changes which URL it is given.
+    const urlTransform = useMemo<UrlTransform>(
+        () => (url, key) => (
+            resolveAssetUrl && key !== 'href'
+                ? defaultUrlTransform(resolveAssetUrl(url))
+                : defaultUrlTransform(url)
+        ),
+        [resolveAssetUrl],
     );
 
     return (
@@ -623,6 +646,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
             {...(variant ? { 'data-theme': variant } : {})}
         >
             <ReactMarkdown
+                urlTransform={urlTransform}
                 remarkPlugins={[remarkDirective, remarkGrowiDirectives, remarkGfm, remarkMath, remarkEmoji, remarkGrowiAlerts, remarkGrowiWikiLinks]}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
                 components={{

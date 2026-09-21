@@ -100,14 +100,15 @@
   `allow-same-origin` を足すのは sandbox の意図を壊すので採らない。
   **X3D と同じ「親で取ってきて data: で埋め込む」方式**にする (取得先が段 2 の解決器になる)。
 
-- [ ] `GrowiMarkdownPreview` に任意 prop `resolveAssetUrl` を足し、`urlTransform` に配線。
+- [x] `GrowiMarkdownPreview` に任意 prop `resolveAssetUrl` を足し、`urlTransform` に配線。
       渡さない呼び出し元 (AIChat / ipynb / pages) は現状のまま
-- [ ] `TextEditor` の markdown 面に `fileUuid` + `shareToken` から作った解決器を渡す
-- [ ] `Viewers/Common/inlineHtmlAssets.ts`: `img[src]` / `source[src,srcset]` /
+- [x] `TextEditor` の markdown 面に `fileUuid` + `shareToken` から作った解決器を渡す
+      (ノートブックの markdown セルも同じ穴だったので `IpynbPreview` にも渡した)
+- [x] `Viewers/Common/inlineHtmlAssets.ts`: `img[src]` / `source[src,srcset]` /
       `link[rel=stylesheet]` / `script[src]` / `video,audio[src]` / インライン CSS と
       `<style>` の `url()` を解決器で引いて data: に埋め込む。取得した CSS の中の `url()` も
       1 段だけ解決する。**合計サイズと件数に上限** (X3D の 20MB を踏襲)
-- [ ] `TextEditor` の HTML 面を埋め込み済み srcDoc に差し替え (埋め込み中は元の srcDoc を表示)
+- [x] `TextEditor` の HTML 面を埋め込み済み srcDoc に差し替え (埋め込み中は元の srcDoc を表示)
 - [ ] `md` と `html` の両方を、認証・共有リンクの両方で実機確認
 
 ## 採らなかった案
