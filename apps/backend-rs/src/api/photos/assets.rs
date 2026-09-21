@@ -545,6 +545,13 @@ fn photo_asset_is_current(
     if existing.modified_at != mtime || existing.filename != inode.name {
         return false;
     }
+    // A vector produced by a different model is not comparable to the ones
+    // the search asks about, and the publisher skips it — so the asset would
+    // quietly vanish from vector search with nothing marking it stale. The
+    // file has not changed, but the answer about it has.
+    if existing.photo_index_status == "ready" && embedding_is_stale(state, existing) {
+        return false;
+    }
     match existing.photo_index_status.as_str() {
         "ready" | "skipped" => true,
         "queued" | "metadata" => state
@@ -552,6 +559,26 @@ fn photo_asset_is_current(
             .is_active(&crate::workers::task_queue::photo_index_task_id(file_uuid))
             .unwrap_or(false),
         _ => false,
+    }
+}
+
+/// Does this asset's stored image vector still answer today's question?
+///
+/// Two ways it can stop: the configured model changed, or the asset was
+/// indexed while embeddings were switched off and they have since been turned
+/// on. An asset with no vector *and* no reason to have one is not stale —
+/// re-queueing it forever would be the worse failure.
+fn embedding_is_stale(state: &crate::api::ApiState, existing: &PhotoAsset) -> bool {
+    let config = crate::api::config::resolve_app_config(state);
+    if !config.photo_semantic_search_enabled && !config.photo_similarity_detection_enabled {
+        return false;
+    }
+    match state.photo_store.embedding_model_for(existing.id) {
+        Ok(Some(model)) => model != crate::common::photo_embedding::model_id(),
+        Ok(None) => true,
+        // A read failure is not evidence of staleness; re-queueing the whole
+        // library because SQLite hiccuped would be the worse answer.
+        Err(_) => false,
     }
 }
 
