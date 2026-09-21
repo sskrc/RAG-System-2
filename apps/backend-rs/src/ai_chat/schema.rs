@@ -23,15 +23,6 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
     })
 }
 
-/// The label vocabulary as a JSON enum, so the model cannot invent a key the
-/// filter would silently drop.
-fn photo_label_keys() -> Vec<String> {
-    crate::common::photo_labels::LABELS
-        .iter()
-        .map(|label| label.key.to_string())
-        .collect()
-}
-
 pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
@@ -296,26 +287,11 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
                     "media_type": {"type": "string", "enum": ["image", "video"]},
                     "dir_prefix": {"type": "string"},
                     "dir_prefixes": {"type": "array", "items": {"type": "string"}},
-                    "labels": {"type": "array", "items": {"type": "string", "enum": photo_label_keys()}, "description": "被写体の種類。画像から自動判定済みで、テキストより確実に絞れる"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 80},
                 }),
                 &[],
             ),
             ToolKind::PhotoSearch,
-            None,
-        ));
-        tools.push(tool_def_schema(
-            "find_similar_photos",
-            "指定した 1 枚に見た目が似ている写真を探します。言葉にしにくい被写体や、同じ場所・同じ構図の別カットを辿るときに使ってください。検索語は要りません。",
-            object_schema(
-                json!({
-                    "path": {"type": "string", "description": "基準にする写真の仮想パス"},
-                    "asset_id": {"type": "integer", "description": "基準にする写真の asset_id (photo_search の結果に含まれる)"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 80},
-                }),
-                &[],
-            ),
-            ToolKind::FindSimilarPhotos,
             None,
         ));
     }

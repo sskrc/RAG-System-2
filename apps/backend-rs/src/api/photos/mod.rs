@@ -176,10 +176,6 @@ pub struct SearchPhotosRequest {
     pub cluster_ids: Vec<i64>,
     #[serde(default)]
     pub cluster_keys: Vec<String>,
-    /// Zero-shot label keys (`common::photo_labels`).
-    #[serde(default)]
-    pub labels: Vec<String>,
-    pub label_match: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }

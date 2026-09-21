@@ -635,11 +635,8 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
             "place_match",
             "date_from",
             "date_to",
-            "label",
-            "labels",
             "limit",
         ],
-        "find_similar_photos" => &["path", "asset_id", "limit"],
         "photo_people" => &["query", "name", "limit"],
         "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
         "image_upscale" => &[

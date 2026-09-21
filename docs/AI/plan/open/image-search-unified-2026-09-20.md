@@ -226,21 +226,14 @@
       `unified_photo_search` を `shares.rs:3838 test_state()` 方式で CLIP/テキスト retriever を空にし FTS だけで 1 本
       (ページ境界 `has_more` を検査)。`tools.rs:2023-2097` に `find_similar_photos` の引数解釈。
 
-## 段 5. ゼロショットラベル
+## 段 5. ゼロショットラベル — **2026-09-21 に全廃**
 
-- [ ] **5-A 語彙**: `common/photo_labels.rs` に固定表 40 語前後
-      `{ key: "receipt", ja: "レシート", en: "receipt", prompt_ja: "レシートの写真", prompt_en: "a photo of a receipt" }` …
-      (スクリーンショット / 書類 / レシート / 名刺 / 料理 / 飲み物 / ペット (犬・猫) / 風景 / 海 / 山 / 夜景 / 花 / 建物 / 乗り物 /
-      集合写真 / 自撮り / 子ども / 赤ちゃん / スポーツ / イベント・ステージ / 雪 / 花火 / 手書きメモ / ホワイトボード / 地図 / 図表 …)。
-      多言語モデルなら `prompt_ja`、英語 CLIP なら `prompt_en` を使う (モデル ID の接頭で判定、設定で上書き可)。
-- [ ] **5-B 語彙ベクトル**: `photo_search_index_worker` 起動時に 2-F `encode_texts` で 1 回だけ計算しメモリに保持 (`key -> vec`)。worker 不達なら `Clip` ジョブはラベルを飛ばし、次回の再投入で埋める。
-- [ ] **5-C 採点** (`Clip` ジョブ内): `cosine(image, label)` を全語彙で取り、softmax (温度はモデルの `logit_scale`、無ければ 100) の
-      確率で上位 3、確率 ≥ 0.15 のものだけ `photo_asset_labels` に DELETE+INSERT。
-      しきい値は設定 `PHOTO_LABEL_MIN_PROB|cb|0.15|…`。
-- [ ] **5-D API / フィルタ**: `GET /photos/labels` (可視 asset のラベル別件数、`group_catalog_*` `assets.rs:678-739` と同じ SQL 形)。
-      `PhotoAssetQuery.labels: Vec<String>` → `AND EXISTS (SELECT 1 FROM photo_asset_labels l WHERE l.ino = id AND l.label_key IN (...))`
-      を `list_assets` と 4-A `list_assets_by_inos` の両方に。3-C の FTS 文書にラベル名 ja/en を含める (語彙検索でも当たる)。
-- [ ] **5-E テスト**: 採点は純関数 (`score_labels(image_vec, &[label_vec]) -> Vec<(key, prob)>`) で単体。Fixture で `labels` フィルタ。
+実装して dev に載せたが、実写真で誤りが多すぎたためユーザー判断で撤去した
+(521 枚中 121 枚が「川・湖」、中身はフィギュアの物撮り)。固定語彙に対する softmax は
+語彙外の被写体にも必ずどれかへ質量を寄せるので、閾値の校正では直らない。
+
+撤去の内訳は [photo-search-cut-and-feature-removal-2026-09-21.md](../done/photo-search-cut-and-feature-removal-2026-09-21.md) 段 2。
+この段の 5-A〜5-E は**もう存在しない**。
 
 ## 段 6. UI
 
@@ -267,8 +260,9 @@
       作り直した dev で全件索引が終わる (`/photos/summary` の `clip_pending` が 0) までの時間と journal のエラーを記録。
 - [ ] 段 0 の正解セット 20 本を `POST /api/v1/internal/photos/search` (無認証 dev) で流し、recall@10 を
       「旧 semantic-search」「CLIP 単独」「融合」で比べる。RRF の重みを 1 回だけ調整して数字を確定。
-- [ ] 2 文字日本語 (「東京」)、人物名、ファイル名、機種名、ラベルチップ、ページング 3 ページ目、「似た写真」を CDP スナップショットで確認
+- [ ] 2 文字日本語 (「東京」)、人物名、ファイル名、機種名、ページング 3 ページ目を CDP スナップショットで確認
       (`docs/AI/prs/style-responsive-single-mechanism-2026-09-19.md:96-118` の手順)。
+      ラベルチップと「似た写真」は 2026-09-21 に廃止したので対象外。
 - [ ] 数字と手順を `docs/AI/prs/image-search-unified-YYYY-MM-DD.md` に残し、research を `done/` に、本計画を `done/` に移す。
       `docs/ai-features.md:99-101` と `docs/architecture.md:33` の記述を更新。
 
@@ -312,9 +306,9 @@
 | 2 | backend 基盤: 設定 / Qdrant 共有クライアント / DDL / 公開 worker / 整合 | ✅ 実装・単体テスト。Qdrant への実書き込みは段 7 |
 | 3 | キャプション RDB 化 / FTS5 バイグラム / 再利用 | ✅ 実装・単体テスト |
 | 4 | 融合検索 API / 共有 / 似た写真 / チャット 2 ツール | ✅ 実装・単体テスト。実クエリは段 7 |
-| 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | ✅ 実装・単体テスト・温度と閾値を実写真で校正 |
-| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | ✅ lint 0 エラー・vitest 489 件・tsc クリーン。ブラウザでの目視は段 7 |
-| 7 | 実機検証 (作り直した dev で全件索引 → 検索) ・記録・done 移動 | ⬜ |
+| 5 | ゼロショットラベル (語彙 / 採点 / API / フィルタ) | ❌ 2026-09-21 に全廃 (実写真で誤りが多すぎた)。上の段 5 参照 |
+| 6 | UI: トグル撤去 / 似た写真 / ラベルチップ / 設定 | ✅ lint 0 エラー・vitest 489 件・tsc クリーン。うち「似た写真」とラベルチップは 2026-09-21 に撤去 |
+| 7 | 実機検証 (作り直した dev で全件索引 → 検索) ・記録・done 移動 | 🔶 2026-09-21 に dev で検索を実測 → 足切りが無い問題が出て別計画で修正。recall 計測は未了 |
 
 段 7 は **dev を作り直してから**でないと通らない: 生成済みの `/etc/rag-system/ai-worker.env` が旧既定モデルを固定しており、
 `metadata.db` は `user_version` が最新なので `0001_init.sql` に足した表が入っていない。どちらも再セットアップで解決する。

@@ -17,7 +17,6 @@ pub mod mem;
 pub mod media_values;
 pub mod metadata;
 pub mod photo_embedding;
-pub mod photo_labels;
 pub mod qdrant;
 pub mod rank_fusion;
 pub mod text_tokens;

@@ -5,7 +5,7 @@
 //! worker to encode a *text* query into the same space, and how long an
 //! encoded query is worth keeping.
 
-use crate::common::env::{env_optional_f64, env_string};
+use crate::common::env::env_string;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,13 +22,6 @@ const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 /// agree; an AI-only node never sees the backend's config store at all.
 pub fn model_id() -> String {
     env_string("PHOTO_IMAGE_EMBEDDING_MODEL", "google/siglip2-base-patch16-256")
-}
-
-/// Minimum softmax probability for a zero-shot label to be stored.
-pub fn label_min_prob() -> f32 {
-    env_optional_f64("PHOTO_LABEL_MIN_PROB")
-        .filter(|value| *value > 0.0 && *value < 1.0)
-        .unwrap_or(0.15) as f32
 }
 
 /// Where the `clip` worker is, from the endpoint table with the env default.

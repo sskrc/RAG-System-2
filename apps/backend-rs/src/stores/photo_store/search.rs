@@ -159,71 +159,6 @@ impl PhotoStore {
         Ok(())
     }
 
-    // ----------------------------------------------------------------- labels
-
-    /// Replace every label on one asset. Scoring is all-or-nothing per asset,
-    /// so a rewrite is a delete plus the new rows in one transaction.
-    pub fn replace_asset_labels(
-        &self,
-        ino: i64,
-        labels: &[(&str, f32)],
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        tx.execute("DELETE FROM photo_asset_labels WHERE ino = ?1", params![ino])?;
-        for (key, score) in labels {
-            tx.execute(
-                "INSERT INTO photo_asset_labels (ino, label_key, score) VALUES (?1, ?2, ?3)",
-                params![ino, key, *score as f64],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
-    pub fn labels_for_asset(
-        &self,
-        ino: i64,
-    ) -> Result<Vec<(String, f32)>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT label_key, score FROM photo_asset_labels WHERE ino = ?1 ORDER BY score DESC",
-        )?;
-        let rows = stmt
-            .query_map(params![ino], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)? as f32))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
-    /// Label keys with how many visible assets carry them, for the chips.
-    pub fn label_counts(
-        &self,
-        index_uid: Option<u32>,
-        visibility: AssetVisibilityFilter,
-    ) -> Result<Vec<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut sql = String::from(
-            "SELECT l.label_key, COUNT(*) FROM photo_asset_labels l
-             WHERE l.ino IN (SELECT id FROM photo_asset_view WHERE 1 = 1",
-        );
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(uid) = index_uid {
-            append_user_index_filter(&mut sql, &mut params, uid, "");
-        }
-        append_asset_visibility_filter(&mut sql, &mut params, visibility);
-        sql.push_str(") GROUP BY l.label_key ORDER BY COUNT(*) DESC, l.label_key");
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt
-            .query_map(params_from_iter(params_ref), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
     // ------------------------------------------------------------ lexical index
 
     /// Everything about one asset that a person might type into the search
@@ -375,17 +310,6 @@ impl PhotoStore {
             }
         }
 
-        let mut labels =
-            conn.prepare("SELECT label_key FROM photo_asset_labels WHERE ino = ?1")?;
-        let label_keys = labels
-            .query_map(params![ino], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        for key in label_keys {
-            if let Some(terms) = crate::common::photo_labels::label_terms(&key) {
-                parts.push(terms.to_string());
-            }
-        }
-
         Ok(Some(parts.join(" ")))
     }
 
@@ -451,10 +375,13 @@ impl PhotoStore {
 
     /// Map file uuids to asset inos, keeping the caller's order and dropping
     /// uuids with no asset (the RAG collection also holds documents).
-    pub fn inos_for_file_uuids(
+    /// One slot per input uuid, `None` where the RAG collection holds a
+    /// document for a file this gallery has no asset for. Aligned rather
+    /// than compacted because the caller carries a score per uuid.
+    pub fn inos_for_file_uuids_in_order(
         &self,
         file_uuids: &[String],
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<Option<i64>>, Box<dyn std::error::Error + Send + Sync>> {
         if file_uuids.is_empty() {
             return Ok(Vec::new());
         }
@@ -471,7 +398,7 @@ impl PhotoStore {
         let by_uuid: HashMap<String, i64> = pairs.into_iter().collect();
         Ok(file_uuids
             .iter()
-            .filter_map(|uuid| by_uuid.get(uuid).copied())
+            .map(|uuid| by_uuid.get(uuid).copied())
             .collect())
     }
 

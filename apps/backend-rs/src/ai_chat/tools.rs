@@ -633,12 +633,6 @@ pub(super) async fn dispatch_tool(
             }
             photo_search_impl(state, uid, &call.arguments, &call.id, step).await
         }
-        "find_similar_photos" => {
-            if !photo_explorer_enabled(state) {
-                return Err("Photo Explorer is disabled".to_string());
-            }
-            find_similar_photos_impl(state, uid, &call.arguments, &call.id, step).await
-        }
         "photo_people" => {
             if !photo_explorer_enabled(state) {
                 return Err("Photo Explorer is disabled".to_string());
@@ -924,8 +918,6 @@ struct PhotoMediaFilters {
     date_to: Option<String>,
     media_type: Option<String>,
     dir_prefixes: Vec<String>,
-    /// Zero-shot label keys (`common::photo_labels`), e.g. `receipt`.
-    labels: Vec<String>,
     limit: usize,
 }
 
@@ -964,15 +956,6 @@ impl PhotoMediaFilters {
                 .map(|path| normalize_virtual_path(&path))
                 .filter(|path| !path.is_empty())
                 .collect(),
-            labels: text_list_from_keys(args, &["label", "labels"])
-                .into_iter()
-                .map(|label| label.trim().to_ascii_lowercase())
-                .filter(|label| {
-                    crate::common::photo_labels::LABELS
-                        .iter()
-                        .any(|known| known.key == label)
-                })
-                .collect(),
             limit: as_usize(args.get("limit").or_else(|| args.get("max_results")), 20).clamp(1, 80),
         }
     }
@@ -993,7 +976,6 @@ impl PhotoMediaFilters {
             || !self.cameras.is_empty()
             || !self.places.is_empty()
             || !self.people.is_empty()
-            || !self.labels.is_empty()
             || self.date_from.is_some()
             || self.date_to.is_some()
     }
@@ -1512,8 +1494,6 @@ async fn unified_photo_records(
         person_match: None,
         cluster_ids: Vec::new(),
         cluster_keys: Vec::new(),
-        labels: filters.labels.clone(),
-        label_match: Some("any".to_string()),
         limit: Some(filters.limit_i64()),
         offset: Some(0),
     };
@@ -1732,97 +1712,6 @@ pub(super) async fn photo_search_impl(
 /// collection, so this is a recommend-by-point. It is the only photo search
 /// that works without any text at all, which is the point — a picture whose
 /// subject nobody can name is exactly the one that is hard to find.
-pub(super) async fn find_similar_photos_impl(
-    state: &Arc<ApiState>,
-    uid: u32,
-    args: &Value,
-    call_id: &str,
-    step: usize,
-) -> Result<ToolResult, String> {
-    let limit = as_usize(args.get("limit").or_else(|| args.get("max_results")), 20).clamp(1, 80);
-    let asset = match args.get("asset_id").and_then(Value::as_i64) {
-        Some(asset_id) => state
-            .photo_store
-            .get_asset(asset_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("写真が見つかりません: asset_id={asset_id}"))?,
-        None => {
-            let path = field_str_any(args, &["path", "file", "source"])
-                .ok_or_else(|| "find_similar_photos には path か asset_id が必要です".to_string())?;
-            let inode = super::fs_helpers::resolve_inode_by_path(state, path, uid).await?;
-            state
-                .photo_store
-                .get_asset(inode.id as i64)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("写真として索引されていません: {path}"))?
-        }
-    };
-    let inode_visible = state
-        .metadata
-        .get_inode(asset.ino)
-        .ok()
-        .flatten()
-        .map(|inode| check_visible(state, &inode, uid))
-        .unwrap_or(false);
-    if !inode_visible {
-        return Err("この写真を参照する権限がありません".to_string());
-    }
-
-    let similar =
-        crate::api::photos::search_unified::similar_assets_for(state, uid, &asset, limit as i64)
-            .await
-            .map_err(|(_, message)| message)?;
-
-    let mut lines = vec![format!("「{}」に似た写真:", asset.filename)];
-    let mut result = ToolResult::ok("find_similar_photos", call_id, step, String::new());
-    let mut assets_json = Vec::new();
-    for (index, found) in similar.iter().enumerate() {
-        assets_json.push(serde_json::to_value(found).unwrap_or_else(|_| json!({})));
-        lines.push(format!(
-            "{}. {}{}",
-            index + 1,
-            found.virtual_path,
-            media_detail_suffix(
-                found.captured_at.as_deref(),
-                found.camera_model.as_deref(),
-                found.place_label.as_deref(),
-                Some(found.face_count),
-                found.iso.as_deref(),
-                found.f_number.as_deref(),
-                found.exposure_time.as_deref(),
-                found.focal_length.as_deref(),
-            )
-        ));
-        result.sources.push(json!({
-            "source_key": format!("{}:photo_asset", found.virtual_path),
-            "filename": found.filename,
-            "uuid": found.file_uuid,
-            "path": found.virtual_path,
-            "unit_index": Value::Null,
-            "unit_type": "photo_asset",
-            "search_role": "photo_similar",
-            "display_role_ja": "類似写真",
-            "score": 1.0 - (index as f64 / (limit.max(1) as f64 * 2.0)),
-            "relevance": 1.0 - (index as f64 / (limit.max(1) as f64 * 2.0)),
-            "match_reason": "image vector nearest neighbours",
-            "matched_queries": json!([asset.filename]),
-        }));
-    }
-    lines.insert(1, format!("件数: {}", assets_json.len()));
-    result.content = lines.join("\n");
-    result.source_count = Some(result.sources.len());
-    result.raw = Some(json!({
-        "meta": {
-            "operation": "find_similar_photos",
-            "source_path": asset.virtual_path,
-            "source_asset_id": asset.id,
-            "result_count": assets_json.len(),
-            "assets": assets_json,
-        }
-    }));
-    Ok(result)
-}
-
 pub(super) async fn photo_people_impl(
     state: &Arc<ApiState>,
     uid: u32,

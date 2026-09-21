@@ -161,16 +161,27 @@ pub(crate) const PHOTO_MODALITIES: &[&str] = &["image", "video"];
 /// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
 /// expansion included) and returns the ranked file UUIDs, so callers such as
 /// the photo explorer can map hits back to their own asset records.
-pub(crate) async fn rag_search_photo_uuids(
+/// Photo file uuids with the dense score that found them, best first.
+///
+/// The score comes back because the caller has to decide what counts as a
+/// match: a dense retriever returns its `max_files` nearest neighbours
+/// whether or not any of them is about the query, and on a small library
+/// that is the whole library. `best_score` is the raw bge-m3 cosine of the
+/// file's best unit — the one number here that means the same thing from one
+/// query to the next.
+pub(crate) async fn rag_search_photo_scored_uuids(
     state: &Arc<ApiState>,
     uid: u32,
     query: &str,
     max_files: usize,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<(String, f64)>, String> {
     let files = rag_search_photo_files(state, uid, &[query.to_string()], false, max_files).await?;
     Ok(files
         .iter()
-        .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
+        .filter_map(|file| {
+            let uuid = file.get("uuid").and_then(Value::as_str)?;
+            Some((uuid.to_string(), value_f64(file.get("best_score"), 0.0)))
+        })
         .collect())
 }
 
@@ -1457,9 +1468,7 @@ fn photo_person_has_visible_assets(
             q: None,
             file_uuids: Vec::new(),
             inos: Vec::new(),
-            labels: Vec::new(),
-            label_match_all: false,
-            camera: None,
+                camera: None,
             cameras: Vec::new(),
             camera_match_all: false,
             place: None,

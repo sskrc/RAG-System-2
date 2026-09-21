@@ -22,9 +22,92 @@ use crate::stores::photo_store::{PhotoAsset, PhotoAssetQuery};
 /// Deep enough that the filter bar can discard most of a retriever's answer
 /// and still leave a full page, shallow enough to stay one Qdrant round trip.
 const CANDIDATES_PER_RETRIEVER: usize = 300;
+
 /// Rows handed to one `IN (...)` — SQLite's default variable ceiling is 999
 /// and the filter bar contributes parameters of its own.
 const SQL_CHUNK: usize = 300;
+
+/// Where a retriever's answer stops being an answer.
+///
+/// A nearest-neighbour search has no notion of "no match": ask it for 300 and
+/// it returns the 300 closest points however far away they are. With a
+/// library smaller than that, every photo comes back for every query, the
+/// fusion reorders the whole gallery, and typing in the box looks like it
+/// does nothing (dev, 521 assets, 2026-09-21: "ケーキ" returned 200 of 521,
+/// top rows figurines). These cut "the closest 300" down to "the ones that
+/// match".
+///
+/// Measured on dev with SigLIP 2, six real queries and two nonsense ones
+/// ("xyzzy存在しない語", "あ"). Two facts decided the shape:
+///
+/// - **The absolute cosine does not separate on its own.** The nonsense query
+///   scored 0.111 at the top where "ケーキ" scored 0.085: each query text
+///   sits at its own distance from the whole collection, so a single number
+///   cannot mean the same thing twice.
+/// - **The shape of the distribution does.** A query with an answer is
+///   peaked — its best is 2.1x to 4.5x its own median. A query with none is
+///   flat: 1.7x for the nonsense string, 1.3x for a bare "あ".
+///
+/// So the cut is the higher of a floor and a multiple of *this query's own*
+/// median, and the flat distributions fall away as a whole.
+const CLIP_MIN_SCORE: f64 = 0.06;
+const CLIP_MIN_MEDIAN_RATIO: f64 = 1.5;
+
+/// The same cut for the caption/OCR retriever, as a bge-m3 cosine.
+///
+/// Absolute and nothing else, because this space behaves the other way
+/// round: the scale is steady from query to query (every non-matching top
+/// score measured on dev landed in 0.39..0.49, every matching one above
+/// 0.55) but the distribution is flat either way, so a median ratio has
+/// nothing to grip. 0.52 is the midpoint of that gap.
+const TEXT_MIN_SCORE: f64 = 0.52;
+
+fn clip_min_score() -> f64 {
+    crate::common::env::env_optional_f64("PHOTO_SEARCH_CLIP_MIN_SCORE").unwrap_or(CLIP_MIN_SCORE)
+}
+
+fn clip_min_median_ratio() -> f64 {
+    crate::common::env::env_optional_f64("PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO")
+        .unwrap_or(CLIP_MIN_MEDIAN_RATIO)
+}
+
+fn text_min_score() -> f64 {
+    crate::common::env::env_optional_f64("PHOTO_SEARCH_TEXT_MIN_SCORE").unwrap_or(TEXT_MIN_SCORE)
+}
+
+/// Drop the tail below `min_score` and say in the log what was cut.
+///
+/// Scored best first, so the first miss ends the list. The log line is the
+/// one place the thresholds can be judged against a real query without a
+/// rebuild, so it carries the numbers the cut was made from.
+fn keep_above(retriever: &str, query: &str, min_score: f64, scored: &[(i64, f64)]) -> Vec<i64> {
+    let kept: Vec<i64> = scored
+        .iter()
+        .take_while(|(_, score)| *score >= min_score)
+        .map(|(id, _)| *id)
+        .collect();
+    tracing::debug!(
+        retriever,
+        query,
+        min_score,
+        total = scored.len(),
+        kept = kept.len(),
+        best = scored.first().map(|(_, score)| *score).unwrap_or(0.0),
+        median = median_score(scored),
+        "photo search relevance cut"
+    );
+    kept
+}
+
+/// The middle score of a candidate list that is already sorted best first.
+///
+/// Stands for "how close this query is to a photo it has nothing to do
+/// with", which is the baseline [`CLIP_MIN_MEDIAN_RATIO`] is a multiple of.
+/// Half of a 300-deep list cannot be answers on any library this search is
+/// built for.
+fn median_score(scored: &[(i64, f64)]) -> f64 {
+    scored.get(scored.len() / 2).map(|(_, score)| *score).unwrap_or(0.0)
+}
 
 /// Which library the search runs over, and who may see a row.
 ///
@@ -371,8 +454,6 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         q: None,
         file_uuids: Vec::new(),
         inos: Vec::new(),
-        labels: payload.labels.clone(),
-        label_match_all: is_match_all(payload.label_match.as_deref()),
         camera: payload.camera.clone(),
         cameras: payload.cameras.clone(),
         camera_match_all: is_match_all(payload.camera_match.as_deref()),
@@ -477,7 +558,7 @@ async fn clip_candidates(
             .map(|uid| qdrant::acl_prefilter(uid, false)),
     )
     .await?;
-    let mut inos = Vec::with_capacity(hits.len());
+    let mut scored = Vec::with_capacity(hits.len());
     let mut moments = HashMap::new();
     for hit in &hits {
         let Some(payload) = hit.get("payload") else {
@@ -486,11 +567,21 @@ async fn clip_candidates(
         let Some(ino) = payload.get("ino").and_then(serde_json::Value::as_i64) else {
             continue;
         };
-        inos.push(ino);
+        let score = hit
+            .get("score")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0);
+        scored.push((ino, score));
         if let Some(frame_ms) = payload.get("frame_ms").and_then(serde_json::Value::as_i64) {
             moments.insert(ino, frame_ms);
         }
     }
+    // The floor alone lets a flat distribution through whole; the ratio
+    // alone would cut a query that genuinely matches much of the library.
+    let min_score = clip_min_score().max(median_score(&scored) * clip_min_median_ratio());
+    let inos = keep_above("clip", query, min_score, &scored);
+    let kept: HashSet<i64> = inos.iter().copied().collect();
+    moments.retain(|ino, _| kept.contains(ino));
     Ok((inos, moments))
 }
 
@@ -501,16 +592,26 @@ async fn text_candidates(
     query: &str,
     depth: usize,
 ) -> Result<Vec<i64>, String> {
-    let uuids = crate::ai_chat::rag_search_photo_uuids(state, scope.index_uid, query, depth).await?;
-    if uuids.is_empty() {
+    let scored =
+        crate::ai_chat::rag_search_photo_scored_uuids(state, scope.index_uid, query, depth).await?;
+    if scored.is_empty() {
         return Ok(Vec::new());
     }
+    // The uuid → ino mapping loses rows (a unit whose asset is not indexed),
+    // so the cut happens on the uuids, where the scores still are.
+    let (uuids, scores): (Vec<String>, Vec<f64>) = scored.into_iter().unzip();
     let store = state.photo_store.clone();
-    let mapped = tokio::task::spawn_blocking(move || store.inos_for_file_uuids(&uuids))
+    let lookup = uuids.clone();
+    let mapped = tokio::task::spawn_blocking(move || store.inos_for_file_uuids_in_order(&lookup))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-    Ok(mapped)
+    let scored_inos: Vec<(i64, f64)> = mapped
+        .into_iter()
+        .zip(scores)
+        .filter_map(|(ino, score)| ino.map(|ino| (ino, score)))
+        .collect();
+    Ok(keep_above("text", query, text_min_score(), &scored_inos))
 }
 
 /// The lexical index: exact words, names and identifiers the vectors blur.
@@ -525,105 +626,6 @@ async fn lexical_candidates(
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
-}
-
-fn points_to_inos(points: &[serde_json::Value]) -> Vec<i64> {
-    points
-        .iter()
-        .filter_map(|point| {
-            point
-                .get("payload")
-                .and_then(|payload| payload.get("ino"))
-                .and_then(serde_json::Value::as_i64)
-        })
-        .collect()
-}
-
-/// `GET /api/v1/internal/photos/assets/:id/similar`
-pub async fn similar_assets(
-    headers: axum::http::HeaderMap,
-    Path(asset_id): Path<i64>,
-    State(state): State<Arc<crate::api::ApiState>>,
-    axum::extract::Query(params): axum::extract::Query<SimilarQuery>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let scope = SearchScope::owner(&state, uid);
-    let limit = params.limit.unwrap_or(60).clamp(1, 200);
-
-    let Ok(Some(source)) = state.photo_store.get_asset(asset_id) else {
-        return (StatusCode::NOT_FOUND, "asset not found").into_response();
-    };
-    if !scope.allows(&source) {
-        return (StatusCode::NOT_FOUND, "asset not found").into_response();
-    }
-    match similar_assets_for(&state, uid, &source, limit).await {
-        Ok(assets) => (
-            StatusCode::OK,
-            Json(PhotoAssetListResponse {
-                assets: assets.into_iter().map(asset_response).collect(),
-            }),
-        )
-            .into_response(),
-        Err((status, message)) => (status, message).into_response(),
-    }
-}
-
-/// Nearest neighbours of one asset's image vector, visible ones only.
-///
-/// The one search that needs no text: the asset's vector is already in the
-/// collection, so Qdrant recommends against a point it holds rather than
-/// encoding anything.
-pub(crate) async fn similar_assets_for(
-    state: &Arc<crate::api::ApiState>,
-    uid: u32,
-    source: &PhotoAsset,
-    limit: i64,
-) -> Result<Vec<PhotoAsset>, (StatusCode, String)> {
-    let scope = SearchScope::owner(state, uid);
-    let points = qdrant::query_points(
-        &state.ai_client,
-        &qdrant::photo_collection_name(),
-        serde_json::json!({ "nearest": similar_point_id(&source.file_uuid) }),
-        (limit as usize).saturating_add(1),
-        scope
-            .prefilter_uid
-            .map(|uid| qdrant::acl_prefilter(uid, false)),
-    )
-    .await
-    .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error))?;
-
-    let mut assets = Vec::new();
-    for ino in points_to_inos(&points) {
-        if ino == source.id {
-            continue;
-        }
-        if let Ok(Some(asset)) = state.photo_store.get_asset(ino) {
-            if scope.allows(&asset) {
-                assets.push(asset);
-            }
-        }
-        if assets.len() as i64 >= limit {
-            break;
-        }
-    }
-    Ok(assets)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SimilarQuery {
-    pub limit: Option<i64>,
-}
-
-/// Must match `photo_search_index_worker::point_id`.
-pub(crate) fn similar_point_id(file_uuid: &str) -> String {
-    uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_URL,
-        format!("photo-clip:{file_uuid}").as_bytes(),
-    )
-    .to_string()
 }
 
 /// `GET /api/v1/internal/photos/assets/by-file/:uuid/caption-frames`
@@ -666,42 +668,6 @@ pub async fn caption_frames(
 pub struct CaptionFramesResponse {
     /// Milliseconds from the start of the video.
     pub frames: Vec<i64>,
-}
-
-/// `GET /api/v1/internal/photos/labels`
-pub async fn list_labels(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let visibility = visibility::asset_visibility_filter(&state, uid);
-    match state.photo_store.label_counts(Some(uid), visibility) {
-        Ok(rows) => (
-            StatusCode::OK,
-            Json(PhotoLabelListResponse {
-                labels: rows
-                    .into_iter()
-                    .map(|(key, asset_count)| PhotoLabelResponse { key, asset_count })
-                    .collect(),
-            }),
-        )
-            .into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct PhotoLabelResponse {
-    pub key: String,
-    pub asset_count: i64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PhotoLabelListResponse {
-    pub labels: Vec<PhotoLabelResponse>,
 }
 
 #[cfg(test)]

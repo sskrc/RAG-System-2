@@ -620,8 +620,14 @@
 ## 画像埋め込みモデルの読み込みで trust_remote_code を許すか
 #PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE = "false"
 
-## ゼロショットラベルを付ける最小確率
-#PHOTO_LABEL_MIN_PROB = "0.15"
+## 写真検索で画像ベクトルの「当たり」とみなす最小コサイン (下げると緩く、上げると厳しく)
+#PHOTO_SEARCH_CLIP_MIN_SCORE = "0.06"
+
+## 写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす)
+#PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO = "1.5"
+
+## 写真検索でキャプション/OCR の「当たり」とみなす最小コサイン
+#PHOTO_SEARCH_TEXT_MIN_SCORE = "0.52"
 
 ## 顔検出の入力解像度
 #PHOTO_FACE_DET_SIZE = "640"

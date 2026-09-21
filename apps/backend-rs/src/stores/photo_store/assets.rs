@@ -525,27 +525,6 @@ impl PhotoStore {
             }
         }
 
-        let labels = dedupe_strings(query.labels);
-        if !labels.is_empty() {
-            if query.label_match_all {
-                for label in labels {
-                    sql.push_str(
-                        " AND EXISTS (SELECT 1 FROM photo_asset_labels l WHERE l.ino = id AND l.label_key = ?)",
-                    );
-                    params.push(Box::new(label));
-                }
-            } else {
-                sql.push_str(
-                    " AND EXISTS (SELECT 1 FROM photo_asset_labels l WHERE l.ino = id AND l.label_key IN (",
-                );
-                append_placeholders(&mut sql, labels.len());
-                sql.push_str("))");
-                for label in labels {
-                    params.push(Box::new(label));
-                }
-            }
-        }
-
         if let (Some(album_id), Some(owner_uid)) = (query.album_id, query.album_owner_uid) {
             sql.push_str(
                 " AND id IN (

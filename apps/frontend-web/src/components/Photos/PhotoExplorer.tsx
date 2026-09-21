@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, Play, RefreshCw, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, Play, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
@@ -25,7 +25,6 @@ import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import type { PhotoSelectionToolbarAction } from './PhotoSelectionToolbar';
-import PhotoLabelChips from './PhotoLabelChips';
 import PeopleWorkspace from './PeopleWorkspace';
 import { useGalleryZoom } from './utils/useGalleryZoom';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
@@ -68,9 +67,6 @@ interface PhotoSearchResponse {
     degraded?: string[];
   };
 }
-
-/** 「似た写真」は近傍 N 件だけ。ページングは無い (サーバーも返さない)。 */
-const SIMILAR_SEARCH_LIMIT = 120;
 
 interface PhotoSummaryResponse {
   asset_count?: number;
@@ -180,24 +176,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedPersonIds: [],
     personMatch: 'any',
     selectedClusterId: '',
-    selectedLabels: [],
   }));
-  // 「似た写真」モード: 画像ベクトルの近傍を検索タブに出している間だけ非 null。
-  // 値と ref を同時に更新するのは、条件が変わったときにモードを抜ける判定を
-  // `updateFilterValues` (deps を増やしたくない) から読むため。
-  const [similarSource, setSimilarSource] = useState<PhotoAsset | null>(null);
-  const similarSourceRef = useRef<PhotoAsset | null>(null);
-  const setSimilarMode = useCallback((asset: PhotoAsset | null) => {
-    similarSourceRef.current = asset;
-    setSimilarSource(asset);
-    // モードを出入りしたら、同じ条件でも通常検索を取り直す。
-    lastAssetsKeyRef.current = null;
-  }, []);
   const updateFilterValues = useCallback((patch: Partial<PhotoFilterValues>) => {
     setFilterValues((current) => ({ ...current, ...patch }));
-    // 条件に触ったら「似た写真」は終わり、通常の検索に戻る。
-    if (similarSourceRef.current) setSimilarMode(null);
-  }, [setSimilarMode]);
+  }, []);
   const {
     query,
     camera,
@@ -207,15 +189,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedPersonIds,
     personMatch,
     selectedClusterId,
-    selectedLabels,
   } = filterValues;
-  const toggleLabel = useCallback((key: string) => {
-    updateFilterValues({
-      selectedLabels: selectedLabels.includes(key)
-        ? selectedLabels.filter((item) => item !== key)
-        : [...selectedLabels, key],
-    });
-  }, [selectedLabels, updateFilterValues]);
   const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
   const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
@@ -319,10 +293,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         selectedPersonIds,
         personMatch,
         selectedClusterId,
-        selectedLabels,
       }
       : null
-  ), [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedLabels, selectedPersonIds, tab]);
+  ), [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
 
   const loadAssets = useCallback(async (force = false) => {
     // 入口は 1 本。`query` が空ならサーバーが時系列の SQL 経路に委譲するので、
@@ -455,46 +428,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }
   }, [apiBasePath, t]);
 
-  /**
-   * 「似た写真」— 画像ベクトルの近傍を検索タブに出す。所有者マウント限定
-   * (共有側に `/assets/:id/similar` は無い)。検索欄は空にしてチップだけを
-   * 出し、× で通常の検索に戻る。
-   */
-  const runSimilarSearch = useCallback(async (asset: PhotoAsset) => {
-    if (isSharedGallery) return;
-    // 走っている通常検索の応答は捨てる (応答順は保証されない)。
-    const requestId = ++assetsRequestSeqRef.current;
-    setPhotoSelectionMode(false);
-    setSelectedPhotoIds(new Set());
-    setActivePersonId(null);
-    setActiveClusterId(null);
-    setDetail(null);
-    setFilterValues((current) => ({ ...current, query: '' }));
-    setSimilarMode(asset);
-    setTab('search');
-    setSearchPeopleCandidates([]);
-    setSearchDegraded([]);
-    setLoading(true);
-    setError(null);
-    try {
-      const { data } = await apiClient.get<{ assets?: PhotoAsset[] }>(
-        `${apiBasePath}/assets/${asset.id}/similar`,
-        { params: { limit: SIMILAR_SEARCH_LIMIT } },
-      );
-      if (requestId !== assetsRequestSeqRef.current) return;
-      const batch = Array.isArray(data?.assets) ? data.assets : [];
-      // 近い順がそのまま成果物。並べ替えない。ページングも無い。
-      setAssets(batch);
-      assetsNextOffsetRef.current = batch.length;
-      setHasMoreAssets(false);
-    } catch (e: unknown) {
-      if (requestId !== assetsRequestSeqRef.current) return;
-      setError(readError(e, t('photos.errors.similarSearch', 'Failed to find similar photos')));
-    } finally {
-      if (requestId === assetsRequestSeqRef.current) setLoading(false);
-    }
-  }, [apiBasePath, isSharedGallery, setSimilarMode, t]);
-
   useEffect(() => {
     hasMoreAssetsRef.current = hasMoreAssets;
   }, [hasMoreAssets]);
@@ -509,11 +442,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   useEffect(() => {
     if (activePersonId !== null || activeClusterId !== null) return;
     if (tab === 'places' || tab === 'albums') return;
-    // 「似た写真」の結果は自前で入れてある。抜けた瞬間 (similarSource が
-    // null に戻る) にこの effect が通常検索を取り直す。
-    if (similarSource) return;
     loadAssets();
-  }, [activeClusterId, activePersonId, loadAssets, similarSource, tab]);
+  }, [activeClusterId, activePersonId, loadAssets, tab]);
 
   useEffect(() => {
     setPhotoSelectionMode(false);
@@ -927,11 +857,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       hasNext={hasPreviewNext}
       shareToken={shareToken}
       shareSubPath={previewAsset.share_path || previewAsset.virtual_path.replace(/^\/+/, '')}
-      onFindSimilarPhotos={isSharedGallery ? undefined : () => {
-        const source = previewAsset;
-        requestCloseFullPreview();
-        void runSimilarSearch(source);
-      }}
     />
   ) : null;
 
@@ -1030,8 +955,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setPersonNameDraft('');
   }, [activeCluster, activePerson]);
 
-  // 融合検索と近傍検索の並びはサーバーの成果物。SSE の差分で並べ替えない。
-  const serverOrderedAssets = tab === 'search' && (similarSource !== null || query.trim().length > 0);
+  // 融合検索の並びはサーバーの成果物。SSE の差分で並べ替えない。
+  const serverOrderedAssets = tab === 'search' && query.trim().length > 0;
 
   const assetFilterSnapshot = useMemo<AssetFilterSnapshot>(() => ({
     query: tab === 'search' ? query : '',
@@ -1169,7 +1094,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
     if (needsPeople) void loadPeopleAndClusters();
     if (needsSimilarity) void loadSimilarity();
-    if (needsAssetsReload && activePersonId === null && activeClusterId === null && similarSource === null) {
+    if (needsAssetsReload && activePersonId === null && activeClusterId === null) {
       void loadAssets(true);
     }
     if (needsFocusedAssetsReload) {
@@ -1193,7 +1118,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedClusterId,
     selectedPersonIds,
     serverOrderedAssets,
-    similarSource,
     tab,
   ]);
 
@@ -1369,25 +1293,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setSelectedIds: setSelectedPhotoIds,
   });
 
-  /** 選択 1 件から「似た写真」へ。カードがこの画面に無い (場所タブなど) 場合は
-   *  ファイル名のために詳細を 1 回引く。 */
-  const findSimilarToSelection = useCallback(async () => {
-    const [onlyId] = Array.from(selectedPhotoIds);
-    if (onlyId == null) return;
-    const known = assets.find((item) => item.id === onlyId)
-      ?? personAssets.find((item) => item.id === onlyId);
-    if (known) {
-      await runSimilarSearch(known);
-      return;
-    }
-    try {
-      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${onlyId}`);
-      await runSimilarSearch(data.asset);
-    } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.similarSearch', 'Failed to find similar photos')));
-    }
-  }, [apiBasePath, assets, personAssets, runSimilarSearch, selectedPhotoIds, t]);
-
   const photoSelectionActions: PhotoSelectionToolbarAction[] = [{
     key: 'add-to-album',
     label: t('photos.albums.addSelected', {
@@ -1398,16 +1303,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     onClick: () => setAlbumPickerOpen(true),
     tone: 'accent',
   }];
-  if (!isSharedGallery) {
-    photoSelectionActions.push({
-      key: 'find-similar',
-      label: t('photos.similar.action', 'Find similar photos'),
-      icon: <Sparkles size={18} />,
-      onClick: () => void findSimilarToSelection(),
-      // 近傍は 1 枚の画像ベクトルからしか引けない。
-      disabled: selectedPhotoIds.size !== 1,
-    });
-  }
 
   const photoSelectionToolbar = (
     <PhotoSelectionToolbar
@@ -1423,7 +1318,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const handleTabNavigation = (nextTab: PhotoTab) => {
     photoSelection.clearSelection();
     setAlbumPickerOpen(false);
-    setSimilarMode(null);
     setActivePersonId(null);
     setActiveClusterId(null);
     setDetail(null);
@@ -1843,13 +1737,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                   {t('photos.search.degradedClip', 'Semantic (image) search is temporarily unavailable; only text matching is in use.')}
                 </div>
               )}
-              {!isSharedGallery && (
-                <PhotoLabelChips
-                  apiBasePath={apiBasePath}
-                  selected={selectedLabels}
-                  onToggle={toggleLabel}
-                />
-              )}
             </>
           )}
 
@@ -1917,35 +1804,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
           {tab === 'search' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-              {similarSource && (
-                <section
-                  className="glass"
-                  style={{
-                    borderRadius: 'var(--radius-2)',
-                    padding: 'var(--space-4) var(--space-5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                  }}
-                >
-                  <Sparkles size={16} style={{ flex: '0 0 auto', color: 'var(--accent-primary)' }} />
-                  <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
-                    {t('photos.similar.chip', {
-                      filename: similarSource.filename,
-                      defaultValue: 'Similar to {{filename}}',
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSimilarMode(null)}
-                    className="ui-icon-button"
-                    aria-label={t('photos.similar.clear', 'Back to search')}
-                    title={t('photos.similar.clear', 'Back to search')}
-                  >
-                    <X size={14} />
-                  </button>
-                </section>
-              )}
               {searchPeopleCandidates.length > 0 && (
                 <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>

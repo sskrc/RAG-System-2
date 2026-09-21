@@ -151,8 +151,6 @@ pub async fn search_assets(
         q: payload.query,
         file_uuids: Vec::new(),
         inos: Vec::new(),
-        labels: Vec::new(),
-        label_match_all: false,
         camera: payload.camera,
         cameras: payload.cameras,
         camera_match_all: is_match_all(payload.camera_match.as_deref()),

@@ -16,7 +16,7 @@
 //! `photo_similarity_worker`, and the same reason.
 
 use crate::api::ApiState;
-use crate::common::{photo_embedding, photo_labels, qdrant};
+use crate::common::{photo_embedding, qdrant};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -28,19 +28,10 @@ pub const PHOTO_SEARCH_INDEX_QUEUE_CAPACITY: usize = 8192;
 /// the queue ahead of live edits.
 const RECONCILE_BATCH: i64 = 2_000;
 
-/// Labels kept per asset. Three is what the UI shows without the chip row
-/// wrapping, and a fourth label is almost always noise.
-const LABELS_PER_ASSET: usize = 3;
-
-/// The softmax temperature of the CLIP family. SigLIP exposes its own, but
-/// the value only scales the distribution the threshold is applied to, so a
-/// constant is honest here and the threshold is the tunable.
-const LOGIT_SCALE: f32 = 100.0;
-
 #[derive(Debug, Clone)]
 pub enum PhotoSearchIndexJob {
-    /// Publish this asset's image vector and rescore its labels. Chains into
-    /// `Text` so the labels reach the lexical document.
+    /// Publish this asset's image vector. Chains into `Text` so the asset
+    /// reaches the lexical document.
     Clip { ino: i64 },
     /// Rebuild this asset's lexical document.
     Text { ino: i64 },
@@ -69,12 +60,6 @@ struct WorkerState {
     model: String,
     /// Set once the collection is known to exist with the right dimension.
     collection_ready: bool,
-    /// Label prompts encoded in the current model's space, in `LABELS` order.
-    label_vectors: Option<Vec<Vec<f32>>>,
-    /// Stop retrying the label encode on every single asset when the worker
-    /// is unreachable; the next process start tries again.
-    label_encode_failed: bool,
-    min_prob: f32,
 }
 
 pub async fn start_photo_search_index_worker(
@@ -86,9 +71,6 @@ pub async fn start_photo_search_index_worker(
         collection: qdrant::photo_collection_name(),
         model: photo_embedding::model_id(),
         collection_ready: false,
-        label_vectors: None,
-        label_encode_failed: false,
-        min_prob: photo_embedding::label_min_prob(),
     };
     tracing::info!(
         collection = %worker.collection,
@@ -147,7 +129,8 @@ async fn handle(
     match job {
         PhotoSearchIndexJob::Clip { ino } => {
             publish_vector(state, worker, ino).await?;
-            // The labels this just wrote belong in the lexical document.
+            // `AssetChanged` only enqueues `Clip`, so this is where a new
+            // asset gets its lexical document.
             let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino });
             Ok(())
         }
@@ -248,7 +231,6 @@ async fn publish_vector(
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
 
-    score_labels(state, worker, ino, &row.embedding).await;
     Ok(())
 }
 
@@ -297,62 +279,6 @@ async fn ensure_collection(
     Ok(())
 }
 
-async fn score_labels(
-    state: &Arc<ApiState>,
-    worker: &mut WorkerState,
-    ino: i64,
-    embedding: &[f32],
-) {
-    if worker.label_vectors.is_none() && !worker.label_encode_failed {
-        let multilingual = photo_labels::model_is_multilingual(&worker.model);
-        match photo_embedding::encode_texts(state, &photo_labels::prompts(multilingual)).await {
-            Ok((_, vectors)) if vectors.iter().all(Option::is_some) => {
-                worker.label_vectors =
-                    Some(vectors.into_iter().map(Option::unwrap_or_default).collect());
-                tracing::info!(
-                    count = photo_labels::LABELS.len(),
-                    multilingual,
-                    "encoded the photo label vocabulary"
-                );
-            }
-            Ok(_) => {
-                worker.label_encode_failed = true;
-                tracing::warn!("photo label vocabulary encode returned empty vectors");
-            }
-            Err(error) => {
-                worker.label_encode_failed = true;
-                tracing::warn!(%error, "photo label vocabulary could not be encoded");
-            }
-        }
-    }
-    let Some(label_vectors) = worker.label_vectors.as_ref() else {
-        return;
-    };
-    let scored = photo_labels::score_labels(
-        embedding,
-        label_vectors,
-        LOGIT_SCALE,
-        worker.min_prob,
-        LABELS_PER_ASSET,
-    );
-    let owned: Vec<(String, f32)> = scored
-        .iter()
-        .map(|(key, score)| ((*key).to_string(), *score))
-        .collect();
-    let store = state.photo_store.clone();
-    let write = tokio::task::spawn_blocking(move || {
-        let borrowed: Vec<(&str, f32)> = owned
-            .iter()
-            .map(|(key, score)| (key.as_str(), *score))
-            .collect();
-        store.replace_asset_labels(ino, &borrowed)
-    })
-    .await;
-    if let Ok(Err(error)) = write {
-        tracing::warn!(ino, %error, "photo labels could not be stored");
-    }
-}
-
 async fn rebuild_text(state: &Arc<ApiState>, ino: i64) -> Result<(), String> {
     let store = state.photo_store.clone();
     tokio::task::spawn_blocking(move || match store.search_text_for_asset(ino) {
@@ -373,13 +299,9 @@ async fn forget(
     file_uuid: &str,
 ) -> Result<(), String> {
     let store = state.photo_store.clone();
-    let sqlite = tokio::task::spawn_blocking(move || {
-        let text = store.delete_search_text(ino);
-        let labels = store.replace_asset_labels(ino, &[]);
-        text.and(labels)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    let sqlite = tokio::task::spawn_blocking(move || store.delete_search_text(ino))
+        .await
+        .map_err(|error| error.to_string())?;
     // Qdrant is best-effort relative to SQLite: an orphan point is invisible
     // (its asset no longer resolves) where a missing SQLite delete is not.
     let vector = qdrant::delete_by_filter(

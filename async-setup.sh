@@ -361,7 +361,9 @@ SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
 PHOTO_IMAGE_EMBEDDING_MODEL|cba|google/siglip2-base-patch16-256|画像埋め込みモデル (検索と類似判定で共用。多言語。変えたら全件索引し直す)
 PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの読み込みで trust_remote_code を許すか
-PHOTO_LABEL_MIN_PROB|cb|0.15|ゼロショットラベルを付ける最小確率
+PHOTO_SEARCH_CLIP_MIN_SCORE|cb|0.06|写真検索で画像ベクトルの「当たり」とみなす最小コサイン (下げると緩く、上げると厳しく)
+PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO|cb|1.5|写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす)
+PHOTO_SEARCH_TEXT_MIN_SCORE|cb|0.52|写真検索でキャプション/OCR の「当たり」とみなす最小コサイン
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
 PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)

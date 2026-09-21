@@ -33,7 +33,6 @@ export interface PhotoSearchFilters {
   selectedPersonIds: number[];
   personMatch: 'any' | 'all';
   selectedClusterId: number | '';
-  selectedLabels: string[];
 }
 
 /**
@@ -59,11 +58,6 @@ export const buildPhotoSearchPayload = (
     payload.person_match = filters.personMatch;
   }
   if (filters.selectedClusterId) payload.cluster_ids = [filters.selectedClusterId];
-  if (filters.selectedLabels.length > 0) {
-    payload.labels = filters.selectedLabels;
-    // チップは絞り込みではなく「どれかに当たる」選び方なので OR。
-    payload.label_match = 'any';
-  }
   return payload;
 };
 
@@ -119,9 +113,9 @@ export const timecodeLabel = (milliseconds: number | null | undefined) => {
 /**
  * 検索が**絵で**当てた動画の時刻 (ミリ秒)、無ければ null。
  *
- * `media_type` まで見るのは、この型が検索応答以外 (タイムライン、アルバム、
- * 「似た写真」) でも使い回されていて、そちらのサーバー経路は `match_frame_ms`
- * を知らないため。0 は「先頭のキーフレームが当たった」という**正しい値**なので、
+ * `media_type` まで見るのは、この型が検索応答以外 (タイムライン、アルバム) でも
+ * 使い回されていて、そちらのサーバー経路は `match_frame_ms` を知らないため。
+ * 0 は「先頭のキーフレームが当たった」という**正しい値**なので、
  * 有無の判定に真偽値を使わず null で分ける。
  */
 export const matchFrameMs = (asset: PhotoAsset): number | null => {

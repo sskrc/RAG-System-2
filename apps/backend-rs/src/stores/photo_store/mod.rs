@@ -207,10 +207,6 @@ pub struct PhotoAssetQuery {
     /// set; the caller keeps its own ordering, since SQL returns rows in the
     /// view's order and not the fusion's.
     pub inos: Vec<i64>,
-    /// Zero-shot label keys (`common::photo_labels`). Several labels are OR
-    /// unless `label_match_all`.
-    pub labels: Vec<String>,
-    pub label_match_all: bool,
     pub camera: Option<String>,
     pub cameras: Vec<String>,
     pub camera_match_all: bool,
@@ -672,62 +668,6 @@ mod tests {
     }
 
     #[test]
-    fn labels_filter_a_listing_and_are_counted_per_key() {
-        let fx = fixture();
-        fx.seed(test_asset_upsert("uuid-r1", 61, "r1.jpg")).unwrap();
-        fx.seed(test_asset_upsert("uuid-r2", 62, "r2.jpg")).unwrap();
-        fx.seed(test_asset_upsert("uuid-x", 63, "x.jpg")).unwrap();
-        fx.store.replace_asset_labels(61, &[("receipt", 0.9), ("document", 0.4)]).unwrap();
-        fx.store.replace_asset_labels(62, &[("receipt", 0.7)]).unwrap();
-        fx.store.replace_asset_labels(63, &[("cat", 0.8)]).unwrap();
-
-        let receipts = fx
-            .store
-            .list_assets(PhotoAssetQuery {
-                labels: vec!["receipt".to_string()],
-                limit: 10,
-                ..Default::default()
-            })
-            .unwrap();
-        let mut ids: Vec<i64> = receipts.iter().map(|asset| asset.id).collect();
-        ids.sort_unstable();
-        assert_eq!(ids, vec![61, 62]);
-
-        // `all` means every label on the same photo, not any of them.
-        let both = fx
-            .store
-            .list_assets(PhotoAssetQuery {
-                labels: vec!["receipt".to_string(), "document".to_string()],
-                label_match_all: true,
-                limit: 10,
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(both.len(), 1);
-        assert_eq!(both[0].id, 61);
-
-        let counts = fx
-            .store
-            .label_counts(
-                None,
-                AssetVisibilityFilter {
-                    unrestricted: true,
-                    uid: 0,
-                    physical_storage_bypass: false,
-                },
-            )
-            .unwrap();
-        assert_eq!(counts.first().map(|(key, count)| (key.as_str(), *count)), Some(("receipt", 2)));
-
-        // Rescoring replaces the whole set rather than merging into it.
-        fx.store.replace_asset_labels(61, &[("cat", 0.6)]).unwrap();
-        assert_eq!(
-            fx.store.labels_for_asset(61).unwrap(),
-            vec![("cat".to_string(), 0.6_f32)]
-        );
-    }
-
-    #[test]
     fn restricting_to_a_candidate_set_still_applies_the_other_filters() {
         let fx = fixture();
         let mut canon = test_asset_upsert("uuid-c", 71, "c.jpg");
@@ -783,8 +723,12 @@ mod tests {
             "uuid-a".to_string(),
         ];
         // Rank order is the product here, and the RAG collection also holds
-        // documents that map to no asset.
-        assert_eq!(fx.store.inos_for_file_uuids(&order).unwrap(), vec![82, 81]);
+        // documents that map to no asset — the gap stays in place because the
+        // caller has a score lined up against each slot.
+        assert_eq!(
+            fx.store.inos_for_file_uuids_in_order(&order).unwrap(),
+            vec![Some(82), None, Some(81)]
+        );
     }
 
     #[test]

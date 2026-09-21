@@ -264,8 +264,6 @@ pub(super) fn system_prompt(
         - photo_search では異なるカテゴリ（画像内容・人物・カメラ・場所・日時）をANDで組み合わせます。同じカテゴリのOR条件は配列と *_match=any、AND条件は配列と *_match=all を使ってください。\n\
         - photo_search の query/queries には「船の前」「ピースしている」など画像内容だけを入れ、人物名は people、カメラは cameras、地名・施設名は places、撮影範囲は date_from/date_to に分けてください。\n\
         - 例: nubia Z80 Ultraで千葉県にて佐藤と鈴木が船の前でピースしている画像は、photo_search の people=[佐藤,鈴木], people_match=all, cameras=[nubia Z80 Ultra], places=[千葉県], queries=[船の前,ピースしている], query_match=all とします。\n\
-        - 「レシート」「スクリーンショット」「夜景」のような被写体の種類は photo_search の labels で絞れます。画像から自動判定済みなので、同じことを query に書くより確実です。\n\
-        - 「これに似た写真」「同じ場所の別カット」のように基準の 1 枚があるときは find_similar_photos に path か asset_id を渡してください。言葉にしにくい被写体でも探せます。\n\
         - 画像を高解像度化したい場合は image_upscale を使ってください。使える model_id は次の候補だけです: {image_upscale_models}\n\
         - image_upscale の output_path は / から始まる仮想パスを指定できます。保存先を変えるときに使い、save_to_storage=true のときだけ有効です。ディレクトリを指定した場合は自動生成名で保存します。\n\
         - 画像添付がある場合は添付画像の内容を踏まえて応答してください。\n\

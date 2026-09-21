@@ -441,10 +441,6 @@ pub async fn start_api_server(
             "/api/v1/internal/photos/search",
             post(photos::search_unified::search_photos),
         )
-        .route(
-            "/api/v1/internal/photos/labels",
-            get(photos::search_unified::list_labels),
-        )
         .route("/api/v1/internal/photos/summary", get(photos::get_summary))
         .route(
             "/api/v1/internal/photos/albums",
@@ -496,10 +492,6 @@ pub async fn start_api_server(
             get(photos::search_unified::caption_frames),
         )
         .route("/api/v1/internal/photos/assets/:id", get(photos::get_asset))
-        .route(
-            "/api/v1/internal/photos/assets/:id/similar",
-            get(photos::search_unified::similar_assets),
-        )
         .route(
             "/api/v1/internal/photos/assets/:id/preview",
             get(photos::preview_asset),

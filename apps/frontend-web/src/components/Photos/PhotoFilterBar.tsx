@@ -19,9 +19,7 @@ export interface PhotoCameraOption {
  *  ペイロード生成 (`buildPhotoSearchPayload`)、SSE 差分の再判定
  *  (`assetFilterSnapshot`)、イベント購読のスコープ (`photoEventQuery`) が
  *  同じ値を読むため。ここで閉じるのは「開いている / フォーカスされている」
- *  という表示だけの状態。
- *  `selectedLabels` の UI はこのバーの外 (`PhotoLabelChips`) にあるが、値は
- *  同じ入れ物に置く — 条件クリアが 1 か所で済み、ペイロードも 1 つで済む。 */
+ *  という表示だけの状態。 */
 export interface PhotoFilterValues {
   query: string;
   camera: string;
@@ -31,7 +29,6 @@ export interface PhotoFilterValues {
   selectedPersonIds: number[];
   personMatch: 'any' | 'all';
   selectedClusterId: number | '';
-  selectedLabels: string[];
 }
 
 type SearchPersonFilterOption =
@@ -70,7 +67,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
     selectedPersonIds,
     personMatch,
     selectedClusterId,
-    selectedLabels,
   } = values;
   const [cameraInputFocused, setCameraInputFocused] = useState(false);
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
@@ -439,7 +435,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || selectedLabels.length > 0) && (
+          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
             <button
               onClick={() => onChange({
                 query: '',
@@ -450,7 +446,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 selectedPersonIds: [],
                 personMatch: 'any',
                 selectedClusterId: '',
-                selectedLabels: [],
               })}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}

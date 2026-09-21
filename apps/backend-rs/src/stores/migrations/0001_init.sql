@@ -297,17 +297,6 @@ CREATE TABLE photo_asset_frames (
     PRIMARY KEY (ino, frame_ms)
 ) WITHOUT ROWID;
 
--- Zero-shot labels scored against a fixed vocabulary with the same image
--- vector the search uses (no vision model). `ino` matches photo_assets.ino.
--- Rows are rewritten wholesale per asset, so there is no per-row timestamp.
-CREATE TABLE photo_asset_labels (
-    ino       INTEGER NOT NULL REFERENCES photo_assets(ino) ON DELETE CASCADE,
-    label_key TEXT    NOT NULL,
-    score     REAL    NOT NULL,
-    PRIMARY KEY (ino, label_key)
-) WITHOUT ROWID;
-CREATE INDEX idx_photo_asset_labels_label ON photo_asset_labels(label_key, ino);
-
 -- The lexical half of photo search: filename, path, place, camera, people,
 -- caption and OCR text for one asset, pre-tokenised by common::text_tokens
 -- (CJK character bigrams, Latin words whole) and joined by spaces.

@@ -250,7 +250,6 @@ describe('buildPhotoSearchPayload', () => {
         selectedPersonIds: [],
         personMatch: 'any',
         selectedClusterId: '',
-        selectedLabels: [],
     };
 
     it('sends only the page for a tab with no filters', () => {
@@ -278,7 +277,6 @@ describe('buildPhotoSearchPayload', () => {
             selectedPersonIds: [7, 9],
             personMatch: 'all',
             selectedClusterId: 3,
-            selectedLabels: ['cat', 'night_view'],
         })).toEqual({
             limit: PHOTO_PAGE_SIZE,
             query: '猫',
@@ -289,8 +287,6 @@ describe('buildPhotoSearchPayload', () => {
             person_ids: [7, 9],
             person_match: 'all',
             cluster_ids: [3],
-            labels: ['cat', 'night_view'],
-            label_match: 'any',
         });
     });
 
