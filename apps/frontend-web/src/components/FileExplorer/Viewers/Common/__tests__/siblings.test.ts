@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     ASSET_REFERENCE_BASE,
     createAssetResolver,
+    referenceDirectoryBase,
     isResolvedAssetUrl,
     normalizeAssetReference,
     normalizeChildrenListing,
@@ -84,6 +85,19 @@ describe('normalizeAssetReference', () => {
         expect(normalizeAssetReference('   ')).toBeNull();
         expect(normalizeAssetReference('#anchor')).toBeNull();
         expect(normalizeAssetReference('./')).toBeNull();
+    });
+});
+
+describe('referenceDirectoryBase', () => {
+    it('carries the folder of a nested file, so its own references resolve', () => {
+        expect(referenceDirectoryBase('mats/model.mtl')).toBe(`${ASSET_REFERENCE_BASE}mats/`);
+        expect(referenceDirectoryBase('model.mtl')).toBe(ASSET_REFERENCE_BASE);
+        expect(referenceDirectoryBase('a\\b\\model.mtl')).toBe(`${ASSET_REFERENCE_BASE}a/b/`);
+    });
+
+    it('round-trips through the normalizer back to the model folder', () => {
+        const requested = `${referenceDirectoryBase('mats/model.mtl')}../textures/body.png`;
+        expect(normalizeAssetReference(requested)).toBe('textures/body.png');
     });
 });
 

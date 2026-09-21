@@ -73,6 +73,22 @@ export const fetchSiblingIndex = async (
 export const ASSET_REFERENCE_BASE = 'rag-asset:/';
 
 /**
+ * The base to hand a loader that is about to read a *nested* file: the
+ * references inside `mats/model.mtl` are relative to `mats/`, not to the model
+ * that named it. Prefixing the sentinel with that folder makes the reference
+ * arrive as `rag-asset:/mats/../textures/body.png`, which normalizes back to
+ * `textures/body.png` - still relative to the file the resolver is based on.
+ */
+export const referenceDirectoryBase = (reference: string) => {
+    const directory = (reference || '')
+        .replace(/\\/g, '/')
+        .split('/')
+        .slice(0, -1)
+        .join('/');
+    return directory ? `${ASSET_REFERENCE_BASE}${directory}/` : ASSET_REFERENCE_BASE;
+};
+
+/**
  * A reference as written inside a document (`tex\body.png`, `"./maps/a.jpg?v=2"`,
  * `rag-asset:/../tex/x.png`) reduced to a clean relative path, or `null` when
  * there is nothing for us to resolve (empty, already a URL, external).

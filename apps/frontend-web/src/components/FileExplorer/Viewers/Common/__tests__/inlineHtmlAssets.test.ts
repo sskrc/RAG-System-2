@@ -147,6 +147,25 @@ describe('inlineHtmlAssets', () => {
         expect(out).toBe('<img src="data:image/png;base64,AAAA"><img src="b.png">');
     });
 
+    it('fetches a file once however many places name it', async () => {
+        const fetched: string[] = [];
+        const out = await inlineHtmlAssets({
+            html: '<link rel="stylesheet" href="css/site.css"><div style="background:url(css/bg.png)"></div>',
+            resolveUrl,
+            fetchAsset: async (url) => {
+                fetched.push(url);
+                if (url.endsWith('site.css')) {
+                    return asset('data:text/css;base64,x', 20, 'i{background:url(bg.png)}', 'text/css');
+                }
+                return asset('data:image/png;base64,DDDD', 3);
+            },
+        });
+        // css/bg.png is named by the stylesheet (as `bg.png`) and by the inline
+        // style (as `css/bg.png`); both resolve to one URL.
+        expect(fetched.filter((url) => url.includes('bg.png'))).toHaveLength(1);
+        expect(out).toContain('style="background:url(data:image/png;base64,DDDD)"');
+    });
+
     it('leaves a reference alone when the asset is not there', async () => {
         const out = await inlineHtmlAssets({
             html: '<img src="gone.png">',

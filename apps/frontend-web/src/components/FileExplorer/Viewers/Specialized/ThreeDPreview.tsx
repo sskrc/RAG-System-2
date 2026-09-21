@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
-import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
+import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -482,7 +482,10 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             if (mtlUrl === ref) continue;
                             try {
                                 const mtlLoader = new MTLLoader(assetManager());
-                                mtlLoader.setResourcePath(ASSET_REFERENCE_BASE);
+                                // `map_Kd ../textures/body.png` inside
+                                // `mats/model.mtl` is relative to `mats/`, so
+                                // the base carries that folder.
+                                mtlLoader.setResourcePath(referenceDirectoryBase(ref));
                                 const materials = await new Promise<any>((resolve, reject) => {
                                     mtlLoader.load(mtlUrl, resolve, undefined, reject);
                                 });

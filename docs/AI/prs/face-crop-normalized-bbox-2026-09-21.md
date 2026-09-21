@@ -1,6 +1,6 @@
 # 顔の箱を画像に対する比率で持つようにした (2026-09-21)
 
-調査: [research/open/face-crop-scale-2026-09-21.md](../research/open/face-crop-scale-2026-09-21.md)
+調査: [research/open/face-crop-scale-2026-09-21.md](../research/done/face-crop-scale-2026-09-21.md)
 
 顔アバターに顔ではなく壁や床が出ていた。検出器が返す箱は**検出に使った縮小画像のピクセル**、
 切り抜きは**原寸の画像**に対して行われるので、縮尺のぶんだけ位置も大きさもずれていた。
@@ -12,14 +12,14 @@
 
 ## 変えたところ
 
-### [face_worker.py](../../apps/ai-worker/face_worker.py) — 検出時に比率へ直す
+### [face_worker.py](../../../apps/ai-worker/face_worker.py) — 検出時に比率へ直す
 
 `_normalized_bbox` を追加し、`detect_faces` (insightface) と `_detect_faces_opencv_fallback`
 の両方がこれを通してから返すようにした。割る相手は**検出に渡した画像そのものの寸法**なので、
 backend の縮小も `_prepare_face_image` の `draft` も、動画フレームの `scale` も一括で吸収できる。
 画像の外へはみ出した箱は縁で切り、潰れたら (幅か高さが 0) その顔を落とす。
 
-### [preview.rs `generate_face_thumbnail_data`](../../apps/backend-rs/src/api/photos/preview.rs) — 比率だけを受ける
+### [preview.rs `generate_face_thumbnail_data`](../../../apps/backend-rs/src/api/photos/preview.rs) — 比率だけを受ける
 
 これまでは `max_coord <= 1.5` なら比率・そうでなければピクセル、という推測で分岐していた。
 1536 px 空間の座標は 1.5 を超えるので、必ず「原寸のピクセル」と誤判定される分岐だった。
@@ -41,15 +41,17 @@ backend の縮小も `_prepare_face_image` の `draft` も、動画フレーム�
   この呼び出しは**原寸をそのまま**渡している (backend 経由の縮小なし) ので、
   `draft` で縮んでも比率が変わらないことも同時に確かめられている。
 
-## dev でやったこと
+## dev で確かめたこと
 
 古い行はピクセル座標のままで直しようがないので、顔を持つ 55 件の
 `photo_index_status` を `metadata` に戻し、`photo-face-thumbnails` の古い切り抜きを消した。
-`apply_index_result` は索引のたびにその資産の顔を全削除して入れ直すので、
-再索引が回れば行も切り抜きも入れ替わる。
+`apply_index_result` は索引のたびにその資産の顔を全削除して入れ直すので、再索引で行も切り抜きも入れ替わる。
 
-## 残り
+再索引が流れたあと (GPU グループのスロット `gpu1` を `rag-index-worker` が持っていたので順番待ちが入った):
 
-再索引そのものは GPU グループのスロット (`gpu1`) を `rag-index-worker` が持っている間は
-順番待ちになる。既定の挙動なので、空き次第 131 件の face タスクが流れる。
-**実画面のアバターまでは未確認** — ここだけ残っている。
+- `photo_asset_faces` は 295 行になり、**最大値が 0.957** = 全行が比率。1 を超える行は残っていない。
+- `GET /api/v1/internal/photos/faces/:id/thumbnail` が返す 192×192 を実際に目で見た。
+  静止画 3 件 (4096×3072 / 3072×4096) と動画 1 件
+  (`【CeVIO AI】…【VoiSonaトーク】.webm` 1920×1080) のいずれも顔が中央に収まっている。
+  **動画は別経路** (`extract_video_keyframes` の縮小フレームで検出 → 切り抜きは ffmpeg で
+  原寸フレームを取り直す) なので、比率が経路をまたいで効くこともここで確認できた。

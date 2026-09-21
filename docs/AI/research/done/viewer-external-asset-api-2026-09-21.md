@@ -2,7 +2,7 @@
 
 `ThreeDPreview` / `MMDPreview` / `X3dPreview` が、モデルファイルの中に書かれた外部参照
 (テクスチャ・`.mtl`・`.bin`・`.sym`) を解決するときに叩いている API の調査。**修正方針は
-`plan/open/viewer-relative-asset-resolution-2026-09-21.md` に分けて書いた。**
+`plan/done/viewer-relative-asset-resolution-2026-09-21.md` に分けて書いた。**
 
 ## 結論
 
@@ -39,11 +39,17 @@
 `buildChildrenUrl` ([fileUrls.ts:49](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Common/fileUrls.ts#L49)) は
 認証時 `metadata/:ino/children`、共有時 `shares/:token/content?uuid=<dir>` を返す。
 
-1. **共有リンクでは再帰できない。** `file_uuid` は blob の id
-   ([metadata_store_sqlite.rs:245](../../../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L245) の
-   `i.blob_id`) なので、**ディレクトリには uuid が無い**。共有の一覧は inode id を返さないため、
-   サブフォルダを指す手段が一つも無い。`tex/` に入っているテクスチャは原理的に解決不能で、
-   いま入っているのは「共有フォルダ直下だけ解決する」縮退動作 (remaining.md §35)。
+1. **共有リンクでは再帰できない。** 共有の一覧は `{name, is_dir, file_uuid}` で
+   **inode id を返さない**。MMD の再帰はサブフォルダを `item.ino` で辿るので、
+   共有では 1 階層目で止まる。`tex/` のテクスチャは出ない (remaining.md §35 の縮退動作)。
+
+   > **訂正 (2026-09-21, dev で実測)**: remaining.md §35 の「ディレクトリに uuid も無いため
+   > 再帰不可」は**不正確**。`file_uuid` は blob の id
+   > ([metadata_store_sqlite.rs:245](../../../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L245)
+   > の `i.blob_id`) だが、**ディレクトリにも付いている** (`mkdir` が `new_inode` に uuid を渡す。
+   > dev で `metadata/uuid/<textures の uuid>` が 200 で Directory を返す)。共有の一覧もそれを
+   > 返しているので、**uuid を辿る作りに直せば再帰はできた**。原理的な壁ではなくフロントの作りの
+   > 問題で、直したとしてもフォルダごとに 1 リクエストと下の 3. の重さがそのまま掛かる。
 2. **階層が深いと諦める。** MMD の再帰は `depth > 3` で打ち切り
    ([MMDPreview.tsx:108](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MMDPreview.tsx#L108))。
    PMX は `tex/`, `spa/`, `toon/` を掘るので 3 では足りないことがある。

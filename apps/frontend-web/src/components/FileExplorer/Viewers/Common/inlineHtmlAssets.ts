@@ -162,19 +162,25 @@ export const inlineHtmlAssets = async ({
     maxAssets = DEFAULT_MAX_ASSETS,
 }: InlineHtmlAssetsOptions): Promise<string> => {
     const replacements = new Map<string, string>();
+    // Keyed by resolved URL, so the same file named from two places - a
+    // stylesheet's `url(bg.png)` and an inline `style="url(css/bg.png)"` - is
+    // fetched and counted once.
+    const loaded = new Map<string, InlinedAsset | null>();
     let remainingBytes = maxTotalBytes;
     let remainingAssets = maxAssets;
 
     const load = async (reference: string, wantText: boolean): Promise<InlinedAsset | null> => {
-        if (remainingAssets <= 0) return null;
         if (!normalizeAssetReference(reference)) return null;
         const url = resolveUrl(reference);
         if (url === reference) return null;
+        if (loaded.has(url)) return loaded.get(url) ?? null;
+        if (remainingAssets <= 0) return null;
         remainingAssets -= 1;
         const asset = await fetchAsset(url, wantText);
-        if (!asset || asset.bytes > remainingBytes) return null;
-        remainingBytes -= asset.bytes;
-        return asset;
+        const usable = asset && asset.bytes <= remainingBytes ? asset : null;
+        if (usable) remainingBytes -= usable.bytes;
+        loaded.set(url, usable);
+        return usable;
     };
 
     for (const reference of collectHtmlReferences(html)) {

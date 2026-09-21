@@ -1,6 +1,6 @@
 # 外部参照は「基準ファイル + 相対パス」1 本で解決する (2026-09-21)
 
-調査: [research/open/viewer-external-asset-api-2026-09-21.md](../../research/open/viewer-external-asset-api-2026-09-21.md)
+調査: [research/done/viewer-external-asset-api-2026-09-21.md](../../research/done/viewer-external-asset-api-2026-09-21.md)
 
 ## 方針
 
@@ -79,10 +79,14 @@
 ### 段 4 — 配線の撤去と実機検証
 
 - [x] 使われなくなった `parentIno` prop を Registry まで遡って撤去 (Ecad は残る)
-- [ ] 無認証 dev + CDP で 5 本: 分離 `gltf` / `obj` + `mtl` + `textures/` / `3ds` /
-      `pmx` (`tex/` 深さ 4) / 同じものを共有リンクで。
-      **ネットワークログに `/api/fs/files/<相対パス>` 形の 404 が 0 件**であることを見る
-- [ ] `remaining.md` §35 の mmd 縮退動作の項目を落とす
+- [x] 無認証 dev + CDP で **分離 `gltf`** (`scene.bin` + `textures/body.png`) /
+      **`obj` + `mats/model.mtl` + `../textures/body.png`** / **`md`** / **`html`** を、
+      **認証と共有リンクの両方**で確認 (2026-09-21)。`relative?path=` は全部 200 で、
+      `/api/fs/files/<相対パス>` 形の 404 は 0 件。OBJ はテクスチャの赤 (160,0,10) が
+      実描画に出た。手順は prs/viewer-relative-asset-resolution-2026-09-21.md
+- [ ] `3ds` と `pmx` (`tex/` 深さ 4) は実ファイルが無く**未確認**。経路は他と同じ
+      (`assetManager()` + sentinel resourcePath) なので、実物が入ったときに見る
+- [x] `remaining.md` §35 の mmd 縮退動作の記述を落とした
 
 ### 段 5 — HTML / Markdown プレビューも同じ穴
 
@@ -109,7 +113,9 @@
       `<style>` の `url()` を解決器で引いて data: に埋め込む。取得した CSS の中の `url()` も
       1 段だけ解決する。**合計サイズと件数に上限** (X3D の 20MB を踏襲)
 - [x] `TextEditor` の HTML 面を埋め込み済み srcDoc に差し替え (埋め込み中は元の srcDoc を表示)
-- [ ] `md` と `html` の両方を、認証・共有リンクの両方で実機確認
+- [x] `md` と `html` の両方を、認証・共有リンクの両方で実機確認 (2026-09-21)。
+      markdown は画像が出てリンクはリンクのまま、HTML は `<link>` の CSS とその中の
+      `url()`、インライン `style` の `url()` まで data: で入った
 
 ## 採らなかった案
 

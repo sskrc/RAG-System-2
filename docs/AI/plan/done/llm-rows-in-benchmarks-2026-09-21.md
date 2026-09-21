@@ -29,13 +29,13 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | `StartupBenchmarkItem` に `label` を足す (省略可) | ⬜ |
-| 2 | `resolve_ollama_config` → `resolve_llm_configs`: Ollama 行を全部、`chat_default` を先頭に | ⬜ |
-| 3 | `seed_snapshot` / 実行ループを行ごとに。openai 行は対象外、候補 0 なら理由付きの無効項目 1 つ | ⬜ |
-| 4 | 計測後に `keep_alive: 0` でアンロード | ⬜ |
-| 5 | フロント: `label` 優先表示 (BenchmarkCard と Dashboard の 2 か所)、`llm:` キーを tokens/sec の性能段に対応付け | ⬜ |
-| 6 | `cargo test --lib` / `cargo check` / フロント型検査 | ⬜ |
-| 7 | 実機: dev に 2 本目の Ollama 行 (llava:7b) を足して**両方**がベンチマークに出ること、`openai` 行 (llama-server) が**死活監視だけ**に出ることを確認し、設定を元に戻す | ⬜ |
+| 1 | `StartupBenchmarkItem` に `label` を足す (省略可) | ✅ |
+| 2 | `resolve_ollama_config` → `resolve_llm_configs`: Ollama 行を全部、`chat_default` を先頭に | ✅ |
+| 3 | `seed_snapshot` / 実行ループを行ごとに。openai 行は対象外、候補 0 なら理由付きの無効項目 1 つ | ✅ |
+| 4 | 計測後に `keep_alive: 0` でアンロード | ✅ /api/ps が空になることを確認 |
+| 5 | フロント: `label` 優先表示 (BenchmarkCard と Dashboard の 2 か所)、`llm:` キーを tokens/sec の性能段に対応付け | ✅ |
+| 6 | `cargo test --lib` / `cargo check` / フロント型検査 | ✅ cargo test 2 passed / tsc exit=0 |
+| 7 | 実機: dev に 2 本目の Ollama 行 (llava:7b) を足して**両方**がベンチマークに出ること、`openai` 行が**死活監視だけ**に出ることを確認し、設定を元に戻す | ✅ 63.70 / 61.61 tokens/sec、openai 行は services のみ |
 
 ## 検証の観点 (段 7)
 
