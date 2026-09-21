@@ -680,11 +680,11 @@
 ## バックエンドから見た Ollama のURL
 #OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 
-## 旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定) に合成するために読む
-#OLLAMA_CHAT_MODEL = "llama3.2:3b"
+## 旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
+#OLLAMA_CHAT_MODEL = "gemma4:e4b"
 
-## 旧: 同上。ollama 行をこのモデルの行 (RAG index) に合成する
-#OLLAMA_VISION_MODEL = "llava:7b"
+## 旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
+#OLLAMA_VISION_MODEL = ""
 
 ## 旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
 #OPENAI_CHAT_MODEL = ""

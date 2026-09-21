@@ -135,14 +135,13 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 **残り (実機材と実データでの判断が要る)**:
 
-- ビジョン既定 `llava:7b` は日本語キャプションの品質が低い。定義は 4 箇所に複製されている —
-  [`ai_chat/mod.rs:44`](../../../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
-  [`rag_index_worker/config.rs:19`](../../../../apps/backend-rs/src/workers/rag_index_worker/config.rs#L19)、
-  [`common/app_config.rs:88`](../../../../apps/backend-rs/src/common/app_config.rs#L88)、
-  [`bootstrap/setup.rs:377`](../../../../apps/backend-rs/src/bootstrap/setup.rs#L377)。
-  [`select_caption_model`](../../../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は
-  差し替え対応済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値があるが、既定を変えると
-  全環境で新しいモデルの pull が要るのでユーザー判断。
+- ✅ (2026-09-21) ビジョン既定は `llava:7b` をやめ、チャット既定と同じ `gemma4:e4b` 1 行にした
+  (日本語も画像も 1 モデルで足りる。`vision-model-fallback-2026-09-21.md`)。
+  残るのは既定値の文字列が
+  [`common/app_config.rs`](../../../../apps/backend-rs/src/common/app_config.rs)、
+  [`bootstrap/setup.rs`](../../../../apps/backend-rs/src/bootstrap/setup.rs)、
+  [`frontend-web/src/types/config.ts`](../../../../apps/frontend-web/src/types/config.ts)、
+  `async-setup.sh` の 4 箇所に複製されていること。1 箇所にまとめる手は入れていない。
 - Qdrant に `score_threshold` が無く常に `limit` 件返る (`grep -rn score_threshold` が 0 件)。
   加点 ([`"filename" => 0.18` など](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1103)) は
   手調整の定数で dense_score 0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。

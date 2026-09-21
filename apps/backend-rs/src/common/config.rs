@@ -395,6 +395,9 @@ pub fn migrate_legacy_llm_rows(
                 Some(legacy.openai_temperature.trim().to_string()),
             ),
         };
+        // No vision model configured (the default): the chat model captions
+        // too, so the provider keeps a single row instead of growing a second
+        // one for a model nobody asked for (vision-model-fallback-2026-09-21.md).
         let vision_model = if vision_model.is_empty() {
             chat_model.clone()
         } else {
@@ -1008,6 +1011,15 @@ mod ai_endpoint_tests {
         let mut same = legacy(LlmProvider::Ollama, LlmProvider::Ollama);
         same.ollama_vision_model = "gemma4:e4b".to_string();
         let one = llm_models(&migrate_legacy_llm_rows(rows.clone(), &same));
+        assert_eq!(one[0].model, "gemma4:e4b");
+        assert!(one[0].chat_default && one[0].caption);
+        assert_eq!(one.iter().filter(|m| m.service == "ollama").count(), 1);
+        // No vision model at all (the default): the chat model captions too,
+        // so the table stays one row per service instead of growing a second
+        // row for a model the admin never asked for.
+        let mut blank = legacy(LlmProvider::Ollama, LlmProvider::Ollama);
+        blank.ollama_vision_model = String::new();
+        let one = llm_models(&migrate_legacy_llm_rows(rows.clone(), &blank));
         assert_eq!(one[0].model, "gemma4:e4b");
         assert!(one[0].chat_default && one[0].caption);
         assert_eq!(one.iter().filter(|m| m.service == "ollama").count(), 1);

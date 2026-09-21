@@ -61,13 +61,16 @@
    (`ensure_ollama_model_available`) が **pull を始める**。llava を Ollama から削除しても
    行が残っていると再ダウンロードされる。
 
-## 気づいた穴
+## 気づいた穴と、その後
 
-- `ai_chat/openai.rs` の名前ヒント表に `gemma-3` / `gemma3` はあるが **gemma4 系が無い**。
-  llama-server 以外の OpenAI 互換サーバーで gemma4 を出すと、`/props` が無いので
-  テキスト専用扱いになり、無駄にキャプション経路へ落ちる。Ollama 経由なら影響しない。
-- 旧設定 `ollama_vision_model` (既定 `llava:7b`) は `common/config.rs` の
-  `migrate_legacy_llm_rows` が行に変換するためだけに残っている。UI からは既に消えているが、
-  既定値の文字列は `bootstrap/setup.rs` / `common/app_config.rs` / `frontend-web/src/types/config.ts`
-  / `async-setup.sh` / `docs/settings-reference.toml` に散っている (remaining.md 138 行目付近の
-  「定義は 4 箇所に複製」と同じ話)。
+- ✅ `ai_chat/openai.rs` の名前ヒント表に gemma4 系が無かった (llama-server 以外の OpenAI 互換
+  サーバーで gemma4 を出すとテキスト専用扱いになる)。`gemma-4` / `gemma4` を足した。
+- ✅ **dev で llava の行が勝手に出ていたのはこれが原因だった。** dev の設定 DB には
+  `ai_endpoints` が保存されておらず、旧設定 `ollama_chat_model=gemma4:e4b` と
+  `ollama_vision_model=llava:7b` (既定値) から `migrate_legacy_llm_rows` が毎回 2 行を
+  合成していた。`OLLAMA_VISION_MODEL` の既定を空にし (空 = チャットモデルが兼ねる)、
+  `OLLAMA_CHAT_MODEL` の既定を `gemma4:e4b` に変えて 1 行にした
+  (`prs/vision-default-single-row-2026-09-21.md`)。
+- ⬜ 既定値の文字列が `common/app_config.rs` / `bootstrap/setup.rs` /
+  `frontend-web/src/types/config.ts` / `async-setup.sh` の 4 箇所に複製されているのは
+  そのまま (remaining.md 8)。

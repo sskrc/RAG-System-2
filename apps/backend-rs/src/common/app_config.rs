@@ -101,8 +101,10 @@ impl Default for AppConfig {
             ai_index_batch_size: DEFAULT_AI_INDEX_BATCH_SIZE,
             ai_endpoints: default_ai_endpoints_json(),
             external_services: default_external_services_json(),
-            ollama_chat_model: "llama3.2:3b".to_string(),
-            ollama_vision_model: "llava:7b".to_string(),
+            ollama_chat_model: "gemma4:e4b".to_string(),
+            // Empty = the chat model captions too, so the default table is one
+            // row. Only a different vision model splits off a second row.
+            ollama_vision_model: String::new(),
             openai_chat_model: String::new(),
             openai_vision_model: String::new(),
             openai_temperature: default_openai_temperature(),

@@ -393,10 +393,8 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .unwrap_or(DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS),
         ollama_chat_model: cfg
             .ollama_chat_model
-            .unwrap_or_else(|| "llama3.2:3b".to_string()),
-        ollama_vision_model: cfg
-            .ollama_vision_model
-            .unwrap_or_else(|| "llava:7b".to_string()),
+            .unwrap_or_else(|| "gemma4:e4b".to_string()),
+        ollama_vision_model: cfg.ollama_vision_model.unwrap_or_default(),
         openai_chat_model: cfg.openai_chat_model.unwrap_or_default(),
         openai_vision_model: cfg.openai_vision_model.unwrap_or_default(),
         openai_temperature: cfg

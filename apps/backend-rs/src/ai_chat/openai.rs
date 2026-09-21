@@ -19,6 +19,7 @@ fn model_name_suggests_vision(model: &str) -> bool {
         "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4", "gemini", "claude", "pixtral", "llava",
         "-vl", "vl-", "vision", "gemma-3", "gemma3", "mistral-small", "minicpm-v", "moondream",
         "internvl", "idefics", "smolvlm", "qwen3-vl", "qwen2.5-vl", "llama-4", "llama4",
+        "gemma-4", "gemma4",
         "bonsai",
     ]
     .iter()

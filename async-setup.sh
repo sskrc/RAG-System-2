@@ -381,8 +381,8 @@ OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|ca|1|Ollama のクラウド機能を無効化
 OLLAMA_BASE_URL|cba|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
-OLLAMA_CHAT_MODEL|cba|llama3.2:3b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定) に合成するために読む
-OLLAMA_VISION_MODEL|cba|llava:7b|旧: 同上。ollama 行をこのモデルの行 (RAG index) に合成する
+OLLAMA_CHAT_MODEL|cba|gemma4:e4b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
+OLLAMA_VISION_MODEL|cba||旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
 OPENAI_CHAT_MODEL|cb||旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
 OPENAI_VISION_MODEL|cb||旧: 同上 (RAG index の行)
 OPENAI_TEMPERATURE|cb|0.2|旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
