@@ -413,7 +413,10 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 - [ ] 共有リンクでの 13 ビューアの実機動作 (psd / xcf / xbm / xpm / netpbm / dds / tga / torrent /
       url / x3d / sqlite / mmd / font)。特に **mmd は共有時にサブディレクトリのテクスチャを解決
       できない** (share の children 一覧は inode を返さず、ディレクトリに uuid も無いため再帰不可)。
-      **共有フォルダ直下のテクスチャのみ解決する縮退動作**にしてある
+      **共有フォルダ直下のテクスチャのみ解決する縮退動作**にしてある。
+      → 3D ビューア全般の外部参照解決の問題として調査した
+      ([viewer-external-asset-api-2026-09-21.md](viewer-external-asset-api-2026-09-21.md) /
+      方針 [viewer-relative-asset-resolution-2026-09-21.md](../../plan/open/viewer-relative-asset-resolution-2026-09-21.md))
 - [ ] 共有リンクでの `.ipynb` (`useFileUrls()` 経由に修正済み)
 - [x] light テーマの実描画: サイドバー / ダッシュボード / 写真ビュー / AIChat / ログ / 設定を
       1600×1000 と 420×860 の両方で撮影し、実 DOM のコントラストと実ポインタのホバーを測った

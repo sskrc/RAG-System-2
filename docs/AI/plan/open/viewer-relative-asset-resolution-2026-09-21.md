@@ -1,0 +1,94 @@
+# 外部参照は「基準ファイル + 相対パス」1 本で解決する (2026-09-21)
+
+調査: [research/open/viewer-external-asset-api-2026-09-21.md](../../research/open/viewer-external-asset-api-2026-09-21.md)
+
+## 方針
+
+外部参照 (テクスチャ / `.mtl` / `.bin` / `.sym`) の解決を、**ディレクトリ一覧 API + 名前表**から
+**「基準ファイルの uuid + そこからの相対パス」を 1 リクエストで引く API**に置き換える。
+モデルの中に書かれている情報 (`tex/body.png`) をそのまま API に渡す形なので、
+フロントに名前表も再帰も深さ上限も要らなくなる。
+
+共有側には**この形がすでにある** (`?path=` の段歩き、段ごとの `check_visible`)。
+足りないのは「認証側の同じ API」と「共有側で基準を共有ルートではなくモデル自身にできること」の 2 つだけ。
+
+| 経路 | いま | 変更後 |
+| --- | --- | --- |
+| 認証 | `metadata/:ino/children` を列挙 → 名前表 → `files/:uuid` | `files/:uuid/relative?path=tex/body.png` (新設) |
+| 共有 | `shares/:token/content?uuid=<dir>` を列挙 → 名前表 → `content?uuid=` | `content?uuid=<model>&path=tex/body.png` (排他を解除) |
+
+得られるもの: 共有リンクでサブフォルダのテクスチャが初めて解決する / 深さ上限が消える /
+同名テクスチャの誤爆が消える / 一覧 1 回 (= フォルダ全体のメタデータ + 再帰サイズ計算) が消える /
+`parentIno` の prop 配線が要らなくなる。
+
+## 安全性の規約
+
+`..` は**許す**。PMX と OBJ/MTL は実際に `..\tex\body.png` と書くため、禁止すると解決できない。
+そのうえで封じ込めを 2 つで担保する。
+
+1. **段ごとに `check_visible`** — 既存の `resolve_shared_inode` と同じ。認証経路でも同じにするので、
+   辿れるのは「その uid にもともと見えるもの」だけ。認可は手作業規約 (`security-audit-2026-09`) のまま。
+2. **共有は最後に祖先チェーン確認** — `resolve_shared_inode_by_uuid` と同じ「親を辿ってルートに着くか」を、
+   `..` で外に出ていないことの確認として結果に掛ける。
+3. **共有ルートがファイル単体なら拒否**。単体共有は「この 1 ファイルだけ」の意思表示なので、
+   親ディレクトリからの相対解決を許すと隣のファイルが漏れる。
+
+## フロントの置き場所
+
+- `Viewers/Common/fileUrls.ts` に `buildRelativeAssetUrl(baseFileUuid, relPath, shareToken)`、
+  `ShareContext` の `useFileUrls()` に `relativeAssetUrl`。生 URL 禁止の規約
+  (`viewer-share-url-conventions`) の枠内に収める。
+- `Viewers/Common/siblings.ts` に `createAssetResolver({ baseUuid, shareToken })`。
+  `data:` / `blob:` / `http(s):` / 既解決 URL の素通しは現行の guard をそのまま持つ。
+  `\` → `/`、`#` と `?` 落とし、`%xx` デコード、`.` / `..` の字句正規化は**ここ 1 か所**だけで行う。
+- **sentinel resourcePath 方式**: ローダには `setResourcePath('rag-asset:/')` を渡し、
+  `LoadingManager.setURLModifier` で sentinel を剥がして残りを相対パスとして扱う。
+  いまの「モデルの URL に連結された文字列から元の参照を復元する」剥がし処理 (MMDPreview 310-326) が消える。
+- 一覧 API が本当に必要なのは **`EcadPreview` だけ** (`<project>-cache.lib` をパターンで探す)。
+  そこは一覧を残し、`normalizeChildrenListing` に通して共有形にも対応させる。
+  `PlaylistPreview` / `XschemPreview` は名前指定なので解決器に置き換える。
+
+## 段
+
+### 段 1 — バックエンド 2 本
+
+- [ ] `GET /api/v1/internal/files/:uuid/relative?path=...` 新設。基準 uuid の inode → 親から段歩き →
+      段ごとに `check_visible` → `get_file_content_impl` に委譲 (ETag / Range / Content-Type をそのまま継承)
+- [ ] `share_scope::resolve_inode` の `uuid` / `path` 排他を解除し、両方あるときは
+      「uuid を封じ込め確認 → その親から `path` を歩く」にする。ルートがファイル単体なら拒否
+- [ ] 歩いた結果への祖先チェーン確認を共有経路に追加
+- [ ] テスト: 深い相対パス / `..` でルート外 → 404 / 単体ファイル共有 → 拒否 / 不可視ファイル → 404 /
+      アルバム共有の合成ディレクトリ
+
+### 段 2 — フロントの解決器 1 本
+
+- [ ] `buildRelativeAssetUrl` と `useFileUrls().relativeAssetUrl`
+- [ ] `createAssetResolver` (正規化 + 素通し guard + sentinel 剥がし)。`siblings.test.ts` に
+      正規化とバックスラッシュ・`..`・同名別フォルダのケースを足す
+- [ ] `referenceCandidates` の basename 総当たりを撤去 (誤爆の元)
+
+### 段 3 — ローダ全部を manager 経由にする
+
+- [ ] `ThreeDPreview`: `gltf` (分離 `.bin` 込み) / `fbx` / `3ds` / `dae` / `vrm`、
+      `obj` は `OBJLoader` と `MTLLoader` の両方に manager と sentinel を渡す
+- [ ] `MMDPreview`: 再帰一覧と `depth > 3` 打ち切り、親 ino の引き直しを削除
+- [ ] `X3dPreview`: 取得先を解決器に変更 (sandbox iframe への data: 埋め込みはそのまま)
+- [ ] `PlaylistPreview` / `XschemPreview` を解決器に、`EcadPreview` は一覧のまま
+      `normalizeChildrenListing` 経由に
+
+### 段 4 — 配線の撤去と実機検証
+
+- [ ] 使われなくなった `parentIno` prop を Registry まで遡って撤去 (Ecad は残る)
+- [ ] 無認証 dev + CDP で 5 本: 分離 `gltf` / `obj` + `mtl` + `textures/` / `3ds` /
+      `pmx` (`tex/` 深さ 4) / 同じものを共有リンクで。
+      **ネットワークログに `/api/fs/files/<相対パス>` 形の 404 が 0 件**であることを見る
+- [ ] `remaining.md` §35 の mmd 縮退動作の項目を落とす
+
+## 採らなかった案
+
+| 案 | 却下理由 |
+| --- | --- |
+| 一覧を再帰 1 回にする (`children?recursive=3`) | 共有はディレクトリを指す手段が無いので共有リンクは直らない。木全部の転送と再帰サイズ計算も無駄 |
+| 共有の一覧にディレクトリの疑似 uuid を持たせる | `file_uuid` = blob id の不変条件を壊す。ディレクトリに blob は無い |
+| サーバでモデルを書き換えて参照を API URL にする | 形式ごとのパーサをサーバに持つことになる (フロント完結の方針に反する) |
+| モデル + 依存を zip にまとめて返す | 依存の列挙にやはり形式ごとのパーサが必要。キャッシュも効かない |
