@@ -1700,6 +1700,12 @@ pub async fn rotate_image_file(
 
     let delta_degrees = payload.delta_degrees;
     let task_read_path = read_path.clone();
+    // Every pool in the group holds the same bytes, and `rebuild_worker`
+    // decides which copy to mirror from by comparing their mtimes. This write
+    // deliberately keeps the mtime where it was, so there is no "this one is
+    // newer" for it to follow: the tag goes to each copy instead
+    // (rotate-touches-mtime-2026-09-21.md).
+    let task_mirrors = state.storage.get_mirrors_for_uuid(&uuid);
     let write_result = tokio::task::spawn_blocking(move || {
         let current = crate::common::exif_orientation::read_orientation_numeric(&task_read_path);
         let current_degrees = crate::common::exif_orientation::orientation_to_degrees(current);
@@ -1707,13 +1713,22 @@ pub async fn rotate_image_file(
             current_degrees as i32 + delta_degrees,
         );
         let new_orientation = crate::common::exif_orientation::degrees_to_orientation(new_degrees);
-        crate::common::exif_orientation::write_orientation(&task_read_path, new_orientation)
-            .map(|()| new_orientation)
+        crate::common::exif_orientation::write_orientation(&task_read_path, new_orientation)?;
+        let mut mirrors_written = true;
+        for mirror in task_mirrors.iter().filter(|path| **path != task_read_path) {
+            if let Err(error) =
+                crate::common::exif_orientation::write_orientation(mirror, new_orientation)
+            {
+                tracing::warn!(mirror = %mirror.display(), %error, "failed to rotate a mirror");
+                mirrors_written = false;
+            }
+        }
+        Ok::<_, String>((new_orientation, mirrors_written))
     })
     .await;
 
-    let new_orientation = match write_result {
-        Ok(Ok(orientation)) => orientation,
+    let (new_orientation, mirrors_written) = match write_result {
+        Ok(Ok(outcome)) => outcome,
         Ok(Err(e)) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
@@ -1733,6 +1748,7 @@ pub async fn rotate_image_file(
     let bg_inode = inode.clone();
     let bg_read_path = read_path.clone();
     let bg_orientation_string = orientation_string;
+    let bg_mirrors_written = mirrors_written;
     tokio::spawn(async move {
         if let Ok(assets) = bg_state.photo_store.list_assets_by_file_uuid(&bg_uuid) {
             for asset in assets {
@@ -1761,16 +1777,51 @@ pub async fn rotate_image_file(
             }
         }
 
+        // Two pieces of derived state are retired by hand here, because the
+        // mtime below stays put on purpose and both of them read "has the
+        // content changed?" off the `(size, mtime)` pair, which an EXIF
+        // rotation leaves exactly where it was
+        // (rotate-touches-mtime-2026-09-21.md):
+        //
+        //  - the caption, written from the picture as it was lying, and
+        //  - `rag_index_state`, whose stored pair makes the re-index this
+        //    event is about return "already indexed" without running.
+        //
+        // Dropping the caption without the second one would leave the photo
+        // with no caption at all, so they go together.
+        let _ = bg_state.media_metadata_store.delete_image_caption(&bg_uuid);
+        let _ = bg_state.metadata.clear_rag_index_state(&bg_uuid);
+
         // exiftool rewrote the storage file directly, bypassing the VFS, so mirror
-        // the new size/mtime onto the inode and broadcast the modification. This
-        // drives the frontend fs-watchers (directory listings re-render with a
-        // fresh mtime-based thumbnail version) and the background photo pipeline,
-        // like any normal edit.
+        // the new size onto the inode and broadcast the modification. This drives
+        // the frontend fs-watchers, the thumbnail worker and the background photo
+        // pipeline, like any normal edit.
+        //
+        // The mtime is left alone: a rotation changes the orientation, not the
+        // content, and stamping it would push the file to the top of an
+        // mtime-sorted listing and — for a photo with no capture time — to
+        // "today" in the timeline, which reads off `modified_at`. Nothing here
+        // needs it: the thumbnail and photo workers act on the event itself, the
+        // preview is invalidated above, and the thumbnail <img> is refreshed by
+        // the `AttributesChanged` the thumbnail worker sends once it has written
+        // one. `ctime` still moves, as it would for any attribute write.
         let mut touched = (*bg_inode).clone();
         if let Ok(fs_meta) = tokio::fs::metadata(&bg_read_path).await {
             touched.size = fs_meta.len();
         }
-        touched.mtime = std::time::SystemTime::now();
+        touched.ctime = std::time::SystemTime::now();
+        if !bg_mirrors_written {
+            // A mirror was left holding the old orientation, and with every
+            // copy's mtime equal the rebuild worker has nothing to tell them
+            // apart by. Stamping the one we did write makes it the newest, so
+            // the group heals from it — the date is worth less than the pools
+            // agreeing on what the file is.
+            let now = std::time::SystemTime::now();
+            touched.mtime = now;
+            if let Ok(handle) = std::fs::File::options().write(true).open(&bg_read_path) {
+                let _ = handle.set_times(std::fs::FileTimes::new().set_modified(now));
+            }
+        }
         let _ = bg_state.metadata.save_inode(std::sync::Arc::new(touched));
         let _ = bg_state
             .event_tx

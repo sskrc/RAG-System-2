@@ -107,7 +107,13 @@ pub fn read_orientation_numeric(path: &Path) -> u16 {
     }
 }
 
-/// Writes the numeric EXIF Orientation tag back to the original file in place.
+/// Writes the numeric EXIF Orientation tag back to the original file in place,
+/// keeping the file's modification time.
+///
+/// Rotating is a change of orientation, not of content, so the photo must not
+/// move to "today" in a listing or a timeline for having been turned upright
+/// (rotate-touches-mtime-2026-09-21.md). `-overwrite_original` rewrites the
+/// file and stamps FileModifyDate with it; `-P` puts the original one back.
 pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
     let path_str = path
         .to_str()
@@ -117,6 +123,7 @@ pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
             "-n",
             &format!("-Orientation={orientation}"),
             "-overwrite_original",
+            "-P",
             path_str,
         ])
         .output()
