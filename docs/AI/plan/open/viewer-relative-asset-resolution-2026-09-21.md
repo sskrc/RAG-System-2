@@ -62,23 +62,23 @@
 
 ### 段 2 — フロントの解決器 1 本
 
-- [ ] `buildRelativeAssetUrl` と `useFileUrls().relativeAssetUrl`
-- [ ] `createAssetResolver` (正規化 + 素通し guard + sentinel 剥がし)。`siblings.test.ts` に
+- [x] `buildRelativeAssetUrl` と `useFileUrls().relativeAssetUrl`
+- [x] `createAssetResolver` (正規化 + 素通し guard + sentinel 剥がし)。`siblings.test.ts` に
       正規化とバックスラッシュ・`..`・同名別フォルダのケースを足す
-- [ ] `referenceCandidates` の basename 総当たりを撤去 (誤爆の元)
+- [x] `referenceCandidates` の basename 総当たりを撤去 (誤爆の元)
 
 ### 段 3 — ローダ全部を manager 経由にする
 
-- [ ] `ThreeDPreview`: `gltf` (分離 `.bin` 込み) / `fbx` / `3ds` / `dae` / `vrm`、
+- [x] `ThreeDPreview`: `gltf` (分離 `.bin` 込み) / `fbx` / `3ds` / `dae` / `vrm`、
       `obj` は `OBJLoader` と `MTLLoader` の両方に manager と sentinel を渡す
-- [ ] `MMDPreview`: 再帰一覧と `depth > 3` 打ち切り、親 ino の引き直しを削除
-- [ ] `X3dPreview`: 取得先を解決器に変更 (sandbox iframe への data: 埋め込みはそのまま)
-- [ ] `PlaylistPreview` / `XschemPreview` を解決器に、`EcadPreview` は一覧のまま
+- [x] `MMDPreview`: 再帰一覧と `depth > 3` 打ち切り、親 ino の引き直しを削除
+- [x] `X3dPreview`: 取得先を解決器に変更 (sandbox iframe への data: 埋め込みはそのまま)
+- [x] `PlaylistPreview` / `XschemPreview` を解決器に、`EcadPreview` は一覧のまま
       `normalizeChildrenListing` 経由に
 
 ### 段 4 — 配線の撤去と実機検証
 
-- [ ] 使われなくなった `parentIno` prop を Registry まで遡って撤去 (Ecad は残る)
+- [x] 使われなくなった `parentIno` prop を Registry まで遡って撤去 (Ecad は残る)
 - [ ] 無認証 dev + CDP で 5 本: 分離 `gltf` / `obj` + `mtl` + `textures/` / `3ds` /
       `pmx` (`tex/` 深さ 4) / 同じものを共有リンクで。
       **ネットワークログに `/api/fs/files/<相対パス>` 形の 404 が 0 件**であることを見る

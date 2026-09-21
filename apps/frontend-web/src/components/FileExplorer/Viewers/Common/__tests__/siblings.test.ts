@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isResolvedAssetUrl, normalizeChildrenListing, referenceCandidates } from '../siblings';
+import {
+    ASSET_REFERENCE_BASE,
+    createAssetResolver,
+    isResolvedAssetUrl,
+    normalizeAssetReference,
+    normalizeChildrenListing,
+} from '../siblings';
 import { api } from '../../../../../lib/api';
 
 describe('normalizeChildrenListing', () => {
@@ -30,26 +36,83 @@ describe('normalizeChildrenListing', () => {
     });
 });
 
-describe('referenceCandidates', () => {
-    it('offers the relative path and its basename, lower-cased', () => {
-        expect(referenceCandidates('Tex/Body.PNG')).toEqual(['tex/body.png', 'body.png']);
+describe('normalizeAssetReference', () => {
+    it('keeps the path as written, so two same-named textures stay apart', () => {
+        expect(normalizeAssetReference('tex/Body.PNG')).toBe('tex/Body.PNG');
+        expect(normalizeAssetReference('spa/Body.PNG')).toBe('spa/Body.PNG');
     });
 
     it('normalizes Windows separators, quotes, queries and fragments', () => {
-        expect(referenceCandidates('"tex\\body.png?v=2#frag"')).toEqual(['tex/body.png', 'body.png']);
+        expect(normalizeAssetReference('"tex\\body.png?v=2#frag"')).toBe('tex/body.png');
     });
 
-    it('percent-decodes', () => {
-        expect(referenceCandidates('tex/a%20b.png')).toEqual(['tex/a b.png', 'a b.png']);
+    it('percent-decodes and survives a stray percent', () => {
+        expect(normalizeAssetReference('tex/a%20b.png')).toBe('tex/a b.png');
+        expect(normalizeAssetReference('tex/100%.png')).toBe('tex/100%.png');
     });
 
-    it('collapses to one candidate when path and basename agree', () => {
-        expect(referenceCandidates('body.png')).toEqual(['body.png']);
+    it('collapses . and .. but keeps a leading .. for the server to walk', () => {
+        expect(normalizeAssetReference('./tex/./body.png')).toBe('tex/body.png');
+        expect(normalizeAssetReference('tex/../spa/body.png')).toBe('spa/body.png');
+        expect(normalizeAssetReference('..\\tex\\body.png')).toBe('../tex/body.png');
+        expect(normalizeAssetReference('../../tex/body.png')).toBe('../../tex/body.png');
     });
 
-    it('returns nothing for an empty reference', () => {
-        expect(referenceCandidates('')).toEqual([]);
-        expect(referenceCandidates('  ')).toEqual([]);
+    it('strips the sentinel a loader concatenated', () => {
+        expect(normalizeAssetReference(`${ASSET_REFERENCE_BASE}tex/body.png`)).toBe('tex/body.png');
+    });
+
+    it('treats a root-absolute reference as relative to the file own folder', () => {
+        expect(normalizeAssetReference('/images/a.png')).toBe('images/a.png');
+    });
+
+    it('leaves anything that is already a URL alone', () => {
+        for (const url of [
+            'data:image/png;base64,AAAA',
+            'blob:http://localhost/abc',
+            'https://example.com/a.png',
+            '//cdn.example.com/a.png',
+            api.fs('files/u1'),
+            api.public('shares/t/content?uuid=u1'),
+        ]) {
+            expect(normalizeAssetReference(url)).toBeNull();
+        }
+    });
+
+    it('returns null when there is nothing left to resolve', () => {
+        expect(normalizeAssetReference('')).toBeNull();
+        expect(normalizeAssetReference('   ')).toBeNull();
+        expect(normalizeAssetReference('#anchor')).toBeNull();
+        expect(normalizeAssetReference('./')).toBeNull();
+    });
+});
+
+describe('createAssetResolver', () => {
+    it('resolves a reference against the file holding it', () => {
+        const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
+        expect(resolve('tex/body.png')).toBe(
+            `${api.fs('files/model-uuid/relative')}?path=tex%2Fbody.png`
+        );
+    });
+
+    it('goes through the share endpoint when a token is bound', () => {
+        const resolve = createAssetResolver({ baseFileUuid: 'model-uuid', shareToken: 'tok' });
+        expect(resolve('tex/body.png')).toBe(
+            `${api.public('shares/tok/content')}?uuid=model-uuid&path=tex%2Fbody.png`
+        );
+    });
+
+    it('passes through what it must not rewrite', () => {
+        const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
+        // The model's own URL goes through the same modifier.
+        expect(resolve(api.fs('files/model-uuid'))).toBe(api.fs('files/model-uuid'));
+        expect(resolve('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+        expect(resolve('https://example.com/a.png')).toBe('https://example.com/a.png');
+    });
+
+    it('is a no-op without a base file, rather than building a broken URL', () => {
+        const resolve = createAssetResolver({});
+        expect(resolve('tex/body.png')).toBe('tex/body.png');
     });
 });
 

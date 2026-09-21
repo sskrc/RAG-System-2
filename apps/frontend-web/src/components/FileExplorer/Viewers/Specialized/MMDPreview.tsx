@@ -7,23 +7,22 @@ import { MMDLoader } from '../../../../libs/mmd/loaders/MMDLoader.js';
 // @ts-expect-error vendored three.js MMD helper, JavaScript only
 import { MMDAnimationHelper } from '../../../../libs/mmd/animation/MMDAnimationHelper.js';
 import { Loader2, Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
-import { apiClient } from '../../../../lib/api';
 import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
 import { useFileUrls } from '../Common/ShareContext';
-import { normalizeChildrenListing } from '../Common/siblings';
+import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 
 interface MMDPreviewProps {
     fileUuid: string;
     filename: string;
-    parentIno?: number;
     shareToken?: string;
-    shareParentUuid?: string;
 }
 
-const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, shareToken, shareParentUuid }) => {
+const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl, metadataUrl, childrenUrl, isShareMode } = useFileUrls({ shareToken, shareParentUuid });
+    // The registry does not pass a token to this viewer: it comes from the
+    // share context, so the resolver must read the resolved one.
+    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
@@ -41,7 +40,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
     const [error, setError] = useState<string | null>(null);
     const isPlayingRef = useRef(false);
     const loopRef = useRef(true);
-    const siblingsMapRef = useRef<Map<string, string>>(new Map());
 
     // Initialize Ammo.js
     const initAmmo = async () => {
@@ -79,78 +77,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
         if (!objects || !objects.get) return null;
         return objects.get(meshRef.current)?.mixer || null;
     }, []);
-
-    // Load sibling file metadata to resolve relative paths recursively
-    const loadSiblings = useCallback(async () => {
-        const map = siblingsMapRef.current;
-        map.clear();
-
-        const indexListing = (listing: unknown, currentPath: string) => {
-            const entries = normalizeChildrenListing(listing);
-            const subdirs: { ino?: number; path: string }[] = [];
-            for (const item of entries) {
-                const relativePath = currentPath ? `${currentPath}/${item.name}` : item.name;
-                if (item.fileUuid) {
-                    // Map both full relative path and filename for fallback
-                    const url = contentUrl(item.fileUuid);
-                    map.set(relativePath.toLowerCase(), url);
-                    if (!map.has(item.name.toLowerCase())) {
-                        map.set(item.name.toLowerCase(), url);
-                    }
-                } else if (item.isDir) {
-                    subdirs.push({ ino: item.ino, path: relativePath });
-                }
-            }
-            return subdirs;
-        };
-
-        const fetchChildrenRecursive = async (ino: number, currentPath: string, depth: number) => {
-            if (depth > 3) return; // Limit depth to prevent excessive requests
-
-            const url = childrenUrl(ino);
-            if (!url) return;
-            try {
-                const res = await apiClient.get(url);
-                const subdirs = indexListing(res.data, currentPath);
-                await Promise.all(
-                    subdirs
-                        .filter((d): d is { ino: number; path: string } => typeof d.ino === 'number')
-                        .map((d) => fetchChildrenRecursive(d.ino, d.path, depth + 1))
-                );
-            } catch (e) {
-                console.warn(`Failed to load children for ino ${ino}`, e);
-            }
-        };
-
-        // Share links have no inode listing, so only the shared folder itself
-        // can be indexed (its children carry uuids but no inode ids).
-        if (isShareMode) {
-            const url = childrenUrl(undefined);
-            if (!url) return;
-            try {
-                const res = await apiClient.get(url);
-                indexListing(res.data, '');
-            } catch (e) {
-                console.warn('Failed to load shared siblings', e);
-            }
-            return;
-        }
-
-        let startIno = parentIno;
-        if (startIno === undefined) {
-            try {
-                const metaRes = await apiClient.get(metadataUrl(fileUuid));
-                startIno = metaRes.data.parent_id;
-            } catch (e) {
-                console.warn('Failed to resolve parent ino', e);
-                return;
-            }
-        }
-
-        if (startIno !== undefined) {
-            await fetchChildrenRecursive(startIno, '', 0);
-        }
-    }, [fileUuid, parentIno, contentUrl, metadataUrl, childrenUrl, isShareMode]);
 
     const handleDrop = useCallback(async (e: React.DragEvent) => {
         e.preventDefault();
@@ -220,12 +146,17 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
 
     // The scene setup effect below builds the whole WebGL scene (renderer,
     // Ammo physics, model load) once per model, so it must only re-run when the
-    // model identity changes. The sibling index (which also depends on
-    // parentIno) and the physics flag are read through Effect Events: a new
-    // parentIno must not rebuild the scene, and physics toggles after load are
-    // applied live by the helper.enable effect further down.
-    const indexSiblings = useEffectEvent(() => loadSiblings());
+    // model identity changes. The physics flag is read through an Effect Event:
+    // toggles after load are applied live by the helper.enable effect further
+    // down.
     const readPhysicsEnabled = useEffectEvent(() => physicsEnabled);
+    // A PMX names its textures as relative paths (`tex\body.png`, sometimes
+    // `..\tex\body.png`), resolved against the directory holding the model.
+    // This used to be a recursive directory listing capped at depth 3, which a
+    // share link could not recurse at all
+    // (viewer-relative-asset-resolution-2026-09-21.md).
+    const resolveAsset = useEffectEvent((requested: string) =>
+        createAssetResolver({ baseFileUuid: fileUuid, shareToken: activeShareToken })(requested));
 
     useEffect(() => {
         const container = containerRef.current;
@@ -239,7 +170,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 setError(null);
 
                 await initAmmo();
-                await indexSiblings();
 
                 if (isDisposed) return;
 
@@ -307,35 +237,11 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 // Loader
                 const loader = new MMDLoader();
 
-                // Texture resolver
-                const resourceBase = contentUrl('');
-                loader.setResourcePath(resourceBase);
-                (loader as any).manager.setURLModifier((url: string) => {
-                    // MMDLoader might request relative paths like 'tex\body.png' or 'tex/body.png'
-                    // Normalize backslashes to forward slashes
-                    const normalizedUrl = url.replace(/\\/g, '/');
-
-                    let relativePath = normalizedUrl;
-
-                    if (normalizedUrl.startsWith(resourceBase)) {
-                        relativePath = normalizedUrl.substring(resourceBase.length);
-                    }
-
-                    const lowerPath = relativePath.toLowerCase();
-                    const lowerName = relativePath.split('/').pop()?.toLowerCase() || '';
-
-                    // 1. Try exact relative path (e.g., 'tex/body.png')
-                    if (siblingsMapRef.current.has(lowerPath)) {
-                        return siblingsMapRef.current.get(lowerPath)!;
-                    }
-
-                    // 2. Try just the filename (e.g., 'body.png')
-                    if (siblingsMapRef.current.has(lowerName)) {
-                        return siblingsMapRef.current.get(lowerName)!;
-                    }
-
-                    return normalizedUrl;
-                });
+                // Texture resolver. The sentinel resource path is what makes
+                // the URL the manager sees be the reference as written, rather
+                // than the model's own URL with the reference glued on.
+                loader.setResourcePath(ASSET_REFERENCE_BASE);
+                (loader as any).manager.setURLModifier((url: string) => resolveAsset(url));
 
                 loader.load(
                     contentUrl(fileUuid),

@@ -8,6 +8,7 @@
 // authenticated shape, so share links silently lost every texture).
 
 import { api, apiFetchOptional } from '../../../../lib/api';
+import { buildRelativeAssetUrl } from './fileUrls';
 
 export interface SiblingEntry {
     name: string;
@@ -63,22 +64,82 @@ export const fetchSiblingIndex = async (
 };
 
 /**
- * Normalize a reference found inside a model/scene file into a lookup key set:
- * the decoded relative path and its basename, both lower-cased.
+ * Handed to a three.js loader as its resource path, so that the URL the
+ * `LoadingManager` sees is `rag-asset:/tex/body.png` - the reference as written,
+ * with a prefix we put there ourselves. Without it the loader concatenates the
+ * model's own URL and the reference has to be recovered by string-stripping,
+ * which is what MMDPreview used to do.
  */
-export const referenceCandidates = (reference: string): string[] => {
-    const clean = (reference || '')
-        .replace(/^['"]|['"]$/g, '')
-        .replace(/\\/g, '/')
-        .split('#')[0]
-        .split('?')[0]
-        .trim();
-    if (!clean) return [];
-    const decoded = (() => {
-        try { return decodeURIComponent(clean); } catch { return clean; }
-    })();
-    const base = decoded.split('/').pop() || decoded;
-    return Array.from(new Set([decoded.toLowerCase(), base.toLowerCase()]));
+export const ASSET_REFERENCE_BASE = 'rag-asset:/';
+
+/**
+ * A reference as written inside a document (`tex\body.png`, `"./maps/a.jpg?v=2"`,
+ * `rag-asset:/../tex/x.png`) reduced to a clean relative path, or `null` when
+ * there is nothing for us to resolve (empty, already a URL, external).
+ *
+ * `.` and `..` are collapsed here so the server walks the shortest path; a
+ * leading `..` is kept, because a reference really can point outside its own
+ * folder and the server allows that (permission-checked at every step).
+ */
+export const normalizeAssetReference = (reference: string): string | null => {
+    let raw = (reference || '').trim().replace(/^['"]|['"]$/g, '').trim();
+    if (!raw) return null;
+    // Our own sentinel: whatever follows is a reference as written, so the
+    // external-URL tests below do not apply to its shape. A loader that
+    // concatenates `rag-asset:/` with a root-absolute `/images/a.png` produces
+    // `rag-asset://images/a.png`, which is a path and not a protocol-relative URL.
+    const fromSentinel = raw.startsWith(ASSET_REFERENCE_BASE);
+    if (fromSentinel) raw = raw.slice(ASSET_REFERENCE_BASE.length);
+    // `data:` and `blob:` are already the bytes; the rest belongs to someone else.
+    if (/^(data|blob|https?|file|about|javascript|mailto):/i.test(raw)) return null;
+    if (!fromSentinel && raw.startsWith('//')) return null;
+    if (isResolvedAssetUrl(raw)) return null;
+
+    raw = raw.split('#')[0].split('?')[0].replace(/\\/g, '/');
+    try {
+        raw = decodeURIComponent(raw);
+    } catch {
+        // A stray `%` is not an encoding; use the reference as written.
+    }
+    // A root-absolute reference means the site root to its author, and a
+    // preview has no site. The folder holding the file is the only base that
+    // makes sense here, so it is treated as relative to that.
+    raw = raw.replace(/^\/+/, '');
+
+    const parts: string[] = [];
+    for (const segment of raw.split('/')) {
+        if (!segment || segment === '.') continue;
+        if (segment === '..') {
+            if (parts.length && parts[parts.length - 1] !== '..') parts.pop();
+            else parts.push('..');
+            continue;
+        }
+        parts.push(segment);
+    }
+    const normalized = parts.join('/');
+    return normalized || null;
+};
+
+export interface AssetResolverOptions {
+    /** The document the references were found in. */
+    baseFileUuid?: string;
+    shareToken?: string;
+}
+
+/**
+ * The one way a viewer turns a reference into a fetchable URL.
+ *
+ * Returns the input untouched when there is nothing to resolve, because this
+ * runs as a three.js `setURLModifier` - it also sees the model's own URL, and
+ * every `data:`/`blob:`/external URL the loader builds.
+ */
+export const createAssetResolver = ({ baseFileUuid, shareToken }: AssetResolverOptions) => (
+    requested: string
+): string => {
+    if (!baseFileUuid) return requested;
+    const relative = normalizeAssetReference(requested);
+    if (!relative) return requested;
+    return buildRelativeAssetUrl(baseFileUuid, relative, shareToken);
 };
 
 /** True once a reference has been rewritten to a URL this app can fetch. */

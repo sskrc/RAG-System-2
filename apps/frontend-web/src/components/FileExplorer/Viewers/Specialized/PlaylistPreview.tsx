@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, ExternalLink, ListMusic, Music, Pause, Play } from 'lucide-react';
-import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
+import { buildContentUrl } from '../Common/fileUrls';
+import { createAssetResolver } from '../Common/siblings';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -13,10 +14,8 @@ import StatusPane from '../../../common/StatusPane';
 interface PlaylistPreviewProps {
     fileUuid: string;
     filename: string;
-    parentIno?: number;
     shareToken?: string;
     shareSubPath?: string;
-    shareParentUuid?: string;
     compact?: boolean;
 }
 
@@ -282,14 +281,18 @@ const parseCue = (text: string): ParsedPlaylist => {
 };
 
 const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
-    fileUuid, filename, parentIno, shareToken, shareParentUuid, compact = false,
+    fileUuid, filename, shareToken, compact = false,
 }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [playlist, setPlaylist] = useState<ParsedPlaylist | null>(null);
     const [rawText, setRawText] = useState<string>('');
-    const [siblings, setSiblings] = useState<Map<string, string>>(new Map()); // basename(lower) -> uuid
+    // Entries that resolved to a URL but would not play: a playlist can name
+    // tracks that are not there, and the row has to say so. The sibling listing
+    // used to answer that by existence, which only ever worked for a flat
+    // folder (viewer-relative-asset-resolution-2026-09-21.md).
+    const [unplayable, setUnplayable] = useState<Set<number>>(new Set());
     const [activeIndex, setActiveIndex] = useState<number | null>(null);
     const [playing, setPlaying] = useState(false);
     const audioRef = useRef<HTMLAudioElement>(null);
@@ -322,43 +325,20 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         return () => { cancelled = true; };
     }, [fileUuid, shareToken, filename]);
 
-    // Sibling files, for resolving playlist entries to playable URLs
-    useEffect(() => {
-        let cancelled = false;
-        const url = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
-        if (!url) return;
-
-        (async () => {
-            try {
-                const res = await apiFetchOptional(url);
-                if (!res) return;
-                const list = await res.json();
-                if (cancelled || !Array.isArray(list)) return;
-                const map = new Map<string, string>();
-                for (const item of list) {
-                    if (item?.kind === 'File' && item?.file_uuid && item?.name) {
-                        map.set(String(item.name).toLowerCase(), String(item.file_uuid));
-                    }
-                }
-                setSiblings(map);
-            } catch {
-                // Sibling resolution is best-effort
-            }
-        })();
-
-        return () => { cancelled = true; };
-    }, [parentIno, shareToken, shareParentUuid]);
-
     // Location → content URL, for HLS segments and nested playlists (no
     // audio-extension filter: segments are .ts/.m4s/.aac and friends)
+    const resolveAsset = useMemo(
+        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken }),
+        [fileUuid, shareToken]
+    );
+
     const resolveLocation = useCallback((location: string): string | null => {
         if (isExternalUrl(location)) return location;
-        const basename = location.replace(/\\/g, '/').split('/').pop()?.split('?')[0]?.toLowerCase();
-        if (!basename) return null;
-        const uuid = siblings.get(basename);
-        if (!uuid) return null;
-        return buildContentUrl(uuid, shareToken);
-    }, [siblings, shareToken]);
+        // A playlist writes paths, not basenames: `../Album/01.flac` is normal,
+        // and so is `segments/0001.ts` in an HLS manifest.
+        const url = resolveAsset(location);
+        return url === location ? null : url;
+    }, [resolveAsset]);
 
     const fetchLocationText = useCallback(async (location: string): Promise<string | null> => {
         const url = resolveLocation(location);
@@ -374,17 +354,19 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     const resolveEntry = useCallback((entry: PlaylistEntry): string | null => {
         if (entry.isExternal) return null;
-        const basename = entry.location.replace(/\\/g, '/').split('/').pop()?.toLowerCase();
-        if (!basename) return null;
-        const uuid = siblings.get(basename);
-        if (!uuid) return null;
-        if (!isBrowserPlayableAudio(basename)) return null;
-        return buildContentUrl(uuid, shareToken);
-    }, [siblings, shareToken]);
+        const basename = entry.location.replace(/\\/g, '/').split('/').pop()?.split('?')[0]?.toLowerCase();
+        if (!basename || !isBrowserPlayableAudio(basename)) return null;
+        const url = resolveAsset(entry.location);
+        return url === entry.location ? null : url;
+    }, [resolveAsset]);
 
     const resolvedUrls = useMemo(
         () => (playlist?.entries || []).map(resolveEntry),
         [playlist, resolveEntry]
+    );
+    const isPlayable = useCallback(
+        (index: number) => Boolean(resolvedUrls[index]) && !unplayable.has(index),
+        [resolvedUrls, unplayable]
     );
 
     const playEntry = useCallback((index: number) => {
@@ -436,7 +418,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         );
     }
 
-    const playableCount = resolvedUrls.filter(Boolean).length;
+    const playableCount = resolvedUrls.filter((_, index) => isPlayable(index)).length;
     const isHls = isHlsManifest(rawText);
 
     if (isHls) {
@@ -484,7 +466,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                     </div>
                     <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                         {playlist.entries.map((entry, index) => {
-                            const playable = Boolean(resolvedUrls[index]);
+                            const playable = isPlayable(index);
                             const isActive = activeIndex === index;
                             return (
                                 /* Both row tints are passed as custom
@@ -565,11 +547,22 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                     style={{ width: '100%', height: '36px' }}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
+                    onError={() => {
+                        // The track the playlist named is not there (or will
+                        // not decode), so the row stops claiming it is.
+                        setPlaying(false);
+                        setUnplayable((current) => {
+                            if (activeIndex === null || current.has(activeIndex)) return current;
+                            const next = new Set(current);
+                            next.add(activeIndex);
+                            return next;
+                        });
+                    }}
                     onEnded={() => {
                         // Advance to the next playable track
                         if (activeIndex === null) return;
                         for (let i = activeIndex + 1; i < (playlist?.entries.length || 0); i++) {
-                            if (resolvedUrls[i]) { playEntry(i); return; }
+                            if (isPlayable(i)) { playEntry(i); return; }
                         }
                         setPlaying(false);
                     }}

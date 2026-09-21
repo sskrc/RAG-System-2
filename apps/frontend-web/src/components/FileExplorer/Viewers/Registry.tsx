@@ -496,7 +496,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
-            parentIno: c.file?.parent_id,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath,
             shareParentUuid: c.shareParentUuid
@@ -526,7 +525,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('x3d'),
         test: (name) => utils.isX3dFile(name),
         component: X3dPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, parentIno: c.file?.parent_id })
+        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'step',
@@ -545,13 +544,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
         component: ThreeDPreview,
-        propsMapper: (c) => ({ 
-            fileUuid: c.actualFileUuid, 
-            filename: c.actualFilename, 
-            parentIno: c.file?.parent_id,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath,
-            shareParentUuid: c.shareParentUuid,
             storageMode: c.file?.storage_mode
         })
     },
@@ -751,8 +748,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: MMDPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            parentIno: c.file?.parent_id
+            filename: c.actualFilename
         })
     },
     {

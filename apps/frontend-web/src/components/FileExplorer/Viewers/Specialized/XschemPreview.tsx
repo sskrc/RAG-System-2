@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Maximize2, PanelRight } from 'lucide-react';
-import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
+import { buildContentUrl } from '../Common/fileUrls';
+import { createAssetResolver } from '../Common/siblings';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -18,8 +19,6 @@ interface XschemPreviewProps {
     filename: string;
     shareToken?: string;
     shareSubPath?: string;
-    shareParentUuid?: string;
-    parentIno?: number;
     /** Already-fetched bytes, handed over by the .sch/.sym/.lib dispatcher. */
     initialText?: string;
     compact?: boolean;
@@ -31,7 +30,7 @@ interface Loaded {
     raw: string;
 }
 
-const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, compact = false }) => {
+const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, initialText, compact = false }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -66,9 +65,9 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     // (React's "storing information from previous renders" pattern) rather than
     // from inside the load effect, so the previous file's schematic, error or
     // missing-symbol list is never committed for one frame under the new file.
-    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, shareParentUuid, parentIno, initialText });
-    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.shareParentUuid !== shareParentUuid || prevSource.parentIno !== parentIno || prevSource.initialText !== initialText) {
-        setPrevSource({ fileUuid, shareToken, shareParentUuid, parentIno, initialText });
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, initialText });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.initialText !== initialText) {
+        setPrevSource({ fileUuid, shareToken, initialText });
         setLoading(true);
         setError(null);
         setNotXschem(null);
@@ -103,24 +102,20 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 setMissing([...lib.missing]);
                 setLoading(false);
 
-                // Best-effort: pull referenced .sym files from the same directory.
+                // Best-effort: pull referenced .sym files, whose names in the
+                // schematic are paths relative to it (`devices/lab_pin.sym`).
+                // This used to read the parent listing and match by basename,
+                // which never worked on a share link - its listing reports
+                // `is_dir` rather than `kind`
+                // (viewer-relative-asset-resolution-2026-09-21.md).
                 if (!lib.missing.size) return;
-                const listUrl = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
-                if (!listUrl) return;
-                const listRes = await apiFetchOptional(listUrl);
-                if (!listRes || cancelled) return;
-                const siblings = await listRes.json();
-                if (!Array.isArray(siblings)) return;
-                const byName = new Map<string, string>();
-                for (const s of siblings) {
-                    if (s?.kind === 'File' && s?.file_uuid && s?.name) byName.set(String(s.name).toLowerCase(), String(s.file_uuid));
-                }
+                const resolveAsset = createAssetResolver({ baseFileUuid: fileUuid, shareToken });
                 let changed = false;
                 for (const want of [...lib.missing]) {
-                    const uuid = byName.get(want.toLowerCase());
-                    if (!uuid) continue;
+                    const symUrl = resolveAsset(want);
+                    if (symUrl === want) continue;
                     try {
-                        const r = await apiFetchOptional(buildContentUrl(uuid, shareToken));
+                        const r = await apiFetchOptional(symUrl);
                         if (!r) continue;
                         const symText = await r.text();
                         if (cancelled) return;
@@ -141,7 +136,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, shareParentUuid, parentIno, initialText, fit, viewRef]);
+    }, [fileUuid, shareToken, initialText, fit, viewRef]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();

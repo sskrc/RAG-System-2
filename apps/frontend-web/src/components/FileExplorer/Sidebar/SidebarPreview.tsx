@@ -107,7 +107,6 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                 fileUuid={file.file_uuid}
                                 filename={file.name}
                                 compact={true}
-                                parentIno={file.parent_id}
                                 storageMode={file.storage_mode}
                             />
                         </div>
@@ -240,7 +239,6 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                 fileUuid={file.file_uuid!}
                                 filename={file.name}
                                 compact
-                                parentIno={file.parent_id}
                             />
                         </div>
                     ) : isGeoMapFile(file.name) ? (

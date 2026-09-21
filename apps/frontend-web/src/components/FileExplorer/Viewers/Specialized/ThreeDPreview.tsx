@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
-import { buildChildrenUrl, buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
-import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
+import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -13,10 +13,8 @@ interface ThreeDPreviewProps {
     fileUuid: string;
     filename: string;
     compact?: boolean;
-    parentIno?: number;
     shareToken?: string;
     shareSubPath?: string;
-    shareParentUuid?: string;
     storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
 }
 
@@ -66,7 +64,7 @@ interface BuildItem3MF { objectid: string; transform?: string }
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compact = false, parentIno, shareToken, shareParentUuid, storageMode }) => {
+const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compact = false, shareToken, storageMode }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -92,10 +90,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     // that resolves late (SharedView fills `parentUuid` from the share info)
     // must not dispose the renderer and re-download the model.
     const resolveUrl = useEffectEvent((uuid: string) => buildContentUrl(uuid, shareToken));
-    const resolveSiblings = useEffectEvent(() => ({
-        parentIno,
-        childrenUrl: buildChildrenUrl(parentIno, shareToken, shareParentUuid),
-    }));
+    // Every external reference below - a texture, an `mtllib`, a glTF's `.bin` -
+    // goes through this: the reference as written, resolved against the
+    // directory holding the model, in one request. The loaders are handed
+    // `ASSET_REFERENCE_BASE` as their resource path so that what reaches the
+    // `LoadingManager` is the reference itself rather than the model's URL with
+    // the reference glued on (viewer-relative-asset-resolution-2026-09-21.md).
+    const resolveAsset = useEffectEvent((requested: string) =>
+        createAssetResolver({ baseFileUuid: fileUuid, shareToken })(requested));
 
     useEffect(() => {
         const container = containerRef.current;
@@ -167,7 +169,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         const url = resolveUrl(fileUuid);
         const ext = filename.split('.').pop()?.toLowerCase() || '';
         let disposed = false;
-        let siblingResolver: ((requested: string) => string) | null = null;
 
         const disposeObject3D = (object: THREE.Object3D | null) => {
             if (!object) return;
@@ -201,30 +202,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             }
         };
 
-        const getSiblingResolver = async () => {
-            if (siblingResolver) return siblingResolver;
-
-            // The share listing reports `is_dir`, the authenticated one `kind`;
-            // normalizing both here is what makes textures resolve on a share link.
-            const byName = await fetchSiblingIndex(resolveSiblings().childrenUrl);
-
-            siblingResolver = (requested: string) => {
-                const raw = (requested || '').trim();
-                if (!raw) return requested;
-                if (/^(data:|blob:|https?:\/\/)/i.test(raw)) return requested;
-                if (isResolvedAssetUrl(raw)) return raw;
-
-                for (const candidate of referenceCandidates(raw)) {
-                    const uuid = byName.get(candidate);
-                    if (uuid) {
-                        return resolveUrl(uuid);
-                    }
-                }
-
-                return requested;
-            };
-
-            return siblingResolver;
+        /** A manager that rewrites every reference the loader asks for. */
+        const assetManager = () => {
+            const manager = new THREE.LoadingManager();
+            manager.setURLModifier((requested) => resolveAsset(requested));
+            return manager;
         };
 
         const normalizeColladaPolygons = (xmlText: string) => {
@@ -441,17 +423,20 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         try {
             if (ext === 'glb' || ext === 'gltf') {
                 import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
-                    const loader = new GLTFLoader();
+                    // A `.glb` carries everything inside it, but a `.gltf` names
+                    // its `.bin` and its textures as relative paths - without
+                    // this they were fetched from `/api/fs/files/<path>` and the
+                    // model did not appear at all.
+                    const loader = new GLTFLoader(assetManager());
+                    loader.setResourcePath(ASSET_REFERENCE_BASE);
                     loader.load(url, (gltf) => onModelLoaded(gltf.scene, gltf.animations), undefined, onError);
                 }).catch(onError);
             } else if (ext === 'dae') {
                 (async () => {
                     try {
-                        const resolver = await getSiblingResolver();
-                        const manager = new THREE.LoadingManager();
-                        manager.setURLModifier((requested) => resolver(requested));
                         const { ColladaLoader } = await import('three/examples/jsm/loaders/ColladaLoader.js');
-                        const loader = new ColladaLoader(manager);
+                        const loader = new ColladaLoader(assetManager());
+                        loader.setResourcePath(ASSET_REFERENCE_BASE);
                         const res = await apiFetch(url);
                         const raw = await res.text();
                         const normalized = normalizeColladaPolygons(raw);
@@ -463,7 +448,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 })();
             } else if (ext === 'obj') {
                 import('three/examples/jsm/loaders/OBJLoader.js').then(async ({ OBJLoader }) => {
-                    const loader = new OBJLoader();
+                    const loader = new OBJLoader(assetManager());
                     const loadObjOnly = () => {
                         loader.load(url, (obj) => onModelLoaded(obj), undefined, onError);
                     };
@@ -475,49 +460,49 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             return;
                         }
                         const objText = await objResp.text();
+                        // The path is kept as written (`mtllib mats/body.mtl`):
+                        // it used to be cut down to a basename because the
+                        // sibling listing only knew the one folder.
                         const mtllibRefs = [...objText.matchAll(/^\s*mtllib\s+(.+?)\s*$/gim)]
                             .map((m) => m[1].trim().replace(/^['"]|['"]$/g, ''))
-                            .map((m) => m.split(/[\\/]/).pop() || m)
                             .filter((m) => m.length > 0);
-
-                        const siblings = resolveSiblings();
-                        if (!siblings.parentIno || mtllibRefs.length === 0) {
+                        if (mtllibRefs.length === 0) {
                             loadObjOnly();
                             return;
                         }
 
-                        const siblingsByName = await fetchSiblingIndex(siblings.childrenUrl);
-                        const mtlUuid = mtllibRefs
-                            .map((ref) => siblingsByName.get(ref.toLowerCase()))
-                            .find(Boolean);
-
-                        if (!mtlUuid) {
-                            loadObjOnly();
-                            return;
-                        }
-
-                        const mtlUrl = resolveUrl(mtlUuid);
                         const { MTLLoader } = await import('three/examples/jsm/loaders/MTLLoader.js');
-                        const mtlLoader = new MTLLoader();
-                        mtlLoader.load(
-                            mtlUrl,
-                            (materials) => {
+                        // An OBJ may name several material libraries and only
+                        // ship one, so they are tried in order; the textures
+                        // *inside* the MTL go through the same manager, which is
+                        // what used to be missing (the MTL resolved, its
+                        // `map_Kd` did not).
+                        for (const ref of mtllibRefs) {
+                            const mtlUrl = resolveAsset(ref);
+                            if (mtlUrl === ref) continue;
+                            try {
+                                const mtlLoader = new MTLLoader(assetManager());
+                                mtlLoader.setResourcePath(ASSET_REFERENCE_BASE);
+                                const materials = await new Promise<any>((resolve, reject) => {
+                                    mtlLoader.load(mtlUrl, resolve, undefined, reject);
+                                });
+                                if (disposed) return;
                                 materials.preload();
                                 loader.setMaterials(materials);
-                                loadObjOnly();
-                            },
-                            undefined,
-                            () => {
-                                loadObjOnly();
+                                break;
+                            } catch {
+                                // Try the next `mtllib`, then draw untextured.
                             }
-                        );
+                        }
+                        loadObjOnly();
                     } catch {
                         loadObjOnly();
                     }
                 }).catch(onError);
             } else if (ext === 'fbx') {
                 import('three/examples/jsm/loaders/FBXLoader.js').then(({ FBXLoader }) => {
-                    const loader = new FBXLoader();
+                    const loader = new FBXLoader(assetManager());
+                    loader.setResourcePath(ASSET_REFERENCE_BASE);
                     loader.load(url, (fbx) => onModelLoaded(fbx, fbx.animations), undefined, onError);
                 }).catch(onError);
             } else if (ext === 'stl') {
@@ -566,7 +551,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 }).catch(onError);
             } else if (ext === '3ds') {
                 import('three/examples/jsm/loaders/TDSLoader.js').then(({ TDSLoader }) => {
-                    const loader = new TDSLoader();
+                    // A `.3ds` always names its textures as external files.
+                    const loader = new TDSLoader(assetManager());
+                    loader.setResourcePath(ASSET_REFERENCE_BASE);
                     loader.load(url, onModelLoaded, undefined, onError);
                 }).catch(onError);
             } else if (ext === 'usdz') {
@@ -593,7 +580,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     import('three/examples/jsm/loaders/GLTFLoader.js'),
                     import('@pixiv/three-vrm'),
                 ]).then(([{ GLTFLoader }, { VRMLoaderPlugin, VRMUtils }]) => {
-                    const loader = new GLTFLoader();
+                    const loader = new GLTFLoader(assetManager());
+                    loader.setResourcePath(ASSET_REFERENCE_BASE);
                     loader.register((parser) => new VRMLoaderPlugin(parser));
                     loader.load(url, (gltf) => {
                         const vrm = gltf.userData.vrm;

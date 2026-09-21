@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Layers, Maximize2, PanelRight } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
+import { createAssetResolver, normalizeChildrenListing } from '../Common/siblings';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -270,6 +271,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 
     /* -------------------------------------------------- sibling files (schematic) */
 
+    // The one place a listing is still the right API: the libraries are found
+    // by *pattern* (`<project>-cache.lib`), not named by the schematic, so
+    // there is no path to resolve. It goes through `normalizeChildrenListing`
+    // because the share listing reports `is_dir` where the authenticated one
+    // reports `kind` - reading only the latter is why this found nothing at all
+    // on a share link (viewer-relative-asset-resolution-2026-09-21.md).
     const listSiblings = useCallback(async (): Promise<Sibling[]> => {
         if (siblingsRef.current) return siblingsRef.current;
         const url = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
@@ -277,11 +284,9 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         try {
             const res = await apiFetchOptional(url);
             if (!res) { siblingsRef.current = []; return []; }
-            const rows = await res.json();
-            const out: Sibling[] = Array.isArray(rows)
-                ? rows.filter(r => r?.kind === 'File' && r?.file_uuid && r?.name)
-                    .map(r => ({ uuid: String(r.file_uuid), name: String(r.name) }))
-                : [];
+            const out: Sibling[] = normalizeChildrenListing(await res.json())
+                .filter(entry => !entry.isDir && entry.fileUuid)
+                .map(entry => ({ uuid: entry.fileUuid, name: entry.name }));
             siblingsRef.current = out;
             return out;
         } catch {
@@ -323,18 +328,22 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         return () => { cancelled = true; };
     }, [sch, listSiblings, shareToken, requestDraw]);
 
-    /** Follow a hierarchical sheet into the sibling file it names. */
+    /**
+     * Follow a hierarchical sheet into the file it names. The name is a path
+     * relative to this schematic (`sub/power.kicad_sch`), so it is resolved as
+     * one rather than reduced to a basename and looked up in a listing.
+     */
     const openSheet = useCallback(async (file: string) => {
         const want = baseName(file).toLowerCase();
         if (!want) return;
         setSheetBusy(want);
         try {
-            const siblings = await listSiblings();
-            const hit = siblings.find(s => s.name.toLowerCase() === want);
-            if (!hit) { setError(t('preview.kicad.sheetNotFound', { name: baseName(file) })); return; }
-            const res = await apiFetch(buildContentUrl(hit.uuid, shareToken));
+            const resolveAsset = createAssetResolver({ baseFileUuid: fileUuid, shareToken });
+            const sheetUrl = resolveAsset(file);
+            const res = sheetUrl === file ? null : await apiFetchOptional(sheetUrl);
+            if (!res) { setError(t('preview.kicad.sheetNotFound', { name: baseName(file) })); return; }
             const txt = await res.text();
-            const D = parseSchematic(txt, hit.name, indexRef.current);
+            const D = parseSchematic(txt, baseName(file), indexRef.current);
             setSch(D);
             setSel(null);
             setError(null);
@@ -346,7 +355,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         } finally {
             setSheetBusy('');
         }
-    }, [listSiblings, shareToken, schOpt, fit, viewRef, t]);
+    }, [fileUuid, shareToken, schOpt, fit, viewRef, t]);
 
     /** EAGLE keeps every sheet in the one file, so switching is local. */
     const showEagleSheet = useCallback((i: number) => {

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import 'x3dom/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
-import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
+import { createAssetResolver, isResolvedAssetUrl } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
@@ -11,15 +11,13 @@ interface X3dPreviewProps {
     fileUuid: string;
     filename: string;
     compact?: boolean;
-    parentIno?: number;
     shareToken?: string;
-    shareParentUuid?: string;
 }
 
 
-const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, parentIno, shareToken, shareParentUuid }) => {
+const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl, childrenUrl } = useFileUrls({ shareToken, shareParentUuid });
+    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
     const hostRef = useRef<HTMLDivElement>(null);
     const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -33,21 +31,16 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
         const render = async () => {
             setRenderError(null);
             const sourceUrl = contentUrl(fileUuid);
-            console.info('[X3dPreview] start render', { fileUuid, parentIno });
-            const byName = await fetchSiblingIndex(childrenUrl(parentIno));
-
-            const resolveRef = (raw: string) => {
-                const ref = (raw || '').trim();
-                if (!ref) return raw;
-                if (/^(data:|blob:|https?:\/\/)/i.test(ref)) return ref;
-                if (isResolvedAssetUrl(ref)) return ref;
-
-                for (const candidate of referenceCandidates(ref)) {
-                    const uuid = byName.get(candidate);
-                    if (uuid) return contentUrl(uuid);
-                }
-                return ref;
-            };
+            console.info('[X3dPreview] start render', { fileUuid });
+            // `ImageTexture url="tex/body.png"` and nested `Inline` documents,
+            // resolved against the directory holding this X3D
+            // (viewer-relative-asset-resolution-2026-09-21.md). The bytes are
+            // still fetched out here and inlined below, because the renderer
+            // runs in an opaque-origin frame with no session of its own.
+            const resolveRef = createAssetResolver({
+                baseFileUuid: fileUuid,
+                shareToken: activeShareToken,
+            });
 
             // The renderer runs in a sandboxed (opaque-origin) iframe, so it
             // cannot use the app's cookies. Everything it needs is therefore
@@ -217,7 +210,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
             host.innerHTML = '';
             if (messageHandler) window.removeEventListener('message', messageHandler);
         };
-    }, [fileUuid, parentIno, contentUrl, childrenUrl]);
+    }, [fileUuid, contentUrl, activeShareToken]);
 
     return (
         // x3dom renders the scene in the model's own materials, so this

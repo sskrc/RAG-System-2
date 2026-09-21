@@ -5,6 +5,7 @@ import {
     buildChildrenUrl,
     buildContentUrl,
     buildMetadataUrl,
+    buildRelativeAssetUrl,
     buildRichMetadataUrl,
     buildSqliteTableContentUrl,
     buildSqliteTablesUrl,
@@ -61,6 +62,9 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
         thumbnailUrl: (fileUuid?: string) => buildThumbnailUrl(fileUuid, shareToken),
         metadataUrl: (fileUuid?: string) => buildMetadataUrl(fileUuid, shareToken),
         richMetadataUrl: (fileUuid?: string) => buildRichMetadataUrl(fileUuid, shareToken),
+        /** A reference inside `baseFileUuid`, resolved against its directory. */
+        relativeAssetUrl: (baseFileUuid: string | undefined, relativePath: string) =>
+            buildRelativeAssetUrl(baseFileUuid, relativePath, shareToken),
         childrenUrl: (parentIno?: number, parentUuid?: string) =>
             buildChildrenUrl(parentIno, shareToken, parentUuid ?? shareParentUuid),
         sqliteTablesUrl: (fileUuid?: string) => buildSqliteTablesUrl(fileUuid, shareToken),

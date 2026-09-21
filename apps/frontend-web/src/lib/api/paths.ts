@@ -51,6 +51,15 @@ export const api = {
     fileContent: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}`),
     fileThumbnail: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}/thumbnail`),
 
+    /**
+     * A reference written inside a file (`tex/body.png` in a model, `images/a.png`
+     * in a markdown document), resolved against the directory holding `uuid`.
+     * One request per reference, and no directory listing: see
+     * `Viewers/Common/siblings.ts`.
+     */
+    fileRelative: (uuid: string, relativePath: string) =>
+        fsPath(`files/${encodeURIComponent(uuid)}/relative`) + query({ path: relativePath }),
+
     metadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}`),
     richMetadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}/rich`),
     children: (ino: number | string) => fsPath(`metadata/${ino}/children`),

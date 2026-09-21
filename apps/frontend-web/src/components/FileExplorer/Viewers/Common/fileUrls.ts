@@ -22,6 +22,32 @@ export const buildContentUrl = (fileUuid?: string, shareToken?: string) => {
     return api.fs(`files/${fileUuid}`);
 };
 
+/**
+ * A reference found inside `baseFileUuid` (a texture in a model, an image in a
+ * markdown file), resolved against the directory holding that file.
+ *
+ * `relativePath` is what the document says, normalized by
+ * `normalizeAssetReference` - never a URL. One request, no listing: the old
+ * route (list the parent, index by name, rewrite to `files/:uuid`) could not
+ * reach a subfolder on a share link at all, because a directory has no uuid
+ * (viewer-external-asset-api-2026-09-21.md).
+ */
+export const buildRelativeAssetUrl = (
+    baseFileUuid: string | undefined,
+    relativePath: string,
+    shareToken?: string
+) => {
+    if (shareToken) {
+        return publicShareUrl(
+            shareToken,
+            'content',
+            baseFileUuid,
+            `path=${encodeURIComponent(relativePath)}`
+        );
+    }
+    return api.fileRelative(baseFileUuid ?? '', relativePath);
+};
+
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'thumbnail', fileUuid);
     return api.fs(`files/${fileUuid}/thumbnail`);
