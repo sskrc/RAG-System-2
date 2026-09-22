@@ -1,0 +1,228 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Check, ChevronDown, Lock } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+/**
+ * The app's dropdown.
+ *
+ * The settings form had two of these idioms side by side: the device policy
+ * opened a styled plate, and the endpoint table's service column was a bare
+ * `<select>` with `.glass-input` on it -- a text field with the platform's
+ * 10px arrow crammed into the corner, opening the OS list over the glass. The
+ * two controls answer the same question ("which one of these?") a row apart,
+ * so the shapes had to be one shape.
+ *
+ * Kept from the plate version: the chevron that turns, the pointer plate, the
+ * icon per option. Added: the label's own second line (the endpoint services
+ * are six proper nouns that say nothing about what they do), a check on the
+ * current value, keyboard operation (a `<select>` had that for free and the
+ * hand-rolled plate had dropped it), and a flip upward when the field sits
+ * near the bottom of the window.
+ *
+ * Rows reuse `.file-context-menu-item` -- the same row the explorer's context
+ * menu and the chat model switcher use -- so a dropdown row looks like a menu
+ * row everywhere. See the `.ui-select-*` block in index.css.
+ */
+
+export type SelectMenuOption = {
+    value: string;
+    label: string;
+    /** Second line in the list: what picking this one means. */
+    meta?: string;
+    icon?: LucideIcon;
+    /** Offered but not choosable (shows a lock, as the device list does). */
+    disabled?: boolean;
+};
+
+type SelectMenuProps = {
+    value: string;
+    options: SelectMenuOption[];
+    onChange: (value: string) => void;
+    /** Icon for the closed control when the picked option carries none. */
+    icon?: LucideIcon;
+    disabled?: boolean;
+    /** The dense variant, for a grid cell rather than a field of its own. */
+    compact?: boolean;
+    /** Set when a `<label htmlFor>` points at this control. */
+    id?: string;
+    ariaLabel?: string;
+    /** Shown when `value` is nothing this build offers (a config from an older one). */
+    placeholder?: string;
+};
+
+/** Matches `max-height` on `.ui-select-menu`; the flip only needs the bound. */
+const MENU_MAX_HEIGHT = 400;
+/** One row of the list, for deciding which way there is room to open. */
+const ROW_HEIGHT = 44;
+
+const SelectMenu = ({
+    value,
+    options,
+    onChange,
+    icon: FieldIcon,
+    disabled = false,
+    compact = false,
+    id,
+    ariaLabel,
+    placeholder,
+}: SelectMenuProps) => {
+    const [open, setOpen] = useState(false);
+    const [above, setAbove] = useState(false);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuId = useId();
+
+    // Click / tap outside closes. Registered only while open, so a form with
+    // twenty of these holds no listeners until one is in use.
+    useEffect(() => {
+        if (!open) return;
+        const closeIfOutside = (event: MouseEvent | TouchEvent) => {
+            if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+        };
+        document.addEventListener('mousedown', closeIfOutside);
+        document.addEventListener('touchstart', closeIfOutside);
+        return () => {
+            document.removeEventListener('mousedown', closeIfOutside);
+            document.removeEventListener('touchstart', closeIfOutside);
+        };
+    }, [open]);
+
+    const selected = options.find((option) => option.value === value);
+    const optionElements = () =>
+        Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
+
+    const openMenu = () => {
+        const rect = triggerRef.current?.getBoundingClientRect();
+        if (rect) {
+            // A field low in a long settings page would otherwise open into the
+            // fold; open upward when that side has more room.
+            const wanted = Math.min(MENU_MAX_HEIGHT, options.length * ROW_HEIGHT);
+            const below = window.innerHeight - rect.bottom;
+            setAbove(below < wanted && rect.top > below);
+        }
+        setOpen(true);
+        // Focus the current value, so the keyboard lands where the eye does.
+        window.requestAnimationFrame(() => {
+            const items = optionElements();
+            (items.find((item) => item.getAttribute('aria-selected') === 'true') ?? items[0])?.focus();
+        });
+    };
+
+    const closeMenu = (refocus = true) => {
+        setOpen(false);
+        if (refocus) triggerRef.current?.focus();
+    };
+
+    const pick = (option: SelectMenuOption) => {
+        if (option.disabled) return;
+        onChange(option.value);
+        closeMenu();
+    };
+
+    // Keys are handled here rather than on window: the global shortcut layer
+    // never learns about a dropdown, and Escape inside one must not also close
+    // the dialog the field sits in.
+    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (disabled) return;
+        if (!open) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                openMenu();
+            }
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeMenu();
+            return;
+        }
+        if (event.key === 'Tab') {
+            setOpen(false);
+            return;
+        }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const items = optionElements();
+        if (items.length === 0) return;
+        event.preventDefault();
+        const current = items.findIndex((item) => item === document.activeElement);
+        const next =
+            event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                    ? items.length - 1
+                    : event.key === 'ArrowDown'
+                        ? (current + 1) % items.length
+                        : (current - 1 + items.length) % items.length;
+        items[next].focus();
+    };
+
+    const TriggerIcon = selected?.icon ?? FieldIcon;
+    const iconSize = compact ? 14 : 18;
+
+    return (
+        <div
+            ref={rootRef}
+            className={`ui-select${disabled ? ' is-disabled' : ''}`}
+            onKeyDown={handleKeyDown}
+        >
+            <button
+                ref={triggerRef}
+                type="button"
+                id={id}
+                className={`ui-select-trigger${compact ? ' ui-select-trigger--compact' : ''}${open ? ' is-open' : ''}`}
+                role="combobox"
+                aria-haspopup="listbox"
+                aria-expanded={open}
+                aria-controls={menuId}
+                aria-label={ariaLabel}
+                disabled={disabled}
+                onClick={() => (open ? closeMenu(false) : openMenu())}
+            >
+                <span className="ui-select-value">
+                    {TriggerIcon && <TriggerIcon size={iconSize} className="ui-select-icon" />}
+                    <span className="ui-text-ellipsis">{selected?.label ?? placeholder ?? value}</span>
+                </span>
+                <ChevronDown size={iconSize} className="ui-select-chevron" />
+            </button>
+
+            {open && !disabled && (
+                <div
+                    id={menuId}
+                    role="listbox"
+                    className={`ui-select-menu${above ? ' ui-select-menu--above' : ''}`}
+                >
+                    {options.map((option) => {
+                        const OptionIcon = option.icon;
+                        const isSelected = option.value === value;
+                        return (
+                            <button
+                                key={option.value}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                disabled={option.disabled}
+                                className={`file-context-menu-item ui-select-option${isSelected ? ' is-selected' : ''}`}
+                                onClick={() => pick(option)}
+                            >
+                                {OptionIcon && <OptionIcon size={16} className="ui-select-icon" />}
+                                <span className="ui-select-option-text">
+                                    <span className="ui-text-ellipsis">{option.label}</span>
+                                    {option.meta && <span className="ui-select-option-meta">{option.meta}</span>}
+                                </span>
+                                {option.disabled ? (
+                                    <Lock size={12} className="ui-select-option-mark" />
+                                ) : isSelected ? (
+                                    <Check size={16} className="ui-select-option-mark" />
+                                ) : null}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default SelectMenu;

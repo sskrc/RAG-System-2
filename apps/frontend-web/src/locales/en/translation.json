@@ -1898,7 +1898,34 @@
             "chatGroupTitle": "AI Chat",
             "chatGroupDescription": "How much the chat may do without asking.",
             "chatFullAccessEnabled": "Allow \"full access\" in the chat",
-            "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation."
+            "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
+            "aiEndpointService": "Service",
+            "endpointServices": {
+                "ollama": {
+                    "label": "Ollama",
+                    "meta": "Local LLM / vision model"
+                },
+                "openai": {
+                    "label": "OpenAI-compatible",
+                    "meta": "llama-server / OpenAI / Gemini / Claude"
+                },
+                "whisper": {
+                    "label": "Whisper",
+                    "meta": "Audio and video transcription"
+                },
+                "yomitoku": {
+                    "label": "Yomitoku",
+                    "meta": "Japanese OCR"
+                },
+                "face": {
+                    "label": "Face",
+                    "meta": "Face detection and face vectors"
+                },
+                "clip": {
+                    "label": "CLIP",
+                    "meta": "Image vectors for semantic search"
+                }
+            }
         },
         "retry_connection": "Retry Connection",
         "ai_enabled": "General AI Processing",

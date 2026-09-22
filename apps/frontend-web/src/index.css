@@ -770,7 +770,7 @@ body {
     .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
     .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
     .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
-    .ui-selectable-row, .ui-state-row, .ui-warning-solid, .vw-media-btn,
+    .ui-select-trigger, .ui-selectable-row, .ui-state-row, .ui-warning-solid, .vw-media-btn,
     .vw-media-menu-row, .vw-row
   )):hover,
   summary:hover {
@@ -1271,6 +1271,156 @@ input[type='range']:focus-visible::-moz-range-thumb {
   font-size: var(--text-2);
   color: var(--text-muted);
   line-height: var(--leading-normal);
+}
+
+/* ---------------------------------------------------------------------------
+   Dropdown (`components/common/SelectMenu.tsx`).
+
+   The settings form asked "which one of these?" twice, a row apart, and drew
+   it two ways: a styled plate for the index device policy, and a native
+   `<select>` wearing `.glass-input` for the endpoint service -- which reads as
+   a text field with the platform's arrow wedged into one corner, and opens the
+   OS list over the glass.
+
+   The trigger keeps `.glass-input`'s shape, because in the endpoint table it
+   sits in a grid next to real text fields and has to line up with them. The
+   rows are `.file-context-menu-item`, the same row the explorer's context menu
+   and the chat model switcher use; what is added here is the second line under
+   a label, the mark on the current value, and the plate itself.
+   --------------------------------------------------------------------------- */
+
+.ui-select {
+  position: relative;
+  width: 100%;
+}
+
+.ui-select.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.ui-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: 42px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+/* A cell in a grid rather than a field of its own: matches the height and the
+   dense type of the `.glass-input`s in the same endpoint row. */
+.ui-select-trigger--compact {
+  min-height: 35px;
+  padding: 0 var(--space-4);
+  font-size: var(--text-2);
+  font-weight: var(--weight-medium);
+}
+
+.ui-select-trigger:hover {
+  background: var(--surface-active);
+}
+
+/* Open carries the same ring a focused field does, so the plate reads as
+   belonging to the control it came out of. */
+.ui-select-trigger.is-open {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.ui-select-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.ui-select-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.ui-select-chevron {
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.ui-select-trigger.is-open .ui-select-chevron {
+  transform: rotate(180deg);
+}
+
+.ui-select-menu {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  left: 0;
+  /* Wider than the cell it hangs off -- the rows carry a second line - and
+     anchored left, so it grows over the fields to its right instead of off
+     the edge of the window. */
+  min-width: 100%;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  /* Six two-line rows, which is what the endpoint service list holds; a longer
+     list scrolls. */
+  max-height: 400px;
+  overflow: auto;
+  /* Clears its own static siblings in the form and nothing else: every band in
+     the stacking order block is far above this. */
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  background: var(--panel-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Flipped when the field sits low in a long settings page. */
+.ui-select-menu--above {
+  top: auto;
+  bottom: calc(100% + var(--space-3));
+}
+
+/* The current value says so in ink and with a check, not with a fill: a filled
+   row would then have to out-argue `.file-context-menu-item:hover`. */
+.ui-select-option.is-selected {
+  color: var(--accent-primary);
+}
+
+.ui-select-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ui-select-option-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-select-option-mark {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* A section that opens and closes by growing its grid row, so the height is
@@ -3467,10 +3617,31 @@ input:checked+.slider:before {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-/* One model row of the endpoint table: model / label / caption / remove. */
+/* One model row of the endpoint table: model / label / caption / remove. Its
+   first column matches `.config-endpoint-row`'s, so the model field starts
+   where the url field above it does. */
 .config-endpoint-model-row {
   display: grid;
-  grid-template-columns: minmax(90px, 120px) 1fr 1fr 32px;
+  grid-template-columns: minmax(120px, 170px) 1fr 1fr 32px;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* The endpoint itself: service / url / group / remove. The service column is
+   sized for the dropdown's label and chevron rather than for a bare `<select>`,
+   which is what it held until the control became `SelectMenu`. */
+.config-endpoint-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr minmax(70px, 110px) 32px;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* The API key line an `openai` endpoint adds under itself, on the same first
+   column as the two rows above it. */
+.config-endpoint-key-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr 32px;
   gap: var(--space-4);
   align-items: center;
 }
@@ -3683,6 +3854,26 @@ input:checked+.slider:before {
 
   .config-endpoint-model-row {
     grid-template-columns: 1fr 1fr;
+  }
+
+  /* The url is the one field that needs the whole width, so it drops to a row
+     of its own under service / group / remove.
+
+     `minmax(0, …)` on the service column, not a bare `1fr`: a fr track keeps a
+     min-content floor, and the dropdown's label is longer for some services
+     than others, so the rows ended up 98, 103, 109 and 116px wide -- a column
+     that was not a column. The label ellipsizes instead. */
+  .config-endpoint-row {
+    grid-template-columns: minmax(0, 1fr) minmax(56px, 84px) 32px;
+  }
+
+  .config-endpoint-url {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .config-endpoint-key-row {
+    grid-template-columns: 1fr;
   }
 
   .config-backend-types {

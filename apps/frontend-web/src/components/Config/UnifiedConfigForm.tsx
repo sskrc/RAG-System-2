@@ -18,112 +18,41 @@ import {
   Plus,
   Trash2,
   Settings,
-  ChevronDown,
   ExternalLink,
   MessageSquare,
+  AudioLines,
+  Images,
+  ScanFace,
+  ScanText,
+  ShieldOff,
+  Pencil,
+  ListTree,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { AiEndpointEntry, UnifiedConfig } from '../../types/config';
 import { AI_ENDPOINT_SERVICES, isLlmService, parseAiEndpoints } from '../../types/config';
 import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
+import SelectMenu from '../common/SelectMenu';
+import type { SelectMenuOption } from '../common/SelectMenu';
 
-const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false }: any) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = React.useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const selectedOption = options.find((o: any) => o.value === value) || options[0];
-  const isDropdownOpen = !disabled && isOpen;
-
-  return (
-    <div
-      ref={dropdownRef}
-      style={{
-        position: 'relative',
-        width: '100%',
-        opacity: disabled ? 0.55 : 1,
-        pointerEvents: disabled ? 'none' : 'auto',
-      }}
-    >
-      <div
-        className="glass-input"
-        onClick={() => setIsOpen(!isOpen)}
-        style={{
-          padding: '0 var(--space-6)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          minHeight: '42px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-          {Icon && <Icon size={18} style={{ opacity: 0.7 }} />}
-          <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', fontSize: 'var(--text-3)', minWidth: 0 }}>{selectedOption.label}</span>
-        </div>
-        <div style={{ opacity: 0.5, transform: isDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform var(--duration-base)', display: 'flex' }}>
-          <ChevronDown size={18} />
-        </div>
-      </div>
-
-      {isDropdownOpen && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            marginTop: 'var(--space-4)',
-            background: 'var(--panel-strong)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-3)',
-            overflow: 'hidden',
-            zIndex: 100,
-            boxShadow: 'var(--shadow-lg)',
-          }}
-        >
-          {options.map((option: any) => (
-            <div
-              key={option.value}
-              onClick={() => {
-                if (!option.disabled) {
-                  onChange(option.value);
-                  setIsOpen(false);
-                }
-              }}
-              style={{
-                padding: 'var(--space-5) var(--space-6)',
-                cursor: option.disabled ? 'not-allowed' : 'pointer',
-                background: value === option.value ? 'var(--info-soft)' : 'transparent',
-                color: option.disabled ? 'var(--text-muted)' : value === option.value ? 'var(--info)' : 'var(--text-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-4)',
-                fontSize: 'var(--text-3)',
-              }}
-            >
-              {option.icon && <option.icon size={16} style={{ opacity: option.disabled ? 0.5 : 0.8 }} />}
-              <span style={{ fontWeight: value === option.value ? 'var(--weight-semibold)' : 'var(--weight-medium)' }}>{option.label}</span>
-              {option.disabled && <Lock size={12} style={{ marginLeft: 'auto', opacity: 0.5 }} />}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+/**
+ * Icon and English fallback for each service in `AI_ENDPOINT_SERVICES`.
+ *
+ * The six values are proper nouns, and the endpoint table showed nothing but
+ * the noun -- "yomitoku" says nothing about OCR to whoever is filling the form
+ * in. The registry in `types/config.ts` stays the source of the list; a service
+ * added there and not here still appears, under its own name.
+ */
+const ENDPOINT_SERVICE_INFO: Record<string, { icon: LucideIcon; label: string; meta: string }> = {
+  ollama: { icon: Server, label: 'Ollama', meta: 'Local LLM / vision model' },
+  openai: { icon: Cloud, label: 'OpenAI-compatible', meta: 'llama-server / OpenAI / Gemini / Claude' },
+  whisper: { icon: AudioLines, label: 'Whisper', meta: 'Audio and video transcription' },
+  yomitoku: { icon: ScanText, label: 'Yomitoku', meta: 'Japanese OCR' },
+  face: { icon: ScanFace, label: 'Face', meta: 'Face detection and face vectors' },
+  clip: { icon: Images, label: 'CLIP', meta: 'Image vectors for semantic search' },
 };
 
 const ToggleRow: React.FC<{
@@ -187,6 +116,20 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     { value: 'cuda', label: ai('deviceOptions.cuda', 'CUDA') },
     { value: 'xpu', label: ai('deviceOptions.xpu', 'XPU') },
     { value: 'mps', label: ai('deviceOptions.mps', 'MPS') },
+  ];
+  const endpointServiceOptions: SelectMenuOption[] = AI_ENDPOINT_SERVICES.map((service) => {
+    const info = ENDPOINT_SERVICE_INFO[service];
+    return {
+      value: service,
+      icon: info?.icon,
+      label: ai(`endpointServices.${service}.label`, info?.label ?? service),
+      meta: ai(`endpointServices.${service}.meta`, info?.meta ?? ''),
+    };
+  });
+  const auditLevelOptions: SelectMenuOption[] = [
+    { value: 'off', icon: ShieldOff, label: t('settings.audit_level_off', 'Off') },
+    { value: 'write', icon: Pencil, label: t('settings.audit_level_write', 'Write operations only (default)') },
+    { value: 'all', icon: ListTree, label: t('settings.audit_level_all', 'All operations (including reads)') },
   ];
 
   useEffect(() => {
@@ -442,7 +385,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           </div>
           <div>
             <label className="ui-field-label">{t('setup.fields.systemLang')}</label>
-            <CustomDropdown
+            <SelectMenu
               icon={Globe}
               value={config.default_language}
               onChange={(val: string) => {
@@ -754,7 +697,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                   <div>
                     <label className="ui-field-label">{ai('devicePolicy', 'Index Device Policy')}</label>
-                    <CustomDropdown
+                    <SelectMenu
                       icon={Shield}
                       value={config.ai_index_device_policy}
                       onChange={(val: string) => setConfig((prev) => ({ ...prev, ai_index_device_policy: val }))}
@@ -852,13 +795,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         };
                         return (
                           <div key={entry.id || index} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', padding: 'var(--space-3) 0', borderBottom: '1px solid var(--border-color)' }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr minmax(70px, 110px) 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
-                              <select
-                                className="glass-input"
+                            <div className="config-endpoint-row">
+                              <SelectMenu
+                                compact
                                 value={entry.service}
+                                options={endpointServiceOptions}
+                                ariaLabel={ai('aiEndpointService', 'Service')}
                                 disabled={disableAiChildren}
-                                onChange={(e) => {
-                                  const service = e.target.value;
+                                onChange={(service) => {
                                   const nowLlm = isLlmService(service);
                                   const patch: Partial<AiEndpointEntry> = { service };
                                   const drop: (keyof AiEndpointEntry)[] = [];
@@ -871,15 +815,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   else if (!entry.id) patch.id = randomUUID();
                                   updateRow(patch, drop);
                                 }}
-                                style={{ padding: 'var(--space-4)' }}
-                              >
-                                {AI_ENDPOINT_SERVICES.map((service) => (
-                                  <option key={service} value={service}>{service}</option>
-                                ))}
-                              </select>
+                              />
                               <input
                                 type="text"
-                                className="glass-input"
+                                className="glass-input config-endpoint-url"
                                 value={entry.url}
                                 placeholder={entry.service === 'openai' ? 'http://127.0.0.1:8080/v1' : 'http://127.0.0.1:11434'}
                                 disabled={disableAiChildren}
@@ -980,7 +919,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                               </div>
                             )}
                             {entry.service === 'openai' && (
-                              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr 32px', gap: 'var(--space-4)', alignItems: 'center' }}>
+                              <div className="config-endpoint-key-row">
                                 <label className="ui-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                   <Key size={12} /> {ai('aiEndpointApiKey', 'API key')}
                                 </label>
@@ -1237,21 +1176,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <label htmlFor="audit_level" className="ui-field-label">
               {t('settings.audit_level', 'FUSE audit log level')}
             </label>
-            <select
-              id="audit_level"
-              name="audit_level"
-              className="glass-input"
-              value={config.audit_level}
-              onChange={(e) => {
-                const audit_level = e.target.value;
-                setConfig((prev) => ({ ...prev, audit_level }));
-              }}
-              style={{ padding: 'var(--space-4)', maxWidth: '360px' }}
-            >
-              <option value="off">{t('settings.audit_level_off', 'Off')}</option>
-              <option value="write">{t('settings.audit_level_write', 'Write operations only (default)')}</option>
-              <option value="all">{t('settings.audit_level_all', 'All operations (including reads)')}</option>
-            </select>
+            <div style={{ maxWidth: '360px' }}>
+              <SelectMenu
+                id="audit_level"
+                value={config.audit_level}
+                options={auditLevelOptions}
+                onChange={(audit_level) => setConfig((prev) => ({ ...prev, audit_level }))}
+              />
+            </div>
             <div className="ui-field-hint">
               {t('settings.audit_level_desc', 'How much of the FUSE / SMB activity is written to the audit log. "All" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.')}
             </div>
