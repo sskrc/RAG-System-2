@@ -88,7 +88,49 @@ pub(super) async fn openai_analyze_image(
     .await
 }
 
-fn assistant_reply_from(reply: oai::ChatReply) -> AssistantReply {
+/// The window `cfg`'s server runs in: llama-server publishes `n_ctx` in
+/// `/props`, and nothing else does. A hosted API gets `None` rather than a
+/// guess from the model name -- a wrong denominator draws a wrong gauge,
+/// which is worse than drawing none (chat-context-gauge-2026-09-22.md).
+/// Cached like the vision probe, because the loop asks on every step.
+pub(super) async fn openai_context_length(cfg: &OpenAiConfig) -> Option<u64> {
+    const TTL: Duration = Duration::from_secs(60);
+    type Cache = HashMap<String, (Instant, Option<u64>)>;
+    static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let key = cfg.endpoint.base_url.clone();
+    if let Ok(cache) = cache.lock() {
+        if let Some((at, length)) = cache.get(&key) {
+            if at.elapsed() < TTL {
+                return *length;
+            }
+        }
+    }
+    let length = oai::llama_server_props(oai::client(), &cfg.endpoint, Duration::from_secs(5))
+        .await
+        .as_ref()
+        .and_then(oai::props_context_length);
+    if let Ok(mut cache) = cache.lock() {
+        if cache.len() > 64 {
+            cache.retain(|_, (at, _)| at.elapsed() < TTL);
+        }
+        cache.insert(key, (Instant::now(), length));
+    }
+    length
+}
+
+fn usage_from(reply: &oai::ChatReply, context_length: Option<u64>) -> Option<ContextUsage> {
+    let usage = reply.usage.as_ref()?;
+    let prompt_tokens = usage.get("prompt_tokens").and_then(Value::as_u64)?;
+    Some(ContextUsage {
+        prompt_tokens,
+        completion_tokens: reply.completion_tokens().unwrap_or(0),
+        context_length,
+    })
+}
+
+fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> AssistantReply {
+    let usage = usage_from(&reply, context_length);
     AssistantReply {
         content: reply.content,
         content_chunks: reply.content_chunks,
@@ -103,6 +145,7 @@ fn assistant_reply_from(reply: oai::ChatReply) -> AssistantReply {
             })
             .collect(),
         raw_chunks: reply.raw_chunks,
+        usage,
     }
 }
 
@@ -134,6 +177,7 @@ pub(super) async fn openai_chat_once(
         max_tokens: None,
         stream,
     });
+    let context_length = openai_context_length(cfg).await;
     if !stream {
         let reply = oai::chat_completion(
             oai::client(),
@@ -142,7 +186,7 @@ pub(super) async fn openai_chat_once(
             crate::common::http::INFERENCE_REQUEST_TIMEOUT,
         )
         .await?;
-        return Ok(assistant_reply_from(reply));
+        return Ok(assistant_reply_from(reply, context_length));
     }
 
     let response = oai::request(
@@ -197,7 +241,7 @@ pub(super) async fn openai_chat_once(
             "openai-compatible chat failed for {model}: {error}"
         ));
     }
-    Ok(assistant_reply_from(reply))
+    Ok(assistant_reply_from(reply, context_length))
 }
 
 #[cfg(test)]
@@ -220,5 +264,24 @@ mod tests {
         for name in ["gpt-3.5-turbo", "deepseek-r1", "llama3.2:3b", ""] {
             assert!(!model_name_suggests_vision(name), "{name}");
         }
+    }
+
+    #[test]
+    fn usage_needs_prompt_tokens_and_keeps_an_absent_denominator() {
+        let mut reply = oai::ChatReply {
+            usage: Some(json!({"prompt_tokens": 900, "completion_tokens": 30})),
+            ..Default::default()
+        };
+        let usage = usage_from(&reply, Some(4096)).expect("usage");
+        assert_eq!(usage.prompt_tokens, 900);
+        assert_eq!(usage.completion_tokens, 30);
+        assert_eq!(usage.context_length, Some(4096));
+
+        // A hosted API answers no `/props`, so the gauge gets no ring.
+        assert_eq!(usage_from(&reply, None).expect("usage").context_length, None);
+
+        // A server that reports no usage at all must not invent a reading.
+        reply.usage = None;
+        assert!(usage_from(&reply, Some(4096)).is_none());
     }
 }

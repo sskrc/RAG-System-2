@@ -1745,6 +1745,9 @@
             "attachmentFallbackRequest": "添付ファイルの内容を確認してください。"
         },
         "attach": "ファイルを添付",
+        "context": {
+            "tooltip": "コンテキスト {{percent}}% 使用 — {{used}} / {{total}} トークン (直近のターン)"
+        },
         "permission": {
             "ask": "許可を求める",
             "full": "フルアクセス",

@@ -178,3 +178,19 @@ export interface SearchImageItem {
     engine?: string;
     category?: string;
 }
+
+/**
+ * How full the model's window is, for the composer's gauge
+ * (chat-context-gauge-2026-09-22.md).
+ *
+ * `prompt_tokens` is the whole prompt of the *latest* agent step -- system
+ * prompt, the history that survived the cap, and every tool result appended
+ * so far -- so a new reading replaces the last one instead of adding to it.
+ * `context_length` is null on a hosted API, which publishes no window size;
+ * the gauge then draws nothing rather than a guessed ring.
+ */
+export interface ContextUsage {
+    promptTokens: number;
+    completionTokens: number;
+    contextLength: number | null;
+}

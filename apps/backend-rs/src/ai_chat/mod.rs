@@ -314,6 +314,35 @@ struct AssistantReply {
     thinking: String,
     tool_calls: Vec<ParsedToolCall>,
     raw_chunks: Vec<Value>,
+    /// How full the window was for this step, when the backend says
+    /// (chat-context-gauge-2026-09-22.md).
+    usage: Option<ContextUsage>,
+}
+
+/// One step's token accounting, as the composer's context gauge needs it.
+///
+/// `prompt_tokens` already includes everything the step read -- system
+/// prompt, the history that survived the cap, and every tool result the
+/// loop has appended so far -- so the gauge takes the *latest* step's value
+/// and never sums across steps.
+#[derive(Debug, Clone, Copy)]
+struct ContextUsage {
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    /// The window this step actually ran in. `None` for a hosted API, which
+    /// publishes no probe for it; the UI then draws no ring rather than a
+    /// guessed one.
+    context_length: Option<u64>,
+}
+
+impl ContextUsage {
+    fn to_json(self) -> Value {
+        json!({
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "context_length": self.context_length,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -338,6 +367,8 @@ struct ChatSessionState {
     final_context: String,
     mode: String,
     raw_outputs: Value,
+    /// The last step's token accounting, for the composer's context gauge.
+    context_usage: Option<ContextUsage>,
     /// Language the user is reading the UI in; tool feedback that tells the
     /// model how to phrase things back has to agree with the system prompt
     /// (remaining.md W-8).

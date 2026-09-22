@@ -161,6 +161,18 @@ pub(super) async fn run_chat_request(
             }
         };
 
+        // The gauge in the composer: the latest step's prompt is the whole
+        // window as it stands, so this replaces the last value instead of
+        // adding to it (chat-context-gauge-2026-09-22.md).
+        if let Some(usage) = reply.usage {
+            ctx.context_usage = Some(usage);
+            let mut fields = vec![("step".to_string(), Value::Number(step.into()))];
+            if let Some(object) = usage.to_json().as_object() {
+                fields.extend(object.iter().map(|(key, value)| (key.clone(), value.clone())));
+            }
+            let _ = tx.send(json_event("context", fields)).await;
+        }
+
         log_chat_trace(
             "llm_output",
             || json!({
@@ -457,6 +469,7 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
         "tool_plan": null,
         "raw_outputs": ctx.raw_outputs,
         "mode": ctx.mode,
+        "context_usage": ctx.context_usage.map(ContextUsage::to_json),
     });
     let _ = tx.send(metadata).await;
     let _ = tx.send(json!({"type":"done"})).await;

@@ -30,6 +30,23 @@ pub(super) fn ollama_show_response_context_length(show_data: &Value) -> Option<u
         .map(|value| value as usize)
 }
 
+/// Token accounting from a `/api/chat` reply: the `done` chunk carries
+/// `prompt_eval_count` (everything the model read) and `eval_count` (what it
+/// wrote). `num_ctx` is the window we asked for on this very request, so it
+/// is the honest denominator even when the model could hold more
+/// (chat-context-gauge-2026-09-22.md).
+pub(super) fn ollama_usage(chunk: &Value, num_ctx: usize) -> Option<ContextUsage> {
+    let prompt_tokens = chunk.get("prompt_eval_count").and_then(Value::as_u64)?;
+    Some(ContextUsage {
+        prompt_tokens,
+        completion_tokens: chunk
+            .get("eval_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        context_length: Some(num_ctx as u64),
+    })
+}
+
 /// What to pass as `num_ctx` for `model`, given its `/api/show` payload.
 pub(super) fn resolve_num_ctx(cfg: &OllamaConfig, show: &Value) -> usize {
     if !cfg.num_ctx_auto {
@@ -328,6 +345,7 @@ pub(super) async fn ollama_chat_once(
                     }
                 }
             }
+            let usage = ollama_usage(&payload, num_ctx);
             return Ok(AssistantReply {
                 content: content.clone(),
                 content_chunks: if content.is_empty() {
@@ -338,6 +356,7 @@ pub(super) async fn ollama_chat_once(
                 thinking,
                 tool_calls,
                 raw_chunks: vec![payload],
+                usage,
             });
         }
 
@@ -400,22 +419,26 @@ pub(super) async fn ollama_chat_once(
                     }
                 }
                 if parsed.get("done").and_then(Value::as_bool).unwrap_or(false) {
+                    let usage = ollama_usage(&parsed, num_ctx);
                     return Ok(AssistantReply {
                         content,
                         content_chunks,
                         thinking,
                         tool_calls,
                         raw_chunks,
+                        usage,
                     });
                 }
             }
         }
+        let usage = raw_chunks.last().and_then(|last| ollama_usage(last, num_ctx));
         return Ok(AssistantReply {
             content,
             content_chunks,
             thinking,
             tool_calls,
             raw_chunks,
+            usage,
         });
     }
 }
@@ -487,5 +510,29 @@ mod num_ctx_tests {
         assert_eq!(resolve_num_ctx(&cfg(32768, true), &json!({})), 32768);
         // An explicit setting ignores the model entirely.
         assert_eq!(resolve_num_ctx(&cfg(12000, false), &mid), 12000);
+    }
+
+    #[test]
+    fn usage_comes_from_the_done_chunk_counters() {
+        let done = json!({
+            "done": true,
+            "prompt_eval_count": 4321,
+            "eval_count": 128,
+        });
+        let usage = ollama_usage(&done, 32768).expect("usage");
+        assert_eq!(usage.prompt_tokens, 4321);
+        assert_eq!(usage.completion_tokens, 128);
+        // The window we asked for on this request, not the model's maximum.
+        assert_eq!(usage.context_length, Some(32768));
+
+        // A chunk mid-stream carries no counters, and an Ollama build that
+        // omits `eval_count` still gives a usable denominator.
+        assert!(ollama_usage(&json!({"message": {"content": "hi"}}), 8192).is_none());
+        assert_eq!(
+            ollama_usage(&json!({"prompt_eval_count": 10}), 8192)
+                .expect("usage")
+                .completion_tokens,
+            0
+        );
     }
 }

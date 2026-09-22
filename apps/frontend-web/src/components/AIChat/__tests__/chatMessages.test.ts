@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { presentedFilesFromUploaded, todoItemsFromPayload } from '../chatMessages';
+import {
+    contextUsageFromPayload,
+    contextUsageLevel,
+    contextUsagePercent,
+    presentedFilesFromUploaded,
+    todoItemsFromPayload,
+} from '../chatMessages';
 
 describe('presentedFilesFromUploaded', () => {
     it('turns an executed download into cards and drops entries without a path', () => {
@@ -31,5 +37,42 @@ describe('todoItemsFromPayload', () => {
         ]);
         expect(todoItemsFromPayload(Array.from({ length: 40 }, (_, i) => ({ content: `c${i}`, status: 'pending' })))).toHaveLength(30);
         expect(todoItemsFromPayload('nope')).toEqual([]);
+    });
+});
+
+describe('contextUsageFromPayload', () => {
+    it('reads a step reading and keeps an absent window size as null', () => {
+        expect(contextUsageFromPayload({ prompt_tokens: 1200, completion_tokens: 40, context_length: 8192 }))
+            .toEqual({ promptTokens: 1200, completionTokens: 40, contextLength: 8192 });
+        // A hosted API publishes no window size; the gauge must not invent one.
+        expect(contextUsageFromPayload({ prompt_tokens: 1200, context_length: null }))
+            .toEqual({ promptTokens: 1200, completionTokens: 0, contextLength: null });
+    });
+
+    it('drops a reading with no prompt count, which says nothing about the window', () => {
+        expect(contextUsageFromPayload({ completion_tokens: 40, context_length: 8192 })).toBeNull();
+        expect(contextUsageFromPayload({ prompt_tokens: -1 })).toBeNull();
+        expect(contextUsageFromPayload(null)).toBeNull();
+        expect(contextUsageFromPayload('nope')).toBeNull();
+    });
+});
+
+describe('contextUsagePercent', () => {
+    it('floors the fill and clamps a server that counts past its own window', () => {
+        expect(contextUsagePercent({ promptTokens: 4096, completionTokens: 0, contextLength: 8192 })).toBe(50);
+        // 99.9% must not read as full while there is still room.
+        expect(contextUsagePercent({ promptTokens: 8191, completionTokens: 0, contextLength: 8192 })).toBe(99);
+        expect(contextUsagePercent({ promptTokens: 9000, completionTokens: 0, contextLength: 8192 })).toBe(100);
+        expect(contextUsagePercent({ promptTokens: 10, completionTokens: 0, contextLength: null })).toBeNull();
+        expect(contextUsagePercent(null)).toBeNull();
+    });
+});
+
+describe('contextUsageLevel', () => {
+    it('turns amber at 75% and red at 90%', () => {
+        expect(contextUsageLevel(74)).toBe('ok');
+        expect(contextUsageLevel(75)).toBe('warn');
+        expect(contextUsageLevel(89)).toBe('warn');
+        expect(contextUsageLevel(90)).toBe('danger');
     });
 });

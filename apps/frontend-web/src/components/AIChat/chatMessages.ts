@@ -1,6 +1,6 @@
 import type { Inode } from '../../types';
 import { api, apiClient } from '../../lib/api';
-import type { Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus } from './chatTypes';
+import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
@@ -138,3 +138,41 @@ export const messageHasTimelineActivity = (message: Message) => (
     || Boolean((message.thinking || '').trim())
     || Boolean(message.toolTrace && message.toolTrace.length > 0)
 );
+
+/**
+ * The `context` event, or the `context_usage` field of the final `metadata`.
+ * A reading without a prompt count says nothing about how full the window
+ * is, so it is dropped rather than drawn as zero.
+ */
+export const contextUsageFromPayload = (payload: unknown): ContextUsage | null => {
+    if (!payload || typeof payload !== 'object') return null;
+    const typed = payload as Record<string, unknown>;
+    const promptTokens = typed.prompt_tokens;
+    if (typeof promptTokens !== 'number' || !Number.isFinite(promptTokens) || promptTokens < 0) return null;
+    const contextLength = typed.context_length;
+    return {
+        promptTokens,
+        completionTokens: typeof typed.completion_tokens === 'number' && typed.completion_tokens >= 0
+            ? typed.completion_tokens
+            : 0,
+        contextLength: typeof contextLength === 'number' && contextLength > 0 ? contextLength : null,
+    };
+};
+
+/**
+ * How full the window is, 0-100, or null when the backend published no
+ * window size. Rounded down so a gauge never reads 100% while there is
+ * still room, and clamped because a server may count the prompt slightly
+ * differently from the window it enforces.
+ */
+export const contextUsagePercent = (usage: ContextUsage | null): number | null => {
+    if (!usage || usage.contextLength === null) return null;
+    return Math.max(0, Math.min(100, Math.floor((usage.promptTokens / usage.contextLength) * 100)));
+};
+
+/** The tone the gauge draws in. Amber from 75%, red from 90%. */
+export const contextUsageLevel = (percent: number): 'ok' | 'warn' | 'danger' => {
+    if (percent >= 90) return 'danger';
+    if (percent >= 75) return 'warn';
+    return 'ok';
+};

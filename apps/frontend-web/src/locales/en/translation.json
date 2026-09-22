@@ -1745,6 +1745,9 @@
             "attachmentFallbackRequest": "Please review the contents of the attachments."
         },
         "attach": "Attach files",
+        "context": {
+            "tooltip": "Context {{percent}}% used — {{used}} / {{total}} tokens (latest turn)"
+        },
         "permission": {
             "ask": "Ask permission",
             "full": "Full access",

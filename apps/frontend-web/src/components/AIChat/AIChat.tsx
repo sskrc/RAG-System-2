@@ -21,6 +21,7 @@ import type {
     ChatAttachment,
     ChatAttachmentPayload,
     ChatHistoryEntry,
+    ContextUsage,
     Message,
     PermissionMode,
     PresentedFileItem,
@@ -54,7 +55,9 @@ import type {
     PersistedChatHistory,
     PersistedChatMessage,
 } from './chatHistoryPersistence';
+import ContextGauge from './ContextGauge';
 import {
+    contextUsageFromPayload,
     mergePresentedFiles,
     mergeSources,
     messageHasTimelineActivity,
@@ -99,6 +102,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [dragActive, setDragActive] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
     const [aiStatus, setAiStatus] = useState<any>(null);
+    // How full the model's window was on the latest agent step, for the
+    // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
+    // turn on purpose: the last reading is what the next turn starts from.
+    const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
     // Which endpoint-table row answers this chat. The choice lives in the
     // browser; the backend falls back to the `chat_default` row when the id
     // is absent or no longer in the table (llm-model-rows-2026-09-20.md).
@@ -679,6 +686,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
 
+        if (parsed.type === 'context') {
+            // Each step reports the whole prompt it read, so this replaces
+            // the reading instead of adding to it.
+            const usage = contextUsageFromPayload(parsed);
+            if (usage) setContextUsage(usage);
+            return;
+        }
+
         if (parsed.type === 'status') {
             const stage = typeof parsed.stage === 'string' ? parsed.stage : '';
             const total = typeof parsed.total === 'number' && parsed.total > 0 ? parsed.total : null;
@@ -692,6 +707,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         if (parsed.type === 'metadata') {
+            const finalUsage = contextUsageFromPayload(parsed.context_usage);
+            if (finalUsage) setContextUsage(finalUsage);
             const stateJobs = parsed.raw_outputs?.workflow_state?.ffmpeg_jobs;
             if (Array.isArray(stateJobs)) registerFfmpegJobs(stateJobs);
             const incomingPresentedFiles = Array.isArray(parsed.presented_files) ? parsed.presented_files : [];
@@ -1365,6 +1382,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         setExpandedDiffs(new Set());
         setExpandedSubagents(new Set());
         setDragActive(false);
+        setContextUsage(null);
     };
 
     const handleCopyMessage = async (message: Message) => {
@@ -3261,6 +3279,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 <span>{effectivePermissionMode === 'full' ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                             </button>
                             <div className="chat-composer-spacer" />
+                            <ContextGauge usage={contextUsage} />
                             {availableChatModels.length > 0 && (
                                 <div className="chat-model-menu-anchor" ref={modelMenuRef} onKeyDown={handleModelMenuKeyDown}>
                                     <button
