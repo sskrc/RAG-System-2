@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
+import OverlayScrollbar from '../../common/OverlayScrollbar';
 
 export interface SortConfig {
     key: string;
@@ -452,7 +453,7 @@ const FileListInner: React.FC<FileListProps> = ({
 
             <div
                 ref={scrollRef}
-                className="ui-list-scroll"
+                className="ui-list-scroll ui-oscroll"
                 data-file-scroll-region="true"
                 // A tap anywhere in the list closes an open swipe panel
                 // instead of acting on the row (taps outside the list are
@@ -548,6 +549,7 @@ const FileListInner: React.FC<FileListProps> = ({
                 </AnimatePresence>
                 {paddingBottom > 0 && <div aria-hidden style={{ height: `${paddingBottom}px` }} />}
             </div>
+            <OverlayScrollbar targetRef={scrollRef} />
         </div>
     );
 };

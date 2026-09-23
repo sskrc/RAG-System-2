@@ -151,6 +151,7 @@
      Backdrop and panel are separate tokens because the two are siblings, not
      parent and child: a panel nested inside its own backdrop can never be
      raised above it, so every dialog here renders the two side by side. */
+  --z-scrollbar: 700;            /* the overlay scrollbar, over content and under everything that floats */
   --z-floating-toolbar: 800;     /* selection action bars pinned to the bottom edge; under any drawer */
   --z-drawer-backdrop: 900;      /* the mobile sidebar's scrim */
   --z-drawer: 950;               /* the mobile sidebar; the viewer portals to <body> and clears it */
@@ -769,6 +770,7 @@ body {
     .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-hover-soft,
     .ui-icon-button, .ui-icon-button--danger,
     .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
+    .ui-oscroll-thumb-bar,
     .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
     .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
     .ui-select-trigger, .ui-selectable-row, .ui-state-row, .ui-warning-solid, .vw-media-btn,
@@ -2083,7 +2085,13 @@ input[type='range']:focus-visible::-moz-range-thumb {
   visibility: hidden;
 }
 
-/* Scrollbar */
+/* Scrollbar.
+
+   This is a *classic* scrollbar: 6px of layout width, taken from every scroll
+   container whether or not anything is scrolling. It is still what nested
+   scrollers (modals, viewers, textareas) use. The app's main content areas
+   opt out with `.ui-oscroll` below and get an overlay bar drawn over the
+   content instead. */
 ::-webkit-scrollbar {
   width: 6px;
 }
@@ -2099,6 +2107,66 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
+}
+
+/* A scroll container whose scrollbar is drawn by `OverlayScrollbar` instead.
+   Hiding the native one is the whole point: it is what gives the 6px back to
+   the content. See the component for why CSS alone cannot do this. */
+.ui-oscroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ui-oscroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* The thumb is `position: fixed`, placed by the component from the
+   container's rect. The box is 14px so it can be grabbed; the bar inside it
+   is the 6px the old scrollbar drew. `translateX(-100%)` hangs it inside the
+   container's right edge, which is the `left` the component passes. */
+.ui-oscroll-thumb {
+  position: fixed;
+  z-index: var(--z-scrollbar);
+  width: 14px;
+  transform: translateX(-100%);
+  display: flex;
+  justify-content: center;
+  opacity: 0;
+  /* No pointer events while invisible: an idle scrollbar must not swallow a
+     click meant for the row underneath it. */
+  pointer-events: none;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+.ui-oscroll-thumb.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* No fade on the way in while dragging -- the thumb has to track the pointer
+   from the first frame. */
+.ui-oscroll-thumb.is-dragging {
+  transition: none;
+}
+
+.ui-oscroll-thumb-bar {
+  width: 6px;
+  height: 100%;
+  border-radius: var(--radius-2);
+  background: var(--scrollbar-thumb);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.ui-oscroll-thumb.is-dragging .ui-oscroll-thumb-bar {
+  background: var(--scrollbar-thumb-hover);
+}
+
+@media (hover: hover) {
+  .ui-oscroll-thumb:hover .ui-oscroll-thumb-bar {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -2542,6 +2610,33 @@ input[type='range']:focus-visible::-moz-range-thumb {
   .explorer-search-row {
     padding: var(--space-4) 0;
   }
+
+  /* One slot for the drawer button.
+  
+     It is the same 36px square on six tabs and it landed in six different
+     places: x from 0 to 20, y from 8 to 31 (measured 2026-09-23), so it
+     jumped as you switched tabs. Two causes, one each:
+
+     - x: every tab's header carries its own leading padding. The three that
+       disagreed are lined up below on 12px, which is what `.app-gutter`,
+       `.dash-root` and `.photo-nav-header` already use.
+     - y: the headers whose title block is taller than the button centred it
+       against that block, so the button sank by half the difference.
+       `align-self: flex-start` pins it to the top of its row without
+       changing how the title beside it is aligned. */
+  .ui-drawer-button {
+    align-self: flex-start;
+  }
+
+  .explorer-header {
+    padding-inline: var(--space-5);
+  }
+
+  /* The log toolbar's own 8px would stack on the root's 12px. */
+  .ui-toolbar {
+    padding-inline: 0;
+  }
+
 }
 
 
@@ -3085,7 +3180,6 @@ input:checked+.slider:before {
 
 .photo-view-scroll {
   overflow-x: auto;
-  padding-right: var(--space-1);
 }
 
 .photo-person-grid {
@@ -3098,7 +3192,6 @@ input:checked+.slider:before {
 
 .photo-gallery-scroll {
   overflow-x: auto;
-  padding-right: var(--space-1);
 }
 
 .photo-gallery-bar {
@@ -3510,8 +3603,10 @@ input:checked+.slider:before {
     display: none;
   }
 
+  /* No padding-top: the title row it separated from the tabs is hidden at
+     this width, so it was 12px of nothing above the first thing on screen. */
   .photo-nav-header {
-    padding: var(--space-5) var(--space-5) 0;
+    padding: 0 var(--space-5);
   }
 
   .photo-view-body {
@@ -3837,8 +3932,24 @@ input:checked+.slider:before {
   gap: var(--space-9);
 }
 
+/* `display` / `align-items` live here rather than inline: the narrow-screen
+   block moves the row's alignment, and an inline `align-items: center` beats
+   a class at every width. */
 .settings-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
   margin-bottom: var(--space-9);
+}
+
+/* Top-aligned, so the drawer button lands where the other five tabs draw it
+   instead of being centred against a title block half again its height.
+   `.ui-drawer-button { align-self }` cannot reach it here: the button sits in
+   a wrapper of its own, and it is the wrapper that gets centred. */
+@media (max-width: 768px), (max-height: 480px) {
+  .settings-header {
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 768px) {
@@ -4071,19 +4182,19 @@ input:checked+.slider:before {
    for why; moved 2026-09-19).
    --------------------------------------------------------------------------- */
 
-/* The tab scrolls itself, so its own right edge keeps clear of the scrollbar.
-   Was inline; it has to be a class because the narrow-screen rule below
-   replaces it, and inline wins at every width. */
+/* A little air on the right, so the cards do not end flush against the edge
+   the overlay scrollbar rides on. Was inline; it has to be a class because
+   the narrow-screen rule below replaces it, and inline wins at every width. */
 .dash-root {
   padding-right: var(--space-4);
 }
 
 /* `.app-main` hands the side gutter back to the content at this width, and
-   this tab is cards on a background -- it wants one. 12px a side also covers
-   the scrollbar clearance above, so `padding-inline` replaces it outright
-   rather than sitting next to it. `.app-gutter` cannot do this job here: it
-   would set both sides, and the resting `padding-right` above would win back
-   the right one by being later in the file. */
+   this tab is cards on a background -- it wants one. 12px a side subsumes the
+   8px above, so `padding-inline` replaces it outright rather than sitting next
+   to it. `.app-gutter` cannot do this job here: it would set both sides, and
+   the resting `padding-right` above would win back the right one by being
+   later in the file. */
 @media (max-width: 768px), (max-height: 480px) {
   .dash-root {
     padding-inline: var(--space-5);
@@ -5362,6 +5473,12 @@ input:checked+.slider:before {
   .chat-header-session {
     display: inline-flex;
     flex: 0 1 auto;
+  }
+
+  /* 8px here against 12px everywhere else put the drawer button 4px left of
+     where the other five tabs draw it. */
+  .chat-header {
+    padding-inline: var(--space-5);
   }
 
   .chat-composer-shell {

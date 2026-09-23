@@ -1,4 +1,4 @@
-import React, { useEffect, useEffectEvent, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
 import ShortcutsDialog from './ShortcutsDialog';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
 
@@ -134,6 +135,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [smbModalOpen, setSmbModalOpen] = useState(false);
   const [smbCopiedAt, setSmbCopiedAt] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const settingsScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isMobile = useIsMobile();
   const davUrl = typeof window !== 'undefined' ? new URL('/dav/', window.location.origin).href : '/dav/';
@@ -387,8 +389,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   if (!config) return <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
 
   return (
-    <div className="app-gutter" style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
-      <div className="settings-header" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+    <div ref={settingsScrollRef} className="app-gutter ui-oscroll" style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
+      <div className="settings-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
           {onMenuClick && (
             <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
@@ -858,6 +860,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           {status.message}
         </div>
       )}
+      <OverlayScrollbar targetRef={settingsScrollRef} />
     </div>
   );
 };

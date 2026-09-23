@@ -6,6 +6,7 @@ import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, 
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import type { Inode } from '../../types';
 import { galleryThumbnailUrl, readError } from './photoShared';
@@ -1554,7 +1555,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         {photoNavigationHeader}
 
         <div className="photo-view-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
-          <main className="photo-view-scroll"
+          <main className="photo-view-scroll ui-oscroll"
             ref={galleryScrollRef}
             style={{
               overflowY: 'auto',
@@ -1675,6 +1676,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               )}
             </section>
           </main>
+          <OverlayScrollbar targetRef={galleryScrollRef} />
         </div>
 
         {canEditPeople && (
@@ -1717,7 +1719,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       {photoNavigationHeader}
 
       <div className="photo-gallery-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
-        <main className="photo-gallery-scroll"
+        <main className="photo-gallery-scroll ui-oscroll"
           ref={galleryScrollRef}
           style={{
             overflowY: 'auto',
@@ -1927,6 +1929,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             />
           )}
         </main>
+        <OverlayScrollbar targetRef={galleryScrollRef} />
 
       </div>
 

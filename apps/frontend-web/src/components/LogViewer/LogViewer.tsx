@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { api, apiClient } from '../../lib/api';
 import { RefreshCw, Clock, User, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 
 interface AuditEntry {
     id: number;
@@ -46,6 +47,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [logs, setLogs] = useState<AuditEntry[]>([]);
     const [loading, setLoading] = useState(true);
     const lastIdRef = useRef<number | null>(null);
+    const logScrollRef = useRef<HTMLDivElement | null>(null);
 
 
     const fetchLogs = async (isInitial = false) => {
@@ -207,7 +209,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <div style={{ textAlign: 'right' }}>{t('logs.columns.status')}</div>
                 </div>
 
-                <div className="ui-list-scroll" style={{ padding: 'var(--space-4)' }}>
+                <div ref={logScrollRef} className="ui-list-scroll ui-oscroll" style={{ padding: 'var(--space-4)' }}>
                     {logs.map((log, i) => {
                         const parsed = parseServiceAction(log);
                         const action = parsed.action;
@@ -271,6 +273,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     })}
                 </div>
             </div>
+            <OverlayScrollbar targetRef={logScrollRef} />
         </div>
     );
 };

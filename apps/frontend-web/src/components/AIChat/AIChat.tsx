@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useConversion } from '../../contexts/ConversionContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -3181,7 +3182,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
 
-                <div className="chat-thread"
+                <div className="chat-thread ui-oscroll"
                     ref={scrollRef}
                     onScroll={handleMessagesScroll}
                     style={{
@@ -3278,6 +3279,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         </motion.div>
                     ))}
                 </div>
+                <OverlayScrollbar targetRef={scrollRef} />
 
                 <div className="chat-composer" style={{ borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
                     <AnimatePresence>

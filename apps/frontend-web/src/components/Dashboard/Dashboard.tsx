@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Activity,
@@ -171,6 +171,7 @@ const getServicePalette = (state: ServiceState) => {
 };
 
 import StorageTreemap from './StorageTreemap';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 
 interface PublishedPage {
     slug: string;
@@ -271,6 +272,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { t } = useTranslation();
     const { config } = useConfig();
     const { user } = useUser();
+    const dashScrollRef = useRef<HTMLDivElement | null>(null);
     const [status, setStatus] = useState<any>(null);
     const [systemStats, setSystemStats] = useState<any>(null);
     const [diskUsage, setDiskUsage] = useState<any>(null);
@@ -1029,7 +1031,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     return (
         <div
-            className="animate-fade flex flex-col overflow-auto dash-root"
+            ref={dashScrollRef}
+            className="animate-fade flex flex-col overflow-auto dash-root ui-oscroll"
             style={{
                 gap: 'var(--space-8)',
                 minHeight: 'var(--app-viewport-height)',
@@ -2006,6 +2009,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 }
 `}
             </style>
+            <OverlayScrollbar targetRef={dashScrollRef} />
         </div>
     );
 };

@@ -202,7 +202,15 @@ for (const rule of rules) {
         if (!/^[a-zA-Z]+$/.test(prop)) continue;
         decls.set(prop, declaration.slice(at + 1).trim().replace(/\s+/g, ' ').toLowerCase());
     }
-    if (decls.size) guardedClasses.set(name, decls);
+    // The FIRST rule for the name, not the last. The parser above cannot see
+    // at-rules, so a narrow-screen override arrives here looking like another
+    // rule for the same class -- and `set` used to let it replace the resting
+    // one. A one-declaration override (`.ui-drawer-button { align-self }`,
+    // 2026-09-23) therefore reduced the guarded cluster to that one property,
+    // which made the class "too thin" AND flagged every unrelated element
+    // that happened to inline it. The resting rule is the class's identity,
+    // and the ordering check further down guarantees it comes first.
+    if (decls.size && !guardedClasses.has(name)) guardedClasses.set(name, decls);
 }
 
 /**

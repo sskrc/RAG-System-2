@@ -50,5 +50,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [style-responsive-single-mechanism-2026-09-19.md](prs/style-responsive-single-mechanism-2026-09-19.md) | 三項 200 → 0、`!important` 53 → 0、`useIsMobile` 12 → 8。コドモッド + 合成ページ + CDP スナップショットの 3 層検証と踏んだ罠 |
 | [mobile-density-2026-09-23.md](prs/mobile-density-2026-09-23.md) | 中身が始まる y を 200→112 / 138→68px に。横持ちは 51%→29% / 44%→17%。チャットのヘッダの重なり 83px とタブの見切れ 209px を解消。`COMPACT_CHROME` と `useIsCompact`、`breakpoints.test.ts` に検査 4 本。`styleConventions` が実バグを 2 件捕まえた |
+| [mobile-chrome-consistency-2026-09-23.md](prs/mobile-chrome-consistency-2026-09-23.md) | ドロワーボタンを 6 タブとも (12, 8) に。スクロールバーの占有 6px → 0 (`OverlayScrollbar`: 静止時は透明・スクロールで出る・つかめる)。`styleConventions` の「最後の規則で上書き」の穴も直した |
 | [frontend-design-system-2026-09-17.md](prs/frontend-design-system-2026-09-17.md) | 段 1〜10 の実装。直したバグ 3 件・足した機械検査 6 本・語彙の変化・検証のやり方 |
 | [no-auth-operator-is-admin-2026-09-17.md](prs/no-auth-operator-is-admin-2026-09-17.md) | 無認証モードの 1 ユーザーを運用者として扱う |
