@@ -1029,10 +1029,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     return (
         <div
-            className="animate-fade flex flex-col overflow-auto"
+            className="animate-fade flex flex-col overflow-auto dash-root"
             style={{
                 gap: 'var(--space-8)',
-                paddingRight: 'var(--space-4)',
                 minHeight: 'var(--app-viewport-height)',
                 minWidth: 0,
                 width: '100%',

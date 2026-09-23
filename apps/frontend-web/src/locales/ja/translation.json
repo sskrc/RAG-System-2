@@ -70,6 +70,13 @@
     },
     "explorer": {
         "title": "ファイルエクスプローラー",
+        "sort": {
+            "label": "並べ替え",
+            "name": "名前",
+            "kind": "種類",
+            "size": "サイズ",
+            "mtime": "更新日時"
+        },
         "searchPlaceholder": "フォルダ内を検索...",
         "file": "ファイル",
         "folder": "フォルダ",

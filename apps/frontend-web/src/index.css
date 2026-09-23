@@ -2202,6 +2202,52 @@ input[type='range']:focus-visible::-moz-range-thumb {
   margin: 0;
 }
 
+/* The search row below WIDE, and the sort control that moved into it when the
+   column header stopped being drawn there. */
+.explorer-search-row {
+  padding: var(--space-5) 0;
+  gap: var(--space-4);
+}
+
+.explorer-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 132px;
+  min-height: 34px;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  cursor: pointer;
+}
+
+.explorer-sort-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: var(--space-4);
+  min-width: 148px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  z-index: 1000;
+}
+
+/* A fixed slot for the direction chevron, so the four labels line up whether
+   or not one of them is the active key. */
+.explorer-sort-menu-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  flex-shrink: 0;
+}
+
 /* Full-screen preview. */
 .full-preview-overlay {
   position: fixed;
@@ -2367,11 +2413,17 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
   /* The right-hand toolbar (search field, view toggle) is not rendered at
      this width -- the component swaps in a compact action row -- so there is
-     nothing here for `.explorer-toolbar-right` or its children. */
+     nothing here for `.explorer-toolbar-right` or its children.
+
+     `margin-bottom` is 0 because the flex parent already puts `gap: 16px`
+     between the header and the content; the two stacked to 32px, a quarter of
+     what the chrome cost on a 390px screen. The desktop pair (24 + 16 = 40px)
+     is left alone -- this work is scoped to phones and 1200px has to come out
+     byte-identical. */
   .explorer-header {
     flex-wrap: wrap;
     gap: var(--space-5);
-    margin-bottom: var(--space-6);
+    margin-bottom: 0;
   }
 
   .explorer-toolbar-left {
@@ -2391,6 +2443,16 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
   .explorer-title {
     font-size: var(--text-4);
+  }
+
+  /* 43px of column header. The container queries above have already dropped
+     Kind and Modified by the time the list is this narrow, so it is down to
+     "Name" and "Size" -- which every row below it repeats. The sort control
+     it carried is rendered in the search row at exactly this width
+     (`isMobile` is `useIsMobile(BREAKPOINT.WIDE)`), so hiding it here rather
+     than at COMPACT keeps it at one sort control per width instead of two. */
+  .file-list-header {
+    display: none;
   }
 
   /* The sheet's body: room at the bottom for the thumb, and for the home bar. */
@@ -2436,6 +2498,52 @@ input[type='range']:focus-visible::-moz-range-thumb {
     max-width: calc(100vw - 124px);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Compact chrome: the rules that give vertical room back to the content.
+
+   Two conditions, one list. The width is the phone held upright. The height
+   is the same phone on its side -- 844x390, where no width rule fires at all
+   (844 > 768, and even the WIDE block at 1024 leaves the photo and chat views
+   on their desktop branch) while the window is 390px tall and the chrome was
+   taking 44-51% of it.
+
+   Only chrome belongs here. A rule that reflows a layout because the screen
+   is *narrow* -- a grid dropping to one column, a modal going full width --
+   stays in the plain `(max-width: 768px)` block beside it: on a short but
+   wide screen those would be wrong.
+   --------------------------------------------------------------------------- */
+@media (max-width: 768px), (max-height: 480px) {
+  /* The side gutter goes back to the content. 16px a side is 8.2% of a 390px
+     screen, and the two tabs that most want the room -- the file list and the
+     photo grid -- already carry their own edge padding on every row and tile,
+     so the shell's copy was paying twice. `.photo-gallery-body` had already
+     zeroed its own inline padding at this width and could not tell, because
+     this one sits outside it.
+
+     Tabs whose content is a card on a background have no edge padding of
+     their own and ask for it back with `.app-gutter`. */
+  .app-main {
+    padding: var(--space-4) 0;
+  }
+
+  .app-gutter {
+    padding-inline: var(--space-5);
+  }
+
+  /* The page name is the one the nav item in the sidebar is already showing,
+     and at 390px it does not even fit -- it rendered as "ファイルエクスプロ…"
+     while still costing a 24px line. The breadcrumb above it says where you
+     are, which is the part that changes. */
+  .explorer-title {
+    display: none;
+  }
+
+  .explorer-search-row {
+    padding: var(--space-4) 0;
+  }
+}
+
 
 /* ---------------------------------------------------------------------------
    Dialogs.
@@ -3171,10 +3279,32 @@ input:checked+.slider:before {
 
 /* Tab strip above the gallery: a grid on the desktop (columns set inline, they
    depend on which tabs a shared gallery gets), a scrolling row on a phone. */
+/* The page name and the counts. `display` lives here rather than inline
+   because the narrow-screen block takes the row away, and an inline
+   `display: flex` beats a class at every width. */
+.photo-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+/* Drawer button + tab strip on one line. Above WIDE the button is
+   `display: none` (`.mobile-only-flex`) and this is just a wrapper. */
+.photo-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .photo-tabs {
   display: grid;
   gap: var(--space-4);
   margin-bottom: var(--space-5);
+  min-width: 0;
+  flex: 1;
 }
 
 .photo-tab {
@@ -3194,14 +3324,6 @@ input:checked+.slider:before {
 }
 
 @media (max-width: 768px) {
-  .photo-nav-header {
-    padding: var(--space-5) var(--space-5) 0;
-  }
-
-  .photo-view-body {
-    padding: 0 var(--space-5) var(--space-5);
-  }
-
   .photo-view-scroll {
     overflow-x: hidden;
     padding-right: 0;
@@ -3209,19 +3331,6 @@ input:checked+.slider:before {
 
   .photo-person-grid {
     gap: var(--space-2);
-  }
-
-  .photo-gallery-body {
-    padding: 0 0 var(--space-5);
-  }
-
-  .photo-gallery-scroll {
-    overflow-x: hidden;
-    padding: 0 0 var(--space-5);
-  }
-
-  .photo-gallery-bar {
-    padding: var(--space-5) var(--space-5) var(--space-3);
   }
 
   .photo-candidate-grid {
@@ -3375,6 +3484,56 @@ input:checked+.slider:before {
     grid-template-columns: 1fr;
   }
 
+  .dup-modal-grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  }
+
+  .merge-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  }
+
+  .people-face-grid {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  }
+
+  /* The wide side caps the column; the row has no cap (it scrolls sideways). */
+  .people-cluster-list {
+    max-height: none;
+  }
+}
+
+@media (max-width: 768px), (max-height: 480px) {
+  /* 50px of page name and counts, of a 122px header. The nav item in the
+     sidebar carries the name; the counts moved out of the way rather than
+     wrapping to a second line, which is what they did at 360px. */
+  .photo-title-row {
+    display: none;
+  }
+
+  .photo-nav-header {
+    padding: var(--space-5) var(--space-5) 0;
+  }
+
+  .photo-view-body {
+    padding: 0 var(--space-5) var(--space-5);
+  }
+
+  .photo-gallery-body {
+    padding: 0 0 var(--space-5);
+  }
+
+  /* A day with two photos in it spent 38px saying so above an 89px row that
+     was three quarters empty. */
+  .photo-gallery-bar {
+    padding: var(--space-4) var(--space-5) var(--space-2);
+  }
+
+  .photo-gallery-scroll {
+    overflow-x: hidden;
+    padding: 0 0 var(--space-5);
+  }
+
+
   .photo-tabs {
     display: flex;
     gap: var(--space-3);
@@ -3393,31 +3552,50 @@ input:checked+.slider:before {
 
   /* Sits after `.ui-primary-action` / `.ui-secondary-action`, so the
      compact padding and type win at equal specificity. */
+  /* `flex: 0 1 auto` with `min-width: 0` lets the one labelled tab give way
+     when six of them still do not fit -- "タイムライン" active at 360px was
+     27px over. The label ellipses instead of the last tab sliding off the
+     screen behind a hidden scrollbar. The icon is pinned so a shrinking tab
+     never loses the only thing identifying it. */
   .photo-tab {
     min-height: 34px;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
     padding: var(--space-3) var(--space-5);
     font-size: var(--text-2);
     white-space: nowrap;
   }
 
-  .dup-modal-grid {
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  .photo-tab > svg {
+    flex-shrink: 0;
   }
 
-  .merge-card-grid {
-    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  /* Icons only, except on the tab you are standing on. Six labelled tabs
+     measured 543px against a 334px strip -- two and a half of them were off
+     screen behind a scrollbar this same block hides. The name the icon drops
+     is on the button as `title`/`aria-label`.
+
+     The narrower padding hangs off `:not(.is-active)` rather than a rule on
+     `.photo-tab.is-active`: `is-active` is a name six other components use,
+     and a `padding` declaration keyed to it is one every one of them has to
+     dodge. Negations are not part of the subject, so this rule belongs to
+     `.photo-tab` alone. */
+  .photo-tab:not(.is-active) {
+    padding: var(--space-3) var(--space-4);
   }
 
-  .people-face-grid {
-    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  .photo-tab-label {
+    display: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
-  /* The wide side caps the column; the row has no cap (it scrolls sideways). */
-  .people-cluster-list {
-    max-height: none;
+  .photo-tab.is-active .photo-tab-label {
+    display: inline;
   }
 }
+
 
 /* ---------------------------------------------------------------------------
    Settings and the config form: layout that follows the viewport.
@@ -3893,6 +4071,25 @@ input:checked+.slider:before {
    for why; moved 2026-09-19).
    --------------------------------------------------------------------------- */
 
+/* The tab scrolls itself, so its own right edge keeps clear of the scrollbar.
+   Was inline; it has to be a class because the narrow-screen rule below
+   replaces it, and inline wins at every width. */
+.dash-root {
+  padding-right: var(--space-4);
+}
+
+/* `.app-main` hands the side gutter back to the content at this width, and
+   this tab is cards on a background -- it wants one. 12px a side also covers
+   the scrollbar clearance above, so `padding-inline` replaces it outright
+   rather than sitting next to it. `.app-gutter` cannot do this job here: it
+   would set both sides, and the resting `padding-right` above would win back
+   the right one by being later in the file. */
+@media (max-width: 768px), (max-height: 480px) {
+  .dash-root {
+    padding-inline: var(--space-5);
+  }
+}
+
 .dash-card-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
 }
@@ -4154,8 +4351,80 @@ input:checked+.slider:before {
 }
 
 /* Opens the drawer; pointless while the column is on screen. */
-.chat-sessions-toggle {
+.chat-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  justify-content: space-between;
+  padding: 0 var(--space-4);
+  min-width: 0;
+}
+
+/* `overflow: hidden` is the whole fix for the title painting over the buttons
+   to its right. The box did shrink -- `flex: 1; min-width: 0` was already
+   here -- but nothing clipped what was drawn in it, so a `nowrap` title kept
+   painting past its own edge: 271px of text in a 44px box at 390px, 83px of
+   it on top of the "capabilities" button. Measured, not guessed; the header
+   rects are compared in scripts/mobile-density-measure.mjs. */
+.chat-header-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.chat-header-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+}
+
+/* The page name gives way before the model name does. It was the other way
+   around -- the name was `nowrap` and the model name carried the whole
+   shortfall, which crushed it to 0px and made it invisible at every phone
+   width. The model in use is the part that cannot be guessed from elsewhere. */
+.chat-header-spark {
+  flex-shrink: 0;
+}
+
+.chat-header-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.chat-header-model {
+  font-size: var(--text-2);
+  font-weight: var(--weight-normal);
+  color: var(--text-muted);
+  margin-left: var(--space-4);
+  flex: 1 1 auto;
+  min-width: 48px;
+}
+
+/* Only below COMPACT, where it stands in for the page name. */
+.chat-header-session {
   display: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
 }
 
 .chat-panel {
@@ -4402,10 +4671,6 @@ input:checked+.slider:before {
 
   /* No hover on touch: the actions stay out. */
   .chat-session-actions {
-    display: inline-flex;
-  }
-
-  .chat-sessions-toggle {
     display: inline-flex;
   }
 
@@ -4891,19 +5156,22 @@ input:checked+.slider:before {
     aspect-ratio: 1 / 1;
   }
 
-  .chat-thread {
-    gap: var(--space-6);
-    padding: var(--space-5);
-  }
-
   .chat-message {
     gap: var(--space-4);
   }
 
-  .chat-composer {
-    padding: var(--space-5);
-  }
+  /* The header becomes one thing: which conversation you are in, and the way
+     back to the list.
 
+     The page name goes because the sidebar's nav item says it. The model name
+     goes because the composer's model chip is on screen at the same time and
+     says the same string -- keeping both cost enough width that the
+     conversation name rendered as "7…". The whole `h2` goes rather than being
+     emptied out, so the heading does not stay in the tree with nothing in it.
+
+     Stacking these instead of hiding them was tried first and cost 56px of
+     header against the 36px it replaced, which is most of what hiding the
+     title row had just given back. */
   .chat-bubble-wrap {
     max-width: 100%;
   }
@@ -4911,10 +5179,6 @@ input:checked+.slider:before {
   .chat-bubble {
     border-radius: var(--radius-3);
     padding: var(--space-4);
-  }
-
-  .chat-composer-shell {
-    padding: var(--space-3) var(--space-4);
   }
 
   .chat-model-menu-anchor {
@@ -5069,6 +5333,42 @@ input:checked+.slider:before {
     grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   }
 }
+
+@media (max-width: 768px), (max-height: 480px) {
+  .chat-thread {
+    gap: var(--space-6);
+    padding: var(--space-5);
+  }
+
+  /* 121px of a 844px screen, and 149px against a 155px thread when the phone
+     is on its side. The shell's own padding below takes the rest. */
+  .chat-composer {
+    padding: var(--space-4);
+  }
+
+  .chat-composer-shell {
+    padding: var(--space-3) var(--space-4);
+  }
+
+
+  .chat-header-title {
+    display: none;
+  }
+
+  .chat-header-heading {
+    gap: var(--space-4);
+  }
+
+  .chat-header-session {
+    display: inline-flex;
+    flex: 0 1 auto;
+  }
+
+  .chat-composer-shell {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
 
 /* ---------------------------------------------------------------------------
    Placeholder for a viewer whose third-party host is turned off or missing.

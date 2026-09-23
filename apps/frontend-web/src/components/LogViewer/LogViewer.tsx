@@ -166,7 +166,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     };
 
     return (
-        <div className="animate-fade ui-stack-fill" style={{ gap: 'var(--space-6)' }}>
+        <div className="animate-fade ui-stack-fill app-gutter" style={{ gap: 'var(--space-6)' }}>
             <header className="ui-toolbar">
                 <div className="ui-toolbar-group">
                     {onMenuClick && (

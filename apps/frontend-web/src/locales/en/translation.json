@@ -70,6 +70,13 @@
     },
     "explorer": {
         "title": "File Explorer",
+        "sort": {
+            "label": "Sort",
+            "name": "Name",
+            "kind": "Kind",
+            "size": "Size",
+            "mtime": "Modified"
+        },
         "searchPlaceholder": "Search in folder...",
         "file": "File",
         "folder": "Folder",

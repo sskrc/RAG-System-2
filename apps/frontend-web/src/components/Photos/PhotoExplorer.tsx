@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, Play, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useIsCompact } from '../../hooks/useIsCompact';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import type { Inode } from '../../types';
 import { galleryThumbnailUrl, readError } from './photoShared';
@@ -136,7 +137,10 @@ interface PhotoExplorerProps {
 
 const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = api.fs('photos'), shareToken }) => {
   const { t, i18n } = useTranslation();
-  const isMobile = useIsMobile();
+  // Gallery column counts and avatar sizes: these pick what to draw, and a
+  // landscape phone (844x390) wants the compact answer even though every
+  // width test calls it a desktop.
+  const isMobile = useIsCompact();
   const selectionToolbarAlignRight = !useIsMobile(BREAKPOINT.WIDE);
   const apiBasePath = apiBase.replace(/\/$/, '');
   const isSharedGallery = Boolean(shareToken);
@@ -1336,26 +1340,29 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     });
   };
 
+  // Below COMPACT only the selected tab keeps its label (`.photo-tab-label`
+  // is hidden there for the rest), so six tabs fit a phone without the strip
+  // scrolling. `title`/`aria-label` carry the name the icon-only ones drop.
   const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
     <button
       key={id}
       onClick={() => handleTabNavigation(id)}
-      className={tab === id ? 'ui-primary-action photo-tab' : 'ui-secondary-action photo-tab'}
+      title={label}
+      aria-label={label}
+      className={tab === id ? 'ui-primary-action photo-tab is-active' : 'ui-secondary-action photo-tab'}
     >
       {icon}
-      {label}
+      <span className="photo-tab-label">{label}</span>
     </button>
   );
 
   const photoNavigationHeader = (
     <div className="photo-nav-header">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+      {/* The page name and the counts. Hidden below COMPACT: "写真" is the
+          string the sidebar's nav item already shows, and the summary wrapped
+          to two lines at 360px, growing the header rather than informing. */}
+      <div className="photo-title-row">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-          {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
-              <Menu size={20} />
-            </button>
-          )}
           <div>
             <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-bold)', margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
               <ImageIcon size={24} /> {t('sidebar.menu.photos', 'Photos')}
@@ -1367,16 +1374,26 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         </div>
       </div>
 
-      <div
-        className="photo-tabs"
-        style={{ gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))` }}
-      >
-        {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
-        {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
-        {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
-        {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
-        {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
-        {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
+      {/* The drawer button rides with the tabs rather than the title, so the
+          row above can go away entirely on a phone without taking the only
+          way back to the nav with it. */}
+      <div className="photo-tab-bar">
+        {onMenuClick && (
+          <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
+            <Menu size={20} />
+          </button>
+        )}
+        <div
+          className="photo-tabs"
+          style={{ gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))` }}
+        >
+          {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
+          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
+          {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
+          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
+          {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
+          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
+        </div>
       </div>
 
       {error && (

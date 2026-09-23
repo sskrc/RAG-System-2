@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, PanelLeft, MessageSquarePlus } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useIsMobile } from '../../hooks/useIsMobile';
+import { useIsCompact } from '../../hooks/useIsCompact';
 import { useConversion } from '../../contexts/ConversionContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -290,7 +290,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
     }, []);
 
-    const isMobile = useIsMobile();
+    // Icon sizes and the labels that drop off the session buttons. Same
+    // condition the stylesheet uses, so a short screen gets the compact
+    // answer too.
+    const isMobile = useIsCompact();
 
     useEffect(() => {
         stoppedTextRef.current = t('chat.stopped');
@@ -1621,6 +1624,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         : aiStatus?.models?.chat?.model && aiStatus.models.chat.model !== 'none'
             ? `${aiStatus.models.chat.provider}/${aiStatus.models.chat.model}`
             : t('chat.subtitle');
+
+    // The header shows this instead of the page name below COMPACT. Same
+    // fallback the session list uses for a conversation with no title yet.
+    const activeSessionTitle =
+        sessions.sessions.find((session) => session.id === sessions.activeId)?.title?.trim()
+        || t('chat.sessions.untitled');
 
     const openPresentedFilePreview = (file: PresentedFileItem) => {
         const uuid = file.uuid?.trim();
@@ -3025,7 +3034,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 overflow: 'hidden',
             }}
         >
-            <header style={{ padding: '0 var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', justifyContent: 'space-between' }}>
+            <header className="chat-header">
                 {onMenuClick && (
                     <button
                         onClick={onMenuClick}
@@ -3034,24 +3043,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <Menu size={20} />
                     </button>
                 )}
-                {/* Only rendered below COMPACT, where the list is a drawer;
-                    `.chat-sessions-toggle` is what decides that. */}
-                <button
-                    type="button"
-                    className="chat-sessions-toggle glass ui-drawer-button"
-                    onClick={() => setSessionsDrawerOpen(true)}
-                    aria-label={t('chat.sessions.open')}
-                >
-                    <PanelLeft size={20} />
-                </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0, flex: 1 }}>
-                    <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-                        <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
-                        <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
+                <div className="chat-header-heading">
+                    {/* Below COMPACT this replaces the page name: the title of
+                        the conversation you are in, and the way back to the
+                        list. It replaced a second `ui-drawer-button` that sat
+                        next to the nav drawer's and looked identical to it. */}
+                    <button
+                        type="button"
+                        className="chat-header-session"
+                        onClick={() => setSessionsDrawerOpen(true)}
+                        aria-label={t('chat.sessions.open')}
+                    >
+                        <span className="ui-text-ellipsis">{activeSessionTitle}</span>
+                        <ChevronDown size={14} style={{ flexShrink: 0 }} />
+                    </button>
+                    <h2 className="chat-header-title">
+                        <Sparkles size={20} className="gradient-text chat-header-spark" style={{ fill: 'currentColor' }} />
+                        <span className="chat-header-name">{t('chat.title')}</span>
                         <span
-                            className="ui-text-ellipsis"
+                            className="ui-text-ellipsis chat-header-model"
                             title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
-                            style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}
                         >
                             {subtitle}
                         </span>

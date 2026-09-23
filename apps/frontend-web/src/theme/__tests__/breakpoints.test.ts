@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
-import { BREAKPOINT, CONTAINER, below } from '../breakpoints';
+import { BREAKPOINT, CONTAINER, HEIGHT, below, shorterThan, COMPACT_CHROME } from '../breakpoints';
 
 /**
- * The app changes layout at two widths, and both copies of those numbers agree.
+ * The app changes layout at two widths and one height, and both copies of
+ * those numbers agree.
  *
  * There were three, arrived at separately: 768 for the role tokens and the
  * swipe navigation, 900 in `SharedView` with no CSS rule at 900 to match it,
@@ -31,11 +32,39 @@ const walk = (dir: string): string[] =>
     });
 
 const widths = Object.values(BREAKPOINT) as number[];
+const heights = Object.values(HEIGHT) as number[];
 
 describe('breakpoints', () => {
     it('names two widths and formats them as media queries', () => {
         expect(widths).toEqual([768, 1024]);
         expect(below('COMPACT')).toBe('(max-width: 768px)');
+    });
+
+    it('names one height and formats it as a media query', () => {
+        // Added 2026-09-23. Until then this file asserted "two widths" and
+        // nothing else, and `max-height` was outside every scan below -- a
+        // height breakpoint could be written into the stylesheet and no test
+        // would notice. A landscape phone (844x390) is past both widths, so
+        // the width rules never reach it.
+        expect(heights).toEqual([480]);
+        expect(shorterThan('SHORT')).toBe('(max-height: 480px)');
+        expect(COMPACT_CHROME).toBe('(max-width: 768px), (max-height: 480px)');
+    });
+
+    it('uses only that height in the stylesheet', () => {
+        const used = [...indexCss.matchAll(/@media[^{]*?\(\s*(?:max|min)-height:\s*(\d+)px/g)].map((m) => Number(m[1]));
+        expect(used.length).toBeGreaterThan(0);
+        expect([...new Set(used)].sort((a, b) => a - b).filter((h) => !heights.includes(h))).toEqual([]);
+    });
+
+    it('only ever pairs the height with the compact width', () => {
+        // The height turns on the *compact chrome* and nothing else. A rule
+        // that reflows a layout because the screen is narrow must not read
+        // it: a short screen is usually a wide one. Every at-rule mentioning
+        // the height is therefore the whole COMPACT_CHROME condition.
+        const preludes = [...indexCss.matchAll(/@media([^{]*max-height[^{]*)\{/g)].map((m) => m[1].trim());
+        expect(preludes.length).toBeGreaterThan(0);
+        expect([...new Set(preludes)]).toEqual([COMPACT_CHROME]);
     });
 
     it('uses only those widths in the stylesheet', () => {
@@ -62,6 +91,21 @@ describe('breakpoints', () => {
                 const before = text.slice(Math.max(0, m.index - 220), m.index);
                 if (/off-scale:[\s\S]{0,200}$/.test(before)) continue;
                 offenders.push(`${where} ${width}px`);
+            }
+        }
+        expect(offenders.sort()).toEqual([]);
+    });
+
+    it('uses only that height in the components', () => {
+        const offenders: string[] = [];
+        for (const path of walk(srcDir)) {
+            if (path.endsWith('breakpoints.ts')) continue;
+            const text = readFileSync(path, 'utf8');
+            for (const m of text.matchAll(/@media[^{'"`]*?\(\s*(?:max|min)-height:\s*(\d+)px/g)) {
+                if (heights.includes(Number(m[1]))) continue;
+                const before = text.slice(Math.max(0, m.index - 220), m.index);
+                if (/off-scale:[\s\S]{0,200}$/.test(before)) continue;
+                offenders.push(`${path.slice(srcDir.length)} ${m[1]}px`);
             }
         }
         expect(offenders.sort()).toEqual([]);

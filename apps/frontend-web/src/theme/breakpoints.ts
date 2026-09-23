@@ -11,6 +11,7 @@
  * Two now, by what they mean:
  *
  *   COMPACT  the chrome tightens: role tokens, swipe navigation, sheets.
+ *            (A short screen does the same -- see HEIGHT below.)
  *   WIDE     a layout that needs room for a sidebar *next to* content gives up
  *            and stacks (the explorer, the photo selection toolbar, the
  *            editor's toolbar).
@@ -31,6 +32,41 @@ export type BreakpointName = keyof typeof BREAKPOINT;
 
 /** `(max-width: Npx)`, for `matchMedia`. */
 export const below = (name: BreakpointName): string => `(max-width: ${BREAKPOINT[name]}px)`;
+
+/**
+ * The height the layout changes at.
+ *
+ * A separate axis from the widths above, and deliberately so -- this table
+ * said "two widths" and meant it until 2026-09-23, when measuring a phone on
+ * its side showed what the omission cost. At 844x390 no width rule fires:
+ * 844 is past COMPACT and past WIDE, so the photo and chat views stay on
+ * their desktop branch while the window is 390px tall. The chrome was taking
+ * 44-51% of the screen there and nothing done to the width rules could reach
+ * it -- the file list showed 3 of 37 rows.
+ *
+ * One number, and it only ever turns on the *compact chrome* -- the rules
+ * that trade header height for content. Layout that reflows because a screen
+ * is narrow (a grid dropping to one column) must not read this: a short
+ * screen is usually a wide one.
+ */
+export const HEIGHT = {
+    /** Landscape phone. Below this, the chrome tightens as if COMPACT. */
+    SHORT: 480,
+} as const;
+
+export type HeightName = keyof typeof HEIGHT;
+
+/** `(max-height: Npx)`, for `matchMedia`. */
+export const shorterThan = (name: HeightName): string => `(max-height: ${HEIGHT[name]}px)`;
+
+/**
+ * The one condition that means "tighten the chrome", for `matchMedia`.
+ *
+ * The same string `index.css` uses as the prelude of every compact-chrome
+ * block, so the JS branches and the stylesheet cannot disagree about which
+ * screens are compact. `breakpoints.test.ts` holds the two copies together.
+ */
+export const COMPACT_CHROME = `${below('COMPACT')}, ${shorterThan('SHORT')}`;
 
 /**
  * Widths measured against an *element*, not the viewport.

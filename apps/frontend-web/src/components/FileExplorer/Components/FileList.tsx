@@ -16,6 +16,15 @@ export interface SortConfig {
     direction: 'asc' | 'desc';
 }
 
+/**
+ * The columns you can sort by, in the order they are offered.
+ *
+ * Two places offer them now: the column header below WIDE-and-up, and the
+ * search row's sort menu below it, where the header is hidden. They read the
+ * same list so a column cannot be sortable in one and missing in the other.
+ */
+export const SORT_KEYS = ['name', 'kind', 'size', 'mtime'] as const;
+
 interface FileListRowProps {
     file: Inode;
     isSelected: boolean;
@@ -422,7 +431,7 @@ const FileListInner: React.FC<FileListProps> = ({
         >
             {/* Header */}
             <div className="file-list-header file-list-grid-header glass ui-list-header">
-                {['name', 'kind', 'size', 'mtime'].map((key) => (
+                {SORT_KEYS.map((key) => (
                     <div
                         key={key}
                         className={`file-list-header-column file-list-header-column-${key}`}

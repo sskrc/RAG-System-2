@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    UploadCloud, Search, Move
+    UploadCloud, Search, Move, ArrowUpDown, ChevronUp, ChevronDown
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
@@ -17,7 +17,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { saveCollabDocument } from './Viewers/Code/collabSession';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
-import FileList from './Components/FileList';
+import FileList, { SORT_KEYS } from './Components/FileList';
 import FileGrid from './Components/FileGrid';
 import FileContextMenu from './Components/FileContextMenu';
 
@@ -380,6 +380,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [editContent, setEditContent] = useState("");
     const [saveLoading, setSaveLoading] = useState(false);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
+    // Below WIDE the column header is hidden -- 43px to say "Name" and "Size",
+    // which the rows underneath already say -- so the sort control it carried
+    // moves into the search row as this menu.
+    const [sortMenuOpen, setSortMenuOpen] = useState(false);
+    const sortMenuRef = useRef<HTMLDivElement>(null);
     const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
     const isMobile = useIsMobile(BREAKPOINT.WIDE);
     // downloadLoading managed by useFileOperations
@@ -2110,6 +2115,24 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const stableFileContextMenu = useEventCallback(handleFileContextMenu);
     const stableFileFocus = useEventCallback(focusFileWithoutSelection);
     const stableSort = useEventCallback(handleSort);
+
+    // Same shape as the create/upload menus in ExplorerToolbar: a pointer
+    // anywhere outside the anchor closes it. `touchstart` is passive -- the
+    // menu only closes, it never needs to swallow the touch.
+    useEffect(() => {
+        if (!sortMenuOpen) return;
+        const closeOnOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
+            if (sortMenuRef.current && !sortMenuRef.current.contains(event.target as Node)) {
+                setSortMenuOpen(false);
+            }
+        };
+        document.addEventListener('pointerdown', closeOnOutside);
+        document.addEventListener('touchstart', closeOnOutside, { passive: true });
+        return () => {
+            document.removeEventListener('pointerdown', closeOnOutside);
+            document.removeEventListener('touchstart', closeOnOutside);
+        };
+    }, [sortMenuOpen]);
     const stableDropToFolder = useEventCallback((inos: any[], target: Inode) => handleBatchMove(inos, target.id));
     const stableDropToCurrent = useEventCallback(handleDropToCurrent);
     const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
@@ -2453,7 +2476,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     style={{ minHeight: 0 }}
                 >
                     {isMobile && (
-                        <div className="flex items-center" style={{ padding: 'var(--space-5) 0', borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'var(--bar-sunken)' }}>
+                        <div className="flex items-center explorer-search-row" style={{ borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'var(--bar-sunken)' }}>
                             <div className="flex-1" style={{ position: 'relative' }}>
                                 <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                                 <input
@@ -2471,6 +2494,41 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                         fontSize: 'var(--text-3)',
                                     }}
                                 />
+                            </div>
+                            <div ref={sortMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                                <button
+                                    type="button"
+                                    className="explorer-sort-button"
+                                    aria-expanded={sortMenuOpen}
+                                    aria-label={t('explorer.sort.label')}
+                                    onClick={() => setSortMenuOpen((open) => !open)}
+                                >
+                                    <ArrowUpDown size={14} />
+                                    <span className="ui-text-ellipsis">{t(`explorer.sort.${sortConfig.key}`)}</span>
+                                    {sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                </button>
+                                {sortMenuOpen && (
+                                    <div className="explorer-sort-menu">
+                                        {SORT_KEYS.map((key) => (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                className="file-context-menu-item"
+                                                onClick={() => {
+                                                    stableSort(key);
+                                                    setSortMenuOpen(false);
+                                                }}
+                                            >
+                                                <span className="explorer-sort-menu-mark">
+                                                    {sortConfig.key === key && (
+                                                        sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />
+                                                    )}
+                                                </span>
+                                                {t(`explorer.sort.${key}`)}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
