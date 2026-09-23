@@ -1609,7 +1609,6 @@
         "send": "送信",
         "stop": "停止",
         "stopped": "生成を停止しました。",
-        "clearConversation": "会話をクリア",
         "copyMessage": "コピー",
         "editMessage": "編集",
         "copyCode": "コードをコピー",
@@ -1764,6 +1763,20 @@
         },
         "todo": {
             "title": "作業リスト"
+        },
+        "sessions": {
+            "title": "会話",
+            "new": "新しいチャット",
+            "empty": "まだ会話がありません",
+            "untitled": "無題の会話",
+            "rename": "名前を変える",
+            "pin": "ピン留めする",
+            "unpin": "ピン留めを外す",
+            "delete": "この会話を削除",
+            "deleteConfirm": "この会話を削除します。元に戻せません。",
+            "open": "会話の一覧",
+            "loadFailed": "会話を読み込めませんでした",
+            "busy": "この会話は応答中です"
         }
     },
     "settings": {

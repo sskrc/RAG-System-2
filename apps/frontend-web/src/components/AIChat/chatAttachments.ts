@@ -49,12 +49,6 @@ export const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENTS = 4;
-// History persistence caps sized for IndexedDB (browser-local, never on the
-// wire). A single attachment data URL stays well below this thanks to the
-// upload caps above; the whole-history cap sheds oldest messages first.
-export const MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS = 20 * 1024 * 1024;
-export const MAX_PERSISTED_HISTORY_CHARS = 64 * 1024 * 1024;
-
 export const formatBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB'];

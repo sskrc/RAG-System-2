@@ -64,6 +64,14 @@ export const api = {
     richMetadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}/rich`),
     children: (ino: number | string) => fsPath(`metadata/${ino}/children`),
 
+    /** The chat's conversations, kept server-side since 2026-09-23. */
+    chatSessions: (params?: { limit?: number; offset?: number }) =>
+        fsPath('ai/chat/sessions') + query(params ?? {}),
+    chatSession: (id: string) => fsPath(`ai/chat/sessions/${encodeURIComponent(id)}`),
+    chatSessionTruncate: (id: string) =>
+        fsPath(`ai/chat/sessions/${encodeURIComponent(id)}/truncate`),
+    chatAttachment: (id: string) => fsPath(`ai/chat/attachments/${encodeURIComponent(id)}`),
+
     userInfo: () => fsPath('user/info'),
     config: () => fsPath('config'),
     publicShellConfig: () => publicPath('config/shell'),

@@ -1,0 +1,191 @@
+/**
+ * The conversation list beside the chat.
+ *
+ * A column on the desktop, a drawer below the compact breakpoint. Which of
+ * the two is a question about width, so it is answered by `.chat-sessions`
+ * and one `@media` block in `index.css` — never by a ternary on `isMobile`
+ * (responsive-css-single-mechanism).
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import type { ChatSessionSummary } from './chatSessionsApi';
+
+interface ChatSessionListProps {
+    sessions: ChatSessionSummary[];
+    activeId: string | null;
+    /** Drawer state; ignored by the desktop column, which is always shown. */
+    open: boolean;
+    onClose: () => void;
+    onSelect: (id: string) => void;
+    onNew: () => void;
+    onRename: (id: string, title: string) => void;
+    onTogglePin: (id: string, pinned: boolean) => void;
+    onDelete: (id: string) => void;
+}
+
+const ChatSessionList: React.FC<ChatSessionListProps> = ({
+    sessions,
+    activeId,
+    open,
+    onClose,
+    onSelect,
+    onNew,
+    onRename,
+    onTogglePin,
+    onDelete,
+}) => {
+    const { t } = useTranslation();
+    const [renamingId, setRenamingId] = useState<string | null>(null);
+    const [draftTitle, setDraftTitle] = useState('');
+    const renameInputRef = useRef<HTMLInputElement | null>(null);
+
+    useEffect(() => {
+        if (renamingId) renameInputRef.current?.focus();
+    }, [renamingId]);
+
+    const beginRename = (session: ChatSessionSummary) => {
+        setRenamingId(session.id);
+        setDraftTitle(session.title);
+    };
+
+    const commitRename = () => {
+        if (!renamingId) return;
+        const title = draftTitle.trim();
+        if (title) onRename(renamingId, title);
+        setRenamingId(null);
+    };
+
+    return (
+        <>
+            {/* Only ever visible under the drawer; the desktop column has no
+                scrim because it takes no space from the thread. */}
+            <div
+                className={`chat-sessions-scrim${open ? ' is-open' : ''}`}
+                onClick={onClose}
+                aria-hidden="true"
+            />
+            <aside
+                className={`chat-sessions glass${open ? ' is-open' : ''}`}
+                aria-label={t('chat.sessions.title')}
+            >
+                <div className="chat-sessions-header">
+                    <button type="button" className="chat-sessions-new" onClick={onNew}>
+                        <Plus size={16} />
+                        <span>{t('chat.sessions.new')}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="ui-icon-button chat-sessions-close"
+                        onClick={onClose}
+                        aria-label={t('common.close')}
+                    >
+                        <X size={18} />
+                    </button>
+                </div>
+
+                <ul className="chat-sessions-list">
+                    {sessions.length === 0 && (
+                        <li className="chat-sessions-empty">{t('chat.sessions.empty')}</li>
+                    )}
+                    {sessions.map((session) => {
+                        const isActive = session.id === activeId;
+                        const title = session.title.trim() || t('chat.sessions.untitled');
+                        return (
+                            <li
+                                key={session.id}
+                                className={`chat-session-row${isActive ? ' is-active' : ''}`}
+                            >
+                                {renamingId === session.id ? (
+                                    <form
+                                        className="chat-session-rename"
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            commitRename();
+                                        }}
+                                    >
+                                        <input
+                                            ref={renameInputRef}
+                                            className="glass-input"
+                                            value={draftTitle}
+                                            maxLength={200}
+                                            onChange={(event) => setDraftTitle(event.target.value)}
+                                            onBlur={commitRename}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Escape') setRenamingId(null);
+                                            }}
+                                        />
+                                        <button
+                                            type="submit"
+                                            className="ui-icon-button"
+                                            aria-label={t('common.save')}
+                                        >
+                                            <Check size={16} />
+                                        </button>
+                                    </form>
+                                ) : (
+                                    <>
+                                        <button
+                                            type="button"
+                                            className="chat-session-open"
+                                            onClick={() => onSelect(session.id)}
+                                            title={title}
+                                        >
+                                            <MessageSquare size={14} className="chat-session-icon" />
+                                            <span className="chat-session-text">
+                                                <span className="chat-session-title ui-text-ellipsis">
+                                                    {title}
+                                                </span>
+                                                {session.preview && (
+                                                    <span className="chat-session-preview ui-text-ellipsis">
+                                                        {session.preview}
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </button>
+                                        <span className="chat-session-actions">
+                                            <button
+                                                type="button"
+                                                className={`ui-icon-button${session.pinned ? ' is-active' : ''}`}
+                                                onClick={() => onTogglePin(session.id, !session.pinned)}
+                                                aria-label={session.pinned
+                                                    ? t('chat.sessions.unpin')
+                                                    : t('chat.sessions.pin')}
+                                                title={session.pinned
+                                                    ? t('chat.sessions.unpin')
+                                                    : t('chat.sessions.pin')}
+                                            >
+                                                {session.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ui-icon-button"
+                                                onClick={() => beginRename(session)}
+                                                aria-label={t('chat.sessions.rename')}
+                                                title={t('chat.sessions.rename')}
+                                            >
+                                                <Pencil size={14} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ui-icon-button ui-icon-button--danger"
+                                                onClick={() => onDelete(session.id)}
+                                                aria-label={t('chat.sessions.delete')}
+                                                title={t('chat.sessions.delete')}
+                                            >
+                                                <Trash2 size={14} />
+                                            </button>
+                                        </span>
+                                    </>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            </aside>
+        </>
+    );
+};
+
+export default ChatSessionList;

@@ -760,6 +760,7 @@ body {
 @media (hover: hover) {
   button:not(:where(
     .btn, .chat-composer-icon, .chat-mode-chip, .chat-model-chip, .chat-send-button,
+    .chat-session-actions, .chat-session-row, .chat-sessions-new,
     .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
@@ -3995,6 +3996,168 @@ input:checked+.slider:before {
    upscale dialog used the same breakpoint under the name `isCompact`.
    --------------------------------------------------------------------------- */
 
+/* ---------------------------------------------------------------------------
+   The conversation list beside the chat (ai-chat-multi-session-2026-09-23.md).
+
+   A 260px column on the desktop; below COMPACT the same element becomes a
+   drawer over the thread, which is why the width question is answered here
+   and not by a ternary in the component.
+   --------------------------------------------------------------------------- */
+
+.chat-sessions {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--space-5);
+  gap: var(--space-5);
+}
+
+/* Off the desktop layout entirely: the column is always present there. */
+.chat-sessions-scrim {
+  display: none;
+}
+
+.chat-sessions-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.chat-sessions-new {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+
+.chat-sessions-new:hover,
+.chat-sessions-new:focus-visible {
+  background: var(--surface-hover);
+}
+
+/* The drawer's own close control; the desktop column cannot be closed. */
+.chat-sessions-close {
+  display: none;
+}
+
+.chat-sessions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.chat-sessions-empty {
+  padding: var(--space-6) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  text-align: center;
+}
+
+.chat-session-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-2);
+  padding-right: var(--space-2);
+}
+
+.chat-session-row:hover {
+  background: var(--surface-hover);
+}
+
+.chat-session-row.is-active {
+  background: var(--accent-soft);
+}
+
+.chat-session-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-session-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.chat-session-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.chat-session-title {
+  font-size: var(--text-2);
+}
+
+.chat-session-preview {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+/* The row actions appear on hover or keyboard focus. On touch there is no
+   hover, so `:focus-within` is not enough -- the row is wide enough to keep
+   them visible below COMPACT instead (see the media block). */
+.chat-session-actions {
+  display: none;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.chat-session-row:hover .chat-session-actions,
+.chat-session-row:focus-within .chat-session-actions,
+.chat-session-row.is-active .chat-session-actions {
+  display: inline-flex;
+}
+
+.chat-session-rename {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+/* The chat and its list side by side. */
+.chat-with-sessions {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  gap: var(--space-5);
+}
+
+/* Opens the drawer; pointless while the column is on screen. */
+.chat-sessions-toggle {
+  display: none;
+}
+
 .chat-panel {
   width: 34rem;
 }
@@ -4203,6 +4366,54 @@ input:checked+.slider:before {
 
 /* The number is for the wide composer; on a phone the ring alone carries it
    and the model chip needs the room. */
+@media (max-width: 768px) {
+  /* The list becomes a drawer over the thread: same element, same band as
+     the app shell's sidebar (--z-drawer / --z-drawer-backdrop). */
+  .chat-sessions {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    height: var(--app-viewport-height);
+    margin: 0;
+    border-radius: 0;
+    z-index: var(--z-drawer);
+    transform: translateX(-100%);
+    transition: transform var(--duration-slow) var(--ease-standard);
+  }
+
+  .chat-sessions.is-open {
+    transform: translateX(0);
+  }
+
+  .chat-sessions-scrim.is-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-drawer-backdrop);
+    background: var(--overlay-scrim);
+    backdrop-filter: blur(4px);
+  }
+
+  .chat-sessions-close {
+    display: inline-flex;
+  }
+
+  /* No hover on touch: the actions stay out. */
+  .chat-session-actions {
+    display: inline-flex;
+  }
+
+  .chat-sessions-toggle {
+    display: inline-flex;
+  }
+
+  .chat-with-sessions {
+    gap: 0;
+  }
+}
+
 @media (max-width: 768px) {
   .chat-context-gauge-value {
     display: none;

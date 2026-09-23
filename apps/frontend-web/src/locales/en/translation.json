@@ -1609,7 +1609,6 @@
         "send": "Send",
         "stop": "Stop",
         "stopped": "Generation stopped.",
-        "clearConversation": "Clear conversation",
         "copyMessage": "Copy",
         "editMessage": "Edit",
         "copyCode": "Copy code",
@@ -1764,6 +1763,20 @@
         },
         "todo": {
             "title": "Task list"
+        },
+        "sessions": {
+            "title": "Conversations",
+            "new": "New chat",
+            "empty": "No conversations yet",
+            "untitled": "Untitled conversation",
+            "rename": "Rename",
+            "pin": "Pin",
+            "unpin": "Unpin",
+            "delete": "Delete this conversation",
+            "deleteConfirm": "This conversation will be deleted. This cannot be undone.",
+            "open": "Conversation list",
+            "loadFailed": "Could not load the conversation",
+            "busy": "This conversation is already answering"
         }
     },
     "settings": {

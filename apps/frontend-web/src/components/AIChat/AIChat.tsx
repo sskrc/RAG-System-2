@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, PanelLeft, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useConversion } from '../../contexts/ConversionContext';
@@ -15,12 +15,11 @@ import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
 import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { formatSize } from '../../utils/fileUtils';
-import { clearChatHistory, loadChatHistory, saveChatHistory } from '../../utils/chatHistoryStorage';
+import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
 
 import type {
     ChatAttachment,
     ChatAttachmentPayload,
-    ChatHistoryEntry,
     ContextUsage,
     Message,
     PermissionMode,
@@ -33,7 +32,6 @@ import {
     IMAGE_ATTACHMENT_EXTENSIONS,
     MAX_BINARY_ATTACHMENT_BYTES,
     MAX_IMAGE_ATTACHMENTS,
-    MAX_PERSISTED_HISTORY_CHARS,
     MAX_TEXT_ATTACHMENT_BYTES,
     MAX_TOTAL_BINARY_ATTACHMENT_BYTES,
     MAX_TOTAL_TEXT_ATTACHMENT_BYTES,
@@ -47,14 +45,14 @@ import {
     restoreAttachmentForEditing,
     revokeAttachmentPreviewUrl,
 } from './chatAttachments';
+import ChatSessionList from './ChatSessionList';
 import {
-    buildPersistedChatHistory,
-    hydratePersistedMessage,
-} from './chatHistoryPersistence';
-import type {
-    PersistedChatHistory,
-    PersistedChatMessage,
-} from './chatHistoryPersistence';
+    fetchAttachmentDataUrl,
+    fetchChatSession,
+    hydrateStoredMessages,
+    truncateChatSession,
+} from './chatSessionsApi';
+import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
 import {
     contextUsageFromPayload,
@@ -94,6 +92,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const { config: shellConfig } = useConfig();
     const { jobs: imageUpscaleJobs, registerJob: registerImageUpscaleJob } = useImageUpscale();
     const [messages, setMessages] = useState<Message[]>([]);
+    // The conversation list. Both mounts of the chat (the tab and the
+    // preview's Ctrl+L panel) share the *last opened* conversation rather
+    // than one hidden global one (ai-chat-session-storage-2026-09-23.md).
+    const sessions = useChatSessions(true);
+    const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [previewTarget, setPreviewTarget] = useState<{ uuid: string; filename: string; inode?: Inode } | null>(null);
@@ -262,11 +265,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const abortControllerRef = useRef<AbortController | null>(null);
     const messagesRef = useRef<Message[]>([]);
-    const historyHydratedRef = useRef(false);
-    const historySaveTimerRef = useRef<number | null>(null);
-    const lastPersistedHistoryPayloadRef = useRef<string | null>(null);
-    const historySaveRequestSeqRef = useRef(0);
-    const historyRestoreRequestSeqRef = useRef(0);
+    // Which conversation this mount is showing, and the request that
+    // loaded it: two mounts (the tab and the preview panel) can be
+    // switching sessions at once, and only the newest load may set state.
+    const sessionLoadSeqRef = useRef(0);
+    const activeSessionIdRef = useRef<string | null>(null);
     const editAbortPendingRef = useRef(false);
     const previewRequestSeqRef = useRef(0);
     const previewHistoryActiveRef = useRef(false);
@@ -298,40 +301,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (!element) return;
         stickToBottomRef.current = isScrolledNearBottom(element);
     }, [isScrolledNearBottom]);
-
-    const saveHistorySnapshot = useCallback(async (messagesToPersist: Message[]) => {
-        const requestId = historySaveRequestSeqRef.current + 1;
-        historySaveRequestSeqRef.current = requestId;
-        const isCurrentRequest = () => historySaveRequestSeqRef.current === requestId;
-
-        if (messagesToPersist.length === 0) {
-            if (!isCurrentRequest()) return false;
-            await clearChatHistory();
-            lastPersistedHistoryPayloadRef.current = null;
-            return true;
-        }
-
-        // Shed oldest messages when the serialized history exceeds the
-        // IndexedDB budget; as a last resort keep attachment metadata only.
-        let working = messagesToPersist;
-        let payload = JSON.stringify(buildPersistedChatHistory(working, false));
-        while (payload.length > MAX_PERSISTED_HISTORY_CHARS && working.length > 1) {
-            if (!isCurrentRequest()) return false;
-            working = working.slice(1);
-            payload = JSON.stringify(buildPersistedChatHistory(working, false));
-        }
-        if (payload.length > MAX_PERSISTED_HISTORY_CHARS) {
-            payload = JSON.stringify(buildPersistedChatHistory(working, true));
-            if (payload.length > MAX_PERSISTED_HISTORY_CHARS) return false;
-        }
-
-        if (!isCurrentRequest()) return false;
-        if (payload === lastPersistedHistoryPayloadRef.current) return true;
-        if (!(await saveChatHistory(payload))) return false;
-        if (!isCurrentRequest()) return false;
-        lastPersistedHistoryPayloadRef.current = payload;
-        return true;
-    }, []);
 
     useEffect(() => {
         if (!stickToBottomRef.current) return;
@@ -390,99 +359,65 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     }, [registerImageUpscaleJob]);
 
+    // Load whichever conversation is open. The thread is a view of the
+    // server's rows now, so switching sessions is a fetch, not a merge
+    // (ai-chat-session-storage-2026-09-23.md).
     useEffect(() => {
-        const requestId = historyRestoreRequestSeqRef.current + 1;
-        historyRestoreRequestSeqRef.current = requestId;
-        const isCurrentRequest = () => historyRestoreRequestSeqRef.current === requestId;
+        const sessionId = sessions.activeId;
+        activeSessionIdRef.current = sessionId;
+        const requestId = sessionLoadSeqRef.current + 1;
+        sessionLoadSeqRef.current = requestId;
+        if (!sessionId) {
+            setMessages([]);
+            setContextUsage(null);
+            return;
+        }
         let cancelled = false;
-        const restoreHistory = async () => {
+        const load = async () => {
             try {
-                const raw = await loadChatHistory();
-                if (cancelled || !isCurrentRequest()) return;
-                if (!raw) {
-                    historyHydratedRef.current = true;
-                    lastPersistedHistoryPayloadRef.current = null;
-                    return;
-                }
-
-                const parsed = JSON.parse(raw) as Partial<PersistedChatHistory>;
-                if (parsed.version !== 1 || !Array.isArray(parsed.messages)) {
-                    throw new Error('Invalid chat history payload');
-                }
-
-                const restoredMessages = parsed.messages
-                    .filter((item): item is PersistedChatMessage => Boolean(item) && typeof item === 'object' && 'role' in item && 'content' in item)
-                    .map((item) => hydratePersistedMessage(item))
+                const detail = await fetchChatSession(sessionId);
+                if (cancelled || sessionLoadSeqRef.current !== requestId) return;
+                const restored = hydrateStoredMessages(detail.messages, stoppedTextRef.current)
                     .map((message) => ({
                         ...message,
-                        presentedFiles: message.presentedFiles ? mergePresentedFiles([], message.presentedFiles) : undefined,
-                        isStreaming: false,
-                        content: message.role === 'assistant' && message.isStreaming && !messageHasTimelineActivity(message)
-                            ? stoppedTextRef.current
-                            : message.content,
+                        presentedFiles: message.presentedFiles
+                            ? mergePresentedFiles([], message.presentedFiles)
+                            : undefined,
                     }));
-
-                historyHydratedRef.current = true;
-                lastPersistedHistoryPayloadRef.current = raw;
-                registerImageUpscaleJobs(restoredMessages);
-                if (restoredMessages.length > 0) {
-                    setMessages(restoredMessages);
-                } else {
-                    void clearChatHistory();
-                    lastPersistedHistoryPayloadRef.current = null;
-                }
+                registerImageUpscaleJobs(restored);
+                setMessages(restored);
+                // The gauge starts from where this conversation left off
+                // rather than from nothing (chat-context-gauge-2026-09-22.md).
+                setContextUsage(
+                    detail.last_prompt_tokens === null
+                        ? null
+                        : {
+                            promptTokens: detail.last_prompt_tokens,
+                            completionTokens: 0,
+                            contextLength: detail.last_context_length,
+                        },
+                );
             } catch (error) {
-                if (!isCurrentRequest()) return;
-                console.warn('Failed to restore chat history from IndexedDB:', error);
-                void clearChatHistory();
-                historyHydratedRef.current = true;
-                lastPersistedHistoryPayloadRef.current = null;
+                if (cancelled || sessionLoadSeqRef.current !== requestId) return;
+                console.warn('Failed to load the conversation:', error);
+                setMessages([]);
+                showComposerNotice(t('chat.sessions.loadFailed'));
             }
         };
-
-        void restoreHistory();
+        void load();
         return () => {
             cancelled = true;
         };
-    }, [registerImageUpscaleJobs]);
+        // `showComposerNotice` and `t` are stable enough for a load keyed on
+        // the session id; re-running this on every render would refetch the
+        // thread mid-turn.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sessions.activeId, registerImageUpscaleJobs]);
 
+    // The conversation this browser used to keep for itself.
     useEffect(() => {
-        if (!historyHydratedRef.current) return;
-        if (historySaveTimerRef.current) window.clearTimeout(historySaveTimerRef.current);
-        historySaveTimerRef.current = window.setTimeout(() => {
-            historySaveTimerRef.current = null;
-            void saveHistorySnapshot(messagesRef.current);
-        }, 120);
-
-        return () => {
-            if (historySaveTimerRef.current) {
-                window.clearTimeout(historySaveTimerRef.current);
-                historySaveTimerRef.current = null;
-            }
-        };
-    }, [messages, saveHistorySnapshot]);
-
-    useEffect(() => {
-        const flushHistory = () => {
-            if (!historyHydratedRef.current) return;
-            void saveHistorySnapshot(messagesRef.current);
-        };
-
-        window.addEventListener('pagehide', flushHistory);
-        window.addEventListener('beforeunload', flushHistory);
-
-        return () => {
-            window.removeEventListener('pagehide', flushHistory);
-            window.removeEventListener('beforeunload', flushHistory);
-            if (historySaveTimerRef.current) {
-                window.clearTimeout(historySaveTimerRef.current);
-                historySaveTimerRef.current = null;
-            }
-            if (historyHydratedRef.current) {
-                void saveHistorySnapshot(messagesRef.current);
-            }
-        };
-    }, [saveHistorySnapshot]);
+        discardLegacyChatHistory();
+    }, []);
 
     useEffect(() => {
         return () => {
@@ -491,11 +426,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
             });
             if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-            if (historyHydratedRef.current) {
-                void saveHistorySnapshot(messagesRef.current);
-            }
         };
-    }, [saveHistorySnapshot]);
+    }, []);
 
     const showAttachmentNotice = useCallback((message: string) => {
         setAttachmentNotice(message);
@@ -683,6 +615,32 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         if (parsed.type === 'subagent_start' || parsed.type === 'subagent_done') {
             upsertSubagentTrace(parsed);
+            return;
+        }
+
+        if (parsed.type === 'session') {
+            // The server has written this turn's rows. The numbers are what
+            // editing a message needs, and the title is what it just named
+            // the conversation (ai-chat-session-storage-2026-09-23.md).
+            const userSeq = typeof parsed.user_seq === 'number' ? parsed.user_seq : undefined;
+            const assistantSeq = typeof parsed.assistant_seq === 'number' ? parsed.assistant_seq : undefined;
+            setMessages((prev) => {
+                const next = [...prev];
+                for (let index = next.length - 1; index >= 0; index -= 1) {
+                    if (next[index].role === 'assistant' && next[index].seq === undefined) {
+                        next[index] = { ...next[index], seq: assistantSeq };
+                        continue;
+                    }
+                    if (next[index].role === 'user' && next[index].seq === undefined) {
+                        next[index] = { ...next[index], seq: userSeq };
+                        break;
+                    }
+                }
+                return next;
+            });
+            if (typeof parsed.session_id === 'string' && typeof parsed.title === 'string') {
+                sessions.noteTitle(parsed.session_id, parsed.title);
+            }
             return;
         }
 
@@ -993,7 +951,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 requestText: buildOperationResumeRequestText(),
                 clearComposer: false,
                 suppressUserBubble: true,
-                internalHistoryEntries: [{ role: 'system', content: followUpText }],
+                systemFollowUp: followUpText,
             });
         }
     };
@@ -1085,7 +1043,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 requestText: buildOperationResumeRequestText(),
                 clearComposer: false,
                 suppressUserBubble: true,
-                internalHistoryEntries: [{ role: 'system', content: followUpText }],
+                systemFollowUp: followUpText,
             });
         } catch (err) {
             const detail = isApiError(err)
@@ -1108,7 +1066,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 requestText: buildOperationResumeRequestText(),
                 clearComposer: false,
                 suppressUserBubble: true,
-                internalHistoryEntries: [{ role: 'system', content: followUpText }],
+                systemFollowUp: followUpText,
             });
         }
     };
@@ -1354,12 +1312,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }));
     };
 
-    const handleClearConversation = () => {
+    /** Everything this mount holds about the conversation it is leaving. */
+    const resetConversationView = () => {
         editAbortPendingRef.current = false;
         abortControllerRef.current?.abort();
         abortControllerRef.current = null;
         registeredAiJobIdsRef.current.clear();
-        historyRestoreRequestSeqRef.current += 1;
 
         if (noticeTimerRef.current) {
             window.clearTimeout(noticeTimerRef.current);
@@ -1367,9 +1325,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         clearAttachments();
-        void clearChatHistory();
-        lastPersistedHistoryPayloadRef.current = null;
-        historyHydratedRef.current = true;
         stickToBottomRef.current = true;
         setMessages([]);
         setInput('');
@@ -1383,6 +1338,35 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         setExpandedSubagents(new Set());
         setDragActive(false);
         setContextUsage(null);
+    };
+
+    /**
+     * Open a new conversation. This used to be "clear the chat", which was
+     * the only way to start a second topic and threw the first one away.
+     */
+    const handleNewConversation = () => {
+        resetConversationView();
+        setSessionsDrawerOpen(false);
+        void sessions.startNew(chatModelIdRef.current || null);
+    };
+
+    /** Throw away the conversation being shown, after a confirmation. */
+    const handleDeleteConversation = (id?: string) => {
+        const target = id || sessions.activeId;
+        if (!target) return;
+        if (!window.confirm(t('chat.sessions.deleteConfirm'))) return;
+        if (target === sessions.activeId) resetConversationView();
+        void sessions.remove(target);
+    };
+
+    const handleSelectConversation = (id: string) => {
+        if (id === sessions.activeId) {
+            setSessionsDrawerOpen(false);
+            return;
+        }
+        resetConversationView();
+        setSessionsDrawerOpen(false);
+        sessions.select(id);
     };
 
     const handleCopyMessage = async (message: Message) => {
@@ -1401,16 +1385,29 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             abortControllerRef.current = null;
         }
 
-        const restoredAttachments = (message.attachments || [])
-            .map((attachment) => restoreAttachmentForEditing(attachment))
-            .filter((attachment): attachment is ChatAttachment => Boolean(attachment));
-
         clearAttachments();
-        if (restoredAttachments.length > 0) {
-            setAttachments(restoredAttachments);
-        }
+        // An attachment that came back with the conversation has a URL but no
+        // bytes; the composer needs the bytes, so they are fetched back.
+        void Promise.all((message.attachments || []).map(async (attachment) => {
+            const direct = restoreAttachmentForEditing(attachment);
+            if (direct || attachment.kind === 'text') return direct;
+            const dataUrl = await fetchAttachmentDataUrl(attachment.id, attachment.mime);
+            return dataUrl ? restoreAttachmentForEditing({ ...attachment, dataUrl }) : null;
+        })).then((restored) => {
+            const usable = restored.filter((item): item is ChatAttachment => Boolean(item));
+            if (usable.length > 0) setAttachments(usable);
+        });
 
         setMessages((prev) => prev.slice(0, messageIndex));
+        // The conversation lives on the server: editing a message drops it
+        // and everything after it there as well, or the next turn would be
+        // answered against a history the user has already walked back.
+        const sessionId = activeSessionIdRef.current;
+        if (sessionId && typeof message.seq === 'number') {
+            void truncateChatSession(sessionId, message.seq).catch((error) => {
+                console.warn('Failed to truncate the conversation:', error);
+            });
+        }
         setInput(message.content || '');
         setExpandedDetails((prev) => new Set(Array.from(prev).filter((index) => index < messageIndex)));
         setExpandedThinking((prev) => new Set(Array.from(prev).filter((index) => index < messageIndex)));
@@ -1433,7 +1430,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         requestText?: string;
         clearComposer?: boolean;
         suppressUserBubble?: boolean;
-        internalHistoryEntries?: ChatHistoryEntry[];
+        /**
+         * How an approved or rejected operation turned out. The server
+         * stores it as a hidden `system` message and carries on from there.
+         */
+        systemFollowUp?: string;
     }) => {
         if (loading) {
             if (!options && !editAbortPendingRef.current) {
@@ -1444,14 +1445,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         const currentInput = options?.content ?? input;
         const currentAttachments = options?.attachments ?? attachments;
-        const internalHistoryEntries = (options?.internalHistoryEntries || []).filter(
-            (entry): entry is ChatHistoryEntry => Boolean(entry && typeof entry.content === 'string' && entry.content.trim()),
-        );
-        if (!currentInput.trim() && currentAttachments.length === 0 && internalHistoryEntries.length === 0) return;
-        if (!historyHydratedRef.current) {
-            historyRestoreRequestSeqRef.current += 1;
-            historyHydratedRef.current = true;
+        const systemFollowUp = options?.systemFollowUp?.trim() || undefined;
+        if (!currentInput.trim() && currentAttachments.length === 0 && !systemFollowUp) return;
+        // Every turn belongs to a conversation; without one the server would
+        // answer with no memory of the last message.
+        const sessionId = sessions.activeId
+            || activeSessionIdRef.current
+            || (await sessions.startNew(chatModelIdRef.current || null));
+        if (!sessionId) {
+            showComposerNotice(t('chat.sessions.loadFailed'));
+            return;
         }
+        activeSessionIdRef.current = sessionId;
 
         const currentImage = currentAttachments.find((attachment) => attachment.kind === 'image')?.dataUrl || null;
         const attachmentPayloads = buildAttachmentPayloads(currentAttachments);
@@ -1496,19 +1501,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         } else {
             const initialAssistantMsg: Message = { role: 'assistant', content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
             setMessages(prev => [...prev, userMsg, initialAssistantMsg]);
-            void saveHistorySnapshot([...baseMessages, userMsg, initialAssistantMsg]);
         }
         setLoading(true);
 
         try {
             const abortController = new AbortController();
             abortControllerRef.current = abortController;
-            const historyForRequest = [
-                ...baseMessages,
-                ...internalHistoryEntries,
-            ]
-                .slice(-8)
-                .map((message) => ({ role: message.role, content: message.content }));
             const response = await apiFetch(api.fs('ai/chat'), {
                 method: 'POST',
                 headers: {
@@ -1520,7 +1518,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     text: requestText,
                     image: currentImage,
                     attachments: attachmentPayloads,
-                    history: historyForRequest,
+                    session_id: sessionId,
+                    system_followup: systemFollowUp || null,
+                    hidden_user_message: suppressUserBubble,
                     selected_file_uuid: targetSelectedFileUuid,
                     language: i18n.language,
                     model_id: chatModelIdRef.current || null,
@@ -3027,6 +3027,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <Menu size={20} />
                     </button>
                 )}
+                {/* Only rendered below COMPACT, where the list is a drawer;
+                    `.chat-sessions-toggle` is what decides that. */}
+                <button
+                    type="button"
+                    className="chat-sessions-toggle glass ui-drawer-button"
+                    onClick={() => setSessionsDrawerOpen(true)}
+                    aria-label={t('chat.sessions.open')}
+                >
+                    <PanelLeft size={20} />
+                </button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0, flex: 1 }}>
                     <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
@@ -3064,9 +3074,32 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </button>
                     <button
                         type="button"
-                        onClick={handleClearConversation}
-                        aria-label={t('chat.clearConversation')}
-                        title={t('chat.clearConversation')}
+                        onClick={handleNewConversation}
+                        aria-label={t('chat.sessions.new')}
+                        title={t('chat.sessions.new')}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 'var(--space-3)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--surface-color)',
+                            color: 'var(--text-primary)',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
+                            fontSize: 'var(--text-2)',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        <MessageSquarePlus size={14} />
+                        {!isMobile && <span>{t('chat.sessions.new')}</span>}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleDeleteConversation()}
+                        aria-label={t('chat.sessions.delete')}
+                        title={t('chat.sessions.delete')}
+                        disabled={!sessions.activeId}
                         style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -3082,12 +3115,24 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         }}
                     >
                         <Trash2 size={14} />
-                        {!isMobile && <span>{t('chat.clearConversation')}</span>}
+                        {!isMobile && <span>{t('chat.sessions.delete')}</span>}
                     </button>
                 </div>
             </header>
             {renderCapabilityGuide()}
 
+            <div className="chat-with-sessions">
+            <ChatSessionList
+                sessions={sessions.sessions}
+                activeId={sessions.activeId}
+                open={sessionsDrawerOpen}
+                onClose={() => setSessionsDrawerOpen(false)}
+                onSelect={handleSelectConversation}
+                onNew={handleNewConversation}
+                onRename={(id, title) => void sessions.rename(id, title)}
+                onTogglePin={(id, pinned) => void sessions.setPinned(id, pinned)}
+                onDelete={handleDeleteConversation}
+            />
             <div className="glass" style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
                 {dragActive && (
                     <div
@@ -3349,6 +3394,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <div className="chat-composer-notice" role="status">{composerNotice}</div>
                     )}
                 </div>
+            </div>
             </div>
             {previewTarget && (
                 <FullPreviewOverlay

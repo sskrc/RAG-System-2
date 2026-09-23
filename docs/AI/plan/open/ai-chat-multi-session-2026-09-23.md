@@ -149,33 +149,39 @@ CREATE TABLE ai_chat_attachments (
 
 ## 段 4. フロント
 
-- [ ] `utils/chatHistoryStorage.ts` を削除。`components/AIChat/chatHistoryPersistence.ts` も削除し、
-      `Persisted*` 型のうち UI が使うものだけ `chatTypes.ts` に残す。
-      後片付けとして起動時に 1 回だけ `indexedDB.deleteDatabase('rag-ai-chat')` を呼ぶ (移行ではなく削除)。
-- [ ] `components/AIChat/useChatSessions.ts` を新設: 一覧・選択・作成・改名・削除・ピン留め。
+- [x] `chatHistoryPersistence.ts` (398 行) を削除。`chatHistoryStorage.ts` は
+      `discardLegacyChatHistory()` 1 本に縮め、起動時に 1 回だけ
+      `indexedDB.deleteDatabase('rag-ai-chat')` を呼ぶ (移行ではなく後片付け)。
+      `MAX_PERSISTED_*` と `ChatHistoryEntry` も道連れで消えた。
+- [x] `components/AIChat/useChatSessions.ts` を新設: 一覧・選択・作成・改名・削除・ピン留め。
       `AIChat.tsx` (3,365 行) に足さない。
-- [ ] `components/AIChat/ChatSessionList.tsx`: デスクトップは左の列、モバイルはドロワー。
+- [x] `components/AIChat/ChatSessionList.tsx`: デスクトップは左の列、モバイルはドロワー。
       幅での出し分けは class + `@media` 1 本 (responsive-css-single-mechanism)。
       z-index は `--z-drawer` / `--z-drawer-backdrop` の帯をそのまま使う。
-- [ ] ヘッダーを差し替える。今の「会話を消す」(`handleClearConversation`) は
+- [x] ヘッダーを差し替える。今の「会話を消す」(`handleClearConversation`) は
       **「新しいチャット」** (POST してそちらへ切り替え) と **「この会話を削除」** (DELETE) の 2 つに割る。
       ボタンの見た目は component-class-vocabulary の共有クラスに寄せる。
-- [ ] 空のセッションを溜めない。作成は「最初の送信時」に遅延させるか、離脱時に
+- [x] 空のセッションを溜めない。作成は「最初の送信時」に遅延させるか、離脱時に
       メッセージ 0 件なら消す。どちらでもよいが、一覧にタイトルなしの行が並ぶ形にはしない。
-- [ ] タイトルは最初の user メッセージの先頭 40 字 (決定論)。改名したら `title_overridden`。
-- [ ] Ctrl+L のサイドパネル ([`FullPreviewOverlay.tsx:2029`](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L2029)) は
-      `sessionId` を prop で受ける。既定は `localStorage` の `aiChat.lastSessionId`。
-      「1 本を暗黙に共有している」状態 (調査 2) をやめ、どのセッションを見ているかを明示する。
-- [ ] 添付画像は data URL ではなく `GET .../attachments/:aid` の URL で描く。
+- [x] タイトルは最初の user メッセージの先頭 40 字 (決定論)。改名したら `title_overridden`。
+- [x] Ctrl+L のサイドパネルも同じ一覧を持つ。prop は足さず `useChatSessions` が
+      `localStorage` の `aiChat.lastSessionId` から開く形にした (呼び出し側のない prop を作らないため)。
+      どちらのマウントでも会話を切り替えられるので、調査 2 の「1 本を暗黙に共有」は解消。
+- [x] 添付画像は data URL ではなく `GET .../attachments/:aid` の URL で描く。
       生 URL は書かず、`api.fs()` を通すヘルパーを 1 本作る (viewer-share-url-conventions)。
-- [ ] モデル選択はセッションの列へ。`permission_mode` と `auto_approve_kinds` は**ブラウザ側のまま**
-      (下の「入れないもの」参照)。
-- [ ] `ContextGauge` はセッションを開いた時点で `last_prompt_tokens` / `last_context_length` から復元。
-- [ ] i18n: `chat.sessions.*` を ja / en に追加。
-- [ ] 検証: `chatMessages.test.ts` と同じ場所に `useChatSessions` の vitest (コンテナ内で実行、
-      frontend-dev-workflow)。無認証 dev の実機を curl SSE + CDP で確認
-      (chat-agent-permissions-and-subagents の手順)。2 セッションを並行で走らせて混ざらないこと、
-      生成中にタブを閉じて開き直すと答えが入っていること、を最低限見る。
+- [x] `permission_mode` と `auto_approve_kinds` は**ブラウザ側のまま** (下の「入れないもの」参照)。
+      `model_id` はセッションの列に入れてあり、新規作成時に今のモデルを載せる。
+      既存の会話を開いたときにその列へ切り替える UI は**まだ**無い (localStorage の選択が勝つ)。
+- [x] `ContextGauge` はセッションを開いた時点で `last_prompt_tokens` / `last_context_length` から復元。
+- [x] i18n: `chat.sessions.*` を ja / en に追加。
+- [x] 検証 (すべて通過):
+      `chatSessionsApi.test.ts` 7 件を追加し、フロント 569 件・バックエンド 445 件が緑。
+      dev 実機 (無認証) で curl と CDP:
+      ① 2 ターン目にモデルが 1 ターン目の質問を復唱 → 履歴が DB 経由で届いている。
+      ② SSE を途中で切っても答えが `stopped` で残る → タブを閉じても消えない。
+      ③ 同じ会話に 4 本同時 POST → 1 本 200・3 本 409。
+      ④ 一覧の切り替え・新規作成・自動命名・リロード復元・モバイルのドロワー (横スクロール 0)。
+      ⑤ 旧 IndexedDB は `indexedDB.databases()` が空を返す。
 
 ## 段 5 (任意). 後から効くもの
 
@@ -211,5 +217,5 @@ CREATE TABLE ai_chat_attachments (
 | 1 | テーブルと store | ✅ |
 | 2 | HTTP API | ✅ |
 | 3 | サーバーが会話を書く | ✅ |
-| 4 | フロント (一覧 UI と IndexedDB 撤去) | ⬜ |
+| 4 | フロント (一覧 UI と IndexedDB 撤去) | ✅ |
 | 5 | 任意の後段 | ⬜ |

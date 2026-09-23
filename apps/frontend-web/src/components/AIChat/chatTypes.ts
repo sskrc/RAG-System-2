@@ -66,6 +66,14 @@ export interface Message {
     statusStage?: string;
     /** Bytes of the blob Ollama is pulling while `statusStage` is `model_downloading`. */
     statusProgress?: { completed: number; total: number };
+    /**
+     * Where this message sits in its conversation, once the server has
+     * written it. Editing a message truncates the conversation from here
+     * (ai-chat-session-storage-2026-09-23.md); a message the server has not
+     * acknowledged yet has neither.
+     */
+    seq?: number;
+    messageId?: string;
 }
 
 /**
@@ -97,11 +105,6 @@ export interface SubagentInfo {
     error?: string;
     pending?: boolean;
 }
-
-export type ChatHistoryEntry = {
-    role: 'user' | 'assistant' | 'system';
-    content: string;
-};
 
 export interface SourceItem {
     source_key?: string;

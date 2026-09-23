@@ -1,0 +1,181 @@
+/**
+ * The conversation store, as the chat sees it.
+ *
+ * Until 2026-09-23 a conversation was one IndexedDB entry in this browser and
+ * the client decided what survived a reload. The server owns it now
+ * (ai-chat-session-storage-2026-09-23.md): these are the shapes it returns
+ * and the calls that reach them.
+ */
+
+import { api, apiClient, apiFetch } from '../../lib/api';
+import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
+
+export type StoredMessageRole = 'user' | 'assistant' | 'system';
+export type StoredMessageStatus = 'complete' | 'streaming' | 'stopped' | 'error';
+
+export interface ChatSessionSummary {
+    id: string;
+    title: string;
+    title_overridden: boolean;
+    model_id: string | null;
+    pinned: boolean;
+    last_prompt_tokens: number | null;
+    last_context_length: number | null;
+    created_at: number;
+    updated_at: number;
+    message_count: number;
+    preview: string | null;
+}
+
+export interface StoredAttachment {
+    id: string;
+    position: number;
+    kind: ChatAttachment['kind'];
+    name: string;
+    mime: string;
+    size: number;
+    truncated: boolean;
+    preview: string | null;
+}
+
+export interface StoredMessage {
+    id: string;
+    seq: number;
+    role: StoredMessageRole;
+    content: string;
+    thinking: string | null;
+    tool_trace: ToolTraceItem[] | null;
+    sources: SourceItem[] | null;
+    presented_files: PresentedFileItem[] | null;
+    todos: TodoItem[] | null;
+    hidden: boolean;
+    status: StoredMessageStatus;
+    created_at: number;
+    updated_at: number;
+    attachments: StoredAttachment[];
+}
+
+export interface ChatSessionDetail extends ChatSessionSummary {
+    messages: StoredMessage[];
+}
+
+export interface ChatSessionPatch {
+    title?: string;
+    /** `null` clears the row back to the default model. */
+    model_id?: string | null;
+    pinned?: boolean;
+}
+
+export const listChatSessions = async (limit = 100): Promise<ChatSessionSummary[]> => {
+    const response = await apiClient.get(api.chatSessions({ limit }));
+    const sessions = response.data?.sessions;
+    return Array.isArray(sessions) ? sessions : [];
+};
+
+export const createChatSession = async (modelId?: string | null): Promise<ChatSessionSummary> => {
+    const response = await apiClient.post(api.chatSessions(), {
+        model_id: modelId || null,
+    });
+    return response.data;
+};
+
+export const fetchChatSession = async (id: string): Promise<ChatSessionDetail> => {
+    const response = await apiClient.get(api.chatSession(id));
+    return response.data;
+};
+
+export const patchChatSession = async (
+    id: string,
+    patch: ChatSessionPatch,
+): Promise<ChatSessionSummary> => {
+    const response = await apiClient.patch(api.chatSession(id), patch);
+    return response.data;
+};
+
+export const deleteChatSession = async (id: string): Promise<void> => {
+    await apiClient.delete(api.chatSession(id));
+};
+
+/** Drop `fromSeq` and everything after it: editing or retrying a message. */
+export const truncateChatSession = async (id: string, fromSeq: number): Promise<void> => {
+    await apiClient.post(api.chatSessionTruncate(id), { from_seq: fromSeq });
+};
+
+/**
+ * One stored message as the thread renders it.
+ *
+ * Attachment bytes are not inlined any more: an image is an URL the browser
+ * fetches when it paints, so opening a long conversation no longer drags
+ * every data URL back into memory.
+ */
+export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string): Message => {
+    const attachments: ChatAttachment[] = message.attachments.map((attachment) => ({
+        id: attachment.id,
+        kind: attachment.kind,
+        name: attachment.name,
+        mime: attachment.mime,
+        size: attachment.size,
+        truncated: attachment.truncated,
+        content: attachment.preview ?? undefined,
+        previewUrl: api.chatAttachment(attachment.id),
+    }));
+    const interrupted = message.status === 'stopped' || message.status === 'error';
+    return {
+        role: message.role === 'assistant' ? 'assistant' : 'user',
+        // An interrupted turn that produced nothing visible says so, rather
+        // than rendering as an empty bubble.
+        content: message.content
+            || (interrupted && !hasTimelineActivity(message) ? stoppedText : ''),
+        thinking: message.thinking ?? undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        presentedFiles: message.presented_files ?? undefined,
+        sources: message.sources ?? undefined,
+        toolTrace: message.tool_trace ?? undefined,
+        todos: message.todos ?? undefined,
+        // Nothing is streaming into a conversation we have just loaded: a row
+        // still marked that way belongs to a turn this tab is not watching.
+        isStreaming: false,
+        seq: message.seq,
+        messageId: message.id,
+    };
+};
+
+const hasTimelineActivity = (message: StoredMessage) =>
+    (message.tool_trace?.length ?? 0) > 0 || (message.todos?.length ?? 0) > 0;
+
+/** The visible thread of a conversation; hidden rows are prompt-only. */
+export const hydrateStoredMessages = (
+    messages: StoredMessage[],
+    stoppedText: string,
+): Message[] =>
+    messages
+        .filter((message) => !message.hidden && message.role !== 'system')
+        .map((message) => hydrateStoredMessage(message, stoppedText));
+
+/**
+ * An attachment's bytes, back as a data URL.
+ *
+ * Editing a message re-opens it in the composer, and the composer sends
+ * attachments as base64. A conversation loaded from the server only carries
+ * URLs, so the bytes have to come back over one of them. The MIME is the
+ * row's, not the response's: the download endpoint deliberately serves
+ * anything that is not an image as `application/octet-stream`.
+ */
+export const fetchAttachmentDataUrl = async (
+    attachmentId: string,
+    mime: string,
+): Promise<string | null> => {
+    try {
+        const response = await apiFetch(api.chatAttachment(attachmentId));
+        const bytes = await response.arrayBuffer();
+        const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
+        return await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+        });
+    } catch {
+        return null;
+    }
+};
