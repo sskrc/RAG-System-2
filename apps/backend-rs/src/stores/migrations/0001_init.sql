@@ -594,6 +594,102 @@ CREATE TABLE rag_index_state (
     indexed_mtime_ns INTEGER NOT NULL
 );
 
+------------------------------------------------------------------------
+-- AI chat
+------------------------------------------------------------------------
+--
+-- The conversation is owned by the server, not by the browser.
+--
+-- Until 2026-09-23 the whole history lived in one IndexedDB entry keyed
+-- `'default'`: one conversation per browser, invisible to any other device,
+-- and gone when the tab's storage was cleared. Worse, what the *model* saw
+-- was a separate thing -- the client posted the last 8 `{role, content}`
+-- pairs, so every tool result, attachment and thought from an earlier turn
+-- was dropped on the way back in (ai-chat-session-storage-2026-09-23.md).
+--
+-- These tables are the single copy: the chat loop writes each turn as it
+-- runs, the next turn rebuilds its prompt from them, and the UI renders
+-- them. Nothing about a conversation is kept client-side.
+
+CREATE TABLE ai_chat_sessions (
+    id                  TEXT    PRIMARY KEY,
+    owner_uid           INTEGER NOT NULL,
+    title               TEXT    NOT NULL DEFAULT '',
+    -- 1 once the user renamed it: automatic naming must not overwrite that.
+    title_overridden    INTEGER NOT NULL DEFAULT 0,
+    -- Endpoint-table row this conversation is on, so switching model is per
+    -- conversation rather than per browser (llm-provider-openai-compat).
+    model_id            TEXT,
+    pinned              INTEGER NOT NULL DEFAULT 0,
+    -- The last step's window accounting, so reopening a conversation can
+    -- redraw the composer's gauge without replaying the turn.
+    last_prompt_tokens  INTEGER,
+    last_context_length INTEGER,
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL,
+    CHECK (length(title) <= 200)
+);
+CREATE INDEX idx_ai_chat_sessions_owner
+    ON ai_chat_sessions(owner_uid, pinned DESC, updated_at DESC, id);
+
+-- One turn's worth of one side of the conversation.
+--
+-- `content` and `model_content` are deliberately separate. What the user
+-- typed is not what the model was given (attachments are folded into a
+-- prompt block first), and what the model wrote is not what the UI draws
+-- (the trace, sources and todos hang off the same row). Keeping both means
+-- the next turn reconstructs exactly the prompt the previous one ran with,
+-- instead of the approximation the client used to post back.
+CREATE TABLE ai_chat_messages (
+    id              TEXT    PRIMARY KEY,
+    session_id      TEXT    NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
+    -- Position within the session, 1-based. Editing a message truncates
+    -- everything from its seq onwards.
+    seq             INTEGER NOT NULL,
+    role            TEXT    NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+    -- What the UI puts in the bubble.
+    content         TEXT    NOT NULL DEFAULT '',
+    -- What the next turn hands the model. NULL = use `content`.
+    model_content   TEXT,
+    -- UI-only, JSON.
+    thinking        TEXT,
+    tool_trace      TEXT,
+    sources         TEXT,
+    presented_files TEXT,
+    todos           TEXT,
+    -- The follow-up instruction written after an approved operation
+    -- (role='system'): part of the prompt, never a bubble.
+    hidden          INTEGER NOT NULL DEFAULT 0,
+    -- 'streaming' while the turn runs. A row left that way by a crash is
+    -- swept to 'stopped' at startup.
+    status          TEXT    NOT NULL DEFAULT 'complete'
+                    CHECK (status IN ('complete', 'streaming', 'stopped', 'error')),
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    UNIQUE (session_id, seq)
+);
+-- Also the FK child index for session_id.
+CREATE INDEX idx_ai_chat_messages_session ON ai_chat_messages(session_id, seq);
+
+-- What the user attached to a message. Metadata only: the bytes live under
+-- `<pool>/ai-chat-attachments/<session_id>/<id>`, like every other
+-- derivative, because this database is the whole VFS's metadata and a 12 MB
+-- image per row would be paid for by every reader of it.
+--
+-- The UNIQUE doubles as the FK child index for message_id.
+CREATE TABLE ai_chat_attachments (
+    id         TEXT    PRIMARY KEY,
+    message_id TEXT    NOT NULL REFERENCES ai_chat_messages(id) ON DELETE CASCADE,
+    position   INTEGER NOT NULL,
+    kind       TEXT    NOT NULL CHECK (kind IN ('image', 'text', 'document')),
+    name       TEXT    NOT NULL,
+    mime       TEXT    NOT NULL,
+    size       INTEGER NOT NULL,
+    truncated  INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (message_id, position)
+);
+
 -- Indexes on the FK child columns.
 --
 -- `PRAGMA foreign_keys = ON` is set on every connection, so deleting a parent

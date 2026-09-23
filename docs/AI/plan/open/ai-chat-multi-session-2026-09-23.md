@@ -21,7 +21,7 @@
 
 ## 段 1. テーブルと store
 
-- [ ] `0001_init.sql` に 3 テーブル。`ai_chat_` 接頭辞で 1 か所にまとめ、見出しコメントを付ける。
+- [x] `0001_init.sql` に 3 テーブル。`ai_chat_` 接頭辞で 1 か所にまとめ、見出しコメントを付ける。
 
 ```sql
 CREATE TABLE ai_chat_sessions (
@@ -83,19 +83,21 @@ CREATE TABLE ai_chat_attachments (
 );
 ```
 
-- [ ] 添付の実体は `Storage` に置き場を 1 本足す:
+- [x] 添付の実体は `Storage` に置き場を 1 本足す:
       `ai_chat_attachment_paths(session_id, attachment_id)` → `<pool>/ai-chat-attachments/<session_id>/<id>`。
       `derivative_dirs("ai-chat-attachments")` が掃除用にそのまま使える。
-- [ ] `stores/ai_chat_store.rs` を新設し、`ApiState.ai_chat_store` に載せる。
+- [x] `stores/ai_chat_store.rs` を新設し、`ApiState.ai_chat_store` に載せる。
       書き込みは `Database::writer()` + `begin_write(IMMEDIATE)` の既存規約に従う (vfs-fsevent-sqlite-writer)。
       API は `list_sessions` / `create_session` / `get_session` / `update_session` / `delete_session` /
       `append_message` / `finish_message` / `list_messages` / `history_for_prompt` / `truncate_from` /
       `add_attachment` / `load_attachment` / `sweep_orphan_streaming`。
-- [ ] `delete_session` は行を消したあと `ai-chat-attachments/<session_id>/` を各プールから削除する。
+- [x] `delete_session` は行を消したあと `ai-chat-attachments/<session_id>/` を各プールから削除する。
       DB のカスケードはファイルを消さないので、ここは手で書く。
-- [ ] 上限を 2 つ `settings_table` に足す (config-registry-and-toml の手順、`check-settings-registry.sh` を通す):
+- [x] 上限を 3 つ `settings_table` に足す (config-registry-and-toml の手順、`check-settings-registry.sh` を通す):
       `ai_chat_history_messages` (既定 8) と `ai_chat_max_sessions_per_user` (既定 200、超えたら
-      pinned でない最古を消す)。
+      pinned でない最古を消す)、`ai_chat_empty_session_ttl_secs` (既定 3600)。
+      実際の env 名は `AI_CHAT_HISTORY_MESSAGES` / `AI_CHAT_MAX_SESSIONS_PER_USER` /
+      `AI_CHAT_EMPTY_SESSION_TTL_SECS`。
 
 ## 段 2. HTTP API
 
@@ -205,7 +207,7 @@ CREATE TABLE ai_chat_attachments (
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | テーブルと store | ⬜ |
+| 1 | テーブルと store | ✅ |
 | 2 | HTTP API | ⬜ |
 | 3 | サーバーが会話を書く | ⬜ |
 | 4 | フロント (一覧 UI と IndexedDB 撤去) | ⬜ |

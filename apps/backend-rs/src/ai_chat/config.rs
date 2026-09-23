@@ -78,6 +78,26 @@ fn ollama_chat_num_ctx() -> (usize, bool) {
     (explicit, false)
 }
 
+/// How many past messages a turn's prompt carries.
+///
+/// This used to be a hard 8 on both sides of the wire, and the client chose
+/// which 8. The history now comes from the session's rows, so the number is
+/// the only part left to pick (ai-chat-session-storage-2026-09-23.md).
+pub(super) fn chat_history_messages() -> i64 {
+    crate::common::env::env_usize("AI_CHAT_HISTORY_MESSAGES", 8) as i64
+}
+
+/// Conversations kept per user; the oldest unpinned ones above this go.
+pub(super) fn chat_max_sessions_per_user() -> i64 {
+    crate::common::env::env_usize("AI_CHAT_MAX_SESSIONS_PER_USER", 200).max(1) as i64
+}
+
+/// How long a conversation with nothing in it survives. Opening the chat
+/// creates one; walking away without typing should not leave a row behind.
+pub(super) fn chat_empty_session_ttl_secs() -> i64 {
+    crate::common::env::env_positive_u64("AI_CHAT_EMPTY_SESSION_TTL_SECS", 3600) as i64
+}
+
 pub(super) fn ollama_chat_num_ctx_bounds() -> (usize, usize) {
     let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
     let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);

@@ -1,0 +1,1067 @@
+//! Chat sessions, their messages, and the attachments hanging off them.
+//!
+//! The conversation used to live in one IndexedDB entry in the browser, and
+//! what the model saw was a separate, thinner copy the client posted back
+//! (ai-chat-session-storage-2026-09-23.md). This store is the single copy of
+//! both: the chat loop appends to it as a turn runs, the next turn rebuilds
+//! its prompt from it, and the UI renders it.
+//!
+//! Attachment *bytes* are not here. They go under
+//! `<pool>/ai-chat-attachments/<session_id>/<id>` like every other
+//! derivative, because this database is the whole VFS's metadata and a 12 MB
+//! image row would be paid for by every reader of it.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::stores::db::{begin_write, Database};
+
+pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Longest title we keep (the schema CHECKs the same bound).
+pub const MAX_TITLE_CHARS: usize = 200;
+
+/// Caps applied on the way *in*, so one runaway turn cannot make a session
+/// unopenable. These used to live in the browser
+/// (`chatHistoryPersistence.ts`), which meant the client decided what the
+/// server remembered.
+pub const MAX_CONTENT_CHARS: usize = 64_000;
+pub const MAX_THINKING_CHARS: usize = 32_000;
+/// The JSON columns (`tool_trace`, `sources`, ...) together make up most of a
+/// row; a single one past this is dropped rather than truncated, because half
+/// a JSON document is not parseable on the way out.
+pub const MAX_JSON_CHARS: usize = 512 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageRole {
+    User,
+    Assistant,
+    System,
+}
+
+impl MessageRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MessageRole::User => "user",
+            MessageRole::Assistant => "assistant",
+            MessageRole::System => "system",
+        }
+    }
+
+    fn from_str(value: &str) -> Self {
+        match value {
+            "assistant" => MessageRole::Assistant,
+            "system" => MessageRole::System,
+            _ => MessageRole::User,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageStatus {
+    Complete,
+    Streaming,
+    Stopped,
+    Error,
+}
+
+impl MessageStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MessageStatus::Complete => "complete",
+            MessageStatus::Streaming => "streaming",
+            MessageStatus::Stopped => "stopped",
+            MessageStatus::Error => "error",
+        }
+    }
+
+    fn from_str(value: &str) -> Self {
+        match value {
+            "streaming" => MessageStatus::Streaming,
+            "stopped" => MessageStatus::Stopped,
+            "error" => MessageStatus::Error,
+            _ => MessageStatus::Complete,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatSession {
+    pub id: String,
+    pub title: String,
+    pub title_overridden: bool,
+    pub model_id: Option<String>,
+    pub pinned: bool,
+    pub last_prompt_tokens: Option<i64>,
+    pub last_context_length: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub message_count: i64,
+    /// First line of the newest visible message, for the list's subtitle.
+    pub preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatAttachmentRow {
+    pub id: String,
+    pub position: i64,
+    pub kind: String,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatMessage {
+    pub id: String,
+    pub seq: i64,
+    pub role: MessageRole,
+    pub content: String,
+    #[serde(skip)]
+    pub model_content: Option<String>,
+    pub thinking: Option<String>,
+    pub tool_trace: Option<Value>,
+    pub sources: Option<Value>,
+    pub presented_files: Option<Value>,
+    pub todos: Option<Value>,
+    pub hidden: bool,
+    pub status: MessageStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub attachments: Vec<ChatAttachmentRow>,
+}
+
+/// One entry of the prompt the next turn is built from.
+#[derive(Debug, Clone)]
+pub struct PromptEntry {
+    pub role: MessageRole,
+    pub content: String,
+}
+
+/// The fields an assistant row gets once its turn is over.
+#[derive(Debug, Clone, Default)]
+pub struct MessageCompletion {
+    pub content: String,
+    pub thinking: Option<String>,
+    pub tool_trace: Option<Value>,
+    pub sources: Option<Value>,
+    pub presented_files: Option<Value>,
+    pub todos: Option<Value>,
+    pub status: Option<MessageStatus>,
+}
+
+/// What a caller wants changed on a session row. `None` = leave alone.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SessionPatch {
+    pub title: Option<String>,
+    pub model_id: Option<Option<String>>,
+    pub pinned: Option<bool>,
+}
+
+pub struct AiChatStore {
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
+}
+
+fn now_epoch() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Cut to `max` *characters* (not bytes): a truncation in the middle of a
+/// multi-byte character would not round-trip as text.
+fn clamp_chars(value: &str, max: usize) -> String {
+    if value.chars().count() <= max {
+        return value.to_string();
+    }
+    value.chars().take(max).collect()
+}
+
+/// JSON for a column, or `None` when it is empty or too big to be worth
+/// keeping. Half a document cannot be parsed back, so this drops rather than
+/// truncates.
+fn json_column(value: Option<&Value>) -> Option<String> {
+    let value = value?;
+    let empty = match value {
+        Value::Null => true,
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        Value::String(text) => text.is_empty(),
+        _ => false,
+    };
+    if empty {
+        return None;
+    }
+    let text = serde_json::to_string(value).ok()?;
+    if text.chars().count() > MAX_JSON_CHARS {
+        tracing::warn!(
+            chars = text.chars().count(),
+            "ai chat: dropping an oversized JSON column"
+        );
+        return None;
+    }
+    Some(text)
+}
+
+/// A JSON column on the way out. A row whose JSON no longer parses loses that
+/// one field rather than the whole message.
+fn parse_json_column(raw: Option<String>) -> Option<Value> {
+    let raw = raw?;
+    match serde_json::from_str(&raw) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            tracing::warn!(%error, "ai chat: unparseable JSON column, dropping it");
+            None
+        }
+    }
+}
+
+/// The first line of a message, for the session list.
+fn preview_of(content: &str) -> Option<String> {
+    let line = content
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    Some(clamp_chars(line, 120))
+}
+
+const SESSION_COLUMNS: &str = "s.id, s.title, s.title_overridden, s.model_id, s.pinned, \
+     s.last_prompt_tokens, s.last_context_length, s.created_at, s.updated_at, \
+     (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.session_id = s.id AND m.hidden = 0), \
+     (SELECT m.content FROM ai_chat_messages m \
+        WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' \
+        ORDER BY m.seq DESC LIMIT 1)";
+
+fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
+    let preview: Option<String> = row.get(10)?;
+    Ok(ChatSession {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        title_overridden: row.get::<_, i64>(2)? != 0,
+        model_id: row.get(3)?,
+        pinned: row.get::<_, i64>(4)? != 0,
+        last_prompt_tokens: row.get(5)?,
+        last_context_length: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+        message_count: row.get(9)?,
+        preview: preview.as_deref().and_then(preview_of),
+    })
+}
+
+const MESSAGE_COLUMNS: &str = "id, seq, role, content, model_content, thinking, tool_trace, \
+     sources, presented_files, todos, hidden, status, created_at, updated_at";
+
+fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
+    Ok(ChatMessage {
+        id: row.get(0)?,
+        seq: row.get(1)?,
+        role: MessageRole::from_str(&row.get::<_, String>(2)?),
+        content: row.get(3)?,
+        model_content: row.get(4)?,
+        thinking: row.get(5)?,
+        tool_trace: parse_json_column(row.get(6)?),
+        sources: parse_json_column(row.get(7)?),
+        presented_files: parse_json_column(row.get(8)?),
+        todos: parse_json_column(row.get(9)?),
+        hidden: row.get::<_, i64>(10)? != 0,
+        status: MessageStatus::from_str(&row.get::<_, String>(11)?),
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
+        attachments: Vec::new(),
+    })
+}
+
+impl AiChatStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> parking_lot::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
+    /// A read-only connection from the shared pool ([`Database::reader`]).
+    fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
+        self.db.reader()
+    }
+
+    /// Schema and PRAGMAs are owned by [`Database`].
+    pub fn new(db: Arc<Database>) -> StoreResult<Self> {
+        Ok(Self { db })
+    }
+
+    // ---------------------------------------------------------------
+    // Sessions
+    // ---------------------------------------------------------------
+
+    pub fn list_sessions(
+        &self,
+        owner_uid: u32,
+        limit: i64,
+        offset: i64,
+    ) -> StoreResult<Vec<ChatSession>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SESSION_COLUMNS} FROM ai_chat_sessions s \
+             WHERE s.owner_uid = ?1 \
+             ORDER BY s.pinned DESC, s.updated_at DESC, s.id DESC \
+             LIMIT ?2 OFFSET ?3"
+        ))?;
+        let sessions = stmt
+            .query_map(
+                params![owner_uid as i64, limit.clamp(1, 500), offset.max(0)],
+                map_session,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(sessions)
+    }
+
+    pub fn get_session(&self, id: &str, owner_uid: u32) -> StoreResult<Option<ChatSession>> {
+        let conn = self.reader();
+        let session = conn
+            .query_row(
+                &format!(
+                    "SELECT {SESSION_COLUMNS} FROM ai_chat_sessions s \
+                     WHERE s.id = ?1 AND s.owner_uid = ?2"
+                ),
+                params![id, owner_uid as i64],
+                map_session,
+            )
+            .optional()?;
+        Ok(session)
+    }
+
+    pub fn create_session(
+        &self,
+        owner_uid: u32,
+        title: Option<&str>,
+        model_id: Option<&str>,
+    ) -> StoreResult<ChatSession> {
+        let id = new_id();
+        let now = now_epoch();
+        let title = clamp_chars(title.unwrap_or("").trim(), MAX_TITLE_CHARS);
+        {
+            let conn = self.writer();
+            conn.execute(
+                "INSERT INTO ai_chat_sessions (id, owner_uid, title, model_id, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                params![id, owner_uid as i64, title, model_id, now],
+            )?;
+        }
+        self.get_session(&id, owner_uid)?
+            .ok_or_else(|| "created chat session not found".into())
+    }
+
+    pub fn update_session(
+        &self,
+        id: &str,
+        owner_uid: u32,
+        patch: &SessionPatch,
+    ) -> StoreResult<Option<ChatSession>> {
+        let now = now_epoch();
+        {
+            let conn = self.writer();
+            if let Some(title) = patch.title.as_deref() {
+                // A rename pins the name: automatic titling checks this flag.
+                conn.execute(
+                    "UPDATE ai_chat_sessions \
+                     SET title = ?3, title_overridden = 1, updated_at = ?4 \
+                     WHERE id = ?1 AND owner_uid = ?2",
+                    params![
+                        id,
+                        owner_uid as i64,
+                        clamp_chars(title.trim(), MAX_TITLE_CHARS),
+                        now
+                    ],
+                )?;
+            }
+            if let Some(model_id) = patch.model_id.as_ref() {
+                conn.execute(
+                    "UPDATE ai_chat_sessions SET model_id = ?3, updated_at = ?4 \
+                     WHERE id = ?1 AND owner_uid = ?2",
+                    params![id, owner_uid as i64, model_id, now],
+                )?;
+            }
+            if let Some(pinned) = patch.pinned {
+                conn.execute(
+                    "UPDATE ai_chat_sessions SET pinned = ?3, updated_at = ?4 \
+                     WHERE id = ?1 AND owner_uid = ?2",
+                    params![id, owner_uid as i64, i64::from(pinned), now],
+                )?;
+            }
+        }
+        self.get_session(id, owner_uid)
+    }
+
+    /// Give a session its automatic title, unless the user has renamed it.
+    pub fn set_auto_title(&self, id: &str, owner_uid: u32, title: &str) -> StoreResult<()> {
+        let conn = self.writer();
+        conn.execute(
+            "UPDATE ai_chat_sessions SET title = ?3 \
+             WHERE id = ?1 AND owner_uid = ?2 AND title_overridden = 0",
+            params![
+                id,
+                owner_uid as i64,
+                clamp_chars(title.trim(), MAX_TITLE_CHARS)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Record the last step's window accounting, so reopening the session can
+    /// redraw the composer's gauge.
+    pub fn set_context_usage(
+        &self,
+        id: &str,
+        prompt_tokens: Option<i64>,
+        context_length: Option<i64>,
+    ) -> StoreResult<()> {
+        let conn = self.writer();
+        conn.execute(
+            "UPDATE ai_chat_sessions SET last_prompt_tokens = ?2, last_context_length = ?3 \
+             WHERE id = ?1",
+            params![id, prompt_tokens, context_length],
+        )?;
+        Ok(())
+    }
+
+    /// Delete a session and everything under it.
+    ///
+    /// The FK cascade only reaches the database: the caller unlinks the
+    /// attachment bytes, which sit under the session's directory in every
+    /// pool (`Storage::ai_chat_attachment_dirs`).
+    pub fn delete_session(&self, id: &str, owner_uid: u32) -> StoreResult<bool> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let deleted = tx.execute(
+            "DELETE FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+            params![id, owner_uid as i64],
+        )?;
+        tx.commit()?;
+        Ok(deleted > 0)
+    }
+
+    /// Sessions with no visible message and no activity since `before`.
+    ///
+    /// Opening the chat creates a session; abandoning it without typing
+    /// should not leave a row in the list for ever.
+    pub fn delete_empty_sessions(&self, owner_uid: u32, before: i64) -> StoreResult<usize> {
+        let conn = self.writer();
+        // `ai_chat_sessions.id` is spelled out on purpose: `ai_chat_messages`
+        // has an `id` column too, and an unqualified `id` inside the subquery
+        // binds to *that*, which makes NOT EXISTS always true.
+        let deleted = conn.execute(
+            "DELETE FROM ai_chat_sessions \
+             WHERE owner_uid = ?1 AND updated_at < ?2 AND pinned = 0 \
+               AND NOT EXISTS (SELECT 1 FROM ai_chat_messages m \
+                               WHERE m.session_id = ai_chat_sessions.id)",
+            params![owner_uid as i64, before],
+        )?;
+        Ok(deleted)
+    }
+
+    /// Trim a user's oldest unpinned sessions down to `keep`.
+    pub fn prune_sessions(&self, owner_uid: u32, keep: i64) -> StoreResult<usize> {
+        let conn = self.writer();
+        let deleted = conn.execute(
+            "DELETE FROM ai_chat_sessions WHERE id IN ( \
+                 SELECT id FROM ai_chat_sessions \
+                 WHERE owner_uid = ?1 AND pinned = 0 \
+                 ORDER BY updated_at DESC, id DESC \
+                 LIMIT -1 OFFSET ?2)",
+            params![owner_uid as i64, keep.max(1)],
+        )?;
+        Ok(deleted)
+    }
+
+    // ---------------------------------------------------------------
+    // Messages
+    // ---------------------------------------------------------------
+
+    /// Every message of a session, oldest first, attachments included.
+    pub fn list_messages(&self, session_id: &str) -> StoreResult<Vec<ChatMessage>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
+             WHERE session_id = ?1 ORDER BY seq ASC"
+        ))?;
+        let mut messages = stmt
+            .query_map(params![session_id], map_message)?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut attachments = conn.prepare(
+            "SELECT a.message_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated \
+             FROM ai_chat_attachments a \
+             JOIN ai_chat_messages m ON m.id = a.message_id \
+             WHERE m.session_id = ?1 ORDER BY a.position ASC",
+        )?;
+        let rows = attachments
+            .query_map(params![session_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    ChatAttachmentRow {
+                        id: row.get(1)?,
+                        position: row.get(2)?,
+                        kind: row.get(3)?,
+                        name: row.get(4)?,
+                        mime: row.get(5)?,
+                        size: row.get(6)?,
+                        truncated: row.get::<_, i64>(7)? != 0,
+                    },
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for (message_id, attachment) in rows {
+            if let Some(message) = messages.iter_mut().find(|m| m.id == message_id) {
+                message.attachments.push(attachment);
+            }
+        }
+        Ok(messages)
+    }
+
+    /// The prompt history for the next turn: the newest `limit` messages
+    /// before `before_seq`, oldest first.
+    ///
+    /// `model_content` wins over `content` — what the model was given is not
+    /// what the bubble shows (attachments were folded in), and a turn has to
+    /// see the same text the previous one ran with.
+    pub fn history_for_prompt(
+        &self,
+        session_id: &str,
+        before_seq: i64,
+        limit: i64,
+    ) -> StoreResult<Vec<PromptEntry>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT role, COALESCE(NULLIF(model_content, ''), content) \
+             FROM ai_chat_messages \
+             WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' \
+             ORDER BY seq DESC LIMIT ?3",
+        )?;
+        let mut entries = stmt
+            .query_map(params![session_id, before_seq, limit], |row| {
+                Ok(PromptEntry {
+                    role: MessageRole::from_str(&row.get::<_, String>(0)?),
+                    content: row.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        entries.retain(|entry| !entry.content.trim().is_empty());
+        entries.reverse();
+        Ok(entries)
+    }
+
+    /// Append a message and bump the session's `updated_at`. Returns the new
+    /// row's id and seq.
+    ///
+    /// `seq` is allocated inside the same write transaction as the insert, so
+    /// two turns racing on one session cannot land on the same number.
+    pub fn append_message(
+        &self,
+        session_id: &str,
+        owner_uid: u32,
+        role: MessageRole,
+        content: &str,
+        model_content: Option<&str>,
+        status: MessageStatus,
+        hidden: bool,
+    ) -> StoreResult<(String, i64)> {
+        let id = new_id();
+        let now = now_epoch();
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+            params![session_id, owner_uid as i64],
+            |row| row.get(0),
+        )?;
+        if owned == 0 {
+            return Err("chat session not found".into());
+        }
+        let seq: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM ai_chat_messages WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO ai_chat_messages \
+             (id, session_id, seq, role, content, model_content, hidden, status, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            params![
+                id,
+                session_id,
+                seq,
+                role.as_str(),
+                clamp_chars(content, MAX_CONTENT_CHARS),
+                model_content.map(|text| clamp_chars(text, MAX_CONTENT_CHARS)),
+                i64::from(hidden),
+                status.as_str(),
+                now,
+            ],
+        )?;
+        tx.execute(
+            "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
+            params![session_id, now],
+        )?;
+        tx.commit()?;
+        Ok((id, seq))
+    }
+
+    /// Fill in an assistant row once its turn is over.
+    pub fn finish_message(
+        &self,
+        message_id: &str,
+        completion: &MessageCompletion,
+    ) -> StoreResult<()> {
+        let now = now_epoch();
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        tx.execute(
+            "UPDATE ai_chat_messages SET \
+                content = ?2, thinking = ?3, tool_trace = ?4, sources = ?5, \
+                presented_files = ?6, todos = ?7, status = ?8, updated_at = ?9 \
+             WHERE id = ?1",
+            params![
+                message_id,
+                clamp_chars(&completion.content, MAX_CONTENT_CHARS),
+                completion
+                    .thinking
+                    .as_deref()
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|text| clamp_chars(text, MAX_THINKING_CHARS)),
+                json_column(completion.tool_trace.as_ref()),
+                json_column(completion.sources.as_ref()),
+                json_column(completion.presented_files.as_ref()),
+                json_column(completion.todos.as_ref()),
+                completion.status.unwrap_or(MessageStatus::Complete).as_str(),
+                now,
+            ],
+        )?;
+        tx.execute(
+            "UPDATE ai_chat_sessions SET updated_at = ?2 \
+             WHERE id = (SELECT session_id FROM ai_chat_messages WHERE id = ?1)",
+            params![message_id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether a session already holds a visible message. Used to decide
+    /// whether the first user message should name the session.
+    pub fn has_visible_messages(&self, session_id: &str) -> StoreResult<bool> {
+        let conn = self.reader();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM ai_chat_messages WHERE session_id = ?1 AND hidden = 0",
+            params![session_id],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    /// Drop everything from `from_seq` onwards — what editing or retrying a
+    /// message does. Returns the attachment ids whose bytes the caller must
+    /// unlink.
+    pub fn truncate_from(
+        &self,
+        session_id: &str,
+        owner_uid: u32,
+        from_seq: i64,
+    ) -> StoreResult<Vec<String>> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+            params![session_id, owner_uid as i64],
+            |row| row.get(0),
+        )?;
+        if owned == 0 {
+            return Err("chat session not found".into());
+        }
+        let attachment_ids = {
+            let mut stmt = tx.prepare(
+                "SELECT a.id FROM ai_chat_attachments a \
+                 JOIN ai_chat_messages m ON m.id = a.message_id \
+                 WHERE m.session_id = ?1 AND m.seq >= ?2",
+            )?;
+            let ids = stmt
+                .query_map(params![session_id, from_seq], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            ids
+        };
+        tx.execute(
+            "DELETE FROM ai_chat_messages WHERE session_id = ?1 AND seq >= ?2",
+            params![session_id, from_seq],
+        )?;
+        tx.execute(
+            "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
+            params![session_id, now_epoch()],
+        )?;
+        tx.commit()?;
+        Ok(attachment_ids)
+    }
+
+    /// Rows left `streaming` by a crash: nothing is going to finish them.
+    pub fn sweep_orphan_streaming(&self) -> StoreResult<usize> {
+        let conn = self.writer();
+        let swept = conn.execute(
+            "UPDATE ai_chat_messages SET status = 'stopped' WHERE status = 'streaming'",
+            [],
+        )?;
+        Ok(swept)
+    }
+
+    // ---------------------------------------------------------------
+    // Attachments
+    // ---------------------------------------------------------------
+
+    pub fn add_attachment(
+        &self,
+        message_id: &str,
+        position: i64,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+        truncated: bool,
+    ) -> StoreResult<String> {
+        let id = new_id();
+        let conn = self.writer();
+        conn.execute(
+            "INSERT INTO ai_chat_attachments \
+             (id, message_id, position, kind, name, mime, size, truncated, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                message_id,
+                position,
+                kind,
+                clamp_chars(name, 512),
+                clamp_chars(mime, 128),
+                size,
+                i64::from(truncated),
+                now_epoch(),
+            ],
+        )?;
+        Ok(id)
+    }
+
+    /// An attachment row, checked against its owner. Returns the session id
+    /// too, because the bytes are filed under it.
+    pub fn get_attachment(
+        &self,
+        attachment_id: &str,
+        owner_uid: u32,
+    ) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT m.session_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated \
+                 FROM ai_chat_attachments a \
+                 JOIN ai_chat_messages m ON m.id = a.message_id \
+                 JOIN ai_chat_sessions s ON s.id = m.session_id \
+                 WHERE a.id = ?1 AND s.owner_uid = ?2",
+                params![attachment_id, owner_uid as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        ChatAttachmentRow {
+                            id: row.get(1)?,
+                            position: row.get(2)?,
+                            kind: row.get(3)?,
+                            name: row.get(4)?,
+                            mime: row.get(5)?,
+                            size: row.get(6)?,
+                            truncated: row.get::<_, i64>(7)? != 0,
+                        },
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> AiChatStore {
+        let db = Arc::new(Database::open_temp().unwrap());
+        AiChatStore::new(db).unwrap()
+    }
+
+    #[test]
+    fn sessions_are_scoped_to_their_owner() {
+        let store = store();
+        let mine = store.create_session(1000, Some("mine"), None).unwrap();
+        store.create_session(1001, Some("theirs"), None).unwrap();
+
+        let listed = store.list_sessions(1000, 50, 0).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, mine.id);
+        assert!(store.get_session(&mine.id, 1001).unwrap().is_none());
+        assert!(!store.delete_session(&mine.id, 1001).unwrap());
+        assert!(store.delete_session(&mine.id, 1000).unwrap());
+    }
+
+    #[test]
+    fn history_prefers_model_content_and_skips_streaming() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::User,
+                "見て",
+                Some("見て\n\n[添付] a.txt"),
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::Assistant,
+                "はい",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        // The turn in flight must not feed itself its own empty row.
+        store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::Assistant,
+                "",
+                None,
+                MessageStatus::Streaming,
+                false,
+            )
+            .unwrap();
+
+        let history = store.history_for_prompt(&session.id, 99, 8).unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].content, "見て\n\n[添付] a.txt");
+        assert_eq!(history[1].content, "はい");
+    }
+
+    #[test]
+    fn history_window_keeps_the_newest_in_order() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        for index in 0..6 {
+            store
+                .append_message(
+                    &session.id,
+                    1000,
+                    MessageRole::User,
+                    &format!("m{index}"),
+                    None,
+                    MessageStatus::Complete,
+                    false,
+                )
+                .unwrap();
+        }
+        let history = store.history_for_prompt(&session.id, 99, 3).unwrap();
+        let texts: Vec<_> = history.iter().map(|entry| entry.content.as_str()).collect();
+        assert_eq!(texts, vec!["m3", "m4", "m5"]);
+    }
+
+    #[test]
+    fn finishing_a_message_stores_the_trace_and_bumps_the_session() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        let (id, seq) = store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::Assistant,
+                "",
+                None,
+                MessageStatus::Streaming,
+                false,
+            )
+            .unwrap();
+        assert_eq!(seq, 1);
+        store
+            .finish_message(
+                &id,
+                &MessageCompletion {
+                    content: "終わった".to_string(),
+                    thinking: Some("  ".to_string()),
+                    tool_trace: Some(serde_json::json!([{"type": "tool_start"}])),
+                    sources: Some(serde_json::json!([])),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let messages = store.list_messages(&session.id).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].content, "終わった");
+        assert_eq!(messages[0].status, MessageStatus::Complete);
+        // Whitespace-only thinking and an empty array are not worth a column.
+        assert!(messages[0].thinking.is_none());
+        assert!(messages[0].sources.is_none());
+        assert!(messages[0].tool_trace.is_some());
+    }
+
+    #[test]
+    fn truncate_returns_attachment_ids_and_drops_later_messages() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        let (first, _) = store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::User,
+                "1",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        store
+            .add_attachment(&first, 0, "image", "a.png", "image/png", 10, false)
+            .unwrap();
+        let (second, second_seq) = store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::User,
+                "2",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        let doomed = store
+            .add_attachment(&second, 0, "image", "b.png", "image/png", 10, false)
+            .unwrap();
+
+        let removed = store
+            .truncate_from(&session.id, 1000, second_seq)
+            .unwrap();
+        assert_eq!(removed, vec![doomed]);
+        let messages = store.list_messages(&session.id).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].attachments.len(), 1);
+        assert_eq!(messages[0].attachments[0].name, "a.png");
+    }
+
+    #[test]
+    fn deleting_a_session_cascades_to_messages_and_attachments() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        let (message, _) = store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::User,
+                "hi",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        let attachment = store
+            .add_attachment(&message, 0, "image", "a.png", "image/png", 10, false)
+            .unwrap();
+
+        assert!(store.delete_session(&session.id, 1000).unwrap());
+        assert!(store.list_messages(&session.id).unwrap().is_empty());
+        assert!(store.get_attachment(&attachment, 1000).unwrap().is_none());
+    }
+
+    #[test]
+    fn rename_pins_the_title_against_auto_naming() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        store.set_auto_title(&session.id, 1000, "自動").unwrap();
+        assert_eq!(
+            store.get_session(&session.id, 1000).unwrap().unwrap().title,
+            "自動"
+        );
+
+        store
+            .update_session(
+                &session.id,
+                1000,
+                &SessionPatch {
+                    title: Some("手で付けた".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store.set_auto_title(&session.id, 1000, "上書き").unwrap();
+        let session = store.get_session(&session.id, 1000).unwrap().unwrap();
+        assert_eq!(session.title, "手で付けた");
+        assert!(session.title_overridden);
+    }
+
+    #[test]
+    fn empty_sessions_are_swept_but_used_ones_stay() {
+        let store = store();
+        let empty = store.create_session(1000, None, None).unwrap();
+        let used = store.create_session(1000, None, None).unwrap();
+        store
+            .append_message(
+                &used.id,
+                1000,
+                MessageRole::User,
+                "hi",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+
+        let swept = store
+            .delete_empty_sessions(1000, now_epoch() + 60)
+            .unwrap();
+        assert_eq!(swept, 1);
+        assert!(store.get_session(&empty.id, 1000).unwrap().is_none());
+        assert!(store.get_session(&used.id, 1000).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_crash_leaves_no_message_streaming_for_ever() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::Assistant,
+                "",
+                None,
+                MessageStatus::Streaming,
+                false,
+            )
+            .unwrap();
+        assert_eq!(store.sweep_orphan_streaming().unwrap(), 1);
+        assert_eq!(
+            store.list_messages(&session.id).unwrap()[0].status,
+            MessageStatus::Stopped
+        );
+    }
+}

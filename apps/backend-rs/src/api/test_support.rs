@@ -41,6 +41,9 @@ pub(crate) fn test_state() -> Arc<ApiState> {
             crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),
         ),
         photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
+        ai_chat_store: Arc::new(
+            crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap(),
+        ),
         photo_similarity_tx,
         photo_search_index_tx,
         task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(

@@ -1,3 +1,4 @@
+pub mod ai_chat_store;
 pub mod config_store;
 pub mod db;
 pub mod media_metadata;

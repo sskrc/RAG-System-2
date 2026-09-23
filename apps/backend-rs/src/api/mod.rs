@@ -46,6 +46,9 @@ pub struct ApiState {
     pub storage: Storage,
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
+    /// The chat's conversations. The browser keeps no copy
+    /// (ai-chat-session-storage-2026-09-23.md).
+    pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     pub photo_similarity_tx:
         tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
     /// Rebuilds of the photo vector points and the lexical index. Bounded and
@@ -179,6 +182,7 @@ pub struct ServerDeps {
     pub storage: Storage,
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
+    pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
@@ -201,6 +205,7 @@ pub async fn start_api_server(
         storage,
         media_metadata_store,
         photo_store,
+        ai_chat_store,
         task_queue,
         admin_uids,
         oidc_admin_uids,
@@ -255,6 +260,7 @@ pub async fn start_api_server(
         storage,
         media_metadata_store,
         photo_store,
+        ai_chat_store,
         photo_similarity_tx,
         photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,

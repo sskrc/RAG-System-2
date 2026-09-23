@@ -241,6 +241,39 @@ impl Storage {
         paths
     }
 
+    /// Where an AI chat attachment's bytes live, in every pool.
+    ///
+    /// The metadata database holds only the row: this database is the whole
+    /// VFS's metadata, and a 12 MB image per chat message would be paid for
+    /// by every reader of it (ai-chat-session-storage-2026-09-23.md). The
+    /// name carries no extension — the row's `mime` is what the download
+    /// endpoint serves it as.
+    pub fn ai_chat_attachment_paths(&self, session_id: &str, attachment_id: &str) -> Vec<PathBuf> {
+        self.pools
+            .read()
+            .iter()
+            .map(|pool| {
+                PathBuf::from(&pool.path)
+                    .join("ai-chat-attachments")
+                    .join(session_id)
+                    .join(attachment_id)
+            })
+            .collect()
+    }
+
+    /// Every pool's directory for one session's attachments, for cleanup.
+    pub fn ai_chat_attachment_dirs(&self, session_id: &str) -> Vec<PathBuf> {
+        self.pools
+            .read()
+            .iter()
+            .map(|pool| {
+                PathBuf::from(&pool.path)
+                    .join("ai-chat-attachments")
+                    .join(session_id)
+            })
+            .collect()
+    }
+
     /// Every pool's directory for one derivative kind (`photo-previews`,
     /// `photo-heic-high-quality`, ...). Used to sweep interrupted writes.
     pub fn derivative_dirs(&self, kind: &str) -> Vec<PathBuf> {
