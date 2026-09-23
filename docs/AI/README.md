@@ -18,6 +18,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
 | [agent-tooling-2026-09-17.md](research/open/agent-tooling-2026-09-17.md) | AI エージェント向け設定 (CLAUDE.md / skill / hook / MCP / 個人メモリ) の現状。手順と不変条件がリポジトリ外にある実測 |
+| [mobile-density-2026-09-23.md](research/open/mobile-density-2026-09-23.md) | スマートフォン幅での一覧性の実測 (CDP、390×844 / 360×800 / 844×390)。中身が始まる y が縦持ちで画面の 16〜24%、横持ちで 44〜51%。チャットのヘッダは文字がボタンに 83px 重なっている |
 
 ### research/done
 
@@ -31,6 +32,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [agent-tooling-2026-09-17.md](plan/open/agent-tooling-2026-09-17.md) | 上の調査を受けた改善プラン 段 1〜6。入れないもの (MCP / カスタム subagent / 自動 commit hook) の理由も含む |
+| [mobile-density-2026-09-23.md](plan/open/mobile-density-2026-09-23.md) | 上の実測を受けた 段 1〜6。画面名タイトルを COMPACT で消し、横持ちのために**高さの条件を 1 本足す** (幅 2 本だけ、という不変条件を明示的にゆるめる) |
 
 ### plan/done
 
