@@ -111,12 +111,12 @@ CREATE TABLE ai_chat_attachments (
 | PATCH | `/ai/chat/sessions/:id` | `title` (→ `title_overridden=1`) / `pinned` / `model_id` |
 | DELETE | `/ai/chat/sessions/:id` | 会話と添付を消す |
 | POST | `/ai/chat/sessions/:id/truncate` | `{from_seq}` 以降を消す。メッセージ編集とやり直しの土台 |
-| GET | `/ai/chat/sessions/:id/attachments/:aid` | 添付の実体。`Content-Type` は行の `mime` |
+| GET | `/ai/chat/attachments/:aid` | 添付の実体。id は uuid なので session を経路に重ねない。画像以外は `application/octet-stream` + `attachment` + `nosniff` (自オリジンでの stored XSS を断つ) |
 | POST | `/ai/chat` | 既存。`session_id` を必須にし、`history` を削除 |
 
-- [ ] 一覧の `message_count` と本文の先頭は、`photo_albums` の一覧と同じく副問い合わせで出す。
+- [x] 一覧の `message_count` と本文の先頭は、`photo_albums` の一覧と同じく副問い合わせで出す。
       セッション行に非正規化した列は持たない (同期が要る列を増やさない)。
-- [ ] `GET /ai/chat/sessions/:id` は `tool_trace` などの JSON 列をパースして返す。
+- [x] `GET /ai/chat/sessions/:id` は `tool_trace` などの JSON 列をパースして返す。
       パースに失敗した行は当該フィールドだけ落として本文は返す (1 行の壊れで会話全体を落とさない)。
 
 ## 段 3. サーバーが会話を書く
@@ -208,7 +208,7 @@ CREATE TABLE ai_chat_attachments (
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | テーブルと store | ✅ |
-| 2 | HTTP API | ⬜ |
+| 2 | HTTP API | ✅ |
 | 3 | サーバーが会話を書く | ⬜ |
 | 4 | フロント (一覧 UI と IndexedDB 撤去) | ⬜ |
 | 5 | 任意の後段 | ⬜ |

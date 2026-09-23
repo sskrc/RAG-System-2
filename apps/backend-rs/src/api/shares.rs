@@ -2264,30 +2264,12 @@ fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> Stri
         .to_string()
 }
 
-fn encode_query_component(value: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(byte as char);
-            }
-            _ => {
-                encoded.push('%');
-                encoded.push(HEX[(byte >> 4) as usize] as char);
-                encoded.push(HEX[(byte & 0x0f) as usize] as char);
-            }
-        }
-    }
-    encoded
-}
-
 fn public_share_uuid_url(token: &str, endpoint: &str, file_uuid: &str) -> String {
     format!(
         "/api/v1/public/shares/{}/{}?uuid={}",
         token,
         endpoint,
-        encode_query_component(file_uuid)
+        crate::api::util::percent_encode_component(file_uuid)
     )
 }
 
@@ -3645,7 +3627,7 @@ fn attachment_disposition(filename: &str) -> String {
     format!(
         "attachment; filename=\"{}\"; filename*=UTF-8''{}",
         fallback,
-        encode_query_component(filename)
+        crate::api::util::percent_encode_component(filename)
     )
 }
 

@@ -343,6 +343,19 @@ impl AiChatStore {
         Ok(session)
     }
 
+    /// Whether a session id is still a row, regardless of owner. Used by
+    /// the sweep that removes attachment directories left behind by rows
+    /// SQL deleted in bulk.
+    pub fn session_exists(&self, id: &str) -> StoreResult<bool> {
+        let conn = self.reader();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM ai_chat_sessions WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
     pub fn create_session(
         &self,
         owner_uid: u32,

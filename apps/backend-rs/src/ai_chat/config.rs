@@ -88,13 +88,13 @@ pub(super) fn chat_history_messages() -> i64 {
 }
 
 /// Conversations kept per user; the oldest unpinned ones above this go.
-pub(super) fn chat_max_sessions_per_user() -> i64 {
+pub fn chat_max_sessions_per_user() -> i64 {
     crate::common::env::env_usize("AI_CHAT_MAX_SESSIONS_PER_USER", 200).max(1) as i64
 }
 
 /// How long a conversation with nothing in it survives. Opening the chat
 /// creates one; walking away without typing should not leave a row behind.
-pub(super) fn chat_empty_session_ttl_secs() -> i64 {
+pub fn chat_empty_session_ttl_secs() -> i64 {
     crate::common::env::env_positive_u64("AI_CHAT_EMPTY_SESSION_TTL_SECS", 3600) as i64
 }
 

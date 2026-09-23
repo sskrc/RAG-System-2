@@ -421,6 +421,7 @@ use operations::*;
 use prompt::*;
 use provider::*;
 use rag_search::*;
+pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub use runtime::{chat, chat_activity, execute_operation, status};
 use safety::*;
 use schema::*;

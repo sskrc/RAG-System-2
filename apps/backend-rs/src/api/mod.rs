@@ -775,6 +775,27 @@ pub async fn start_api_server(
             post(ai_chat::chat_activity),
         )
         .route(
+            "/api/v1/internal/ai/chat/sessions",
+            get(ai_chat::list_sessions).post(ai_chat::create_session),
+        )
+        .route(
+            "/api/v1/internal/ai/chat/sessions/:session_id",
+            get(ai_chat::get_session)
+                .patch(ai_chat::update_session)
+                .delete(ai_chat::delete_session),
+        )
+        .route(
+            "/api/v1/internal/ai/chat/sessions/:session_id/truncate",
+            post(ai_chat::truncate_session),
+        )
+        // Flat, not under the session: the id is a uuid the store resolves
+        // to its owner, so naming the session again would only be a second
+        // thing to keep in step.
+        .route(
+            "/api/v1/internal/ai/chat/attachments/:attachment_id",
+            get(ai_chat::get_attachment),
+        )
+        .route(
             "/api/v1/internal/ai/operations/execute",
             post(ai_chat::execute_operation),
         )

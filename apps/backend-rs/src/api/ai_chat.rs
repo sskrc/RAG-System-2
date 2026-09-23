@@ -1,1 +1,406 @@
+//! The chat's HTTP surface: the turn itself (re-exported from `ai_chat`) and
+//! the conversations it is written into.
+//!
+//! Every handler here takes its uid from [`AuthUid`] and passes it to the
+//! store, which scopes each statement with `owner_uid = ?`. A session id in
+//! the path is never trusted on its own, and the request body never names a
+//! user.
+
 pub use crate::ai_chat::{chat, chat_activity, execute_operation, status};
+
+use crate::api::util::AuthUid;
+use crate::api::ApiState;
+use crate::stores::ai_chat_store::{ChatMessage, ChatSession, SessionPatch};
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Debug, Deserialize)]
+pub struct SessionListQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionListResponse {
+    pub sessions: Vec<ChatSession>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct CreateSessionRequest {
+    pub title: Option<String>,
+    pub model_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionDetailResponse {
+    #[serde(flatten)]
+    pub session: ChatSession,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TruncateRequest {
+    pub from_seq: i64,
+}
+
+fn internal_error(error: impl std::fmt::Display) -> axum::response::Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+}
+
+fn not_found() -> axum::response::Response {
+    (StatusCode::NOT_FOUND, "Chat session not found").into_response()
+}
+
+pub async fn list_sessions(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<SessionListQuery>,
+) -> impl IntoResponse {
+    let page_size = query.limit.unwrap_or(100).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0).max(0);
+    // One extra row answers "is there another page?" without a COUNT.
+    let mut sessions = match state.ai_chat_store.list_sessions(uid, page_size + 1, offset) {
+        Ok(sessions) => sessions,
+        Err(error) => return internal_error(error),
+    };
+    let has_more = sessions.len() as i64 > page_size;
+    sessions.truncate(page_size as usize);
+    let next_offset = offset + sessions.len() as i64;
+    (
+        StatusCode::OK,
+        Json(SessionListResponse {
+            sessions,
+            next_offset,
+            has_more,
+        }),
+    )
+        .into_response()
+}
+
+pub async fn create_session(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    body: Option<Json<CreateSessionRequest>>,
+) -> impl IntoResponse {
+    let request = body.map(|Json(request)| request).unwrap_or_default();
+    let session = match state.ai_chat_store.create_session(
+        uid,
+        request.title.as_deref(),
+        request.model_id.as_deref().filter(|id| !id.is_empty()),
+    ) {
+        Ok(session) => session,
+        Err(error) => return internal_error(error),
+    };
+    prune_sessions(&state, uid);
+    (StatusCode::CREATED, Json(session)).into_response()
+}
+
+pub async fn get_session(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    let session = match state.ai_chat_store.get_session(&session_id, uid) {
+        Ok(Some(session)) => session,
+        Ok(None) => return not_found(),
+        Err(error) => return internal_error(error),
+    };
+    let messages = match state.ai_chat_store.list_messages(&session_id) {
+        Ok(messages) => messages,
+        Err(error) => return internal_error(error),
+    };
+    (
+        StatusCode::OK,
+        Json(SessionDetailResponse { session, messages }),
+    )
+        .into_response()
+}
+
+pub async fn update_session(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+    Json(patch): Json<SessionPatch>,
+) -> impl IntoResponse {
+    match state.ai_chat_store.update_session(&session_id, uid, &patch) {
+        Ok(Some(session)) => (StatusCode::OK, Json(session)).into_response(),
+        Ok(None) => not_found(),
+        Err(error) => internal_error(error),
+    }
+}
+
+pub async fn delete_session(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    match state.ai_chat_store.delete_session(&session_id, uid) {
+        Ok(true) => {
+            remove_attachment_dirs(&state, &session_id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => not_found(),
+        Err(error) => internal_error(error),
+    }
+}
+
+/// Drop a message and everything after it — editing or retrying a turn.
+pub async fn truncate_session(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<TruncateRequest>,
+) -> impl IntoResponse {
+    if state
+        .ai_chat_store
+        .get_session(&session_id, uid)
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        return not_found();
+    }
+    match state
+        .ai_chat_store
+        .truncate_from(&session_id, uid, request.from_seq.max(1))
+    {
+        Ok(attachment_ids) => {
+            remove_attachments(&state, &session_id, &attachment_ids).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(error) => internal_error(error),
+    }
+}
+
+/// How a stored attachment may be handed back to a browser.
+///
+/// These are bytes a user uploaded, served from the app's own origin: a
+/// `text/html` attachment rendered inline would be stored XSS against every
+/// other page on it. Only images are given their own type and shown inline;
+/// everything else is an opaque download, and `nosniff` stops the browser
+/// from second-guessing either.
+fn attachment_headers(mime: &str, name: &str) -> (String, String) {
+    if mime.starts_with("image/") && !mime.contains("svg") {
+        return (mime.to_string(), "inline".to_string());
+    }
+    let ascii: String = name
+        .chars()
+        .map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' })
+        .collect();
+    let fallback = if ascii.trim_matches('_').is_empty() {
+        "attachment".to_string()
+    } else {
+        ascii
+    };
+    (
+        "application/octet-stream".to_string(),
+        format!(
+            "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+            fallback,
+            crate::api::util::percent_encode_component(name)
+        ),
+    )
+}
+
+/// The bytes of one attachment. Immutable once written, so it is cached hard;
+/// the id is a uuid, so a stale cache entry can never be the wrong file.
+pub async fn get_attachment(
+    AuthUid(uid): AuthUid,
+    Path(attachment_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
+        Ok(Some(found)) => found,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Attachment not found").into_response(),
+        Err(error) => return internal_error(error),
+    };
+    let (content_type, disposition) = attachment_headers(&attachment.mime, &attachment.name);
+    for path in state
+        .storage
+        .ai_chat_attachment_paths(&session_id, &attachment.id)
+    {
+        let Ok(file) = tokio::fs::File::open(&path).await else {
+            continue;
+        };
+        let stream = tokio_util::io::ReaderStream::new(file);
+        return axum::response::Response::builder()
+            .header("Content-Type", content_type)
+            .header("Content-Disposition", disposition)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "private, max-age=31536000, immutable")
+            .body(Body::from_stream(stream))
+            .unwrap()
+            .into_response();
+    }
+    (StatusCode::NOT_FOUND, "Attachment bytes are gone").into_response()
+}
+
+/// Remove one session's attachment directory from every pool.
+pub(crate) async fn remove_attachment_dirs(state: &ApiState, session_id: &str) {
+    for dir in state.storage.ai_chat_attachment_dirs(session_id) {
+        if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(?dir, %error, "AI chat: removing attachment directory failed");
+            }
+        }
+    }
+}
+
+/// Remove named attachments from every pool (a truncated turn's files).
+pub(crate) async fn remove_attachments(state: &ApiState, session_id: &str, ids: &[String]) {
+    for id in ids {
+        for path in state.storage.ai_chat_attachment_paths(session_id, id) {
+            if let Err(error) = tokio::fs::remove_file(&path).await {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(?path, %error, "AI chat: removing an attachment failed");
+                }
+            }
+        }
+    }
+}
+
+/// Keep a user's conversation list bounded, and sweep the sessions that were
+/// opened and never used. Best-effort: a failure here must not fail the call
+/// that triggered it.
+fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
+    let store = state.ai_chat_store.clone();
+    let state = state.clone();
+    tokio::spawn(async move {
+        let cutoff = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+            - crate::ai_chat::chat_empty_session_ttl_secs();
+        if let Err(error) = store.delete_empty_sessions(uid, cutoff) {
+            tracing::warn!(%error, "AI chat: sweeping empty sessions failed");
+        }
+        // Their rows are gone either way; the bytes under them are not.
+        match store.prune_sessions(uid, crate::ai_chat::chat_max_sessions_per_user()) {
+            Ok(0) => {}
+            Ok(pruned) => {
+                tracing::info!(uid, pruned, "AI chat: pruned the oldest conversations");
+                sweep_orphan_attachment_dirs(&state).await;
+            }
+            Err(error) => tracing::warn!(%error, "AI chat: pruning conversations failed"),
+        }
+    });
+}
+
+/// Attachment directories whose session no longer exists.
+///
+/// `prune_sessions` and `delete_empty_sessions` delete rows in SQL, so they
+/// never see the ids they removed; this catches up with them afterwards
+/// rather than making the common delete path slower.
+async fn sweep_orphan_attachment_dirs(state: &ApiState) {
+    for root in state.storage.derivative_dirs("ai-chat-attachments") {
+        let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let Some(session_id) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            match state.ai_chat_store.session_exists(&session_id) {
+                Ok(true) => continue,
+                Ok(false) => {
+                    if let Err(error) = tokio::fs::remove_dir_all(entry.path()).await {
+                        tracing::warn!(?error, "AI chat: removing an orphan attachment dir failed");
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "AI chat: orphan attachment sweep query failed");
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::test_state;
+    use axum::response::IntoResponse;
+
+    #[test]
+    fn images_are_shown_inline_and_everything_else_is_a_download() {
+        let (content_type, disposition) = attachment_headers("image/png", "a.png");
+        assert_eq!(content_type, "image/png");
+        assert_eq!(disposition, "inline");
+
+        // An SVG is a document that can run script, so it is never inline.
+        let (content_type, _) = attachment_headers("image/svg+xml", "a.svg");
+        assert_eq!(content_type, "application/octet-stream");
+
+        // The whole point: a stored .html must not be rendered on our origin.
+        let (content_type, disposition) = attachment_headers("text/html", "note.html");
+        assert_eq!(content_type, "application/octet-stream");
+        assert!(disposition.starts_with("attachment; filename=\"note.html\""));
+    }
+
+    #[test]
+    fn a_japanese_filename_survives_as_the_rfc_5987_form() {
+        let (_, disposition) = attachment_headers("text/plain", "議事録.txt");
+        // The ASCII fallback is unusable, so it degrades rather than lying.
+        assert!(disposition.contains("filename=\"___.txt\""));
+        assert!(disposition.contains("filename*=UTF-8''%E8%AD%B0%E4%BA%8B%E9%8C%B2.txt"));
+    }
+
+    #[tokio::test]
+    async fn another_user_cannot_read_or_delete_a_conversation() {
+        let state = test_state();
+        let session = state
+            .ai_chat_store
+            .create_session(1000, Some("mine"), None)
+            .unwrap();
+
+        let response = get_session(
+            AuthUid(2000),
+            Path(session.id.clone()),
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = delete_session(
+            AuthUid(2000),
+            Path(session.id.clone()),
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        // Still there for its owner.
+        let response = get_session(AuthUid(1000), Path(session.id), State(state))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn truncating_someone_elses_conversation_is_a_404_not_a_500() {
+        let state = test_state();
+        let session = state
+            .ai_chat_store
+            .create_session(1000, None, None)
+            .unwrap();
+        let response = truncate_session(
+            AuthUid(2000),
+            Path(session.id),
+            State(state),
+            Json(TruncateRequest { from_seq: 1 }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
