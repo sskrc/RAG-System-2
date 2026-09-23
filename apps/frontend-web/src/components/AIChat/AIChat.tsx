@@ -136,6 +136,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         } catch {
             // Private windows and blocked storage: the choice just does not persist.
         }
+        // A conversation stays on the model it was answered with, so the
+        // switch moves *this* conversation. The browser's copy is only the
+        // default a new one starts from.
+        if (sessions.activeId) void sessions.setModel(sessions.activeId, id || null);
     };
     // Two-step permission (chat-agent-upgrade-2026-09-20.md): `ask` stops
     // destructive tools for a click, `full` lets them run inside the turn.
@@ -397,6 +401,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             contextLength: detail.last_context_length,
                         },
                 );
+                // The conversation carries its own model; the browser's
+                // last choice only seeds a new one.
+                if (detail.model_id) setChatModelId(detail.model_id);
             } catch (error) {
                 if (cancelled || sessionLoadSeqRef.current !== requestId) return;
                 console.warn('Failed to load the conversation:', error);
