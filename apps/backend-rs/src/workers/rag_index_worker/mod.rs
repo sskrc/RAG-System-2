@@ -35,6 +35,7 @@ mod subtitles;
 mod video;
 mod documents;
 mod ingestion;
+mod scheduler;
 
 // Private glob imports rather than re-exports: every submodule's
 // `use super::*` picks these back up, so the modules call each other
@@ -50,6 +51,7 @@ use units::*;
 use video::*;
 use documents::*;
 use ingestion::*;
+use scheduler::*;
 
 // Consumed by `workers/whisper_service.rs`, which runs the same whisper
 // runtime as a standalone service.
@@ -715,6 +717,15 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // How long the server may hold an idle claim open. Bounded by
     // `api::tasks::MAX_CLAIM_WAIT_SECONDS`.
     const IDLE_WAIT_SECONDS: u64 = 20;
+    /// Queue-major stages, in the order they get first refusal on a group.
+    const MODEL_QUEUES: [&str; 3] = ["ollama", "yomitoku", "whisper"];
+
+    // Batches in flight and the groups they hold, as (queue, group). Both
+    // outlive one pass of the loop: while a batch runs, the loop keeps
+    // going round to drain the cheap queues and to start more batches on
+    // groups that are still free.
+    let mut running: tokio::task::JoinSet<(&'static str, String)> = tokio::task::JoinSet::new();
+    let mut in_flight: Vec<(&'static str, String)> = Vec::new();
 
     loop {
         if last_remote_refresh.elapsed()
@@ -842,262 +853,79 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
 
-        // Model queues, one model at a time (queue-major batching): claim a
-        // batch, take that queue's GPU slot, process with the model resident,
-        // unload, move on. Only one heavy model occupies the GPU at a time.
-        for model_queue in ["ollama", "yomitoku", "whisper"] {
-            let queue_name = format!("tasks:{model_queue}");
-            let mut batch: Vec<Task> = Vec::new();
-            while batch.len() < batch_limit {
-                match backend
-                    .claim_task(&[queue_name.as_str()], &worker_id, TASK_LEASE_SECONDS)
-                    .await
-                {
-                    Ok(Some(task)) => batch.push(task),
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
-                        break;
+        // Model queues (stage-major batching): claim a batch, take a
+        // resource group's slot, process with the model resident, unload.
+        // A group is one physical resource, so it runs one batch at a time
+        // — but every other group runs its own batch alongside, whether
+        // that is a different stage or another batch of the same one
+        // (index-group-aware-scheduling-2026-09-21.md).
+        let all_endpoints =
+            crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
+        let stage = StageContext {
+            backend: &backend,
+            embedding_client: &embedding_client,
+            ocr_client: &ocr_client,
+            ai_internal_api_token: &config.ai_internal_api_token,
+            flags: &remote_flags,
+            all_endpoints: &all_endpoints,
+            worker_id: &worker_id,
+            batch_limit,
+            lease_seconds: TASK_LEASE_SECONDS,
+            poll_seconds: IDLE_POLL_SECONDS,
+        };
+        // First refusal: a stage with nothing running gets a group before
+        // any stage takes a second one, so no stage is crowded out.
+        for model_queue in MODEL_QUEUES {
+            if in_flight.iter().any(|(queue, _)| *queue == model_queue) {
+                continue;
+            }
+            match start_stage_batch(&stage, model_queue, &in_flight, &mut running).await {
+                StageOutcome::Started(group) => {
+                    in_flight.push((model_queue, group));
+                    progressed = true;
+                }
+                StageOutcome::Handled => progressed = true,
+                StageOutcome::Idle => {}
+            }
+        }
+        // Then fill: a group still free after that round is one no other
+        // stage could use, so give it to whatever stage still has work —
+        // including one that is already running on another machine.
+        loop {
+            let mut filled = false;
+            for model_queue in MODEL_QUEUES {
+                match start_stage_batch(&stage, model_queue, &in_flight, &mut running).await {
+                    StageOutcome::Started(group) => {
+                        in_flight.push((model_queue, group));
+                        progressed = true;
+                        filled = true;
+                    }
+                    StageOutcome::Handled => progressed = true,
+                    StageOutcome::Idle => {}
+                }
+            }
+            if !filled {
+                break;
+            }
+        }
+
+        if !in_flight.is_empty() {
+            // Wait for one batch, then go round again: the freed group is
+            // filled on the spot, and the cheap queues above get their turn
+            // between batches rather than behind all of them.
+            match running.join_next().await {
+                Some(Ok((queue, group))) => {
+                    in_flight.retain(|held| held != &(queue, group.clone()));
+                }
+                Some(Err(error)) => {
+                    tracing::error!(%error, "RAG index worker batch task ended abnormally");
+                    if running.is_empty() {
+                        in_flight.clear();
                     }
                 }
+                None => in_flight.clear(),
             }
-            if batch.is_empty() {
-                continue;
-            }
-            progressed = true;
-            tracing::info!(claimed = batch.len(), queue = model_queue, "RAG index worker claimed tasks");
-
-            // The caption queue keeps its historical `ollama` name; the rows
-            // that answer it are the model rows checked for RAG index
-            // (llm-model-rows-2026-09-20.md). No row checked = index without
-            // captions, which is a setting, not a failure.
-            let is_caption_queue = model_queue == "ollama";
-            let service: &str = model_queue;
-            if is_caption_queue && remote_flags.caption_candidates.is_empty() {
-                let mut flags = remote_flags.clone();
-                flags.active_caption = None;
-                process_ollama_batch(&backend, &embedding_client, &batch, &flags).await;
-                continue;
-            }
-            // Pick an endpoint for this service whose resource group is
-            // free (a group is one physical resource, concurrency 1).
-            let service_endpoints = if is_caption_queue {
-                remote_flags
-                    .caption_candidates
-                    .iter()
-                    .map(|row| row.to_endpoint())
-                    .collect::<Vec<_>>()
-            } else {
-                let all =
-                    crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
-                let list = crate::common::config::endpoints_for_service(&all, service);
-                if list.is_empty() {
-                    crate::common::config::endpoints_for_service(
-                        &crate::common::config::default_ai_endpoints(),
-                        service,
-                    )
-                } else {
-                    list
-                }
-            };
-            if service_endpoints.is_empty() {
-                tracing::error!(service, "no endpoint configured; releasing the batch");
-                for task in &batch {
-                    let _ = backend
-                        .fail_task(&task.id, "no endpoint configured", true)
-                        .await;
-                }
-                continue;
-            }
-            // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
-            // キューへ返してサービス復帰を待つ (空結果で完了させると
-            // 再インデックスまで直らないため)。機能フラグで無効化されている
-            // 場合はサービスに触れず disabled 結果で完了できるので素通しする。
-            let needs_service = match model_queue {
-                "yomitoku" => remote_flags.yomitoku_ocr_enabled,
-                "ollama" => remote_flags.image_ai_processing_enabled,
-                "whisper" => remote_flags.whisper_transcription_enabled,
-                _ => true,
-            };
-            let service_endpoints = if !needs_service {
-                service_endpoints
-            } else {
-                let mut reachable = Vec::new();
-                for endpoint in &service_endpoints {
-                    if service_reachable(
-                        &embedding_client,
-                        &backend.ai_token,
-                        &endpoint.service,
-                        &endpoint.url,
-                    )
-                    .await
-                    {
-                        reachable.push(endpoint.clone());
-                    }
-                }
-                if is_caption_queue {
-                    // A checked row whose model turns out to be text-only is
-                    // skipped (and logged) rather than run.
-                    let rows: Vec<crate::common::config::LlmModel> = reachable
-                        .iter()
-                        .filter_map(|endpoint| {
-                            remote_flags
-                                .caption_candidates
-                                .iter()
-                                .find(|row| Some(row.id.as_str()) == endpoint.id.as_deref())
-                                .cloned()
-                        })
-                        .collect();
-                    vision_capable_caption_rows(&embedding_client, &rows)
-                        .await
-                        .into_iter()
-                        .map(|row| row.to_endpoint())
-                        .collect()
-                } else {
-                    reachable
-                }
-            };
-            if service_endpoints.is_empty() {
-                release_batch(
-                    &backend,
-                    &batch,
-                    &format!("no reachable {service} endpoint"),
-                )
-                .await;
-                continue;
-            }
-            let mut waited = 0u64;
-            let chosen = loop {
-                let mut chosen = None;
-                for endpoint in &service_endpoints {
-                    match backend
-                        .acquire_group_slot(&endpoint.group, &worker_id, TASK_LEASE_SECONDS)
-                        .await
-                    {
-                        Ok(true) => {
-                            chosen = Some(endpoint.clone());
-                            break;
-                        }
-                        Ok(false) => {}
-                        Err(error) => tracing::warn!(%error, "RAG index worker slot error"),
-                    }
-                }
-                if let Some(chosen) = chosen {
-                    break chosen;
-                }
-                tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
-                waited += IDLE_POLL_SECONDS;
-                if waited % 60 == 0 {
-                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-                    let _ = backend
-                        .heartbeat_tasks(&ids, &worker_id, TASK_LEASE_SECONDS)
-                        .await;
-                }
-            };
-            tracing::info!(
-                queue = model_queue,
-                endpoint = chosen.url,
-                group = chosen.group,
-                "RAG index worker running a batch"
-            );
-
-            // The chosen endpoint's group is one physical resource: evict
-            // whatever another service left resident there first.
-            let batch_flags = {
-                let mut flags = remote_flags.clone();
-                flags.active_group = chosen.group.clone();
-                if is_caption_queue {
-                    flags.active_caption = remote_flags
-                        .caption_candidates
-                        .iter()
-                        .find(|row| Some(row.id.as_str()) == chosen.id.as_deref())
-                        .cloned();
-                }
-                flags.active_group_is_local_resource =
-                    !(chosen.service == "openai"
-                        && crate::common::openai_compat::Endpoint::from_ai_endpoint(&chosen)
-                            .looks_remote());
-                flags
-            };
-            unload_group_endpoints(
-                &embedding_client,
-                &backend.ai_token,
-                &batch_flags,
-                &chosen.group,
-            )
-            .await;
-            crate::common::mem::trim_heap_throttled();
-            let batch_ocr_client = if model_queue == "yomitoku" {
-                BackendClient::new(chosen.url.clone(), config.ai_internal_api_token.clone()).ok()
-            } else {
-                None
-            };
-            let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
-            if model_queue == "yomitoku" {
-                // Warm the OCR model while we hold the resource.
-                let _ = batch_ocr_client
-                    .post_json_value("api/ai/load", &json!({}), Duration::from_secs(600))
-                    .await;
-            }
-
-            // Keep leases and the group slot alive while the batch runs.
-            let heartbeat_ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-            let heartbeat_backend = backend.clone();
-            let heartbeat_worker = worker_id.clone();
-            let heartbeat_group = chosen.group.clone();
-            let heartbeat = tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(120)).await;
-                    let _ = heartbeat_backend
-                        .heartbeat_tasks(&heartbeat_ids, &heartbeat_worker, TASK_LEASE_SECONDS)
-                        .await;
-                    let _ = heartbeat_backend
-                        .acquire_group_slot(&heartbeat_group, &heartbeat_worker, TASK_LEASE_SECONDS)
-                        .await;
-                }
-            });
-
-            match model_queue {
-                "ollama" => {
-                    process_ollama_batch(&backend, &embedding_client, &batch, &batch_flags).await
-                }
-                "yomitoku" => {
-                    process_yomitoku_batch(
-                        &backend,
-                        batch_ocr_client,
-                        &embedding_client,
-                        &chosen.url,
-                        &batch,
-                        &batch_flags,
-                    )
-                    .await
-                }
-                "whisper" => {
-                    process_whisper_batch(
-                        &backend,
-                        &embedding_client,
-                        &chosen.url,
-                        &batch,
-                        &batch_flags,
-                    )
-                    .await;
-                    // Evict the whisper model before handing the resource on.
-                    unload_group_endpoints(
-                        &embedding_client,
-                        &backend.ai_token,
-                        &batch_flags,
-                        &chosen.group,
-                    )
-                    .await;
-                    crate::common::mem::trim_heap_throttled();
-                }
-                _ => {}
-            }
-
-            heartbeat.abort();
-            if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
-                tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
-            }
+            continue;
         }
 
         if !progressed {

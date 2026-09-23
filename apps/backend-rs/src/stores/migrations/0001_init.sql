@@ -686,6 +686,9 @@ CREATE TABLE ai_chat_attachments (
     mime       TEXT    NOT NULL,
     size       INTEGER NOT NULL,
     truncated  INTEGER NOT NULL DEFAULT 0,
+    -- First few hundred characters of a text attachment, so the chip in the
+    -- bubble can show what it was without fetching the file back.
+    preview    TEXT,
     created_at INTEGER NOT NULL,
     UNIQUE (message_id, position)
 );

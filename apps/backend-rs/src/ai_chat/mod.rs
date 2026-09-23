@@ -61,12 +61,6 @@ pub struct ChatAttachment {
     pub truncated: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct ChatHistoryEntry {
-    pub role: String,
-    pub content: String,
-}
-
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatRequest {
     pub text: String,
@@ -74,8 +68,19 @@ pub struct ChatRequest {
     pub image: Option<String>,
     #[serde(default)]
     pub attachments: Vec<ChatAttachment>,
+    /// The conversation this turn belongs to. The history is read from its
+    /// rows: the client no longer posts one back
+    /// (ai-chat-session-storage-2026-09-23.md).
     #[serde(default)]
-    pub history: Vec<ChatHistoryEntry>,
+    pub session_id: Option<String>,
+    /// How an approved or rejected operation turned out. Stored as a hidden
+    /// `system` message, so the model reads it and the UI does not draw it.
+    #[serde(default)]
+    pub system_followup: Option<String>,
+    /// This turn resumes after an operation: its `text` is the instruction
+    /// to carry on, which belongs in the prompt but not in a bubble.
+    #[serde(default)]
+    pub hidden_user_message: bool,
     pub selected_file_uuid: Option<String>,
     /// UI language of the client (`ja` / `en`). The browser's live i18n
     /// language beats `Accept-Language`, which reflects OS settings rather
@@ -388,6 +393,7 @@ mod model_pull;
 mod ollama;
 mod openai;
 mod operations;
+mod persistence;
 mod prompt;
 mod provider;
 mod rag_search;
@@ -418,6 +424,7 @@ use model_pull::*;
 use ollama::*;
 use openai::*;
 use operations::*;
+use persistence::*;
 use prompt::*;
 use provider::*;
 use rag_search::*;

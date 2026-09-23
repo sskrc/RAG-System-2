@@ -123,28 +123,29 @@ CREATE TABLE ai_chat_attachments (
 
 `ai_chat/runtime.rs` の `run_chat_request` の前後に差し込む。
 
-- [ ] 冒頭で **user 行**を書く。`content` = ユーザーが打った文、`model_content` = `effective_prompt`
+- [x] 冒頭で **user 行**を書く。`content` = ユーザーが打った文、`model_content` = `effective_prompt`
       (添付テキストを畳み込んだ後のもの)。添付は 1 件ずつ実体をプールへ書き、`ai_chat_attachments` に行を足す。
-- [ ] 履歴は DB から作る。`history_for_prompt(session_id, before_seq, limit)` が
+- [x] 履歴は DB から作る。`history_for_prompt(session_id, before_seq, limit)` が
       `model_content ?? content` を古い順に返し、`messages` に積む。今の `request.history` は使わない。
       `hidden` な system 行も含める (承認後の続行指示はモデルが読む必要がある)。
-- [ ] **assistant 行**は開始時に `status='streaming'` で空のまま書く。UI が途中で離れても行は残る。
+- [x] **assistant 行**は開始時に `status='streaming'` で空のまま書く。UI が途中で離れても行は残る。
       `send_metadata_and_done` で `content` / `thinking` / `tool_trace` / `sources` /
       `presented_files` / `todos` を入れて `complete` にし、`context_usage` をセッション行の
       `last_prompt_tokens` / `last_context_length` に写す。
-- [ ] 中断の扱い: 今は `let _ = tx.send(..)` で送信失敗を全部捨てている。1 か所で
+- [x] 中断の扱い: 今は `let _ = tx.send(..)` で送信失敗を全部捨てている。1 か所で
       「受け手が落ちた」を拾い、ループを最後まで回したうえで `status='stopped'` にする。
       **ループを途中で止めはしない** — 走り切らせれば、戻ってきたときに答えがある (調査 6 が直る)。
-- [ ] 起動時に `status='streaming'` のまま残った行を `stopped` に倒す (`sweep_orphan_streaming`)。
+- [x] 起動時に `status='streaming'` のまま残った行を `stopped` に倒す (`sweep_orphan_streaming`)。
       プロセスが落ちた場合の後始末。
-- [ ] 承認後の続行 (今の `suppressUserBubble` + `internalHistoryEntries`) は
-      `role='system'` / `hidden=1` の行として書く。クライアントが毎回本文を組み立てて送る形をやめる。
-- [ ] 保存する JSON の上限をサーバー側に置く。`chatHistoryPersistence.ts` の切り詰め値
+- [x] 承認後の続行 (今の `suppressUserBubble` + `internalHistoryEntries`) は
+      `role='system'` / `hidden=1` の行として書く (`system_followup`)。続行の user 文も `hidden=1`。
+      出力は**直前の assistant 行に追記**するので、UI の吹き出しと保存された会話がずれない。
+- [x] 保存する JSON の上限をサーバー側に置く。`chatHistoryPersistence.ts` の切り詰め値
       (thinking 4,000 / content 8,000 / trace 100 件 など) を Rust 側に移し、書き込み時に適用する。
-- [ ] 同じセッションで 2 ターンを同時に走らせない。`session_id` をキーにしたプロセス内ロックを取り、
+- [x] 同じセッションで 2 ターンを同時に走らせない。`session_id` をキーにしたプロセス内ロックを取り、
       ぶつかったら 409。セッションを跨いだ同時実行は既存の GPU スロット機構に任せる
       (task-queue-and-stage-batching)。
-- [ ] `/ai/chat/activity` (打鍵の standby 申告) は今のまま。セッションとは独立。
+- [x] `/ai/chat/activity` (打鍵の standby 申告) は今のまま。セッションとは独立。
 
 ## 段 4. フロント
 
@@ -209,6 +210,6 @@ CREATE TABLE ai_chat_attachments (
 | --- | --- | --- |
 | 1 | テーブルと store | ✅ |
 | 2 | HTTP API | ✅ |
-| 3 | サーバーが会話を書く | ⬜ |
+| 3 | サーバーが会話を書く | ✅ |
 | 4 | フロント (一覧 UI と IndexedDB 撤去) | ⬜ |
 | 5 | 任意の後段 | ⬜ |

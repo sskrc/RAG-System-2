@@ -34,6 +34,8 @@ pub const MAX_THINKING_CHARS: usize = 32_000;
 /// row; a single one past this is dropped rather than truncated, because half
 /// a JSON document is not parseable on the way out.
 pub const MAX_JSON_CHARS: usize = 512 * 1024;
+/// Enough for the snippet the bubble's chip shows.
+pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,6 +117,8 @@ pub struct ChatAttachmentRow {
     pub mime: String,
     pub size: i64,
     pub truncated: bool,
+    /// The opening of a text attachment, for the chip in the bubble.
+    pub preview: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -515,7 +519,8 @@ impl AiChatStore {
             .collect::<Result<Vec<_>, _>>()?;
 
         let mut attachments = conn.prepare(
-            "SELECT a.message_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated \
+            "SELECT a.message_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, \
+                    a.preview \
              FROM ai_chat_attachments a \
              JOIN ai_chat_messages m ON m.id = a.message_id \
              WHERE m.session_id = ?1 ORDER BY a.position ASC",
@@ -532,6 +537,7 @@ impl AiChatStore {
                         mime: row.get(5)?,
                         size: row.get(6)?,
                         truncated: row.get::<_, i64>(7)? != 0,
+                        preview: row.get(8)?,
                     },
                 ))
             })?
@@ -674,6 +680,20 @@ impl AiChatStore {
         Ok(())
     }
 
+    /// One message by id, without its attachments. Used when a continuation
+    /// folds itself into the assistant row it is extending.
+    pub fn get_message(&self, message_id: &str) -> StoreResult<Option<ChatMessage>> {
+        let conn = self.reader();
+        let message = conn
+            .query_row(
+                &format!("SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages WHERE id = ?1"),
+                params![message_id],
+                map_message,
+            )
+            .optional()?;
+        Ok(message)
+    }
+
     /// Whether a session already holds a visible message. Used to decide
     /// whether the first user message should name the session.
     pub fn has_visible_messages(&self, session_id: &str) -> StoreResult<bool> {
@@ -751,13 +771,14 @@ impl AiChatStore {
         mime: &str,
         size: i64,
         truncated: bool,
+        preview: Option<&str>,
     ) -> StoreResult<String> {
         let id = new_id();
         let conn = self.writer();
         conn.execute(
             "INSERT INTO ai_chat_attachments \
-             (id, message_id, position, kind, name, mime, size, truncated, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (id, message_id, position, kind, name, mime, size, truncated, preview, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 message_id,
@@ -767,6 +788,7 @@ impl AiChatStore {
                 clamp_chars(mime, 128),
                 size,
                 i64::from(truncated),
+                preview.map(|text| clamp_chars(text, MAX_ATTACHMENT_PREVIEW_CHARS)),
                 now_epoch(),
             ],
         )?;
@@ -783,7 +805,8 @@ impl AiChatStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT m.session_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated \
+                "SELECT m.session_id, a.id, a.position, a.kind, a.name, a.mime, a.size, \
+                        a.truncated, a.preview \
                  FROM ai_chat_attachments a \
                  JOIN ai_chat_messages m ON m.id = a.message_id \
                  JOIN ai_chat_sessions s ON s.id = m.session_id \
@@ -800,6 +823,7 @@ impl AiChatStore {
                             mime: row.get(5)?,
                             size: row.get(6)?,
                             truncated: row.get::<_, i64>(7)? != 0,
+                            preview: row.get(8)?,
                         },
                     ))
                 },
@@ -954,7 +978,7 @@ mod tests {
             )
             .unwrap();
         store
-            .add_attachment(&first, 0, "image", "a.png", "image/png", 10, false)
+            .add_attachment(&first, 0, "image", "a.png", "image/png", 10, false, None)
             .unwrap();
         let (second, second_seq) = store
             .append_message(
@@ -968,7 +992,7 @@ mod tests {
             )
             .unwrap();
         let doomed = store
-            .add_attachment(&second, 0, "image", "b.png", "image/png", 10, false)
+            .add_attachment(&second, 0, "image", "b.png", "image/png", 10, false, None)
             .unwrap();
 
         let removed = store
@@ -997,7 +1021,7 @@ mod tests {
             )
             .unwrap();
         let attachment = store
-            .add_attachment(&message, 0, "image", "a.png", "image/png", 10, false)
+            .add_attachment(&message, 0, "image", "a.png", "image/png", 10, false, None)
             .unwrap();
 
         assert!(store.delete_session(&session.id, 1000).unwrap());

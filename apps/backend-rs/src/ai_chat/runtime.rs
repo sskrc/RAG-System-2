@@ -33,15 +33,14 @@ pub(super) async fn run_chat_request(
     let tool_schema = native_tool_schema(&tool_defs);
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
-    let history: Vec<Value> = request
-        .history
-        .iter()
-        .rev()
-        .take(8)
-        .rev()
-        .filter(|entry| matches!(entry.role.as_str(), "user" | "assistant" | "system"))
-        .map(|entry| json!({"role": entry.role, "content": entry.content}))
-        .collect();
+    // The user's message and the empty assistant row go in before the first
+    // token: a turn whose reader walks away still ends up in the
+    // conversation (ai-chat-session-storage-2026-09-23.md).
+    let turn = begin_turn(&state, uid, &request, &effective_prompt, &tx).await;
+    let history: Vec<Value> = match turn.as_ref() {
+        Some(turn) => load_history(&state, &turn.session_id, turn.user_seq),
+        None => Vec::new(),
+    };
     let normalized_history_count = history.len();
     messages.push(json!({
         "role": "system",
@@ -98,7 +97,7 @@ pub(super) async fn run_chat_request(
         "chat_request",
         || json!({
             "mode": ctx.mode,
-            "history_count": request.history.len(),
+            "session_id": request.session_id.clone(),
             "normalized_history_count": normalized_history_count,
             "message_count": messages.len(),
             "tools_enabled": tools_enabled,
@@ -150,13 +149,24 @@ pub(super) async fn run_chat_request(
         {
             Ok(reply) => reply,
             Err(error) => {
+                let message = format!("(エラー: {error})");
                 let _ = tx
                     .send(json_event(
                         "token",
-                        [("content", Value::String(format!("(エラー: {error})")))],
+                        [("content", Value::String(message.clone()))],
                     ))
                     .await;
                 let _ = tx.send(json!({"type":"done"})).await;
+                if let Some(turn) = turn.as_ref() {
+                    finish_turn(
+                        &state,
+                        turn,
+                        &ctx,
+                        &message,
+                        &final_thinking,
+                        MessageStatus::Error,
+                    );
+                }
                 return;
             }
         };
@@ -352,6 +362,19 @@ pub(super) async fn run_chat_request(
                             "available_tools": tool_schema,
                         });
                         send_metadata_and_done(&tx, &ctx).await;
+                        // The turn is over even though the answer is not:
+                        // the conversation holds the card the user has to
+                        // click, and the continuation appends to this row.
+                        if let Some(turn) = turn.as_ref() {
+                            finish_turn(
+                                &state,
+                                turn,
+                                &ctx,
+                                &final_reply,
+                                &final_thinking,
+                                MessageStatus::Complete,
+                            );
+                        }
                         return;
                     }
 
@@ -455,6 +478,17 @@ pub(super) async fn run_chat_request(
         "available_tools": tool_schema,
     });
     send_metadata_and_done(&tx, &ctx).await;
+    if let Some(turn) = turn.as_ref() {
+        // A closed channel means the reader is gone. The loop was let run to
+        // the end anyway, so the answer is here when they come back — it is
+        // just marked as the interrupted turn it was.
+        let status = if tx.is_closed() {
+            MessageStatus::Stopped
+        } else {
+            MessageStatus::Complete
+        };
+        finish_turn(&state, turn, &ctx, &final_reply, &final_thinking, status);
+    }
 }
 
 pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionState) {
@@ -1140,9 +1174,13 @@ pub(super) async fn with_sse_stream(
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
+    turn_guard: SessionTurnGuard,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (tx, rx) = mpsc::channel::<Value>(128);
-    tokio::spawn(chat_stream_inner(state, uid, request, accept_language, tx));
+    tokio::spawn(async move {
+        chat_stream_inner(state, uid, request, accept_language, tx).await;
+        drop(turn_guard);
+    });
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
     Sse::new(stream)
 }
@@ -1157,7 +1195,16 @@ pub async fn chat(
         .get(axum::http::header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    with_sse_stream(state, uid, request, accept_language).await
+    let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref()) else {
+        return (
+            StatusCode::CONFLICT,
+            "This conversation is already answering",
+        )
+            .into_response();
+    };
+    with_sse_stream(state, uid, request, accept_language, turn_guard)
+        .await
+        .into_response()
 }
 
 pub async fn status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
