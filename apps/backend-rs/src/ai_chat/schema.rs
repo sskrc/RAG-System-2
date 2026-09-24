@@ -385,8 +385,9 @@ fn run_code_tool_definition() -> ToolDef {
 計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
 利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
 ネットワークは使えません (pip install も URL の取得も失敗します)。\
-ストレージのファイルは直接開けません。読みたいファイルは input_files に path か uuid で渡すと /workspace/in/<ファイル名> に置かれます。\
-グラフや表を見せたいときは /workspace/out/ に保存してください (例: plt.savefig('/workspace/out/chart.png'))。保存した画像はそのまま会話に表示されます。\
+ストレージのファイルは直接開けません。読みたいファイルは input_files に path か uuid で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
+グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\
+入力も出力も同じディレクトリなので、絶対パスを書く必要はありません。\
 コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
         ),
         object_schema(
@@ -395,7 +396,7 @@ fn run_code_tool_definition() -> ToolDef {
                 "input_files": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "読ませたいファイルの path か uuid。/workspace/in/ に読み取り専用で置かれる",
+                    "description": "読ませたいファイルの path か uuid。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
                 },
                 "save_outputs": {"type": "boolean"},
                 "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},

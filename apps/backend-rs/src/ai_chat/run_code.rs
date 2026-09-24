@@ -60,7 +60,7 @@ async fn collect_inputs(
         let name = safe_file_name(&inode.name)
             .ok_or_else(|| format!("{} はサンドボックスに渡せない名前です", inode.name))?;
         let name = unique_name(&name, &inputs);
-        notes.push(format!("/workspace/in/{} ({} bytes)", name, bytes.len()));
+        notes.push(format!("{} ({} bytes)", name, bytes.len()));
         inputs.push(SandboxInput { name, bytes });
     }
 
@@ -164,7 +164,7 @@ fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool) -
         } else {
             ""
         };
-        lines.push(format!("/workspace/out に残ったファイル: {names}{shown}"));
+        lines.push(format!("作業ディレクトリに残ったファイル: {names}{shown}"));
     }
     if run.dropped_outputs > 0 {
         lines.push(format!(
@@ -244,7 +244,10 @@ async fn build_save_operation(
     stored: &[Value],
 ) -> Result<Value, String> {
     if stored.is_empty() {
-        return Err("保存できる成果物がありません。/workspace/out にファイルを書いてください".to_string());
+        return Err(
+            "保存できる成果物がありません。作業ディレクトリに新しいファイルを書いてください (例: plt.savefig('chart.png'))。渡した入力ファイルと同じ名前のものは成果物として扱わないので、変更したものを返すときは別名で保存してください"
+                .to_string(),
+        );
     }
     let requested = field_str_any(args, &["output_parent_path", "parent_path", "output_path"])
         .unwrap_or("")
@@ -419,13 +422,13 @@ pub(super) async fn run_code_impl(
         .collect::<Vec<_>>();
     let (inputs, input_notes) = collect_inputs(state, uid, &targets, &limits).await?;
 
+    // Asking to save where saving is switched off is not a reason to refuse
+    // the calculation: the chart in the conversation is most of the value.
+    // Run it, then say why the file did not land.
     let save_requested = as_bool(call.arguments.get("save_outputs")).unwrap_or(false);
-    if save_requested && !save_to_storage_enabled() {
-        return Err(
-            "このインスタンスでは成果物をストレージに保存できません。save_outputs を外して実行してください"
-                .to_string(),
-        );
-    }
+    let save_blocked = (save_requested && !save_to_storage_enabled()).then_some(
+        "このインスタンスでは成果物をストレージに保存できません (管理者設定)。結果は会話の中にだけ残ります",
+    );
 
     let run = run_python(&code, &inputs, &limits).await?;
     let stored = store_outputs(state, turn, &run).await;
@@ -491,11 +494,28 @@ pub(super) async fn run_code_impl(
     // Only now, and only when asked: the run is over, the bytes are parked,
     // and writing them into the user's tree is a separate decision they
     // confirm (chat-code-execution-2026-09-24.md).
-    if save_requested && run.succeeded() {
-        let pending =
-            build_save_operation(state, uid, &call.arguments, selected_parent_path, &stored).await?;
-        result.pending_operation = Some(pending);
-        result.save_to_storage = Some(true);
+    //
+    // A problem on the save side is reported *inside* the result, never
+    // instead of it. Returning `Err` here threw away a run that had already
+    // happened -- its stdout, its traceback, its chart -- and handed the
+    // model a bare "cannot save", which it answered by running the same code
+    // again. The run is the result; the save is a request about it.
+    if let Some(reason) = save_blocked {
+        result.content = format!("{}\n{reason}", result.content);
+        result.save_to_storage = Some(false);
+    } else if save_requested && run.succeeded() {
+        match build_save_operation(state, uid, &call.arguments, selected_parent_path, &stored).await
+        {
+            Ok(pending) => {
+                result.pending_operation = Some(pending);
+                result.save_to_storage = Some(true);
+            }
+            Err(error) => {
+                result.content =
+                    format!("{}\nストレージへの保存はできませんでした: {error}", result.content);
+                result.save_to_storage = Some(false);
+            }
+        }
     }
 
     Ok(result)

@@ -135,6 +135,10 @@ pub struct SandboxInput {
 
 const MAX_STREAM_CHARS: usize = 8_000;
 
+/// The one directory the run sees: its code, its inputs and its results.
+pub const WORKSPACE: &str = "/workspace";
+const ENTRYPOINT: &str = "__main__.py";
+
 /// Text the model reads back, bounded so one `print` loop cannot eat the
 /// context window. Cutting from the end keeps the traceback, which is the
 /// part it needs to fix its own code.
@@ -240,28 +244,34 @@ pub async fn run_python(
 ) -> Result<SandboxRun, String> {
     let run_id = Uuid::new_v4().simple().to_string();
     let root = std::env::temp_dir().join(format!("rag-code-{run_id}"));
-    let in_dir = root.join("in");
-    let out_dir = root.join("out");
+    let work_dir = root.join("workspace");
     let guard = TempRoot(root.clone());
 
-    std::fs::create_dir_all(&in_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
-    // The container runs as 65534 and the backend as root, so the output
-    // mount has to be writable by everyone for the run to leave anything.
-    // It lives under a private per-run directory that is removed below.
-    set_world_writable(&out_dir)?;
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    // The container runs as 65534 and the backend as root, so the workspace
+    // has to be writable by everyone for the run to leave anything. It lives
+    // under a private per-run directory that is removed below.
+    set_world_writable(&work_dir)?;
 
-    std::fs::write(in_dir.join("__main__.py"), code)
+    std::fs::write(work_dir.join(ENTRYPOINT), code)
         .map_err(|e| format!("コードを書き出せません: {e}"))?;
+    // Inputs sit in the same directory the code runs in, and the outputs
+    // land there too. Splitting them (`/workspace/in` read-only, `out`
+    // writable) read well and failed in practice: a model writes
+    // `pd.read_csv("売上.csv")` and `plt.savefig("chart.png")` with bare
+    // names, and only one of the two can be right when there are two
+    // directories. With one, both are.
+    let mut input_names = Vec::new();
     for input in inputs {
         let Some(name) = safe_file_name(&input.name) else {
             continue;
         };
-        if name == "__main__.py" {
+        if name == ENTRYPOINT {
             continue;
         }
-        std::fs::write(in_dir.join(&name), &input.bytes)
+        std::fs::write(work_dir.join(&name), &input.bytes)
             .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
+        input_names.push(name);
     }
 
     let container = format!("rag-code-{run_id}");
@@ -300,14 +310,12 @@ pub async fn run_python(
         .arg("--env")
         .arg("MPLCONFIGDIR=/tmp/matplotlib")
         .arg("--volume")
-        .arg(format!("{}:/workspace/in:ro", in_dir.display()))
-        .arg("--volume")
-        .arg(format!("{}:/workspace/out", out_dir.display()))
+        .arg(format!("{}:{WORKSPACE}", work_dir.display()))
         .arg("--workdir")
-        .arg("/workspace/out")
+        .arg(WORKSPACE)
         .arg(&limits.image)
         .arg("python3")
-        .arg("/workspace/in/__main__.py")
+        .arg(format!("{WORKSPACE}/{ENTRYPOINT}"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -346,7 +354,7 @@ pub async fn run_python(
         None => (None, String::new(), String::new()),
     };
 
-    let (outputs, dropped_outputs) = collect_outputs(&out_dir, limits);
+    let (outputs, dropped_outputs) = collect_outputs(&work_dir, &input_names, limits);
     drop(guard);
 
     Ok(SandboxRun {
@@ -360,10 +368,19 @@ pub async fn run_python(
     })
 }
 
-/// Read back what the run left, newest names first is not useful here, so
-/// the order is the directory's own, sorted for a stable answer.
-fn collect_outputs(out_dir: &Path, limits: &SandboxLimits) -> (Vec<SandboxOutput>, usize) {
-    let Ok(entries) = std::fs::read_dir(out_dir) else {
+/// Read back what the run left. The order is the directory's own, sorted so
+/// the same run gives the same answer twice.
+///
+/// The script and the files that were handed in are not results: returning
+/// them would show the user their own CSV back as a new artefact, and a save
+/// would try to write it next to itself. A run that means to hand back a
+/// changed input saves it under a new name.
+fn collect_outputs(
+    work_dir: &Path,
+    input_names: &[String],
+    limits: &SandboxLimits,
+) -> (Vec<SandboxOutput>, usize) {
+    let Ok(entries) = std::fs::read_dir(work_dir) else {
         return (Vec::new(), 0);
     };
     let mut files: Vec<PathBuf> = entries
@@ -385,6 +402,9 @@ fn collect_outputs(out_dir: &Path, limits: &SandboxLimits) -> (Vec<SandboxOutput
             dropped += 1;
             continue;
         };
+        if name == ENTRYPOINT || input_names.contains(&name) {
+            continue;
+        }
         if outputs.len() >= limits.max_output_files {
             dropped += 1;
             continue;
@@ -474,17 +494,18 @@ mod tests {
             eprintln!("skipped: {reason}");
             return;
         }
+        // Bare names throughout: that is the whole point of one workspace.
         let code = r#"
 import json
 import matplotlib.pyplot as plt
-with open('/workspace/in/data.json') as handle:
+with open('data.json') as handle:
     values = json.load(handle)
 print('total', sum(values))
 plt.plot(values)
 plt.title('売上')
-plt.savefig('/workspace/out/グラフ.png')
+plt.savefig('グラフ.png')
 try:
-    open('/workspace/out/../escaped.txt', 'w').write('nope')
+    open('/workspace/../escaped.txt', 'w').write('nope')
     print('ESCAPED')
 except OSError as error:
     print('escape blocked:', error.strerror)
@@ -498,9 +519,9 @@ except OSError as error:
         assert!(run.succeeded(), "stderr: {}", run.stderr);
         assert!(run.stdout.contains("total 10"), "stdout: {}", run.stdout);
 
-        // `--read-only` makes `/workspace` itself read-only, so a write one
-        // level above the output mount fails in the kernel rather than
-        // landing anywhere. `out` is the only writable path besides /tmp.
+        // `--read-only` leaves everything but the workspace mount and /tmp
+        // read-only, so a write one level above it fails in the kernel
+        // rather than landing anywhere on the host.
         assert!(
             run.stdout.contains("escape blocked"),
             "stdout: {}",
@@ -511,6 +532,9 @@ except OSError as error:
         let names: Vec<&str> = run.outputs.iter().map(|o| o.name.as_str()).collect();
         assert!(names.contains(&"グラフ.png"), "outputs: {names:?}");
         assert!(!names.contains(&"escaped.txt"), "outputs: {names:?}");
+        // The script and the file that was handed in are not results.
+        assert!(!names.contains(&"__main__.py"), "outputs: {names:?}");
+        assert!(!names.contains(&"data.json"), "outputs: {names:?}");
         let chart = run
             .outputs
             .iter()
