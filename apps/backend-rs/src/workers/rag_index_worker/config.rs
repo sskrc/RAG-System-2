@@ -14,6 +14,9 @@ pub(super) const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
 pub(super) const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
 pub(super) const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
 pub(super) const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
+/// Inputs per embeddings request (see `EmbeddingRuntime::embed_texts`). At
+/// ~0.15 s per 1,800-char chunk this keeps a query's wait to a few seconds.
+pub(super) const EMBEDDING_REQUEST_INPUTS: usize = 16;
 pub(super) const DEFAULT_YOMITOKU_SERVICE_URL: &str = "http://127.0.0.1:8601";
 pub(super) const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
 pub(super) const DEFAULT_WHISPER_CPP_THREADS: usize = 4;

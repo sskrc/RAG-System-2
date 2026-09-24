@@ -798,6 +798,14 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
             .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(120))
             .await
         {
+            // No extension only means "unknown", not "text": a WebM that
+            // yt-dlp saved under a bare name decoded to 9,525 chunks of noise
+            // and wedged the embedding server. Index such a file by name.
+            Ok(Some((bytes, _)))
+                if ext.is_empty() && !crate::common::util::is_text_content(&bytes) =>
+            {
+                vec![build_path_only_unit(filename, Some(path), "file")]
+            }
             Ok(Some((bytes, content_type))) => {
                 let text = decode_text_bytes(&bytes, &content_type, None);
                 build_text_units_from_text(

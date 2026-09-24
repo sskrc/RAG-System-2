@@ -109,18 +109,32 @@ impl EmbeddingRuntime {
         self.model.as_str()
     }
 
+    /// Embed in requests of `EMBEDDING_REQUEST_INPUTS`, never the whole file
+    /// at once. llama-server runs one slot and queues a request's inputs
+    /// FIFO, so a 9,525-chunk file sent in one request held it for longer than
+    /// the 300 s client timeout; the retry queued it again while the server
+    /// was still working through the abandoned copy, and every search query
+    /// embedding (photo_search, search_rag) waited behind it indefinitely.
+    /// Small requests let a query in between them and bound what a timeout
+    /// throws away.
     pub(super) async fn embed_texts(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
-        embedding_native::embed_texts(
-            &self.selections,
-            &self.model,
-            texts,
-            self.threads,
-            self.context,
-            self.batch,
-            self.ubatch,
-            self.gpu_layers,
-        )
-        .await
+        let mut embeddings = Vec::with_capacity(texts.len());
+        for batch in texts.chunks(EMBEDDING_REQUEST_INPUTS) {
+            embeddings.extend(
+                embedding_native::embed_texts(
+                    &self.selections,
+                    &self.model,
+                    batch,
+                    self.threads,
+                    self.context,
+                    self.batch,
+                    self.ubatch,
+                    self.gpu_layers,
+                )
+                .await?,
+            );
+        }
+        Ok(embeddings)
     }
 }
 

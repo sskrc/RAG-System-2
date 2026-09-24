@@ -633,12 +633,24 @@ pub(super) async fn execute_yt_dlp_operation(
 
     for path in downloaded_files.iter() {
         let filename = if downloaded_files.len() == 1 {
-            output_filename_override.clone().unwrap_or_else(|| {
-                path.file_name()
+            match output_filename_override.as_deref() {
+                // The model names a folder that does not exist yet
+                // ("/double_hana_minato_ne") as often as a file; either way
+                // the bytes are still a WebM, and a bare name is read as text
+                // by everything downstream, so keep the real extension.
+                Some(name) if std::path::Path::new(name).extension().is_none() => {
+                    match path.extension() {
+                        Some(ext) => format!("{name}.{}", ext.to_string_lossy()),
+                        None => name.to_string(),
+                    }
+                }
+                Some(name) => name.to_string(),
+                None => path
+                    .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
-                    .to_string()
-            })
+                    .to_string(),
+            }
         } else {
             path.file_name()
                 .unwrap_or_default()
