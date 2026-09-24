@@ -57,6 +57,14 @@ export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
     mode: 0,
 });
 
+/**
+ * Cards the preview overlay can page through with prev/next: files with a
+ * uuid, in card order. Folders and unresolved paths stay as cards but are
+ * skipped when paging, the same as they can't be opened directly.
+ */
+export const previewablePresentedFiles = (items: PresentedFileItem[] = []): PresentedFileItem[] =>
+    items.filter((file) => Boolean(file.uuid?.trim()) && !file.is_dir);
+
 export const resolvePresentedFileInode = async (token: string): Promise<Inode | undefined> => {
     try {
         const resp = await apiClient.get(api.fs(`metadata/uuid/${encodeURIComponent(token)}`));

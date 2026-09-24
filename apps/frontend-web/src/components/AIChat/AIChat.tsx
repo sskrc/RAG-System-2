@@ -63,6 +63,7 @@ import {
     messageHasTimelineThinking,
     presentedFileToInode,
     presentedFilesFromUploaded,
+    previewablePresentedFiles,
     resolvePresentedFileInode,
     todoItemsFromPayload,
 } from './chatMessages';
@@ -100,7 +101,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
-    const [previewTarget, setPreviewTarget] = useState<{ uuid: string; filename: string; inode?: Inode } | null>(null);
+    // `siblings` are the openable cards of the same message, so the overlay can
+    // page through them with prev/next like the explorer does.
+    const [previewTarget, setPreviewTarget] = useState<{
+        uuid: string;
+        filename: string;
+        inode?: Inode;
+        siblings: PresentedFileItem[];
+        index: number;
+    } | null>(null);
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
     const [dragActive, setDragActive] = useState(false);
@@ -1632,19 +1641,31 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         sessions.sessions.find((session) => session.id === sessions.activeId)?.title?.trim()
         || t('chat.sessions.untitled');
 
-    const openPresentedFilePreview = (file: PresentedFileItem) => {
+    const openPresentedFilePreview = (file: PresentedFileItem, items: PresentedFileItem[] = [file]) => {
         const uuid = file.uuid?.trim();
         if (!uuid || file.is_dir) return;
         const filename = file.filename || file.path || 'File';
+        const siblings = previewablePresentedFiles(items);
+        const index = Math.max(0, siblings.indexOf(file));
         const requestSeq = ++previewRequestSeqRef.current;
         void (async () => {
             // Resolve the full inode so the overlay takes the same path as the
             // regular explorer preview (storage_mode, size, mime, preview URLs).
             const inode = await resolvePresentedFileInode(uuid);
             if (previewRequestSeqRef.current !== requestSeq) return;
-            setPreviewTarget({ uuid, filename, inode });
+            setPreviewTarget({ uuid, filename, inode, siblings, index });
         })();
     };
+
+    // Paging keeps the overlay mounted (previewOpen stays true), so the history
+    // entry pushed on open is reused and Back still closes the preview.
+    const movePreview = (delta: number) => {
+        if (!previewTarget) return;
+        const next = previewTarget.siblings[previewTarget.index + delta];
+        if (next) openPresentedFilePreview(next, previewTarget.siblings);
+    };
+    const hasPreviewPrev = Boolean(previewTarget && previewTarget.index > 0);
+    const hasPreviewNext = Boolean(previewTarget && previewTarget.index < previewTarget.siblings.length - 1);
 
     const closePreview = useCallback(() => {
         if (previewHistoryActiveRef.current) {
@@ -1962,7 +1983,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             >
                                 <button
                                     type="button"
-                                    onClick={() => openPresentedFilePreview(file)}
+                                    onClick={() => openPresentedFilePreview(file, items)}
                                     disabled={!canPreview}
                                     style={{
                                         minWidth: 0,
@@ -3422,6 +3443,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     fileUuid={previewTarget.uuid}
                     filename={previewTarget.filename}
                     onClose={closePreview}
+                    onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
+                    onNext={hasPreviewNext ? () => movePreview(1) : undefined}
+                    hasPrev={hasPreviewPrev}
+                    hasNext={hasPreviewNext}
                 />
             )}
         </div>

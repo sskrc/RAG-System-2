@@ -4,6 +4,7 @@ import {
     contextUsageLevel,
     contextUsagePercent,
     presentedFilesFromUploaded,
+    previewablePresentedFiles,
     todoItemsFromPayload,
 } from '../chatMessages';
 
@@ -20,6 +21,19 @@ describe('presentedFilesFromUploaded', () => {
             { path: '/media/b.mp3', filename: 'b.mp3', uuid: 'u2', kind: 'file', size: undefined, is_dir: undefined },
         ]);
         expect(presentedFilesFromUploaded(null)).toEqual([]);
+    });
+});
+
+describe('previewablePresentedFiles', () => {
+    it('keeps openable files in order and skips folders and cards without a uuid', () => {
+        const files = previewablePresentedFiles([
+            { path: '/a.txt', filename: 'a.txt', uuid: 'u1' },
+            { path: '/dir', filename: 'dir', uuid: 'u2', is_dir: true },
+            { path: '/b.txt', filename: 'b.txt', uuid: '  ' },
+            { path: '/c.txt', filename: 'c.txt', uuid: 'u3' },
+        ]);
+        expect(files.map((file) => file.uuid)).toEqual(['u1', 'u3']);
+        expect(previewablePresentedFiles()).toEqual([]);
     });
 });
 
