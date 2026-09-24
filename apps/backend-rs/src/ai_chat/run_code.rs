@@ -9,7 +9,8 @@
 
 use super::*;
 use crate::common::code_sandbox::{
-    preflight, run_python, save_to_storage_enabled, SandboxInput, SandboxLimits, SandboxRun,
+    preflight, run_python, safe_file_name, save_to_storage_enabled, SandboxInput, SandboxLimits,
+    SandboxRun,
 };
 
 /// Reading a file for the sandbox is a read like any other: it goes through
@@ -52,14 +53,41 @@ async fn collect_inputs(
                 limits.max_input_bytes
             ));
         }
-        notes.push(format!("/workspace/in/{} ({} bytes)", inode.name, bytes.len()));
-        inputs.push(SandboxInput {
-            name: inode.name.clone(),
-            bytes,
-        });
+        // The note below is what the model opens, so it has to say the name
+        // that is actually there. Two things can move it: the runner's own
+        // sanitising, and a collision with a file of the same name from
+        // another directory, which would otherwise land on top of the first.
+        let name = safe_file_name(&inode.name)
+            .ok_or_else(|| format!("{} はサンドボックスに渡せない名前です", inode.name))?;
+        let name = unique_name(&name, &inputs);
+        notes.push(format!("/workspace/in/{} ({} bytes)", name, bytes.len()));
+        inputs.push(SandboxInput { name, bytes });
     }
 
     Ok((inputs, notes))
+}
+
+/// `name`, or `name-2` / `name-3` ... if the run already has one.
+fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
+    if !taken.iter().any(|input| input.name == name) {
+        return name.to_string();
+    }
+    let path = FsPath::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(name);
+    let ext = path.extension().and_then(|ext| ext.to_str());
+    for index in 2..100 {
+        let candidate = match ext {
+            Some(ext) => format!("{stem}-{index}.{ext}"),
+            None => format!("{stem}-{index}"),
+        };
+        if !taken.iter().any(|input| input.name == candidate) {
+            return candidate;
+        }
+    }
+    format!("{stem}-{}", Uuid::new_v4().simple())
 }
 
 /// `path`, `uuid:<id>` or a bare uuid, the way every other file-taking tool
@@ -95,7 +123,7 @@ async fn inode_by_uuid(state: &Arc<ApiState>, uid: u32, uuid: &str) -> Result<Ar
 
 /// What the model reads back. The exit status comes first because that is
 /// what decides whether it should try again.
-fn model_report(run: &SandboxRun, input_notes: &[String]) -> String {
+fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool) -> String {
     let mut lines = Vec::new();
     if run.timed_out {
         lines.push("結果: 時間切れで打ち切りました。処理を軽くするか、対象を絞ってください。".to_string());
@@ -128,9 +156,15 @@ fn model_report(run: &SandboxRun, input_notes: &[String]) -> String {
             .map(|output| output.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        lines.push(format!(
-            "/workspace/out に残ったファイル: {names} (画像はそのままユーザーの画面に出ています)"
-        ));
+        // Only claim the user can see them when they were actually filed.
+        // Telling the model a picture is on screen when it is not makes it
+        // answer "as you can see in the chart above" about nothing.
+        let shown = if figures_shown {
+            " (画像はそのままユーザーの画面に出ています)"
+        } else {
+            ""
+        };
+        lines.push(format!("/workspace/out に残ったファイル: {names}{shown}"));
     }
     if run.dropped_outputs > 0 {
         lines.push(format!(
@@ -158,7 +192,7 @@ async fn store_outputs(
     };
     let mut stored = Vec::new();
     for (position, output) in run.outputs.iter().enumerate() {
-        let kind = if output.is_image() {
+        let kind = if output.is_inline_image() {
             "image"
         } else if output.mime.starts_with("text/") || output.mime == "application/json" {
             "text"
@@ -406,7 +440,12 @@ pub(super) async fn run_code_impl(
         .cloned()
         .collect::<Vec<_>>();
 
-    let mut result = ToolResult::ok(&call.name, &call.id, step, model_report(&run, &input_notes));
+    let mut result = ToolResult::ok(
+        &call.name,
+        &call.id,
+        step,
+        model_report(&run, &input_notes, !figures.is_empty()),
+    );
     result.summary = Some(if run.timed_out {
         "時間切れ".to_string()
     } else if run.succeeded() {
@@ -428,7 +467,7 @@ pub(super) async fn run_code_impl(
         result.llm_images = run
             .outputs
             .iter()
-            .filter(|output| output.is_image() && output.mime != "image/svg+xml")
+            .filter(|output| output.is_inline_image())
             .map(|output| BASE64_STANDARD.encode(&output.bytes))
             .collect();
     }
@@ -444,7 +483,10 @@ pub(super) async fn run_code_impl(
         "dropped_outputs": run.dropped_outputs,
     }));
     result.figures = figures;
-    result.code = Some(code);
+    // The trace is a JSON column with a size cap, and a column over it is
+    // dropped whole. A long generated script must not be what costs the
+    // turn its trace, so the panel gets a readable prefix.
+    result.code = Some(trim_text(&code, 8_000));
 
     // Only now, and only when asked: the run is over, the bytes are parked,
     // and writing them into the user's tree is a separate decision they

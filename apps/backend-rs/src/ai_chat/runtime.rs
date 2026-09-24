@@ -602,6 +602,9 @@ pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
             return parts.join(" / ");
         }
     }
+    if tool_name == "run_code" {
+        return run_code_call_detail(arguments);
+    }
     if let Some(detail) = common_tool_call_detail(tool_name, arguments) {
         return detail;
     }
@@ -610,6 +613,36 @@ pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
         &serde_json::to_string(&compact).unwrap_or_else(|_| "{}".to_string()),
         500,
     )
+}
+
+/// The one line worth showing next to `run_code` while it runs.
+///
+/// The generic path would paste the first 200 characters of a multi-line
+/// script into a single-line slot. The panel shows the whole source in its
+/// own block once the result lands, so all this needs to say is what the
+/// script starts with and which files went in.
+fn run_code_call_detail(arguments: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(code) = field_str_any(arguments, &["code", "source", "script", "python"]) {
+        if let Some(line) = code
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            parts.push(trim_text(line, 120));
+        }
+    }
+    let inputs = ["input_files", "inputs", "files"]
+        .iter()
+        .flat_map(|key| parse_string_list(arguments.get(*key)))
+        .collect::<Vec<_>>();
+    if !inputs.is_empty() {
+        parts.push(format!("input: {}", trim_text(&inputs.join(", "), 160)));
+    }
+    if as_bool(arguments.get("save_outputs")).unwrap_or(false) {
+        parts.push("save_outputs".to_string());
+    }
+    parts.join(" / ")
 }
 
 fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String> {

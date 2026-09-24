@@ -97,6 +97,15 @@ impl SandboxOutput {
     pub fn is_image(&self) -> bool {
         self.mime.starts_with("image/")
     }
+
+    /// Can a browser be handed this straight back as a picture?
+    ///
+    /// SVG cannot: an inline SVG from the app's own origin is a script, so
+    /// the attachment endpoint serves it as an opaque download and an
+    /// `<img>` pointed at it would show nothing.
+    pub fn is_inline_image(&self) -> bool {
+        self.is_image() && !self.mime.contains("svg")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -162,18 +171,24 @@ fn mime_for(name: &str) -> String {
     .to_string()
 }
 
-/// A name that is safe as a file name on the host and in the UI. The code in
-/// the container chose it, so it is untrusted: no separators, no dotfiles,
-/// no empty result.
-fn safe_output_name(raw: &str) -> Option<String> {
+/// A name that is safe to use as a file name here. The code in the
+/// container chose it, so it is untrusted.
+///
+/// `file_name` is what removes the separators and any `..`, so what is left
+/// to reject is the handful of names that are still trouble: nothing,
+/// a dotfile, a control character, something absurdly long. Non-ASCII stays
+/// — half the files in this system are named in Japanese, and an ASCII-only
+/// whitelist would silently drop `売上.png` and leave the user staring at a
+/// run that "worked" and produced nothing.
+pub fn safe_file_name(raw: &str) -> Option<String> {
     let name = Path::new(raw).file_name()?.to_str()?;
     if name.is_empty() || name.starts_with('.') || name.len() > 128 {
         return None;
     }
-    let ok = name
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ' '));
-    ok.then(|| name.to_string())
+    if name.chars().any(|ch| ch.is_control()) {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// Is a usable docker and sandbox image actually here?
@@ -239,7 +254,7 @@ pub async fn run_python(
     std::fs::write(in_dir.join("__main__.py"), code)
         .map_err(|e| format!("コードを書き出せません: {e}"))?;
     for input in inputs {
-        let Some(name) = safe_output_name(&input.name) else {
+        let Some(name) = safe_file_name(&input.name) else {
             continue;
         };
         if name == "__main__.py" {
@@ -366,7 +381,7 @@ fn collect_outputs(out_dir: &Path, limits: &SandboxLimits) -> (Vec<SandboxOutput
             dropped += 1;
             continue;
         };
-        let Some(name) = safe_output_name(name) else {
+        let Some(name) = safe_file_name(name) else {
             dropped += 1;
             continue;
         };
@@ -428,12 +443,129 @@ mod tests {
 
     #[test]
     fn output_names_cannot_escape_their_directory() {
-        assert_eq!(safe_output_name("chart.png").as_deref(), Some("chart.png"));
-        assert_eq!(safe_output_name("../../etc/passwd").as_deref(), Some("passwd"));
-        assert_eq!(safe_output_name("/etc/shadow").as_deref(), Some("shadow"));
-        assert!(safe_output_name(".hidden").is_none());
-        assert!(safe_output_name("").is_none());
-        assert!(safe_output_name("a;rm -rf /.png").is_none());
+        assert_eq!(safe_file_name("chart.png").as_deref(), Some("chart.png"));
+        assert_eq!(safe_file_name("../../etc/passwd").as_deref(), Some("passwd"));
+        assert_eq!(safe_file_name("/etc/shadow").as_deref(), Some("shadow"));
+        assert!(safe_file_name(".hidden").is_none());
+        assert!(safe_file_name("").is_none());
+        assert!(safe_file_name("bad\u{7}name.png").is_none());
+    }
+
+    #[test]
+    fn japanese_names_survive() {
+        // The whole system is full of them; dropping these would look like
+        // "the run produced nothing".
+        assert_eq!(safe_file_name("売上.png").as_deref(), Some("売上.png"));
+        assert_eq!(
+            safe_file_name("/workspace/out/グラフ 1.png").as_deref(),
+            Some("グラフ 1.png")
+        );
+    }
+
+    /// The real thing, when this machine has docker and the image.
+    ///
+    /// Skipped rather than failed where they are missing: a laptop without
+    /// the sandbox built is not a broken build. It says so on the way past,
+    /// so a green run that skipped is not mistaken for a green run that ran.
+    #[tokio::test]
+    async fn a_real_run_computes_and_draws() {
+        let limits = SandboxLimits::from_env();
+        if let Err(reason) = preflight(&limits).await {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+        let code = r#"
+import json
+import matplotlib.pyplot as plt
+with open('/workspace/in/data.json') as handle:
+    values = json.load(handle)
+print('total', sum(values))
+plt.plot(values)
+plt.title('売上')
+plt.savefig('/workspace/out/グラフ.png')
+try:
+    open('/workspace/out/../escaped.txt', 'w').write('nope')
+    print('ESCAPED')
+except OSError as error:
+    print('escape blocked:', error.strerror)
+"#;
+        let inputs = vec![SandboxInput {
+            name: "data.json".to_string(),
+            bytes: b"[1, 2, 3, 4]".to_vec(),
+        }];
+        let run = run_python(code, &inputs, &limits).await.expect("run");
+
+        assert!(run.succeeded(), "stderr: {}", run.stderr);
+        assert!(run.stdout.contains("total 10"), "stdout: {}", run.stdout);
+
+        // `--read-only` makes `/workspace` itself read-only, so a write one
+        // level above the output mount fails in the kernel rather than
+        // landing anywhere. `out` is the only writable path besides /tmp.
+        assert!(
+            run.stdout.contains("escape blocked"),
+            "stdout: {}",
+            run.stdout
+        );
+        assert!(!run.stdout.contains("ESCAPED"), "stdout: {}", run.stdout);
+
+        let names: Vec<&str> = run.outputs.iter().map(|o| o.name.as_str()).collect();
+        assert!(names.contains(&"グラフ.png"), "outputs: {names:?}");
+        assert!(!names.contains(&"escaped.txt"), "outputs: {names:?}");
+        let chart = run
+            .outputs
+            .iter()
+            .find(|o| o.name == "グラフ.png")
+            .expect("chart");
+        assert!(chart.is_inline_image());
+        assert!(chart.bytes.starts_with(b"\x89PNG"), "not a PNG");
+    }
+
+    /// The network is the one thing a sandbox escape would want.
+    #[tokio::test]
+    async fn a_real_run_has_no_network() {
+        let limits = SandboxLimits::from_env();
+        if let Err(reason) = preflight(&limits).await {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+        let code = r#"
+import socket
+try:
+    socket.create_connection(('1.1.1.1', 53), timeout=3)
+    print('REACHED')
+except OSError as error:
+    print('blocked', type(error).__name__)
+"#;
+        let run = run_python(code, &[], &limits).await.expect("run");
+        assert!(!run.stdout.contains("REACHED"), "stdout: {}", run.stdout);
+        assert!(run.stdout.contains("blocked"), "stdout: {}", run.stdout);
+    }
+
+    /// A loop that never ends costs one container and one timeout.
+    #[tokio::test]
+    async fn a_real_run_is_cut_off_at_the_timeout() {
+        let mut limits = SandboxLimits::from_env();
+        if let Err(reason) = preflight(&limits).await {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+        limits.timeout = Duration::from_secs(5);
+        let run = run_python("while True: pass", &[], &limits)
+            .await
+            .expect("run");
+        assert!(run.timed_out);
+        assert!(!run.succeeded());
+    }
+
+    #[test]
+    fn svg_is_not_an_inline_image() {
+        let svg = SandboxOutput {
+            name: "a.svg".to_string(),
+            bytes: Vec::new(),
+            mime: "image/svg+xml".to_string(),
+        };
+        assert!(svg.is_image());
+        assert!(!svg.is_inline_image());
     }
 
     #[test]
