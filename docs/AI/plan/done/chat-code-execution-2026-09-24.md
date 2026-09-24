@@ -43,7 +43,11 @@
 | 4 | 図を添付ストアに入れ、チャットに出す | ✅ |
 | 5 | `input_files` (ACL 経由の読み取り) | ✅ |
 | 6 | `save_outputs` (確認待ち操作としての書き戻し) | ✅ |
-| 7 | dev 実機で確認し、`prs/` に残す | ⬜ |
+| 7 | dev 実機で確認し、`prs/` に残す | ✅ |
+
+実装内容は [prs/chat-code-execution-2026-09-24.md](../../prs/chat-code-execution-2026-09-24.md)。
+段 7 で実機から出てきた 3 件 (入出力ディレクトリの分離・保存失敗で実行結果を捨てる・
+図の二重表示) は直して入れた。
 
 段 1〜6 の検証: `cargo test --lib` 449 件通過 / `cargo clippy --lib` 新規警告なし /
 `scripts/check-settings-registry.sh` (a)(b)(c) すべて OK / `tsc --noEmit` 通過 /

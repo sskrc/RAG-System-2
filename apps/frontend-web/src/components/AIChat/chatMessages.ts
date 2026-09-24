@@ -22,6 +22,26 @@ export const mergeSources = (existing: SourceItem[] = [], incoming: SourceItem[]
     return merged;
 };
 
+/**
+ * The attachment cards to draw on a message.
+ *
+ * `run_code` files the pictures it produced as attachments so they survive a
+ * reload and are cleaned up with the conversation. The trace block already
+ * draws them next to the code and the output that made them, so drawing the
+ * same chart again as a card above the answer is the same image twice.
+ * Anything the user attached is untouched.
+ */
+export const attachmentsToShow = (message: Message) => {
+    const attachments = message.attachments;
+    if (!attachments || attachments.length === 0) return attachments;
+    const figureIds = new Set(
+        (message.toolTrace || []).flatMap((trace) => (trace.figures || []).map((figure) => figure.id)),
+    );
+    if (figureIds.size === 0) return attachments;
+    const rest = attachments.filter((attachment) => !figureIds.has(attachment.id));
+    return rest.length > 0 ? rest : undefined;
+};
+
 export const mergePresentedFiles = (existing: PresentedFileItem[] = [], incoming: PresentedFileItem[] = []) => {
     const merged: PresentedFileItem[] = [];
     const seen = new Set<string>();

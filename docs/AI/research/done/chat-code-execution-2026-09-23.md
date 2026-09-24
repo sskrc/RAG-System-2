@@ -1,5 +1,10 @@
 # AIチャットにコード実行 (Gemini 風) を足せるか — 現状調査 (2026-09-23)
 
+この調査から出た修正は **案 B** として全部入った:
+[plan/done/chat-code-execution-2026-09-24.md](../../plan/done/chat-code-execution-2026-09-24.md) /
+[prs/chat-code-execution-2026-09-24.md](../../prs/chat-code-execution-2026-09-24.md)。
+以下は判断の材料として残す当時の事実。
+
 「グラフを表示する」は **今日でもできる**。足りないのは **実行** の方。
 この 2 つは別の話なので、まず分けて記録する。
 

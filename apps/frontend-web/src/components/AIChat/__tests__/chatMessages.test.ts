@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    attachmentsToShow,
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
@@ -88,5 +89,41 @@ describe('contextUsageLevel', () => {
         expect(contextUsageLevel(75)).toBe('warn');
         expect(contextUsageLevel(89)).toBe('warn');
         expect(contextUsageLevel(90)).toBe('danger');
+    });
+});
+
+describe('attachmentsToShow', () => {
+    const chart = { id: 'att-chart', kind: 'image' as const, name: 'chart.png', mime: 'image/png', size: 10 };
+    const upload = { id: 'att-upload', kind: 'image' as const, name: 'photo.jpg', mime: 'image/jpeg', size: 20 };
+    const traceWithFigure = [{
+        type: 'tool_result',
+        tool: 'run_code',
+        figures: [{ id: 'att-chart', name: 'chart.png', mime: 'image/png', size: 10 }],
+    }];
+
+    it('drops a chart the run_code block already draws', () => {
+        const shown = attachmentsToShow({
+            role: 'assistant',
+            content: '',
+            attachments: [chart],
+            toolTrace: traceWithFigure as never,
+        });
+        // Nothing left to draw: no empty card row either.
+        expect(shown).toBeUndefined();
+    });
+
+    it('keeps what the user attached alongside a chart', () => {
+        const shown = attachmentsToShow({
+            role: 'assistant',
+            content: '',
+            attachments: [upload, chart],
+            toolTrace: traceWithFigure as never,
+        });
+        expect(shown).toEqual([upload]);
+    });
+
+    it('leaves a message with no figures alone', () => {
+        const attachments = [upload];
+        expect(attachmentsToShow({ role: 'user', content: '', attachments })).toBe(attachments);
     });
 });

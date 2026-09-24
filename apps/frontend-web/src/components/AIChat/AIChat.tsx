@@ -56,6 +56,7 @@ import {
 import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
 import {
+    attachmentsToShow,
     contextUsageFromPayload,
     mergePresentedFiles,
     mergeSources,
@@ -3331,7 +3332,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         minWidth: 0,
                                     }}
                                 >
-                                    {msg.attachments && renderAttachments(msg.attachments)}
+                                    {attachmentsToShow(msg) && renderAttachments(attachmentsToShow(msg)!)}
                                     {!msg.attachments && msg.image && (
                                         <div style={{ marginBottom: 'var(--space-5)', borderRadius: 'var(--radius-2)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                                             <img src={msg.image} alt={t('chat.attachments.userUploadAlt')} style={{ maxWidth: '100%', maxHeight: '300px', display: 'block' }} />
