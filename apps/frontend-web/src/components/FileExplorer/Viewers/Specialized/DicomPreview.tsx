@@ -120,8 +120,9 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             });
 
             try {
+                // No `tools` in the options, so DWV builds no toolbox (and so
+                // binds no keyboard shortcuts): getToolboxController() is null.
                 app.init(options);
-                app.getToolboxController().enableShortcuts(false);
                 app.addEventListener('load', handleLoad);
                 app.addEventListener('error', handleError);
                 app.addEventListener('abort', handleAbort);
@@ -138,7 +139,6 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                     app.removeEventListener('error', handleError);
                     app.removeEventListener('abort', handleAbort);
                     try { app.abortAllLoads(); } catch { /* ignore */ }
-                    try { app.getToolboxController().enableShortcuts(false); } catch { /* ignore */ }
                     try { app.reset(); } catch { /* ignore */ }
                     if (rootRef.current) {
                         rootRef.current.innerHTML = '';
