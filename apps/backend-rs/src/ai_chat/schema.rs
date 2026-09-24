@@ -27,6 +27,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
     let image_upscale_tools_enabled = image_upscale_enabled(state);
+    let run_code_enabled = code_sandbox_enabled(state);
     let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
 
     let mut tools = vec![
@@ -339,6 +340,10 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ));
     }
 
+    if run_code_enabled {
+        tools.push(run_code_tool_definition());
+    }
+
     tools.push(tool_def_schema(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
@@ -358,6 +363,48 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     ));
 
     tools
+}
+
+/// `run_code` (chat-code-execution-2026-09-24.md).
+///
+/// The description is long on purpose: the container has no network and is
+/// thrown away after the call, and a model that does not know that writes
+/// `pip install` and `open('/data/...')` and then explains that the tool is
+/// broken. Saying where files come from and where they have to go is what
+/// makes the first attempt work.
+fn run_code_tool_definition() -> ToolDef {
+    let save_note = if crate::common::code_sandbox::save_to_storage_enabled() {
+        "成果物をユーザーのストレージに保存したいときだけ save_outputs=true と output_parent_path を指定してください (保存は確認待ちになります)。"
+    } else {
+        "このインスタンスでは成果物をストレージに保存できません。結果は会話の中にだけ残ります。"
+    };
+    tool_def_schema(
+        "run_code",
+        &format!(
+            "Python をサンドボックスで実行し、標準出力と生成した画像を返します。\
+計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
+利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
+ネットワークは使えません (pip install も URL の取得も失敗します)。\
+ストレージのファイルは直接開けません。読みたいファイルは input_files に path か uuid で渡すと /workspace/in/<ファイル名> に置かれます。\
+グラフや表を見せたいときは /workspace/out/ に保存してください (例: plt.savefig('/workspace/out/chart.png'))。保存した画像はそのまま会話に表示されます。\
+コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
+        ),
+        object_schema(
+            json!({
+                "code": {"type": "string", "description": "実行する Python コード全文"},
+                "input_files": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "読ませたいファイルの path か uuid。/workspace/in/ に読み取り専用で置かれる",
+                },
+                "save_outputs": {"type": "boolean"},
+                "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},
+            }),
+            &["code"],
+        ),
+        ToolKind::RunCode,
+        None,
+    )
 }
 
 pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {

@@ -50,6 +50,13 @@ pub(super) fn photo_explorer_enabled(state: &ApiState) -> bool {
     resolve_config_bool(state, |cfg| cfg.photo_explorer_enabled, true)
 }
 
+/// Admin switch for `run_code` (chat-code-execution-2026-09-24.md). Off by
+/// default: it needs docker and a built image, so a fresh install must not
+/// offer the model a tool that always fails.
+pub(super) fn code_sandbox_enabled(state: &ApiState) -> bool {
+    resolve_config_bool(state, |cfg| cfg.code_sandbox_enabled, false)
+}
+
 /// Admin switch for the composer's "full access" mode
 /// (chat-agent-upgrade-2026-09-20.md). Off = every user confirms each operation.
 pub(super) fn chat_full_access_enabled(state: &ApiState) -> bool {

@@ -245,6 +245,8 @@ pub(super) struct SubagentOutcome {
 
 struct SubagentRun<'a> {
     state: &'a Arc<ApiState>,
+    /// The parent turn, so a sub-agent's chart lands on the same message.
+    turn: Option<&'a TurnRecord>,
     uid: u32,
     approval: &'a ApprovalPolicy,
     tx: &'a mpsc::Sender<Value>,
@@ -379,6 +381,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                     step,
                     run.selected_parent_path,
                     Some(&row.id),
+                    run.turn,
                 )
                 .await
             };
@@ -478,6 +481,7 @@ pub(super) async fn run_task_tool(
     approval: &ApprovalPolicy,
     tx: &mpsc::Sender<Value>,
     language: language::ReplyLanguage,
+    turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     let models = chat_models(state);
     if !subagents_available(&models) {
@@ -492,6 +496,7 @@ pub(super) async fn run_task_tool(
     }
     let run = SubagentRun {
         state,
+        turn,
         uid,
         approval,
         tx,
@@ -590,6 +595,7 @@ pub(super) async fn dispatch_parent_tool(
     approval: &ApprovalPolicy,
     tx: &mpsc::Sender<Value>,
     ctx: &mut ChatSessionState,
+    turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     match call.name.as_str() {
         TASK_TOOL_NAME => {
@@ -603,11 +609,23 @@ pub(super) async fn dispatch_parent_tool(
                 approval,
                 tx,
                 ctx.language,
+                turn,
             )
             .await
         }
         TODO_TOOL_NAME => todo_write_impl(ctx, call, step, tx).await,
-        _ => dispatch_tool(state, uid, call, step, selected_parent_path, parent_model_id).await,
+        _ => {
+            dispatch_tool(
+                state,
+                uid,
+                call,
+                step,
+                selected_parent_path,
+                parent_model_id,
+                turn,
+            )
+            .await
+        }
     }
 }
 

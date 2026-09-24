@@ -197,6 +197,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [expandedThinking, setExpandedThinking] = useState<Set<number>>(new Set());
     const [expandedTraceThinking, setExpandedTraceThinking] = useState<Set<string>>(new Set());
     const [expandedDiffs, setExpandedDiffs] = useState<Set<string>>(new Set());
+    /** `run_code` sources, collapsed until asked for. */
+    const [expandedCode, setExpandedCode] = useState<Set<string>>(new Set());
     const [expandedSubagents, setExpandedSubagents] = useState<Set<string>>(new Set());
     // The model switcher is a listbox that opens upward from the composer
     // (the composer sits at the bottom edge, so a native <select> would open
@@ -759,6 +761,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 pending_operation: parsed.pending_operation && typeof parsed.pending_operation === 'object' ? parsed.pending_operation : undefined,
                 operation_result: parsed.operation_result && typeof parsed.operation_result === 'object' ? parsed.operation_result : undefined,
                 operation_status: parsed.pending_operation ? 'pending' : (parsed.operation_result ? 'executed' : undefined),
+                code: typeof parsed.code === 'string' ? parsed.code : undefined,
+                figures: Array.isArray(parsed.figures)
+                    ? parsed.figures.filter(
+                        (figure: any) => figure && typeof figure === 'object' && typeof figure.id === 'string',
+                    )
+                    : undefined,
                 images: Array.isArray(parsed.images)
                     ? parsed.images
                         .map((image: any): SearchImageItem | null => {
@@ -2597,6 +2605,58 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             );
         };
 
+        // What `run_code` did: the Python it ran, what that printed, and the
+        // pictures it left (chat-code-execution-2026-09-24.md). The source is
+        // collapsed by default -- the answer is usually the chart, and the
+        // code is there for whoever wants to check the arithmetic.
+        const renderRunCode = (trace: ToolTraceItem, traceIndex: number) => {
+            if (trace.tool !== 'run_code') return null;
+            const figures = trace.figures ?? [];
+            if (!trace.code && !trace.content && figures.length === 0) return null;
+            const key = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:code`;
+            const expanded = expandedCode.has(key);
+            return (
+                <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                    {trace.code && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
+                                <Code2 size={13} />
+                                <span>{t('chat.runCode.source')}</span>
+                                <button
+                                    type="button"
+                                    className="ui-quiet-action"
+                                    onClick={() => toggleKeyIn(setExpandedCode, key)}
+                                    aria-expanded={expanded}
+                                >
+                                    {expanded ? t('chat.runCode.hideSource') : t('chat.runCode.showSource')}
+                                </button>
+                            </div>
+                            {expanded && <pre className="chat-code-source">{trace.code}</pre>}
+                        </div>
+                    )}
+                    {trace.content && trace.type !== 'tool_start' && (
+                        <pre className="chat-code-output">{trace.content}</pre>
+                    )}
+                    {figures.length > 0 && (
+                        <div className="chat-code-figures">
+                            {figures.map((figure) => (
+                                <a
+                                    key={figure.id}
+                                    className="chat-code-figure"
+                                    href={api.chatAttachment(figure.id)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <img src={api.chatAttachment(figure.id)} alt={figure.name} loading="lazy" />
+                                    <div className="chat-code-figure-caption">{figure.name}</div>
+                                </a>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
         const renderSearchImages = (trace: ToolTraceItem) => {
             if (!trace.images || trace.images.length === 0) return null;
             return (
@@ -2811,6 +2871,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             {trace.error && (
                                 <div style={{ marginTop: 'var(--space-2)', color: 'var(--danger)' }}>{trace.error}</div>
                             )}
+                            {renderRunCode(trace, traceIndex)}
                             {renderSearchImages(trace)}
                             {!nested && renderInlineProgress(trace)}
                             {renderFfmpegJobs(trace)}

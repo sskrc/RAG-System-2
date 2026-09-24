@@ -554,6 +554,9 @@ pub struct Config {
     /// Whether users may switch the chat composer to "full access"
     /// (chat-agent-upgrade-2026-09-20.md). `None` = allowed.
     pub ai_chat_full_access_enabled: Option<bool>,
+    /// Whether the chat may run model-written Python in a container
+    /// (chat-code-execution-2026-09-24.md). `None` = off.
+    pub code_sandbox_enabled: Option<bool>,
     pub ai_processing_enabled: Option<bool>,
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
@@ -668,6 +671,9 @@ impl Config {
         let ai_chat_full_access_enabled = std::env::var("FS_AI_CHAT_FULL_ACCESS_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
+        let code_sandbox_enabled = std::env::var("FS_CODE_SANDBOX_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
         let ai_processing_enabled = std::env::var("FS_AI_PROCESSING_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
@@ -779,6 +785,7 @@ impl Config {
             media_conversion_enabled,
             image_upscale_enabled,
             ai_chat_full_access_enabled,
+            code_sandbox_enabled,
             ai_processing_enabled,
             image_ai_processing_enabled,
             yomitoku_ocr_enabled,

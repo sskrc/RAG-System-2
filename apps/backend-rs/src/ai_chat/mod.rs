@@ -154,6 +154,7 @@ enum ToolKind {
     FfmpegConvert,
     ImageUpscale,
     PresentFiles,
+    RunCode,
     McpSearxngWebSearch,
     Task,
     TodoWrite,
@@ -229,6 +230,14 @@ struct ToolResult {
     presented_files: Vec<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     images: Vec<Value>,
+    /// Pictures `run_code` produced, as rows pointing at the conversation's
+    /// attachment store. The bytes never ride in the trace: a JSON column
+    /// over `MAX_JSON_CHARS` is dropped whole on the way into SQLite.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    figures: Vec<Value>,
+    /// The code `run_code` ran, so the UI can show what was executed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
     /// LLM 入力へ直接添付する base64 画像。イベント(SSE)には含めない。
     #[serde(skip)]
     llm_images: Vec<String>,
@@ -279,6 +288,8 @@ impl ToolResult {
             sources: Vec::new(),
             presented_files: Vec::new(),
             images: Vec::new(),
+            figures: Vec::new(),
+            code: None,
             llm_images: Vec::new(),
             pending_operation: None,
             auto_approved: None,
@@ -395,6 +406,7 @@ mod openai;
 mod operations;
 mod persistence;
 mod prompt;
+mod run_code;
 mod provider;
 mod rag_search;
 pub(crate) use rag_search::rag_search_photo_scored_uuids;
@@ -426,6 +438,7 @@ use openai::*;
 use operations::*;
 use persistence::*;
 use prompt::*;
+use run_code::*;
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};

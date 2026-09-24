@@ -113,6 +113,7 @@ impl ConfigStore {
             media_conversion_enabled: get_b("media_conversion_enabled"),
             image_upscale_enabled: get_b("image_upscale_enabled"),
             ai_chat_full_access_enabled: get_b("ai_chat_full_access_enabled"),
+            code_sandbox_enabled: get_b("code_sandbox_enabled"),
             ai_processing_enabled: get_b("ai_processing_enabled"),
             image_ai_processing_enabled: get_b("image_ai_processing_enabled"),
             yomitoku_ocr_enabled: get_b("yomitoku_ocr_enabled"),
@@ -244,6 +245,10 @@ impl ConfigStore {
         upsert(
             "ai_chat_full_access_enabled",
             config.ai_chat_full_access_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "code_sandbox_enabled",
+            config.code_sandbox_enabled.map(|b| b.to_string()),
         )?;
         upsert(
             "ai_processing_enabled",

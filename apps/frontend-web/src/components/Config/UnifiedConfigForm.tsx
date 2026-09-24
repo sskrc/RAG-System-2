@@ -671,6 +671,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   label={ai('chatFullAccessEnabled', 'Allow "full access" in the chat')}
                   description={ai('chatFullAccessEnabledDesc', 'Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.')}
                 />
+                <ToggleRow
+                  name="code_sandbox_enabled"
+                  checked={config.code_sandbox_enabled}
+                  onChange={handleChange}
+                  label={ai('codeSandboxEnabled', 'Let the chat run code')}
+                  description={ai('codeSandboxEnabledDesc', 'Gives the chat a run_code tool that executes model-written Python in a throwaway container with no network, a read-only root filesystem and CPU, memory and time limits, so it can compute answers and draw charts. Needs Docker and the sandbox image built by setup. Writing results back into storage stays off unless FS_CODE_SANDBOX_SAVE_ENABLED is on, and always asks first.')}
+                />
               </div>
 
               <div

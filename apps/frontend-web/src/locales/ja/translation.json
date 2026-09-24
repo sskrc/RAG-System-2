@@ -1784,6 +1784,11 @@
             "open": "会話の一覧",
             "loadFailed": "会話を読み込めませんでした",
             "busy": "この会話は応答中です"
+        },
+        "runCode": {
+            "source": "実行したコード",
+            "showSource": "コードを見る",
+            "hideSource": "コードを隠す"
         }
     },
     "settings": {
@@ -1922,6 +1927,8 @@
             "chatGroupDescription": "チャットがどこまで確認なしに動けるか。",
             "chatFullAccessEnabled": "チャットの「フルアクセス」を許可",
             "chatFullAccessEnabledDesc": "入力欄をフルアクセスに切り替えると、編集・移動・削除・取得・変換が確認クリックなしで実行されます。バックアップと編集前の read 強制はそのまま効きます。オフにすると全ユーザーが毎回確認する形になります。",
+            "codeSandboxEnabled": "チャットにコードを実行させる",
+            "codeSandboxEnabledDesc": "モデルが書いた Python を使い捨てコンテナで走らせる run_code ツールを追加します。ネットワーク無し・rootfs 読み取り専用・CPU/メモリ/時間に上限つきで、計算やグラフの作図ができます。Docker とセットアップがビルドするサンドボックス像が必要です。結果をストレージに書き戻すのは FS_CODE_SANDBOX_SAVE_ENABLED がオンのときだけで、その場合も必ず確認を挟みます。",
             "aiEndpointService": "サービス",
             "endpointServices": {
                 "ollama": {

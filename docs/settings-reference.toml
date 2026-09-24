@@ -191,6 +191,39 @@
 ## AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 #FS_AI_CHAT_FULL_ACCESS_ENABLED = "true"
 
+## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を有効にするか。docker と CODE_SANDBOX_IMAGE の像が要る
+#FS_CODE_SANDBOX_ENABLED = "false"
+
+## run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
+#FS_CODE_SANDBOX_IMAGE = "rag-code-sandbox:1"
+
+## run_code 1 回の実行を打ち切るまでの秒数
+#FS_CODE_SANDBOX_TIMEOUT_SECS = "30"
+
+## run_code のコンテナに与えるメモリ上限 (MB)。swap も同値に固定する
+#FS_CODE_SANDBOX_MEMORY_MB = "1024"
+
+## run_code のコンテナに与える CPU 数 (docker --cpus)
+#FS_CODE_SANDBOX_CPUS = "1.0"
+
+## run_code のコンテナ内プロセス数の上限 (fork 爆弾よけ)
+#FS_CODE_SANDBOX_PIDS = "128"
+
+## run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
+#FS_CODE_SANDBOX_TMPFS_MB = "64"
+
+## run_code が /workspace/out に残した成果物を受け取る件数の上限
+#FS_CODE_SANDBOX_MAX_OUTPUT_FILES = "8"
+
+## run_code の成果物の合計バイト上限
+#FS_CODE_SANDBOX_MAX_OUTPUT_BYTES = "8388608"
+
+## run_code に渡す input_files の合計バイト上限
+#FS_CODE_SANDBOX_MAX_INPUT_BYTES = "33554432"
+
+## run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
+#FS_CODE_SANDBOX_SAVE_ENABLED = "false"
+
 ## ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
 #FS_EXTERNAL_SERVICES = ""
 
@@ -511,6 +544,15 @@
 
 ## エージェントが 1 応答で回すツール実行の最大ステップ数
 #AI_AGENT_MAX_STEPS = "40"
+
+## 1 ターンのプロンプトに積む過去メッセージ数 (0=履歴なし)
+#AI_CHAT_HISTORY_MESSAGES = "8"
+
+## 1 ユーザーが保持できる会話数 (超えた分は古い順に消える。ピン留めは対象外)
+#AI_CHAT_MAX_SESSIONS_PER_USER = "200"
+
+## 1 度も発言のない会話を消すまでの秒数
+#AI_CHAT_EMPTY_SESSION_TTL_SECS = "3600"
 
 ## サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
 #AI_SUBAGENT_MAX_STEPS = "12"

@@ -171,6 +171,24 @@ export interface ToolTraceItem {
     operation_error?: string;
     operation_summary?: string;
     images?: SearchImageItem[];
+    /** `run_code`: the Python that ran, so the panel can show it. */
+    code?: string;
+    /** `run_code`: pictures it produced, filed in the attachment store. */
+    figures?: RunCodeFigure[];
+}
+
+/**
+ * One file `run_code` left in `/workspace/out`, as a row pointing at the
+ * conversation's attachment store. The bytes never travel in the trace: a
+ * trace column over the server's cap is dropped whole, which would lose the
+ * whole turn's trace rather than one chart.
+ */
+export interface RunCodeFigure {
+    id: string;
+    name: string;
+    mime: string;
+    size: number;
+    kind?: string;
 }
 
 export interface SearchImageItem {

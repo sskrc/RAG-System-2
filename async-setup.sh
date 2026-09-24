@@ -218,6 +218,17 @@ FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
 FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トランスコード) を有効にするか
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
+FS_CODE_SANDBOX_ENABLED|cb|false|AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を有効にするか。docker と CODE_SANDBOX_IMAGE の像が要る
+FS_CODE_SANDBOX_IMAGE|cb|rag-code-sandbox:1|run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
+FS_CODE_SANDBOX_TIMEOUT_SECS|cb|30|run_code 1 回の実行を打ち切るまでの秒数
+FS_CODE_SANDBOX_MEMORY_MB|cb|1024|run_code のコンテナに与えるメモリ上限 (MB)。swap も同値に固定する
+FS_CODE_SANDBOX_CPUS|cb|1.0|run_code のコンテナに与える CPU 数 (docker --cpus)
+FS_CODE_SANDBOX_PIDS|cb|128|run_code のコンテナ内プロセス数の上限 (fork 爆弾よけ)
+FS_CODE_SANDBOX_TMPFS_MB|cb|64|run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
+FS_CODE_SANDBOX_MAX_OUTPUT_FILES|cb|8|run_code が /workspace/out に残した成果物を受け取る件数の上限
+FS_CODE_SANDBOX_MAX_OUTPUT_BYTES|cb|8388608|run_code の成果物の合計バイト上限
+FS_CODE_SANDBOX_MAX_INPUT_BYTES|cb|33554432|run_code に渡す input_files の合計バイト上限
+FS_CODE_SANDBOX_SAVE_ENABLED|cb|false|run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
 FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
@@ -1881,6 +1892,20 @@ start_support_services() {
   docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml up -d
 }
 
+# AI チャットの run_code が使い捨てで起動する像 (chat-code-execution-2026-09-24.md)。
+# 常駐しないので compose には載せず、ローカルに像があることだけを保証する。
+# FS_CODE_SANDBOX_ENABLED=false のときは作らない (600MB 級のダウンロードなので)。
+ensure_code_sandbox_image() {
+  [[ "${FS_CODE_SANDBOX_ENABLED:-false}" == "true" ]] || return 0
+  local image="${FS_CODE_SANDBOX_IMAGE:-rag-code-sandbox:1}"
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    log "Code sandbox image already present: $image"
+    return 0
+  fi
+  log "Building code sandbox image: $image"
+  docker build -t "$image" /opt/rag-system/deploy/code-sandbox
+}
+
 configure_authentik() {
   log "Configuring Authentik OIDC, LDAP provider, groups, role, and outpost"
   python3 /opt/rag-system/scripts/setup/configure_authentik.py
@@ -2554,6 +2579,7 @@ EOF
 support_services_async_job() {
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && { log "Skipping support services (AI node)"; return 0; }
   start_support_services
+  ensure_code_sandbox_image
 }
 
 authentik_async_job() {

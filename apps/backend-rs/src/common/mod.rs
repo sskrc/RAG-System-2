@@ -2,6 +2,7 @@ pub mod admin_groups;
 pub mod app_config;
 pub mod audit;
 pub mod backend_runtime;
+pub mod code_sandbox;
 pub mod config;
 pub mod embedding_native;
 pub mod env;

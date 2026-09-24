@@ -1,0 +1,459 @@
+//! Running model-written code in a throwaway container
+//! (chat-code-execution-2026-09-24.md).
+//!
+//! The backend runs as root and mounts the FUSE tree, so nothing the model
+//! writes may execute in this process or as this user. Every run goes to
+//! `docker run --rm` with the whole set of restrictions below; there is no
+//! "relaxed" path and no way for a caller to drop one of them, because a
+//! sandbox with an off switch per flag is not a sandbox.
+//!
+//! | flag | why |
+//! | --- | --- |
+//! | `--network none` | the internal API token is a skeleton key from any reachable port |
+//! | `--read-only` | the image's own files stay as built |
+//! | `--tmpfs /tmp` (sized) | the only writable place besides the output mount |
+//! | `--user 65534:65534` | `nobody`; the image is never entered as root |
+//! | `--cap-drop ALL`, `--security-opt no-new-privileges` | no capability is needed to run python |
+//! | `--pids-limit`, `--memory`, `--cpus` | a runaway loop costs one container, not the host |
+//!
+//! Input files are *copies* the caller already checked against the user's
+//! ACL, bind-mounted read-only. The container never sees the storage tree.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::process::Command;
+use uuid::Uuid;
+
+use crate::common::env::{env_opt_in, env_positive_u64, env_positive_usize, env_string};
+
+/// Where the code runs and what it may touch, all from settings.
+#[derive(Debug, Clone)]
+pub struct SandboxLimits {
+    pub image: String,
+    pub timeout: Duration,
+    pub memory_mb: u64,
+    pub cpus: String,
+    pub pids: u64,
+    pub tmpfs_mb: u64,
+    pub max_output_files: usize,
+    pub max_output_bytes: u64,
+    pub max_input_bytes: u64,
+}
+
+impl SandboxLimits {
+    pub fn from_env() -> Self {
+        Self {
+            image: env_string("FS_CODE_SANDBOX_IMAGE", "rag-code-sandbox:1"),
+            timeout: Duration::from_secs(
+                env_positive_u64("FS_CODE_SANDBOX_TIMEOUT_SECS", 30).min(600),
+            ),
+            memory_mb: env_positive_u64("FS_CODE_SANDBOX_MEMORY_MB", 1024),
+            cpus: sanitized_cpus(&env_string("FS_CODE_SANDBOX_CPUS", "1.0")),
+            pids: env_positive_u64("FS_CODE_SANDBOX_PIDS", 128),
+            tmpfs_mb: env_positive_u64("FS_CODE_SANDBOX_TMPFS_MB", 64),
+            max_output_files: env_positive_usize("FS_CODE_SANDBOX_MAX_OUTPUT_FILES", 8),
+            max_output_bytes: env_positive_u64("FS_CODE_SANDBOX_MAX_OUTPUT_BYTES", 8 * 1024 * 1024),
+            max_input_bytes: env_positive_u64(
+                "FS_CODE_SANDBOX_MAX_INPUT_BYTES",
+                32 * 1024 * 1024,
+            ),
+        }
+    }
+}
+
+/// Whether results may be written back into the user's storage at all.
+/// Off by default: the chat is useful without it, and a write is the one
+/// thing a sandbox escape would want.
+pub fn save_to_storage_enabled() -> bool {
+    env_opt_in("FS_CODE_SANDBOX_SAVE_ENABLED", false)
+}
+
+/// `--cpus` goes onto a command line, so it may only look like a number.
+/// Anything else falls back to one CPU rather than being passed through.
+fn sanitized_cpus(value: &str) -> String {
+    let trimmed = value.trim();
+    let shaped = !trimmed.is_empty()
+        && trimmed.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
+        && trimmed.chars().filter(|ch| *ch == '.').count() <= 1
+        && trimmed.parse::<f64>().map(|n| n > 0.0).unwrap_or(false);
+    if shaped {
+        trimmed.to_string()
+    } else {
+        "1.0".to_string()
+    }
+}
+
+/// One file the run left in `/workspace/out`.
+#[derive(Debug, Clone)]
+pub struct SandboxOutput {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub mime: String,
+}
+
+impl SandboxOutput {
+    pub fn is_image(&self) -> bool {
+        self.mime.starts_with("image/")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SandboxRun {
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    /// The run hit the wall clock and was killed.
+    pub timed_out: bool,
+    pub outputs: Vec<SandboxOutput>,
+    /// Files left behind that did not fit under the caps.
+    pub dropped_outputs: usize,
+    pub duration_ms: u128,
+}
+
+impl SandboxRun {
+    pub fn succeeded(&self) -> bool {
+        !self.timed_out && self.exit_code == Some(0)
+    }
+}
+
+/// A file to place in the container's read-only input directory.
+pub struct SandboxInput {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+const MAX_STREAM_CHARS: usize = 8_000;
+
+/// Text the model reads back, bounded so one `print` loop cannot eat the
+/// context window. Cutting from the end keeps the traceback, which is the
+/// part it needs to fix its own code.
+fn clamp_stream(raw: &[u8]) -> String {
+    let text = String::from_utf8_lossy(raw);
+    if text.chars().count() <= MAX_STREAM_CHARS {
+        return text.into_owned();
+    }
+    let tail: String = text
+        .chars()
+        .skip(text.chars().count() - MAX_STREAM_CHARS)
+        .collect();
+    format!("[先頭を省略しました]\n{tail}")
+}
+
+fn mime_for(name: &str) -> String {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        "txt" | "md" | "log" => "text/plain",
+        "html" | "htm" => "text/plain",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+/// A name that is safe as a file name on the host and in the UI. The code in
+/// the container chose it, so it is untrusted: no separators, no dotfiles,
+/// no empty result.
+fn safe_output_name(raw: &str) -> Option<String> {
+    let name = Path::new(raw).file_name()?.to_str()?;
+    if name.is_empty() || name.starts_with('.') || name.len() > 128 {
+        return None;
+    }
+    let ok = name
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ' '));
+    ok.then(|| name.to_string())
+}
+
+/// Is a usable docker and sandbox image actually here?
+///
+/// A missing image is reported rather than worked around: a tool that
+/// silently does nothing is worse than one that says it is not installed.
+pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
+    let docker = Command::new("docker")
+        .arg("version")
+        .arg("--format")
+        .arg("{{.Server.Version}}")
+        .stdin(Stdio::null())
+        .output()
+        .await;
+    match docker {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            return Err(format!(
+                "docker が使えません: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Err(error) => return Err(format!("docker を起動できません: {error}")),
+    }
+
+    let image = Command::new("docker")
+        .arg("image")
+        .arg("inspect")
+        .arg(&limits.image)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+    match image {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err(format!(
+            "サンドボックスのイメージ {} がありません。deploy/code-sandbox から docker build してください",
+            limits.image
+        )),
+    }
+}
+
+/// Run `code` with `inputs` available read-only, and collect what it left.
+pub async fn run_python(
+    code: &str,
+    inputs: &[SandboxInput],
+    limits: &SandboxLimits,
+) -> Result<SandboxRun, String> {
+    let run_id = Uuid::new_v4().simple().to_string();
+    let root = std::env::temp_dir().join(format!("rag-code-{run_id}"));
+    let in_dir = root.join("in");
+    let out_dir = root.join("out");
+    let guard = TempRoot(root.clone());
+
+    std::fs::create_dir_all(&in_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    // The container runs as 65534 and the backend as root, so the output
+    // mount has to be writable by everyone for the run to leave anything.
+    // It lives under a private per-run directory that is removed below.
+    set_world_writable(&out_dir)?;
+
+    std::fs::write(in_dir.join("__main__.py"), code)
+        .map_err(|e| format!("コードを書き出せません: {e}"))?;
+    for input in inputs {
+        let Some(name) = safe_output_name(&input.name) else {
+            continue;
+        };
+        if name == "__main__.py" {
+            continue;
+        }
+        std::fs::write(in_dir.join(&name), &input.bytes)
+            .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
+    }
+
+    let container = format!("rag-code-{run_id}");
+    let mut command = Command::new("docker");
+    command
+        .arg("run")
+        .arg("--rm")
+        .arg("--name")
+        .arg(&container)
+        .arg("--network")
+        .arg("none")
+        .arg("--read-only")
+        .arg("--user")
+        .arg("65534:65534")
+        .arg("--cap-drop")
+        .arg("ALL")
+        .arg("--security-opt")
+        .arg("no-new-privileges")
+        .arg("--pids-limit")
+        .arg(limits.pids.to_string())
+        .arg("--memory")
+        .arg(format!("{}m", limits.memory_mb))
+        // Without this docker lets the container swap without limit, which
+        // turns a memory cap into a disk-thrashing cap.
+        .arg("--memory-swap")
+        .arg(format!("{}m", limits.memory_mb))
+        .arg("--cpus")
+        .arg(&limits.cpus)
+        .arg("--tmpfs")
+        .arg(format!(
+            "/tmp:rw,noexec,nosuid,size={}m",
+            limits.tmpfs_mb
+        ))
+        .arg("--env")
+        .arg("HOME=/tmp")
+        .arg("--env")
+        .arg("MPLCONFIGDIR=/tmp/matplotlib")
+        .arg("--volume")
+        .arg(format!("{}:/workspace/in:ro", in_dir.display()))
+        .arg("--volume")
+        .arg(format!("{}:/workspace/out", out_dir.display()))
+        .arg("--workdir")
+        .arg("/workspace/out")
+        .arg(&limits.image)
+        .arg("python3")
+        .arg("/workspace/in/__main__.py")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let started = std::time::Instant::now();
+    let child = command
+        .spawn()
+        .map_err(|error| format!("docker を起動できません: {error}"))?;
+
+    let (output, timed_out) = match tokio::time::timeout(limits.timeout, child.wait_with_output())
+        .await
+    {
+        Ok(Ok(output)) => (Some(output), false),
+        Ok(Err(error)) => return Err(format!("実行に失敗しました: {error}")),
+        Err(_) => {
+            // `--rm` removes the container once the kill lands; the waiting
+            // task above is already gone with its pipes.
+            let _ = Command::new("docker")
+                .arg("kill")
+                .arg(&container)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+            (None, true)
+        }
+    };
+
+    let (exit_code, stdout, stderr) = match output.as_ref() {
+        Some(output) => (
+            output.status.code(),
+            clamp_stream(&output.stdout),
+            clamp_stream(&output.stderr),
+        ),
+        None => (None, String::new(), String::new()),
+    };
+
+    let (outputs, dropped_outputs) = collect_outputs(&out_dir, limits);
+    drop(guard);
+
+    Ok(SandboxRun {
+        exit_code,
+        stdout,
+        stderr,
+        timed_out,
+        outputs,
+        dropped_outputs,
+        duration_ms: started.elapsed().as_millis(),
+    })
+}
+
+/// Read back what the run left, newest names first is not useful here, so
+/// the order is the directory's own, sorted for a stable answer.
+fn collect_outputs(out_dir: &Path, limits: &SandboxLimits) -> (Vec<SandboxOutput>, usize) {
+    let Ok(entries) = std::fs::read_dir(out_dir) else {
+        return (Vec::new(), 0);
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect();
+    files.sort();
+
+    let mut outputs = Vec::new();
+    let mut dropped = 0usize;
+    let mut total: u64 = 0;
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            dropped += 1;
+            continue;
+        };
+        let Some(name) = safe_output_name(name) else {
+            dropped += 1;
+            continue;
+        };
+        if outputs.len() >= limits.max_output_files {
+            dropped += 1;
+            continue;
+        }
+        let size = path.metadata().map(|meta| meta.len()).unwrap_or(0);
+        if size == 0 || total.saturating_add(size) > limits.max_output_bytes {
+            dropped += 1;
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            dropped += 1;
+            continue;
+        };
+        total = total.saturating_add(bytes.len() as u64);
+        let mime = mime_for(&name);
+        outputs.push(SandboxOutput { name, bytes, mime });
+    }
+    (outputs, dropped)
+}
+
+#[cfg(unix)]
+fn set_world_writable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777))
+        .map_err(|e| format!("出力ディレクトリの権限を設定できません: {e}"))
+}
+
+#[cfg(not(unix))]
+fn set_world_writable(_path: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// Removes the run's directory whatever happens on the way out.
+struct TempRoot(PathBuf);
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpus_must_look_like_a_number() {
+        assert_eq!(sanitized_cpus("2"), "2");
+        assert_eq!(sanitized_cpus(" 0.5 "), "0.5");
+        assert_eq!(sanitized_cpus("1.0 --privileged"), "1.0");
+        assert_eq!(sanitized_cpus("--privileged"), "1.0");
+        assert_eq!(sanitized_cpus(""), "1.0");
+        assert_eq!(sanitized_cpus("0"), "1.0");
+        assert_eq!(sanitized_cpus("1.2.3"), "1.0");
+    }
+
+    #[test]
+    fn output_names_cannot_escape_their_directory() {
+        assert_eq!(safe_output_name("chart.png").as_deref(), Some("chart.png"));
+        assert_eq!(safe_output_name("../../etc/passwd").as_deref(), Some("passwd"));
+        assert_eq!(safe_output_name("/etc/shadow").as_deref(), Some("shadow"));
+        assert!(safe_output_name(".hidden").is_none());
+        assert!(safe_output_name("").is_none());
+        assert!(safe_output_name("a;rm -rf /.png").is_none());
+    }
+
+    #[test]
+    fn streams_are_cut_from_the_front_so_the_traceback_survives() {
+        let long = "x".repeat(MAX_STREAM_CHARS + 100);
+        let clamped = clamp_stream(long.as_bytes());
+        assert!(clamped.starts_with("[先頭を省略しました]"));
+        assert!(clamped.chars().count() <= MAX_STREAM_CHARS + 32);
+
+        let short = clamp_stream(b"Traceback (most recent call last)");
+        assert_eq!(short, "Traceback (most recent call last)");
+    }
+
+    #[test]
+    fn images_are_recognised_by_extension() {
+        assert_eq!(mime_for("a.png"), "image/png");
+        assert_eq!(mime_for("a.SVG"), "image/svg+xml");
+        assert_eq!(mime_for("a.bin"), "application/octet-stream");
+        // An HTML artefact is handed back as text: it must never be served
+        // back to a browser as a page.
+        assert_eq!(mime_for("a.html"), "text/plain");
+    }
+}

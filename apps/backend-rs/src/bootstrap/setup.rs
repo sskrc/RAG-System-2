@@ -75,6 +75,7 @@ pub struct SetupPayload {
     pub image_upscale_enabled: bool,
     #[serde(default = "default_true")]
     pub ai_chat_full_access_enabled: bool,
+    pub code_sandbox_enabled: bool,
     pub api_port: u16,
     pub ai_processing_enabled: bool,
     pub image_ai_processing_enabled: bool,
@@ -288,6 +289,7 @@ struct SetupDefaultsResponse {
     media_conversion_enabled: bool,
     image_upscale_enabled: bool,
     ai_chat_full_access_enabled: bool,
+    code_sandbox_enabled: bool,
     api_port: u16,
     ai_processing_enabled: bool,
     image_ai_processing_enabled: bool,
@@ -363,6 +365,7 @@ async fn get_setup_defaults() -> impl IntoResponse {
         media_conversion_enabled: cfg.media_conversion_enabled.unwrap_or(true),
         image_upscale_enabled: cfg.image_upscale_enabled.unwrap_or(true),
         ai_chat_full_access_enabled: cfg.ai_chat_full_access_enabled.unwrap_or(true),
+        code_sandbox_enabled: cfg.code_sandbox_enabled.unwrap_or(false),
         api_port: cfg.api_port.unwrap_or(3000),
         ai_processing_enabled: cfg.ai_processing_enabled.unwrap_or(true),
         image_ai_processing_enabled: cfg.image_ai_processing_enabled.unwrap_or(true),

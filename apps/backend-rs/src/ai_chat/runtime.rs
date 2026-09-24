@@ -309,6 +309,7 @@ pub(super) async fn run_chat_request(
                     &approval,
                     &tx,
                     &mut ctx,
+                    turn.as_ref(),
                 )
                 .await
             };
@@ -552,6 +553,10 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
         }
         result.raw = None;
     } else if tool_name != "present_files"
+        // run_code's content is what the panel shows -- the stdout and the
+        // traceback. Folding it into a 900-character summary would leave the
+        // user with "正常終了" and nothing to read.
+        && tool_name != "run_code"
         && !tool_name.starts_with("ffmpeg")
         && !tool_name.starts_with("yt_dlp_download")
     {
@@ -696,6 +701,17 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
             "save_to_storage",
         ],
         "present_files" => &["path", "paths", "target", "targets", "note", "description"],
+        "run_code" => &[
+            "code",
+            "source",
+            "script",
+            "python",
+            "input_files",
+            "inputs",
+            "files",
+            "save_outputs",
+            "output_parent_path",
+        ],
         _ => return None,
     };
     let parts = keys

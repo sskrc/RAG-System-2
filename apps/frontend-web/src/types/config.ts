@@ -95,6 +95,7 @@ export interface UnifiedConfig {
   media_conversion_enabled: boolean;
   image_upscale_enabled: boolean;
   ai_chat_full_access_enabled: boolean;
+  code_sandbox_enabled: boolean;
   api_port: number;
   ai_processing_enabled: boolean;
   image_ai_processing_enabled: boolean;
@@ -154,6 +155,7 @@ export interface ShellConfig {
   media_conversion_enabled: boolean;
   image_upscale_enabled: boolean;
   ai_chat_full_access_enabled: boolean;
+  code_sandbox_enabled: boolean;
   has_object_backend: boolean;
 }
 
@@ -178,6 +180,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   media_conversion_enabled: true,
   image_upscale_enabled: true,
   ai_chat_full_access_enabled: true,
+  code_sandbox_enabled: false,
   api_port: 3000,
   ai_processing_enabled: true,
   image_ai_processing_enabled: true,
@@ -255,6 +258,7 @@ export const defaultShellConfig = (lang: string): ShellConfig => ({
   media_conversion_enabled: true,
   image_upscale_enabled: true,
   ai_chat_full_access_enabled: true,
+  code_sandbox_enabled: false,
   has_object_backend: true,
 });
 

@@ -25,6 +25,10 @@ pub struct AppConfig {
     pub media_conversion_enabled: bool,
     pub image_upscale_enabled: bool,
     pub ai_chat_full_access_enabled: bool,
+    /// `run_code`: model-written Python in a throwaway container
+    /// (chat-code-execution-2026-09-24.md). Off unless an admin turns it on.
+    #[serde(default)]
+    pub code_sandbox_enabled: bool,
     pub ai_processing_enabled: bool,
     pub image_ai_processing_enabled: bool,
     pub yomitoku_ocr_enabled: bool,
@@ -83,6 +87,7 @@ impl Default for AppConfig {
             media_conversion_enabled: true,
             image_upscale_enabled: true,
             ai_chat_full_access_enabled: true,
+            code_sandbox_enabled: false,
             ai_processing_enabled: true,
             image_ai_processing_enabled: true,
             yomitoku_ocr_enabled: true,

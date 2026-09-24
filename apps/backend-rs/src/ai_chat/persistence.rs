@@ -120,7 +120,7 @@ fn attachment_kind(att: &ChatAttachment) -> &'static str {
 
 /// Write one attachment's bytes into every pool that has a directory for the
 /// session. Returns false when nothing could be written.
-async fn write_attachment_bytes(
+pub(super) async fn write_attachment_bytes(
     state: &ApiState,
     session_id: &str,
     attachment_id: &str,

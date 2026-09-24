@@ -211,8 +211,23 @@ pub(super) async fn dispatch_tool(
     step: usize,
     selected_parent_path: &str,
     chat_model_id: Option<&str>,
+    // `run_code` files its pictures under the turn's assistant message, so
+    // they survive a reload instead of living in the event stream.
+    turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     match call.name.as_str() {
+        "run_code" => {
+            run_code_impl(
+                state,
+                uid,
+                call,
+                step,
+                selected_parent_path,
+                chat_model_id,
+                turn,
+            )
+            .await
+        }
         "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
         "search_files" => {
             let query = field_str_any(

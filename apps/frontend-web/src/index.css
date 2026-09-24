@@ -4965,6 +4965,62 @@ input:checked+.slider:before {
   color: var(--text-muted);
 }
 
+/* run_code: the Python that ran, what it printed, and the pictures it left
+   (chat-code-execution-2026-09-24.md). Same frame as .chat-diff -- the only
+   difference is that output wraps: a traceback line is long and has no
+   column structure worth preserving, while the source does. */
+.chat-code-source,
+.chat-code-output {
+  margin: 0;
+  padding: var(--space-4);
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--code-bg);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.chat-code-source {
+  white-space: pre;
+}
+
+.chat-code-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-code-figures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.chat-code-figure {
+  display: block;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  overflow: hidden;
+}
+
+.chat-code-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chat-code-figure-caption {
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 /* The model's checklist (`todo_write`). */
 .chat-todo {
   display: flex;

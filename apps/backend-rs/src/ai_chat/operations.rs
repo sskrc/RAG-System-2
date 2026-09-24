@@ -906,6 +906,7 @@ pub(super) async fn execute_pending_operation(
             execute_yt_dlp_operation(state, uid, operation).await
         }
         "mcp_call" => execute_mcp_operation(operation).await,
+        "code_sandbox_save" => execute_code_sandbox_save(state, uid, operation).await,
         _ => Err(format!("unsupported operation kind: {kind}")),
     }
 }
