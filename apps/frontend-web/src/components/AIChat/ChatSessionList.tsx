@@ -23,7 +23,8 @@ interface ChatSessionListProps {
     onNew: () => void;
     onRename: (id: string, title: string) => void;
     onTogglePin: (id: string, pinned: boolean) => void;
-    /** Called once the user has confirmed in the dialog this list owns. */
+    /** Called once the user has confirmed in the dialog this list owns, or
+        straight away on Shift+click. */
     onDelete: (id: string) => void;
 }
 
@@ -173,9 +174,13 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                                             <button
                                                 type="button"
                                                 className="ui-icon-button ui-icon-button--danger"
-                                                onClick={() => setPendingDelete(session)}
+                                                // Shift skips the dialog, like Shift+Delete in the explorer.
+                                                onClick={(event) => {
+                                                    if (event.shiftKey) onDelete(session.id);
+                                                    else setPendingDelete(session);
+                                                }}
                                                 aria-label={t('chat.sessions.delete')}
-                                                title={t('chat.sessions.delete')}
+                                                title={t('chat.sessions.deleteHint')}
                                             >
                                                 <Trash2 size={14} />
                                             </button>

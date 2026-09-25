@@ -21,3 +21,8 @@
 - `ChatSessionList.tsx` — ゴミ箱で削除対象を覚え、共通の `ConfirmDialog` を開く。
   会話名 (空なら「無題の会話」) と「元に戻せません」を出し、確定したときだけ `onDelete` を呼ぶ
 - `AIChat.tsx` — `handleDeleteConversation` から `window.confirm` を外した (確認は一覧側の責務)
+
+## 追記: Shift+クリックは確認なしで削除
+
+エクスプローラーの Shift+Delete (完全に削除、確認なし) に揃え、一覧のゴミ箱を Shift+クリックしたときは
+ダイアログを出さずに `onDelete` を呼ぶ。ツールチップは `chat.sessions.deleteHint` で操作を案内する。

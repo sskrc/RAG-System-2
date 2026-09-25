@@ -1781,6 +1781,7 @@
             "unpin": "Unpin",
             "delete": "Delete this conversation",
             "deleteConfirm": "This conversation will be deleted. This cannot be undone.",
+            "deleteHint": "Delete this conversation (Shift+click to skip the confirmation)",
             "open": "Conversation list",
             "loadFailed": "Could not load the conversation",
             "busy": "This conversation is already answering"
