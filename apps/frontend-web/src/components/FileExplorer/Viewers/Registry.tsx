@@ -125,6 +125,7 @@ const EdaSchematicPreview = React.lazy(() => import('./Specialized/EdaSchematicP
 const VcdPreview = React.lazy(() => import('./Specialized/VcdPreview'));
 const FitsPreview = React.lazy(() => import('./Specialized/FitsPreview'));
 const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePreview'));
+const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -369,6 +370,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('touchstone'),
         test: (name) => utils.isTouchstoneFile(name),
         component: TouchstonePreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'nifti',
+        extensions: [...fromKinds('nifti'), 'gz'],
+        test: (name) => utils.isNiftiFile(name),
+        component: NiftiPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

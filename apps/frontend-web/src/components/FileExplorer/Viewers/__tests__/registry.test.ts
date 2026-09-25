@@ -38,6 +38,7 @@ describe('viewer registry index', () => {
         const names = [
             'a.tar.gz',
             'a.tar.bz2',
+            'brain.nii.gz',
             'book.fb2.zip',
             'm.onnx.data',
             'm.ort.onnx',
@@ -63,6 +64,11 @@ describe('viewer registry index', () => {
                 linearScan('clip.webm', meta)?.id ?? null
             );
         }
+    });
+
+    it('opens .nii.gz as a NIfTI volume, not a single gzipped file', () => {
+        expect(findViewer('brain.nii.gz')?.id).toBe('nifti');
+        expect(findViewer('notes.txt.gz')?.id).toBe('gzip');
     });
 
     it('returns nothing for a file no viewer claims', () => {
@@ -91,6 +97,7 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
+            "gz: nifti > gzip",
             "ogg: audio-analysis > video-native",
             "webm: audio-analysis > video-native",
             "x3d: x3d > 3d",
