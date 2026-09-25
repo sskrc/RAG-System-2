@@ -1,0 +1,44 @@
+LOCUS       SYN0001                  120 bp    DNA     circular SYN 25-SEP-2026
+DEFINITION  Synthetic test construct with a split gene on the minus strand,
+            used by the viewer tests.
+ACCESSION   SYN0001
+VERSION     SYN0001.2
+KEYWORDS    .
+SOURCE      synthetic construct
+  ORGANISM  synthetic construct
+            other sequences; artificial sequences.
+FEATURES             Location/Qualifiers
+     source          1..120
+                     /organism="synthetic construct"
+                     /mol_type="other DNA"
+     gene            complement(join(10..30,
+                     40..60))
+                     /gene="abcX"
+     CDS             complement(join(10..30,40..60))
+                     /gene="abcX"
+                     /product="test ""quoted"" protein"
+                     /codon_start=1
+                     /translation="MKRSTVWYHHQQ
+                     NNKK"
+     misc_feature    <1..>9
+                     /note="partial at both ends of a long note that wraps
+                     onto a second line"
+     repeat_region   order(70..75,80..85)
+     misc_feature    SYN0002.1:5..10
+     regulatory      100^101
+                     /regulatory_class="promoter"
+                     /pseudo
+ORIGIN      
+        1 atgaaacgca gcacggtgtg gtatcatcat cagcagaaca acaaaaaata aggcggccgc
+       61 ttaattaagg ccggccgtta acgcgtacgc gtcgacgata tcgaattcgg atccgaattc
+//
+LOCUS       SYNPROT                   12 aa            linear   SYN 25-SEP-2026
+DEFINITION  A short protein record.
+ACCESSION   SYNPROT
+VERSION     SYNPROT.1
+FEATURES             Location/Qualifiers
+     Protein         1..12
+                     /product="tiny"
+ORIGIN
+        1 mkrstvwyhh qq
+//

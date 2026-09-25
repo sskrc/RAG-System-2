@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | 1 | VCD | `VcdPreview` — 信号ツリー + 波形 (時間軸のズーム・カーソル値) | ✅ |
 | 2 | PDB / mmCIF / SDF / MOL / MOL2 / PQR / GRO | `MoleculePreview` — three.js 球棒 / 空間充填 / 線、鎖・残基の一覧 | ✅ |
-| 3 | FASTA / FASTQ / GenBank | `SequencePreview` — レコード一覧・統計 (長さ / GC / N50)・塩基着色・品質グラフ・特徴 | |
+| 3 | FASTA / FASTQ / GenBank | `SequencePreview` — レコード一覧・統計 (長さ / GC / N50)・塩基着色・品質グラフ・特徴 | ✅ |
 | 4 | FITS | `FitsPreview` — 画像 (伸張 linear/log/sqrt/asinh、パーセンタイル切り) + HDU ヘッダ表 | ✅ |
 | 5 | NIfTI | `NiftiPreview` — 3 断面 + スライダー + 窓調整 + ヘッダ | ✅ |
 | 6 | Touchstone | `TouchstonePreview` — |S| dB / 位相グラフ + スミスチャート + 表 | ✅ |

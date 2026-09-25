@@ -129,6 +129,7 @@ const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
+const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -421,6 +422,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('pcap'),
         test: (name) => utils.isPcapFile(name),
         component: PcapPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'sequence',
+        extensions: fromKinds('bioSequence'),
+        test: (name) => utils.isBioSequenceFile(name),
+        component: SequencePreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
