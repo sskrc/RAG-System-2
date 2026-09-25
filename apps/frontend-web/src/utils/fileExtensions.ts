@@ -196,8 +196,9 @@ export const FILE_KIND_EXTENSIONS = {
     fits: ['fits', 'fts'],
     // NIfTI brain volumes. `.nii.gz` is a compound suffix, so isNiftiFile adds it.
     nifti: ['nii'],
-    // Touchstone S-parameters: `.sNp` for N ports.
-    touchstone: ['s1p', 's2p', 's3p', 's4p', 's5p', 's6p', 's7p', 's8p', 'snp'],
+    // Touchstone S-parameters: `.sNp` for N ports. Not `.s5p`, which is a
+    // Synthesizer V project in `vocaloid` above.
+    touchstone: ['s1p', 's2p', 's3p', 's4p', 's6p', 's7p', 's8p', 'snp'],
     // Packet captures (libpcap / pcapng).
     pcap: ['pcap', 'pcapng', 'cap'],
     // European Data Format biosignals. `.bdf` is also a bitmap font; the

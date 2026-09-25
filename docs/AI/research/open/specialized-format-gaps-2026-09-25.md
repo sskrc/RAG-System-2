@@ -29,7 +29,7 @@
 | 生命情報 | FASTA / FASTQ / GenBank | `fasta` `fa` `fna` `faa` `ffn` `fas` `fastq` `fq` `gb` `gbk` | 不可 | テキスト。配列、品質値 (Phred+33)、アノテーション (`FEATURES`) |
 | 天文 | FITS | `fits` `fts` | 不可 | 2880 バイト単位のヘッダカード + ビッグエンディアンの画素 (BITPIX 8/16/32/64/-32/-64、BSCALE/BZERO) |
 | 脳画像 | NIfTI-1 / -2 | `nii` `nii.gz` | 不可 (`.nii.gz` は gzip として中身 1 個を見せるだけ) | 348 / 540 バイトのヘッダ + ボクセル。`sform`/`qform` で向き |
-| RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`snp`) | 不可 | テキスト。`# GHz S MA R 50` のオプション行 + 周波数ごとの S パラメータ |
+| RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`s5p` を除く) と `snp` | 不可 | テキスト。`# GHz S MA R 50` のオプション行 + 周波数ごとの S パラメータ |
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | 不可 | libpcap / pcapng ブロック。Wireshark / tcpdump の保存形式 |
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | 不可 | 256 バイトの ASCII ヘッダ + 信号ごとヘッダ + 16bit (BDF は 24bit) のデータレコード。EEG / PSG の標準 |
 
@@ -43,6 +43,7 @@
 - `nii.gz` … 複合拡張子。`isGzipFile` が `.tar.gz` と同じく除外する必要がある (`extensionOf` は `gz` を返す)
 - `pdb` … Microsoft の PDB (デバッグシンボル、バイナリ) と同じ拡張子。内容で判別し、PDB 形式の行
   (`HEADER` `ATOM` `HETATM` …) が無ければバイナリ告知に落とす
+- `s5p` … Synthesizer V のプロジェクト (`vocaloid`) が持っている。5 ポートの Touchstone は稀なので取らない
 - `bdf` … Glyph Bitmap Distribution Format (フォントのテキスト、`STARTFONT` で始まる) と同じ。先頭が
   `\xffBIOSEMI` でなければ EDF 系ではないと告げる
 - `cif` … mmCIF (`_atom_site.Cartn_x`) と小分子 CIF (`_atom_site_fract_x` + 格子定数) の 2 種がある。どちらも読める

@@ -1,0 +1,20 @@
+! Touchstone 2.0 sample (synthetic)
+[Version] 2.0
+# MHz S RI R 50
+[Number of Ports] 2
+[Two-Port Data Order] 12_21
+[Number of Frequencies] 2
+[Number of Noise Frequencies] 1
+[Reference]
+50 75
+[Matrix Format] Full
+[Begin Information]
+this block is free text 1 2 3
+[End Information]
+[Network Data]
+100  0.1 0.0  0.2 0.0  0.3 0.0  0.4 0.0
+200  0.1 0.1  0.2 0.1
+     0.3 0.1  0.4 0.1
+[Noise Data]
+100  1.5 0.5 45 15
+[End]

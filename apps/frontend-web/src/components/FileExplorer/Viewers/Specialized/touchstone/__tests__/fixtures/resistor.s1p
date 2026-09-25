@@ -1,0 +1,8 @@
+! Synthetic 1-port: a 25 ohm resistor against 50 ohm
+! created for the viewer tests
+# MHz S RI R 50
+100   -0.333333 0.0
+200   -0.333333 0.0
+300   -0.333333 0.0
+400   -0.333333 0.0
+500   -0.333333 0.0
