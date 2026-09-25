@@ -12,12 +12,20 @@
 掘る。つまりディレクトリは「このビューアには読み解くべきロジックが別にある」
 という印であって、ジャンル分けではない。
 
-現状これに当てはまるのは 2 つだけで、どちらも基準どおり:
+現状これに当てはまるのは次のもので、どれも基準どおり:
 
 | ディレクトリ | 中身 | 使うビューア |
 |---|---|---|
 | `ic/` | KiCad / EAGLE / GDSII / xschem のパーサと描画 (17 モジュール) | `EcadPreview` `EdaSchematicPreview` `IcLayoutPreview` `XschemPreview` |
 | `vensim/` | `.mdl` のモデル解析・シミュレーション・描画 (3 モジュール) | `VensimPreview` |
+| `vcd/` | VCD の解析・値の書式・波形描画 | `VcdPreview` |
+| `molecule/` | 分子構造 7 形式のパーサ・結合推定・three.js シーン | `MoleculePreview` |
+| `sequence/` | FASTA / FASTQ / GenBank のパーサ・配列演算・統計 | `SequencePreview` |
+| `fits/` | FITS の HDU・画像復号・伸張・WCS・表 | `FitsPreview` |
+| `nifti/` | NIfTI のヘッダ・gzip 展開・向き・断面描画 | `NiftiPreview` |
+| `touchstone/` | Touchstone のパーサ・複素行列・派生量・グラフ | `TouchstonePreview` |
+| `pcap/` | pcap / pcapng の索引・プロトコル解析・フィルタ・統計 | `PcapPreview` |
+| `edf/` | EDF 系のパーサ・時間窓の復号・フィルタ・描画 | `EdfPreview` |
 
 複数のビューアが同じディレクトリを共有するのは構わない (`ic/` が 4 つから
 使われているように)。逆に、補助モジュールが 1 つもないビューアに

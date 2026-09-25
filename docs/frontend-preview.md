@@ -174,6 +174,25 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 ---
 
+## 科学・工学の専門形式
+
+どれもブラウザ内で完結する (バックエンド処理なし)。拡張子が他の形式と重なるものは中身を見て判別し、違えばその旨を表示します。
+
+| 分野 | 形式 | 拡張子 | 機能 |
+| --- | --- | --- | --- |
+| デジタル回路 | VCD (Value Change Dump) | `vcd` | iverilog / Verilator / GHDL などの波形。スコープ別の信号ツリー、バスの値表示 (16 / 2 / 10 進・符号付き)、x / z の色分け、時間軸ズーム・パン、カーソル位置の値一覧 |
+| 化学・構造生物 | PDB / mmCIF / 小分子 CIF / SDF / MOL / MOL2 / PQR / GRO | `pdb` `ent` `cif` `mmcif` `sdf` `mol` `mol2` `pqr` `gro` | 分子を **3D 表示** (球棒 / 空間充填 / スティック / 線)。元素・鎖・残基・B 因子の色分け、結合の自動推定、モデル / SDF レコード切替と SDF の属性、原子クリックで情報、結晶は単位格子を表示 |
+| 生命情報 | FASTA / FASTQ / GenBank | `fasta` `fa` `fna` `faa` `ffn` `frn` `fas` `fastq` `fq` `gb` `gbk` `genbank` | レコード一覧と統計 (N50 / GC / 組成 / 長さ分布)、塩基着色の配列表示、相補鎖・6 フレーム翻訳、IUPAC モチーフ検索、FASTQ の位置別品質、GenBank の特徴マップと表 |
+| 天文 | FITS | `fits` `fts` | 画像 (zscale / パーセンタイル切り、linear / log / sqrt / asinh / 平坦化、カラーマップ、キューブの面送り)、TAN の WCS で赤経・赤緯を表示、ヘッダ表、BINTABLE / TABLE |
+| 脳画像 | NIfTI-1 / NIfTI-2 | `nii` `nii.gz` | 軸位・冠状・矢状の **3 断面**を連動カーソルで表示。sform / qform から向きを合わせ、窓調整・カラーマップ・4D の時間送り・ヘッダ情報 |
+| RF・高周波 | Touchstone | `s1p` 〜 `s8p` (`s5p` を除く) `snp` | \|S\| dB・位相・群遅延・安定係数のグラフ、**スミスチャート** (Z = R + jX / VSWR の読み取り)、表 |
+| ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |
+| 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |
+
+`.xyz` (点群として 3D ビューアへ)、`.fit` (Garmin FIT)、`.s5p` (Synthesizer V) は既存の形式が優先されます。
+
+---
+
 ## アーカイブ・エミュレータ
 
 | 形式 | 拡張子 | 機能 |
