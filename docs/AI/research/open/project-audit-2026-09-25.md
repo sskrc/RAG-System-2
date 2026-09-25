@@ -1,9 +1,9 @@
 # プロジェクト全体の監査 (2026-09-25)
 
 main (3013565) のコミット済みのコードを領域ごとに読み、見つけた不具合を**別のエージェントがコードを読み直して確かめた**。
-ここに載せたのは確かめられたもの (confirmed) だけで、検証した候補 156 件のうち反証されたものは 0 件だった
-(重複 3 組は 1 件にまとめ、既に記録済みだった 2 件は末尾に分けた)。critical はすべて、さらに手でもコードを読んで確かめた。
-PA-38 と PA-39 は、別エージェントの検証の代わりに手で確かめた。調べただけで、まだ何も直していない。
+ここに載せたのは確かめられたもの (confirmed) だけで、検証した候補 190 件のうち反証されたものは 0 件だった
+(重複 4 組は 1 件にまとめ、既に記録済みだった 2 件は末尾に分けた)。critical はすべて、さらに手でもコードを読んで確かめた。
+PA-38・PA-39・PA-152・PA-153 は、別エージェントの検証の代わりに手で確かめた。調べただけで、まだ何も直していない。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
 
@@ -11,10 +11,10 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 5 | 保存型 XSS が 4 経路 (PA-1 〜 PA-4)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5) |
-| high | 36 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする |
-| medium | 68 | 端のケースの誤動作、資源リーク、async 文脈での同期処理 |
-| low | 42 | 小さな不具合 |
+| critical | 7 | 保存型 XSS が 5 経路 (PA-1 〜 PA-4、電子書籍ビューア PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5) |
+| high | 41 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする |
+| medium | 86 | 端のケースの誤動作、資源リーク、async 文脈での同期処理 |
+| low | 51 | 小さな不具合 |
 | CI | 2 | main の CI が 12 日間通っていない (CI-1)、cargo audit の脆弱性 5 件 (CI-2) |
 
 severity の基準:
@@ -31,8 +31,10 @@ severity の基準:
 - **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていない。** `inline_content_guard_headers` (files.rs) を通る経路だけが `CSP: sandbox` で守られていて、
   アーカイブ内エントリの取り出し (PA-1)・公開ディレクトリの index.html (PA-3)・WebDAV の GET (PA-4) はそれを通らない。
   判定の関数そのものも `+xml` 系を見落とす (PA-2)。Caddy のグローバルヘッダに CSP は無いので、どれも素通りになる。
+  フロントでも、電子書籍ビューア (PA-153) と Graphviz (PA-39) が信頼できない内容をアプリのオリジンで動かす。
 - **認可は各ハンドラが手で呼ぶ規約で、Web の REST 側にある検査が別の入口に無い。** 写真の人物・人物グループ・類似グループ・イベント SSE、
   WebDAV の PROPPATCH、FUSE の removexattr と chown、再帰削除・再帰 ACL、AI チャットの ffmpeg 出力先・写真の人物解決がこの形をしている。
+  「読めるなら許す」で通している操作もある: 公開ページの発行 (PA-152)、共有リンクの一覧 (他人のトークンが返る、PA-155)。
 - **上書きが原子的でない。** `replace_file_contents` (PA-30) が既存 blob をその場で切り詰めて書き直し、WebDAV・WOPI・エディタの保存が全部ここを通る。
   上書きアップロード (PA-44)・WebDAV PUT (PA-45) も、新しい内容が揃う前に古い内容を消す。
 - **ワーカーが「失敗」「SKIP」と「空の成功」を区別しない。** 顔の子タスクが失敗すると手動の顔修正ごと空で上書きする (PA-24)、
@@ -45,15 +47,15 @@ severity の基準:
 
 - `apps/backend-rs` のほぼ全域 (api / ai_chat / stores / vfs / storage / workers / common の設定・外部接続)
 - フロントのファイルエクスプローラー本体・プレビュー overlay・詳細パネル・モーダル
+- フロントの文書 / メール / HTML 系ビューア (保存型 XSS の観点)
 - フロントのコード系ビューア・Markdown・AI チャットの表示・共有ページ (XSS の観点)
+- 構築スクリプト (async-setup.sh・Caddy・systemd) と運用スクリプト
 - バックエンド全ルートの認可 (横断)
 - Python ai-worker と Flutter モバイルアプリ
 - バックエンド共通のメディア処理 (PE / EXIF / サムネ / 動画フレーム)
 
 **監査していない** (次に見る候補):
 
-- フロントの文書 / メール / HTML 系ビューア (保存型 XSS の観点) (監査中。検証が済んだら追記する)
-- 構築スクリプト (async-setup.sh・Caddy・systemd) と運用スクリプト (監査中。検証が済んだら追記する)
 - フロントのビューアのうち、音声・動画・EDA / CAD・3D / 地図 / 医用 (資源リークと巨大入力の観点)
 - 写真 UI (`components/Photos/`)、AI チャット UI の状態管理 (SSE・会話切替)、アプリシェル・ショートカット・テーマ・設定 UI
 - 横断観点: 非同期・並行性 (async 文脈の同期処理、ロック)、フロント ↔ バックエンドの API 契約、プロジェクト規約の違反、文書とコードのずれ
@@ -99,7 +101,7 @@ yanked が aes 0.9.0 / spin 0.9.8。`apps/backend-rs/.cargo/audit.toml` の除�
 
 ---
 
-## critical (5 件)
+## critical (7 件)
 
 ### PA-1. アーカイブ内エントリの抽出応答に CSP sandbox が付かず、公開共有経由で保存型 XSS になる
 
@@ -143,8 +145,28 @@ run_code の実行ディレクトリ (work_dir) は 0o777 で作られ (set_worl
 
 **補足**: run_code は既定で無効。管理画面で有効にした時点で一般ユーザー全員が使える。rag-backend.service に User= が無く、収集処理は root で動く。
 
+### PA-152. 公開ページの発行が「読めるだけ」で通り、配信側は配下を無検査で辿るため、一般ユーザーが ROOT を発行して全ユーザーのファイルを認証なしで読める
 
-## high (36 件)
+場所: [pages.rs:103](../../../../apps/backend-rs/src/api/pages.rs#L103)
+
+publish_page (POST /api/v1/internal/pages、ブラウザからは /api/fs/pages) は対象 inode に check_visible しか要求しない。check_visible はゴースト可視 (子孫に見えるものがあるディレクトリは見える) を含むため、ROOT_INODE=1 は自分のファイルを 1 つでも持つ全ユーザーに可視で、他人のホームなど『自分の共有先を含むだけのディレクトリ』も可視になる。一方 serve_page (GET /pages/*path、auth_middleware の外で認証なし) は、ディレクトリ発行なら残りのパスを state.metadata.lookup で辿るだけで各段に可視性検査が一切なく (312 行)、index.html の配信・ディレクトリ一覧 (365 行 get_children_metadata を無フィルタで全件) もそのまま返す。発行者 (page.owner_uid) が今もその inode を見られるかも確認しない。共有リンク (create_share) が Inode::can_write を要求し、配信側が share_scope で created_by の可視性を各段で検査しているのと比べて、公開ページだけ認可が丸ごと抜けている。さらに 109 行の衝突判定は『同じ slug で別 inode』しか拒まず、upsert_page は INSERT OR REPLACE なので、同じ slug・同じ inode で再発行すると他人のページの owner_uid・password_hash・expires_at を差し替えられる (パスワード除去と、元の所有者の unpublish 不能化)。list_pages (227 行) も認証ユーザーなら全員の slug を無条件に返す。
+
+**起きること**: 一般ユーザー B (管理者ではない) が POST /api/fs/pages {"slug":"x","inode_id":1} を送る → ROOT はゴースト可視なので 200。以後だれでも (未ログインでも) GET /pages/x/ で ROOT のディレクトリ一覧 (全ユーザーのトップフォルダ名) が見え、GET /pages/x/alice/private/tax.pdf のように辿れば他ユーザーの非公開ファイルの中身をそのまま取得できる。ROOT でなくても、A が /A/proj だけを B に共有していれば /A はゴースト可視なので、B は /A を発行して A の全ファイルを公開できる。また A がパスワード付きで発行したページ (slug=doc, inode=X) を X を読める B が {slug:doc, inode_id:X, password:null} で再発行すると、パスワードが外れ owner が B になり、A は 403 で取り下げられない。
+
+**補足**: 発行 (publish_page) は読めるだけで通り、配信 (serve_page) は認証なしで配下を無検査に辿る。同じ slug・同じ inode で再発行すると INSERT OR REPLACE で他人のページの owner とパスワードも差し替えられる。
+
+### PA-153. MOBI / AZW / AZW3 / FB2 のプレビュー (foliate-js) で本文のスクリプトがアプリと同じオリジンで動く (保存型 XSS、共有リンク経由でも可)
+
+場所: [EbookPreview.tsx:78](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EbookPreview.tsx#L78)
+
+EbookPreview はアップロードされたファイルをそのまま foliate-js の <foliate-view> に open() させている。foliate-js 1.0.1 は各セクションの HTML を DOMParser → XMLSerializer で再直列化するだけ (script も on* も除去しない) で、アプリのオリジンで URL.createObjectURL した blob: URL を sandbox="allow-same-origin allow-scripts" の iframe に読み込む。blob: は作成元オリジンを継承し、allow-same-origin と allow-scripts の併用で sandbox は無効化されるので、本文中の <script> や <img onerror> はアプリと同一オリジンで実行され、parent の DOM と Cookie 付き /api 呼び出しに到達できる。foliate-js README 自身が『CSP で self 以外のスクリプトを止めない限り使ってはいけない』と明記しているが、SPA の応答 (Caddy の header ブロック) に CSP は一切無い。makeBook() は拡張子ではなく中身の先頭バイトで形式を判定するので、中身が EPUB の ZIP を .mobi/.azw3 として置いても foliate の EPUB ローダー (こちらも script 除去なし) に回る。ローカルの CDP ハーネス (foliate-js を同一オリジンで読ませ、中身が EPUB の .azw3 を open) で再現し、本文の <script> が parent.location.origin と parent.document.cookie (=rag_session) を読み取れることを確認した。
+
+**起きること**: 攻撃者が <script>fetch('/api/...',{credentials:'include'})…</script> を含む .mobi/.fb2 (または中身が EPUB の .azw3) を共有フォルダに置く、あるいは公開共有リンクで配る。被害者 (管理者を含むログイン済みユーザー) がプレビューを開いた瞬間に、被害者のセッションで任意 API (全ファイルの読み書き・削除・共有作成・設定変更) を実行される。SharedView も FullPreviewOverlay → Registry 経由で同じ EbookPreview を使うため、同一オリジン上の共有ページを開かせるだけで成立する。
+
+**補足**: rag_session は HttpOnly なので document.cookie では読めない。ただ同一オリジンの fetch には Cookie が自動で付くので、被害者として任意の API を叩ける。foliate-js の README 自身が「self 以外の script を CSP で止めない限り使うな」と書いている。
+
+
+## high (41 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -164,11 +186,13 @@ delete_recursive は nlink を見ずに remove_inode_data(ino) を呼ぶ。Objec
 
 ### PA-8. ディレクトリの再帰削除で配下の権限を確認せず、他ユーザーの非公開フォルダを消せる
 
-場所: [files.rs:2661](../../../../apps/backend-rs/src/api/files.rs#L2661)
+場所: [files.rs:2661](../../../../apps/backend-rs/src/api/files.rs#L2661) / [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639)
 
 delete_file が確認するのは「親ディレクトリに書き込めるか」だけで、対象が見えるかどうか (check_visible) も確認しない。delete_recursive は、配下のサブディレクトリへの書き込み権限、sticky bit、配下のファイルの所有者をいずれも確認せずに全部を消す。FUSE では rmdir は空のディレクトリにしか効かず、中身を unlink するにはサブディレクトリごとに Write/Execute が要る。sticky bit も判定している。API はこれらを迂回できる。inode 番号は連番なので、見えないディレクトリも番号を順に試せば指定できる。create_directory の overwrite=true (files.rs:2334-2337) も同じ抜け道になる。
 
 **起きること**: 管理者が /shared に `*: [Read, Write]` を付けている (inherit=false)。ユーザー A が /shared/A-private を作ると ACL は空で A 専用になり、B からは見えない。B が `DELETE /api/fs/fs/files/<A-private の ino>` を送ると、親の /shared に書き込めるのでチェックを通り、A の非公開ファイルが全部完全に削除される (ゴミ箱は無い)。FUSE で同じ操作をすると EACCES で拒否される。
+
+(同じ問題を [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639) の側からも確認した: Web / WebDAV の削除が親ディレクトリの sticky bit を見ず、共用置き場 (1777 相当) で他人のファイルを消せる (FUSE/SMB では EACCES))
 
 ### PA-9. PROPPATCH が書き込み権限を確認せず、読めるだけのユーザーが他人の inode を書き換えられる
 
@@ -432,6 +456,52 @@ finalize_units は delete_by_uuid で既存ポイントを全部消してから�
 
 **起きること**: 3MB のアプリログ (.log) や CSV、大きな PDF を置く。約 2,000 チャンクを埋め込んだ後、upsert が Qdrant に 32MB 超で拒否される。直前の delete_by_uuid で旧ベクトルは消えている。再試行 4 回ぶん同じ埋め込みを繰り返して failed になり、以前は小さくて検索できていたファイルも検索から消える。
 
+### PA-154. サムネイル生成が利用者アップロードのバイトを ImageMagick に内容判定で渡し、コーダ無制限ポリシー + root 実行のため ImageTragick 系のローカルファイル読み出しが成立する
+
+場所: [thumbnail.rs:187](../../../../apps/backend-rs/src/common/thumbnail.rs#L187)
+
+write_heic_primary_png のフォールバックは `convert {source}[0] -auto-orient [-thumbnail WxH>] png:-` を利用者がアップロードしたファイルに対して実行する (run_imagemagick, thumbnail.rs:46/187/193)。source は拡張子ではなく ImageMagick の内容マジックでコーダが選ばれる。async-setup.sh:1566 は imagemagick を apt で入れるだけで policy.xml を硬化しておらず、rag-system-dev コンテナの ImageMagick 7 の実効ポリシー (<policymap>) には coder / module の制限が一切無い (URL/HTTP/HTTPS デリゲートと @ 間接読みだけが none)。さらにバックエンドはコンテナ内で uid 0 (root) で動いている。この 3 つが重なるため、.heic 拡張子だが中身が SVG/MVG などの内容を持つファイルをアップロードすると、heif-thumbnailer が失敗した後の ImageMagick フォールバックがそれを SVG/MVG として解釈し、コーダ経由で root が読めるローカルファイル (例: rag-dev.secrets.env, SSSD 資格情報, 内部トークン, /etc/shadow) を生成サムネイル/プレビューに描き込ませられる。サムネイルはアップロード時に thumbnail_worker が自動生成し、その後リクエスタに配信される。
+
+**起きること**: 認証済み利用者が、拡張子は .heic/.heif だが中身は ImageMagick が SVG/MVG として内容判定するファイルをアップロードする → thumbnail_worker が generate_thumbnail_data → decode_heic_primary_png → write_heic_primary_png を呼ぶ → heif-thumbnailer は非 HEIF なので失敗 → ImageMagick フォールバックが内容判定でファイルを描画 → 埋め込まれたローカルファイル参照が root 権限で読まれ、生成されたサムネイルに描き込まれて配信される (ローカルファイル漏洩)。同じ根 (硬化されていない ImageMagick ポリシー + root + 利用者内容の convert 投入) は files.rs の SVG/RAW サムネイル経路 (run_thumbnail_imagemagick, api/files.rs:341/1747) にも及ぶ。
+
+**補足**: コンテナで、.heic の名前の SVG が内容判定で内蔵の MSVG に渡ること、バックエンドが root で動くことを確かめた。テキストの秘密を読み出すところまでは実証できていない (このコンテナの policy が `@*` と URL デリゲートを塞いでおり、MSL は内容判定で届かない)。硬化されていない面が残っている、という指摘。
+
+### PA-155. 共有リンク一覧が「読めるだけ」のユーザーに他人の共有トークンを返し、書き込み可能な共有を経由して読み取り専用の相手が作成者として書き込み・削除できる
+
+場所: [shares.rs:201](../../../../apps/backend-rs/src/api/shares.rs#L201)
+
+list_shares (GET /api/v1/internal/files/:ino/shares) は対象 inode に Inode::can_read があれば、created_by を見ずにその inode の全共有の token を返す (201 行)。list_all_shares (GET /api/v1/internal/shares) も inode 共有については can_read だけで他人の token を返す (415 行。アルバム共有だけは created_by で絞っている)。公開共有の各エンドポイントは token (パスワードなしなら token だけ) で『共有の作成者 (created_by) の権限』として動くため、token を得た人は自分の権限ではなく作成者の権限を持つ。作成には can_write が要るのに、token の取得は can_read で足りるという非対称があり、(1) allow_write=true の共有なら upload / directories / files DELETE / files/rename が作成者として実行でき、読み取り専用 ACL の相手が書き込み・削除できる。(2) 読み取り専用の共有でも、作成者には見えるが閲覧者には見えない配下 (継承なし ACL のサブフォルダ等) を /content や /download で読める。フロントの ShareSection は選択中のファイルについてこの一覧を常に取得・表示するので、特別な操作なしに読み手の画面に token が出る。
+
+**起きること**: A が自分の /A/team に B へ Read だけを付与し (ACL {B: [Read]})、外部の協力者向けにパスワードなしの書き込み可能共有を作る。B がサイドバーで /A/team を選ぶと GET /api/fs/files/<ino>/shares が 200 で token を返す (または GET /api/fs/shares)。B は DELETE /api/v1/public/shares/<token>/files?path=報告書.docx や POST .../upload (overwrite=true) を送り、A の権限で A のファイルを削除・上書きできる。読み取り専用共有の場合も、B に ACL がない /A/team/人事 を /api/v1/public/shares/<token>/content?path=人事 で一覧・取得できる。
+
+**補足**: フロントの ShareSection は選択中のファイルについてこの一覧を毎回取得して表示するので、普通の操作で相手の画面にトークンが出る。
+
+### PA-156. Collabora が認証なしで公開され、しかも任意の WOPI ホストを信頼するので、外部の誰でも Collabora を踏み台に内部へ HTTP 要求を出させ、Office エンジンを無断で使える (検証で medium → high)
+
+場所: [async-setup.sh:1817](../../../../async-setup.sh#L1817)
+
+compose の collabora は `domain: '.*'` で全 WOPI ホストを許可している。コメントの根拠は「Collabora is only reachable via loopback and every WOPI request is validated by the backend (JWT)」。ところが Caddy のアプリサイトは /browser*・/hosting*・/cool* を認証なしで 127.0.0.1:9980 にそのまま中継している (3125-3145)。JWT で守られるのは、自分のバックエンドが WOPI ホストになる文書だけ。Collabora が WOPISrc に書かれた任意のホストへ CheckFileInfo / GetFile を取りに行くこと自体は止まらない。Collabora は compose の既定ネットワーク上にいて、Qdrant (qdrant:6333、QDRANT_API_KEY は既定で空)・valkey・authentik-postgresql・searxng と、host.docker.internal 経由で LXD コンテナの 0.0.0.0 待受 (Caddy の各ポート、LDAP outpost の 389/636) に届く。加えて、LXD proxy のせいで全リクエストが X-Forwarded-For: 127.0.0.1 になり、`domain` の正規表現が Host ヘッダにも一致する。このため、送信元 IP で縛る /cool/convert-to などの REST 変換 API も外部から通る可能性が高い。
+
+**起きること**: 未ログインの第三者がアプリのポートに `wss://<app>/cool/<URL エンコードした http://任意ホスト/wopi/files/x>/ws?...` で接続すると、Collabora は docker ネットワーク内からそのホストへ GET を送る。自分の WOPI サーバーを指せば、このインスタンスで任意の文書を開いて編集させられ (LibreOffice のパーサを外部入力に晒す、CPU とメモリを消費させる)、内部ホストを指せばブラインド SSRF になる。CheckFileInfo が返す FileUrl に内部 URL を入れると、GetFile の取得先を内部 (例: Qdrant の GET API) に向けられ、応答を文書として描画させて読み出せる可能性もある。
+
+**補足**: dev で、ログインなしの `curl -F data=@t.txt .../cool/convert-to/pdf` が 200 と PDF を返すことを確かめた。WOPISrc を任意のホストに向けた場合の内部への要求 (docker ネットワーク内の Qdrant は API キーなし) は、設定 (domain: '.*') から推定したもので実行はしていない。
+
+### PA-157. サーバーの 409 (同名ファイルあり) を中身を確かめずに「同期済み」と記録するため、別の写真が一度もアップロードされないまま、自動削除で端末から消える
+
+場所: [sync_engine.dart:308](../../../../apps/mobile-app/lib/services/sync_engine.dart#L308)
+
+_syncOne は ApiException.isConflict (HTTP 409) を受けると、アップロードせずに store.markSynced(asset.id, '(既存)') で同期済みにする。サーバーの 409 は api/upload.rs の delete_existing_if_needed が「同じ親に同じ名前がある」ことだけで返すもので、サイズもハッシュも比べていない。同期先の相対パスは『撮影年/月/端末上のファイル名』なので、同じ月に同じ名前の別の写真があれば、後から来た写真は中身が違っても同期済み扱いになる。CleanupService は store.contains(asset.id) だけを「アップロード済み」の根拠に削除候補を作る (cleanup_service.dart 63 行) ので、この写真はサーバーに一度も送られないまま、自動削除 (age / space) の対象になる。CleanupService のコメントと有効化ダイアログは『未同期・同期失敗の写真は決して削除しない』と約束しているが、409 の経路がその前提を破っている。同期結果の表示でも『スキップ』に数えられるだけで、既に同期済みのものと区別できない。
+
+**起きること**: (1) 家族 2 台の iPhone が同じ同期先フォルダを使う。端末ごとに独立した IMG_xxxx の連番が同じ月に重なると (例: A の IMG_4210.HEIC と B の IMG_4210.HEIC が両方 2026/09)、後から同期した端末の写真は 409 で同期済みと記録され、アップロードされない。(2) Android でブラウザや SNS から保存した画像は 'image.jpg' 'download.jpg' 'unnamed.jpg' のような元の名前のまま MediaStore に入るため、同じ月の 2 枚目以降が同じ理由で送られない。どちらも自動削除を有効にしていれば、保持期間の経過後や空き容量不足時に、OS の確認ダイアログ (件数しか出ない) を経て端末から削除され、サーバーにも端末にも残らない。同期履歴のリセット・sync_state.json の破損 (flush は非アトミックな writeAsString) の後は全件がこの名前だけの判定を通るため、被害がまとめて出る。
+
+### PA-158. ギャラリー WebView のダウンロードを Dio で取り直すとき、任意のホストへ rag_session Cookie を付けて送る (セッション漏えい)
+
+場所: [server_web_screen.dart:77](../../../../apps/mobile-app/lib/screens/server_web_screen.dart#L77)
+
+ServerWebScreen は useOnDownloadStart: true で WebView のダウンロード要求を横取りし、request.url をそのまま api.downloadToDirectory(url: ...) に渡す。ApiClient の Dio にはすべてのリクエストへ無条件に `Cookie: rag_session=...` を付けるインターセプタがあり (api_client.dart 43-51 行)、downloadUri は絶対 URL をそのまま叩くので、ダウンロード先がサーバー以外のホストでもセッション Cookie が送られる。URL のホストをサーバー URL と比べる処理はどこにも無い。WebView には shouldOverrideUrlLoading などの遷移制限も無く、Web UI 内の外部リンク (AI チャットの引用リンク、Markdown プレビュー、共有文書内のリンク等) をタップすると同じ WebView で外部ページへ遷移する。遷移先が PDF (Android WebView は表示できずダウンロード扱い) や Content-Disposition: attachment の応答なら onDownloadStartRequest が発火する。サーバーが発行する rag_session は HttpOnly / Secure で JS からもサーバー外へも出ない前提だが、この経路では平文のまま第三者に渡る。セッションは既定 7 日有効。
+
+**起きること**: 攻撃者が共有フォルダの Markdown / HTML、ファイル名、あるいは AI チャットが拾う Web ページに https://attacker.example/report.pdf のようなリンクを置く。被害者がアプリのギャラリータブ (Web UI) でそれをタップすると、Android WebView は PDF を表示できないためダウンロード要求になり、アプリが Dio で attacker.example へ `Cookie: rag_session=<暗号化セッション>` 付きの GET を送る。攻撃者はその値をそのまま自分のブラウザに設定し、サーバーが到達可能であれば被害者として全ファイルを読み書きできる。攻撃者でなくても、ダウンロードリンクを踏んだだけで外部サイトのアクセスログにセッションが残る。
+
 ### PA-38. HTML プレビューのアセット埋め込みが、閲覧者の権限で .. を含む相対パスのファイルを取得し、スクリプトの動く sandbox に埋め込む
 
 場所: [TextEditor.tsx:239](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L239)
@@ -467,7 +537,7 @@ MoveToModal は GET /files (files::list_files) の結果からディレクトリ
 **起きること**: 写真などで inode が数百以上ある通常の運用環境で、サイドバーかモバイルツールバーの「移動」を押す → 最近作ったフォルダ (ino が 100 より大きいもの) が木に無いので選べない。親フォルダが 100 件の外にあれば、子のフォルダも木に繋がらず消える。モバイルでは、このモーダルが主な移動手段になる。
 
 
-## medium (68 件)
+## medium (86 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -853,6 +923,118 @@ ffmpeg 変換の出力 (ffmpeg_worker.rs:125)、画像アップスケールの�
 
 transcribe は media_path を作ったあと、セッションロックを待ち、文字起こし (最大 1 時間) を終えてから remove_file する。hyper は HTTP/1 でクライアントの切断を検知するとハンドラの future を drop する (half_close の既定は false) ので、ロック待ちや文字起こしの最中にクライアントが切れると remove_file まで到達しない。
 
+### PA-159. thumbnail.rs の ImageMagick 呼び出しにタイムアウト・kill が無く、media_jobs の優先度スロットを無期限に占有しうる
+
+場所: [thumbnail.rs:46](../../../../apps/backend-rs/src/common/thumbnail.rs#L46)
+
+run_imagemagick (thumbnail.rs:46) と run_imagemagick_with_input (thumbnail.rs:66) は Command::output()/wait_with_output() を使い、タイムアウトも kill_on_drop も持たない。これらは media_jobs::acquire で確保したスロットの下 (spawn_blocking) で実行される (api/photos/preview.rs の HEIC 高品質、workers 経由の generate_thumbnail_data)。
+
+### PA-160. ディスク使用量ツリーが、見えないファイル・フォルダの名前を "denied" ノードとして返す
+
+場所: [system.rs:715](../../../../apps/backend-rs/src/api/system.rs#L715)
+
+GET /api/v1/internal/system/disk-usage (calculate_usage_recursive) は ROOT から readdir で全エントリを辿り、check_visible に落ちた子について `UsageNode::leaf(inode.name.clone(), "denied", 0)` を返す。名前を伏せていないので、見えるディレクトリ (ゴースト可視を含む。
+
+### PA-161. ファイル変更イベントの SSE が、親ディレクトリが (ゴーストでも) 見えるだけで、見えないファイルの作成・削除・改名の名前を配信する
+
+場所: [system.rs:35](../../../../apps/backend-rs/src/api/system.rs#L35)
+
+GET /api/v1/internal/fs/events (stream_events) の fs_event_visible は FileCreated / FileDeleted / DirectoryCreated / DirectoryDeleted を visible(parent_ino) だけで、Renamed を visible(old_parent) || visible(new_parent) だけで通す。イベントには name (Renamed は old_name / new_name) が入っており、対象の子そのものが見えるかは見ていない。
+
+### PA-162. AI ノードで async-setup.sh を 2 回目に実行すると必ず停止する (初回に自動生成した FS_INTERNAL_API_TOKEN を secrets に書き、次回の禁止検査に自分で当たる)
+
+場所: [async-setup.sh:708](../../../../async-setup.sh#L708)
+
+source_config は RAG_NODE_ROLE=ai のとき「FS_INTERNAL_API_TOKEN が入っていたら die」を検査した直後 (708-710) に apply_setting_defaults (714) を呼ぶ。settings_table で FS_INTERNAL_API_TOKEN は `!secret:36` なので、空のままだと rand_b64 で生成される。
+
+### PA-163. 本番 Caddy に /api/google-drive の経路が無く、Google Drive の OAuth 接続が 405 で失敗する (dev は Vite 経由なので気づかない)
+
+場所: [async-setup.sh:3045](../../../../async-setup.sh#L3045)
+
+バックエンドは POST /api/google-drive/oauth/start と GET /api/google-drive/oauth/callback を持つ (bootstrap/google_oauth.rs:68-82。api/mod.rs:771 と 886 で本番ルーターにも merge)。
+
+### PA-164. LXD proxy デバイスを経由すると全クライアントの送信元が 127.0.0.1 になり、パスワード付き共有の「クライアント別」試行上限が全員で共通になる (1 人で全閲覧者を締め出せる)
+
+場所: [async-setup.sh:579](../../../../async-setup.sh#L579)
+
+公開ポートは upsert_proxy が `proxy listen=tcp:<PUBLIC_BIND_ADDRESS>:<port> connect=tcp:127.0.0.1:<port>` で作る (579-581、3457-3458)。nat=true も proxy_protocol=true も付けていない既定モードでは、LXD の forkproxy がコンテナ内から 127.0.0.1 に接続し直すため、Caddy から見たピアは常に 127.0.0.1 になる。
+
+### PA-165. backend.env / ai-worker.env を bash の ${var@Q} で書いているが、systemd の EnvironmentFile は $'…' や '\'' の連結を解釈しないため、改行や ' を含む設定値が壊れてサービスに渡る
+
+場所: [async-setup.sh:1925](../../../../async-setup.sh#L1925)
+
+write_backend_env (1924-1926) と write_ai_env (1948-1950) は `printf '%s=%s\n' "$name" "${!name@Q}"` で env ファイルを作る。これを読むのは rag-backend / rag-index-worker / rag-whisper / rag-llama-embedding / rag-yomitoku / rag-face / rag-clip の EnvironmentFile=。
+
+**補足**: systemd 255 の EnvironmentFile の解析で値が壊れることを再現した。
+
+### PA-166. 完了メッセージは「インストーラのディレクトリは消してよい」と案内するが、自動生成した秘密の保存先はそのディレクトリだけ。再セットアップで秘密が作り直され、Authentik が既存の PostgreSQL に接続できなくなる
+
+場所: [async-setup.sh:3770](../../../../async-setup.sh#L3770)
+
+print_summary (3767-3787) は本番構成で「Deployment files were pushed into LXD; no host directory was mounted. The cloned installer directory can be removed after deployment.」と出す。しかし persist_generated_secrets は、AUTHENTIK_PG_PASS / AUTHENTIK_SECRET_KEY / AUTHENTIK_BOOTSTRAP_TOKEN / FS_COOKIE_KEY / FS_INTERNAL_API_TOKEN などをホスト側の <設定名>.secrets.env (.env 形式なら設定ファイル本体) にしか書かない。
+
+### PA-167. 設定から RAG_DATA_DIR が消えると、確認なしでホストのデータマウントを外し、空のデータディレクトリで全サービスを作り直す (rag-deploy.env で運用中に rag-deploy.toml を置くと起きる)
+
+場所: [async-setup.sh:982](../../../../async-setup.sh#L982)
+
+configure_lxd_data_mount は RAG_DATA_DIR が空だと、既存の rag-data ディスクデバイスを「Removing host data mount; data will be kept inside LXD」のログ 1 行だけで外す (982-987)。以後コンテナの RAG_CONTAINER_DATA_DIR は空のマウントポイントになり、prepare_data_dirs がそこへ新しい files / metadata / identity/postgresql などを作る。
+
+### PA-168. 本番の再セットアップは /opt/rag-system を丸ごと消してから展開するので、フロントのビルドの skip と ai-worker venv のマーカーが一度も効かない。毎回フルビルドになり、その間フロントは 404、サービスは実体を失う
+
+場所: [async-setup.sh:1710](../../../../async-setup.sh#L1710)
+
+unpack_repo は `rm -rf /opt/rag-system` のあと tar を展開する (1710-1712)。アーカイブからは dist と target が除外されている (1064-1065)。
+
+### PA-169. fp16 推論失敗時の fp32 再試行がモデルを読み直さず、同じ fp16 モデルでもう一度失敗する (フォールバックが機能しない)
+
+場所: [face_worker.py:656](../../../../apps/ai-worker/face_worker.py#L656)
+
+encode_images / encode_texts は推論中の例外が is_cuda_fp16_fallback_error に当たると self._load_embedding_model(force_fp32=True) を呼んでから precision_retry_done = True で再試行する。しかし _load_embedding_model の先頭は `if self.embedding_model is not None and signature == self.embedding_signature: return` で、force_fp32 を見ていない。
+
+### PA-170. OCR の例外 (推論中の CUDA OOM・モデル読み込み失敗を含む) を HTTP 200・provider="yomitoku"・空テキストで返すため、バックエンドが保存済みの OCR 結果を空で上書きする
+
+場所: [ocr_worker.py:352](../../../../apps/ai-worker/ocr_worker.py#L352)
+
+YomitokuOcrProvider.analyze は _load() の失敗も analyzer 呼び出しの例外もすべて `except Exception as e: return OcrResult(provider=self.provider_id, warnings=[str(e)])` で握りつぶし、main.py の post_ocr はそれを 200 で返す。provider が 'yomitoku' のままなので、呼び出し側は『文字が無かった』と『OCR が失敗した』を区別できない。
+
+### PA-171. ギャラリータブがセッション Cookie を HttpOnly / Secure なしで WebView に注入し直すため、Web UI 上の JS から rag_session が読める
+
+場所: [server_web_screen.dart:45](../../../../apps/mobile-app/lib/screens/server_web_screen.dart#L45)
+
+ServerWebScreen._prepare は保存済みのセッション値を CookieManager.setCookie(url, name: 'rag_session', value, path: '/') で WebView に入れる。isHttpOnly / isSecure を渡していないので、flutter_inappwebview は属性なしの Cookie を作る (Android 実装は isHttpOnly == true のときだけ '; HttpOnly' を付ける)。
+
+### PA-172. iOS で originFile が作る写真・動画の一時コピーを一度も消さないため、同期した量だけアプリの tmp が膨らみ、初回同期で端末の空き容量を食い潰す
+
+場所: [sync_engine.dart:333](../../../../apps/mobile-app/lib/services/sync_engine.dart#L333)
+
+_uploadAsset は asset.originFile でファイルを得てアップロードする。photo_manager の README (Cache mechanism) にあるとおり、iOS には元ファイルを直接読む API が無く、originFile などの I/O getter はアセットのコピーをアプリのコンテナ (NSTemporaryDirectory 配下) に書き出す (Android 10 も同様)。
+
+### PA-173. 接続先サーバーを変えても (またはサーバー DB を作り直しても) 旧サーバーの同期先 inode 番号と同期履歴をそのまま使う
+
+場所: [app_state.dart:93](../../../../apps/mobile-app/lib/state/app_state.dart#L93)
+
+AppState.connect / completeLogin は serverUrl と Cookie だけを差し替え、destinationIno / destinationPath (SharedPreferences) と sync_state.json (SyncStore) には触れない。SyncConfig.fromPrefs は destinationIno を無条件に読むので、新しいサーバーでは『旧サーバーでの inode 番号』をそのまま parent_id として送る。
+
+### PA-174. 同期済みの判定が端末ローカルの asset ID だけで、Android の MediaStore ID は端末ごとの小さい連番のため、バックアップから復元した新端末では未同期の写真を同期済みと誤認して削除しうる
+
+場所: [sync_store.dart:52](../../../../apps/mobile-app/lib/services/sync_store.dart#L52)
+
+SyncStore は assetId (photo_manager の AssetEntity.id。Android では MediaStore の _id を文字列にしたもの) だけを鍵に『同期済み』を記録し、サイズ・更新日時・ハッシュなど中身の手掛かりを持たない。
+
+### PA-175. メール系ビューア (.eml / .msg) の HTML 本文でリモート画像 (トラッキングピクセル) が無条件に読み込まれる
+
+場所: [EmailPreview.tsx:297](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L297)
+
+EmailPreview と MsgPreview は HTML 本文を sandbox="" (allow-scripts なし=スクリプト無効) の iframe に srcDoc で描画するため XSS にはならないが、本文中の <img src="http://…"> / <link> / 背景画像などの外部リソースは何のガードもなく読み込まれる。メール本文の資源は一切インライン化・遮断されない (EmailPreview は inline 処理を全くせず、MsgPreview も同様)。
+
+### PA-176. TSX / JSX プレビューのランタイムを opaque origin の iframe から CORS なしで import するため、本番の Caddy 配信では必ず失敗する
+
+場所: [tsxPreviewRuntime.ts:13](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/tsxPreviewRuntime.ts#L13)
+
+TSX プレビューは sandbox="allow-scripts allow-popups"(allow-same-origin 無し)の srcDoc iframe で動き(TextEditor.tsx:730-736)、importmap で /libs/tsx-preview/react.js 等を type=module で import する。opaque origin(origin=null)からの module script 取得は必ず CORS モードになり、応答に Access-Control-Allow-Origin が無いと失敗する。
+
+**補足**: dev (Vite 7) も Origin: null に CORS を返さないので、dev でも動かない。headless Chrome で、dev の URL からの import が失敗し、ACAO を付けたローカルサーバーからなら成功することを確かめた。
+
 ### PA-105. OS からのファイルをフォルダ行/タイルに落とすとアップロードが無言で消え、ドロップ用オーバーレイが残り続ける
 
 場所: [FileList.tsx:388](../../../../apps/frontend-web/src/components/FileExplorer/Components/FileList.tsx#L388)
@@ -884,7 +1066,7 @@ ShareSection は file.id が変わると fetchShares を呼ぶが、応答がど
 ホイールとタッチによるパン・ピンチは、React の onWheelCapture / onTouchStart / onTouchMove の中で event.preventDefault() を呼んで既定のスクロールを止める前提になっている。しかし React 19 (react-dom 19.2.4) はルートに touchstart・touchmove・wheel を passive: true で登録するので、ここでの preventDefault は無視される。
 
 
-## low (42 件)
+## low (51 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -923,6 +1105,15 @@ ShareSection は file.id が変わると fetchShares を呼ぶが、応答がど
 | PA-142 | [thumbnail_worker.rs:323](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L323) | サムネイル回収パスのカーソルが再起動で 0 に戻るため、大きなツリーでは新しいファイルまで届かない (検証で medium → low) |
 | PA-143 | [media_metadata_event_worker.rs:80](../../../../apps/backend-rs/src/workers/media_metadata_event_worker.rs#L80) | メディアメタデータのデバウンスに上限が無く、イベントが 2 秒未満の間隔で続く限り 1 件も処理されない |
 | PA-144 | [thumbnail_worker.rs:145](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L145) | 更新イベントで既存のサムネイルを生成前に消すため、ゲート待ちの間は一覧から消える |
+| PA-177 | [shares.rs:3704](../../../../apps/backend-rs/src/api/shares.rs#L3704) | 公開共有の /metadata と写真 API が、共有範囲より上の祖先を含む絶対パスと ACL・xattr を未認証の閲覧者に返す |
+| PA-178 | [async-setup.sh:3276](../../../../async-setup.sh#L3276) | AI サービス (yomitoku / face / clip)・whisper・埋め込みサーバー・index worker のユニットに User= が無く、信頼できないファイルを解析するプロセスがすべてコンテナの root で動く |
+| PA-179 | [async-setup.sh:1776](../../../../async-setup.sh#L1776) | 秘密がコンテナ内の誰でも読めるファイルや展開済みアーカイブに残る (compose の Authentik ブートストラップトークン、tar に紛れる rag-deploy.toml / *.secrets.env) — 確認の途中で、deploy/support-services/searxng/core-config/settings.yml に本物の secret_key が入ったまま git 管理されていることも見つかった。本番はセットアップ時にこのファイルを上書きするので影響は小さい。 |
+| PA-180 | [native-stack-dist.sh:355](../../../../scripts/native-stack-dist.sh#L355) | native-stack-dist.sh fetch は展開先を消してからその場で展開し、ディレクトリがあれば中身を見ずにスキップするので、初回の展開が途中で失敗すると壊れたバイナリ群が直らない |
+| PA-181 | [async-setup.sh:2201](../../../../async-setup.sh#L2201) | realesrgan-ncnn-vulkan の zip をハッシュ検証せずに取得し、中のバイナリをバックエンド (root) から実行している |
+| PA-182 | [sync_engine.dart:312](../../../../apps/mobile-app/lib/services/sync_engine.dart#L312) | 書き込み権限の 403 をセッション切れとして扱い、同期のたびにログイン画面へ戻す (大きいファイルで同期先が書けないとき) |
+| PA-183 | [app_state.dart:150](../../../../apps/mobile-app/lib/state/app_state.dart#L150) | セッション Cookie を SharedPreferences に平文で保存し、Android の自動バックアップ (allowBackup 既定 true) にもそのまま含まれる |
+| PA-184 | [cleanup_service.dart:84](../../../../apps/mobile-app/lib/services/cleanup_service.dart#L84) | iOS の space モード自動削除は削除した写真が『最近削除した項目』に 30 日残って空き容量が戻らないため、同期のたびに次の古い写真を削除し続ける |
+| PA-185 | [EmailPreview.tsx:271](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L271) | EmailPreview の添付リンクが描画のたびに Blob URL を作り直し、解放しないままリークする |
 | PA-145 | [ShareSection.tsx:92](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/ShareSection.tsx#L92) | パスワード保護をオンにして空欄のまま作ると、鍵マーク付きなのに誰でも開ける共有ができる — パスワード欄の placeholder は「空で無効化」と案内しているので穴ではない。食い違うのは鍵マークとパスワード画面の表示。 |
 | PA-146 | [FileExplorer.tsx:1581](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1581) | 連続した戻る操作 (または戻る直後のクリック移動) で、古い URL 復元が新しい表示フォルダを上書きする |
 | PA-147 | [FileDetailsSidebar.tsx:759](../../../../apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L759) | 公開ページ削除の確認ダイアログを連打すると、成功後に失敗 alert が出る (非管理者) — 起こるのは非管理者のときだけ (管理者の経路は 404 を返さない)。 |
