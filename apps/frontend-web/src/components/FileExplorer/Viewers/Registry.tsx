@@ -127,6 +127,7 @@ const FitsPreview = React.lazy(() => import('./Specialized/FitsPreview'));
 const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePreview'));
 const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
+const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -395,6 +396,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('edf'),
         test: (name) => utils.isEdfFile(name),
         component: EdfPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'molecule',
+        extensions: fromKinds('molecule'),
+        test: (name) => utils.isMoleculeFile(name),
+        component: MoleculePreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

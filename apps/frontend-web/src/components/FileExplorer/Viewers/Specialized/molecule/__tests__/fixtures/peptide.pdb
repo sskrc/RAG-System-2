@@ -1,0 +1,55 @@
+HEADER    PEPTIDE                                 25-SEP-26   1TST              
+TITLE     SYNTHETIC ALA-GLY DIPEPTIDE WITH ACETATE                              
+TITLE    2 AND TWO WATERS                                                       
+COMPND    MOL_ID: 1;                                                            
+COMPND   2 MOLECULE: ALA-GLY;                                                   
+EXPDTA    SOLUTION NMR                                                          
+MODEL        1
+ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 10.00           N  
+ATOM      2  CA  ALA A   1       1.458   0.000   0.000  1.00 11.00           C  
+ATOM      3  C   ALA A   1       2.009   1.420   0.000  1.00 12.00           C  
+ATOM      4  O   ALA A   1       1.251   2.390   0.000  1.00 13.00           O  
+ATOM      5  CB  ALA A   1       1.988  -0.773  -1.199  1.00 14.00           C  
+ATOM      6  N   GLY A   2       3.332   1.536   0.000  1.00 15.00              
+ATOM      7  CA  GLY A   2       3.970   2.846   0.000  1.00 16.00              
+ATOM      8  C   GLY A   2       5.486   2.720   0.000  1.00 17.00              
+ATOM      9  O   GLY A   2       6.091   1.650   0.000  1.00 18.00              
+TER      10      GLY A   2
+HETATM   10  C1  ACT B 201      20.000   0.000   0.000  1.00 19.00           C  
+HETATM   11  O1  ACT B 201      21.250   0.000   0.000  1.00 20.00           O  
+HETATM   12  O2  ACT B 201      19.400   1.080   0.000  1.00 21.00           O  
+HETATM   13  C2  ACT B 201      19.250  -1.300   0.000  1.00 22.00           C  
+HETATM   14  O   HOH C 301      10.000  10.000  10.000  1.00 23.00           O  
+HETATM   15  H1  HOH C 301      10.960  10.000  10.000  1.00 24.00           H  
+HETATM   16  H2  HOH C 301       9.760  10.930  10.000  1.00 25.00           H  
+HETATM   17  O   HOH C 302      12.200  10.000  10.000  1.00 26.00           O  
+HETATM   18  H1  HOH C 302      13.160  10.000  10.000  1.00 27.00           H  
+HETATM   19  H2  HOH C 302      11.960  10.930  10.000  1.00 28.00           H  
+ENDMDL
+MODEL        2
+ATOM      1  N   ALA A   1       0.100   0.000   0.000  1.00 10.00           N  
+ATOM      2  CA  ALA A   1       1.558   0.000   0.000  1.00 11.00           C  
+ATOM      3  C   ALA A   1       2.109   1.420   0.000  1.00 12.00           C  
+ATOM      4  O   ALA A   1       1.351   2.390   0.000  1.00 13.00           O  
+ATOM      5  CB  ALA A   1       2.088  -0.773  -1.199  1.00 14.00           C  
+ATOM      6  N   GLY A   2       3.432   1.536   0.000  1.00 15.00              
+ATOM      7  CA  GLY A   2       4.070   2.846   0.000  1.00 16.00              
+ATOM      8  C   GLY A   2       5.586   2.720   0.000  1.00 17.00              
+ATOM      9  O   GLY A   2       6.191   1.650   0.000  1.00 18.00              
+TER      10      GLY A   2
+HETATM   10  C1  ACT B 201      20.100   0.000   0.000  1.00 19.00           C  
+HETATM   11  O1  ACT B 201      21.350   0.000   0.000  1.00 20.00           O  
+HETATM   12  O2  ACT B 201      19.500   1.080   0.000  1.00 21.00           O  
+HETATM   13  C2  ACT B 201      19.350  -1.300   0.000  1.00 22.00           C  
+HETATM   14  O   HOH C 301      10.100  10.000  10.000  1.00 23.00           O  
+HETATM   15  H1  HOH C 301      11.060  10.000  10.000  1.00 24.00           H  
+HETATM   16  H2  HOH C 301       9.860  10.930  10.000  1.00 25.00           H  
+HETATM   17  O   HOH C 302      12.300  10.000  10.000  1.00 26.00           O  
+HETATM   18  H1  HOH C 302      13.260  10.000  10.000  1.00 27.00           H  
+HETATM   19  H2  HOH C 302      12.060  10.930  10.000  1.00 28.00           H  
+ENDMDL
+CONECT   10   11   11   12   13
+CONECT   11   10   10
+CONECT   12   10
+CONECT   13   10
+END
