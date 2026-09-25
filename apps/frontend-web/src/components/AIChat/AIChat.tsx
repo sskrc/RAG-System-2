@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
@@ -1379,10 +1379,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         void sessions.startNew(chatModelIdRef.current || null);
     };
 
-    /** Throw away the conversation being shown, after a confirmation. */
-    const handleDeleteConversation = (id?: string) => {
-        const target = id || sessions.activeId;
-        if (!target) return;
+    /** Throw away a conversation from the list, after a confirmation. */
+    const handleDeleteConversation = (target: string) => {
         if (!window.confirm(t('chat.sessions.deleteConfirm'))) return;
         if (target === sessions.activeId) resetConversationView();
         void sessions.remove(target);
@@ -3195,29 +3193,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     >
                         <MessageSquarePlus size={14} />
                         {!isMobile && <span>{t('chat.sessions.new')}</span>}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => handleDeleteConversation()}
-                        aria-label={t('chat.sessions.delete')}
-                        title={t('chat.sessions.delete')}
-                        disabled={!sessions.activeId}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            border: '1px solid var(--danger-border)',
-                            background: 'var(--danger-soft)',
-                            color: 'var(--danger)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-4)',
-                            fontSize: 'var(--text-2)',
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
-                        }}
-                    >
-                        <Trash2 size={14} />
-                        {!isMobile && <span>{t('chat.sessions.delete')}</span>}
                     </button>
                 </div>
             </header>
