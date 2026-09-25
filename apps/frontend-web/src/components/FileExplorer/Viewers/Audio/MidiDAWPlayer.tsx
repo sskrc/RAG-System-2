@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Midi } from '@tonejs/midi';
 import * as Tone from 'tone';
@@ -27,6 +27,14 @@ import {
     ticksToSeconds,
     wafNoteDuration,
 } from './midiTiming';
+import {
+    type PinchStart,
+    type PinchView,
+    beginPinch,
+    clampKeyHeight,
+    clampTickWidth,
+    pinchView,
+} from './midiZoom';
 
 declare global {
     interface Window {
@@ -500,78 +508,113 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
 
 
-    /* ── Zoom Controls (Wheel) ── */
+    /* ── Zoom: Ctrl+wheel and two-finger pinch ──
+       Both land in applyView, which writes the refs the canvas reads and grows
+       the ghost box before scrolling, so the new offsets are not clamped to the
+       old content size. The arithmetic lives in midiZoom.ts. */
     useEffect(() => {
         const piano = pianoRef.current;
         const scroll = scrollRef.current;
+        if (!piano || !scroll) return;
+
+        const viewNow = (): PinchView => ({
+            tickWidth: tickWidthRef.current,
+            keyHeight: keyHeightRef.current,
+            scrollLeft: scroll.scrollLeft,
+            scrollTop: scroll.scrollTop,
+        });
+
+        const applyView = (v: PinchView) => {
+            if (v.tickWidth !== tickWidthRef.current) {
+                tickWidthRef.current = v.tickWidth;
+                if (ghostRef.current) ghostRef.current.style.width = `${maxTickRef.current * v.tickWidth + 600}px`;
+            }
+            if (v.keyHeight !== keyHeightRef.current) {
+                keyHeightRef.current = v.keyHeight;
+                if (ghostRef.current) ghostRef.current.style.height = `${TOTAL_KEYS * v.keyHeight}px`;
+                // The keys column follows after the re-render (layout effect below).
+                setKeyHeight(v.keyHeight);
+            }
+            scroll.scrollLeft = v.scrollLeft;
+            scroll.scrollTop = v.scrollTop;
+            piano.scrollTop = scroll.scrollTop;
+            if (!isPlayingRef.current) requestAnimationFrame(drawEvent);
+        };
 
         const handlePianoWheel = (e: WheelEvent) => {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                const delta = e.deltaY < 0 ? 1.1 : 0.9;
-                setKeyHeight(prev => {
-                    const nw = Math.max(6, Math.min(60, prev * delta));
-                    keyHeightRef.current = nw;
-
-                    // Maintain cursor world position
-                    if (pianoRef.current) {
-                        const rect = pianoRef.current.getBoundingClientRect();
-                        const pointerY = e.clientY - rect.top;
-                        const scrollY = pianoRef.current.scrollTop;
-                        const targetY = (scrollY + pointerY) / prev;
-
-                        setTimeout(() => {
-                            if (pianoRef.current) pianoRef.current.scrollTop = targetY * nw - pointerY;
-                            if (scrollRef.current) scrollRef.current.scrollTop = targetY * nw - pointerY;
-                        }, 0);
-                    }
-
-                    if (ghostRef.current) {
-                        ghostRef.current.style.height = `${TOTAL_KEYS * nw}px`;
-                    }
-                    return nw;
-                });
-                if (!isPlayingRef.current) requestAnimationFrame(drawEvent);
-            }
+            if (!(e.ctrlKey || e.metaKey)) return;
+            e.preventDefault();
+            const view = viewNow();
+            const pointerY = e.clientY - piano.getBoundingClientRect().top;
+            const row = (view.scrollTop + pointerY) / view.keyHeight;
+            const keyHeight = clampKeyHeight(view.keyHeight * (e.deltaY < 0 ? 1.1 : 0.9));
+            applyView({ ...view, keyHeight, scrollTop: row * keyHeight - pointerY });
         };
 
         const handleScrollWheel = (e: WheelEvent) => {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                const delta = e.deltaY < 0 ? 1.1 : 0.9;
+            if (!(e.ctrlKey || e.metaKey)) return;
+            e.preventDefault();
+            const view = viewNow();
+            const pointerX = e.clientX - scroll.getBoundingClientRect().left;
+            const tick = (view.scrollLeft + pointerX) / view.tickWidth;
+            const tickWidth = clampTickWidth(view.tickWidth * (e.deltaY < 0 ? 1.1 : 0.9));
+            applyView({ ...view, tickWidth, scrollLeft: tick * tickWidth - pointerX });
+        };
 
-                const prev = tickWidthRef.current;
-                const nw = Math.max(0.01, Math.min(5, prev * delta));
-                tickWidthRef.current = nw;
-
-                // Maintain cursor world position
-                if (scrollRef.current) {
-                    const rect = scrollRef.current.getBoundingClientRect();
-                    const pointerX = e.clientX - rect.left;
-                    const scrollX = scrollRef.current.scrollLeft;
-                    const targetTick = (scrollX + pointerX) / prev;
-
-                    setTimeout(() => {
-                        if (scrollRef.current) {
-                            scrollRef.current.scrollLeft = targetTick * nw - pointerX;
-                        }
-                    }, 0);
-                }
-                if (ghostRef.current) {
-                    ghostRef.current.style.width = `${maxTickRef.current * nw + 600}px`;
-                }
-                if (!isPlayingRef.current) requestAnimationFrame(drawEvent);
+        /* Pinch. One finger is left to native scrolling (touch-action on both
+           elements keeps the browser from zooming the page instead). Any touch
+           also pauses auto-scroll, as a mouse press does, so following the
+           playhead does not fight the finger. */
+        let pinch: PinchStart | null = null;
+        let resumeTimer = 0;
+        const local = (el: HTMLElement, t: Touch) => {
+            const rect = el.getBoundingClientRect();
+            return { x: t.clientX - rect.left, y: t.clientY - rect.top };
+        };
+        const onTouchStart = (el: HTMLElement, allowX: boolean) => (e: TouchEvent) => {
+            window.clearTimeout(resumeTimer);
+            autoScrollRef.current = false;
+            if (e.touches.length < 2) return;
+            if (e.cancelable) e.preventDefault();
+            pinch = beginPinch(local(el, e.touches[0]), local(el, e.touches[1]), viewNow(), allowX);
+        };
+        const onTouchMove = (el: HTMLElement) => (e: TouchEvent) => {
+            if (!pinch || e.touches.length < 2) return;
+            if (e.cancelable) e.preventDefault();
+            applyView(pinchView(pinch, local(el, e.touches[0]), local(el, e.touches[1])));
+        };
+        const onTouchEnd = (e: TouchEvent) => {
+            if (e.touches.length < 2) pinch = null;
+            if (e.touches.length === 0) {
+                resumeTimer = window.setTimeout(() => { autoScrollRef.current = true; }, 500);
             }
         };
 
-        if (piano) piano.addEventListener('wheel', handlePianoWheel, { passive: false });
-        if (scroll) scroll.addEventListener('wheel', handleScrollWheel, { passive: false });
+        const listeners: [HTMLElement, string, EventListener][] = [
+            [piano, 'wheel', handlePianoWheel as EventListener],
+            [scroll, 'wheel', handleScrollWheel as EventListener],
+            [piano, 'touchstart', onTouchStart(piano, false) as EventListener],
+            [scroll, 'touchstart', onTouchStart(scroll, true) as EventListener],
+            [piano, 'touchmove', onTouchMove(piano) as EventListener],
+            [scroll, 'touchmove', onTouchMove(scroll) as EventListener],
+            [piano, 'touchend', onTouchEnd as EventListener],
+            [scroll, 'touchend', onTouchEnd as EventListener],
+            [piano, 'touchcancel', onTouchEnd as EventListener],
+            [scroll, 'touchcancel', onTouchEnd as EventListener],
+        ];
+        for (const [el, type, fn] of listeners) el.addEventListener(type, fn, { passive: false });
 
         return () => {
-            if (piano) piano.removeEventListener('wheel', handlePianoWheel);
-            if (scroll) scroll.removeEventListener('wheel', handleScrollWheel);
+            window.clearTimeout(resumeTimer);
+            for (const [el, type, fn] of listeners) el.removeEventListener(type, fn);
         };
     }, []);
+
+    /* The keys column only grows once React has re-rendered it with the new
+       key height, so its scroll offset set during the zoom was clamped. */
+    useLayoutEffect(() => {
+        if (pianoRef.current && scrollRef.current) pianoRef.current.scrollTop = scrollRef.current.scrollTop;
+    }, [keyHeight]);
 
 
     /* ═══════════════════════════════════════════════════════
@@ -1540,6 +1583,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 <div ref={pianoRef} className="scrollbar-hidden" style={{
                     width: 52, flexShrink: 0, background: '#151520',
                     borderRight: '1px solid #000', overflowY: 'auto', zIndex: 20,
+                    touchAction: 'pan-y',
                 }}
                     onScroll={e => {
                         if (scrollRef.current) scrollRef.current.scrollTop = e.currentTarget.scrollTop;
@@ -1569,7 +1613,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     <div
                         ref={scrollRef}
                         className="vw-scroll"
-                        style={{ position: 'absolute', inset: 0, overflow: 'auto', zIndex: 1 }}
+                        style={{ position: 'absolute', inset: 0, overflow: 'auto', zIndex: 1, touchAction: 'pan-x pan-y' }}
                         onScroll={() => {
                             if (pianoRef.current && scrollRef.current) {
                                 pianoRef.current.scrollTop = scrollRef.current.scrollTop;
