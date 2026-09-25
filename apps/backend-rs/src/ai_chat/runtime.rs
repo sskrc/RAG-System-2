@@ -27,7 +27,14 @@ pub(super) async fn run_chat_request(
     );
     let approval = ApprovalPolicy::from_request(&state, &request);
     let request_text = normalize_whitespace(&request.text);
-    let attachment_context = prepare_attachment_context(&state, &request, &request_text).await;
+    let attachment_context = prepare_attachment_context(
+        &state,
+        uid,
+        &request,
+        &request_text,
+        &Progress::Status { tx: tx.clone() },
+    )
+    .await;
     let effective_prompt = request_message_content(&request, &attachment_context);
     let tool_defs = build_tool_definitions(&state).await;
     let tool_schema = native_tool_schema(&tool_defs);
@@ -513,12 +520,20 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
 pub(super) fn should_merge_sources(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "search_rag" | "open_original_file" | "media_search" | "photo_search"
+        "search_rag"
+            | "open_original_file"
+            | "media_search"
+            | "photo_search"
+            | MEDIA_TRANSCRIPT_TOOL
+            | VIDEO_FRAMES_TOOL
     )
 }
 
 fn should_send_sources(tool_name: &str) -> bool {
-    matches!(tool_name, "search_rag" | "open_original_file")
+    matches!(
+        tool_name,
+        "search_rag" | "open_original_file" | MEDIA_TRANSCRIPT_TOOL | VIDEO_FRAMES_TOOL
+    )
 }
 
 pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
@@ -657,6 +672,8 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
         ],
         "list_files" => &["target", "max_entries"],
         "read_file" | "open_original_file" => &["target", "query", "start_line", "end_line", "limit", "max_chars"],
+        MEDIA_TRANSCRIPT_TOOL => &["target", "start", "end", "query"],
+        VIDEO_FRAMES_TOOL => &["target", "timestamps", "start", "end", "count", "query"],
         "grep_files" => &["pattern", "path", "glob", "max_results"],
         "task" => &["description", "agent", "model_id"],
         "inspect_file" => &["target"],
@@ -1045,7 +1062,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// GPU slot holders that have not yet yielded to the chat turn. A batch
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
-fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
+pub(super) fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
     let held = state.task_queue.group_slot_count(&group).unwrap_or(0);
     let yielded = state
         .task_queue

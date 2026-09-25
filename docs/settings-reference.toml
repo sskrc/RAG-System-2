@@ -575,6 +575,18 @@
 ## 直接添付する画像の上限バイト数
 #AI_CHAT_DIRECT_IMAGE_MAX_BYTES = "20971520"
 
+## チャットの media_transcript が Whisper でまとめて文字起こしする音声・動画の最大長 (秒)。これより長いものは区間ごとに起こす
+#AI_CHAT_TRANSCRIBE_MAX_SECONDS = "3600"
+
+## video_frames がモデルに渡すフレームの長辺 (px)
+#AI_CHAT_VIDEO_FRAME_EDGE = "1024"
+
+## video_frames 1 回で取り出すフレームの最大枚数
+#AI_CHAT_VIDEO_FRAMES_MAX = "8"
+
+## チャットに添付できる音声・動画 1 件の上限バイト数
+#AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES = "2147483648"
+
 ## yt-dlp で取得するファイルの上限 (MB)
 #AI_YTDLP_MAX_FILE_MB = "2048"
 

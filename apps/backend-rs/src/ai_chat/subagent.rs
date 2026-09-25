@@ -41,6 +41,8 @@ const EXPLORE_TOOLS: &[&str] = &[
     "photo_search",
     "media_search",
     "photo_people",
+    MEDIA_TRANSCRIPT_TOOL,
+    VIDEO_FRAMES_TOOL,
 ];
 
 fn subagent_max_steps() -> usize {
@@ -614,6 +616,22 @@ pub(super) async fn dispatch_parent_tool(
             .await
         }
         TODO_TOOL_NAME => todo_write_impl(ctx, call, step, tx).await,
+        // A transcription can take minutes; the running card says what it
+        // is waiting for (chat-media-input-2026-09-25.md 1-D).
+        MEDIA_TRANSCRIPT_TOOL => {
+            let progress = Progress::Tool {
+                tx: tx.clone(),
+                call_id: call.id.clone(),
+            };
+            media_transcript_impl(state, uid, call, step, progress).await
+        }
+        VIDEO_FRAMES_TOOL => {
+            let progress = Progress::Tool {
+                tx: tx.clone(),
+                call_id: call.id.clone(),
+            };
+            video_frames_impl(state, uid, call, step, parent_model_id, turn, progress).await
+        }
         _ => {
             dispatch_tool(
                 state,

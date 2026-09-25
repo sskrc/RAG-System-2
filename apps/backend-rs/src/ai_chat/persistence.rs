@@ -146,8 +146,22 @@ pub(super) async fn write_attachment_bytes(
     written
 }
 
-async fn record_attachments(state: &ApiState, session_id: &str, message_id: &str, request: &ChatRequest) {
+async fn record_attachments(
+    state: &ApiState,
+    uid: u32,
+    session_id: &str,
+    message_id: &str,
+    request: &ChatRequest,
+) {
     for (position, att) in request.attachments.iter().enumerate() {
+        if let Some(upload_id) = att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+            if !file_staged_upload(state, uid, session_id, message_id, position as i64, upload_id)
+                .await
+            {
+                tracing::warn!(upload_id, "AI chat: a staged upload named by the request was not found");
+            }
+            continue;
+        }
         let Some(bytes) = attachment_bytes(att) else {
             continue;
         };
@@ -250,7 +264,7 @@ pub(super) async fn begin_turn(
         request.hidden_user_message,
     ) {
         Ok((message_id, seq)) => {
-            record_attachments(state, &session_id, &message_id, request).await;
+            record_attachments(state, uid, &session_id, &message_id, request).await;
             seq
         }
         Err(error) => {

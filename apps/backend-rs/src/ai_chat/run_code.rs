@@ -92,7 +92,7 @@ fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
 
 /// `path`, `uuid:<id>` or a bare uuid, the way every other file-taking tool
 /// accepts them.
-async fn resolve_input_inode(
+pub(super) async fn resolve_input_inode(
     state: &Arc<ApiState>,
     uid: u32,
     target: &str,
@@ -191,7 +191,7 @@ async fn store_outputs(
         return Vec::new();
     };
     let mut stored = Vec::new();
-    for (position, output) in run.outputs.iter().enumerate() {
+    for output in &run.outputs {
         let kind = if output.is_inline_image() {
             "image"
         } else if output.mime.starts_with("text/") || output.mime == "application/json" {
@@ -199,15 +199,12 @@ async fn store_outputs(
         } else {
             "document"
         };
-        let attachment_id = match state.ai_chat_store.add_attachment(
+        let attachment_id = match state.ai_chat_store.append_attachment(
             &turn.assistant_message_id,
-            position as i64,
             kind,
             &output.name,
             &output.mime,
             output.bytes.len() as i64,
-            false,
-            None,
         ) {
             Ok(id) => id,
             Err(error) => {

@@ -1,7 +1,7 @@
 # チャットに動画・音声を渡す — 方針 (2026-09-25)
 
 調査: [research/open/chat-media-input-2026-09-25.md](../../research/open/chat-media-input-2026-09-25.md)。
-**未着手。方針の提案段階。**
+**実装中 (2026-09-25 着手)。** 段 0〜3 のバックエンドは dev で確認済み。
 
 ## 一言でいうと
 
@@ -44,7 +44,7 @@
 
 ## 段 0. `open_original_file` の文字化けを止める (小)
 
-- [ ] 音声・動画は生バイトを返さない。代わりに概要を返す。
+- [x] 音声・動画は生バイトを返さない。代わりに概要を返す。
   - 長さ、コーデック、チャプター
   - 文字起こしの有無 (文字数とチャンク数)
   - フレームキャプションの時刻一覧
@@ -54,20 +54,22 @@
 
 ## 段 1. `media_transcript` — 既存ファイル
 
-- [ ] **1-A 部品を common に出す。** `rag_index_worker` の中にあって外から呼べないものを移す (調査 3-1)。
+- [x] **1-A 部品を common に出す。** `rag_index_worker` の中にあって外から呼べないものを移す (調査 3-1)。
   - `common/whisper_client.rs`: whisper サービスへのクライアント、`TranscriptionResult`、`TranscriptionChunk`
   - `common/gpu_group.rs` (仮): `unload_group_endpoints`
 
   インデックス側もこれを使うように置き換える。
-- [ ] **1-B 引数と出力。**
+  実装: `common/transcription.rs` (型・クライアント・保存形・音声の切り出し)、`common/subtitles.rs`
+  (`rag_index_worker/subtitles.rs` を移動)、`common/gpu_group.rs`。
+- [x] **1-B 引数と出力。**
   - 引数は `target`、`start` / `end` (秒でも `MM:SS` でもよい)、`query`、`max_chars` (既定 8000)。
   - 出力は `[MM:SS–MM:SS] 本文` の行。溢れた分は落とし、`next_start` を返す。
     範囲を指定して読み進める形で、`read_file` と同じ流儀。
   - `query` を渡すと、部分一致したチャンクとその前後 1 チャンクだけを返す。
   - 結果には `provider` (`whisper` / `subtitles` / `stored`) を出す。
     字幕由来なのか起こし直したものなのかを、モデルが言えるようにするため。
-- [ ] **1-C 取る順** (方針 2)。字幕は `subtitles.rs` の関数を common に移して使う。
-- [ ] **1-D whisper で起こす。**
+- [x] **1-C 取る順** (方針 2)。字幕は `subtitles.rs` の関数を common に移して使う。
+- [x] **1-D whisper で起こす。**
   - 送る前に、backend 側で音声だけを抜き出す (`-vn -ac 1 -ar 16000`)。
     AI ノードが別の機械のとき、動画を丸ごと送らないため (1GB の動画でも、30 分の音声なら 60MB 前後)。
   - GPU の扱い。
@@ -86,7 +88,7 @@
     - 起こしている途中でファイルが上書きされていたら、保存しない。
     - 区間起こしの結果は保存しない。`mode: full_file` ではない結果を書くと、インデックスが全編として再利用してしまう。
   - 同じ uuid への同時の要求は 1 回に畳む (singleflight)。
-- [ ] **1-E インデックスの whisper 子タスクも、保存済みを先に見る** (調査 3-2)。
+- [x] **1-E インデックスの whisper 子タスクも、保存済みを先に見る** (調査 3-2)。
   チャットで先に起こしたファイルを、インデックスがもう一度起こさないようにするため。
 - [ ] **1-F 配線。** 触る場所は次のとおり (調査 3-3)。
   - ツール本体: `ToolKind`、schema、dispatch
@@ -99,50 +101,73 @@
 
 ## 段 2. `video_frames` — 既存ファイル
 
-- [ ] **2-A 抽出を common に出す。** `common/video_frames.rs` に `extract_frame_at` を置く。
+- [x] **2-A 抽出を common に出す。** ~~`common/video_frames.rs` に `extract_frame_at` を置く。~~
+  → `common/media_probe.rs` の `extract_frame_jpeg` (ffprobe の要約 `probe_media` も同じ所)。
+  `video_frames.rs` は「純粋な算術だけ」の方針で書かれているので、ffmpeg を呼ぶものは別にした。
   - 入力側 `-ss` の高速シークで、ソフトウェアデコード。
   - 長辺を `AI_CHAT_VIDEO_FRAME_EDGE` (既定 1024) に縮め、JPEG にする。
   - media_jobs のクラスは `ConvertImage` にする。1 枚 0.25 秒ほどで終わり、しかもユーザーの明示操作なので、
     「速くて明示的」というクラスの説明に合う。
-- [ ] **2-B 引数。**
+- [x] **2-B 引数。**
   - `target`
   - 時刻の指定は、`timestamps[]` (秒でも `MM:SS` でもよい) か `start` / `end` / `count` のどちらか。
   - 枚数は既定 4、上限 8。1 枚が数百トークンになるので絞る。
-- [ ] **2-C モデルへ渡す。**
+- [x] **2-C モデルへ渡す。**
   - ビジョン対応なら `llm_images` に載せ、本文に時刻の並びを書く。
   - 非対応なら、キャプションモデルで 1 枚ずつ説明文にする。1 枚ごとに推論が走るので、上限は 4 枚にする。
 - [ ] **2-D 画面に出す。**
   - フレームは `ai_chat_attachments` に置き、trace には `{id, t}` だけを載せる。
   - 描画は `run_code` の図パネルを使い回し、時刻のラベルを付ける。
   - `attachmentsToShow` から、trace にある id を外す。外さないと 2 枚出る (`run_code` で踏んだ罠)。
-- [ ] **2-E `query` で時刻を引く。**
+- [x] **2-E `query` で時刻を引く。**
   1. `encode_texts` でクエリをベクトルにする。
   2. その動画の `photo_asset_frames` の行と cosine を取り、上位の `frame_ms` を選ぶ。
   3. 選んだ時刻でフレームを抜く。
 
   索引済みで、写真機能がオンのときだけ使える。使えないときは `query` 不可を返し、時刻指定を促す。
+  **足切りを入れた** (実装時に実測して追加)。写真検索の足切り (下限 0.06 か中央値の 1.5 倍) は、
+  1 本の動画の中では緩すぎる (フレーム同士が似ているため)。dev の 13 分の動画 (ino 9) で測った値は次のとおり。
+
+  | クエリ | 最高値 | 中央値 | 結果 |
+  | --- | --- | --- | --- |
+  | 「地図」(映っていない) | 0.077 | 0.045 | 1.7 倍 |
+  | 「ミラーボール」 | 0.162 | 0.070 | 該当の 1 枚が 2.3 倍 |
+  | 「ゆっくり霊夢と魔理沙」(全編に映っている) | — | — | 全フレームが 0.15〜0.18 で平ら |
+
+  そこで「中央値の 2 倍以上」**または**「0.12 以上」を残す。残らなければ「見つからない」と返す (エラーにはしない)。
 
 ## 段 3. 添付
 
-- [ ] **3-A アップロードの経路を作る。** `POST /ai/chat/attachments` は、multipart をストリームでディスクへ書く。
+- [x] **3-A アップロードの経路を作る。** ~~`POST /ai/chat/attachments`~~ `POST /ai/chat/uploads` は、multipart をストリームでディスクへ書く。
   書き方は `whisper_service.rs` のチャンクループと同じ。
   - 会話より先に上がるので、まず「仮置き」の行を作る。
   - `message_id` は NULL 可にし、`session_id` と `staged_at` を持たせる。
     DDL は `0001_init.sql` を直接書き換える (稼働系は dev だけなので、作り直せばよい)。
   - `begin_turn` が添付 id を受け取って、行をメッセージに結ぶ。
   - 結ばれないまま残った仮置きは、既存の孤児掃除に条件を 1 つ足して消す。
-- [ ] **3-B `kind` に `audio` / `video` を足す** (CHECK)。上限は `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES` で決める。
+
+  **実装ではスキーマを変えなかった。** `0001_init.sql` を書き換えても、既に作られた dev の DB には届かない
+  (`db.rs` のコメントのとおり)。仮置きは DB の行ではなく、次のファイルで持つ。
+
+  - 置き場所: `<pool>/ai-chat-uploads/<uid>/<id>` と、メタ情報の `<id>.json`
+  - 結びつけ: `begin_turn` がファイルを `ai-chat-attachments/<session>/<id>` に移し、同じ id で行を作る
+    (`add_attachment_with_id`)。
+  - 掃除: 同じ uid の次のアップロード時に、24 時間を過ぎたものを消す。
+    既存の孤児掃除は `ai-chat-attachments/` 直下を全部セッション id として扱うので、そこには置けない。
+- [x] **3-B** ~~`kind` に `audio` / `video` を足す (CHECK)。~~ **CHECK は変えず、`kind='document'` のまま mime で区別する**
+  (理由は 3-A と同じ)。上限は `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES` (既定 2 GiB) で決める。
+  このルートだけ、ルータ全体の 1 GiB の body 上限を外す。
 - [ ] **3-C アップロードが済んだら、文字起こしを始める。**
   - バックグラウンドで走らせ、singleflight にする。
   - 結果は添付の隣に `<id>.transcript.json` として置く。
     添付は後から変わらないので、指紋は要らない。
   - 添付カードに状態を出す (起こし中 / 完了 / 失敗)。
-- [ ] **3-D 送信時の中身。** `prepare_attachment_context` は、添付の概要と文字起こしを入れる。
+- [x] **3-D 送信時の中身。** `prepare_attachment_context` は、添付の概要と文字起こしを入れる。
   - 短ければ全文を入れる (目安は 6,000 字以下)。
   - 長ければ冒頭だけにして、「`media_transcript target=attachment:<id>` で範囲を指定して読む」と案内する。
     これは `model_content` として後続ターンでも毎回送られるので (調査 1-2)、長文を丸ごと入れない。
   - まだ起こしている最中なら、`status` イベントを出しながら待つ。
-- [ ] **3-E ツールの入力源に `attachment:<id>` を足す** (方針 1)。
+- [x] **3-E ツールの入力源に `attachment:<id>` を足す** (方針 1)。
 - [ ] **3-F フロント。**
   - `accept` に `audio/*` / `video/*` を足す。
   - 音声・動画は 12MB の data URL 経路に乗せない。アップロード API に流し、返ってきた id を `attachments` に載せる。
@@ -156,7 +181,7 @@
 
 ## 段 5. 検証
 
-- [ ] `cargo test`
+- [x] `cargo test`
   - 時刻のパース (秒 / `MM:SS` / `HH:MM:SS`)
   - 区間起こしの時刻の足し込み
   - チャンクの整形と `next_start`

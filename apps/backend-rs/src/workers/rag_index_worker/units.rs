@@ -789,28 +789,7 @@ pub(super) fn build_document_units(
 }
 
 pub(super) fn build_media_transcription_payload(transcription: &TranscriptionResult) -> Value {
-    json!({
-        "text": transcription.text.clone(),
-        "language": transcription.language.clone(),
-        "provider": transcription.provider.clone(),
-        "model": transcription.model.clone(),
-        "device": transcription.device.clone(),
-        "warnings": transcription.warnings.clone(),
-        "sample_rate": TRANSCRIPTION_SAMPLE_RATE,
-        "mode": "full_file",
-        "chunk_count": transcription.chunks.len(),
-        "chunks": transcription
-            .chunks
-            .iter()
-            .map(|chunk| {
-                json!({
-                    "text": chunk.text,
-                    "start": chunk.start,
-                    "end": chunk.end,
-                })
-            })
-            .collect::<Vec<_>>(),
-    })
+    crate::common::transcription::media_transcription_payload(transcription)
 }
 
 pub(super) fn build_media_transcript_units_from_text(
@@ -911,13 +890,9 @@ pub(super) async fn reusable_transcription(
             return None;
         }
     };
-    let result: TranscriptionResult = serde_json::from_value(payload).ok()?;
     // An empty transcript is indistinguishable from "we never ran", and
     // reusing it would pin a file to no text forever.
-    if result.text.trim().is_empty() {
-        return None;
-    }
-    Some(result)
+    crate::common::transcription::transcription_from_stored(&payload)
 }
 
 /// The frame captions already in the RDB, when they still describe this

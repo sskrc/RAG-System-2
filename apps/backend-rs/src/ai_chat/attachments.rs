@@ -43,9 +43,11 @@ pub(super) fn text_from_bytes(bytes: &[u8], max_chars: usize) -> String {
 }
 
 pub(super) async fn prepare_attachment_context(
-    state: &ApiState,
+    state: &Arc<ApiState>,
+    uid: u32,
     request: &ChatRequest,
     query_text: &str,
+    progress: &Progress,
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();
     let mut total_text_chars = 0usize;
@@ -83,6 +85,20 @@ pub(super) async fn prepare_attachment_context(
     }
 
     for att in &request.attachments {
+        // Audio / video went ahead of the request; its block is the words,
+        // waiting for the transcription its upload started
+        // (chat-media-input-2026-09-25.md 3-D).
+        if let Some(upload_id) = att
+            .upload_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            let block = media_attachment_block(state, uid, upload_id, progress).await;
+            total_text_chars += block.chars().count();
+            text_blocks.push(block);
+            continue;
+        }
         let name = att.name.trim();
         let mime = att.mime.trim();
         let declared_size = att.size;

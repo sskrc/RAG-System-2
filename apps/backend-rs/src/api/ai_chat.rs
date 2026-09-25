@@ -187,7 +187,12 @@ pub async fn truncate_session(
 /// everything else is an opaque download, and `nosniff` stops the browser
 /// from second-guessing either.
 fn attachment_headers(mime: &str, name: &str) -> (String, String) {
-    if mime.starts_with("image/") && !mime.contains("svg") {
+    // Audio and video play in the bubble (chat-media-input-2026-09-25.md 段 4);
+    // neither can carry script the way an SVG or HTML file can.
+    if (mime.starts_with("image/") && !mime.contains("svg"))
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+    {
         return (mime.to_string(), "inline".to_string());
     }
     let ascii: String = name
@@ -215,7 +220,11 @@ pub async fn get_attachment(
     AuthUid(uid): AuthUid,
     Path(attachment_id): Path<String>,
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
+    use crate::api::photos::preview::{resolve_preview_range, PreviewRange};
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
     let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
         Ok(Some(found)) => found,
         Ok(None) => return (StatusCode::NOT_FOUND, "Attachment not found").into_response(),
@@ -226,20 +235,81 @@ pub async fn get_attachment(
         .storage
         .ai_chat_attachment_paths(&session_id, &attachment.id)
     {
-        let Ok(file) = tokio::fs::File::open(&path).await else {
+        let Ok(mut file) = tokio::fs::File::open(&path).await else {
             continue;
         };
-        let stream = tokio_util::io::ReaderStream::new(file);
-        return axum::response::Response::builder()
-            .header("Content-Type", content_type)
-            .header("Content-Disposition", disposition)
+        let size = match file.metadata().await {
+            Ok(metadata) => metadata.len(),
+            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        };
+        let builder = axum::response::Response::builder()
+            .header("Content-Type", &content_type)
+            .header("Content-Disposition", &disposition)
             .header("X-Content-Type-Options", "nosniff")
             .header("Cache-Control", "private, max-age=31536000, immutable")
-            .body(Body::from_stream(stream))
-            .unwrap()
-            .into_response();
+            .header("Accept-Ranges", "bytes");
+        // A <video> seeks with Range requests; without them a recording in
+        // the bubble plays only from the start.
+        let range = headers
+            .get(axum::http::header::RANGE)
+            .and_then(|value| value.to_str().ok());
+        return match resolve_preview_range(range, size) {
+            PreviewRange::Full => builder
+                .header("Content-Length", size.to_string())
+                .body(Body::from_stream(tokio_util::io::ReaderStream::new(file)))
+                .unwrap()
+                .into_response(),
+            PreviewRange::Partial { start, end } => {
+                if let Err(error) = file.seek(std::io::SeekFrom::Start(start)).await {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+                }
+                let length = end - start + 1;
+                builder
+                    .status(StatusCode::PARTIAL_CONTENT)
+                    .header("Content-Range", format!("bytes {start}-{end}/{size}"))
+                    .header("Content-Length", length.to_string())
+                    .body(Body::from_stream(tokio_util::io::ReaderStream::new(
+                        file.take(length),
+                    )))
+                    .unwrap()
+                    .into_response()
+            }
+            PreviewRange::NotSatisfiable => axum::response::Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header("Content-Range", format!("bytes */{size}"))
+                .body(Body::empty())
+                .unwrap()
+                .into_response(),
+        };
     }
     (StatusCode::NOT_FOUND, "Attachment bytes are gone").into_response()
+}
+
+/// `POST /ai/chat/uploads`: an audio / video file for the next message,
+/// streamed to disk rather than carried in the chat request
+/// (chat-media-input-2026-09-25.md 3-A).
+pub async fn upload_media(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    multipart: axum::extract::Multipart,
+) -> impl IntoResponse {
+    match crate::ai_chat::receive_upload(state, uid, multipart).await {
+        Ok(body) => (StatusCode::OK, Json(body)).into_response(),
+        Err((status, message)) => (status, message).into_response(),
+    }
+}
+
+/// `GET /ai/chat/uploads/:id`: whether the transcription the upload started
+/// is done, for the chip in the composer.
+pub async fn upload_media_status(
+    AuthUid(uid): AuthUid,
+    Path(upload_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    match crate::ai_chat::upload_status(&state, uid, &upload_id) {
+        Some(body) => (StatusCode::OK, Json(body)).into_response(),
+        None => (StatusCode::NOT_FOUND, "Upload not found").into_response(),
+    }
 }
 
 /// Remove one session's attachment directory from every pool.
@@ -253,10 +323,14 @@ pub(crate) async fn remove_attachment_dirs(state: &ApiState, session_id: &str) {
     }
 }
 
-/// Remove named attachments from every pool (a truncated turn's files).
+/// Remove named attachments from every pool (a truncated turn's files),
+/// with the transcript a recording keeps beside itself.
 pub(crate) async fn remove_attachments(state: &ApiState, session_id: &str, ids: &[String]) {
     for id in ids {
         for path in state.storage.ai_chat_attachment_paths(session_id, id) {
+            let mut sidecar = path.clone().into_os_string();
+            sidecar.push(".transcript.json");
+            let _ = tokio::fs::remove_file(std::path::PathBuf::from(sidecar)).await;
             if let Err(error) = tokio::fs::remove_file(&path).await {
                 if error.kind() != std::io::ErrorKind::NotFound {
                     tracing::warn!(?path, %error, "AI chat: removing an attachment failed");

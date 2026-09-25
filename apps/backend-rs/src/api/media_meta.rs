@@ -21,7 +21,7 @@ use crate::stores::media_metadata::{
 /// job is best-effort by design: `enqueue` drops it when the queue is full and
 /// the worker's reconcile pass collects the gap at the next start, which is
 /// cheaper than blocking a metadata write on the index.
-fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str) {
+pub(crate) fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str) {
     if let Some(asset) = state.photo_store.get_asset_by_file_uuid(uuid).ok().flatten() {
         crate::workers::photo_search_index_worker::enqueue(
             state,

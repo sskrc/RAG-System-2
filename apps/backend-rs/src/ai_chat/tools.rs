@@ -228,6 +228,14 @@ pub(super) async fn dispatch_tool(
             )
             .await
         }
+        // A sub-agent reaches these here, with nowhere to report progress;
+        // the parent loop routes them through `dispatch_parent_tool`.
+        MEDIA_TRANSCRIPT_TOOL => {
+            media_transcript_impl(state, uid, call, step, Progress::Silent).await
+        }
+        VIDEO_FRAMES_TOOL => {
+            video_frames_impl(state, uid, call, step, chat_model_id, turn, Progress::Silent).await
+        }
         "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
         "search_files" => {
             let query = field_str_any(

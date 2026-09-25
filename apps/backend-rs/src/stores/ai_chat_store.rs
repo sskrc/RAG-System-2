@@ -773,12 +773,72 @@ impl AiChatStore {
         truncated: bool,
         preview: Option<&str>,
     ) -> StoreResult<String> {
-        let id = new_id();
+        self.insert_attachment(
+            &new_id(),
+            message_id,
+            Some(position),
+            kind,
+            name,
+            mime,
+            size,
+            truncated,
+            preview,
+        )
+    }
+
+    /// An attachment after whatever the message already has.
+    ///
+    /// For what a tool leaves on the assistant message (`run_code`'s charts,
+    /// `video_frames`' stills): one turn can call such a tool several times,
+    /// and numbering each call's files from 0 hit `UNIQUE(message_id,
+    /// position)` on the second call.
+    pub fn append_attachment(
+        &self,
+        message_id: &str,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+    ) -> StoreResult<String> {
+        self.insert_attachment(&new_id(), message_id, None, kind, name, mime, size, false, None)
+    }
+
+    /// An attachment under an id the caller already handed out: a media
+    /// file uploaded ahead of its message keeps the id the model was told
+    /// about (chat-media-input-2026-09-25.md 3-A).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_attachment_with_id(
+        &self,
+        id: &str,
+        message_id: &str,
+        position: i64,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+    ) -> StoreResult<String> {
+        self.insert_attachment(id, message_id, Some(position), kind, name, mime, size, false, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_attachment(
+        &self,
+        id: &str,
+        message_id: &str,
+        position: Option<i64>,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+        truncated: bool,
+        preview: Option<&str>,
+    ) -> StoreResult<String> {
         let conn = self.writer();
         conn.execute(
             "INSERT INTO ai_chat_attachments \
              (id, message_id, position, kind, name, mime, size, truncated, preview, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             VALUES (?1, ?2, COALESCE(?3, (SELECT COALESCE(MAX(position) + 1, 0) \
+                 FROM ai_chat_attachments WHERE message_id = ?2)), ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 message_id,
@@ -792,7 +852,7 @@ impl AiChatStore {
                 now_epoch(),
             ],
         )?;
-        Ok(id)
+        Ok(id.to_string())
     }
 
     /// An attachment row, checked against its owner. Returns the session id
@@ -1027,6 +1087,37 @@ mod tests {
         assert!(store.delete_session(&session.id, 1000).unwrap());
         assert!(store.list_messages(&session.id).unwrap().is_empty());
         assert!(store.get_attachment(&attachment, 1000).unwrap().is_none());
+    }
+
+    #[test]
+    fn appended_attachments_take_the_next_free_position() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        let (message, _) = store
+            .append_message(
+                &session.id,
+                1000,
+                MessageRole::Assistant,
+                "",
+                None,
+                MessageStatus::Complete,
+                false,
+            )
+            .unwrap();
+        // Two tool calls in one turn each file their outputs on the same
+        // message; the second must not collide with the first.
+        let first = store.append_attachment(&message, "image", "a.png", "image/png", 1).unwrap();
+        let second = store.append_attachment(&message, "image", "b.png", "image/png", 1).unwrap();
+        let named = store
+            .add_attachment_with_id("upload-1", &message, 7, "document", "v.mp4", "video/mp4", 9)
+            .unwrap();
+        assert_eq!(named, "upload-1");
+        let third = store.append_attachment(&message, "image", "c.png", "image/png", 1).unwrap();
+        let position = |id: &str| store.get_attachment(id, 1000).unwrap().unwrap().1.position;
+        assert_eq!(position(&first), 0);
+        assert_eq!(position(&second), 1);
+        assert_eq!(position("upload-1"), 7);
+        assert_eq!(position(&third), 8);
     }
 
     #[test]

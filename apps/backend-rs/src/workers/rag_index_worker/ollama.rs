@@ -527,35 +527,7 @@ pub(super) async fn unload_group_endpoints(
     group: &str,
 ) {
     let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
-    // One row per model means the same Ollama url appears several times;
-    // evicting it once is enough.
-    let mut seen_urls: HashSet<String> = HashSet::new();
-    for endpoint in endpoints {
-        if endpoint.group != group {
-            continue;
-        }
-        if !seen_urls.insert(format!("{}|{}", endpoint.service, endpoint.url)) {
-            continue;
-        }
-        if endpoint.service == "openai" {
-            // Nothing to evict: a hosted API holds no local VRAM, and a
-            // llama-server keeps its model for its lifetime (unloading via
-            // router mode is a later step). Never send it the ai-worker
-            // unload call either.
-            continue;
-        }
-        if endpoint.service == "ollama" {
-            unload_all_ollama_models(http, &endpoint.url).await;
-        } else {
-            let mut request = http
-                .post(format!("{}/api/ai/unload", endpoint.url))
-                .timeout(Duration::from_secs(120));
-            if let Some(token) = token {
-                request = request.header("X-Internal-Token", token);
-            }
-            let _ = request.send().await;
-        }
-    }
+    crate::common::gpu_group::unload_group_endpoints(http, token, &endpoints, group, &[]).await;
 }
 
 /// Pause at an item boundary while AI chat holds the priority claim for the
@@ -601,68 +573,7 @@ pub(super) async fn pause_for_interactive_gpu(
     }
 }
 
-/// Ask Ollama to unload the model right away (empty chat with keep_alive 0)
-/// so the next stage gets the VRAM instead of waiting for Ollama's timer.
-pub(super) async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
-    let body = json!({
-        "model": model,
-        "messages": [],
-        "keep_alive": 0,
-        "stream": false,
-    });
-    let _ = client
-        .post(format!("{}/api/chat", base_url.trim_end_matches('/')))
-        .json(&body)
-        .timeout(Duration::from_secs(60))
-        .send()
-        .await;
-}
-
-/// Models currently resident in Ollama (via /api/ps).
-pub(super) async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> Vec<String> {
-    match client
-        .get(format!("{}/api/ps", base_url.trim_end_matches('/')))
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-    {
-        Ok(response) => response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|payload| {
-                payload
-                    .get("models")
-                    .and_then(Value::as_array)
-                    .map(|models| {
-                        models
-                            .iter()
-                            .filter_map(|model| model.get("name").and_then(Value::as_str))
-                            .map(str::to_string)
-                            .collect()
-                    })
-            })
-            .unwrap_or_default(),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// Unload EVERY model resident in Ollama (the AI-chat model included) and
-/// wait until /api/ps reports none, so the next stage never overlaps another
-/// model in VRAM. Bounded so a wedged Ollama cannot stall the worker.
-pub(super) async fn unload_all_ollama_models(client: &reqwest::Client, base_url: &str) {
-    for _ in 0..30 {
-        let loaded = loaded_ollama_models(client, base_url).await;
-        if loaded.is_empty() {
-            return;
-        }
-        for model in &loaded {
-            unload_ollama_model(client, base_url, model).await;
-        }
-        tokio::time::sleep(Duration::from_millis(1000)).await;
-    }
-    tracing::warn!("Ollama still reports resident models after the unload requests; continuing");
-}
+pub(super) use crate::common::gpu_group::unload_all_ollama_models;
 
 /// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
 /// waiting for its idle unloader.

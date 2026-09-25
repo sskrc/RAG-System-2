@@ -31,7 +31,6 @@ mod whisper;
 mod ollama;
 mod ocr;
 mod units;
-mod subtitles;
 mod video;
 mod documents;
 mod ingestion;

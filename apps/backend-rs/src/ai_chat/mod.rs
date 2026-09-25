@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
+use std::path::{Path, PathBuf};
 use std::path::Path as FsPath;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -59,6 +60,10 @@ pub struct ChatAttachment {
     #[serde(rename = "dataUrl")]
     pub data_url: Option<String>,
     pub truncated: Option<bool>,
+    /// Audio / video streamed to `POST /ai/chat/uploads` ahead of the turn;
+    /// the bytes are not in the request (chat-media-input-2026-09-25.md 3-A).
+    #[serde(default)]
+    pub upload_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -155,6 +160,8 @@ enum ToolKind {
     ImageUpscale,
     PresentFiles,
     RunCode,
+    MediaTranscript,
+    VideoFrames,
     McpSearxngWebSearch,
     Task,
     TodoWrite,
@@ -400,6 +407,7 @@ mod fs_helpers;
 mod grep_tool;
 mod language;
 mod mcp;
+mod media;
 mod model_pull;
 mod ollama;
 mod openai;
@@ -422,6 +430,7 @@ mod text_diff;
 mod todo_tool;
 mod tools;
 mod trace;
+mod uploads;
 mod util;
 
 use approval::*;
@@ -432,6 +441,7 @@ use events::*;
 use fs_helpers::*;
 use grep_tool::*;
 use mcp::*;
+use media::*;
 use model_pull::*;
 use ollama::*;
 use openai::*;
@@ -453,4 +463,6 @@ use text_diff::*;
 use todo_tool::*;
 use tools::*;
 use trace::*;
+use uploads::*;
+pub(crate) use uploads::{receive_upload, upload_status};
 use util::*;

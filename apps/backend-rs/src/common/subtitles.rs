@@ -10,7 +10,7 @@
 //! all, which is why this is worth stating: it is not an optimisation of the
 //! transcription, it is the transcription, for every file that has one.
 
-use super::whisper::{TranscriptionChunk, TranscriptionResult};
+use crate::common::transcription::{TranscriptionChunk, TranscriptionResult};
 use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
@@ -87,7 +87,7 @@ fn is_text_subtitle(codec_name: &str) -> bool {
 
 /// The subtitle track as a transcript, or `None` when the file has no text
 /// track and whisper has to do the work.
-pub(super) async fn transcription_from_subtitles(
+pub async fn transcription_from_subtitles(
     path: &Path,
     filename: &str,
 ) -> Option<TranscriptionResult> {

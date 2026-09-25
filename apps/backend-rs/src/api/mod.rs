@@ -795,6 +795,17 @@ pub async fn start_api_server(
             "/api/v1/internal/ai/chat/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
+        // Audio / video for the next message. The upload enforces its own
+        // size cap while streaming (AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES), so
+        // the router-wide 1 GiB body limit is lifted for this route only.
+        .route(
+            "/api/v1/internal/ai/chat/uploads",
+            post(ai_chat::upload_media).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/internal/ai/chat/uploads/:upload_id",
+            get(ai_chat::upload_media_status),
+        )
         .route(
             "/api/v1/internal/ai/operations/execute",
             post(ai_chat::execute_operation),

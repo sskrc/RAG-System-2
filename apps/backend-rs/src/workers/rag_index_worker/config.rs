@@ -38,7 +38,7 @@ pub(super) const DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS: u64 = 180;
 pub(super) const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
 pub(super) const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
 pub(super) const TEXT_PAYLOAD_TRIM_LIMIT: usize = 12_000;
-pub(super) const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
+pub(super) use crate::common::transcription::TRANSCRIPTION_SAMPLE_RATE;
 pub(super) const VIDEO_FIRST_FRAME_SECONDS: f64 = 5.0;
 
 pub(super) fn elapsed_ms(started: &Instant) -> u128 {

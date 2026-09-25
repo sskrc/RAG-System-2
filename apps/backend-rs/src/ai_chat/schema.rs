@@ -344,6 +344,8 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         tools.push(run_code_tool_definition());
     }
 
+    tools.extend(media_tool_definitions());
+
     tools.push(tool_def_schema(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
@@ -406,6 +408,56 @@ fn run_code_tool_definition() -> ToolDef {
         ToolKind::RunCode,
         None,
     )
+}
+
+/// `media_transcript` and `video_frames` (chat-media-input-2026-09-25.md).
+///
+/// Always offered: reading a stored transcript needs nothing but the RDB,
+/// and ffmpeg is part of every install. When whisper cannot run, the tool
+/// says so for the files that have no transcript yet.
+fn media_tool_definitions() -> Vec<ToolDef> {
+    let target_description = "音声・動画ファイルの / から始まる path か uuid:<id>、またはチャットに添付された音声・動画の attachment:<id>";
+    let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
+    vec![
+        tool_def_schema(
+            MEDIA_TRANSCRIPT_TOOL,
+            "音声・動画の文字起こしを時刻付き ([分:秒–分:秒] 発話) で返します。\
+保存済みの文字起こしがあればそれを読み、無ければ埋め込み字幕か Whisper でその場で作ります (長い動画は数分かかります)。\
+start / end で範囲を、query で語を含む区間 (前後 1 区間付き) を絞れます。長いものは途中で切れて続きの start が返るので、必要な範囲だけ読み進めてください。\
+要約・議事録・「何分ごろに何を話したか」の質問に使い、画面に何が映っているかは video_frames で確かめてください。",
+            object_schema(
+                json!({
+                    "target": {"type": "string", "description": target_description},
+                    "start": {"type": "string", "description": format!("読み始める時刻。{clock}")},
+                    "end": {"type": "string", "description": format!("読み終える時刻。{clock}")},
+                    "query": {"type": "string", "description": "この語を含む区間だけ返す (空白区切りはいずれか)"},
+                    "max_chars": {"type": "integer", "minimum": 500, "maximum": 32000},
+                }),
+                &["target"],
+            ),
+            ToolKind::MediaTranscript,
+            None,
+        ),
+        tool_def_schema(
+            VIDEO_FRAMES_TOOL,
+            "動画から指定した時刻のフレーム (静止画) を取り出してモデル入力に添付し、ユーザーの画面にも表示します。\
+時刻の決め方は 3 通り: timestamps で直接指定 (media_transcript で見つけた発話の時刻など) / start・end・count で範囲を均等に / query で「ホワイトボード」「海」など映っている内容に近い場面を探す (索引済みのストレージの動画のみ)。\
+1 枚ごとに多くのトークンを使うので、必要な場面だけを少なく取ってください。",
+            object_schema(
+                json!({
+                    "target": {"type": "string", "description": target_description},
+                    "timestamps": {"type": "array", "items": {"type": "string"}, "description": format!("取り出す時刻の一覧。{clock}")},
+                    "start": {"type": "string", "description": "範囲の始まり (count で均等に取るとき)"},
+                    "end": {"type": "string", "description": "範囲の終わり"},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 32, "description": "start/end または query で選ぶ枚数 (既定 4)"},
+                    "query": {"type": "string", "description": "映っている内容で場面を探す自然言語"},
+                }),
+                &["target"],
+            ),
+            ToolKind::VideoFrames,
+            None,
+        ),
+    ]
 }
 
 pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {

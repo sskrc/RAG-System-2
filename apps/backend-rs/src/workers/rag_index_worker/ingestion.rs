@@ -1117,7 +1117,7 @@ pub(super) async fn build_media_modality(
             let subtitle_transcription = match (&precomputed_transcription, downloaded_path.as_ref())
             {
                 (None, Some(temp_path)) => {
-                    super::subtitles::transcription_from_subtitles(temp_path, filename).await
+                    crate::common::subtitles::transcription_from_subtitles(temp_path, filename).await
                 }
                 _ => None,
             };

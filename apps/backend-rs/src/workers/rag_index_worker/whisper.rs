@@ -111,23 +111,11 @@ pub(crate) struct WhisperRuntime {
     pub(super) backend_state_dir: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct TranscriptionChunk {
-    pub(super) text: String,
-    pub(super) start: f64,
-    pub(super) end: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct TranscriptionResult {
-    pub(super) text: String,
-    pub(super) language: String,
-    pub(super) provider: String,
-    pub(super) model: String,
-    pub(super) device: String,
-    pub(super) chunks: Vec<TranscriptionChunk>,
-    pub(super) warnings: Vec<String>,
-}
+// The transcript types and the service client are shared with the AI chat's
+// media tools (chat-media-input-2026-09-25.md).
+pub(crate) use crate::common::transcription::{
+    transcribe_via_whisper_service, TranscriptionChunk, TranscriptionResult,
+};
 
 /// Normalize any input media into the mono 16 kHz wav whisper.cpp expects.
 pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
@@ -868,46 +856,6 @@ pub(super) fn extract_transcription_text(
     texts.join(" ")
 }
 
-/// Send one media file to the standalone whisper service.
-pub(super) async fn transcribe_via_whisper_service(
-    http: &reqwest::Client,
-    token: &Option<String>,
-    service_url: &str,
-    media_path: &Path,
-    filename: &str,
-) -> Result<TranscriptionResult, String> {
-    let file = tokio::fs::File::open(media_path)
-        .await
-        .map_err(|error| format!("failed to open media file: {error}"))?;
-    let stream = tokio_util::io::ReaderStream::new(file);
-    let part = reqwest::multipart::Part::stream(reqwest::Body::wrap_stream(stream))
-        .file_name(filename.to_string());
-    let form = reqwest::multipart::Form::new().part("file", part);
-    let mut request = http
-        .post(format!(
-            "{}/api/ai/transcribe",
-            service_url.trim_end_matches('/')
-        ))
-        .multipart(form)
-        .timeout(Duration::from_secs(3600));
-    if let Some(token) = token {
-        request = request.header("X-Internal-Token", token);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("whisper service request failed: {error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("whisper service failed: HTTP {status}: {body}"));
-    }
-    response
-        .json::<TranscriptionResult>()
-        .await
-        .map_err(|error| format!("whisper service returned invalid JSON: {error}"))
-}
-
 /// Transcribe every claimed whisper task through the standalone whisper
 /// service (it keeps the model resident for the whole batch and evicts it
 /// on the trailing unload).
@@ -933,6 +881,33 @@ pub(super) async fn process_whisper_batch(
             return;
         }
         let (file_uuid, filename, path) = child_payload_fields(task);
+        // The AI chat may already have transcribed this file while it sat in
+        // the queue (chat-media-input-2026-09-25.md 1-E). The finalize step
+        // would reuse that row too, but only after this child had run whisper
+        // over the file a second time.
+        if let Some(stored) = reusable_transcription(backend, &file_uuid).await {
+            log_index_event(
+                backend,
+                "TRANSCRIBE",
+                Some(&file_uuid),
+                Some(&filename),
+                path.as_deref(),
+                Some(&task.id),
+                Some("transcribe"),
+                0,
+                Some(&format!(
+                    "reused the stored transcription (content unchanged); text_chars={}; chunks={}",
+                    stored.text.chars().count(),
+                    stored.chunks.len()
+                )),
+            )
+            .await;
+            let result = json!({"transcription": stored});
+            if let Err(error) = backend.complete_child(&task.id, &result).await {
+                tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
+            }
+            continue;
+        }
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let ext = file_ext_lower(&filename);
         let suffix = if ext.is_empty() {

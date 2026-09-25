@@ -1027,6 +1027,12 @@ pub(super) async fn read_file_content(
     if is_text_extension(&ext) || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
         return read_text_file_blocking(&path, max_chars);
     }
+    // A recording read as text is its container bytes; say what it holds
+    // and where its words are instead (chat-media-input-2026-09-25.md 段 0).
+    if let Some(overview) = media_overview(state, inode, &path, &display_path_of(state, inode)).await
+    {
+        return Ok(overview);
+    }
     let file = fs::File::open(&path).await.map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     // Bound the in-memory read to avoid OOM on very large files.
@@ -1035,6 +1041,12 @@ pub(super) async fn read_file_content(
         .await
         .map_err(|e| e.to_string())?;
     Ok(text_from_bytes(&buf, max_chars))
+}
+
+/// The path a tool result names a file by, or its bare name when the tree
+/// walk fails.
+fn display_path_of(state: &ApiState, inode: &Inode) -> String {
+    crate::util::get_full_path(state.metadata.as_ref(), inode.id).unwrap_or_else(|_| inode.name.clone())
 }
 
 /// open_original_file の解析結果。
@@ -1069,6 +1081,13 @@ pub(super) async fn analyze_original_file(
         .or_else(|| state.metadata.get_local_path(inode.id))
         .ok_or_else(|| "file not found".to_string())?;
     let ext = file_ext_lower(&inode.name);
+    if let Some(overview) = media_overview(state, inode, &path, &display_path_of(state, inode)).await
+    {
+        return Ok(OriginalFileContent {
+            text: overview,
+            llm_images: Vec::new(),
+        });
+    }
     if image_exts().contains(ext.as_str()) {
         let bytes = fs::read(&path).await.map_err(|e| e.to_string())?;
         // Vision models reject application/octet-stream, so an extension
