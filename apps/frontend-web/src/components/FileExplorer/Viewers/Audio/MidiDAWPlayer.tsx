@@ -311,6 +311,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const scrollRef = useRef<HTMLDivElement>(null);
     const ghostRef = useRef<HTMLDivElement>(null);
     const pianoRef = useRef<HTMLDivElement>(null);
+    const pianoTailRef = useRef<HTMLDivElement>(null);
     const timerRef = useRef<HTMLDivElement>(null);
     const progressRef = useRef<HTMLDivElement>(null);
     const masterGainRef = useRef<GainNode | null>(null);
@@ -664,12 +665,29 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 const TICK_WIDTH = tickWidthRef.current;
                 const KEY_HEIGHT = keyHeightRef.current;
 
-                /* ── Canvas sizing (match the scroll container viewport) ── */
+                /* ── Canvas sizing ──
+                   The canvas covers the scroll layer's viewport only, not the
+                   strip its scrollbars take: its CSS box and its bitmap are both
+                   set from clientWidth/Height here. A box stretched over the
+                   scrollbars scaled every row down the roll and slid the notes
+                   off their keys. The bitmap is in device pixels (sharp on
+                   phones); drawing below stays in CSS pixels. */
                 const W = scroll.clientWidth;
                 const H = scroll.clientHeight;
-                if (canvas.width !== W || canvas.height !== H) {
-                    canvas.width = W;
-                    canvas.height = H;
+                const dpr = window.devicePixelRatio || 1;
+                if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+                    canvas.width = Math.round(W * dpr);
+                    canvas.height = Math.round(H * dpr);
+                    canvas.style.width = `${W}px`;
+                    canvas.style.height = `${H}px`;
+                }
+                ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+
+                // The grid scrolls a scrollbar's height further than the keys
+                // column; this tail evens the two out at the bottom.
+                if (pianoTailRef.current) {
+                    const bar = `${scroll.offsetHeight - scroll.clientHeight}px`;
+                    if (pianoTailRef.current.style.height !== bar) pianoTailRef.current.style.height = bar;
                 }
 
                 const sx = scroll.scrollLeft;
@@ -1601,6 +1619,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             {!k.black && k.label.startsWith('C') ? k.label : ''}
                         </div>
                     ))}
+                    <div ref={pianoTailRef} />
                 </div>
 
                 {/* Grid wrapper (relative container for scroll + canvas).
@@ -1651,10 +1670,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         }} />
                     </div>
 
-                    {/* Canvas overlay – always viewport sized */}
+                    {/* Canvas overlay – sized to the scroll viewport by draw() */}
                     <canvas ref={canvasRef} style={{
-                        position: 'absolute', inset: 0,
-                        width: '100%', height: '100%',
+                        position: 'absolute', top: 0, left: 0,
                         pointerEvents: 'none', zIndex: 2,
                         imageRendering: 'crisp-edges',
                         display: 'block'

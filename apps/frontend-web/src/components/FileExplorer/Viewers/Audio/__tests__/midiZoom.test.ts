@@ -4,6 +4,7 @@ import {
     MAX_TICK_WIDTH,
     MIN_TICK_WIDTH,
     beginPinch,
+    clampKeyHeight,
     pinchView,
 } from '../midiZoom';
 
@@ -69,5 +70,12 @@ describe('pinch view', () => {
         expect(wide.keyHeight).toBe(MAX_KEY_HEIGHT);
         const s2 = beginPinch({ x: 0, y: 0 }, { x: 900, y: 0 }, { ...view, tickWidth: 0.02 });
         expect(pinchView(s2, { x: 440, y: 0 }, { x: 460, y: 0 }).tickWidth).toBe(MIN_TICK_WIDTH);
+    });
+});
+
+describe('key height', () => {
+    it('stays on a quarter pixel so the keys column lays out exactly', () => {
+        expect(clampKeyHeight(14 * 1.1 * 1.1 * 1.1)).toBe(18.75);
+        expect((clampKeyHeight(15.4) * 4) % 1).toBe(0);
     });
 });

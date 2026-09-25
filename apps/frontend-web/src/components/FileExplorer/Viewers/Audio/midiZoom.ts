@@ -10,7 +10,14 @@ export const MIN_KEY_HEIGHT = 6;
 export const MAX_KEY_HEIGHT = 60;
 
 export const clampTickWidth = (w: number) => Math.max(MIN_TICK_WIDTH, Math.min(MAX_TICK_WIDTH, w));
-export const clampKeyHeight = (h: number) => Math.max(MIN_KEY_HEIGHT, Math.min(MAX_KEY_HEIGHT, h));
+/** Key heights are kept on a quarter pixel. The keys column is 128 stacked
+    divs, and layout snaps each height to its own grid (1/64 px in Chromium,
+    1/60 in Firefox) while the canvas draws the exact value, so an arbitrary
+    height drifts the bottom keys off their notes by up to a pixel. A quarter
+    pixel is exact on both grids. */
+export const KEY_HEIGHT_STEP = 0.25;
+export const clampKeyHeight = (h: number) =>
+    Math.round(Math.max(MIN_KEY_HEIGHT, Math.min(MAX_KEY_HEIGHT, h)) / KEY_HEIGHT_STEP) * KEY_HEIGHT_STEP;
 
 /* ── Pinch ────────────────────────────────────────────────────────── */
 
