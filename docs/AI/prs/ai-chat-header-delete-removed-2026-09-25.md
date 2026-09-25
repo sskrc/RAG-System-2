@@ -13,3 +13,11 @@
 翻訳キー `chat.sessions.delete` / `deleteConfirm` は一覧側で使っているので残す。
 
 元の分割: ai-chat-multi-session-2026-09-23.md
+
+## 追記: 一覧の削除確認をアプリのダイアログにする
+
+一覧の削除は `window.confirm` (ブラウザ標準の確認) で聞いていたため、アプリの UI が出ない。
+
+- `ChatSessionList.tsx` — ゴミ箱で削除対象を覚え、共通の `ConfirmDialog` を開く。
+  会話名 (空なら「無題の会話」) と「元に戻せません」を出し、確定したときだけ `onDelete` を呼ぶ
+- `AIChat.tsx` — `handleDeleteConversation` から `window.confirm` を外した (確認は一覧側の責務)

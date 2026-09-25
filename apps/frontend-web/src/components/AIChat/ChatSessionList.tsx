@@ -10,6 +10,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import ConfirmDialog from '../common/ConfirmDialog';
 import type { ChatSessionSummary } from './chatSessionsApi';
 
 interface ChatSessionListProps {
@@ -22,6 +23,7 @@ interface ChatSessionListProps {
     onNew: () => void;
     onRename: (id: string, title: string) => void;
     onTogglePin: (id: string, pinned: boolean) => void;
+    /** Called once the user has confirmed in the dialog this list owns. */
     onDelete: (id: string) => void;
 }
 
@@ -40,6 +42,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [draftTitle, setDraftTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null);
 
     useEffect(() => {
         if (renamingId) renameInputRef.current?.focus();
@@ -170,7 +173,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                                             <button
                                                 type="button"
                                                 className="ui-icon-button ui-icon-button--danger"
-                                                onClick={() => onDelete(session.id)}
+                                                onClick={() => setPendingDelete(session)}
                                                 aria-label={t('chat.sessions.delete')}
                                                 title={t('chat.sessions.delete')}
                                             >
@@ -184,6 +187,25 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                     })}
                 </ul>
             </aside>
+            <ConfirmDialog
+                isOpen={pendingDelete !== null}
+                onClose={() => setPendingDelete(null)}
+                onConfirm={() => {
+                    if (pendingDelete) onDelete(pendingDelete.id);
+                    setPendingDelete(null);
+                }}
+                icon={<Trash2 size={24} />}
+                title={t('chat.sessions.delete')}
+                message={
+                    <>
+                        <strong>
+                            {pendingDelete?.title.trim() || t('chat.sessions.untitled')}
+                        </strong>
+                        <br />
+                        {t('chat.sessions.deleteConfirm')}
+                    </>
+                }
+            />
         </>
     );
 };

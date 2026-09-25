@@ -1379,9 +1379,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         void sessions.startNew(chatModelIdRef.current || null);
     };
 
-    /** Throw away a conversation from the list, after a confirmation. */
+    /** Throw away a conversation; the list has already asked the user. */
     const handleDeleteConversation = (target: string) => {
-        if (!window.confirm(t('chat.sessions.deleteConfirm'))) return;
         if (target === sessions.activeId) resetConversationView();
         void sessions.remove(target);
     };
