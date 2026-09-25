@@ -11,7 +11,12 @@
 
 export interface ChatAttachment {
     id: string;
-    kind: 'image' | 'text' | 'document';
+    /**
+     * `audio` / `video` exist only in the composer. The server files a
+     * recording as `document` (its kind column predates them) and the MIME
+     * type says what it is: `mediaKindOfAttachment` reads both.
+     */
+    kind: 'image' | 'text' | 'document' | 'audio' | 'video';
     name: string;
     mime: string;
     size: number;
@@ -19,6 +24,20 @@ export interface ChatAttachment {
     dataUrl?: string;
     previewUrl?: string;
     truncated?: boolean;
+    /**
+     * A recording goes to `POST /ai/chat/uploads` before the message does
+     * (chat-media-input-2026-09-25.md 3-A); this is the id it came back
+     * with, and the id the conversation files it under.
+     */
+    uploadId?: string;
+    /** 0..1 while the bytes are on their way. */
+    uploadProgress?: number;
+    uploadState?: 'uploading' | 'uploaded';
+    /** The transcription the upload started on the server. */
+    transcriptState?: 'none' | 'running' | 'ready' | 'failed';
+    transcriptDetail?: string;
+    /** Seconds, from the server's probe of the upload. */
+    duration?: number;
 }
 
 export type ChatAttachmentPayload =
@@ -36,6 +55,13 @@ export type ChatAttachmentPayload =
         size: number;
         content: string;
         truncated: boolean;
+    }
+    | {
+        kind: 'audio' | 'video';
+        name: string;
+        mime: string;
+        size: number;
+        upload_id: string;
     };
 
 export interface PresentedFileItem {
@@ -64,6 +90,8 @@ export interface Message {
     rawDetails?: Record<string, unknown>;
     isStreaming?: boolean;
     statusStage?: string;
+    /** What a `transcribing` stage is waiting on ("文字起こし中 (経過 30 秒)"). */
+    statusDetail?: string;
     /** Bytes of the blob Ollama is pulling while `statusStage` is `model_downloading`. */
     statusProgress?: { completed: number; total: number };
     /**
@@ -173,8 +201,10 @@ export interface ToolTraceItem {
     images?: SearchImageItem[];
     /** `run_code`: the Python that ran, so the panel can show it. */
     code?: string;
-    /** `run_code`: pictures it produced, filed in the attachment store. */
+    /** `run_code` / `video_frames`: pictures it produced, filed in the attachment store. */
     figures?: RunCodeFigure[];
+    /** The latest `tool_progress` line of a call still running. */
+    progress?: string;
 }
 
 /**
@@ -189,6 +219,12 @@ export interface RunCodeFigure {
     mime: string;
     size: number;
     kind?: string;
+    /** `video_frames`: where in the video the frame is (seconds). */
+    seconds?: number;
+    /** `video_frames`: the same moment as `M:SS`. */
+    label?: string;
+    /** `video_frames`: the storage file it came from, so a click can open it there. */
+    source_uuid?: string | null;
 }
 
 export interface SearchImageItem {

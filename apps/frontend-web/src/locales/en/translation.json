@@ -2170,6 +2170,7 @@
         "stageQueueWait": "Waiting for the GPU queue...",
         "stageModelLoading": "Loading the model...",
         "stageModelDownloading": "Downloading the model...",
+        "stageTranscribing": "Transcribing",
         "send": "Send",
         "stop": "Stop",
         "stopped": "Generation stopped.",
@@ -2214,10 +2215,19 @@
             ]
         },
         "attachments": {
-            "dropHint": "Drop images, PDFs, documents, or text files",
+            "dropHint": "Drop images, PDFs, documents, text, audio or video files",
             "image": "Image",
             "text": "Text",
             "document": "Document",
+            "audio": "Audio",
+            "video": "Video",
+            "uploading": "Uploading {{percent}}%",
+            "transcribing": "Transcribing",
+            "transcribed": "Transcribed",
+            "transcribeFailed": "Could not transcribe",
+            "uploadFailed": "Could not upload \"{{name}}\": {{error}}",
+            "uploadPending": "Wait for the audio / video upload to finish before sending.",
+            "mediaNotRestored": "Audio / video ({{name}}) cannot be restored when editing. Attach it again.",
             "remove": "Remove attachment",
             "truncated": "partially sent",
             "unsupported": "\"{{name}}\" is an unsupported binary file.",
@@ -2347,6 +2357,9 @@
             "source": "Code that ran",
             "showSource": "Show code",
             "hideSource": "Hide code"
+        },
+        "frames": {
+            "openAt": "Open the video at {{time}}"
         }
     },
     "settings": {

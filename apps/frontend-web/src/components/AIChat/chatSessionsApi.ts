@@ -179,3 +179,55 @@ export const fetchAttachmentDataUrl = async (
         return null;
     }
 };
+
+/** What `POST /ai/chat/uploads` answers for one recording. */
+export interface ChatMediaUpload {
+    upload_id: string;
+    name: string;
+    mime: string;
+    size: number;
+    kind: 'audio' | 'video';
+    duration: number | null;
+    has_video: boolean | null;
+}
+
+/**
+ * Stream a recording to the server ahead of the message that sends it
+ * (chat-media-input-2026-09-25.md 3-A). A phone video does not fit the chat
+ * request's 12 MB of base64, and the upload is what starts the transcription.
+ */
+export const uploadChatMedia = async (
+    file: File,
+    onProgress: (fraction: number) => void,
+    signal?: AbortSignal,
+): Promise<ChatMediaUpload> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await apiClient.post<ChatMediaUpload>(api.chatUploads(), form, {
+        signal,
+        // A multi-GB file is minutes of upload; the default timeout would
+        // cut it off.
+        timeout: 0,
+        onUploadProgress: (event) => {
+            if (event.total) onProgress(Math.min(1, event.loaded / event.total));
+        },
+    });
+    return response.data;
+};
+
+export interface ChatUploadStatus {
+    transcript: 'none' | 'running' | 'ready' | 'failed';
+    detail?: string;
+    chunks?: number;
+    chars?: number;
+}
+
+/** Where the transcription an upload started stands. */
+export const fetchChatUploadStatus = async (id: string): Promise<ChatUploadStatus | null> => {
+    try {
+        const response = await apiClient.get<ChatUploadStatus>(api.chatUpload(id));
+        return response.data;
+    } catch {
+        return null;
+    }
+};

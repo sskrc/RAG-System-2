@@ -1057,7 +1057,7 @@ pub(super) struct OriginalFileContent {
     pub llm_images: Vec<String>,
 }
 
-fn direct_image_input_enabled() -> bool {
+pub(super) fn direct_image_input_enabled() -> bool {
     env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT", true)
 }
 

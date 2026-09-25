@@ -760,7 +760,7 @@ body {
  */
 @media (hover: hover) {
   button:not(:where(
-    .btn, .chat-composer-icon, .chat-mode-chip, .chat-model-chip, .chat-send-button,
+    .btn, .chat-composer-icon, .chat-frame, .chat-mode-chip, .chat-model-chip, .chat-send-button,
     .chat-session-actions, .chat-session-row, .chat-sessions-new,
     .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
@@ -5019,6 +5019,118 @@ input:checked+.slider:before {
   color: var(--text-muted);
   font-size: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* A recording attached to a message, playable in place
+   (chat-media-input-2026-09-25.md). */
+.chat-media-attachment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+}
+
+.chat-media-attachment-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.chat-media-attachment-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: var(--weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-media-attachment-meta {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-media-player {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius-1);
+}
+
+.chat-media-player--audio {
+  max-height: none;
+}
+
+.chat-media-upload-track {
+  margin-top: var(--space-2);
+}
+
+.chat-media-upload-bar {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--info-solid);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+/* What a running tool says it is waiting on (a transcription). */
+.chat-tool-progress-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+}
+
+/* `video_frames`: the stills, each with its moment in the video. */
+.chat-frame-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.chat-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.chat-frame:hover {
+  border-color: var(--accent-primary);
+}
+
+.chat-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chat-frame-time {
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The model's checklist (`todo_write`). */

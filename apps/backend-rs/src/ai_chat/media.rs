@@ -1321,7 +1321,10 @@ pub(super) async fn video_frames_impl(
     }
 
     let figures = store_frames(state, turn, &source, &frames).await;
-    let vision = chat_model_supports_images(state, chat_model_id).await;
+    // The operator's switch for handing images to the chat model itself
+    // (`AI_CHAT_DIRECT_IMAGE_INPUT`) covers frames as it covers opened images.
+    let vision =
+        direct_image_input_enabled() && chat_model_supports_images(state, chat_model_id).await;
     let mut lines = vec![
         format!("video_frames: {}", source.target),
         describe_media(source.kind, Some(&probe)),

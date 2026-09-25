@@ -2170,6 +2170,7 @@
         "stageQueueWait": "Queue待機中...",
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",
+        "stageTranscribing": "文字起こし中",
         "send": "送信",
         "stop": "停止",
         "stopped": "生成を停止しました。",
@@ -2214,10 +2215,19 @@
             ]
         },
         "attachments": {
-            "dropHint": "画像、PDF、文書、テキストファイルをドロップ",
+            "dropHint": "画像、PDF、文書、テキスト、音声・動画ファイルをドロップ",
             "image": "画像",
             "text": "テキスト",
             "document": "文書",
+            "audio": "音声",
+            "video": "動画",
+            "uploading": "アップロード中 {{percent}}%",
+            "transcribing": "文字起こし中",
+            "transcribed": "文字起こし済み",
+            "transcribeFailed": "文字起こしできませんでした",
+            "uploadFailed": "「{{name}}」をアップロードできませんでした: {{error}}",
+            "uploadPending": "音声・動画のアップロードが終わるまで待ってから送信してください。",
+            "mediaNotRestored": "音声・動画 ({{name}}) は編集時に戻せません。もう一度添付してください。",
             "remove": "添付を削除",
             "truncated": "一部のみ送信",
             "unsupported": "「{{name}}」は対応していないバイナリファイルです。",
@@ -2347,6 +2357,9 @@
             "source": "実行したコード",
             "showSource": "コードを見る",
             "hideSource": "コードを隠す"
+        },
+        "frames": {
+            "openAt": "{{time}} から動画を開く"
         }
     },
     "settings": {

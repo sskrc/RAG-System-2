@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus, Film, Music } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
@@ -33,6 +33,7 @@ import {
     IMAGE_ATTACHMENT_EXTENSIONS,
     MAX_BINARY_ATTACHMENT_BYTES,
     MAX_IMAGE_ATTACHMENTS,
+    MAX_MEDIA_ATTACHMENT_BYTES,
     MAX_TEXT_ATTACHMENT_BYTES,
     MAX_TOTAL_BINARY_ATTACHMENT_BYTES,
     MAX_TOTAL_TEXT_ATTACHMENT_BYTES,
@@ -40,7 +41,10 @@ import {
     attachmentIdForFile,
     fileExtension,
     formatBytes,
+    formatDuration,
     looksLikeText,
+    mediaKindForFile,
+    mediaKindOfAttachment,
     mimeForFile,
     readAsDataUrl,
     restoreAttachmentForEditing,
@@ -50,8 +54,10 @@ import ChatSessionList from './ChatSessionList';
 import {
     fetchAttachmentDataUrl,
     fetchChatSession,
+    fetchChatUploadStatus,
     hydrateStoredMessages,
     truncateChatSession,
+    uploadChatMedia,
 } from './chatSessionsApi';
 import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
@@ -110,8 +116,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         inode?: Inode;
         siblings: PresentedFileItem[];
         index: number;
+        /** Open a video at this moment (a `video_frames` still was clicked). */
+        videoStartMs?: number;
     } | null>(null);
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+    // Recordings on their way to `/ai/chat/uploads`, and the polls that watch
+    // the transcription each upload started, by composer attachment id.
+    const mediaUploadsRef = useRef(new Map<string, AbortController>());
+    const uploadPollsRef = useRef(new Map<string, number>());
     const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
     const [dragActive, setDragActive] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
@@ -443,12 +455,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     }, []);
 
     useEffect(() => {
+        const uploads = mediaUploadsRef.current;
+        const polls = uploadPollsRef.current;
         return () => {
             abortControllerRef.current?.abort();
             attachmentsRef.current.forEach((attachment) => {
                 if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
             });
             if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+            uploads.forEach((controller) => controller.abort());
+            polls.forEach((timer) => window.clearTimeout(timer));
         };
     }, []);
 
@@ -457,6 +473,68 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = window.setTimeout(() => setAttachmentNotice(null), 4200);
     }, []);
+
+    const patchAttachment = useCallback((id: string, update: Partial<ChatAttachment>) => {
+        setAttachments((prev) => prev.map((attachment) => (
+            attachment.id === id ? { ...attachment, ...update } : attachment
+        )));
+    }, []);
+
+    const stopMediaUpload = useCallback((id: string) => {
+        mediaUploadsRef.current.get(id)?.abort();
+        mediaUploadsRef.current.delete(id);
+        const poll = uploadPollsRef.current.get(id);
+        if (poll !== undefined) window.clearTimeout(poll);
+        uploadPollsRef.current.delete(id);
+    }, []);
+
+    // The transcription an upload starts runs on the server while the user
+    // types; the chip says when the words are ready. The poll ends when the
+    // attachment leaves the composer (sent or removed): from then on the
+    // turn itself reports on it (chat-media-input-2026-09-25.md 3-C).
+    const pollUploadTranscript = useCallback((id: string, uploadId: string) => {
+        const tick = async () => {
+            uploadPollsRef.current.delete(id);
+            if (!attachmentsRef.current.some((attachment) => attachment.id === id)) return;
+            const status = await fetchChatUploadStatus(uploadId);
+            if (!attachmentsRef.current.some((attachment) => attachment.id === id)) return;
+            if (status) {
+                patchAttachment(id, { transcriptState: status.transcript, transcriptDetail: status.detail });
+                if (status.transcript === 'ready' || status.transcript === 'failed' || status.transcript === 'none') return;
+            }
+            uploadPollsRef.current.set(id, window.setTimeout(() => { void tick(); }, 3000));
+        };
+        uploadPollsRef.current.set(id, window.setTimeout(() => { void tick(); }, 1500));
+    }, [patchAttachment]);
+
+    // A recording is streamed ahead of the message: it is too big for the
+    // chat request's base64, and the upload is what starts its transcription.
+    const startMediaUpload = useCallback((id: string, file: File) => {
+        const controller = new AbortController();
+        mediaUploadsRef.current.set(id, controller);
+        void uploadChatMedia(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
+            .then((uploaded) => {
+                mediaUploadsRef.current.delete(id);
+                patchAttachment(id, {
+                    uploadId: uploaded.upload_id,
+                    uploadState: 'uploaded',
+                    uploadProgress: 1,
+                    mime: uploaded.mime || file.type,
+                    duration: typeof uploaded.duration === 'number' ? uploaded.duration : undefined,
+                    transcriptState: 'running',
+                });
+                pollUploadTranscript(id, uploaded.upload_id);
+            })
+            .catch((error: unknown) => {
+                mediaUploadsRef.current.delete(id);
+                if (isApiError(error) && error.kind === 'canceled') return;
+                setAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
+                showAttachmentNotice(t('chat.attachments.uploadFailed', {
+                    name: file.name,
+                    error: isApiError(error) ? error.message : String(error),
+                }));
+            });
+    }, [patchAttachment, pollUploadTranscript, showAttachmentNotice, t]);
 
     const registerFfmpegJobs = useCallback((jobs: Array<Record<string, any>> = []) => {
         jobs.forEach((job) => {
@@ -682,7 +760,23 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             updateLastAssistantMessage((message) => ({
                 ...message,
                 statusStage: stage,
+                statusDetail: typeof parsed.detail === 'string' ? parsed.detail : undefined,
                 statusProgress: total === null ? undefined : { completed, total },
+            }));
+            return;
+        }
+
+        // A long tool (a transcription) saying what it is waiting on; the
+        // running card shows the latest line.
+        if (parsed.type === 'tool_progress') {
+            const callId = typeof parsed.call_id === 'string' ? parsed.call_id : '';
+            const line = typeof parsed.message === 'string' ? parsed.message : '';
+            if (!callId) return;
+            updateLastAssistantMessage((message) => ({
+                ...message,
+                toolTrace: (message.toolTrace || []).map((trace) => (
+                    trace.type === 'tool_start' && trace.call_id === callId ? { ...trace, progress: line } : trace
+                )),
             }));
             return;
         }
@@ -1127,10 +1221,30 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             .filter((attachment) => attachment.kind === 'image' || attachment.kind === 'document')
             .reduce((sum, attachment) => sum + attachment.size, 0);
 
+        const mediaFiles: Array<{ id: string; file: File }> = [];
         for (const file of files) {
             const ext = fileExtension(file.name);
             const mime = mimeForFile(file, ext);
             const mimeLower = mime.toLowerCase();
+            const mediaKind = mediaKindForFile(mime, ext);
+            if (mediaKind) {
+                if (file.size > MAX_MEDIA_ATTACHMENT_BYTES) {
+                    notices.push(t('chat.attachments.tooLarge', { name: file.name }));
+                    continue;
+                }
+                const id = attachmentIdForFile(file);
+                nextAttachments.push({
+                    id,
+                    kind: mediaKind,
+                    name: file.name,
+                    mime,
+                    size: file.size,
+                    uploadState: 'uploading',
+                    uploadProgress: 0,
+                });
+                mediaFiles.push({ id, file });
+                continue;
+            }
             const isImage = mime.startsWith('image/') || IMAGE_ATTACHMENT_EXTENSIONS.has(ext);
             const isDocument = DOCUMENT_ATTACHMENT_EXTENSIONS.has(ext)
                 || mimeLower === 'application/pdf'
@@ -1233,10 +1347,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (nextAttachments.length > 0) {
             setAttachments((prev) => [...prev, ...nextAttachments]);
         }
+        mediaFiles.forEach(({ id, file }) => startMediaUpload(id, file));
         if (notices.length > 0) {
             showAttachmentNotice(notices.slice(0, 2).join(' '));
         }
-    }, [showAttachmentNotice, t]);
+    }, [showAttachmentNotice, startMediaUpload, t]);
 
     const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
@@ -1246,6 +1361,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     };
 
     const removeAttachment = (id: string) => {
+        stopMediaUpload(id);
         setAttachments((prev) => {
             const target = prev.find((attachment) => attachment.id === id);
             revokeAttachmentPreviewUrl(target?.previewUrl);
@@ -1256,6 +1372,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const clearAttachments = () => {
         attachmentsRef.current.forEach((attachment) => {
             revokeAttachmentPreviewUrl(attachment.previewUrl);
+            stopMediaUpload(attachment.id);
         });
         setAttachments([]);
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1265,11 +1382,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const trimmed = messageText.trim();
         if (currentAttachments.length === 0) return messageText;
         const attachmentLines = currentAttachments.map((attachment, index) => {
-            const kind = attachment.kind === 'image'
+            const kind = mediaKindOfAttachment(attachment) ?? (attachment.kind === 'image'
                 ? 'image'
                 : attachment.kind === 'document'
                     ? 'document'
-                    : 'text';
+                    : 'text');
             return `${index + 1}. ${attachment.name} (${kind}, ${attachment.mime || 'unknown'}, ${formatBytes(attachment.size)})`;
         });
         return [
@@ -1282,6 +1399,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     const buildAttachmentPayloads = (currentAttachments: ChatAttachment[]): ChatAttachmentPayload[] => {
         return currentAttachments.flatMap<ChatAttachmentPayload>((attachment) => {
+            // The bytes are already on the server; the request names them.
+            const mediaKind = mediaKindOfAttachment(attachment);
+            if (mediaKind) {
+                if (!attachment.uploadId) return [];
+                return [{
+                    kind: mediaKind,
+                    name: attachment.name,
+                    mime: attachment.mime,
+                    size: attachment.size,
+                    upload_id: attachment.uploadId,
+                }];
+            }
             if (attachment.kind === 'image' || attachment.kind === 'document') {
                 if (!attachment.dataUrl) return [];
                 return [{
@@ -1303,12 +1432,23 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     };
 
-    const buildDisplayAttachments = (currentAttachments: ChatAttachment[]) => currentAttachments.map((attachment) => ({
-        ...attachment,
-        previewUrl: attachment.kind === 'image'
-            ? attachment.dataUrl || attachment.previewUrl
-            : attachment.previewUrl,
-    }));
+    const buildDisplayAttachments = (currentAttachments: ChatAttachment[]) => currentAttachments.map((attachment) => {
+        // A recording is filed under its upload id once the turn starts, so
+        // the bubble plays it from there.
+        if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
+            return {
+                ...attachment,
+                id: attachment.uploadId,
+                previewUrl: api.chatAttachment(attachment.uploadId),
+            };
+        }
+        return {
+            ...attachment,
+            previewUrl: attachment.kind === 'image'
+                ? attachment.dataUrl || attachment.previewUrl
+                : attachment.previewUrl,
+        };
+    });
 
     const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
         const files = Array.from(e.clipboardData.files || []);
@@ -1414,7 +1554,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         clearAttachments();
         // An attachment that came back with the conversation has a URL but no
         // bytes; the composer needs the bytes, so they are fetched back.
+        const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
+        if (media.length > 0) {
+            showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
+        }
         void Promise.all((message.attachments || []).map(async (attachment) => {
+            // A recording is not fetched back (it can be gigabytes); the
+            // notice above asks for it to be attached again.
+            if (mediaKindOfAttachment(attachment)) return null;
             const direct = restoreAttachmentForEditing(attachment);
             if (direct || attachment.kind === 'text') return direct;
             const dataUrl = await fetchAttachmentDataUrl(attachment.id, attachment.mime);
@@ -1473,6 +1620,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const currentAttachments = options?.attachments ?? attachments;
         const systemFollowUp = options?.systemFollowUp?.trim() || undefined;
         if (!currentInput.trim() && currentAttachments.length === 0 && !systemFollowUp) return;
+        if (currentAttachments.some((attachment) => attachment.uploadState === 'uploading')) {
+            showComposerNotice(t('chat.attachments.uploadPending'));
+            return;
+        }
         // Every turn belongs to a conversation; without one the server would
         // answer with no memory of the last message.
         const sessionId = sessions.activeId
@@ -1663,6 +1814,23 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         })();
     };
 
+    // A `video_frames` still opens its video at the moment it was taken.
+    const openVideoAt = (uuid: string, seconds: number) => {
+        const requestSeq = ++previewRequestSeqRef.current;
+        void (async () => {
+            const inode = await resolvePresentedFileInode(uuid);
+            if (previewRequestSeqRef.current !== requestSeq) return;
+            setPreviewTarget({
+                uuid,
+                filename: inode?.name || 'Video',
+                inode,
+                siblings: [],
+                index: 0,
+                videoStartMs: Math.max(0, Math.round(seconds * 1000)),
+            });
+        })();
+    };
+
     // Paging keeps the overlay mounted (previewOpen stays true), so the history
     // entry pushed on open is reused and Back still closes the preview.
     const movePreview = (delta: number) => {
@@ -1824,6 +1992,30 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: compact ? 0 : 'var(--space-5)' }}>
                 {items.map((attachment) => {
+                    const mediaKind = mediaKindOfAttachment(attachment);
+                    if (mediaKind) {
+                        const source = attachment.previewUrl;
+                        // `preload="none"` for one just sent: the file is filed
+                        // under the conversation only once the turn starts.
+                        const preload = attachment.uploadId ? 'none' : 'metadata';
+                        return (
+                            <div key={attachment.id} className="chat-media-attachment">
+                                <div className="chat-media-attachment-head">
+                                    {mediaKind === 'video' ? <Film size={14} /> : <Music size={14} />}
+                                    <span className="chat-media-attachment-name">{attachment.name}</span>
+                                    <span className="chat-media-attachment-meta">
+                                        {formatBytes(attachment.size)}
+                                        {typeof attachment.duration === 'number' ? ` · ${formatDuration(attachment.duration)}` : ''}
+                                    </span>
+                                </div>
+                                {source && !compact && (mediaKind === 'video' ? (
+                                    <video className="chat-media-player" src={source} controls preload={preload} />
+                                ) : (
+                                    <audio className="chat-media-player chat-media-player--audio" src={source} controls preload={preload} />
+                                ))}
+                            </div>
+                        );
+                    }
                     if (attachment.kind === 'image') {
                         const previewSource = attachment.previewUrl || attachment.dataUrl;
                         return (
@@ -2061,6 +2253,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         );
     };
 
+    /** The second line of a recording's chip: where its upload and transcription stand. */
+    const mediaChipStatus = (attachment: ChatAttachment) => {
+        const kind = attachment.kind === 'video' ? t('chat.attachments.video') : t('chat.attachments.audio');
+        if (attachment.uploadState === 'uploading') {
+            return t('chat.attachments.uploading', { percent: Math.round((attachment.uploadProgress ?? 0) * 100) });
+        }
+        const length = typeof attachment.duration === 'number' ? ` · ${formatDuration(attachment.duration)}` : '';
+        const transcript = attachment.transcriptState === 'ready'
+            ? t('chat.attachments.transcribed')
+            : attachment.transcriptState === 'failed'
+                ? t('chat.attachments.transcribeFailed')
+                : attachment.transcriptState === 'running'
+                    // The server's line already says what it is doing
+                    // ("文字起こし中 (経過 30 秒)", "GPU を空けています").
+                    ? attachment.transcriptDetail || t('chat.attachments.transcribing')
+                    : '';
+        return `${kind}${length}${transcript ? ` · ${transcript}` : ''}`;
+    };
+
     const renderAttachmentComposer = () => {
         if (attachments.length === 0 && !attachmentNotice) return null;
         return (
@@ -2108,6 +2319,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         alt={attachment.name}
                                         style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: 'var(--radius-1)' }}
                                     />
+                                ) : attachment.kind === 'video' ? (
+                                    <Film size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                                ) : attachment.kind === 'audio' ? (
+                                    <Music size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                 ) : (
                                     <FileText size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                 )}
@@ -2115,13 +2330,23 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)' }}>
                                         {attachment.name}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                                        {attachment.kind === 'image'
-                                            ? t('chat.attachments.image')
-                                            : attachment.kind === 'document'
-                                                ? t('chat.attachments.document')
-                                                : t('chat.attachments.text')} · {formatBytes(attachment.size)}
+                                    <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                        {attachment.kind === 'audio' || attachment.kind === 'video'
+                                            ? mediaChipStatus(attachment)
+                                            : `${attachment.kind === 'image'
+                                                ? t('chat.attachments.image')
+                                                : attachment.kind === 'document'
+                                                    ? t('chat.attachments.document')
+                                                    : t('chat.attachments.text')} · ${formatBytes(attachment.size)}`}
                                     </div>
+                                    {attachment.uploadState === 'uploading' && (
+                                        <div className="ai-tool-progress-track chat-media-upload-track">
+                                            <div
+                                                className="chat-media-upload-bar"
+                                                style={{ width: `${Math.round((attachment.uploadProgress ?? 0) * 100)}%` }}
+                                            />
+                                        </div>
+                                    )}
                                 </div>
                                 <button
                                     type="button"
@@ -2655,6 +2880,46 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             );
         };
 
+        // `video_frames`: the stills the model looked at, each labelled with
+        // its moment. A still from a stored video opens the video there.
+        const renderVideoFrames = (trace: ToolTraceItem) => {
+            if (trace.tool !== 'video_frames' || !trace.figures || trace.figures.length === 0) return null;
+            return (
+                <div className="chat-frame-grid">
+                    {trace.figures.map((figure) => {
+                        const content = (
+                            <>
+                                <img src={api.chatAttachment(figure.id)} alt={figure.name} loading="lazy" />
+                                <span className="chat-frame-time">{figure.label || figure.name}</span>
+                            </>
+                        );
+                        const sourceUuid = figure.source_uuid;
+                        return sourceUuid ? (
+                            <button
+                                key={figure.id}
+                                type="button"
+                                className="chat-frame"
+                                onClick={() => openVideoAt(sourceUuid, figure.seconds ?? 0)}
+                                title={t('chat.frames.openAt', { time: figure.label || '' })}
+                            >
+                                {content}
+                            </button>
+                        ) : (
+                            <a
+                                key={figure.id}
+                                className="chat-frame"
+                                href={api.chatAttachment(figure.id)}
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                {content}
+                            </a>
+                        );
+                    })}
+                </div>
+            );
+        };
+
         const renderSearchImages = (trace: ToolTraceItem) => {
             if (!trace.images || trace.images.length === 0) return null;
             return (
@@ -2866,10 +3131,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             {trace.summary && (
                                 <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-primary)' }}>{trace.summary}</div>
                             )}
+                            {trace.type === 'tool_start' && trace.progress && !(trace.call_id && settledCallIds.has(trace.call_id)) && (
+                                <div className="chat-tool-progress-line">
+                                    <Loader2 size={12} className="animate-spin" />
+                                    <span>{trace.progress}</span>
+                                </div>
+                            )}
                             {trace.error && (
                                 <div style={{ marginTop: 'var(--space-2)', color: 'var(--danger)' }}>{trace.error}</div>
                             )}
                             {renderRunCode(trace, traceIndex)}
+                            {renderVideoFrames(trace)}
                             {renderSearchImages(trace)}
                             {!nested && renderInlineProgress(trace)}
                             {renderFfmpegJobs(trace)}
@@ -3319,7 +3591,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
                                         <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', fontStyle: 'italic' }}>
-                                            {msg.statusStage === 'queue_wait'
+                                            {msg.statusStage === 'transcribing'
+                                                ? `${t('chat.stageTranscribing')}${msg.statusDetail ? ` — ${msg.statusDetail}` : ''}`
+                                                : msg.statusStage === 'queue_wait'
                                                 ? t('chat.stageQueueWait', 'Waiting for the GPU queue...')
                                                 : msg.statusStage === 'model_downloading'
                                                     ? formatDownloadStage(msg.statusProgress)
@@ -3356,7 +3630,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             type="file"
                             ref={fileInputRef}
                             onChange={handleFileInput}
-                            accept="image/*,text/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg"
+                            accept="image/*,text/*,audio/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg"
                             multiple
                             style={{ display: 'none' }}
                         />
@@ -3478,6 +3752,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     file={previewTarget.inode}
                     fileUuid={previewTarget.uuid}
                     filename={previewTarget.filename}
+                    videoStartMs={previewTarget.videoStartMs}
                     onClose={closePreview}
                     onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
                     onNext={hasPreviewNext ? () => movePreview(1) : undefined}

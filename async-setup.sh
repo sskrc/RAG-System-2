@@ -344,7 +344,7 @@ AI_GREP_TOOL_TIME_BUDGET_MS|cb|8000|AI チャットの grep_files が 1 回の�
 AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
 AI_CHAT_GPU_PRIORITY_LINGER_SECONDS|cb|15|応答後も GPU 優先を保持する秒数
 AI_CHAT_TYPING_STANDBY_SECONDS|cb|15|入力中にモデルを常駐させておく秒数
-AI_CHAT_DIRECT_IMAGE_INPUT|cb|true|画像ファイルをテキスト化せず LLM 入力へ直接添付する
+AI_CHAT_DIRECT_IMAGE_INPUT|cb|true|画像ファイルと動画のフレーム (video_frames) をテキスト化せず LLM 入力へ直接添付する
 AI_CHAT_DIRECT_IMAGE_MAX_BYTES|cb|20971520|直接添付する画像の上限バイト数
 AI_CHAT_TRANSCRIBE_MAX_SECONDS|cb|3600|チャットの media_transcript が Whisper でまとめて文字起こしする音声・動画の最大長 (秒)。これより長いものは区間ごとに起こす
 AI_CHAT_VIDEO_FRAME_EDGE|cb|1024|video_frames がモデルに渡すフレームの長辺 (px)

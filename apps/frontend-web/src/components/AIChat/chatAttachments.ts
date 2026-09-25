@@ -20,6 +20,18 @@ export const TEXT_ATTACHMENT_EXTENSIONS = new Set([
 ]);
 export const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
 export const DOCUMENT_ATTACHMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'odt', 'ods', 'odp', 'rtf']);
+/**
+ * Recordings go to the upload endpoint rather than into the request
+ * (chat-media-input-2026-09-25.md). The server decides for itself from the
+ * MIME type and its own extension lists; these only have to catch what a
+ * browser leaves without a MIME type.
+ */
+export const AUDIO_ATTACHMENT_EXTENSIONS = new Set([
+    'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'aif', 'aiff', 'amr', 'mka', 'weba', 'caf',
+]);
+export const VIDEO_ATTACHMENT_EXTENSIONS = new Set([
+    'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', '3gp', '3g2', 'mts', 'm2ts', 'ts', 'mpg', 'mpeg', 'ogv',
+]);
 export const MIME_BY_EXTENSION: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',
@@ -42,6 +54,18 @@ export const MIME_BY_EXTENSION: Record<string, string> = {
     ods: 'application/vnd.oasis.opendocument.spreadsheet',
     odp: 'application/vnd.oasis.opendocument.presentation',
     rtf: 'application/rtf',
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    wav: 'audio/wav',
+    flac: 'audio/flac',
+    ogg: 'audio/ogg',
+    opus: 'audio/opus',
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    webm: 'video/webm',
 };
 
 export const MAX_TEXT_ATTACHMENT_BYTES = 512 * 1024;
@@ -49,6 +73,45 @@ export const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENTS = 4;
+/** The server's default `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`; it enforces its own. */
+export const MAX_MEDIA_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** `audio` / `video` for a file the upload endpoint should take, else `null`. */
+export const mediaKindForFile = (mime: string, ext: string): 'audio' | 'video' | null => {
+    const lower = mime.toLowerCase();
+    if (lower.startsWith('video/')) return 'video';
+    if (lower.startsWith('audio/')) return 'audio';
+    if (VIDEO_ATTACHMENT_EXTENSIONS.has(ext)) return 'video';
+    if (AUDIO_ATTACHMENT_EXTENSIONS.has(ext)) return 'audio';
+    return null;
+};
+
+/**
+ * Whether an attachment is a recording, however it got here: from the
+ * composer (`kind` says so) or back from the server, which stores it as a
+ * `document` with its real MIME type.
+ */
+export const mediaKindOfAttachment = (
+    attachment: Pick<ChatAttachment, 'kind' | 'mime' | 'name'>,
+): 'audio' | 'video' | null => {
+    if (attachment.kind === 'audio' || attachment.kind === 'video') return attachment.kind;
+    if (attachment.kind !== 'document') return null;
+    const lower = (attachment.mime || '').toLowerCase();
+    if (lower.startsWith('video/')) return 'video';
+    if (lower.startsWith('audio/')) return 'audio';
+    return null;
+};
+
+/** `M:SS`, or `H:MM:SS` from an hour on — the server's own format. */
+export const formatDuration = (seconds: number) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor(total / 60) % 60;
+    const secs = total % 60;
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${minutes}:${pad(secs)}`;
+};
 export const formatBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB'];
@@ -119,6 +182,10 @@ export const readAsDataUrl = async (file: File, mime: string) => {
 };
 
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
+    // A recording is not put back: editing drops the message it belongs to,
+    // and its file with it, and re-sending would mean fetching a video back
+    // as a data URL. The composer says to attach it again.
+    if (mediaKindOfAttachment(attachment)) return null;
     const base = {
         id: attachment.id || randomUUID(),
         kind: attachment.kind,

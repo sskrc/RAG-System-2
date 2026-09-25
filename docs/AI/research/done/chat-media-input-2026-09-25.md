@@ -2,7 +2,7 @@
 
 依頼: 「AI チャットに動画/音声をアップロードしたら Whisper で文字起こしし、特定のフレームを抽出できるように。
 既存の動画についても、文字起こしや特定のフレームをモデルの入力にするツールがあってもよい」。
-ここでは現状の事実だけを書く。方針は [plan/open/chat-media-input-2026-09-25.md](../../plan/open/chat-media-input-2026-09-25.md)。
+ここでは現状の事実だけを書く。方針は [plan/done/chat-media-input-2026-09-25.md](../../plan/done/chat-media-input-2026-09-25.md)。
 
 ## 要点
 

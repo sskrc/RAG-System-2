@@ -569,7 +569,7 @@
 ## 入力中にモデルを常駐させておく秒数
 #AI_CHAT_TYPING_STANDBY_SECONDS = "15"
 
-## 画像ファイルをテキスト化せず LLM 入力へ直接添付する
+## 画像ファイルと動画のフレーム (video_frames) をテキスト化せず LLM 入力へ直接添付する
 #AI_CHAT_DIRECT_IMAGE_INPUT = "true"
 
 ## 直接添付する画像の上限バイト数

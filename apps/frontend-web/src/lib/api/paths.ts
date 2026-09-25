@@ -71,6 +71,9 @@ export const api = {
     chatSessionTruncate: (id: string) =>
         fsPath(`ai/chat/sessions/${encodeURIComponent(id)}/truncate`),
     chatAttachment: (id: string) => fsPath(`ai/chat/attachments/${encodeURIComponent(id)}`),
+    /** Audio / video for the next message, streamed ahead of it. */
+    chatUploads: () => fsPath('ai/chat/uploads'),
+    chatUpload: (id: string) => fsPath(`ai/chat/uploads/${encodeURIComponent(id)}`),
 
     userInfo: () => fsPath('user/info'),
     config: () => fsPath('config'),
