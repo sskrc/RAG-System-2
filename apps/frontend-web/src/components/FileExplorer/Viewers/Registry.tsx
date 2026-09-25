@@ -128,6 +128,7 @@ const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePrevi
 const NiftiPreview = React.lazy(() => import('./Specialized/NiftiPreview'));
 const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
+const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -408,6 +409,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('molecule'),
         test: (name) => utils.isMoleculeFile(name),
         component: MoleculePreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'pcap',
+        extensions: fromKinds('pcap'),
+        test: (name) => utils.isPcapFile(name),
+        component: PcapPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
