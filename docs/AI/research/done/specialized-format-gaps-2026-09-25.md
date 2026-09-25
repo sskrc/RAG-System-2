@@ -44,6 +44,9 @@
 - `pdb` … Microsoft の PDB (デバッグシンボル、バイナリ) と同じ拡張子。内容で判別し、PDB 形式の行
   (`HEADER` `ATOM` `HETATM` …) が無ければバイナリ告知に落とす
 - `s5p` … Synthesizer V のプロジェクト (`vocaloid`) が持っている。5 ポートの Touchstone は稀なので取らない
+- `gb` … **Game Boy の ROM** と同じ (見落としていた。後から実機確認で判明)。ROM の拡張子は `fileExtensions.ts` の表ではなく
+  `fileUtils.ts` の `ROM_SYSTEMS` にあるため、表を見る重複検査に掛からない。レジストリは優先度 1 位なので、
+  `.gb` をそのまま配列ビューアに渡すとエミュレータに届かなくなる。中身 (NUL / カートリッジのロゴ) で振り分ける
 - `bdf` … Glyph Bitmap Distribution Format (フォントのテキスト、`STARTFONT` で始まる) と同じ。先頭が
   `\xffBIOSEMI` でなければ EDF 系ではないと告げる
 - `cif` … mmCIF (`_atom_site.Cartn_x`) と小分子 CIF (`_atom_site_fract_x` + 格子定数) の 2 種がある。どちらも読める

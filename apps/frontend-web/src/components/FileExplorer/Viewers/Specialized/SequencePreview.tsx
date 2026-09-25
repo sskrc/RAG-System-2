@@ -28,6 +28,8 @@ interface SequencePreviewProps {
     shareToken?: string;
     shareSubPath?: string;
     compact?: boolean;
+    /** Bytes already fetched by a dispatcher (GbDispatchPreview), so they are not fetched twice. */
+    initialBytes?: Uint8Array;
 }
 
 type Tab = 'overview' | 'sequence' | 'quality' | 'features';
@@ -861,7 +863,7 @@ const FeaturePanel: React.FC<{
 const FRAMES: (Frame | 0)[] = [0, 1, 2, 3, -1, -2, -3];
 const frameText = (f: Frame | 0) => (f > 0 ? `+${f}` : f < 0 ? `−${-f}` : '');
 
-const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, compact = false, initialBytes }) => {
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [load, setLoad] = useState<LoadState | null>(null);
@@ -874,13 +876,13 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const buf = await res.arrayBuffer();
+                const bytes = initialBytes
+                    ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
                 if (cancelled) return;
                 // Let the loading pane paint before a long synchronous parse.
                 await new Promise(r => setTimeout(r, 0));
                 if (cancelled) return;
-                const file = parseSequenceFile(new Uint8Array(buf));
+                const file = parseSequenceFile(bytes);
                 if (!cancelled) setLoad({ key: loadKey, file });
             } catch (e) {
                 if (cancelled) return;
@@ -888,7 +890,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey]);
+    }, [fileUuid, shareToken, loadKey, initialBytes]);
 
     const current = load && load.key === loadKey ? load : null;
     const file = current?.file ?? null;

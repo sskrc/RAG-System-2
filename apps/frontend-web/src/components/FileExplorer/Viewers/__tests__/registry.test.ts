@@ -71,6 +71,14 @@ describe('viewer registry index', () => {
         expect(findViewer('notes.txt.gz')?.id).toBe('gzip');
     });
 
+    it('sends .gb to the dispatcher that tells GenBank from a Game Boy ROM', () => {
+        // A registry entry claiming .gb outright would outrank the emulator,
+        // which the overlay only reaches when no viewer matches.
+        expect(findViewer('cartridge.gb')?.id).toBe('gb-dispatch');
+        expect(findViewer('plasmid.gbk')?.id).toBe('sequence');
+        expect(findViewer('cartridge.gbc')).toBeNull();
+    });
+
     it('returns nothing for a file no viewer claims', () => {
         expect(findViewer('notes.zzzz')).toBeNull();
         expect(findViewer('noextension')).toBeNull();

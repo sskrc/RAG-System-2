@@ -14,6 +14,7 @@ import MediaInfoSheet, {
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { findViewer, resolveViewerProps } from './Viewers/Registry';
+import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import {
     toFiniteNumber,
     type PreviewOcrMetadata,
@@ -1811,11 +1812,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 }
 
                                                 if (shouldUseEmulator) {
-                                                    return (
-                                                        <div style={{ width: '100%', height: '100%', background: 'var(--media-ground)' }}>
-                                                            <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
-                                                        </div>
-                                                    );
+                                                    return <EmulatorFrame romUrl={romUrlPath} system={emulatorSystem} />;
                                                 }
 
                                                 return (
@@ -1828,11 +1825,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             }
 
                                             if (shouldUseEmulator) {
-                                                return (
-                                                    <div style={{ width: '100%', height: '100%', background: 'var(--media-ground)' }}>
-                                                        <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
-                                                    </div>
-                                                );
+                                                return <EmulatorFrame romUrl={romUrlPath} system={emulatorSystem} />;
                                             }
 
                                             // 3. Fallbacks

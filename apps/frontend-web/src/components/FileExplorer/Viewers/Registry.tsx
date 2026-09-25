@@ -130,6 +130,7 @@ const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
+const GbDispatchPreview = React.lazy(() => import('./Specialized/GbDispatchPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -430,10 +431,24 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         })
     },
     {
+        // `.gb` is also a Game Boy ROM: gb-dispatch below looks at the bytes
+        // and hands GenBank text back to this viewer.
         id: 'sequence',
-        extensions: fromKinds('bioSequence'),
-        test: (name) => utils.isBioSequenceFile(name),
+        extensions: fromKinds('bioSequence').filter((extension) => extension !== 'gb'),
+        test: (name) => utils.isBioSequenceFile(name) && extensionOf(name) !== 'gb',
         component: SequencePreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'gb-dispatch',
+        extensions: ['gb'],
+        test: (name) => extensionOf(name) === 'gb',
+        component: GbDispatchPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

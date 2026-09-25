@@ -189,7 +189,7 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 | ネットワーク | pcap / pcapng | `pcap` `pcapng` `cap` | Wireshark 風のパケット一覧 (表示フィルタ・プロトコル色)、プロトコルツリーと HEX の相互ハイライト、プロトコル階層・会話の統計 |
 | 生体信号 | EDF / EDF+ / BDF | `edf` `bdf` | EEG / ECG / PSG の多チャネル波形。時間窓・振幅倍率・自動スケール、表示フィルタ (HPF / LPF / ノッチ)、EDF+ の注釈、ヘッダ表 |
 
-`.xyz` (点群として 3D ビューアへ)、`.fit` (Garmin FIT)、`.s5p` (Synthesizer V) は既存の形式が優先されます。
+`.xyz` (点群として 3D ビューアへ)、`.fit` (Garmin FIT)、`.s5p` (Synthesizer V) は既存の形式が優先されます。`.gb` は中身で判別し、GenBank のテキストなら配列ビューア、Game Boy の ROM ならこれまでどおりエミュレータで開きます。
 
 ---
 

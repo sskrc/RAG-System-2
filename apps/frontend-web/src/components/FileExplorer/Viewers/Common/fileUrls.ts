@@ -48,6 +48,16 @@ export const buildRelativeAssetUrl = (
     return api.fileRelative(baseFileUuid ?? '', relativePath);
 };
 
+/**
+ * The content URL with the filename as its last segment, for consumers that
+ * read the extension off the URL (EmulatorJS names its save files after it).
+ * A share link has no such route, so it gets the plain content URL.
+ */
+export const buildNamedContentUrl = (fileUuid: string, filename: string, shareToken?: string) => {
+    if (shareToken) return buildContentUrl(fileUuid, shareToken);
+    return api.fs(`files/${fileUuid}/${encodeURIComponent(filename)}`);
+};
+
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'thumbnail', fileUuid);
     return api.fs(`files/${fileUuid}/thumbnail`);
