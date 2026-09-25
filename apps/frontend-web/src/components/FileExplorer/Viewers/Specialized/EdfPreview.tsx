@@ -321,9 +321,12 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                             {file!.annotations.length > 0 && <> · {t('preview.edf.annotations')} {file!.annotations.length}</>}
                         </span>
                     )}
-                    <div className="vw-bar-tabs">
-                        <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
-                    </div>
+                    {/* Nothing to switch between when the file did not open. */}
+                    {!error && (
+                        <div className="vw-bar-tabs">
+                            <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
+                        </div>
+                    )}
                     {tab === 'traces' && file && noData && file.annotations.length > 0 && (
                         <div className="vw-bar-actions">
                             <button onClick={panel.toggle} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
