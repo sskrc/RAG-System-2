@@ -67,6 +67,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/TraceFlowPreview.tsx']: 'span and phase colors of the trace',
 
     // Specialized science / engineering formats: the palette is the data.
+    [VIEWERS + 'Specialized/fits/palette.ts']: 'FITS image colormaps (viridis / inferno / ds9 heat)',
     [VIEWERS + 'Specialized/vcd/vcdPalette.ts']: 'waveform signal-state colours (driven, unknown x, high-Z, real, cursor)',
 
     // Images and volumes.
