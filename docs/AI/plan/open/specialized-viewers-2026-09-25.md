@@ -25,5 +25,5 @@
 | 5 | NIfTI | `NiftiPreview` — 3 断面 + スライダー + 窓調整 + ヘッダ | ✅ |
 | 6 | Touchstone | `TouchstonePreview` — |S| dB / 位相グラフ + スミスチャート + 表 | ✅ |
 | 7 | pcap / pcapng | `PcapPreview` — パケット一覧 (Ethernet/IP/TCP/UDP/ICMP/ARP/DNS)・詳細・HEX・プロトコル統計 | |
-| 8 | EDF / EDF+ / BDF | `EdfPreview` — 多チャネル波形 (時間窓スクロール・振幅倍率) + 注釈 | |
+| 8 | EDF / EDF+ / BDF | `EdfPreview` — 多チャネル波形 (時間窓スクロール・振幅倍率) + 注釈 | ✅ |
 | 9 | 配線・文書 | Registry / fileExtensions / 許可リスト / i18n / `docs/frontend-preview.md` | |
