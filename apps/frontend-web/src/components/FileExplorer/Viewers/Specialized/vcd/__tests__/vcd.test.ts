@@ -1,0 +1,252 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { VcdError, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
+import {
+    extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
+} from '../vcdFormat';
+import { segments } from '../vcdDraw';
+
+const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
+
+const byPath = (f: VcdFile, path: string) => {
+    const v = f.vars.find(x => varPath(x) === path);
+    if (!v) throw new Error(`no var ${path}`);
+    return { v, w: f.waves.get(v.id)! };
+};
+
+describe('header', () => {
+    const f = parseVcd(fixture('counter.vcd'));
+
+    it('reads date, version and timescale', () => {
+        expect(f.date).toContain('2026');
+        expect(f.version).toBe('Icarus Verilog');
+        expect(f.timescale).toEqual({ mag: 1, unit: 'ns', seconds: 1e-9 });
+    });
+
+    it('builds the scope tree with types', () => {
+        expect(f.root.scopes.map(s => s.name)).toEqual(['tb']);
+        const tb = f.root.scopes[0];
+        expect(tb.scopes.map(s => [s.name, s.type])).toEqual([['dut', 'module'], ['t_reset', 'task']]);
+        expect(tb.scopes[0].path).toBe('tb.dut');
+        expect(f.vars.length).toBe(11);
+    });
+
+    it('splits the bit range off the reference', () => {
+        const { v } = byPath(f, 'tb.count[7:0]');
+        expect(v.name).toBe('count');
+        expect(v.range).toBe('[7:0]');
+        expect(v.width).toBe(8);
+        expect(v.type).toBe('reg');
+    });
+
+    it('shares one change list between aliases', () => {
+        const a = byPath(f, 'tb.clk');
+        const b = byPath(f, 'tb.dut.clk');
+        expect(a.w).toBe(b.w);
+        expect(byPath(f, 'tb.dut.q[7:0]').w).toBe(byPath(f, 'tb.count[7:0]').w);
+        expect(f.waves.size).toBe(9);
+    });
+
+    it('reads the timescale in every spelling', () => {
+        expect(parseTimescale('1ns')).toEqual({ mag: 1, unit: 'ns', seconds: 1e-9 });
+        expect(parseTimescale(' 10 ps ')?.seconds).toBeCloseTo(1e-11, 20);
+        expect(parseTimescale('100us')?.unit).toBe('us');
+        expect(parseTimescale('1 µs')?.unit).toBe('us');
+        expect(parseTimescale('1 fs')?.seconds).toBe(1e-15);
+        expect(parseTimescale('3 ns')).toBeNull();
+        const tiny = parseVcd(fixture('tiny.vcd'));
+        expect(tiny.timescale).toEqual({ mag: 10, unit: 'ps', seconds: 1e-11 });
+    });
+});
+
+describe('value changes', () => {
+    const f = parseVcd(fixture('counter.vcd'));
+
+    it('records scalar changes with their times', () => {
+        const { w } = byPath(f, 'tb.clk');
+        expect(w.kind).toBe('bit');
+        expect([...w.times]).toEqual([0, 5, 10, 15, 20, 25, 25, 30]);
+        expect(valueAt(w, 0)).toBe('0');
+        expect(valueAt(w, 7)).toBe('1');
+        expect(valueAt(w, 10)).toBe('0');
+        // $dumpoff writes x for everything
+        expect(valueAt(w, 27)).toBe('x');
+        expect(valueAt(w, 99)).toBe('0');
+    });
+
+    it('lower-cases scalar x/z and keeps vector text', () => {
+        expect(valueAt(byPath(f, 'tb.dut.oe').w, 0)).toBe('z');
+        expect(valueAt(byPath(f, 'tb.dut.oe').w, 12)).toBe('x');
+        expect(valueAt(byPath(f, 'tb.dut.oe').w, 20)).toBe('1');
+        const bus = byPath(f, 'tb.dut.bus[3:0]').w;
+        expect(bus.kind).toBe('vec');
+        expect(valueAt(bus, 0)).toBe('zzzz');
+        expect(valueAt(bus, 11)).toBe('1010');
+        expect(valueAt(bus, 20)).toBe('1x10');
+    });
+
+    it('reads real values, both prefixes', () => {
+        const { w } = byPath(f, 'tb.vref');
+        expect(w.kind).toBe('real');
+        expect(valueAt(w, 0)).toBe('0');
+        expect(valueAt(w, 10)).toBe('1.5');
+        expect(Number(valueAt(w, 21))).toBeCloseTo(-0.00225);
+    });
+
+    it('answers before-the-first-change as null', () => {
+        const tiny = parseVcd(fixture('tiny.vcd'));
+        const w = tiny.waves.get('a')!;
+        expect(valueAt(w, -1)).toBeNull();
+        expect(indexAt(w, 2.9)).toBe(0);
+        expect(indexAt(w, 3)).toBe(1);
+        expect(tiny.endTime).toBe(3);
+    });
+
+    it('tracks start / end time and the change count', () => {
+        expect(f.startTime).toBe(0);
+        expect(f.endTime).toBe(30);
+        expect(f.changeCount).toBeGreaterThan(20);
+        expect(f.truncated).toBeNull();
+    });
+
+    it('stops at the change cap with a flag', () => {
+        const capped = parseVcd(fixture('counter.vcd'), { maxChanges: 5 });
+        expect(capped.changeCount).toBe(5);
+        expect(capped.truncated).toBe('changes');
+    });
+
+    it('gives the same result when fed in tiny slices', () => {
+        const sliced = parseVcd(fixture('counter.vcd'), { chunk: 7 });
+        expect(sliced.changeCount).toBe(f.changeCount);
+        expect([...byPath(sliced, 'tb.clk').w.times]).toEqual([...byPath(f, 'tb.clk').w.times]);
+    });
+
+    it('rejects text that is not a VCD', () => {
+        expect(() => parseVcd('BEGIN:VCARD\nVERSION:3.0\nEND:VCARD\n')).toThrow(VcdError);
+        expect(() => parseVcd('$comment only $end\n')).toThrow(/NOT_VCD/);
+        expect(() => parseVcd('$timescale 1ns $end $enddefinitions $end #0')).toThrow(/NO_SIGNALS/);
+    });
+
+    it('keeps a 1-bit signal written as a vector', () => {
+        const f2 = parseVcd('$scope module m $end $var wire 1 ! a $end $upscope $end $enddefinitions $end #0 b1 ! #1 b0 !');
+        const w = f2.waves.get('!')!;
+        expect(valueAt(w, 0)).toBe('1');
+        expect(valueAt(w, 1)).toBe('0');
+    });
+});
+
+describe('radix formatting', () => {
+    it('left-extends per the standard', () => {
+        expect(extendBits('1', 4)).toBe('0001');
+        expect(extendBits('x1', 4)).toBe('xxx1');
+        expect(extendBits('z', 3)).toBe('zzz');
+        expect(extendBits('110011', 4)).toBe('0011');
+    });
+
+    it('formats hex with x/z nibbles', () => {
+        expect(formatBits('10100101', 8, 'hex')).toBe('a5');
+        expect(formatBits('1', 8, 'hex')).toBe('01');
+        expect(formatBits('xxxx0001', 8, 'hex')).toBe('x1');
+        expect(formatBits('1x100000', 8, 'hex')).toBe('X0');
+        expect(formatBits('zzzz', 4, 'hex')).toBe('z');
+        expect(formatBits('10z1', 4, 'hex')).toBe('Z');
+        expect(formatBits('101', 3, 'hex')).toBe('5');
+    });
+
+    it('formats decimal, signed and wide values', () => {
+        expect(formatBits('11111111', 8, 'dec')).toBe('255');
+        expect(formatBits('11111111', 8, 'sdec')).toBe('-1');
+        expect(formatBits('10000000', 8, 'sdec')).toBe('-128');
+        expect(formatBits('01111111', 8, 'sdec')).toBe('127');
+        expect(formatBits('1x', 2, 'dec')).toBe('x');
+        expect(formatBits('zz', 2, 'dec')).toBe('z');
+        expect(formatBits('1'.repeat(64), 64, 'dec')).toBe('18446744073709551615');
+        expect(formatBits('1'.repeat(64), 64, 'sdec')).toBe('-1');
+        expect(formatBits('1010', 4, 'bin')).toBe('1010');
+    });
+
+    it('formats reals and bits', () => {
+        expect(formatReal('1.5')).toBe('1.5');
+        expect(formatReal('3')).toBe('3');
+        expect(formatReal('0.333333333')).toBe('0.333333');
+        expect(formatReal('abc')).toBe('abc');
+        expect(formatValue('bit', 1, 'h', 'hex')).toBe('1');
+        expect(formatValue('real', 64, '-2.25e-3', 'hex')).toBe('-0.00225');
+    });
+
+    it('classifies values for colour', () => {
+        expect(valueClass('bit', '1')).toBe('1');
+        expect(valueClass('bit', 'z')).toBe('z');
+        expect(valueClass('bit', 'u')).toBe('x');
+        expect(valueClass('vec', '1010')).toBe('v');
+        expect(valueClass('vec', 'zzzz')).toBe('z');
+        expect(valueClass('vec', '1x10')).toBe('x');
+        expect(valueClass('real', 'nan')).toBe('v');
+    });
+});
+
+describe('time formatting', () => {
+    const ns = parseTimescale('1 ns');
+    const ps10 = parseTimescale('10 ps');
+
+    it('picks 1-2-5 steps', () => {
+        expect(niceStep(0.3)).toBeCloseTo(0.5);
+        expect(niceStep(3)).toBe(5);
+        expect(niceStep(11)).toBe(20);
+        expect(niceStep(100)).toBe(100);
+    });
+
+    it('labels the ruler in a readable unit', () => {
+        const u = pickUnit(ps10, 50); // 500 ps per step
+        expect(u.label).toBe('ns');
+        expect(formatTimeIn(150, u)).toBe('1.5 ns');
+        const u2 = pickUnit(ns, 2000);
+        expect(u2.label).toBe('µs');
+        expect(formatTimeIn(4000, u2)).toBe('4 µs');
+        const bare = pickUnit(null, 10);
+        expect(formatTimeIn(30, bare)).toBe('30');
+    });
+
+    it('prints a single time', () => {
+        expect(formatTime(1500, ns)).toBe('1.5 µs');
+        expect(formatTime(12, ns)).toBe('12 ns');
+        expect(formatTime(0, ns)).toBe('0 ns');
+        expect(formatTime(3, ps10)).toBe('30 ps');
+        expect(formatTime(7, null)).toBe('7');
+    });
+});
+
+describe('segments', () => {
+    it('splits a clock into runs and packs dense edges', () => {
+        const f = parseVcd(fixture('counter.vcd'));
+        const w = byPath(f, 'tb.clk').w;
+        // 10 px per ns over 0..30
+        const s = segments(w, 0, 10, 300);
+        expect(s.filter(x => !x.dense).map(x => [Math.round(x.x0), Math.round(x.x1)])).toEqual([
+            [0, 50], [50, 100], [100, 150], [150, 200], [200, 250], [250, 300],
+        ]);
+        // Zoomed far out: 5 edges collapse into dense pixels.
+        const out = segments(w, 0, 0.05, 100);
+        expect(out.some(x => x.dense)).toBe(true);
+        expect(out.length).toBeLessThan(6);
+    });
+
+    it('treats several changes at one instant as one transition', () => {
+        const f = parseVcd('$scope module m $end $var wire 1 ! a $end $upscope $end $enddefinitions $end #0 x! 0! #10 1!');
+        const s = segments(f.waves.get('!')!, 0, 1, 20);
+        expect(s.some(x => x.dense)).toBe(false);
+        expect(s.map(x => x.idx)).toEqual([1, 2]);
+    });
+
+    it('handles a huge dump zoomed out in pixel-bounded work', () => {
+        let text = '$scope module m $end $var wire 1 ! clk $end $upscope $end $enddefinitions $end\n';
+        const parts: string[] = [];
+        for (let i = 0; i < 200000; i++) parts.push(`#${i}\n${i & 1}!`);
+        text += parts.join('\n');
+        const f = parseVcd(text);
+        const s = segments(f.waves.get('!')!, 0, 1000 / 200000, 1000);
+        expect(s.length).toBeLessThan(10);
+        expect(s[0].dense).toBe(true);
+    });
+});

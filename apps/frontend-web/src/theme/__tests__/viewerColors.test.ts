@@ -66,6 +66,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/VectorPlotPreview.tsx']: 'plot series colors',
     [VIEWERS + 'Specialized/TraceFlowPreview.tsx']: 'span and phase colors of the trace',
 
+    // Specialized science / engineering formats: the palette is the data.
+    [VIEWERS + 'Specialized/vcd/vcdPalette.ts']: 'waveform signal-state colours (driven, unknown x, high-Z, real, cursor)',
+
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',
     [VIEWERS + 'Specialized/VolumePreview.tsx']: 'transfer-function colormap',

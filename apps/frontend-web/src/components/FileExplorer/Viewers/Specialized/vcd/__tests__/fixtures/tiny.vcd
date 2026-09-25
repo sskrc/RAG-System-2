@@ -1,0 +1,9 @@
+$timescale 10ps $end
+$scope module m $end
+$var wire 1 a x $end
+$upscope $end
+$enddefinitions $end
+#0
+1a
+#3
+0a

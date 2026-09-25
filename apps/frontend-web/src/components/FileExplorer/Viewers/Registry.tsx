@@ -122,6 +122,7 @@ const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
 const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
 const EcadPreview = React.lazy(() => import('./Specialized/EcadPreview'));
 const EdaSchematicPreview = React.lazy(() => import('./Specialized/EdaSchematicPreview'));
+const VcdPreview = React.lazy(() => import('./Specialized/VcdPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -330,6 +331,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('gds'),
         test: (name) => utils.isGdsFile(name),
         component: IcLayoutPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'vcd',
+        extensions: fromKinds('vcd'),
+        test: (name) => utils.isVcdFile(name),
+        component: VcdPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

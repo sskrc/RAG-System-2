@@ -183,6 +183,26 @@ export const FILE_KIND_EXTENSIONS = {
     // falls back to plain text — see isXschemFile / isKicadFile for the
     // unambiguous cases.
     edaSchematic: ['sch', 'sym', 'lib', 'net', 'brd', 'lbr'],
+    // Value Change Dump: the waveform every Verilog / VHDL simulator writes.
+    vcd: ['vcd'],
+    // Atomic coordinates. `.pdb` is also a Microsoft debug-symbol file and the
+    // viewer sniffs for that; `.xyz` stays with the point clouds in `threeD`.
+    molecule: ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro'],
+    // Nucleotide / protein sequences and GenBank flat files.
+    bioSequence: [
+        'fasta', 'fa', 'fna', 'faa', 'ffn', 'frn', 'fas', 'fastq', 'fq', 'gb', 'gbk', 'genbank',
+    ],
+    // Astronomy images and tables. Not `.fit`, which is Garmin FIT above.
+    fits: ['fits', 'fts'],
+    // NIfTI brain volumes. `.nii.gz` is a compound suffix, so isNiftiFile adds it.
+    nifti: ['nii'],
+    // Touchstone S-parameters: `.sNp` for N ports.
+    touchstone: ['s1p', 's2p', 's3p', 's4p', 's5p', 's6p', 's7p', 's8p', 'snp'],
+    // Packet captures (libpcap / pcapng).
+    pcap: ['pcap', 'pcapng', 'cap'],
+    // European Data Format biosignals. `.bdf` is also a bitmap font; the
+    // viewer sniffs for that.
+    edf: ['edf', 'bdf'],
     pdf: ['pdf'],
     office: [
         'doc', 'docx', 'docm', 'dotx', 'dotm',

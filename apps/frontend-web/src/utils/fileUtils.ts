@@ -300,7 +300,9 @@ export const isMsgFile = (name: string) => hasKind(name, 'msg');
 export const isGzipFile = (name: string) => {
     // `.tar.gz` is an archive, not a single gzipped file — isArchiveFile has
     // it. Everything else in the `gzip` row (`.gz`, `.svgz`) belongs here.
-    if (name.toLowerCase().endsWith('.tar.gz')) return false;
+    // `.nii.gz` is a NIfTI volume the NIfTI viewer inflates itself.
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.tar.gz') || lower.endsWith('.nii.gz')) return false;
     return hasKind(name, 'gzip');
 };
 
@@ -350,3 +352,21 @@ export const isXschemFile = (name: string) => hasKind(name, 'xschem');
 export const isKicadFile = (name: string) => hasKind(name, 'kicad');
 
 export const isEdaSchematicFile = (name: string) => hasKind(name, 'edaSchematic');
+
+export const isVcdFile = (name: string) => hasKind(name, 'vcd');
+
+export const isMoleculeFile = (name: string) => hasKind(name, 'molecule');
+
+export const isBioSequenceFile = (name: string) => hasKind(name, 'bioSequence');
+
+export const isFitsFile = (name: string) => hasKind(name, 'fits');
+
+// `.nii.gz` is a compound suffix the table cannot hold; isGzipFile gives it up.
+export const isNiftiFile = (name: string) =>
+    name.toLowerCase().endsWith('.nii.gz') || hasKind(name, 'nifti');
+
+export const isTouchstoneFile = (name: string) => hasKind(name, 'touchstone');
+
+export const isPcapFile = (name: string) => hasKind(name, 'pcap');
+
+export const isEdfFile = (name: string) => hasKind(name, 'edf');

@@ -99,6 +99,22 @@ describe('predicates that the table cannot express on its own', () => {
         expect(fileUtils.isArchiveFile('a.zip')).toBe(true);
     });
 
+    it('gives .nii.gz to NIfTI rather than the gzip viewer', () => {
+        expect(fileUtils.isNiftiFile('brain.nii.gz')).toBe(true);
+        expect(fileUtils.isNiftiFile('brain.NII')).toBe(true);
+        expect(fileUtils.isGzipFile('brain.nii.gz')).toBe(false);
+        expect(fileUtils.isNiftiFile('notes.gz')).toBe(false);
+    });
+
+    it('leaves the colliding extensions with their existing owners', () => {
+        // Molecular XYZ and FITS `.fit` exist, but point clouds and Garmin FIT
+        // had these first.
+        expect(fileUtils.isMoleculeFile('a.xyz')).toBe(false);
+        expect(fileUtils.is3DFile('a.xyz')).toBe(true);
+        expect(fileUtils.isFitsFile('a.fit')).toBe(false);
+        expect(fileUtils.isFitsFile('a.fits')).toBe(true);
+    });
+
     it('accepts the compound ebook suffix', () => {
         expect(fileUtils.isEbookFile('book.fb2.zip')).toBe(true);
         expect(fileUtils.isEbookFile('book.fb2')).toBe(true);
