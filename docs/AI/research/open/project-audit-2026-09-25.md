@@ -6,7 +6,9 @@ main のコミット済みのコードを領域ごとに読み、見つけた不
 ここに載せたのは確かめられたもの (confirmed) だけで、検証した候補 322 件のうち反証されたものは 3 件だった
 (同じ問題の重複 13 組は 1 件にまとめた。既に記録済みだったもののうち、別の文書にあった 2 件は末尾に分け、
 この監査の 1 回目と同じだった 1 件は PA-59 の補足に回した)。critical はすべて、さらに手でもコードを読んで確かめた。
-PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の代わりに手で確かめた。調べただけで、まだ何も直していない。
+PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の代わりに手で確かめた。
+2026-09-26 に 7bae5ff で全件をもう一度読み直し、判定と severity を直した (「再検証」の節)。調べただけで、まだ何も直していない。
+修正の方針は [project-audit-fixes-2026-09-26.md](../../plan/open/project-audit-fixes-2026-09-26.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
 
@@ -15,9 +17,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 8 | 保存型 XSS が 5 経路 (PA-1 〜 PA-4、電子書籍ビューア PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 52 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191・PDB PA-187)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 137 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 107 | 小さな不具合 |
+| high | 56 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 134 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 105 | 小さな不具合 |
 | CI | 2 | main の CI が 2026-09-13 から通っていない (CI-1)、cargo audit の脆弱性 5 件 (CI-2) |
 
 severity の基準:
@@ -26,6 +28,44 @@ severity の基準:
 - **high**: 前提条件つきのセキュリティ上の弱点、ありうる状況でのデータ破損・消失、サービスの停止・ハング・panic、主要機能が普通の使い方で壊れている
 - **medium**: 端のケースの誤動作、資源リーク、目に見える性能問題、実害のある規約違反
 - **low**: 小さな不具合、誤解を招く実装
+
+## 再検証 (2026-09-26)
+
+7bae5ff (fe3b8a5 に文書だけを足したもの) で、304 件すべてを領域ごとに 11 本のエージェントに読み直させた。
+1 回目・2 回目の検証とは別の読み手で、「今のコードで成り立つか」「severity は妥当か」「どう直すか」を見た。
+critical の PA-1・PA-152、severity の根拠にした PA-24、新しく足した事実 (PA-8・PA-107・PA-262・PA-282) は手でもコードを読んで確かめた。
+CI-1 は手元の eslint で、CI-2 は最新の勧告 DB を取り直した cargo audit で、同じ結果を再現した (5 件。手元の古い DB では rustls の 1 件が出ない)。
+
+| 判定 | 件数 | 該当 |
+| --- | --- | --- |
+| 主張どおり | 290 | |
+| 核心は正しく、細部が違う | 13 | PA-34・49・93・96・101・119・122・124・185・193・212・216・274。各項目の「再検証」に何が違うかを書いた |
+| 既に直っていた | 1 | PA-83 (run_code の成果物の position 衝突)。67ef6f1 で入った `append_attachment` が空き番に振る。本文から消した |
+| 反証 | 0 | |
+
+severity を変えたもの (8 件)。理由は各項目の「再検証」に書いた。
+
+| ID | 変更 | 要点 |
+| --- | --- | --- |
+| PA-52 | medium → high | run_code を有効にすると、巨大な入力 1 つで FUSE ごとバックエンドが落ちる |
+| PA-76 | medium → high | gdrive の root を絞った構成でも、別名 `root` でマイドライブ全体を全員が読み書きできる |
+| PA-166 | medium → high | 完了メッセージの案内どおりにすると、次の再セットアップで全員がログインできなくなる |
+| PA-221 | medium → high | PSD のクリッピングはごく普通に使われ、普通のファイルで表示が崩れる |
+| PA-242 | medium → high | 同名の再アップロードで上書き/スキップを選べず、失敗も見えない |
+| PA-138 | low → medium | 設計で明示した「拡張子が変わる rename は再索引する」が一度も効かない |
+| PA-143 | low → medium | 無関係な書き込みが続く限り、全メディアの EXIF 抽出と上書き検知の掃除が止まる |
+| PA-187 | high → medium | 重いのは多数のモデルそれぞれに CONECT が付く珍しいファイルだけ |
+
+これで critical 8 / high 56 / medium 134 / low 105 (計 303) になった。
+
+監査に無かった事実は、番号を増やさずに既存の項目の「補足 (再検証)」に足した。主なもの:
+
+- PA-8: AI チャットの削除 (execute_delete_file) も、対象自体の書き込み権しか見ず、親を確かめない。
+- PA-24: 顔検出を OFF にすると clip の子しか作られず、再索引のたびにそれまでの顔と手動の割り当てが消える。
+- PA-107: 共同編集のエディタが、接続前にプログラムから入れた本文を下書きと見なして Y.Text を置き換える (他ファイルの本文が入る仕組み)。
+- PA-240: 読み込みが止まるのは 1 ページ目に限らず、途中のページが 0 件でも止まる。
+- PA-262: SelectMenu の Escape は、モーダルの中に置くと modal.close に先を越される (今はモーダルの中で使われていないので起きない)。
+- PA-282: AI チャットの入力欄も、IME の変換確定の Enter で送信する。
 
 ## 傾向
 
@@ -45,10 +85,10 @@ severity の基準:
   AI 処理を切っている間のファイルを ok で固定して二度と索引しない (PA-36)、一時的な失敗を空の結果で成功扱いにする (PA-95)。
 - **ハードリンクを考えていない経路が多い。** Web の削除 (PA-7)、写真資産の削除 (PA-26)。FUSE の unlink だけが nlink を見ている。
 - **ビューアのパーサが、ファイルに書かれた数をそのままループ回数や確保量に使う。** KiCad の旧形式・xschem・GDS・DXF・plist・XPM・FITS・Touchstone などで、
-  数十〜数千バイトの細工ファイルがタブを固める (どれも medium)。普通のファイルで固まるもの (緯度 ±90 の点がある地図 PA-192、螺旋モードの G-code PA-191、
-  モデルごとに CONECT を持つ PDB PA-187) は high にした。上限をファイル全体を取得した後に当てるものもある (Parquet PA-188、HTML の参照先の埋め込み PA-189)。
-- **フロントの API クライアントの約束が呼び出し側に伝わっていない。** apiClient は失敗を response を持たない `ApiError` で投げるのに、`err.response` を読む箇所が 3 つある
-  (PA-242・PA-286・PA-288)。また /api/auth/ 以外の 401 をすべてセッション切れとみなしてログインへ飛ばす (PA-244)。
+  数十〜数千バイトの細工ファイルがタブを固める (どれも medium)。普通のファイルで固まるもの (緯度 ±90 の点がある地図 PA-192、螺旋モードの G-code PA-191)
+  は high にした (モデルごとに CONECT を持つ PDB PA-187 は、再検証で珍しいファイルだけと分かり medium に下げた)。上限をファイル全体を取得した後に当てるものもある (Parquet PA-188、HTML の参照先の埋め込み PA-189)。
+- **フロントの API クライアントの約束が呼び出し側に伝わっていない。** apiClient は失敗を response を持たない `ApiError` で投げるのに、`err.response` のステータスで分岐する箇所が 4 つある
+  (PA-242・PA-286・PA-288 の 2 か所)。取り消しを `err.name === 'AbortError'` で見る箇所も同じ根で、ApiError の中断 (`kind === 'canceled'`) を見分けられない (PA-242・PA-284)。また /api/auth/ 以外の 401 をすべてセッション切れとみなしてログインへ飛ばす (PA-244)。
 
 ## 範囲
 
@@ -194,7 +234,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (52 件)
+## high (56 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -203,6 +243,8 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 update_acl の「所有者の変更は管理者だけ」というチェックは、payload.owner_uid を対象のルート inode の owner_uid とだけ比べている。ところが apply_acl_update は recursive=true のとき、同じ owner_uid/owner_gid を配下の全 inode に上書きする。(1) フロントの AclEditor は管理者の場合、所有者欄を変えていなくても毎回 owner_uid と owner_gid (= ルートの現在の所有者) を送る。そのため管理者が再帰で ACL を変えると、配下の他ユーザーのファイルの所有者が全部ルートの所有者に書き換わる。元の所有者は記録されずに消える。(2) 管理者でないディレクトリ所有者 (または ACL の Admin 権限を持つ人) も、自分の uid (= ルートの所有者と同じ) を owner_uid に指定すればチェックを通る。これで配下にある他人のファイルの所有権を奪える。entries だけを指定しても、他人のファイルに自分への Read を付けられる。
 
 **起きること**: (1) 管理者が /projects (所有者 root) に「ユーザー X に Read」を再帰で付ける。フロントは owner_uid=0 を送るので、配下にあるユーザー A・B のファイルが全部 uid 0 の所有になり、ACL も {X: Read} に置き換わる。A と B は自分のファイルが見えなくなる。(2) ユーザー A が所有するディレクトリに B が私用ファイルを置いている。A が `PUT /api/fs/files/<dir>/acl {entries:{}, inherit:false, recursive:true, owner_uid:<A>}` を送ると、B のファイルの所有者が A になり、B は見られなくなる。
+
+**補足 (再検証)**: ACL の Admin 権限しか持たない人は、配下の所有者を自分に書き換えることはできない (所有者のチェックを通るのはルートの所有者だけ)。ただ、配下全部の ACL を自分に Read を付けたものに置き換えられるので、権限を広げられる点は同じ。
 
 ### PA-7. Web からの削除がハードリンクを考慮せず、別名のファイル本体と dir_entry まで消える
 
@@ -221,6 +263,8 @@ delete_file が確認するのは「親ディレクトリに書き込めるか�
 **起きること**: 管理者が /shared に `*: [Read, Write]` を付けている (inherit=false)。ユーザー A が /shared/A-private を作ると ACL は空で A 専用になり、B からは見えない。B が `DELETE /api/fs/fs/files/<A-private の ino>` を送ると、親の /shared に書き込めるのでチェックを通り、A の非公開ファイルが全部完全に削除される (ゴミ箱は無い)。FUSE で同じ操作をすると EACCES で拒否される。
 
 (同じ問題を [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639) の側からも確認した: Web / WebDAV の削除が親ディレクトリの sticky bit を見ず、共用置き場 (1777 相当) で他人のファイルを消せる (FUSE/SMB では EACCES))
+
+**補足 (再検証)**: AI チャットの削除 (ai_chat/operations.rs の execute_delete_file) も、親ではなく対象自体の書き込み権 (check_writable(inode)) しか見ておらず、同じ形の抜けがある。
 
 ### PA-9. PROPPATCH が書き込み権限を確認せず、読めるだけのユーザーが他人の inode を書き換えられる
 
@@ -366,6 +410,8 @@ apply_index_result は、結果に顔データがあるかどうかを見ずに�
 
 (同じ問題を [photo_index_worker.rs:1323](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1323) の側からも確認した: 子タスクの最終失敗やスキップが、既存の顔・手動割り当て・埋め込み・pHash を空で上書きする)
 
+**補足 (再検証)**: 引き金は子タスクの失敗だけではない。顔検出を設定で切ると clip の子しか作られず (photo_index_worker.rs:1403)、結果の faces は空のまま適用される。そのため、顔検出を OFF にした後で回転や上書きによる再索引が走るたびに、それまでの顔行と手動の人物割り当てが消える。写真機能や AI 処理を OFF にしたときの skipped の結果 (build_skipped_result) も、同じ apply_index_result で空を適用する。
+
 ### PA-25. 類似グループ一覧 (GET) が writer を握ったまま、毎回数百回の全表走査を伴うバックフィルを実行する
 
 場所: [similarity.rs:39](../../../../apps/backend-rs/src/stores/photo_store/similarity.rs#L39)
@@ -459,6 +505,8 @@ GoogleDriveBackend::from_config は、起動時にトークンを更新して ro
 load_text_content がテキストかどうかを判定するのは is_text_content だけで、これは先頭 1KB に NUL が無いかしか見ない。通ったものは String::from_utf8_lossy で変換される。Shift_JIS / EUC-JP / CP1252 のファイルは NUL を含まないので判定を通り、不正なバイト列を U+FFFD に置き換えた文字列が、セッションの内容と saved_text の両方になる。save_document はこのライブ内容を as_bytes() のまま replace_file_contents に渡すので、元のバイト列は失われる。書き込みできるテキストファイルは TextEditor が常に共同編集の経路を使う (useCollaborativeEditor = fileUuid && !readOnly)。さらに FileExplorer の handleSave は dirty を確認せずに saveCollabDocument を呼ぶ。
 
 **起きること**: Shift_JIS の CSV や、日本語コメント入りの古いソースを開く → 1 行直して (あるいは何も変えずに) Ctrl+S → 日本語の部分が EF BF BD の並んだ UTF-8 で上書きされ、復元できない (Python でも元のバイト列に戻らないことを確認した)。
+
+**再検証 (2026-09-26)**: 「何も変えずに Ctrl+S」では保存されない。保存ボタンは `disabled={!isDirty}`、Ctrl+S (preview.save) も `if (isDirty)` で止まり、置き換え後の文字列どうしを比べるので開いた直後は dirty=false になる。1 文字でも編集すれば (元に戻す操作を含む) 保存され、壊れる。
 
 ### PA-35. 子タスク経由の索引で指紋を Phase 2 開始時に取るため、書き込み途中の内容が「最新」と刻まれ、rerun で作り直した正しい結果を SKIP が捨てる
 
@@ -564,16 +612,6 @@ MoveToModal は GET /files (files::list_files) の結果からディレクトリ
 
 **起きること**: 写真などで inode が数百以上ある通常の運用環境で、サイドバーかモバイルツールバーの「移動」を押す → 最近作ったフォルダ (ino が 100 より大きいもの) が木に無いので選べない。親フォルダが 100 件の外にあれば、子のフォルダも木に繋がらず消える。モバイルでは、このモーダルが主な移動手段になる。
 
-### PA-187. PDB: CONECT の解決をモデルごとに全 CONECT 行で繰り返すため、モデル数 × CONECT 行数の計算になり、数 MB のファイルでタブが数分固まる
-
-場所: [pdb.ts:132](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/pdb.ts#L132)
-
-parsePdb はパースの最後に、空でない全モデルについて即座に `conectBonds(m.atoms)` = buildConect(atoms, conect) を呼ぶ。buildConect はそのモデルの原子で serial→index の Map を作り、ファイル全体の CONECT 行をすべて走査する (1 行あたり最大 4 回の Map 参照と文字列キー生成)。上限はモデル数 200,000・原子総数 250 万・96MB しかないので、コストはモデル数 × CONECT 行数で伸びる。表示するモデルだけ遅延で解決する SDF (load) と違い、ファイルを開いた時点でメインスレッドで全部走る。
-
-**起きること**: 2 原子のモデルを 5,000 個並べ、末尾に `CONECT    1    2` を 50,000 行付けた 1.7MB の .pdb を開くと、parseMoleculeText だけで 11.4 秒かかった (node で実測。2,000×20,000 の 0.7MB で 2.0 秒)。二乗で伸びるので、20,000 モデル × 200,000 行 (約 7MB) で約 3 分、上限いっぱいでは実質戻らない。MD の多モデル PDB に CONECT が付いた実データでも、モデル数に比例して開くのが遅くなる。
-
-**補足**: GROMACS の `trjconv -conect` や Open Babel の複数分子 PDB がモデルごとに CONECT を書く、という点はツールで確かめていない。CONECT が末尾に 1 回だけなら 1 万モデルでも 0.8 秒。
-
 ### PA-188. Parquet プレビューが「列チャンクを必要な分だけ読む」はずが、ファイル全体を ArrayBuffer にダウンロードしてから解析する (検証で medium → high)
 
 場所: [ParquetPreview.tsx:56](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/ParquetPreview.tsx#L56)
@@ -624,6 +662,8 @@ NetronPreview はベンダリングした Netron (/netron/index.html、アプリ
 
 **起きること**: 攻撃者が If ノードを 1 つ持つ .onnx を作り、then_branch の GraphProto.name を `<img src=x onerror="parent.fetch('/api/fs/...',{credentials:'include'})...">` にして共有フォルダに置く (または公開共有リンクで配る)。被害者がプレビューを開き、グラフ上の If ノードをクリックしてプロパティを表示した瞬間に、被害者のセッションで任意 API (ファイルの読み書き・削除・共有作成、管理者なら設定変更) を実行される。サブグラフにダブルクリックで入った場合もパン屑で発火する。PA-39 (Graphviz、クリックで発火) と同じ条件の保存型 XSS。
 
+**再検証 (2026-09-26)**: 例に挙げた `<img src=x onerror=…>` は、Netron 自身の meta CSP (public/netron/index.html:7、`script-src 'self'`) で止まり、そのままでは動かない。成立させるには同一オリジンのスクリプトが要る: 同じ共有フォルダに .js を置き (本文 API は mime_guess で JS の MIME を返し、nosniff でも実行される)、名前に `<iframe srcdoc="<script src=/api/…/content></script>">` を入れる。srcdoc の子は CSP を継承するが `'self'` なので通り、top の DOM に届く (ヘッドレス Chrome で、onerror は止まり srcdoc から読んだ同一オリジンの script は top を書き換えられることを確かめた)。前提が 1 つ増えるが、共有フォルダに書ける攻撃者には容易なので high のまま。
+
 ### PA-194. 停止・生成中の編集・タブ移動のあと同じ会話ですぐ送ると、サーバーでは前のターンが走り続けていて 409 になり、画面には「AI サービスへの接続に失敗しました」と出て送った文が捨てられる
 
 場所: [AIChat.tsx:1774](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L1774)
@@ -656,8 +696,50 @@ Settings は表示時に必ず getRuntimeConfig() (GET /api/fs/config → /api/v
 
 **起きること**: OIDC でログインした一般ユーザーがサイドバーの『設定』を開く → GET /api/fs/config が 403 (Admin privileges required) → catch で setConfig(null) → 389 行の `if (!config) return <div>…load_error…</div>` で画面全体がエラー文言だけになる。ライト/ダークの切り替え、言語切り替え、隠しファイル表示、SMB アクセスの有効化 (パスワード同期) が一切できない。無認証 dev は全員管理者なので気づかない。
 
+### PA-52. run_code の入力ファイルをサイズ上限チェック前に全量メモリ読みしバックエンドを OOM させられる (再検証で medium → high)
 
-## medium (137 件)
+場所: [run_code.rs:46](../../../../apps/backend-rs/src/ai_chat/run_code.rs#L46)
+
+collect_inputs は input_files の各対象について `fs::read(&path).await` で **ファイル全体を先にメモリへ読み込んでから** (46行)、その後 total に加算して max_input_bytes (既定 32MB) と比較する (49-55行)。1ファイルあたりの事前サイズ確認が無いため、単一の巨大ファイル (例: 数十 GB の動画) を1つ指定するだけで、上限判定に到達する前に Vec<u8> への巨大アロケーションが走る。
+
+**再検証 (2026-09-26)**: run_code は既定で無効だが、有効にすると一般ユーザー全員が使える。input_files に数十 GB の動画を 1 つ渡すだけで、確保に失敗して abort するか OOM killer に殺され、FUSE ごとバックエンドが落ちる。モデルが普通に動画を入力に渡すだけで起きるので high に上げた。
+
+### PA-76. gdrive: get_inode_by_uuid が root フォルダ外の任意の Drive ファイル ID を全員に読み書き・削除可能な inode として返す (再検証で medium → high)
+
+場所: [google_drive_backend.rs:334](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L334)
+
+RoutingMetadataStore::get_inode_by_uuid は SQLite で見つからない uuid を全バックエンドに順に問い合わせる。gdrive の実装は受け取った文字列で files.get を呼び、成功すればそのまま登録して、ACL `*`: Read/Write/Delete/Execute の inode を返す。
+
+**再検証 (2026-09-26)**: gdrive の root フォルダを一部のフォルダに絞った構成では、Drive の別名 `root` (マイドライブ) を ID を知らずに使える。get_file_relative_content (api/files.rs:887-930) に uuid=root を渡すと、相対パスでマイドライブ全体を辿れる。どの inode も ACL が `*` の全許可なので、ログインできる全員が読み書き・削除できる。前提つきのセキュリティ上の弱点として high に上げた。
+
+### PA-166. 完了メッセージは「インストーラのディレクトリは消してよい」と案内するが、自動生成した秘密の保存先はそのディレクトリだけ。再セットアップで秘密が作り直され、Authentik が既存の PostgreSQL に接続できなくなる (再検証で medium → high)
+
+場所: [async-setup.sh:3770](../../../../async-setup.sh#L3770)
+
+print_summary (3767-3787) は本番構成で「Deployment files were pushed into LXD; no host directory was mounted. The cloned installer directory can be removed after deployment.」と出す。しかし persist_generated_secrets は、AUTHENTIK_PG_PASS / AUTHENTIK_SECRET_KEY / AUTHENTIK_BOOTSTRAP_TOKEN / FS_COOKIE_KEY / FS_INTERNAL_API_TOKEN などをホスト側の <設定名>.secrets.env (.env 形式なら設定ファイル本体) にしか書かない。
+
+**再検証 (2026-09-26)**: 完了メッセージ自身が、秘密の唯一の保存先を消してよいと案内している。その後に再クローンして更新すると、Authentik が既存の PostgreSQL に接続できなくなり、全員がログインできなくなる。普通の使い方で主要機能が壊れるので high に上げた。
+
+### PA-221. PSD のクリッピングレイヤーを上下逆の相手に付けるため、一番上のクリッピングレイヤーは消え、残りは 1 つ上のレイヤーの上に全面に塗られる (再検証で medium → high)
+
+場所: [PsdPreview.tsx:106](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Image/PsdPreview.tsx#L106)
+
+ag-psd の psd.children は下から上の順 (psdReader.js は上から読んで unshift する)。クリッピングレイヤーは直下の非クリッピングレイヤーにクリップされる。
+
+**再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
+
+### PA-242. アップロードの同名衝突 (409) を err.response で判定しているため、apiClient が投げる ApiError では一度も一致せず、上書き/スキップのダイアログが出ないままジョブが「File already exists」のエラーで終わる (取り消しもエラー表示になる) (再検証で medium → high)
+
+場所: [FileUploadProvider.tsx:186](../../../../apps/frontend-web/src/contexts/FileUploadProvider.tsx#L186)
+
+apiClient のレスポンスインターセプタはすべての失敗を ApiError に変換して投げる (client.ts:89-116)。ApiError は status / kind / code を持つが response プロパティは無い (errors.ts:39-54)。
+
+**補足**: 同じ `err.response` の読み違いが PA-286 (初回セットアップ) と PA-288 (共有ページの 401) にもある。apiClient が投げる ApiError には response が無い。
+
+**再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
+
+
+## medium (134 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -703,11 +785,13 @@ common/names.rs は「uploads, mkdir, rename, writable public shares, AI tools, 
 
 **補足**: Linux の FUSE は 1,024 バイトを超える名前で readdir が EIO になるので、そのフォルダ全体を FUSE / SMB で一覧できなくなる (実機では未確認)。
 
-### PA-49. ログイン後の return_to がタブ文字でオープンリダイレクトになり、非 ASCII ならコールバックが panic する
+### PA-49. ログイン後の return_to がタブ文字でオープンリダイレクトになり、ASCII 制御文字ならコールバックの接続が panic する
 
 場所: [auth.rs:229](../../../../apps/backend-rs/src/api/auth.rs#L229)
 
 sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾かない。WHATWG URL パーサは URL 中の ASCII タブと改行を取り除くので、`/<TAB>/evil.example` はブラウザ上で `//evil.example` (スキーム相対) になり、外部サイトへ遷移する。
+
+**再検証 (2026-09-26)**: panic の条件を直した。http 1.4.0 の HeaderValue は 0x80 以上のバイトを通すので、非 ASCII では panic しない。panic するのは CR/LF/TAB 以外の ASCII 制御文字 (%00〜%08・%0B・%0C・%0E〜%1F・%7F) を含む return_to で、axum 0.7.9 の `Redirect::temporary` の expect (redirect.rs:82) で起きる。panic は接続タスクの中で止まり、プロセスは落ちない。タブによるオープンリダイレクトは主張どおり。
 
 ### PA-50. SSE のバイト列をチャンクごとに from_utf8_lossy するため、マルチバイト文字が境界で化ける
 
@@ -720,12 +804,6 @@ sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾
 場所: [util.rs:158](../../../../apps/backend-rs/src/common/util.rs#L158)
 
 `sign_access_token(token)` は `HMAC(secret, token)` だけを返す。公開ページ (pages.rs) ではここに利用者が決める固定の slug を渡しており、`ensure_page_authorized` も `verify_access_token(slug, value)` しか確かめていない。
-
-### PA-52. run_code の入力ファイルをサイズ上限チェック前に全量メモリ読みしバックエンドを OOM させられる
-
-場所: [run_code.rs:46](../../../../apps/backend-rs/src/ai_chat/run_code.rs#L46)
-
-collect_inputs は input_files の各対象について `fs::read(&path).await` で **ファイル全体を先にメモリへ読み込んでから** (46行)、その後 total に加算して max_input_bytes (既定 32MB) と比較する (49-55行)。1ファイルあたりの事前サイズ確認が無いため、単一の巨大ファイル (例: 数十 GB の動画) を1つ指定するだけで、上限判定に到達する前に Vec<u8> への巨大アロケーションが走る。
 
 ### PA-53. yt-dlp のダウンロード実体 (と write_file の一時ファイル) を /tmp から消さない
 
@@ -771,11 +849,15 @@ list_face_clusters は SQL で face_count 降順に LIMIT/OFFSET を切ってか
 
 **補足**: フロントの人物画面 (PhotoExplorer.tsx:248) も顔クラスタ一覧を limit=300 で 1 回取るだけなので、この打ち切りがそのまま見える。
 
+**補足 (再検証)**: 類似グループの一覧 (list_similarity_groups) も LIMIT の後で ACL を絞る同じ形をしている。
+
 ### PA-60. 人物グループの更新・メンバー移動が対象グループの可視性を確認しない (検証で low → medium)
 
 場所: [people.rs:180](../../../../apps/backend-rs/src/api/photos/people.rs#L180)
 
 delete_person_group は「グループ内の人物が見えなければ、そのグループは存在しない扱い」という規則で group_members_visible を確認している。一方 patch_person_group は payload.members がある場合に新メンバーだけを確認し、members が無ければ何も確認しない。
+
+**補足 (再検証)**: list_person_groups は、見える人物が 1 人もいないグループの名前も返す。
 
 ### PA-61. 手動の顔修正を検出器の出力順 (配列の添字) で付け直すため、回転などの再索引後に別の顔へ付いてしまう
 
@@ -851,6 +933,8 @@ main.rs は `config.ai_processing_enabled.unwrap_or(false)` を 1 回だけ評�
 
 RoutingMetadataStore は、バックエンドが 2 つ以上になると backend 0 の inode を (idx+1)*BACKEND_RANGE + local という大域 ino で公開する。ところが list_file_inos_after / list_rag_stale_inos は backends[0] の返すローカル ino をそのまま返し、list_descendant_files は大域 ino をローカルに変換せずに渡す。
 
+**補足 (再検証)**: list_descendant_files は大域 ino を渡されると結果なしを返し、rag_event_worker は BFS に落ちるので、そこは遅くなるだけで壊れない。無言で止まるのはサムネ補完と RAG 再照合。
+
 ### PA-73. gdrive: FUSE の open がローカルキャッシュを鮮度確認なしで使い続け、Drive 側の更新を読めず上書きで消す
 
 場所: [google_drive_backend.rs:563](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L563)
@@ -868,12 +952,6 @@ get_local_path は呼ばれるたびに download_to_cache を実行し、ダウ�
 場所: [google_drive_backend.rs:692](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L692)
 
 GoogleDriveBackend::truncate は、キャッシュが無ければ空ファイルを create してから set_len(size) し、それをそのまま Drive にアップロードする。元の内容をダウンロードしないので、size > 0 の truncate では Drive 上の内容が NUL バイト列に置き換わる。
-
-### PA-76. gdrive: get_inode_by_uuid が root フォルダ外の任意の Drive ファイル ID を全員に読み書き・削除可能な inode として返す
-
-場所: [google_drive_backend.rs:334](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L334)
-
-RoutingMetadataStore::get_inode_by_uuid は SQLite で見つからない uuid を全バックエンドに順に問い合わせる。gdrive の実装は受け取った文字列で files.get を呼び、成功すればそのまま登録して、ACL `*`: Read/Write/Delete/Execute の inode を返す。
 
 ### PA-77. import_file が blob を fsync しないままメタデータをコミットする (呼び出し側の temp の fsync が無駄になる)
 
@@ -910,12 +988,6 @@ CheckFileInfo は LastModifiedTime を返さない。PutFile は X-COOL-WOPI-Tim
 場所: [editor_collab.rs:149](../../../../apps/backend-rs/src/api/editor_collab.rs#L149)
 
 load_text_content は tokio::fs::read でファイル全体を読み、Vec・String・yrs の doc・saved_text に複製する。build_snapshot は接続ごとに全状態をエンコードし、base64 にし、snapshot_json で serde_json::Value に clone し、さらに to_string する。
-
-### PA-83. run_code を 1 ターンで 2 回以上呼ぶと、2 回目以降の成果物 (図など) が UNIQUE 制約違反で黙って捨てられる
-
-場所: [ai_chat_store.rs:778](../../../../apps/backend-rs/src/stores/ai_chat_store.rs#L778)
-
-ai_chat_attachments には UNIQUE (message_id, position) が付いている (0001_init.sql:693)。一方 run_code の成果物は、1 ターンで共有するアシスタント行 (TurnRecord.assistant_message_id) にぶら下げて保存しており、position は呼び出しごとに run.outputs の enumerate で 0 から振り直している (run_code.rs:195-203)。
 
 ### PA-84. queue_status が writer 接続でキュー全表を走査し、ダッシュボードの SSE が 2 秒ごとに共有 writer (FUSE 書き込み) を止める
 
@@ -971,11 +1043,13 @@ build_text_modality は `files/{uuid}` を丸ごとメモリに読み、全文�
 
 subtitles.rs と prs の記録では「字幕があれば whisper を回さず、whisper が off でも字幕は読む」ことになっています。しかし transcription_from_subtitles が呼ばれるのは、precomputed_transcription が None で、かつ downloaded_path がある場合だけです。
 
-### PA-93. Phase 1 が鮮度判定と再利用判定をせずに子タスクを出すため、内容が変わっていないファイルでもキャプション・OCR・whisper を全部回し、結果は Phase 2 で捨てる
+### PA-93. Phase 1 が鮮度判定と再利用判定をせずに子タスクを出すため、内容が変わっていないファイルでもキャプション・OCR を回し、結果は Phase 2 で捨てる
 
 場所: [mod.rs:222](../../../../apps/backend-rs/src/workers/rag_index_worker/mod.rs#L222)
 
 「索引済みで size/mtime が一致するなら SKIP」という判定 (efficiency-fixes 段 1) と、RDB に保存済みの文字起こし・キャプション・フレームキャプションの再利用 (remaining.md 5) は、Phase 2 か inline 経路にしかありません。coordinate_or_finalize の Phase 1 は、拡張子・メディア種別だけで ollama / yomitoku / whisper の子タスクを必ず出します。
+
+**再検証 (2026-09-26)**: whisper の部分は 67ef6f1 (1 回目の監査の後) で直っている。process_whisper_batch が冒頭で reusable_transcription を見るようになり (whisper.rs:888)、内容が変わっていなければダウンロードも whisper も走らない。残っているのは、キャプション (静止画・動画フレーム) と OCR を毎回回し直すことと、Phase 1 が鮮度を見ずに子タスクを出すこと。
 
 ### PA-94. whisper 子タスクが失敗すると、Phase 2 がスロットもタイムアウトも無しに whisper-cli をコーディネータ内で実行する
 
@@ -994,6 +1068,8 @@ coordinate_or_finalize の説明では、Phase 2 は「常駐の埋め込みサ�
 場所: [backend.rs:181](../../../../apps/backend-rs/src/workers/rag_index_worker/backend.rs#L181)
 
 download_to_temp は temp_dir に rag-index-<uuid>.<ext> を作ってから、ボディをストリームで書き込みます。途中でチャンクの受信エラーや write_all の失敗 (ENOSPC など) が起きると、`?` で早期 return するだけでファイルを消しません。
+
+**再検証 (2026-09-26)**: 「大きな動画では毎回」は前提が強い。ループバックなら 300 秒で数十 GB 読めるので、毎回漏れるのは遅いストレージや別ノード越しの場合。現実的な引き金は ENOSPC: /tmp が tmpfs (PA-103) なので、tmpfs より大きい動画で書き込みが失敗し、書きかけのファイルが tmpfs を埋めたまま残る。rag-index-worker.service は PrivateTmp=yes (async-setup.sh:3265) なので、サービスを再起動すれば消える。それまでは RAM を占有する。
 
 ### PA-97. failed になった親タスクの task_results が残り、復活や同じ id での再投入のときに古い子タスク結果で finalize する
 
@@ -1026,6 +1102,8 @@ import_file は paths[0] に書いてから他のミラーへ fs::copy するた
 場所: [thumbnail_worker.rs:265](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L265)
 
 start_thumbnail_worker が見るのは FileCreated / FileModified / FileDeleted だけ。書き込み完了時点の名前が一時名 (rsync の .name.XXXXXX、ブラウザの .crdownload / .part、Syncthing や rclone の .tmp / .partial など) だと拡張子が非対応なので、generate_for_inode はキャッシュを消して Ok(false) で戻る (ネガティブマーカーも書かない)。
+
+**再検証 (2026-09-26)**: 恒久的に付かないわけではない。回収パス (start_thumbnail_reconcile_worker。起動 120 秒後から 30 分ごと、1 回 5000 inode まで) が拾うので、小さなツリーでは 30 分ほど遅れて付く。大きなツリーでは PA-142 (カーソルが再起動で 0 に戻る) と重なって実質付かない。
 
 ### PA-102. 画像高解像度化が、巨大な画像のデコード・リサイズ・PNG 保存を async のワーカースレッド上で同期実行している
 
@@ -1089,12 +1167,6 @@ write_backend_env (1924-1926) と write_ai_env (1948-1950) は `printf '%s=%s\n'
 
 **補足**: systemd 255 の EnvironmentFile の解析で値が壊れることを再現した。
 
-### PA-166. 完了メッセージは「インストーラのディレクトリは消してよい」と案内するが、自動生成した秘密の保存先はそのディレクトリだけ。再セットアップで秘密が作り直され、Authentik が既存の PostgreSQL に接続できなくなる
-
-場所: [async-setup.sh:3770](../../../../async-setup.sh#L3770)
-
-print_summary (3767-3787) は本番構成で「Deployment files were pushed into LXD; no host directory was mounted. The cloned installer directory can be removed after deployment.」と出す。しかし persist_generated_secrets は、AUTHENTIK_PG_PASS / AUTHENTIK_SECRET_KEY / AUTHENTIK_BOOTSTRAP_TOKEN / FS_COOKIE_KEY / FS_INTERNAL_API_TOKEN などをホスト側の <設定名>.secrets.env (.env 形式なら設定ファイル本体) にしか書かない。
-
 ### PA-167. 設定から RAG_DATA_DIR が消えると、確認なしでホストのデータマウントを外し、空のデータディレクトリで全サービスを作り直す (rag-deploy.env で運用中に rag-deploy.toml を置くと起きる)
 
 場所: [async-setup.sh:982](../../../../async-setup.sh#L982)
@@ -1106,6 +1178,8 @@ configure_lxd_data_mount は RAG_DATA_DIR が空だと、既存の rag-data デ�
 場所: [async-setup.sh:1710](../../../../async-setup.sh#L1710)
 
 unpack_repo は `rm -rf /opt/rag-system` のあと tar を展開する (1710-1712)。アーカイブからは dist と target が除外されている (1064-1065)。
+
+**補足 (再検証)**: target (cargo のビルド成果物) も消えるので、バックエンドも毎回 release のフルビルドになる。
 
 ### PA-169. fp16 推論失敗時の fp32 再試行がモデルを読み直さず、同じ fp16 モデルでもう一度失敗する (フォールバックが機能しない)
 
@@ -1130,6 +1204,8 @@ ServerWebScreen._prepare は保存済みのセッション値を CookieManager.s
 場所: [sync_engine.dart:333](../../../../apps/mobile-app/lib/services/sync_engine.dart#L333)
 
 _uploadAsset は asset.originFile でファイルを得てアップロードする。photo_manager の README (Cache mechanism) にあるとおり、iOS には元ファイルを直接読む API が無く、originFile などの I/O getter はアセットのコピーをアプリのコンテナ (NSTemporaryDirectory 配下) に書き出す (Android 10 も同様)。
+
+**補足 (再検証)**: CleanupService の space モード (cleanup_service.dart:91) も、サイズを測るためだけに originFile を呼ぶ。iOS では tmp にコピーが増えるので、空き容量を作る処理が逆に空きを減らす (PA-184 を悪化させる)。
 
 ### PA-173. 接続先サーバーを変えても (またはサーバー DB を作り直しても) 旧サーバーの同期先 inode 番号と同期履歴をそのまま使う
 
@@ -1175,6 +1251,8 @@ fetchAiSummary は、要約もインデックスも無いファイル (要約文
 
 openFullPreviewWithContent は `files/{uuid}` や `archive/list` を await したあと、無条件に setEditContent / setArchiveEntries / setPreviewLoading(false) を呼ぶ。応答がどのファイル宛てかを確かめていない。
 
+**補足 (再検証)**: 利用者が何も打たなくても、他ファイルの本文が共同編集の文書に入る仕組みがある。CollaborativeMonacoEditor は接続前に value が変わると model.setValue で反映する (CollaborativeMonacoEditor.tsx:486-494)。@monaco-editor/react 4.7.0 は自分の value 同期以外のモデル変更でも onChange を呼ぶので、handleEditorChange が typedBeforeReadyRef=true を立てる (503-507)。接続が完了すると、tryBindEditor がモデルの内容で Y.Text を丸ごと置き換える (378-387)。遅れて届いた前のファイルの本文が、そのまま新しいファイルのセッションに入る。
+
 ### PA-108. サイドバーの共有リンク一覧が、ファイル切替時に前のファイルの一覧 (古い応答) のまま表示される
 
 場所: [ShareSection.tsx:58](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/ShareSection.tsx#L58)
@@ -1198,6 +1276,8 @@ ShareSection は file.id が変わると fetchShares を呼ぶが、応答がど
 場所: [uploads.rs:202](../../../../apps/backend-rs/src/ai_chat/uploads.rs#L202)
 
 仮置きの音声・動画は <pool>/ai-chat-uploads/<uid>/<id> に置かれ、送信時 (begin_turn → record_attachments → file_staged_upload) にだけセッションへ移される。送られなかったものを消すのは receive_upload 冒頭の sweep_stale_uploads(&dir) だけで、これは『アップロードしてきたその uid のディレクトリ』を『その uid が次にアップロードしたとき』に掃除する。
+
+**補足 (再検証)**: 受信中に接続が切れたときの `<id>.part` も消されずに残る。
 
 ### PA-200. 1 時間を超える未起こしのファイルを media_transcript で読み進めると、続きのページのたびに最大 1 時間分を Whisper で起こし直す (区間の結果を使い回さない)
 
@@ -1251,6 +1331,8 @@ niceTicks は `for (v = ceil(lo/step)*step; v <= hi + step*1e-9; v += step) out.
 
 拡張子からのポート数は 1〜64 に制限している (portsFromFilename) が、v2 の `[Number of Ports]` は `n > 0` しか見ない。値の総数の上限 (16M) は点数を削るだけなので、n を大きくすると 1 点あたりの matInv (O(n³)、1 要素ごとに配列を割り当てる cmul/cdiv) が支配的になる。
 
+**補足 (再検証)**: n³ の計算の前に、`new Grow(1024*2*nn)` が 1 点しか無くても 2048·n² 個の Float64 を確保する (n=300 で約 1.5GB)。
+
 ### PA-208. 分子: 結合推定の空間ハッシュは原子が 1 セルに集まると総当たりになり、座標がすべて同じ PDB (数 MB) を開くとタブが数十秒〜数十分固まる (検証で high → medium)
 
 場所: [bonds.ts:79](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/bonds.ts#L79)
@@ -1281,6 +1363,8 @@ QualityChart は `Math.max(41, ...profile.map(p => p.p90), ...(read ? Array.from
 
 MidiDAWPlayer の initialTick / initialPlaying は FileExplorer の midiHandoff から来る。これはサイドバーから全画面へ位置を引き継ぐためのもので、onStateChange (再生・一時停止・クリックでのシークのたび) で書き換わる。
 
+**再検証 (2026-09-26)**: 勝手に鳴り出すのは MIDI → MIDI の送りだけ。MusicXML のエントリ (Registry.tsx:702-713) は initialTick しか渡さず initialPlaying を渡さないので、MusicXML に引き継がれるのは位置だけで、勝手には鳴らない。
+
 ### PA-213. MIDI プレイヤーはノート数がおよそ 13 万を超えるファイルを『Maximum call stack size exceeded』で開けない
 
 場所: [MidiDAWPlayer.tsx:1040](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx#L1040)
@@ -1299,11 +1383,13 @@ init は AudioContext・WorldSynth (createWorldModule() で毎回新しい WASM 
 
 renderNote は note の長さ (ファイルの tickOn/tickOff とテンポから計算) から 5 ms 1 フレームの totalFrames を出し、totalFrames × specSize の Float64Array を spec と aper の 2 本確保する。声質サンプルは 44.1 kHz なので CheapTrick の fftSize は 2048、specSize=1025、1 秒あたり約 1.6 MB × 2。
 
-### PA-216. MusicXML の DAW タブで、長い音価のノートが 1 つあると MIDI 書き出しが無限ループしてタブが固まり落ちる
+### PA-216. MusicXML の DAW タブで、長い音価のノートが 1 つあると MIDI 書き出しが数 GB の配列を作って数秒止まる (メモリの少ない端末では落ちる)
 
 場所: [MusicXmlPlaybackService.ts:231](../../../../apps/frontend-web/src/services/MusicXmlPlaybackService.ts#L231)
 
 MusicXmlPlaybackService は <duration> を divisions で割って PPQ 480 に掛けるだけで上限を見ない (0 以下だけを弾く)。buildMidi は各イベントの deltaTime をそのまま midi-file の writeMidi に渡すが、その writeVarInt は `i >>= 7` (符号付き 32 bit シフト) でループしており、2^31 以上の値を渡すと i が負になって -1 に収束し `while (i)` が終わらない。
+
+**再検証 (2026-09-26)**: 無限ループにはならない。writeVarInt は push を続け、V8 の配列長の上限で `RangeError: Invalid array length` を投げて止まる (node で deltaTime=2^31 を渡すと 1.9 秒・RSS 2.4GB で例外)。MidiDAWPlayer.tsx:840-857 がこの例外を catch して Utaformatix の変換に回すので、実害は数秒の停止と 1〜2GB のメモリの山。必要な値は 1 音で約 447 万拍分の <duration> なので、細工したファイルだけで起きる。
 
 ### PA-217. 共同編集の WebSocket が切れている間に保存すると、サーバーに届いていない編集を含まない内容がディスクに書かれ、画面は「保存済み」になる
 
@@ -1330,12 +1416,6 @@ parseBinaryPlist は trailer の numObjects (u64) をそのまま offsetTable �
 場所: [XpmPreview.tsx:96](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Image/XpmPreview.tsx#L96)
 
 parseXpm はヘッダ文字列の ncolors を parseInt したまま `for (let i = 1; i <= ncolors; i++)` の上限に使い、存在しない行は `continue` で飛ばすだけなので、実際の行数では止まらない。ncolors=999999999999999999 なら事実上終わらない。
-
-### PA-221. PSD のクリッピングレイヤーを上下逆の相手に付けるため、一番上のクリッピングレイヤーは消え、残りは 1 つ上のレイヤーの上に全面に塗られる
-
-場所: [PsdPreview.tsx:106](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Image/PsdPreview.tsx#L106)
-
-ag-psd の psd.children は下から上の順 (psdReader.js は上から読んで unshift する)。クリッピングレイヤーは直下の非クリッピングレイヤーにクリップされる。
 
 ### PA-222. 共同編集の相手が awareness に入れた color を無加工で document.head の <style> に差し込むため、書き込み権のある相手がアプリ全体に任意の CSS を注入できる
 
@@ -1393,11 +1473,15 @@ niceTicks は刻み st を span/n から決め、`for (x = ceil(lo/st)*st; x <= 
 
 drawEntity は INSERT に出会うとブロックの entities を `block.entities.forEach(drawEntity)` でその場で再帰描画する。展開結果のキャッシュも、深さ・総数の上限も、自分自身を含むブロックの検出もない。
 
+**補足 (再検証)**: 自分自身を参照するだけのブロックは、数千段でスタックが溢れて例外になり、固まらない。固まるのは、1 つのブロックが複数を参照する入れ子を重ねた場合。
+
 ### PA-231. glTF / VRM / OBJ の MTL / X3D に書かれた http(s):// や // の外部 URL を、3D プレビューがそのまま取りに行く (閉域でも外部へ要求が出る)
 
 場所: [siblings.ts:115](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Common/siblings.ts#L115)
 
 外部参照の解決器 normalizeAssetReference は http(s): と // で始まる参照を null (解決対象外) にし、createAssetResolver は入力をそのまま返す。three.js の GLTFLoader は LoaderUtils.resolveURL で絶対 URL / プロトコル相対 URL を resourcePath と連結せずに返すため、ASSET_REFERENCE_BASE の番兵が付かないまま URL modifier に届き、そのまま fetch / Image で読み込まれる。
+
+**補足 (再検証)**: 外部に出るのは glTF・VRM・MTL (http(s):// だけ)・X3D。MTL の `//` と FBX・MMD は、番兵を付けた相対パスとして扱われるので安全。
 
 ### PA-232. MMD プレビューの window resize リスナーが外されず、閉じた後も旧 WebGLRenderer (コンテキストとテクスチャ) が残り続ける。ドロップした音声も止まらずループし続ける
 
@@ -1410,6 +1494,8 @@ scene 構築は async な setup() の中にあり、末尾で window.addEventLis
 場所: [ThreeDPreview.tsx:455](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ThreeDPreview.tsx#L455)
 
 obj 経路は mtllib 行を探すために apiFetch(url) で OBJ 全体を text として読み込むが、その後 loadObjOnly() が loader.load(url) で同じ URL を取り直す。既に手元にある objText を loader.parse に渡さない。
+
+**補足 (再検証)**: 本文の応答 (files.rs の get_file_content_impl) に ETag・Last-Modified・Cache-Control が無いので、2 回目も必ず全量をダウンロードする。
 
 ### PA-234. Netron のプレビューを開くと、ベンダリングした Netron の起動処理が https://ipinfo.io/json へ問い合わせる (IP アドレスでアクセスすると同意 Cookie が保存されず毎回。閉域では「Accept」を押すまでモデルが出ない)
 
@@ -1455,19 +1541,13 @@ handlePhotoEvents は asset_deleted・assets_moved・derivatives_invalidated・s
 
 POST /search (空クエリ) の paged_sql_search は ACL を SQL の後に Rust で判定し、1 リクエストで MAX_SCAN_ROWS=10,000 行まで舐めて足りなければ 0〜少数件のまま has_more=true と next_offset を返す (「クライアントが next_offset から続ける」前提)。ところがタイムラインの描画は groupedAssets.length === 0 なら EmptyState を出し、InfiniteScrollSentinel は非空の分岐の中にしか置かれていないので、0 件のページで読み込みが止まる。
 
+**補足 (再検証)**: 止まるのは 1 ページ目が 0 件のときだけではない。InfiniteScrollSentinel は itemCount が変わったときしか observer を張り直さないので、途中のページが 0 件でも止まる。タイムラインと検索タブの両方で起きる。
+
 ### PA-241. 検索欄は 1 打鍵ごと (IME 変換中の途中文字も) に融合検索を投げ、取り消しもしないので、CLIP / 埋め込みサーバーに捨てられる要求が積み上がる
 
 場所: [PhotoExplorer.tsx:447](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L447)
 
 PhotoFilterBar の検索欄は onChange ごとに filterValues.query を更新し、searchFilters → loadAssets が作り直され、`useEffect(() => loadAssets(), [loadAssets, ...])` がそのたびに POST {apiBase}/search を送る。デバウンスも AbortController も無く、古い応答は assetsRequestSeqRef で捨てるだけなのでサーバー側の処理は全部走る。
-
-### PA-242. アップロードの同名衝突 (409) を err.response で判定しているため、apiClient が投げる ApiError では一度も一致せず、上書き/スキップのダイアログが出ないままジョブが「File already exists」のエラーで終わる (取り消しもエラー表示になる)
-
-場所: [FileUploadProvider.tsx:186](../../../../apps/frontend-web/src/contexts/FileUploadProvider.tsx#L186)
-
-apiClient のレスポンスインターセプタはすべての失敗を ApiError に変換して投げる (client.ts:89-116)。ApiError は status / kind / code を持つが response プロパティは無い (errors.ts:39-54)。
-
-**補足**: 同じ `err.response` の読み違いが PA-286 (初回セットアップ) と PA-288 (共有ページの 401) にもある。apiClient が投げる ApiError には response が無い。
 
 ### PA-243. 一覧の静かな再読込 (タブ復帰・貼り付け後) が、ストリームの途中経過をフレームごとに setFiles するため、大きなフォルダでは一覧が先頭の数件に縮んでから埋まり直し、スクロール位置が上に飛ぶ
 
@@ -1507,8 +1587,38 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 
 設定リファレンスは FS_API_PORT を『バックエンド API のポート (コンテナ内)』として変更可能な設定に載せ、INTERNAL_BACKEND_API_URL は『AIワーカーから見たバックエンド内部API』(書き込み先 ca = コンテナと ai-worker.env のみ) としている。しかし rag_index_worker (EnvironmentFile=/etc/rag-system/backend.env) は INTERNAL_BACKEND_API_URL を読み、無ければ固定の http://127.0.0.1:3000/api/v1/internal を使う。
 
+**補足 (再検証)**: ai-worker 側の既定 (ai_worker_common.py:27) も 3000 の固定値なので、ポートを変えると AI ワーカーの設定の取得も外れる。
 
-## low (107 件)
+### PA-187. PDB: CONECT の解決をモデルごとに全 CONECT 行で繰り返すため、モデル数 × CONECT 行数の計算になり、数 MB のファイルでタブが数分固まる (再検証で high → medium)
+
+場所: [pdb.ts:132](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/pdb.ts#L132)
+
+parsePdb はパースの最後に、空でない全モデルについて即座に `conectBonds(m.atoms)` = buildConect(atoms, conect) を呼ぶ。buildConect はそのモデルの原子で serial→index の Map を作り、ファイル全体の CONECT 行をすべて走査する (1 行あたり最大 4 回の Map 参照と文字列キー生成)。上限はモデル数 200,000・原子総数 250 万・96MB しかないので、コストはモデル数 × CONECT 行数で伸びる。表示するモデルだけ遅延で解決する SDF (load) と違い、ファイルを開いた時点でメインスレッドで全部走る。
+
+**起きること**: 2 原子のモデルを 5,000 個並べ、末尾に `CONECT    1    2` を 50,000 行付けた 1.7MB の .pdb を開くと、parseMoleculeText だけで 11.4 秒かかった (node で実測。2,000×20,000 の 0.7MB で 2.0 秒)。二乗で伸びるので、20,000 モデル × 200,000 行 (約 7MB) で約 3 分、上限いっぱいでは実質戻らない。MD の多モデル PDB に CONECT が付いた実データでも、モデル数に比例して開くのが遅くなる。
+
+**補足**: GROMACS の `trjconv -conect` や Open Babel の複数分子 PDB がモデルごとに CONECT を書く、という点はツールで確かめていない。CONECT が末尾に 1 回だけなら 1 万モデルでも 0.8 秒。
+
+**再検証 (2026-09-26)**: 重くなるのは、多数のモデルのそれぞれに CONECT が付く珍しいファイルか細工したファイルだけ。CONECT が末尾に 1 回なら 1 万モデルでも 0.8 秒で開く (30 原子 × 1000 モデル・CONECT 3 万行で 3.4 秒)。普通のファイルで固まるものではないので medium に下げた。あわせて正しさの問題もある: 全モデルが他のモデルの CONECT 行も数えるので、serial が重なると同じ結合が M 回数えられ、結合次数が上限の 3 に張り付く。
+
+### PA-138. 拡張子が変わる rename を再索引に回しても、内容が同じなので SKIP され、Qdrant の名前・パス・名前入りユニットが更新されない (再検証で low → medium)
+
+場所: [ingestion.rs:113](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L113)
+
+rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回す (.bin → .mp4 を文字起こしし直すため、とコメントにある)。ところが rename は size も mtime も変えないので、process_ingestion の is_indexed_and_current (backend.rs:623) が真になり、ingestion.rs:113 で SKIP される。repath (set_payload_by_uuid と metadata ユニットの再埋め込み) も走らないので、Qdrant の filename・path・名前入りのユニットが古いまま残り、パイプラインも古い拡張子のまま。force を立てる経路は無い。
+
+**再検証 (2026-09-26)**: 設計で明示した「拡張子が変わる rename は再索引する」が一度も効かず、名前と経路が内容の変更まで直らないので medium に上げた。
+
+### PA-143. メディアメタデータのデバウンスに上限が無く、イベントが 2 秒未満の間隔で続く限り 1 件も処理されない (再検証で low → medium)
+
+場所: [media_metadata_event_worker.rs:80](../../../../apps/backend-rs/src/workers/media_metadata_event_worker.rs#L80)
+
+ループはイベントを受けるたびにデバウンスの期限を now+2s に延ばし、上限時間を持たない。デバウンスは inode ごとではなく全体で 1 本で、ファイル種別で絞る前のイベント (FileCreated / Modified / Renamed の全部) で延びる。そのため FS 全体のどこかで 2 秒未満の間隔の書き込みが続く限り (大量コピー、SMB クライアントの同期、追記され続けるファイル)、全メディアの EXIF 抽出と「上書きされたメディアの古い文字起こし・キャプションの破棄」(125-160 行) が 1 件も進まない。後者が遅れると、PA-35 型の古い派生物が新しいものとして再利用される窓が広がる。
+
+**再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
+
+
+## low (105 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1521,17 +1631,17 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 | PA-116 | [native_binaries.rs:530](../../../../apps/backend-rs/src/common/native_binaries.rs#L530) | ネイティブバイナリの解決が、リクエストのたびに async 文脈でサブプロセスと初回プローブを同期実行する |
 | PA-117 | [edit_match.rs:281](../../../../apps/backend-rs/src/ai_chat/edit_match.rs#L281) | 編集の曖昧一致で、SEARCH/REPLACE がどちらも改行で終わると空行が 1 行増える (検証で medium → low) |
 | PA-118 | [fs_helpers.rs:476](../../../../apps/backend-rs/src/ai_chat/fs_helpers.rs#L476) | edit_file_lines が単独の CR を改行として数え、read_file / grep_files と行番号がずれる |
-| PA-119 | [tools.rs:525](../../../../apps/backend-rs/src/ai_chat/tools.rs#L525) | 末尾の改行が黙って消え、承認カードの差分にも出ない (write_file の trim と最終行の置換) |
+| PA-119 | [tools.rs:525](../../../../apps/backend-rs/src/ai_chat/tools.rs#L525) | 末尾の改行が黙って消え、承認カードの差分にも出ない (write_file の trim と最終行の置換) — **再検証**: trim は末尾だけでなく先頭の空白 (1 行目のインデント・先頭の空行) も消す。 |
 | PA-120 | [preview.rs:449](../../../../apps/backend-rs/src/api/photos/preview.rs#L449) | プレビュー配信の Range 解析が suffix 形式 (bytes=-N) を先頭 N+1 バイトと取り違える |
 | PA-121 | [assets.rs:13](../../../../apps/backend-rs/src/stores/photo_store/assets.rs#L13) | 資産削除で顔クラスタを再計算しないため、代表顔 ID が削除済みの顔を指したまま残り、人物アイコンが 404 になる (検証で medium → low) |
-| PA-122 | [people.rs:811](../../../../apps/backend-rs/src/stores/photo_store/people.rs#L811) | 排他メンバー保存・割当解除のたびに、無関係の空の人物グループまで全部削除される (検証で medium → low) — 指摘にある UI 経路 (RelationshipsView) はどこからも描画されていない。起こるのは API を直接叩いた場合だけ。 |
+| PA-122 | [people.rs:811](../../../../apps/backend-rs/src/stores/photo_store/people.rs#L811) | 排他メンバー保存・割当解除のたびに、無関係の空の人物グループまで全部削除される (検証で medium → low) — **再検証**: 1 回目の補足「UI 経路は描画されていない、API を直接叩いた場合だけ」は半分誤り。引き金になる members/move・unassign・exclusive_members の作成は、描画されている PeopleOverview (PeopleWorkspace.tsx:163 で描画、696/718/751) のドラッグと「グループの外へ」から普通に呼ばれる。API を直接叩く必要があるのは、消される側の空グループを作る方 (members=[] での作成・更新、または統合で最後のメンバーが消えた残骸) だけ。 |
 | PA-123 | [sql.rs:95](../../../../apps/backend-rs/src/stores/photo_store/sql.rs#L95) | LIKE の特殊文字をバックスラッシュでエスケープしているのに ESCAPE 句が無く、'_' や '%' を含む検索語が一切当たらない |
-| PA-124 | [search.rs:419](../../../../apps/backend-rs/src/stores/photo_store/search.rs#L419) | 移動後の再索引対象を GLOB で探すため、'[' '*' '?' を含むフォルダ名では全件漏れ、語彙索引が古いパスのまま残る |
+| PA-124 | [search.rs:419](../../../../apps/backend-rs/src/stores/photo_store/search.rs#L419) | 移動後の再索引対象を GLOB で探すため、'[' を含むフォルダ名では全件漏れ、語彙索引が古いパスのまま残る — **再検証**: 全件漏れるのは '[' を含むときだけ。'*' と '?' は GLOB でも自分自身に一致するので対象は漏れず、同じ形の別フォルダまで余分に拾う。 |
 | PA-125 | [photo_search_index_worker.rs:374](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L374) | 人物の命名・改名・統合が字句索引に反映されない (asset_id=None の PeopleChanged を無視) |
 | PA-126 | [photo_search_index_worker.rs:385](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L385) | フォルダ移動時の字句文書の更新が先頭 2000 件で打ち切られる |
 | PA-127 | [photo_search_index_worker.rs:217](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L217) | AssetChanged のたびに Qdrant の全点を消して入れ直し、失敗しても公開済みフラグを戻さない |
 | PA-128 | [file.rs:431](../../../../apps/backend-rs/src/vfs/file.rs#L431) | インライン状態で開いた読み取りハンドルは、別ハンドルが実体化して書き込んだ後もゼロを返し続ける |
-| PA-129 | [file.rs:542](../../../../apps/backend-rs/src/vfs/file.rs#L542) | 書き込み後にハンドルを開いたまま止まると、サイズは close まで inode 行に反映されない (記録の「最大 1 秒遅れ」は不正確) — remaining.md の「仕様として確定した制限」は最大 1 秒遅れと書いているが、ハンドルを開いたまま止まると close まで反映されない。 |
+| PA-129 | [file.rs:542](../../../../apps/backend-rs/src/vfs/file.rs#L542) | 書き込み後にハンドルを開いたまま止まると、サイズは close まで inode 行に反映されない (記録の「最大 1 秒遅れ」は不正確) — remaining.md の「仕様として確定した制限」は最大 1 秒遅れと書いているが、ハンドルを開いたまま止まると close まで反映されない。 — **再検証**: FUSE の stat・lookup が来れば行に反映される。反映されないのは、DB を直接読む Web の一覧。 |
 | PA-130 | [inode.rs:166](../../../../apps/backend-rs/src/common/inode.rs#L166) | 所有者が chmod u-r (例: chmod 000) すると自分のファイルが FUSE でも Web でも見えなくなり、戻すことも消すこともできない |
 | PA-131 | [file.rs:111](../../../../apps/backend-rs/src/vfs/file.rs#L111) | mknod で作った通常ファイルは blob もインラインパターンも持たず、どう open しても ENOENT |
 | PA-132 | [attr.rs:69](../../../../apps/backend-rs/src/vfs/attr.rs#L69) | カーネルの dentry / 属性キャッシュは全ユーザー共有なので、lookup・getattr の可視性チェックは TTL の間迂回される |
@@ -1540,32 +1650,30 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 | PA-135 | [startup_benchmarks.rs:369](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L369) | OCR / 顔ベンチの接続先を DB のエンドポイント表ではなく環境変数から実行時に解決している。署名にも URL が入らない — 実害 (接続先が管理画面の表ではなく env から決まる) は本当。ただし「std::env::var の規約違反」は言い過ぎで、common/env.rs の検査テストは config.rs を許可リストに入れている。 |
 | PA-136 | [startup_benchmarks.rs:1765](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1765) | 一時的に失敗したベンチ結果が「complete」として保存され、再起動をまたいで 7 日間再利用される |
 | PA-137 | [text_tokens.rs:98](../../../../apps/backend-rs/src/common/text_tokens.rs#L98) | 写真の語彙索引 (FTS) は漢字 1 文字のクエリ (犬・猫・海など) で文中の出現に一致しない |
-| PA-138 | [ingestion.rs:113](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L113) | 拡張子が変わる rename を再索引に回しても、内容が同じなので SKIP され、Qdrant の名前・パス・名前入りユニットが更新されない |
-| PA-139 | [subtitles.rs:95](../../../../apps/backend-rs/src/workers/rag_index_worker/subtitles.rs#L95) | 字幕抽出の ffmpeg/ffprobe が media_jobs のゲートを通らず、タイムアウトしても子プロセスを止めない |
+| PA-139 | [subtitles.rs:95](../../../../apps/backend-rs/src/common/subtitles.rs#L95) | 字幕抽出の ffmpeg/ffprobe が media_jobs のゲートを通らず、タイムアウトしても子プロセスを止めない |
 | PA-140 | [whisper.rs:923](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L923) | whisper を無効にしても、キュー済みの whisper 子タスクはダウンロードと文字起こしを続ける |
 | PA-141 | [whisper.rs:28](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L28) | whisper.cpp の CLI 実行ログが 1 回 1 ファイルで無制限に溜まる |
 | PA-142 | [thumbnail_worker.rs:323](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L323) | サムネイル回収パスのカーソルが再起動で 0 に戻るため、大きなツリーでは新しいファイルまで届かない (検証で medium → low) |
-| PA-143 | [media_metadata_event_worker.rs:80](../../../../apps/backend-rs/src/workers/media_metadata_event_worker.rs#L80) | メディアメタデータのデバウンスに上限が無く、イベントが 2 秒未満の間隔で続く限り 1 件も処理されない |
 | PA-144 | [thumbnail_worker.rs:145](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L145) | 更新イベントで既存のサムネイルを生成前に消すため、ゲート待ちの間は一覧から消える |
 | PA-177 | [shares.rs:3704](../../../../apps/backend-rs/src/api/shares.rs#L3704) | 公開共有の /metadata と写真 API が、共有範囲より上の祖先を含む絶対パスと ACL・xattr を未認証の閲覧者に返す |
 | PA-178 | [async-setup.sh:3276](../../../../async-setup.sh#L3276) | AI サービス (yomitoku / face / clip)・whisper・埋め込みサーバー・index worker のユニットに User= が無く、信頼できないファイルを解析するプロセスがすべてコンテナの root で動く |
 | PA-179 | [async-setup.sh:1776](../../../../async-setup.sh#L1776) | 秘密がコンテナ内の誰でも読めるファイルや展開済みアーカイブに残る (compose の Authentik ブートストラップトークン、tar に紛れる rag-deploy.toml / *.secrets.env) — 確認の途中で、deploy/support-services/searxng/core-config/settings.yml に本物の secret_key が入ったまま git 管理されていることも見つかった。本番はセットアップ時にこのファイルを上書きするので影響は小さい。 |
 | PA-180 | [native-stack-dist.sh:355](../../../../scripts/native-stack-dist.sh#L355) | native-stack-dist.sh fetch は展開先を消してからその場で展開し、ディレクトリがあれば中身を見ずにスキップするので、初回の展開が途中で失敗すると壊れたバイナリ群が直らない |
 | PA-181 | [async-setup.sh:2201](../../../../async-setup.sh#L2201) | realesrgan-ncnn-vulkan の zip をハッシュ検証せずに取得し、中のバイナリをバックエンド (root) から実行している |
-| PA-182 | [sync_engine.dart:312](../../../../apps/mobile-app/lib/services/sync_engine.dart#L312) | 書き込み権限の 403 をセッション切れとして扱い、同期のたびにログイン画面へ戻す (大きいファイルで同期先が書けないとき) |
+| PA-182 | [sync_engine.dart:312](../../../../apps/mobile-app/lib/services/sync_engine.dart#L312) | 書き込み権限の 403 をセッション切れとして扱い、同期のたびにログイン画面へ戻す (大きいファイルで同期先が書けないとき) — **再検証**: ログイン画面に戻るのは 8MB を超える分割アップロードのときだけ。8MB 以下は resolve_upload_parent が書き込み不可を 500 で返し、失敗に数えられるだけ。 |
 | PA-183 | [app_state.dart:150](../../../../apps/mobile-app/lib/state/app_state.dart#L150) | セッション Cookie を SharedPreferences に平文で保存し、Android の自動バックアップ (allowBackup 既定 true) にもそのまま含まれる |
 | PA-184 | [cleanup_service.dart:84](../../../../apps/mobile-app/lib/services/cleanup_service.dart#L84) | iOS の space モード自動削除は削除した写真が『最近削除した項目』に 30 日残って空き容量が戻らないため、同期のたびに次の古い写真を削除し続ける |
-| PA-185 | [EmailPreview.tsx:271](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L271) | EmailPreview の添付リンクが描画のたびに Blob URL を作り直し、解放しないままリークする |
+| PA-185 | [EmailPreview.tsx:271](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L271) | EmailPreview の添付リンクが描画のたびに Blob URL を作り直し、閉じるまで積み上がる — **再検証**: アンマウント時の effect で全部 revoke されるので、解放しないわけではない。実害は、生きている間に描画のたびと mbox のメッセージ切り替えのたびに、添付の Blob のコピーと URL が積み上がること。MsgPreview は effect の中で作るので同じ問題は無い。 |
 | PA-145 | [ShareSection.tsx:92](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/ShareSection.tsx#L92) | パスワード保護をオンにして空欄のまま作ると、鍵マーク付きなのに誰でも開ける共有ができる — パスワード欄の placeholder は「空で無効化」と案内しているので穴ではない。食い違うのは鍵マークとパスワード画面の表示。 |
 | PA-146 | [FileExplorer.tsx:1581](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1581) | 連続した戻る操作 (または戻る直後のクリック移動) で、古い URL 復元が新しい表示フォルダを上書きする |
 | PA-147 | [FileDetailsSidebar.tsx:759](../../../../apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L759) | 公開ページ削除の確認ダイアログを連打すると、成功後に失敗 alert が出る (非管理者) — 起こるのは非管理者のときだけ (管理者の経路は 404 を返さない)。 |
-| PA-148 | [MediaInfoSheet.tsx:1296](../../../../apps/frontend-web/src/components/FileExplorer/MediaInfoSheet.tsx#L1296) | 回転後に写真詳細が SSE で更新されると、情報欄の「向き」に回転が二重に足される |
+| PA-148 | [MediaInfoSheet.tsx:1296](../../../../apps/frontend-web/src/components/FileExplorer/MediaInfoSheet.tsx#L1296) | 回転後に写真詳細が SSE で更新されると、情報欄の「向き」に回転が二重に足される — **再検証**: 二重になるのは写真ライブラリ (PhotoExplorer) のプレビューだけ。SSE の asset_changed で詳細を取り直すのがこちらだけで、ファイルエクスプローラは 1 回取るだけなので起きない。 |
 | PA-149 | [ZoomablePreviewImage.tsx:287](../../../../apps/frontend-web/src/components/FileExplorer/ZoomablePreviewImage.tsx#L287) | ピンチ・ジェスチャーでの回転は isRotating のガードを通らず、回転要求が重なる |
 | PA-150 | [FullPreviewOverlay.tsx:793](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L793) | 同じ rich metadata の取得 effect が 2 本あり、プレビューのたびに同一リクエストを 2 回出す |
 | PA-151 | [FullPreviewOverlay.tsx:515](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L515) | どの要素にも繋がっていない rAF ループが、プレビュー表示中ずっと毎フレーム回る |
 | PA-249 | [media_probe.rs:185](../../../../apps/backend-rs/src/common/media_probe.rs#L185) | media_probe.rs の ffprobe / フレーム抽出はタイムアウトしても子プロセスを殺さず、フレーム抽出は media_jobs の枠だけを先に返す |
 | PA-250 | [media.rs:546](../../../../apps/backend-rs/src/ai_chat/media.rs#L546) | 長さが取れないファイル (ブラウザの MediaRecorder で録った WebM など) では AI_CHAT_TRANSCRIBE_MAX_SECONDS の上限が効かず、全編を Whisper に送る |
-| PA-251 | [runtime.rs:967](../../../../apps/backend-rs/src/ai_chat/runtime.rs#L967) | チャットの GPU 優先権ガード (ChatGpuPriorityGuard) に Drop が無く、finish() を通らずにターンが終わると更新タスクが永久に priority を張り続け、同じ GPU グループのバッチ処理が再起動まで止まる |
+| PA-251 | [runtime.rs:967](../../../../apps/backend-rs/src/ai_chat/runtime.rs#L967) | チャットの GPU 優先権ガード (ChatGpuPriorityGuard) に Drop が無く、finish() を通らずにターンが終わると更新タスクが永久に priority を張り続け、同じ GPU グループのバッチ処理が再起動まで止まる — **再検証**: finish() を通らなくなる実際の引き金は、ターンの中の panic だけ (呼び出し元に早期 return は無い)。 |
 | PA-252 | [util.rs:291](../../../../apps/backend-rs/src/ai_chat/util.rs#L291) | 確認待ち操作の実行 (POST /ai/operations/execute) は yt-dlp のダウンロードをハンドラ内で待ち、ページ再読み込みなどで要求が切れると yt-dlp が kill されずに走り続け、取り出し済みの確認待ち操作も失われる — /tmp の残骸は PA-53 で記録済み。ここで新しいのは、子プロセスを殺さない点と確認待ちの操作が消える点。 |
 | PA-253 | [main.rs:658](../../../../apps/backend-rs/src/main.rs#L658) | API サーバーが起動に失敗しても (ポート使用中・バインドアドレス誤りなど) プロセスは FUSE だけで生き続け、全ワーカーも道連れに止まったまま systemd の Restart=always が効かない |
 | PA-254 | [photo_index_worker.rs:917](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L917) | 写真索引の顔検出用の動画フレーム抽出 (ffprobe + ffmpeg × 最大 N 枚) が media_jobs の優先度ゲートを通らず、タイムアウトも無い |
@@ -1573,22 +1681,22 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 | PA-256 | [shares.rs:2816](../../../../apps/backend-rs/src/api/shares.rs#L2816) | 共有ギャラリーの写真検索は match_frame_ms を落とすため、動画のヒット時刻バッジとその位置からの再生が効かない |
 | PA-257 | [ingestion.rs:245](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L245) | 空ファイルの索引完了イベントは summary を持たず、/summary/push の SummaryEvent デシリアライズで 422 になって画面に届かない |
 | PA-258 | [SharedView.tsx:357](../../../../apps/frontend-web/src/pages/SharedView.tsx#L357) | 共有リンクのアップロードは失敗を catch しないため、同名ファイル (409) や書き込み拒否で何も表示されずに止まる |
-| PA-259 | [PublishSection.tsx:115](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L115) | 公開ページの slug は # ? % などを許すのに、フロントはエンコードせずに URL と DELETE パスへ埋め込むため、そのページは開けず取り消しもできない |
+| PA-259 | [PublishSection.tsx:115](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L115) | 公開ページの slug は # ? % などを許すのに、フロントはエンコードせずに URL と DELETE パスへ埋め込むため、そのページは開けず取り消しもできない — **再検証**: slug に # や ? があると、DELETE が別の slug (`a#b` → `a`) に届き、そのページを消せてしまう。 |
 | PA-260 | [Dashboard.tsx:315](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L315) | 公開ページ・共有リンクの「コピー」ボタンが navigator.clipboard を直接呼び、平文 HTTP では何もコピーせずにチェックマークだけ出す |
 | PA-261 | [ComicViewer.tsx:135](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ComicViewer.tsx#L135) | ComicViewer が window の capture で ←/→ を無条件に取り、stopPropagation するので、プレビューの AI チャット欄で入力中もページがめくれる |
-| PA-262 | [VideoPlayer.tsx:665](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Video/VideoPlayer.tsx#L665) | プレビュー内のポップオーバー (動画の速度・音量メニュー、プレビュー元メニュー) の Escape が document の keydown なので、先に preview.close に取られてプレビューごと閉じる |
+| PA-262 | [VideoPlayer.tsx:665](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Video/VideoPlayer.tsx#L665) | プレビュー内のポップオーバー (動画の速度・音量メニュー、プレビュー元メニュー) の Escape が document の keydown なので、先に preview.close に取られてプレビューごと閉じる — **再検証**: SelectMenu (common/SelectMenu.tsx:123-139) は Escape を React の onKeyDown で取るので、モーダルの中に置くと window の capture で動く modal.close に先を越され、ダイアログごと閉じる。今は SelectMenu が設定画面 (モーダルではない) でしか使われていないので起きない。 |
 | PA-263 | [documents.rs:515](../../../../apps/backend-rs/src/workers/rag_index_worker/documents.rs#L515) | 実害の小さい規約逸脱のまとめ (env 読みの検査漏れ・名前の自前検証・ImageMagick のゲート外起動・文書のパス参照) — (1) の設定読みは PA-135 と、(3) の magick の同期起動は PA-102 と一部重なる。新しいのはゲートを通らない点。 |
 | PA-264 | [capture.ts:293](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/pcap/capture.ts#L293) | pcapng: 末尾に長さ 12 の短い EPB / IDB ブロックが 1 つあると DataView の範囲外読みで例外になり、それまでの正常なパケットも含めて全体が開けない |
 | PA-265 | [AudioAnalysisPlayer.tsx:339](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx#L339) | 音声プレビューの可視化と歌声プレビューのピアノロールは、一時停止中もずっと毎フレーム描画し続ける |
-| PA-266 | [VocaloidPreview.tsx:424](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/VocaloidPreview.tsx#L424) | 歌声プレビューは読み込みに失敗してもエラーを出さず空のプレイヤーを出す。world.js の読み込みに一度失敗すると、以後は永久にスピナーのまま 50 ms ごとのポーリングが残る |
+| PA-266 | [VocaloidPreview.tsx:424](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/VocaloidPreview.tsx#L424) | 歌声プレビューは読み込みに失敗してもエラーを出さず空のプレイヤーを出す。world.js の読み込みに一度失敗すると、以後は永久にスピナーのまま 50 ms ごとのポーリングが残る — **再検証**: world.js の読み込みに失敗した後の 50ms ポーリングは、アンマウントしても止まらない。 |
 | PA-267 | [XcfPreview.tsx:198](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Image/XcfPreview.tsx#L198) | XCF でファイル上は非表示のレイヤーを目のアイコンで表示に切り替えても描かれない |
 | PA-268 | [LatexPreview.tsx:35](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/LatexPreview.tsx#L35) | LaTeX プレビューが数式の中の \\ まで改行に置き換えるため、行列・align・cases が 1 行に潰れて誤った式になる |
 | PA-269 | [TextEditor.tsx:261](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L261) | 1 行目にカンマがあるだけで CSV とみなすため、JSON 配列・YAML・ソースコードのプレビューが CSV 表になり、編集のたびに全行を正規表現で分割する |
 | PA-270 | [Registry.tsx:762](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Registry.tsx#L762) | Unity の .meta (YAML テキスト) が TensorFlow の .meta としてレジストリの Netron ビューアに回され、テキストでも Unity 構造ビューでも見られない |
-| PA-271 | [BinaryPreview.tsx:156](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/BinaryPreview.tsx#L156) | 64bit PE の逆アセンブルでアドレスを 32bit に切り詰めて表示する (0x140001000 が 0x40001000 になる) |
+| PA-271 | [BinaryPreview.tsx:156](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/BinaryPreview.tsx#L156) | 64bit PE の逆アセンブルでアドレスを 32bit に切り詰めて表示する (0x140001000 が 0x40001000 になる) — **再検証**: `>>> 0` を外すだけでは直らない。@alexaltea/capstone-js 3.0.5 自体が上位 32bit を 0 固定で cs_disasm に渡している (capstone-wrapper.js:523)。 |
 | PA-272 | [CadPreview.tsx:77](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/CadPreview.tsx#L77) | CadPreview の requestAnimationFrame ループを止めておらず、アンマウント後も破棄したレンダラで毎フレーム描画し続ける |
 | PA-273 | [XschemPreview.tsx:115](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/XschemPreview.tsx#L115) | XschemPreview が参照シンボルを basename に削ってから相対パス解決器に渡すため、サブフォルダの .sym (`cells/inv.sym`) は一度も読まれず代替シンボルで描かれる |
-| PA-274 | [ThreeDPreview.tsx:948](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ThreeDPreview.tsx#L948) | ThreeDPreview / VoxPreview / VectorPlotPreview は送り・アンマウントでテクスチャと WebGL コンテキストを解放せず、GC まで GPU メモリを抱える (検証で medium → low) |
+| PA-274 | [ThreeDPreview.tsx:948](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ThreeDPreview.tsx#L948) | ThreeDPreview / VoxPreview / VectorPlotPreview は送り・アンマウントでテクスチャと WebGL コンテキストを解放せず、GC まで GPU メモリを抱える (検証で medium → low) — **再検証**: テクスチャを解放しないのは ThreeDPreview だけ。VoxPreview はテクスチャを持たず、漏れるのはコンテキストだけ (forceContextLoss を呼ばない)。VectorPlotPreview はベクトルごとの geometry・material と OrbitControls を解放しない。3 つとも rAF とリスナーは外すので、GC で回収される。 |
 | PA-275 | [UITreePreview.tsx:48](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/UITreePreview.tsx#L48) | UI ツリー (XIB / storyboard / .ui / QML) のプレビューは子に depth=0 を渡すため、「2 階層まで展開」のはずが全ノードを初期展開する — 字下げは CSS (.vw-tree-children) が担っているので崩れない。実害は全ノードが初期展開される点だけ。 |
 | PA-276 | [VolumePreview.tsx:108](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VolumePreview.tsx#L108) | Gaussian cube (.cube) の「ボリューム」プレビューは中身を読まずに作り物の雲と白点を「Slice View」として表示している (3D LUT の .cube も同じ扱い) |
 | PA-277 | [PhotoExplorer.tsx:382](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L382) | 人物・クラスタの写真取得に世代管理が無く、先に開いた人物の遅い応答が後から開いた人物の写真一覧を上書きする |
@@ -1596,7 +1704,7 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 | PA-279 | [PhotoExplorer.tsx:641](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L641) | 人物詳細から「戻る」と、開く前のタブ (検索結果・アルバム・タイムライン) ではなく人物タブの一覧に落ちる |
 | PA-280 | [PlacesView.tsx:242](../../../../apps/frontend-web/src/components/Photos/PlacesView.tsx#L242) | 場所のギャラリーでプレビューを閉じるたびに写真一覧が 1 ページ目から取り直され、「もっと読む」で足した分とスクロール位置が消える |
 | PA-281 | [AlbumsView.tsx:318](../../../../apps/frontend-web/src/components/Photos/AlbumsView.tsx#L318) | アルバム詳細のページングが、取り除いた分の位置ずれと古い応答を考慮せず、写真を取りこぼしたり別アルバムの内容と混ざったりする |
-| PA-282 | [AlbumsView.tsx:204](../../../../apps/frontend-web/src/components/Photos/AlbumsView.tsx#L204) | 新規アルバム名・人物名・グループ名の入力で、IME の変換確定の Enter がそのまま保存・作成として実行される (アルバムは二重作成もある) |
+| PA-282 | [AlbumsView.tsx:204](../../../../apps/frontend-web/src/components/Photos/AlbumsView.tsx#L204) | 新規アルバム名・人物名・グループ名の入力で、IME の変換確定の Enter がそのまま保存・作成として実行される (アルバムは二重作成もある) — **再検証**: フロント全体で isComposing / keyCode 229 を見ている箇所は 0 件。AI チャットの入力欄 (AIChat.tsx:3642-3646) も、変換確定の Enter でそのまま送信する (macOS の Chrome・Safari と Firefox は確定の keydown を key=Enter で送る)。 |
 | PA-283 | [PeopleWorkspace.tsx:277](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx#L277) | 人物グループのフォルダから人物を開いて戻ると、フォルダは閉じた状態で描き直されるのに履歴にはフォルダのエントリが残り、次の「戻る」が空振りする |
 | PA-284 | [AIChat.tsx:1759](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L1759) | 送信直後 (リクエスト本文の送信中) に停止・編集すると、apiFetch が中断を ApiError(kind='canceled') に変えるため中断と認識されず、「接続に失敗しました」が出る。編集では 1 つ前の返答の本文がこのエラー文で置き換わる |
 | PA-285 | [JobMonitoringWidget.tsx:183](../../../../apps/frontend-web/src/components/JobMonitoringWidget.tsx#L183) | 転送ウィジェットの「すべてキャンセル」が変換ジョブを止めない |
@@ -1607,7 +1715,7 @@ sucrase の transform を transforms: ['typescript','jsx'] だけで呼ぶため
 | PA-290 | [Dashboard.tsx:419](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L419) | ダッシュボードのタスク SSE はエラー 1 回で close したまま再接続せず、キュー監視が古い内容のまま止まる |
 | PA-291 | [ExternalServicesSection.tsx:235](../../../../apps/frontend-web/src/components/Config/ExternalServicesSection.tsx#L235) | 外部サービス設定の入力欄は 1 打鍵ごとに前後の空白を削るため、地図の帰属表示などに語の区切りの空白を末尾で打てない |
 | PA-292 | [midiPolyphonySplitter.ts:196](../../../../apps/frontend-web/src/utils/midiPolyphonySplitter.ts#L196) | MIDI のポリフォニー分割は、各トラックの最後の note-off を元の End-of-Track の後ろに置いて書き出し、メタイベント後のランニングステータスも読み違える |
-| PA-293 | [ShortcutProvider.tsx:63](../../../../apps/frontend-web/src/shortcuts/ShortcutProvider.tsx#L63) | ショートカットのディスパッチャが IME 変換中 (isComposing / keyCode 229) を除外しておらず、変換取り消しの Esc でプレビューやモーダルが閉じる |
+| PA-293 | [ShortcutProvider.tsx:63](../../../../apps/frontend-web/src/shortcuts/ShortcutProvider.tsx#L63) | ショートカットのディスパッチャが IME 変換中 (isComposing / keyCode 229) を除外しておらず、変換取り消しの Esc でプレビューやモーダルが閉じる — **再検証**: macOS の Chrome・Safari と Firefox では key=Escape + isComposing で届くので起きる。Windows の Chrome は key=Process を送るので起きない。 |
 | PA-294 | [rag-deploy.toml.example:47](../../../../rag-deploy.toml.example#L47) | rag-deploy.toml.example の AI ノード手順が FS_INTERNAL_API_TOKEN のコピーを指示しており、その通りにするとセットアップが必ず停止する (検証で medium → low) |
 | PA-295 | [settings-reference.toml:516](../../../../docs/settings-reference.toml#L516) | 設定リファレンスの書き込み先が読み手と合っておらず、AI_VECTOR_SIZE / AI_YTDLP_ALLOW_PRIVATE_URLS / PHOTO_VIDEO_MAX_FRAMES / AI_INDEX_MAX_UNITS_PER_FILE / LLAMA_CPP_LIBRARY_PATH は設定しても効かない |
 | PA-296 | [README.md:84](../../../../README.md#L84) | README / setup.md の『./async-setup.sh』『./async-setup.sh --dev』は新しいクローンでは必ず『Config file not found: rag-deploy.env』で止まる (TOML テンプレートの自動コピーに到達しない) (検証で medium → low) |
