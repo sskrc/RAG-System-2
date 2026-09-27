@@ -386,7 +386,11 @@ struct ChatSessionState {
     /// The model's checklist for this turn (`todo_write`).
     todos: Vec<Value>,
     failed_calls: Vec<Value>,
-    failed_signatures: HashMap<String, usize>,
+    /// Refuses a call that keeps failing with the same arguments.
+    repeat_guard: RepeatGuard,
+    /// File operations that failed and were not redone, checked before an
+    /// answer is taken as final (ai-chat-write-file-args-2026-09-27.md).
+    file_operations: FileOperationLedger,
     final_answer: String,
     final_context: String,
     mode: String,
@@ -407,6 +411,7 @@ mod events;
 mod fs_helpers;
 mod grep_tool;
 mod language;
+mod loop_guard;
 mod mcp;
 mod media;
 mod model_pull;
@@ -441,6 +446,7 @@ use edit_match::*;
 use events::*;
 use fs_helpers::*;
 use grep_tool::*;
+use loop_guard::*;
 use mcp::*;
 use media::*;
 use model_pull::*;

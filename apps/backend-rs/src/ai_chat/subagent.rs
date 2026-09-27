@@ -363,8 +363,8 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                     &spec.description,
                 ))
                 .await;
-            let dispatched = if ctx.failed_signatures.get(&signature).copied().unwrap_or(0) >= 2 {
-                Err("同じ Tool Call が複数回失敗したため、これ以上同じ引数では実行しません。".to_string())
+            let dispatched = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
+                Err(refusal)
             } else if !tool_defs.iter().any(|tool| tool.name == call.name) {
                 Err(format!(
                     "このサブエージェントでは {} は使えません。使える tools: {}",
@@ -421,16 +421,21 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
             };
             result.duration_ms = Some(call_started.elapsed().as_millis());
             result.mode = Some(ctx.mode.clone());
-            if result.error.is_some() {
-                *ctx.failed_signatures.entry(signature).or_insert(0) += 1;
+            if let Some(error) = result.error.as_deref() {
+                ctx.repeat_guard.record_failure(signature, error);
                 ctx.failed_calls.push(json!({
                     "tool": call.name,
                     "tool_call_id": call.id,
                     "arguments": call.arguments,
                     "error": result.error.clone(),
                 }));
-            } else if should_merge_sources(&call.name) {
-                merge_unique_items(&mut ctx.sources, &result.sources);
+            } else {
+                if result.auto_approved.is_some() {
+                    ctx.repeat_guard.forget();
+                }
+                if should_merge_sources(&call.name) {
+                    merge_unique_items(&mut ctx.sources, &result.sources);
+                }
             }
             let event = event_result_for_user(&call.name, result.clone()).into_event();
             let _ = run.tx.send(tag_agent(event, &agent_id, &spec.description)).await;

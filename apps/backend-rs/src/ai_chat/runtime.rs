@@ -97,6 +97,7 @@ pub(super) async fn run_chat_request(
     let mut last_tool_turn_had_result = false;
     let mut retryable_error_reprompt_count = 0usize;
     let mut generic_completion_reprompt_count = 0usize;
+    let mut unfinished_work_reprompted = false;
     let max_agent_steps = agent_max_steps();
     let mut step = 1usize;
 
@@ -246,6 +247,21 @@ pub(super) async fn run_chat_request(
                 step += 1;
                 continue;
             }
+            // Not while work is visibly unfinished, once per turn, and not
+            // on the last step, where the answer would be lost to the
+            // step-limit notice (ai-chat-write-file-args-2026-09-27.md).
+            if !unfinished_work_reprompted
+                && (max_agent_steps == 0 || step < max_agent_steps)
+            {
+                if let Some(reprompt) = unfinished_work_reprompt(&ctx.file_operations, &ctx.todos) {
+                    unfinished_work_reprompted = true;
+                    final_reply.clear();
+                    loop_messages.push(reprompt);
+                    last_tool_turn_had_result = false;
+                    step += 1;
+                    continue;
+                }
+            }
             if last_tool_turn_had_result
                 && generic_completion_reprompt_count < 2
                 && is_generic_help_reply(&reply_content)
@@ -303,8 +319,8 @@ pub(super) async fn run_chat_request(
             let _ = tx.send(start_event.clone()).await;
             ctx.tool_trace.push(start_event);
             let started = Instant::now();
-            let outcome = if ctx.failed_signatures.get(&signature).copied().unwrap_or(0) >= 2 {
-                Err("同じ Tool Call が複数回失敗したため、これ以上同じ引数では実行しません。別の検索語、別のURL、別のpath、または別Toolを使ってください。".to_string())
+            let outcome = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
+                Err(refusal)
             } else {
                 dispatch_parent_tool(
                     &state,
@@ -334,10 +350,19 @@ pub(super) async fn run_chat_request(
                             result.retryable = Some(false);
                         }
                     }
+                    ctx.file_operations.record(
+                        &call.name,
+                        &call.arguments,
+                        result.error.as_deref(),
+                    );
+                    if let Some(error) = result.error.as_deref() {
+                        ctx.repeat_guard.record_failure(signature.clone(), error);
+                    } else if result.auto_approved.is_some() {
+                        // An operation ran: storage is not what the earlier
+                        // failures saw.
+                        ctx.repeat_guard.forget();
+                    }
                     if tool_returned_error {
-                        let failure_count =
-                            ctx.failed_signatures.entry(signature.clone()).or_insert(0);
-                        *failure_count += 1;
                         last_tool_turn_had_retryable_error =
                             result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
                         ctx.failed_calls.push(json!({
@@ -428,8 +453,10 @@ pub(super) async fn run_chat_request(
                     }
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
-                    let failure_count = ctx.failed_signatures.entry(signature).or_insert(0);
-                    *failure_count += 1;
+                    if let Some(error) = result.error.as_deref() {
+                        ctx.repeat_guard.record_failure(signature, error);
+                        ctx.file_operations.record(&call.name, &call.arguments, Some(error));
+                    }
                     last_tool_turn_had_retryable_error =
                         result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
                     ctx.failed_calls.push(json!({

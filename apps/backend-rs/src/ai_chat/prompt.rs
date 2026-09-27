@@ -223,11 +223,6 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
     message
 }
 
-pub(super) fn call_signature(name: &str, arguments: &Value) -> String {
-    let args = serde_json::to_string(arguments).unwrap_or_else(|_| "{}".to_string());
-    format!("{name}:{args}")
-}
-
 pub(super) fn system_prompt(
     tool_defs: &[ToolDef],
     language: ReplyLanguage,
