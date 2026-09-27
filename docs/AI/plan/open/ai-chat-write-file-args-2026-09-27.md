@@ -40,5 +40,5 @@ yt-dlp 系の別名引数の整理、その他のツールへの description 付
 | 3 | スキーマ: `write_file` の description と `target` 必須化・`filename` を外す、`move_file` の `destination` / `new_name` に description | 1 | ✅ |
 | 4 | 繰り返し失敗ガード: 本文を署名から外す・拒否文に前回のエラー・実行された操作で数え直し。親と子で共有 | 4 | ✅ |
 | 5 | 最終回答前の差し戻し (失敗したままのファイル操作・未完了の作業リスト)、1 ターン 1 回 | 5 | ✅ |
-| 6 | `docs/AI_Chat.md` の `write_file` 節と安全機構の節 | — | ⬜ |
+| 6 | `docs/AI_Chat.md` の `write_file` 節と安全機構の節 | — | ✅ |
 | 7 | 検証: dev で `cargo test --lib ai_chat::`、dev 実機 (gemma4:e4b) で調査と同じ依頼を流す | — | ⬜ |
