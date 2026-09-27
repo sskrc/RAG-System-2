@@ -529,6 +529,27 @@ pub(super) async fn dispatch_tool(
                 expected_sha256 = sha256_text(&current);
                 verify_read_before_edit(uid, &normalized_target, &expected_sha256)?;
                 existing_text = current;
+            } else {
+                // A new file: check the folder it goes into now, as the
+                // approval will, instead of showing a card that fails with
+                // "path not found" (ai-chat-create-directory-2026-09-27.md).
+                let (parent_path, name) = virtual_parent_and_name(&normalized_target);
+                crate::common::names::validate_component_name(&name)?;
+                let parent = resolve_inode_by_path(state, &parent_path, uid)
+                    .await
+                    .map_err(|error| {
+                        if error.starts_with("path not found") {
+                            format!("保存先フォルダ {parent_path} がありません。先に create_directory で作成してください。")
+                        } else {
+                            error
+                        }
+                    })?;
+                if parent.kind != FileKind::Directory {
+                    return Err(format!("{parent_path} はフォルダではありません"));
+                }
+                if !check_writable(state, &parent, uid) {
+                    return Err("write access denied".to_string());
+                }
             }
             let new_text = field_str_any(&call.arguments, &["content", "new_content", "text"])
                 .unwrap_or("")
@@ -568,10 +589,18 @@ pub(super) async fn dispatch_tool(
             // the content is untouched (reversible by moving back) and most
             // move targets are binaries (video/image/archive) that cannot be
             // read_file'd anyway (ai-chat-move-without-read-2026-09-20.md).
-            resolve_inode_by_path(state, target, uid).await?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            // The destination is resolved now too, so the card says where the
+            // item goes and a move bound to fail is refused before it is shown
+            // (ai-chat-create-directory-2026-09-27.md).
+            let destination = resolve_move_destination(state, uid, &inode, &call.arguments).await?;
             let (_, name) = virtual_parent_and_name(target);
-            let summary = format!("{target} を移動/リネームします。");
-            let pending = pending_operation(
+            let summary = if destination.parent.id == inode.parent_id {
+                format!("{target} を {} にリネームします。", destination.name)
+            } else {
+                format!("{target} を {} へ移動します。", destination.path)
+            };
+            let mut pending = pending_operation(
                 "move_file",
                 call.arguments.clone(),
                 target.to_string(),
@@ -579,6 +608,45 @@ pub(super) async fn dispatch_tool(
                 summary.clone(),
                 "移動/リネームは確認待ち操作です。",
             );
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.insert("destination".to_string(), json!(destination.path));
+            }
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "create_directory" => {
+            let plan = plan_create_directory(state, uid, directory_target(&call.arguments)?).await?;
+            let created = plan.created_paths();
+            if created.is_empty() {
+                return Ok(ToolResult::ok(
+                    &call.name,
+                    &call.id,
+                    step,
+                    format!("{} は既にフォルダとして存在します。作成は不要です。", plan.path),
+                ));
+            }
+            let summary = if created.len() == 1 {
+                format!("フォルダを作成します: {}", plan.path)
+            } else {
+                format!(
+                    "フォルダを {} 個作成します: {}",
+                    created.len(),
+                    created.join(", ")
+                )
+            };
+            let (_, name) = virtual_parent_and_name(&plan.path);
+            let mut pending = pending_operation(
+                "create_directory",
+                call.arguments.clone(),
+                plan.path.clone(),
+                name,
+                summary.clone(),
+                "フォルダの作成は確認待ち操作です。",
+            );
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.insert("directories".to_string(), json!(created));
+            }
             Ok(ToolResult::pending(
                 &call.name, &call.id, step, summary, pending,
             ))

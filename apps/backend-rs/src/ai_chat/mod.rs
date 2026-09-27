@@ -151,6 +151,7 @@ enum ToolKind {
     WriteFile,
     MoveFile,
     DeleteFile,
+    CreateDirectory,
     YtDlpSearch,
     YtDlpInfo,
     YtDlpDownload,

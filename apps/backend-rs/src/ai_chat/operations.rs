@@ -40,6 +40,256 @@ pub(super) async fn apply_text_edit(
     }))
 }
 
+/// Where a `move_file` lands.
+pub(super) struct MoveDestination {
+    pub(super) parent: Arc<Inode>,
+    pub(super) name: String,
+    /// The item's full path after the move, for the confirmation card.
+    pub(super) path: String,
+}
+
+/// Reads `destination` / `new_name` the way `move_file` always has: an
+/// existing directory receives the item, any other path is "its parent +
+/// a new name". What changed is that a destination which reads as a folder
+/// is no longer turned into a new name: a model that wants the item in a
+/// new folder names one that does not exist yet (`/動画/2026/`), and read
+/// as "parent + new name" the video became an extension-less file called
+/// `2026`. Those are refused with a pointer to create_directory instead.
+///
+/// Called when the card is prepared and again when it is approved, so the
+/// user never approves a move that fails (ai-chat-create-directory-2026-09-27.md).
+pub(super) async fn resolve_move_destination(
+    state: &ApiState,
+    uid: u32,
+    inode: &Inode,
+    args: &Value,
+) -> Result<MoveDestination, String> {
+    let dest_text = field_str_any(args, &["destination", "destination_dir", "to"])
+        .unwrap_or("")
+        .trim();
+    let new_name = field_str_any(args, &["new_name", "rename_to"])
+        .unwrap_or("")
+        .trim();
+    let (parent, name) = if dest_text.is_empty() {
+        let parent = state
+            .metadata
+            .get_inode(inode.parent_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "parent not found".to_string())?;
+        (parent, new_name.to_string())
+    } else {
+        match resolve_inode_by_path(state, dest_text, uid).await {
+            Ok(dest) if dest.kind == FileKind::Directory => {
+                let name = if new_name.is_empty() {
+                    inode.name.clone()
+                } else {
+                    new_name.to_string()
+                };
+                (dest, name)
+            }
+            Ok(_) if !new_name.is_empty() => {
+                return Err(
+                    "new_name を指定するときは destination に移動先のフォルダを指定してください"
+                        .to_string(),
+                );
+            }
+            Err(error) if error.contains("permission denied") => return Err(error),
+            found => {
+                let (parent_path, name) = virtual_parent_and_name(dest_text);
+                let loses_extension = inode.kind != FileKind::Directory
+                    && FsPath::new(&inode.name).extension().is_some()
+                    && FsPath::new(&name).extension().is_none();
+                if found.is_err()
+                    && (dest_text.ends_with('/') || !new_name.is_empty() || loses_extension)
+                {
+                    return Err(format!(
+                        "移動先フォルダ {} がありません。フォルダへ移すなら先に create_directory で作成してください。名前を変えるだけなら destination に既存のフォルダ、new_name に拡張子を含む新しい名前を指定してください。",
+                        normalize_virtual_path(dest_text)
+                    ));
+                }
+                (resolve_inode_by_path(state, &parent_path, uid).await?, name)
+            }
+        }
+    };
+    crate::common::names::validate_component_name(&name)?;
+    if parent.kind != FileKind::Directory {
+        return Err("destination is not a directory".to_string());
+    }
+    if !check_writable(state, &parent, uid) {
+        return Err("destination forbidden".to_string());
+    }
+    if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+        return Err("destination name already exists".to_string());
+    }
+    let parent_path = crate::util::get_full_path(state.metadata.as_ref(), parent.id)
+        .unwrap_or_else(|_| "/".to_string());
+    let path = format!("{}/{name}", parent_path.trim_end_matches('/'));
+    Ok(MoveDestination { parent, name, path })
+}
+
+/// What `create_directory` does for one path: the deepest directory that
+/// already exists on the way, and the names still missing under it,
+/// outermost first (`mkdir -p`). Built the same way when the card is
+/// prepared and when it is approved (ai-chat-create-directory-2026-09-27.md).
+pub(super) struct DirectoryPlan {
+    /// The normalized path that exists once the plan has run.
+    pub(super) path: String,
+    base: Arc<Inode>,
+    base_path: String,
+    missing: Vec<String>,
+}
+
+impl DirectoryPlan {
+    /// Every directory the plan creates, as full paths, outermost first.
+    pub(super) fn created_paths(&self) -> Vec<String> {
+        let mut current = self.base_path.trim_end_matches('/').to_string();
+        self.missing
+            .iter()
+            .map(|name| {
+                current = format!("{current}/{name}");
+                current.clone()
+            })
+            .collect()
+    }
+}
+
+pub(super) fn directory_target(args: &Value) -> Result<&str, String> {
+    field_str_any(args, &["target", "path", "directory", "dir"])
+        .ok_or_else(|| "target is required".to_string())
+}
+
+pub(super) async fn plan_create_directory(
+    state: &ApiState,
+    uid: u32,
+    path: &str,
+) -> Result<DirectoryPlan, String> {
+    let normalized = normalize_virtual_path(path);
+    let names = normalized
+        .split('/')
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        return Err("作成するフォルダを / から始まる path で指定してください".to_string());
+    }
+    for name in &names {
+        crate::common::names::validate_component_name(name)?;
+    }
+    let mut base = state
+        .metadata
+        .get_inode(ROOT_INODE)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "root not found".to_string())?;
+    let mut base_path = "/".to_string();
+    let mut existing = 0;
+    for name in &names {
+        let Some(ino) = state
+            .metadata
+            .lookup(base.id, name)
+            .map_err(|e| e.to_string())?
+        else {
+            break;
+        };
+        let child_path = format!("{}/{name}", base_path.trim_end_matches('/'));
+        let child = state
+            .metadata
+            .get_inode(ino)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("path not found: {child_path}"))?;
+        if !check_visible(state, &child, uid) {
+            return Err(format!("permission denied: {child_path}"));
+        }
+        if child.kind != FileKind::Directory {
+            return Err(format!(
+                "{child_path} はフォルダではなくファイルです。別の名前を指定してください"
+            ));
+        }
+        base = child;
+        base_path = child_path;
+        existing += 1;
+    }
+    let missing = names[existing..]
+        .iter()
+        .map(|name| name.to_string())
+        .collect::<Vec<_>>();
+    if !missing.is_empty() && !check_writable(state, &base, uid) {
+        return Err(format!(
+            "{base_path} にフォルダを作成する書き込み権限がありません"
+        ));
+    }
+    Ok(DirectoryPlan {
+        path: normalized,
+        base,
+        base_path,
+        missing,
+    })
+}
+
+/// Owner, group, mode and ACL follow the Web mkdir and folder uploads
+/// (`resolve_owner`, `inherited_acl`, the parent's SGID bit).
+pub(super) async fn execute_create_directory(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+) -> Result<Value, String> {
+    let plan = plan_create_directory(state, uid, directory_target(args)?).await?;
+    let created = plan.created_paths();
+    let user_default_gid = get_user_default_gid(uid);
+    let mut parent = plan.base.clone();
+    for (name, path) in plan.missing.iter().zip(&created) {
+        // The plan checked the existing parent; each level created here is
+        // checked again, since what it inherits is not always a grant to
+        // the caller (same as a folder upload).
+        if !check_writable(state, &parent, uid) {
+            return Err(format!("{path} を作成する書き込み権限がありません"));
+        }
+        let (owner_uid, owner_gid) =
+            crate::api::upload::resolve_owner(&parent, uid, user_default_gid);
+        let mode = if (parent.mode & 0o2000) != 0 {
+            0o2755
+        } else {
+            0o755
+        };
+        let dir = state
+            .metadata
+            .create_directory(
+                parent.id,
+                name,
+                owner_uid,
+                owner_gid,
+                mode,
+                inherited_acl(&parent),
+            )
+            .map_err(|e| format!("{path} を作成できませんでした: {e}"))?;
+        if !crate::vfs::def::VirtualFS::get_direct_visible_users(&dir).is_empty() {
+            crate::vfs::def::propagate_visibility_and_notify(
+                state.metadata.as_ref(),
+                &state.event_tx,
+                parent.id,
+            );
+        }
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::DirectoryCreated {
+                ino: dir.id,
+                parent_ino: parent.id,
+                name: name.clone(),
+            });
+        parent = dir;
+    }
+    let context = if created.is_empty() {
+        format!("{} は既にあります。", plan.path)
+    } else {
+        format!("フォルダを作成しました: {}", created.join(", "))
+    };
+    Ok(json!({
+        "status": "executed",
+        "action": "create_directory",
+        "context": context,
+        "target": {"path": plan.path},
+        "created": created,
+    }))
+}
+
 pub(super) async fn execute_move_file(
     state: &Arc<ApiState>,
     uid: u32,
@@ -54,71 +304,10 @@ pub(super) async fn execute_move_file(
     if !check_writable(state, &inode_arc, uid) {
         return Err("forbidden".to_string());
     }
-    let dest_text = field_str_any(args, &["destination", "destination_dir", "to"]).unwrap_or("");
-    let new_name = field_str_any(args, &["new_name", "rename_to"]).unwrap_or("");
     let inode = (*inode_arc).clone();
-    let (dest_parent_ino, final_name) = if !dest_text.is_empty() {
-        let dest_inode = resolve_inode_by_path(state, dest_text, uid).await;
-        if let Ok(dest_inode) = dest_inode {
-            if dest_inode.kind == FileKind::Directory {
-                (
-                    dest_inode.id,
-                    if new_name.is_empty() {
-                        inode.name.clone()
-                    } else {
-                        new_name.to_string()
-                    },
-                )
-            } else {
-                let (parent_path, name) = virtual_parent_and_name(dest_text);
-                let parent_inode = resolve_inode_by_path(state, &parent_path, uid).await?;
-                (
-                    parent_inode.id,
-                    if new_name.is_empty() {
-                        name
-                    } else {
-                        new_name.to_string()
-                    },
-                )
-            }
-        } else {
-            let (parent_path, name) = virtual_parent_and_name(dest_text);
-            let parent_inode = resolve_inode_by_path(state, &parent_path, uid).await?;
-            (
-                parent_inode.id,
-                if new_name.is_empty() {
-                    name
-                } else {
-                    new_name.to_string()
-                },
-            )
-        }
-    } else {
-        let parent = state
-            .metadata
-            .get_inode(inode.parent_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "parent not found".to_string())?;
-        (parent.id, new_name.to_string())
-    };
-    crate::common::names::validate_component_name(&final_name)?;
-    let dest_parent_arc = state
-        .metadata
-        .get_inode(dest_parent_ino)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "destination parent not found".to_string())?;
-    if dest_parent_arc.kind != FileKind::Directory {
-        return Err("destination is not a directory".to_string());
-    }
-    if !check_writable(state, &dest_parent_arc, uid) {
-        return Err("destination forbidden".to_string());
-    }
-    if matches!(
-        state.metadata.lookup(dest_parent_ino, &final_name),
-        Ok(Some(_))
-    ) {
-        return Err("destination name already exists".to_string());
-    }
+    let destination = resolve_move_destination(state, uid, &inode, args).await?;
+    let dest_parent_ino = destination.parent.id;
+    let final_name = destination.name;
     state
         .metadata
         .rename_entry(inode.parent_id, &inode.name, dest_parent_ino, &final_name)
@@ -909,6 +1098,7 @@ pub(super) async fn execute_edit_operation(
         }
         "move_file" => execute_move_file(state, uid, args).await,
         "delete_file" => execute_delete_file(state, uid, args).await,
+        "create_directory" => execute_create_directory(state, uid, args).await,
         _ => Err(format!("unsupported edit operation kind: {kind}")),
     }
 }
@@ -920,9 +1110,8 @@ pub(super) async fn execute_pending_operation(
 ) -> Result<Value, String> {
     let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
     match kind {
-        "edit_file_replace" | "edit_file_lines" | "write_file" | "move_file" | "delete_file" => {
-            execute_edit_operation(state, uid, operation).await
-        }
+        "edit_file_replace" | "edit_file_lines" | "write_file" | "move_file" | "delete_file"
+        | "create_directory" => execute_edit_operation(state, uid, operation).await,
         "ffmpeg_convert" => execute_ffmpeg_operation(state, uid, operation).await,
         "image_upscale" => execute_image_upscale_operation(state, uid, operation).await,
         "yt_dlp_download" | "yt_dlp_download_search" => {
@@ -959,5 +1148,217 @@ mod conversion_output_tests {
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
         assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod create_directory_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state_routed};
+    use crate::common::inode::Permission;
+
+    /// `/bob` (uid 2000, others may read and enter, 3000 inherits full
+    /// rights) holding `clip.mp4` and `notes.txt`.
+    fn state_with_bob() -> Arc<ApiState> {
+        let state = test_state_routed();
+        let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
+        folder.acl.entries.insert(
+            "3000".into(),
+            vec![Permission::Read, Permission::Write, Permission::Execute],
+        );
+        folder.acl.inherit = true;
+        let clip = make_inode(101, 100, "clip.mp4", FileKind::File, 2000);
+        let notes = make_inode(102, 100, "notes.txt", FileKind::File, 2000);
+        for inode in [folder, clip, notes] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+        }
+        state
+    }
+
+    fn call(name: &str, arguments: Value) -> ParsedToolCall {
+        ParsedToolCall {
+            id: "call-1".to_string(),
+            name: name.to_string(),
+            arguments,
+        }
+    }
+
+    #[tokio::test]
+    async fn creates_the_missing_levels_and_then_has_nothing_to_do() {
+        let state = state_with_bob();
+        let plan = plan_create_directory(&state, 2000, "/bob/2026/旅行/").await.unwrap();
+        assert_eq!(plan.path, "/bob/2026/旅行");
+        assert_eq!(plan.created_paths(), vec!["/bob/2026", "/bob/2026/旅行"]);
+
+        let args = json!({"target": "/bob/2026/旅行"});
+        let outcome = execute_create_directory(&state, 2000, &args).await.unwrap();
+        assert_eq!(outcome["created"], json!(["/bob/2026", "/bob/2026/旅行"]));
+        let made = resolve_inode_by_path(&state, "/bob/2026/旅行", 2000).await.unwrap();
+        assert_eq!(made.kind, FileKind::Directory);
+        assert_eq!(made.owner_uid, 2000);
+        // The parent's inheritable ACL comes along, as with the Web mkdir.
+        assert!(made.acl.entries.contains_key("3000"), "{:?}", made.acl);
+
+        assert!(plan_create_directory(&state, 2000, "/bob/2026/旅行")
+            .await
+            .unwrap()
+            .created_paths()
+            .is_empty());
+        let again = execute_create_directory(&state, 2000, &args).await.unwrap();
+        assert_eq!(again["created"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn refuses_what_the_approval_would_refuse() {
+        let state = state_with_bob();
+        // alice (1000) can enter /bob but not write in it.
+        let err = plan_create_directory(&state, 1000, "/bob/mine").await.err().unwrap();
+        assert!(err.contains("書き込み権限"), "{err}");
+        // Nothing to create needs no write access.
+        assert!(plan_create_directory(&state, 1000, "/bob").await.is_ok());
+
+        let err = plan_create_directory(&state, 2000, "/bob/notes.txt/sub").await.err().unwrap();
+        assert!(err.contains("ファイル"), "{err}");
+        assert!(plan_create_directory(&state, 2000, "/bob/../etc").await.is_err());
+        assert!(plan_create_directory(&state, 2000, "/").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_tool_asks_before_creating_and_skips_the_card_when_it_exists() {
+        let state = state_with_bob();
+        let proposed = dispatch_tool(
+            &state,
+            2000,
+            &call("create_directory", json!({"target": "/bob/a/b"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let pending = proposed.pending_operation.expect("pending");
+        assert_eq!(pending["kind"], "create_directory");
+        assert_eq!(pending["preview"]["directories"], json!(["/bob/a", "/bob/a/b"]));
+        assert!(resolve_inode_by_path(&state, "/bob/a", 2000).await.is_err());
+
+        execute_pending_operation(&state, 2000, &pending).await.unwrap();
+        let existing = dispatch_tool(
+            &state,
+            2000,
+            &call("create_directory", json!({"target": "/bob/a/b"})),
+            2,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(existing.pending_operation.is_none());
+        assert!(existing.content.contains("既に"), "{}", existing.content);
+    }
+
+    #[tokio::test]
+    async fn a_move_into_a_folder_that_is_not_there_is_refused_not_renamed() {
+        let state = state_with_bob();
+        let clip = resolve_inode_by_path(&state, "/bob/clip.mp4", 2000).await.unwrap();
+        let dest = |args: Value| {
+            let state = state.clone();
+            let clip = clip.clone();
+            async move { resolve_move_destination(&state, 2000, &clip, &args).await }
+        };
+        for args in [
+            json!({"destination": "/bob/2026/"}),
+            json!({"destination": "/bob/2026"}),
+            json!({"destination": "/bob/2026", "new_name": "clip2.mp4"}),
+        ] {
+            let err = dest(args.clone()).await.err().unwrap();
+            assert!(err.contains("create_directory"), "{args}: {err}");
+        }
+        // A new name that keeps the extension is still "parent + new name".
+        let renamed = dest(json!({"destination": "/bob/renamed.mp4"})).await.unwrap();
+        assert_eq!(renamed.path, "/bob/renamed.mp4");
+
+        execute_create_directory(&state, 2000, &json!({"target": "/bob/2026"}))
+            .await
+            .unwrap();
+        let into = dest(json!({"destination": "/bob/2026/"})).await.unwrap();
+        assert_eq!(into.path, "/bob/2026/clip.mp4");
+
+        // The card says where the file goes.
+        let proposed = dispatch_tool(
+            &state,
+            2000,
+            &call("move_file", json!({"target": "/bob/clip.mp4", "destination": "/bob/2026"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let pending = proposed.pending_operation.expect("pending");
+        assert_eq!(pending["preview"]["destination"], "/bob/2026/clip.mp4");
+        assert!(proposed.content.contains("/bob/2026/clip.mp4"), "{}", proposed.content);
+
+        // A folder moved to a new path is still a rename.
+        let folder = resolve_inode_by_path(&state, "/bob/2026", 2000).await.unwrap();
+        let moved = resolve_move_destination(
+            &state,
+            2000,
+            &folder,
+            &json!({"destination": "/bob/2027"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(moved.path, "/bob/2027");
+    }
+
+    #[tokio::test]
+    async fn write_file_checks_the_folder_before_asking() {
+        let state = state_with_bob();
+        let err = dispatch_tool(
+            &state,
+            2000,
+            &call("write_file", json!({"target": "/bob/new/readme.md", "content": "x"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.contains("create_directory"), "{err}");
+
+        let err = dispatch_tool(
+            &state,
+            1000,
+            &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.contains("write access denied"), "{err}");
+
+        let ok = dispatch_tool(
+            &state,
+            2000,
+            &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(ok.pending_operation.is_some());
     }
 }

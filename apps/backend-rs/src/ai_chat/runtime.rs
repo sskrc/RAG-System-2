@@ -682,6 +682,7 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
         "write_file" => &["target", "filename", "overwrite"],
         "move_file" => &["target", "destination", "new_name"],
         "delete_file" => &["target"],
+        "create_directory" => &["target"],
         "yt_dlp_search" => &["query", "search_source", "source", "limit", "max_results"],
         "yt_dlp_info" => &["url"],
         "yt_dlp_download" => &[

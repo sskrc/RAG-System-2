@@ -255,6 +255,7 @@ pub(super) fn system_prompt(
         - read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。\n\
         - edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。\n\
         - 既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。\n\
+        - フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。\n\
         - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
         - run_code が使えるときは、桁数の多い計算・集計・統計・日付の計算や、数値を図にして見せたいときに使ってください。暗算で数字を出さずコードで確かめる方が確実です。図はファイル名だけで保存すると (plt.savefig(\"chart.png\")) 会話に表示されます。入力も同じディレクトリに置かれるのでファイル名だけで開けます。ネットワークは使えず、ストレージのファイルは input_files で渡したものだけが読めます。\n\
         - 3 手順以上かかる依頼では最初に todo_write で作業リストを作り、1 手順終えるごとに状態を更新してください (毎回リスト全体を送る)。1 手順で終わる依頼には使いません。\n\
@@ -283,7 +284,7 @@ pub(super) fn system_prompt(
 
 /// How the destructive tools behave this turn (chat-agent-upgrade-2026-09-20.md).
 pub(super) fn approval_instruction(approval: &ApprovalPolicy) -> String {
-    const DESTRUCTIVE: &str = "edit_file_replace, edit_file_lines, write_file, move_file, delete_file, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, image_upscale";
+    const DESTRUCTIVE: &str = "edit_file_replace, edit_file_lines, write_file, move_file, delete_file, create_directory, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, image_upscale";
     if approval.full_access {
         return format!(
             "現在は【フルアクセス】モードです。{DESTRUCTIVE} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、削除・上書き・移動の前に read_file / inspect_file / list_files で対象を確かめ、依頼された範囲だけを変更してください。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"

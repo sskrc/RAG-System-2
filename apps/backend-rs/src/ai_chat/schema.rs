@@ -173,7 +173,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "move_file",
-            "移動/リネームの確認待ち操作を作成します。",
+            "移動/リネームの確認待ち操作を作成します。destination に既存のフォルダを指定するとその中へ移動し、new_name で名前も変えられます。まだ無いフォルダへ移すときは先に create_directory で作成してください。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
@@ -190,6 +190,18 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             "削除の確認待ち操作を作成します。",
             object_schema(json!({"target": {"type": "string"}}), &["target"]),
             ToolKind::DeleteFile,
+            None,
+        ),
+        tool_def_schema(
+            "create_directory",
+            "フォルダ作成の確認待ち操作を作成します。target に作成するフォルダの / から始まる path を指定します。途中のフォルダが無ければまとめて作成します。既にある場合は何もしません。",
+            object_schema(
+                json!({
+                    "target": {"type": "string", "description": "作成するフォルダの path (例: /写真/2026/旅行)"},
+                }),
+                &["target"],
+            ),
+            ToolKind::CreateDirectory,
             None,
         ),
         tool_def_schema(

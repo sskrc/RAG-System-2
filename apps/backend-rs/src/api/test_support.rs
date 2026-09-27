@@ -21,6 +21,29 @@ pub(crate) fn test_state() -> Arc<ApiState> {
     let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
     let metadata: Arc<dyn MetadataStore> =
         Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+    state_over(db, metadata)
+}
+
+/// `test_state` with the SQLite store behind the production routing store
+/// and object backend. For tests that create directories: the bare SQLite
+/// store does not implement `create_directory` (the backend does).
+pub(crate) fn test_state_routed() -> Arc<ApiState> {
+    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+    let sqlite =
+        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+    let backend: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
+        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, Storage::empty()),
+    );
+    let metadata: Arc<dyn MetadataStore> = Arc::new(
+        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![(
+            "Default".to_string(),
+            backend,
+        )]),
+    );
+    state_over(db, metadata)
+}
+
+fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
     let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
     let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
