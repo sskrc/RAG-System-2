@@ -1,6 +1,6 @@
 # AI チャットの write_file を小さいモデルでも通るようにする (2026-09-27)
 
-調査: [ai-chat-write-file-args-2026-09-27.md](../../research/open/ai-chat-write-file-args-2026-09-27.md)
+調査: [ai-chat-write-file-args-2026-09-27.md](../../research/done/ai-chat-write-file-args-2026-09-27.md)
 
 ## 方針
 
@@ -27,7 +27,7 @@
   ファイル操作、(b) 作業リストの未完了項目、があれば 1 回だけ差し戻す。2 回目は受け取る
   (正直に「できなかった」と答えるモデルを延々止めない)。
 
-やらないこと (調査の「同じ形の定義」に残す): `edit_file_replace` / `edit_file_lines` / `present_files` /
+やらないこと (調査の「同じ形の定義」→ remaining.md 36): `edit_file_replace` / `edit_file_lines` / `present_files` /
 yt-dlp 系の別名引数の整理、その他のツールへの description 付与。今回の失敗には関わっておらず、
 固定費とのかね合いを別に測ってから決める。
 
@@ -41,4 +41,6 @@ yt-dlp 系の別名引数の整理、その他のツールへの description 付
 | 4 | 繰り返し失敗ガード: 本文を署名から外す・拒否文に前回のエラー・実行された操作で数え直し。親と子で共有 | 4 | ✅ |
 | 5 | 最終回答前の差し戻し (失敗したままのファイル操作・未完了の作業リスト)、1 ターン 1 回 | 5 | ✅ |
 | 6 | `docs/AI_Chat.md` の `write_file` 節と安全機構の節 | — | ✅ |
-| 7 | 検証: dev で `cargo test --lib ai_chat::`、dev 実機 (gemma4:e4b) で調査と同じ依頼を流す | — | ⬜ |
+| 7 | 検証: dev で `cargo test --lib ai_chat::`、dev 実機 (gemma4:e4b) で調査と同じ依頼を流す | — | ✅ |
+
+記録: [prs/ai-chat-write-file-args-2026-09-27.md](../../prs/ai-chat-write-file-args-2026-09-27.md)

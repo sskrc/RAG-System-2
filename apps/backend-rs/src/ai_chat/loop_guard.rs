@@ -208,7 +208,9 @@ pub(super) fn unfinished_work_reprompt(ledger: &FileOperationLedger, todos: &[Va
     text.push_str(
         "\n成功していない操作を「完了した」「作成した」と書いてはいけません。\
          続けられるなら Tool を呼んで続けてください。既に終わっている項目は todo_write で状態を更新してください。\
-         どうしても続けられないときだけ、何ができて何ができなかったかをそのまま最終回答してください。",
+         どうしても続けられないときだけ、何ができて何ができなかったかをそのまま最終回答してください。\n\
+         この確認はシステムからのもので、ユーザーには見えていません。最終回答ではこの確認に触れず (「ご指摘の通り」などと書かず)、\
+         元の依頼への回答として書いてください。",
     );
     Some(json!({"role": "user", "content": text}))
 }
@@ -278,6 +280,8 @@ mod tests {
         assert!(text.contains("/GemmaTest/style.css"), "{text}");
         assert!(text.contains("(path 未指定)"), "{text}");
         assert!(text.contains("[pending] style.css") && !text.contains("index.html\n"), "{text}");
+        // Answered as if the user had said it, the check leaked into the reply.
+        assert!(text.contains("ユーザーには見えていません"), "{text}");
 
         // Making the folder is not writing the file.
         ledger.record("create_directory", &json!({"target": "/GemmaTest/"}), None);

@@ -23,7 +23,7 @@
 | --- | --- |
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
-| [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
+| [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) ・ [36](#36-ai-チャットのツール定義場所の引数の読み方と別名がスキーマから分からない) |
 | [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの-6-キュー順次長ポーリング) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [W-25](#w-25-cjk-の強調が-markdown-で閉じない-がそのまま出る) ・ [W-26](#w-26-入れ子のスクロール領域は従来型スクロールバーのまま) ・ [35](#-35-実機で見ていないフロントの修正) |
@@ -146,6 +146,27 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
   加点 ([`"filename" => 0.18` など](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1103)) は
   手調整の定数で dense_score 0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
   実データで効果を測らないと閾値は決められない。
+
+## 36. AI チャットのツール定義:「場所」の引数の読み方と別名がスキーマから分からない
+
+`write_file` の `target` + `filename` が「フォルダ + 名前」と読まれて 1 度も通らなかった件
+(`ai-chat-write-file-args-2026-09-27.md`) は、`write_file` と `move_file` については直した。
+同じ形が `base_tool_definitions` ([schema.rs](../../../../apps/backend-rs/src/ai_chat/schema.rs)) の残りにある。
+今のところ失敗は観測していない。
+
+- 引数に `description` が 1 つも無い: `search_rag` / `search_files` / `list_files` / `open_original_file` /
+  `inspect_file` / `edit_file_lines` / `delete_file` / `yt_dlp_search` / `yt_dlp_info` / `yt_dlp_download` /
+  `yt_dlp_download_search` / `ffmpeg_convert` / `image_upscale` / `present_files`。
+- 実装の別名がそのままスキーマに並ぶ: `edit_file_replace` (`search`/`oldString`/`old`、`replace`/`newString`/`new`、
+  `patch`/`diff`、`replace_all`/`replaceAll` の 11 引数)、`edit_file_lines` (`start_line`/`start`、`end_line`/`end`、
+  `replacement`/`new_content`)、`present_files` (`path`/`paths`/`target`/`targets`)。別名は「どれでも同じ」か
+  「組み合わせる」かがスキーマから区別できない。`write_file` はこれで壊れていた。
+- 保存先の引数がツールごとに違う: `write_file` は完全な path、`run_code` は `output_parent_path` (フォルダ)、
+  `image_upscale` の `output_path` はファイルでもフォルダでもよい、yt-dlp 系は `path` / `output_path` /
+  `parent_path` の 3 つが説明なしで並ぶ (無いフォルダ名はファイル名として読み、拡張子を補う)。
+- 直すときの制約: tool 定義は毎リクエストの固定費 (`chat-prompt-fixed-overhead-2026-09-22.md`、
+  23 本で 4,201 トークン)。description を足すなら場所の引数に絞り、別名は外して実装側だけで受ける
+  (`write_file` と同じ形) と固定費はむしろ減る。
 
 ---
 

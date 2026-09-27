@@ -2,7 +2,9 @@
 
 依頼: 「ツールが AI にとってあまりよくない可能性がある。最新の会話を dev コンテナから見て、なぜ失敗したか調べて」。
 
-調査だけ。直し方はまだ決めていない。
+調査だけ。方針は [plan/done/ai-chat-write-file-args-2026-09-27.md](../../plan/done/ai-chat-write-file-args-2026-09-27.md)、
+修正は [prs/ai-chat-write-file-args-2026-09-27.md](../../prs/ai-chat-write-file-args-2026-09-27.md) に入った。
+末尾の「同じ形の定義」は今回直していない分を remaining.md 36 に移した。
 
 ## 見た会話
 
