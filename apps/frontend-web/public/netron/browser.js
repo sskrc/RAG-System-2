@@ -54,7 +54,13 @@ host.BrowserHost = class {
 
     async view(view) {
         this._view = view;
+        // RAG-System patch (netron-hardening.patch): this vendored copy runs
+        // inside the app, offline-capable and without a user of its own, so
+        // it never nags about its age, asks for cookie consent (which first
+        // sends the viewer's IP to ipinfo.io) or reports telemetry.
         const age = async () => {
+            return Promise.resolve();
+            // eslint-disable-next-line no-unreachable
             const days = (new Date() - new Date(this._environment.date)) / (24 * 60 * 60 * 1000);
             if (days > 180) {
                 const link = this._element('logo-github').href;
@@ -69,6 +75,8 @@ host.BrowserHost = class {
             return Promise.resolve();
         };
         const consent = async () => {
+            return;
+            // eslint-disable-next-line no-unreachable
             if (this._getCookie('consent') || this._getCookie('_ga')) {
                 return;
             }
@@ -90,6 +98,8 @@ host.BrowserHost = class {
             this._setCookie('consent', Date.now().toString(), 30);
         };
         const telemetry = async () => {
+            return;
+            // eslint-disable-next-line no-unreachable
             if (this._environment.packaged) {
                 this._window.addEventListener('error', (event) => {
                     if (event instanceof ErrorEvent && event.error && event.error instanceof Error) {

@@ -17,8 +17,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 1 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 47 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 130 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 129 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
 severity の基準:
@@ -145,7 +145,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (47 件)
+## high (46 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -491,16 +491,6 @@ project() はメルカトル投影で緯度をクランプしないため、lat=
 
 **起きること**: 北極点/南極点のウェイポイントを含む GPX、南極大陸を含む世界地図の GeoJSON (Antarctica のポリゴンは -90 まで伸びるのが普通)、または lat=90 の Point を 1 つ書いた GeoJSON をフォルダに置く。閲覧者がそのファイルのプレビューを開くと (Registry の geomap)、ResizeObserver が containerSize を入れた直後の render でメインスレッドが無限ループに入り、タブ全体が応答しなくなる (タブを殺すしかない)。操作は「開く」だけで、共有フォルダ・共有リンク経由で他人にも踏ませられる。node で同じ式を再現し、bounds {90,90} / {-90,83.6} / {35..90} で tileStartY=tileEndY=±Infinity、ループ判定が真のまま進まないことを確認した。
 
-### PA-193. Netron のプレビューは同一オリジン + allow-scripts allow-same-origin の iframe で動き、ONNX のサブグラフ名が innerHTML に入るので、ノードをクリックするとアプリのオリジンでスクリプトが動く (保存型 XSS、共有リンクからも可)
-
-場所: [NetronPreview.tsx:104](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/NetronPreview.tsx#L104)
-
-NetronPreview はベンダリングした Netron (/netron/index.html、アプリと同一オリジン) を sandbox="allow-scripts allow-same-origin allow-popups allow-downloads" の iframe に読み込む。allow-scripts と allow-same-origin の併用は sandbox として機能せず、iframe 内のスクリプトは parent の DOM と Cookie 付きの /api 呼び出しに届く。Netron の view.js はモデル由来の文字列を多数 innerHTML に入れており、少なくとも ONNX のノード属性が GRAPH 型のとき (If / Loop / Scan の then_branch / body など)、onnx.js が graph.name をそのまま onnx.Graph の name にし、サイドバーの PrimitiveView が `line.innerHTML = value.name` でエスケープせずに挿入する。サブグラフに入ったときのツールバーのパン屑 (view.js:807-818) も graph.name / identifier を innerHTML に入れる。SPA の応答に CSP は無い (async-setup.sh の security_headers は nosniff / Referrer-Policy / X-Frame-Options / Permissions-Policy だけ)。 さらに、任意の型のノード属性の doc_string は onnx.Argument の description になり、属性の「+」を開くと PrimitiveView.expand() が `line.innerHTML = description` で挿入する (If 等の特殊なノードが無くても成立)。
-
-**起きること**: 攻撃者が If ノードを 1 つ持つ .onnx を作り、then_branch の GraphProto.name を `<img src=x onerror="parent.fetch('/api/fs/...',{credentials:'include'})...">` にして共有フォルダに置く (または公開共有リンクで配る)。被害者がプレビューを開き、グラフ上の If ノードをクリックしてプロパティを表示した瞬間に、被害者のセッションで任意 API (ファイルの読み書き・削除・共有作成、管理者なら設定変更) を実行される。サブグラフにダブルクリックで入った場合もパン屑で発火する。PA-39 (Graphviz、クリックで発火) と同じ条件の保存型 XSS。
-
-**再検証 (2026-09-26)**: 例に挙げた `<img src=x onerror=…>` は、Netron 自身の meta CSP (public/netron/index.html:7、`script-src 'self'`) で止まり、そのままでは動かない。成立させるには同一オリジンのスクリプトが要る: 同じ共有フォルダに .js を置き (本文 API は mime_guess で JS の MIME を返し、nosniff でも実行される)、名前に `<iframe srcdoc="<script src=/api/…/content></script>">` を入れる。srcdoc の子は CSP を継承するが `'self'` なので通り、top の DOM に届く (ヘッドレス Chrome で、onerror は止まり srcdoc から読んだ同一オリジンの script は top を書き換えられることを確かめた)。前提が 1 つ増えるが、共有フォルダに書ける攻撃者には容易なので high のまま。
-
 ### PA-194. 停止・生成中の編集・タブ移動のあと同じ会話ですぐ送ると、サーバーでは前のターンが走り続けていて 409 になり、画面には「AI サービスへの接続に失敗しました」と出て送った文が捨てられる
 
 場所: [AIChat.tsx:1774](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L1774)
@@ -568,7 +558,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (130 件)
+## medium (129 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1301,14 +1291,6 @@ scene 構築は async な setup() の中にあり、末尾で window.addEventLis
 obj 経路は mtllib 行を探すために apiFetch(url) で OBJ 全体を text として読み込むが、その後 loadObjOnly() が loader.load(url) で同じ URL を取り直す。既に手元にある objText を loader.parse に渡さない。
 
 **補足 (再検証)**: 本文の応答 (files.rs の get_file_content_impl) に ETag・Last-Modified・Cache-Control が無いので、2 回目も必ず全量をダウンロードする。
-
-### PA-234. Netron のプレビューを開くと、ベンダリングした Netron の起動処理が https://ipinfo.io/json へ問い合わせる (IP アドレスでアクセスすると同意 Cookie が保存されず毎回。閉域では「Accept」を押すまでモデルが出ない)
-
-場所: [browser.js:77](../../../../apps/frontend-web/public/netron/browser.js#L77)
-
-view.View.start() は host.view() (age → consent → telemetry) を await してから host.start() でモデルを開く。consent() は packaged フラグに関係なく、'consent' / '_ga' クッキーが無ければ XMLHttpRequest で https://ipinfo.io/json を叩き (2 秒タイムアウト)、続けて「This app uses cookies to report errors and anonymous usage information.」を message(..., 'Accept') で表示し、ボタンが押されるまで Promise を解決しない。
-
-**補足**: 同意バナーで止まるのは、ipinfo が返す国が EU 等の場合と、問い合わせが失敗する閉域の場合だけ。日本から外に出られる環境ではバナーは出ず、IP が送られる。
 
 ### PA-235. VCD の時刻が 1.1e15 tick を超えると、ルーラー / グリッドの for ループで t += step が浮動小数の丸めで進まなくなり、描画がタブごと固まる
 

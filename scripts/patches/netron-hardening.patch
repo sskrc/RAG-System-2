@@ -1,0 +1,303 @@
+# Hardening for the vendored Netron (apps/frontend-web/public/netron).
+# It runs inside the app's origin, so model-derived strings must not reach
+# innerHTML as markup, and the vendor's consent / telemetry / age checks are
+# disabled. Re-apply after re-vendoring:  git apply scripts/patches/netron-hardening.patch
+# (project-audit-fixes-2026-09-26.md 段 4, PA-193 / PA-234).
+
+diff --git a/apps/frontend-web/public/netron/browser.js b/apps/frontend-web/public/netron/browser.js
+index 4cb6413..ca55a95 100644
+--- a/apps/frontend-web/public/netron/browser.js
++++ b/apps/frontend-web/public/netron/browser.js
+@@ -54,7 +54,13 @@ host.BrowserHost = class {
+ 
+     async view(view) {
+         this._view = view;
++        // RAG-System patch (netron-hardening.patch): this vendored copy runs
++        // inside the app, offline-capable and without a user of its own, so
++        // it never nags about its age, asks for cookie consent (which first
++        // sends the viewer's IP to ipinfo.io) or reports telemetry.
+         const age = async () => {
++            return Promise.resolve();
++            // eslint-disable-next-line no-unreachable
+             const days = (new Date() - new Date(this._environment.date)) / (24 * 60 * 60 * 1000);
+             if (days > 180) {
+                 const link = this._element('logo-github').href;
+@@ -69,6 +75,8 @@ host.BrowserHost = class {
+             return Promise.resolve();
+         };
+         const consent = async () => {
++            return;
++            // eslint-disable-next-line no-unreachable
+             if (this._getCookie('consent') || this._getCookie('_ga')) {
+                 return;
+             }
+@@ -90,6 +98,8 @@ host.BrowserHost = class {
+             this._setCookie('consent', Date.now().toString(), 30);
+         };
+         const telemetry = async () => {
++            return;
++            // eslint-disable-next-line no-unreachable
+             if (this._environment.packaged) {
+                 this._window.addEventListener('error', (event) => {
+                     if (event instanceof ErrorEvent && event.error && event.error instanceof Error) {
+diff --git a/apps/frontend-web/public/netron/index.html b/apps/frontend-web/public/netron/index.html
+index a588b3c..734423c 100644
+--- a/apps/frontend-web/public/netron/index.html
++++ b/apps/frontend-web/public/netron/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="description" content="Visualizer for neural network, deep learning and machine learning models." />
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+-<meta http-equiv="Content-Security-Policy" content="script-src 'self'">
++<meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'">
+ <meta name="version" content="0.0.0">
+ <meta name="date" content="">
+ <title>Netron</title>
+diff --git a/apps/frontend-web/public/netron/view.js b/apps/frontend-web/public/netron/view.js
+index 1e2bb87..c58cb68 100644
+--- a/apps/frontend-web/public/netron/view.js
++++ b/apps/frontend-web/public/netron/view.js
+@@ -12,6 +12,13 @@ import * as xml from './xml.js';
+ import * as zip from './zip.js';
+ 
+ const view = {};
++
++// RAG-System patch (netron-hardening.patch): this copy of Netron is served
++// from the app's origin, so a string that comes out of a model file must
++// never reach innerHTML as markup.
++// Link targets that may be rendered: web, mail, in-page and relative only.
++view.safeHref = (href) => typeof href === 'string' && (/^(https?:|mailto:|#|\.{0,2}\/)/i.test(href.trim()) || !/^[a-z][a-z0-9+.-]*:/i.test(href.trim()));
++view.escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+ const markdown = {};
+ const metrics = {};
+ 
+@@ -812,10 +819,10 @@ view.View = class {
+                         }
+                         if (name.length > 24) {
+                             element.setAttribute('title', name);
+-                            element.innerHTML = `&hellip;${name.substring(name.length - 24, name.length)}`;
++                            element.textContent = `\u2026${name.substring(name.length - 24, name.length)}`;
+                         } else {
+                             element.removeAttribute('title');
+-                            element.innerHTML = name;
++                            element.textContent = name;
+                         }
+                         path.appendChild(element);
+                     }
+@@ -2666,7 +2673,7 @@ view.ObjectSidebar = class extends view.Control {
+     error(error, fatal) {
+         super.error(error, fatal);
+         const element = this.createElement('span');
+-        element.innerHTML = `<b>ERROR:</b> ${error.message}`;
++        element.innerHTML = `<b>ERROR:</b> ${view.escape(error.message)}`;
+         this.element.appendChild(element);
+     }
+ };
+@@ -2984,14 +2991,14 @@ view.PrimitiveView = class extends view.Expander {
+             switch (type) {
+                 case 'graph': {
+                     const line = this.createElement('div', 'sidebar-item-value-line-link');
+-                    line.innerHTML = value.name || '&nbsp;';
++                    line.textContent = value.name || '\u00a0';
+                     line.addEventListener('click', () => this.emit('activate', value));
+                     this.add(line);
+                     break;
+                 }
+                 case 'function': {
+                     const line = this.createElement('div', 'sidebar-item-value-line-link');
+-                    line.innerHTML = value.type.name;
++                    line.textContent = value.type.name;
+                     line.addEventListener('click', () => this.emit('activate', value));
+                     this.add(line);
+                     break;
+@@ -2999,7 +3006,7 @@ view.PrimitiveView = class extends view.Expander {
+                 case 'object[]': {
+                     for (const obj of argument.value) {
+                         const line = this.createElement('div', 'sidebar-item-value-line');
+-                        line.innerHTML = obj.type.name;
++                        line.textContent = obj.type.name;
+                         this.add(line);
+                     }
+                     break;
+@@ -3029,12 +3036,12 @@ view.PrimitiveView = class extends view.Expander {
+             const value = this._argument.value;
+             const content = type === 'tensor' && value && value.type ? value.type.toString() : this._argument.type;
+             const line = this.createElement('div', 'sidebar-item-value-line-border');
+-            line.innerHTML = `type: <code><b>${content}</b></code>`;
++            line.innerHTML = `type: <code><b>${view.escape(content)}</b></code>`;
+             this.add(line);
+             const description = this._argument.description;
+             if (description) {
+                 const line = this.createElement('div', 'sidebar-item-value-line-border');
+-                line.innerHTML = description;
++                line.textContent = description;
+                 this.add(line);
+             }
+         } catch (error) {
+@@ -3045,7 +3052,7 @@ view.PrimitiveView = class extends view.Expander {
+ 
+     _info(name, value) {
+         const line = this.createElement('div');
+-        line.innerHTML = `<b>${name}:</b> ${value}`;
++        line.innerHTML = `<b>${name}:</b> ${view.escape(value)}`;
+         this._add(line);
+     }
+ 
+@@ -3106,8 +3113,7 @@ view.ValueView = class extends view.Expander {
+             } else if (this._hasCategory) {
+                 this._bold('category', initializer.category);
+             } else if (type) {
+-                const value = type.toString().split('<').join('&lt;').split('>').join('&gt;');
+-                this._code('tensor', value);
++                this._code('tensor', type.toString());
+             }
+         } catch (error) {
+             super.error(error, false);
+@@ -3132,7 +3138,7 @@ view.ValueView = class extends view.Expander {
+                 denotation = this._value.type.denotation || null;
+             }
+             if (type && (this._hasId || this._hasCategory)) {
+-                this._code('tensor', type.split('<').join('&lt;').split('>').join('&gt;'));
++                this._code('tensor', type);
+             }
+             if (denotation) {
+                 this._code('denotation', denotation);
+@@ -3140,7 +3146,7 @@ view.ValueView = class extends view.Expander {
+             const description = this._value.description;
+             if (description) {
+                 const line = this.createElement('div', 'sidebar-item-value-line-border');
+-                line.innerHTML = description;
++                line.textContent = description;
+                 this.add(line);
+             }
+             const identifier = this._value.identifier;
+@@ -3160,10 +3166,10 @@ view.ValueView = class extends view.Expander {
+                 if (quantization.type && (quantization.type !== 'linear' || (value && value !== 'q'))) {
+                     const line = this.createElement('div', 'sidebar-item-value-line-border');
+                     const content = [
+-                        `<span class='sidebar-item-value-line-content'>quantization: <b>${quantization.type}</b></span>`
++                        `<span class='sidebar-item-value-line-content'>quantization: <b>${view.escape(quantization.type)}</b></span>`
+                     ];
+                     if (value) {
+-                        content.push(`<pre style='margin: 4px 0 2px 0'>${value}</pre>`);
++                        content.push(`<pre style='margin: 4px 0 2px 0'>${view.escape(value)}</pre>`);
+                     }
+                     line.innerHTML = content.join('');
+                     this._add(line);
+@@ -3191,19 +3197,19 @@ view.ValueView = class extends view.Expander {
+ 
+     _bold(name, value) {
+         const line = this.createElement('div');
+-        line.innerHTML = `${name}: <b>${value}</b>`;
++        line.innerHTML = `${name}: <b>${view.escape(value)}</b>`;
+         this._add(line);
+     }
+ 
+     _code(name, value) {
+         const line = this.createElement('div');
+-        line.innerHTML = `${name}: <code><b>${value}</b></code>`;
++        line.innerHTML = `${name}: <code><b>${view.escape(value)}</b></code>`;
+         this._add(line);
+     }
+ 
+     _info(name, value) {
+         const line = this.createElement('div');
+-        line.innerHTML = `<b>${name}:</b> ${value}`;
++        line.innerHTML = `<b>${name}:</b> ${view.escape(value)}`;
+         this._add(line);
+     }
+ 
+@@ -3282,7 +3288,7 @@ view.TensorView = class extends view.Expander {
+     error(error, fatal) {
+         super.error(error, fatal);
+         const element = this.createElement('div', 'sidebar-item-value-line');
+-        element.innerHTML = `<b>ERROR:</b> ${error.message}`;
++        element.innerHTML = `<b>ERROR:</b> ${view.escape(error.message)}`;
+         this.element.appendChild(element);
+     }
+ 
+@@ -3331,7 +3337,7 @@ view.NodeView = class extends view.Expander {
+         if (type) {
+             const type = node.type.name;
+             const element = this.createElement('div', 'sidebar-item-value-line');
+-            element.innerHTML = `<span class='sidebar-item-value-line-content'>node: <b>${type || ' '}</b></span>`;
++            element.innerHTML = `<span class='sidebar-item-value-line-content'>node: <b>${view.escape(type || ' ')}</b></span>`;
+             element.addEventListener('pointerenter', () => this.emit('focus', this._node));
+             element.addEventListener('pointerleave', () => this.emit('blur', this._node));
+             element.addEventListener('click', () => this.emit('activate', this._node));
+@@ -3339,7 +3345,7 @@ view.NodeView = class extends view.Expander {
+             this.element.appendChild(element);
+         } else {
+             const element = this.createElement('div', 'sidebar-item-value-line');
+-            element.innerHTML = `<span class='sidebar-item-value-line-content'>name: <b>${name || ' '}</b></span>`;
++            element.innerHTML = `<span class='sidebar-item-value-line-content'>name: <b>${view.escape(name || ' ')}</b></span>`;
+             element.addEventListener('pointerenter', () => this.emit('focus', this._node));
+             element.addEventListener('pointerleave', () => this.emit('blur', this._node));
+             element.addEventListener('click', () => this.emit('activate', this._node));
+@@ -3351,7 +3357,7 @@ view.NodeView = class extends view.Expander {
+     expand() {
+         const name = this._node.name;
+         const element = this.createElement('div', 'sidebar-item-value-line-border');
+-        element.innerHTML = `<span class='sidebar-item-value-line-content'>name: <b>${name}</b></span>`;
++        element.innerHTML = `<span class='sidebar-item-value-line-content'>name: <b>${view.escape(name)}</b></span>`;
+         element.addEventListener('pointerenter', () => this.emit('focus', this._node));
+         element.addEventListener('pointerleave', () => this.emit('blur', this._node));
+         element.addEventListener('click', () => this.emit('activate', this._node));
+@@ -3754,7 +3760,7 @@ view.DocumentationSidebar = class extends view.Control {
+     error(error, fatal) {
+         super.error(error, fatal);
+         const element = this.createElement('span');
+-        element.innerHTML = `<b>ERROR:</b> ${error.message}`;
++        element.innerHTML = `<b>ERROR:</b> ${view.escape(error.message)}`;
+         this.element.appendChild(element);
+     }
+ };
+@@ -4066,7 +4072,7 @@ view.FindSidebar = class extends view.Control {
+     error(error, fatal) {
+         super.error(error, fatal);
+         const element = this.createElement('li');
+-        element.innerHTML = `<b>ERROR:</b> ${error.message}`;
++        element.innerHTML = `<b>ERROR:</b> ${view.escape(error.message)}`;
+         this._content.appendChild(element);
+     }
+ };
+@@ -5071,7 +5077,9 @@ markdown.Generator = class {
+                     continue;
+                 }
+                 case 'html': {
+-                    html += token.text;
++                    // RAG-System patch: descriptions can come from the model
++                    // (ONNX functions carry their own doc_string).
++                    html += this._encode(token.text);
+                     continue;
+                 }
+                 case 'paragraph': {
+@@ -5101,18 +5109,25 @@ markdown.Generator = class {
+         for (const token of tokens) {
+             switch (token.type) {
+                 case 'escape':
+-                case 'html':
+                 case 'text': {
+                     html += token.text;
+                     break;
+                 }
++                case 'html': {
++                    html += this._encode(token.text);
++                    break;
++                }
+                 case 'link': {
+                     const text = this._renderInline(token.tokens);
+-                    html += `<a href="${token.href}"${token.title ? ` title="${token.title}"` : ''} target="_blank">${text}</a>`;
++                    html += view.safeHref(token.href)
++                        ? `<a href="${view.escape(token.href)}"${token.title ? ` title="${view.escape(token.title)}"` : ''} target="_blank" rel="noopener noreferrer">${text}</a>`
++                        : text;
+                     break;
+                 }
+                 case 'image': {
+-                    html += `<img src="${token.href}" alt="${token.text}"${token.title ? ` title="${token.title}"` : ''}>`;
++                    if (view.safeHref(token.href)) {
++                        html += `<img src="${view.escape(token.href)}" alt="${view.escape(token.text)}"${token.title ? ` title="${view.escape(token.title)}"` : ''}>`;
++                    }
+                     break;
+                 }
+                 case 'strong': {
