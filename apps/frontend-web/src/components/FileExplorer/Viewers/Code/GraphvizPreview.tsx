@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
+import { sanitizeSvgElement } from '../../../../utils/svgSanitize';
 
 // Graphviz DOT rendering via @viz-js/viz (Graphviz compiled to WebAssembly).
 
@@ -25,7 +26,10 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
                     const { instance } = await import('@viz-js/viz');
                     const viz = await instance();
                     if (cancelled) return;
-                    const svg = viz.renderSVGElement(value);
+                    // The drawing goes into the app document itself, and
+                    // Graphviz turns a node's URL attribute into an <a> with
+                    // that href as written (javascript: included).
+                    const svg = sanitizeSvgElement(viz.renderSVGElement(value));
                     svg.style.maxWidth = '100%';
                     svg.style.height = 'auto';
                     const container = containerRef.current;

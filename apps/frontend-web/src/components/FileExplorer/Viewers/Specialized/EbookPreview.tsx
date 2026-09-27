@@ -4,6 +4,7 @@ import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { sanitizeBookSections } from '../../../../utils/bookSanitize';
 
 // E-book reader for MOBI / AZW / AZW3 / FB2 via foliate-js.
 // EPUB keeps its dedicated viewer; this covers the remaining formats
@@ -17,8 +18,13 @@ interface EbookPreviewProps {
     compact?: boolean;
 }
 
+interface FoliateBook {
+    sections?: { load?: () => Promise<string> | string; unload?: () => void }[];
+    metadata?: { title?: unknown };
+}
+
 interface FoliateView extends HTMLElement {
-    open: (file: File) => Promise<void>;
+    open: (book: File | FoliateBook) => Promise<void>;
     goLeft: () => Promise<void> | void;
     goRight: () => Promise<void> | void;
     close: () => void;
@@ -58,7 +64,9 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
         (async () => {
             try {
                 // Registers the <foliate-view> custom element on first import
-                await import('foliate-js/view.js');
+                const { makeBook } = (await import('foliate-js/view.js')) as {
+                    makeBook: (file: File) => Promise<FoliateBook>;
+                };
                 const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const blob = await res.blob();
                 if (cancelled) return;
@@ -75,7 +83,13 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 container.appendChild(view);
                 viewRef.current = view;
 
-                await view.open(new File([blob], filename));
+                // The book is opened here rather than by view.open(file) so its
+                // sections can be cleaned first: foliate renders author HTML
+                // in a same-origin iframe with scripts allowed.
+                const book = await makeBook(new File([blob], filename));
+                if (cancelled) return;
+                sanitizeBookSections(book);
+                await view.open(book);
                 if (cancelled) return;
                 setTitle(bookTitleOf(view));
                 await view.goRight();

@@ -16,8 +16,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 2 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 48 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| critical | 1 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 47 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 130 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
@@ -132,17 +132,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 ---
 
-## critical (2 件)
-
-### PA-153. MOBI / AZW / AZW3 / FB2 のプレビュー (foliate-js) で本文のスクリプトがアプリと同じオリジンで動く (保存型 XSS、共有リンク経由でも可)
-
-場所: [EbookPreview.tsx:78](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EbookPreview.tsx#L78)
-
-EbookPreview はアップロードされたファイルをそのまま foliate-js の <foliate-view> に open() させている。foliate-js 1.0.1 は各セクションの HTML を DOMParser → XMLSerializer で再直列化するだけ (script も on* も除去しない) で、アプリのオリジンで URL.createObjectURL した blob: URL を sandbox="allow-same-origin allow-scripts" の iframe に読み込む。blob: は作成元オリジンを継承し、allow-same-origin と allow-scripts の併用で sandbox は無効化されるので、本文中の <script> や <img onerror> はアプリと同一オリジンで実行され、parent の DOM と Cookie 付き /api 呼び出しに到達できる。foliate-js README 自身が『CSP で self 以外のスクリプトを止めない限り使ってはいけない』と明記しているが、SPA の応答 (Caddy の header ブロック) に CSP は一切無い。makeBook() は拡張子ではなく中身の先頭バイトで形式を判定するので、中身が EPUB の ZIP を .mobi/.azw3 として置いても foliate の EPUB ローダー (こちらも script 除去なし) に回る。ローカルの CDP ハーネス (foliate-js を同一オリジンで読ませ、中身が EPUB の .azw3 を open) で再現し、本文の <script> が parent.location.origin と parent.document.cookie (=rag_session) を読み取れることを確認した。
-
-**起きること**: 攻撃者が <script>fetch('/api/...',{credentials:'include'})…</script> を含む .mobi/.fb2 (または中身が EPUB の .azw3) を共有フォルダに置く、あるいは公開共有リンクで配る。被害者 (管理者を含むログイン済みユーザー) がプレビューを開いた瞬間に、被害者のセッションで任意 API (全ファイルの読み書き・削除・共有作成・設定変更) を実行される。SharedView も FullPreviewOverlay → Registry 経由で同じ EbookPreview を使うため、同一オリジン上の共有ページを開かせるだけで成立する。
-
-**補足**: rag_session は HttpOnly なので document.cookie では読めない。ただ同一オリジンの fetch には Cookie が自動で付くので、被害者として任意の API を叩ける。foliate-js の README 自身が「self 以外の script を CSP で止めない限り使うな」と書いている。
+## critical (1 件)
 
 ### PA-186. UTF-8 BOM 付き・改行コード混在のテキストを共同編集すると、打った文字が保存される文書の別の位置に入る (画面は正しく見えるので気づけない)
 
@@ -155,7 +145,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (48 件)
+## high (47 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -440,14 +430,6 @@ ServerWebScreen は useOnDownloadStart: true で WebView のダウンロード�
 TextEditor の HTML 面(.html/.htm/.mhtml)は、ファイル本文中の img/script/link/object/source/video/audio と <style>・style="" の url() 参照を inlineHtmlAssets が集め、fetchInlineAsset が閲覧者自身のセッション(apiFetchOptional(url,{credentials:'include'}))でその参照先を取得し、data: URL として srcDoc に埋め込む。参照の正規化 normalizeAssetReference は先頭の '..' を残す(siblings.ts のコメント『a leading .. is kept』)ので、参照は基準ファイルのフォルダから上位・別フォルダへ辿れる。認証時の解決先 buildRelativeAssetUrl→api.fileRelative→/api/fs/files/:uuid/relative?path=.. のバックエンド resolve_relative_inode(files.rs:801)も '..' を許し、段ごとに『閲覧者から見えるか(check_visible(uid=閲覧者))』だけを確認する。つまり HTML ファイルの作者は、閲覧者が VFS 内で読めるファイルなら何でも参照として書ける。埋め込み先の iframe は sandbox="allow-scripts allow-popups"(TextEditor.tsx:694)で、opaque origin でもスクリプトは動き、DOM 上の data: URL(=閲覧者のファイルの中身の base64)を読んで fetch(no-cors)/new Image()/window.open で外部へ送れる。アプリ全体に CSP は無い(async-setup.sh の Caddy header ブロックは nosniff/Referrer-Policy/X-Frame-Options/Permissions-Policy のみ)ので送信は止まらない。sandbox が守るのは Cookie と同一オリジン API だけで、親が代理で取得した中身はそのまま作者スクリプトに渡っている。埋め込み方式そのものは意図した設計(viewer-relative-asset-resolution-2026-09-21)だが、作者≠閲覧者(共有・アップロード)のとき『閲覧者の他フォルダのファイルを参照して持ち出せる』点は記録されていない。共有(SharedView)経由では ensure_under_share_root で共有ルートに封じ込められるため範囲は共有内に限られるが、認証済みユーザーがファイルエクスプローラで開く経路では VFS 全体の可視ファイルに及ぶ。
 
 **起きること**: 攻撃者が被害者も閲覧できる共有フォルダに report.html を置く。中で ../ を重ねた相対参照(例: link rel=stylesheet や img/script src)で被害者の別フォルダにある機密ファイルを指し、同じ HTML 内の <script> で document 内の img/link/script 要素の src/href(=埋め込まれた data: URL)を集めて攻撃者サーバへ POST する。被害者がこの .html をエクスプローラでプレビュー(プレート/分割)すると、親が被害者の権限で機密ファイルを取得し data: 化して埋め込み、iframe 内のスクリプトがそれを送信する。1回で最大200件・20MB(inlineHtmlAssets の既定上限)。共同編集中なら攻撃者が被害者が開いている文書に参照を書き足すと 400ms 後に再取得される。
-
-### PA-39. Graphviz のプレビューが viz-js の SVG をサニタイズせずにアプリの DOM に挿入し、javascript: のリンクがアプリのオリジンで動く
-
-場所: [GraphvizPreview.tsx:34](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/GraphvizPreview.tsx#L34)
-
-GraphvizPreview は viz.renderSVGElement(value) の結果(DOMParser で image/svg+xml として解析した SVG 要素)を container.appendChild でアプリ本体のドキュメントにそのまま挿入する。svgSanitize は通していない。Graphviz はノードの URL 属性を <a xlink:href="..."> に変換し、javascript: スキームをそのまま属性値として出力する(実際に viz-js 3.28.0 で renderString した SVG に xlink:href="javascript:..." が残ることを確認)。これがアプリ本体の DOM に入るため、閲覧者がそのノード(通常のクリック可能なリンクに見える)をクリックすると javascript: がアプリのオリジンで実行され、認証済み閲覧者なら Cookie/セッションを持つ文脈でのアカウント乗っ取りに至る。GraphvizPreview は TextEditor が .dot/.gv に対して呼び、TextEditor は shareToken 付きで SharedView からも使われる(FullPreviewOverlay 経由)ので共有リンクからも到達する。id 等への属性インジェクションは Graphviz が引用符を &quot; にエスケープするため塞がっているが、URL→xlink:href の javascript: は素通りする。
-
-**起きること**: 攻撃者が .dot/.gv ファイルに、ラベルが無害そうなノードへ URL="javascript:..."(セッション Cookie や CSRF トークンを外部送信、または内部 API を叩く)を設定して共有フォルダに置く/共有リンクを送る。被害者がプレビューを開き、そのノード(リンクとして描画される)をクリックすると、コードがアプリのオリジンで動く。
 
 ### PA-40. 「保存して閉じる」は保存に失敗してもプレビューを閉じ、未保存の編集を捨てる
 

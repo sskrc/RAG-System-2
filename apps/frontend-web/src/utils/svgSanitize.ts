@@ -53,9 +53,26 @@ export function sanitizeSvgMarkup(markup: string): string {
     if (doc.querySelector('parsererror')) return '';
 
     const root = doc.documentElement;
+    scrubSvgTree(root);
+    return root.innerHTML;
+}
+
+/**
+ * The same cleaning, applied in place to an SVG element that is about to be
+ * inserted into the app document -- e.g. what @viz-js/viz renders, where a
+ * node's `URL` attribute becomes `<a xlink:href="javascript:...">` verbatim.
+ * Returns the element for chaining.
+ */
+export function sanitizeSvgElement<T extends Element>(element: T): T {
+    scrubSvgTree(element);
+    return element;
+}
+
+function scrubSvgTree(root: Element): void {
+    const doc = root.ownerDocument;
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     const toRemove: Element[] = [];
-    let node = walker.nextNode() as Element | null;
+    let node: Element | null = root;
     while (node) {
         const tag = node.localName.toLowerCase();
         if (FORBIDDEN_ELEMENTS.has(tag)) {
@@ -73,6 +90,4 @@ export function sanitizeSvgMarkup(markup: string): string {
         node = walker.nextNode() as Element | null;
     }
     for (const el of toRemove) el.remove();
-
-    return root.innerHTML;
 }

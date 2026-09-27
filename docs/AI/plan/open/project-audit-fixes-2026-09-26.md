@@ -143,8 +143,8 @@ AI チャットの削除で親を確かめていない件は、段 6 の PA-8 �
 - ベンダリングした Netron へのパッチをファイルで持ち (scripts 側)、再ベンダリングで当て直せるようにする。
 - メール本文用の `buildMailSrcDoc` (srcDoc の先頭に CSP の meta を差す)。
 
-- [ ] **PA-153** (critical・M) foliate の本を自前で makeBook() して各 section.load() を包み、返った文書を DOMPurify (script / iframe / object / embed / on* / javascript: を除く) にかけて blob: を作り直す。
-- [ ] **PA-39** (high・S) GraphvizPreview は appendChild の前に `sanitizeSvgElement` を通す (javascript: の href を落とす)。
+- [x] ✅ **PA-153** (critical・M) foliate の本を自前で makeBook() して各 section.load() を包み、返った文書を DOMPurify (script / iframe / object / embed / on* / javascript: を除く) にかけて blob: を作り直す。 **→ 2026-09-27**: utils/bookSanitize.ts: EbookPreview は makeBook() で本を作り、sanitizeBookSections で各 section.load() を包んでから view.open(book) する。包んだ load は foliate の blob: の文書を取り、DOMParser で解析して DOMPurify を IN_PLACE でかけ (script・on*・javascript:・iframe/object/embed/base/meta を除き、link は stylesheet だけ、blob: の URL は残す)、新しい blob: を返す。DOMPurify の WHOLE_DOCUMENT は XHTML を <body> の中に入れ直してしまうので使わない。dompurify と jsdom (テスト用) を依存に足した。jsdom でのテスト 3 本。実ブラウザでの確認はしていない
+- [x] ✅ **PA-39** (high・S) GraphvizPreview は appendChild の前に `sanitizeSvgElement` を通す (javascript: の href を落とす)。 **→ 2026-09-27**: svgSanitize.ts に sanitizeSvgElement (要素をその場で掃除、根も対象) を足し、GraphvizPreview は appendChild の前に通す。sanitizeSvgMarkup と同じ走査を共有。jsdom のテスト 3 本
 - [ ] **PA-193** (high・M) (1) Netron の view.js で、モデル由来の文字列を innerHTML に入れる箇所を textContent にするパッチを当てる。(2) 本文 API が .js / .mjs をインラインで返すときは text/plain にし、アップロードした JS で `'self'` の CSP を抜ける手をアプリ全体で塞ぐ (段 1 の共通部品で扱う)。
 - [ ] **PA-234** (medium・S) 同じパッチで Netron の consent() と age() を無効にし、index.html の CSP に connect-src 'self' を足す。
 - [ ] **PA-38** (high・M) /relative の解決に「基準ファイルの所有者 (共有なら共有の作成者) からも見えること」を 2 人目の主体として課す。srcDoc の先頭に connect-src 'none' などの CSP meta を差す。段 17 の PA-189 と同じ PR。
