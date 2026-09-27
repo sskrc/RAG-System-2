@@ -340,7 +340,7 @@ pub(super) async fn dispatch_tool(
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
-                return Err("target is a directory".to_string());
+                return Err(directory_read_error(target));
             }
             // A line window (or an explicit ask) gets `NNN| ` numbered lines,
             // so grep_files hits and edit_file_lines agree on the numbers
@@ -375,7 +375,7 @@ pub(super) async fn dispatch_tool(
             let query = field_str(&call.arguments, "query").unwrap_or("");
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
-                return Err("target is a directory".to_string());
+                return Err(directory_read_error(target));
             }
             let content =
                 analyze_original_file(state, &inode, query, max_chars, chat_model_id).await?;

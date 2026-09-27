@@ -36,7 +36,7 @@ yt-dlp 系の別名引数の整理、その他のツールへの description 付
 | # | 内容 | 原因 | 状態 |
 | --- | --- | --- | --- |
 | 1 | `write_file_destination` で書き込み先を決める (完全 path / フォルダ + filename / filename だけは拒否)。提案時に解決済み path を pending に書き戻し、承認後も同じ関数を通す | 1・3 | ✅ |
-| 2 | エラー文: `write_file` のフォルダ指定・引数なし・既存ファイル未読、`read_file` / `open_original_file` / 編集系の「target is a directory」 | 2・3 | ⬜ |
+| 2 | エラー文: `write_file` のフォルダ指定・引数なし・既存ファイル未読、`read_file` / `open_original_file` / 編集系の「target is a directory」 | 2・3 | ✅ |
 | 3 | スキーマ: `write_file` の description と `target` 必須化・`filename` を外す、`move_file` の `destination` / `new_name` に description | 1 | ⬜ |
 | 4 | 繰り返し失敗ガード: 本文を署名から外す・拒否文に前回のエラー・実行された操作で数え直し。親と子で共有 | 4 | ⬜ |
 | 5 | 最終回答前の差し戻し (失敗したままのファイル操作・未完了の作業リスト)、1 ターン 1 回 | 5 | ⬜ |

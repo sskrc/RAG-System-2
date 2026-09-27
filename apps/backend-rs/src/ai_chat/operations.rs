@@ -1500,4 +1500,30 @@ mod create_directory_tests {
         .unwrap();
         assert!(err.contains("完全な path"), "{err}");
     }
+
+    #[tokio::test]
+    async fn a_folder_given_as_a_file_says_what_to_send_instead() {
+        let state = state_with_bob();
+        for tool in ["read_file", "open_original_file"] {
+            let err = dispatch_tool(&state, 2000, &call(tool, json!({"target": "/bob"})), 1, "/", None, None)
+                .await
+                .err()
+                .unwrap();
+            assert!(err.contains("/bob はフォルダです") && err.contains("list_files"), "{tool}: {err}");
+        }
+        let err = dispatch_tool(
+            &state,
+            2000,
+            &call("edit_file_replace", json!({"target": "/bob", "search": "a", "replace": "b"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.contains("編集するファイルの path"), "{err}");
+        assert!(error_is_permanent(&err), "{err}");
+    }
 }

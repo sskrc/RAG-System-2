@@ -54,9 +54,18 @@ pub(super) fn edit_tool_max_file_bytes() -> u64 {
     env_positive_u64("AI_EDIT_TOOL_MAX_FILE_BYTES", 2 * 1024 * 1024)
 }
 
+/// `read_file` / `open_original_file` aimed at a folder, with where to look
+/// instead (ai-chat-write-file-args-2026-09-27.md).
+pub(super) fn directory_read_error(path: &str) -> String {
+    format!("{path} はフォルダです。中身は list_files で一覧できます。読むファイルの path を target に指定してください。")
+}
+
 pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Result<String, String> {
     if inode.kind == FileKind::Directory {
-        return Err("ディレクトリはテキスト編集できません".to_string());
+        return Err(
+            "フォルダはテキスト編集できません。編集するファイルの path を target に指定してください。"
+                .to_string(),
+        );
     }
     let max_bytes = edit_tool_max_file_bytes();
     if inode.size > max_bytes {
