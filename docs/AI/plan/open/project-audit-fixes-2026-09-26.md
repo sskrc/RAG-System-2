@@ -54,7 +54,7 @@
 | 0 | CI を通す | 2 | ✅ 2026-09-27 |
 | 1 | 能動的コンテンツの配信を 1 か所にまとめる | 5 | ✅ 2026-09-27 |
 | 2 | 「読めるなら許す」をやめる (公開ページ・共有・名前の漏えい) | 12 | ✅ 2026-09-27 |
-| 3 | run_code と AI の操作の境界 | 4 | ⬜ |
+| 3 | run_code と AI の操作の境界 | 4 | ✅ 2026-09-27 |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない (フロント) | 9 | ⬜ |
 | 5 | 共同編集・保存で文書を壊さない | 12 | ⬜ |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 9 | ⬜ |
@@ -125,10 +125,10 @@
 
 **共通部品**: ai_chat/fs_helpers.rs に `read_capped(path, cap)` (先に大きさを見て、読み込みも cap+1 で打ち切る)。
 
-- [ ] **PA-5** (critical・S) collect_outputs は `entry.file_type()` (リンクを辿らない) で通常ファイルだけを候補にし、`O_NOFOLLOW` で開いて fstat の長さで上限を判定する。シンボリックリンクと通常でないファイルは捨てた数に数える。symlink を置いた work_dir の回帰テストを足す。
-- [ ] **PA-52** (high・S) 入力ファイルは読む前に inode.size を残りの予算と比べ、読み込みも `read_capped` にする。
-- [ ] **PA-54** (medium・S) open_original_file の画像は、上限を超えたら原本を読まず、解析用の縮小画像を使う (または `read_capped` で断る)。
-- [ ] **PA-17** (high・S) AI の ffmpeg 変換は、出力先 (変換元の親) に `check_writable` を要求する。確認カードを出す前の準備段でも同じ確認をする。
+- [x] ✅ **PA-5** (critical・S) collect_outputs は `entry.file_type()` (リンクを辿らない) で通常ファイルだけを候補にし、`O_NOFOLLOW` で開いて fstat の長さで上限を判定する。シンボリックリンクと通常でないファイルは捨てた数に数える。symlink を置いた work_dir の回帰テストを足す。 **→ 2026-09-27**: collect_outputs は DirEntry::file_type() (リンクを辿らない) で通常ファイルだけを候補にし、read_regular_file_capped が O_NOFOLLOW|O_NONBLOCK で開いて fstat で通常ファイルかと大きさを確かめ、cap+1 で読み止める。symlink・FIFO・上限超えの単体テストと、実際のサンドボックスで /etc/hostname へのリンクが集まらないことを確かめるテストを足した
+- [x] ✅ **PA-52** (high・S) 入力ファイルは読む前に inode.size を残りの予算と比べ、読み込みも `read_capped` にする。 **→ 2026-09-27**: ai_chat/fs_helpers.rs に read_capped (開いたハンドルの長さで先に断り、読み込みも cap+1 まで) を作り、collect_inputs は inode.size を残り予算と比べてから read_capped で読む
+- [x] ✅ **PA-54** (medium・S) open_original_file の画像は、上限を超えたら原本を読まず、解析用の縮小画像を使う (または `read_capped` で断る)。 **→ 2026-09-27**: open_original_file の画像は read_capped で読み、64 MiB (か AI_CHAT_DIRECT_IMAGE_MAX_BYTES の大きい方) を超えるものは読まずに断る (縮小コピーを指定するよう案内)。縮小画像を作る部品は既存に無く、全部読まずに作れないので断る形にした
+- [x] ✅ **PA-17** (high・S) AI の ffmpeg 変換は、出力先 (変換元の親) に `check_writable` を要求する。確認カードを出す前の準備段でも同じ確認をする。 **→ 2026-09-27**: ensure_conversion_output_writable (変換元の親に check_writable) を作り、確認カードを出す前 (tools.rs) と実行時 (operations.rs) の両方で呼ぶ。テスト 1 本
 
 AI チャットの削除で親を確かめていない件は、段 6 の PA-8 で直す。
 

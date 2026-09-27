@@ -195,6 +195,29 @@ pub(super) async fn execute_delete_file(
     }))
 }
 
+/// A conversion writes its result next to the source, so the source's
+/// folder has to be writable by the caller -- seeing the video is not enough
+/// (the Web `/convert` endpoint asks the same). Checked when the confirmation
+/// card is prepared and again when it is executed.
+pub(super) async fn ensure_conversion_output_writable(
+    state: &ApiState,
+    uid: u32,
+    source: &str,
+) -> Result<Arc<Inode>, String> {
+    let inode = resolve_inode_by_path(state, source, uid).await?;
+    let parent = state
+        .metadata
+        .get_inode(inode.parent_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("{source} の親フォルダが見つかりません"))?;
+    if !check_writable(state, &parent, uid) {
+        return Err(format!(
+            "{source} の変換結果を保存するフォルダに書き込み権限がありません"
+        ));
+    }
+    Ok(inode)
+}
+
 pub(super) async fn execute_ffmpeg_operation(
     state: &Arc<ApiState>,
     uid: u32,
@@ -226,7 +249,7 @@ pub(super) async fn execute_ffmpeg_operation(
     let ffmpeg_options = ffmpeg_options_from_args(args);
     let mut jobs = Vec::new();
     for source in sources {
-        let inode = resolve_inode_by_path(state, &source, uid).await?;
+        let inode = ensure_conversion_output_writable(state, uid, &source).await?;
         if inode.kind == FileKind::Directory {
             return Err(
                 "ffmpeg source はファイル path を指定してください。ディレクトリは変換できません"
@@ -908,5 +931,33 @@ pub(super) async fn execute_pending_operation(
         "mcp_call" => execute_mcp_operation(operation).await,
         "code_sandbox_save" => execute_code_sandbox_save(state, uid, operation).await,
         _ => Err(format!("unsupported operation kind: {kind}")),
+    }
+}
+
+#[cfg(test)]
+mod conversion_output_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    #[tokio::test]
+    async fn converting_needs_write_access_to_the_folder_the_result_lands_in() {
+        let state = test_state();
+        // bob's folder is readable by everyone; the video in it too.
+        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
+        let mut video = make_inode(3, 2, "clip.mp4", FileKind::File, 2000);
+        video.acl.entries.insert("*".into(), vec![Permission::Read]);
+        for inode in [folder, video] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+        }
+        let err = ensure_conversion_output_writable(&state, 1000, "/bob/clip.mp4")
+            .await
+            .unwrap_err();
+        assert!(err.contains("書き込み権限"), "{err}");
+        assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
     }
 }

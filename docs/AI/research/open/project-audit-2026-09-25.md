@@ -16,9 +16,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 3 | 電子書籍ビューアの保存型 XSS (PA-153)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 50 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 131 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| critical | 2 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 48 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 130 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
 severity の基準:
@@ -46,7 +46,6 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 | ID | 変更 | 要点 |
 | --- | --- | --- |
-| PA-52 | medium → high | run_code を有効にすると、巨大な入力 1 つで FUSE ごとバックエンドが落ちる |
 | PA-76 | medium → high | gdrive の root を絞った構成でも、別名 `root` でマイドライブ全体を全員が読み書きできる |
 | PA-166 | medium → high | 完了メッセージの案内どおりにすると、次の再セットアップで全員がログインできなくなる |
 | PA-221 | medium → high | PSD のクリッピングはごく普通に使われ、普通のファイルで表示が崩れる |
@@ -133,17 +132,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 ---
 
-## critical (3 件)
-
-### PA-5. run_code サンドボックスが残したシンボリックリンクを収集時に root で辿り、ホスト任意ファイルを読み出せる
-
-場所: [code_sandbox.rs:389](../../../../apps/backend-rs/src/common/code_sandbox.rs#L389)
-
-run_code の実行ディレクトリ (work_dir) は 0o777 で作られ (set_world_writable, 254行)、`--volume {work_dir}:/workspace` として **読み書き可能** でコンテナにマウントされる (313行、:ro なし)。コンテナは `--read-only` でルート FS は読み取り専用だが、この bind mount だけは書ける。実行終了後、collect_outputs はこのディレクトリをホスト側 (バックエンドは root で稼働) で走査し、`path.is_file()` (389行)・`path.metadata()` (412行)・`std::fs::read(&path)` (417行) で残ったファイルを読み戻して添付として返す。この3つはいずれもシンボリックリンクを **辿る** API で、symlink_metadata / O_NOFOLLOW / canonicalize によるガードは一切ない (grep で0件)。したがってコンテナ内で `os.symlink('/etc/rag-system/backend.env', 'x.txt')` のようにリンクを1本作るだけで、収集時にホストの実ファイルが root 権限で読まれ、その中身が会話添付として攻撃者 (=run_code を使えるチャット利用者) に返る。安全境界の要である『storage そのものは見えない』(20-21行のドックコメント) と PR の『緩める口は用意していない』が破れる。
-
-**起きること**: code_sandbox_enabled が有効なインスタンスで、任意の認証済みユーザーがチャットから run_code に `import os; os.symlink('/etc/rag-system/backend.env','out.txt')` を実行させる → 収集フェーズで work_dir/out.txt が /etc/rag-system/backend.env を指すため std::fs::read が root でホストの backend.env を読む → FS_INTERNAL_API_TOKEN (uid を選べる万能鍵)・cookie 署名鍵・OIDC secret 等が out.txt 添付として返る。同様に SQLite DB や TLS 秘密鍵など root が読めるホスト上の任意ファイル (他ユーザー全員のデータを含む) を読み出せる。8MB 超は捨てられるが (413行) 秘密ファイルはいずれも小さい。
-
-**補足**: run_code は既定で無効。管理画面で有効にした時点で一般ユーザー全員が使える。rag-backend.service に User= が無く、収集処理は root で動く。
+## critical (2 件)
 
 ### PA-153. MOBI / AZW / AZW3 / FB2 のプレビュー (foliate-js) で本文のスクリプトがアプリと同じオリジンで動く (保存型 XSS、共有リンク経由でも可)
 
@@ -166,7 +155,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (50 件)
+## high (48 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -253,18 +242,6 @@ Config::load_from_env は FS_AUTH_ENABLED を `s.parse::<bool>()` で読む。Ru
 `Config::load_from_env` は文字列設定の多くを `std::env::var(..).ok()` のまま読むので、空文字の環境変数も `Some("")` になる (例: 717 行 `external_services`)。`Config::overlay` は null 以外をすべて「env が勝つ」値として DB に重ね (837-841 行、空文字の例外は mount_point だけ)、main.rs:350 がその結果を設定 DB に保存する。一方 async-setup.sh の `write_backend_env` は、表に `b` が付いた設定を既定値込みで全部 backend.env に書く。`FS_EXTERNAL_SERVICES|cb||` は `FS_EXTERNAL_SERVICES=''` として出力される。このため、管理画面で保存した `external_services` は再起動のたびに空文字で消える。空文字をフロントは既定値 (enabled: true) として扱う。同じ理由で `FS_ALLOW_PUBLISHING=true` / `FS_ALLOW_SHARING=true` / `FS_AI_CHAT_FULL_ACCESS_ENABLED=true` など既定値が書かれる真偽値も、管理画面で false にしても再起動で true に戻る。W-25 の修正は「env を書いた人の意図だけを重ねる」前提だったが、env は既定値付きで自動生成されるので、この前提が成り立っていない。
 
 **起きること**: 閉域網やプライバシーのために、管理者が管理画面で外部サービスを {"enabled":false} にする (または公開リンクを無効にする)。その後バックエンドを再起動 (デプロイやホスト再起動) する → `FS_EXTERNAL_SERVICES=''` が overlay で DB 値を上書きして保存され、`/public/config/shell` が "" を返す → normalizeExternalServices が DEFAULT (enabled: true) にする → PlantUML のソース・draw.io の XML・写真の座標が再び plantuml.com / embed.diagrams.net / OSM へ送られる。管理者には何も通知されない。公開リンクの許可も同じ経路で黙って有効に戻る。
-
-### PA-17. AI の ffmpeg_convert が出力先ディレクトリの書き込み権を確認しない
-
-場所: [operations.rs:264](../../../../apps/backend-rs/src/ai_chat/operations.rs#L264) / [ffmpeg_worker.rs:435](../../../../apps/backend-rs/src/workers/ffmpeg_worker.rs#L435)
-
-AI チャット経由の ffmpeg 変換は、変換元ファイルが見えるかどうかしか確認していない。変換結果は変換元の親ディレクトリ (inode.parent_id) に save_to_storage=true で保存されるのに、その親ディレクトリに書き込めるかを確認していない。Web の変換 API (api/convert.rs) は保存前に check_writable(parent) を呼んでいる。保存処理 (ffmpeg_worker::register_to_vfs) の側にも権限チェックは無い。
-
-**起きること**: alice は /bob/video.mp4 を読めるが /bob には書き込めない (bob が読み取り ACL だけを付けた、または "*": Read の共有フォルダ)。alice がチャットで「/bob/video.mp4 を webm に変換して」と頼み、承認する。するとバックエンドが /bob/video_<uuid>.webm を作る。alice は書き込み権の無い他人のディレクトリにファイルを作れ、変換を繰り返せば容量も埋められる。
-
-(同じ問題を [ffmpeg_worker.rs:435](../../../../apps/backend-rs/src/workers/ffmpeg_worker.rs#L435) の側からも確認した: AI チャットの ffmpeg 変換で、書き込み権限のないディレクトリにファイルを作れる)
-
-**補足**: 新しいファイルを作れるだけで、既存ファイルの上書きはできない。Web の /convert とアップスケールは書き込み権限を確かめている。
 
 ### PA-18. 写真の人物名一覧が他ユーザーの分まで AI に出る (photo_people / photo_search の人物解決)
 
@@ -574,14 +551,6 @@ Settings は表示時に必ず getRuntimeConfig() (GET /api/fs/config → /api/v
 
 **起きること**: OIDC でログインした一般ユーザーがサイドバーの『設定』を開く → GET /api/fs/config が 403 (Admin privileges required) → catch で setConfig(null) → 389 行の `if (!config) return <div>…load_error…</div>` で画面全体がエラー文言だけになる。ライト/ダークの切り替え、言語切り替え、隠しファイル表示、SMB アクセスの有効化 (パスワード同期) が一切できない。無認証 dev は全員管理者なので気づかない。
 
-### PA-52. run_code の入力ファイルをサイズ上限チェック前に全量メモリ読みしバックエンドを OOM させられる (再検証で medium → high)
-
-場所: [run_code.rs:46](../../../../apps/backend-rs/src/ai_chat/run_code.rs#L46)
-
-collect_inputs は input_files の各対象について `fs::read(&path).await` で **ファイル全体を先にメモリへ読み込んでから** (46行)、その後 total に加算して max_input_bytes (既定 32MB) と比較する (49-55行)。1ファイルあたりの事前サイズ確認が無いため、単一の巨大ファイル (例: 数十 GB の動画) を1つ指定するだけで、上限判定に到達する前に Vec<u8> への巨大アロケーションが走る。
-
-**再検証 (2026-09-26)**: run_code は既定で無効だが、有効にすると一般ユーザー全員が使える。input_files に数十 GB の動画を 1 つ渡すだけで、確保に失敗して abort するか OOM killer に殺され、FUSE ごとバックエンドが落ちる。モデルが普通に動画を入力に渡すだけで起きるので high に上げた。
-
 ### PA-76. gdrive: get_inode_by_uuid が root フォルダ外の任意の Drive ファイル ID を全員に読み書き・削除可能な inode として返す (再検証で medium → high)
 
 場所: [google_drive_backend.rs:334](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L334)
@@ -617,7 +586,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (131 件)
+## medium (130 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -682,12 +651,6 @@ sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾
 場所: [operations.rs:519](../../../../apps/backend-rs/src/ai_chat/operations.rs#L519)
 
 execute_yt_dlp_operation は temp_dir()/rag_ytdlp/<uuid>/ にダウンロードし、import_file でストレージへ取り込む。しかし import_file はコピー (fs::copy) で元を残す実装で、output_root を削除する処理が成功時にも失敗時にも無い。
-
-### PA-54. open_original_file が画像を上限なしで全部メモリに読む
-
-場所: [fs_helpers.rs:1073](../../../../apps/backend-rs/src/ai_chat/fs_helpers.rs#L1073)
-
-read 系ツールには、巨大ファイルでメモリを使い切らないよう read_tool_max_file_bytes (16MB) の上限があり、コメントでもその意図を説明している。ところが analyze_original_file の画像分岐 (tif/tiff/heic/png…) は fs::read(&path) で全体を読む。
 
 ### PA-55. 写真検索の resolved_people が可視性を見ずに他人の人物名・別名を返す
 

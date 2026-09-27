@@ -383,10 +383,14 @@ fn collect_outputs(
     let Ok(entries) = std::fs::read_dir(work_dir) else {
         return (Vec::new(), 0);
     };
+    // The run could write anything into this directory -- including a
+    // symlink to a host file -- and collection runs as the backend's user
+    // (root). `file_type()` does not follow links, so only regular files are
+    // considered; `read_regular_file_capped` re-checks on the opened handle.
     let mut files: Vec<PathBuf> = entries
         .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .collect();
     files.sort();
 
@@ -409,20 +413,49 @@ fn collect_outputs(
             dropped += 1;
             continue;
         }
-        let size = path.metadata().map(|meta| meta.len()).unwrap_or(0);
-        if size == 0 || total.saturating_add(size) > limits.max_output_bytes {
-            dropped += 1;
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
+        let remaining = limits.max_output_bytes.saturating_sub(total);
+        let Some(bytes) = read_regular_file_capped(&path, remaining) else {
             dropped += 1;
             continue;
         };
+        if bytes.is_empty() {
+            dropped += 1;
+            continue;
+        }
         total = total.saturating_add(bytes.len() as u64);
         let mime = mime_for(&name);
         outputs.push(SandboxOutput { name, bytes, mime });
     }
     (outputs, dropped)
+}
+
+/// The file's bytes if `path` is -- at the moment it is opened, not when it
+/// was listed -- a regular file of at most `cap` bytes. `O_NOFOLLOW` refuses a
+/// symlink swapped in after the listing and `O_NONBLOCK` keeps a FIFO from
+/// hanging the open; the length is taken from the open handle and the read
+/// itself stops at `cap + 1`, so neither a lie nor a growing file gets past it.
+#[cfg(unix)]
+fn read_regular_file_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > cap {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(cap.saturating_add(1)).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= cap).then_some(bytes)
+}
+
+#[cfg(not(unix))]
+fn read_regular_file_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    (bytes.len() as u64 <= cap).then_some(bytes)
 }
 
 #[cfg(unix)]
@@ -487,6 +520,27 @@ mod tests {
     /// Skipped rather than failed where they are missing: a laptop without
     /// the sandbox built is not a broken build. It says so on the way past,
     /// so a green run that skipped is not mistaken for a green run that ran.
+    /// The collection side runs as root on the host: a link the run leaves
+    /// behind must come back as nothing, not as the host file it points at.
+    #[tokio::test]
+    async fn a_real_run_cannot_export_a_host_file_through_a_symlink() {
+        let limits = SandboxLimits::from_env();
+        if let Err(reason) = preflight(&limits).await {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+        let code = r#"
+import os
+os.symlink('/etc/hostname', 'hostname.txt')
+os.symlink('/etc/rag-system/backend.env', 'backend.txt')
+open('ok.txt', 'w').write('fine')
+"#;
+        let run = run_python(code, &[], &limits).await.expect("run");
+        assert!(run.succeeded(), "stderr: {}", run.stderr);
+        let names: Vec<_> = run.outputs.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, vec!["ok.txt"], "links must not be collected");
+    }
+
     #[tokio::test]
     async fn a_real_run_computes_and_draws() {
         let limits = SandboxLimits::from_env();
@@ -601,6 +655,34 @@ except OSError as error:
 
         let short = clamp_stream(b"Traceback (most recent call last)");
         assert_eq!(short, "Traceback (most recent call last)");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collection_never_follows_links_out_of_the_work_directory() {
+        let root = std::env::temp_dir().join(format!("sandbox-collect-{}", uuid::Uuid::new_v4()));
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let host_secret = root.join("backend.env");
+        std::fs::write(&host_secret, b"FS_INTERNAL_API_TOKEN=secret").unwrap();
+
+        std::os::unix::fs::symlink(&host_secret, work.join("out.txt")).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", work.join("abs.txt")).unwrap();
+        let fifo = std::ffi::CString::new(work.join("pipe.txt").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        std::fs::write(work.join("chart.png"), b"png-bytes").unwrap();
+        std::fs::write(work.join("huge.bin"), vec![0u8; 64]).unwrap();
+
+        let mut limits = SandboxLimits::from_env();
+        limits.max_output_bytes = 32;
+        let (outputs, dropped) = collect_outputs(&work, &[], &limits);
+        let names: Vec<_> = outputs.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, vec!["chart.png"]);
+        assert!(outputs.iter().all(|o| !o.bytes.starts_with(b"FS_INTERNAL")));
+        // huge.bin is over the byte budget; the links and the FIFO are not
+        // regular files and are not even candidates.
+        assert_eq!(dropped, 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -682,6 +682,10 @@ pub(super) async fn dispatch_tool(
                             .to_string(),
                     );
                 }
+                // Refuse before a confirmation card asks the user to approve
+                // something that would fail (or, before this check, succeed
+                // in someone else's folder).
+                ensure_conversion_output_writable(state, uid, source).await?;
             }
             let raw_target_format = field_str(&call.arguments, "target_format")
                 .or_else(|| field_str(&call.arguments, "format"))

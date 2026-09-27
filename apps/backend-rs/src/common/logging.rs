@@ -98,7 +98,7 @@ mod tests {
     ///   inside the sample Rust source a search-hint test matches against.
     /// - `src/ai_chat/edit_match.rs`: likewise sample Rust source, the file
     ///   the SEARCH/REPLACE matching tests run their strategies over.
-    /// - `src/common/code_sandbox.rs`: the three tests that drive a real
+    /// - `src/common/code_sandbox.rs`: the four tests that drive a real
     ///   container say so when they skip, so a green run on a machine with
     ///   no docker is not mistaken for a green run that exercised it.
     #[test]
@@ -109,7 +109,7 @@ mod tests {
             ("src/ai_chat/edit_match.rs", 5),
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/api/files.rs", 1),
-            ("src/common/code_sandbox.rs", 3),
+            ("src/common/code_sandbox.rs", 4),
             ("src/common/pe_icon.rs", 2),
         ];
 

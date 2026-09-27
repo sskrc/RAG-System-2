@@ -43,16 +43,22 @@ async fn collect_inputs(
             .get_read_path(uuid)
             .or_else(|| state.metadata.get_local_path(inode.id))
             .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
-        let bytes = fs::read(&path)
+        // The budget is checked before the read, and the read cannot exceed
+        // it: `input_files` may name any visible file, videos included.
+        let over_budget = || {
+            format!(
+                "input_files の合計が上限 ({} bytes) を超えました",
+                limits.max_input_bytes
+            )
+        };
+        let remaining = limits.max_input_bytes.saturating_sub(total);
+        if inode.size > remaining {
+            return Err(over_budget());
+        }
+        let bytes = read_capped(&path, remaining)
             .await
             .map_err(|error| format!("{target} を読めません: {error}"))?;
         total = total.saturating_add(bytes.len() as u64);
-        if total > limits.max_input_bytes {
-            return Err(format!(
-                "input_files の合計が上限 ({} bytes) を超えました",
-                limits.max_input_bytes
-            ));
-        }
         // The note below is what the model opens, so it has to say the name
         // that is actually there. Two things can move it: the runner's own
         // sanitising, and a collision with a file of the same name from

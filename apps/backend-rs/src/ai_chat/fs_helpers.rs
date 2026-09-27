@@ -9,6 +9,35 @@ pub(super) fn read_tool_max_file_bytes() -> u64 {
     env_positive_u64("AI_READ_TOOL_MAX_FILE_BYTES", 16 * 1024 * 1024)
 }
 
+/// A whole file that is at most `cap` bytes, or `Err` naming its size. The
+/// length is checked on the open handle before any allocation, and the read
+/// itself stops at `cap + 1`, so a file that is larger than it says -- or
+/// still growing -- cannot make the backend allocate more than the cap.
+/// (Reading first and comparing afterwards is how a single video handed to
+/// `run_code` could take the whole process down.)
+pub(super) async fn read_capped(path: &FsPath, cap: u64) -> Result<Vec<u8>, String> {
+    let file = fs::File::open(path).await.map_err(|e| e.to_string())?;
+    let len = file.metadata().await.map_err(|e| e.to_string())?.len();
+    let too_large = |size: u64| format!("ファイルが大きすぎます ({size} bytes、上限 {cap} bytes)");
+    if len > cap {
+        return Err(too_large(len));
+    }
+    let mut bytes = Vec::with_capacity(len as usize);
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > cap {
+        return Err(too_large(bytes.len() as u64));
+    }
+    Ok(bytes)
+}
+
+/// How much of an original image `open_original_file` will load to caption
+/// or attach it. Larger originals (RAW, huge TIFF scans) are refused rather
+/// than read whole into memory.
+const ORIGINAL_IMAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
 pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
     use std::io::Read;
     let cap = read_tool_max_file_bytes();
@@ -1089,7 +1118,10 @@ pub(super) async fn analyze_original_file(
         });
     }
     if image_exts().contains(ext.as_str()) {
-        let bytes = fs::read(&path).await.map_err(|e| e.to_string())?;
+        let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
+        let bytes = read_capped(&path, cap).await.map_err(|reason| {
+            format!("{reason}。画像の中身を見るには、縮小したコピーを指定してください")
+        })?;
         // Vision models reject application/octet-stream, so an extension
         // the table does not claim still goes out as a generic image.
         let mime = crate::common::media_types::content_type_for_name_opt(&inode.name)
@@ -1798,4 +1830,21 @@ pub(super) fn build_person_value(person: &crate::stores::photo_store::PhotoPerso
         "created_at": person.created_at,
         "updated_at": person.updated_at,
     })
+}
+
+#[cfg(test)]
+mod read_capped_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_file_over_the_cap_is_refused_before_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("read-capped-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("f.bin");
+        std::fs::write(&path, vec![7u8; 100]).unwrap();
+        assert_eq!(read_capped(&path, 100).await.unwrap().len(), 100);
+        let err = read_capped(&path, 99).await.unwrap_err();
+        assert!(err.contains("100 bytes"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
