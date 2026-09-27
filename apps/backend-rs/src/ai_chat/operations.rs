@@ -158,6 +158,63 @@ pub(super) fn directory_target(args: &Value) -> Result<&str, String> {
         .ok_or_else(|| "target is required".to_string())
 }
 
+/// The file a `write_file` call writes, as a normalized path. Used when the
+/// card is prepared and again when it is approved
+/// (ai-chat-write-file-args-2026-09-27.md).
+///
+/// `target` is the file's full path, but models read `target` + `filename`
+/// as folder + name — gemma4:e4b and qwen3.8 both try that first, and it used
+/// to fail as "target is a directory" however often it was retried. The pair
+/// means one thing, so it is taken that way. A bare `filename` on its own is
+/// not guessed at: it would land in `/`, on whatever file of that name
+/// already lives there.
+pub(super) fn write_file_destination(args: &Value) -> Result<String, String> {
+    let target = field_str_any(args, &["target", "path", "file"]);
+    let filename = field_str_any(args, &["filename", "name"]);
+    match (target, filename) {
+        (Some(target), None) => Ok(normalize_virtual_path(target)),
+        (None, Some(name)) if name.starts_with('/') => Ok(normalize_virtual_path(name)),
+        (None, Some(name)) => Err(format!(
+            "filename だけでは保存先のフォルダが分かりません。target に / から始まる完全な path を指定してください (例: /フォルダ/{name})。"
+        )),
+        (None, None) => Err(
+            "target が必要です。作成するファイルの / から始まる完全な path を target に指定してください (例: /フォルダ/memo.txt)。"
+                .to_string(),
+        ),
+        (Some(target), Some(name)) => {
+            let target = normalize_virtual_path(target);
+            if name.starts_with('/') {
+                let name = normalize_virtual_path(name);
+                if name == target || target == "/" || name.starts_with(&format!("{target}/")) {
+                    return Ok(name);
+                }
+                return Err(format!(
+                    "target ({target}) と filename ({name}) が別の場所を指しています。target に作成するファイルの完全な path だけを指定してください。"
+                ));
+            }
+            if name.contains('/') || name.contains('\\') {
+                return Err(format!(
+                    "filename にはファイル名だけを指定してください。フォルダを含めるなら target に完全な path を指定します (例: {target}/{})。",
+                    name.trim_start_matches(['/', '\\'])
+                ));
+            }
+            // The name repeated after the full path (`/a/index.html` + `index.html`).
+            if virtual_parent_and_name(&target).1 == name {
+                return Ok(target);
+            }
+            Ok(normalize_virtual_path(&format!("{target}/{name}")))
+        }
+    }
+}
+
+/// `write_file` aimed at a folder, with what to send instead.
+pub(super) fn write_file_directory_error(path: &str) -> String {
+    format!(
+        "{path} はフォルダです。target にはフォルダではなく、作成するファイルの完全な path を指定してください (例: {}/index.html)。",
+        path.trim_end_matches('/')
+    )
+}
+
 pub(super) async fn plan_create_directory(
     state: &ApiState,
     uid: u32,
@@ -1014,12 +1071,9 @@ pub(super) async fn execute_edit_operation(
             }))
         }
         "write_file" => {
-            let target = field_str_any(args, &["target", "path", "file"])
-                .or_else(|| field_str_any(args, &["filename", "name"]))
-                .ok_or_else(|| "target is required".to_string())?;
+            let normalized = write_file_destination(args)?;
             let content = field_str_any(args, &["content", "new_content", "text"]).unwrap_or("");
             let overwrite = as_bool(args.get("overwrite")).unwrap_or(false);
-            let normalized = normalize_virtual_path(target);
             let existing = match resolve_inode_by_path(state, &normalized, uid).await {
                 Ok(inode) => Some(inode),
                 Err(error) => {
@@ -1037,7 +1091,7 @@ pub(super) async fn execute_edit_operation(
                     );
                 }
                 if existing.kind == FileKind::Directory {
-                    return Err("target is a directory".to_string());
+                    return Err(write_file_directory_error(&normalized));
                 }
                 if !overwrite {
                     return Err(
@@ -1360,5 +1414,90 @@ mod create_directory_tests {
         .await
         .unwrap();
         assert!(ok.pending_operation.is_some());
+    }
+
+    #[test]
+    fn write_file_reads_folder_plus_filename_as_the_file_inside() {
+        let dest = |args: Value| write_file_destination(&args);
+        assert_eq!(dest(json!({"target": "/bob/index.html"})).unwrap(), "/bob/index.html");
+        // The shape gemma4:e4b sent 11 times (ai-chat-write-file-args-2026-09-27.md).
+        assert_eq!(
+            dest(json!({"target": "/GemmaTest", "filename": "index.html"})).unwrap(),
+            "/GemmaTest/index.html"
+        );
+        assert_eq!(
+            dest(json!({"target": "/GemmaTest/", "filename": "style.css"})).unwrap(),
+            "/GemmaTest/style.css"
+        );
+        // The full path with its own name repeated, as qwen3.8 sent it.
+        assert_eq!(
+            dest(json!({"target": "/QwenTest/index3d.html", "filename": "index3d.html"})).unwrap(),
+            "/QwenTest/index3d.html"
+        );
+        assert_eq!(
+            dest(json!({"target": "/GemmaTest", "filename": "/GemmaTest/index.html"})).unwrap(),
+            "/GemmaTest/index.html"
+        );
+        assert_eq!(dest(json!({"filename": "/a/b.txt"})).unwrap(), "/a/b.txt");
+
+        // A bare name alone would have been `/index.html`, an unrelated file.
+        let err = dest(json!({"filename": "index.html"})).unwrap_err();
+        assert!(err.contains("target") && err.contains("index.html"), "{err}");
+        assert!(dest(json!({"content": "x"})).unwrap_err().contains("target"));
+        assert!(dest(json!({"target": "/a", "filename": "/b/c.txt"})).is_err());
+        assert!(dest(json!({"target": "/a", "filename": "css/site.css"})).is_err());
+        assert!(dest(json!({"target": "/a", "filename": "../etc/passwd"})).is_err());
+    }
+
+    #[tokio::test]
+    async fn write_file_card_carries_the_resolved_path() {
+        let state = state_with_bob();
+        let proposed = dispatch_tool(
+            &state,
+            2000,
+            &call(
+                "write_file",
+                json!({"target": "/bob", "filename": "index.html", "content": "<p>x</p>", "overwrite": true}),
+            ),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let pending = proposed.pending_operation.expect("pending");
+        assert_eq!(pending["arguments"]["target"], "/bob/index.html");
+        assert!(pending["arguments"].get("filename").is_none(), "{pending}");
+        assert!(proposed.content.contains("/bob/index.html"), "{}", proposed.content);
+
+        let err = dispatch_tool(
+            &state,
+            2000,
+            &call("write_file", json!({"target": "/bob", "content": "x"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.contains("フォルダです") && err.contains("/bob/index.html"), "{err}");
+
+        // Not `/notes.txt`: a bare name is refused before anything is looked up.
+        let err = dispatch_tool(
+            &state,
+            2000,
+            &call("write_file", json!({"filename": "notes.txt", "content": "x"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.contains("完全な path"), "{err}");
     }
 }

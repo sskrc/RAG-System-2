@@ -499,10 +499,7 @@ pub(super) async fn dispatch_tool(
             ))
         }
         "write_file" => {
-            let target = field_str_any(&call.arguments, &["target", "path", "file"])
-                .or_else(|| field_str_any(&call.arguments, &["filename", "name"]))
-                .ok_or_else(|| "target or filename is required".to_string())?;
-            let normalized_target = normalize_virtual_path(target);
+            let normalized_target = write_file_destination(&call.arguments)?;
             let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
             let existing = match resolve_inode_by_path(state, &normalized_target, uid).await {
                 Ok(inode) => Some(inode),
@@ -517,7 +514,7 @@ pub(super) async fn dispatch_tool(
             let mut existing_text = String::new();
             if let Some(inode) = existing.as_ref() {
                 if inode.kind == FileKind::Directory {
-                    return Err("target is a directory".to_string());
+                    return Err(write_file_directory_error(&normalized_target));
                 }
                 if !overwrite {
                     return Err(
@@ -527,7 +524,13 @@ pub(super) async fn dispatch_tool(
                 }
                 let current = read_edit_text_for_inode(state, inode.as_ref())?;
                 expected_sha256 = sha256_text(&current);
-                verify_read_before_edit(uid, &normalized_target, &expected_sha256)?;
+                verify_read_before_edit(uid, &normalized_target, &expected_sha256).map_err(
+                    |error| {
+                        format!(
+                            "{normalized_target} は既にあるファイルです。{error} 新しいファイルを作るつもりなら、まだ無い path を target に指定してください。"
+                        )
+                    },
+                )?;
                 existing_text = current;
             } else {
                 // A new file: check the folder it goes into now, as the
@@ -555,10 +558,19 @@ pub(super) async fn dispatch_tool(
                 .unwrap_or("")
                 .to_string();
             let (parent, name) = virtual_parent_and_name(&normalized_target);
-            let summary = format!("ファイルを書き込みます: {target}");
+            let summary = format!("ファイルを書き込みます: {normalized_target}");
+            // The approval writes where this card says, whichever argument
+            // shape the model used.
+            let mut arguments = call.arguments.clone();
+            if let Some(object) = arguments.as_object_mut() {
+                for alias in ["path", "file", "filename", "name"] {
+                    object.remove(alias);
+                }
+                object.insert("target".to_string(), json!(normalized_target));
+            }
             let mut pending = pending_operation(
                 "write_file",
-                call.arguments.clone(),
+                arguments,
                 normalize_virtual_path(&parent),
                 name.clone(),
                 summary.clone(),
