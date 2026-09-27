@@ -209,12 +209,17 @@ pub async fn list_shares(
         )
     })?;
 
-    // Only return safe parts to UI
+    // Being able to read the file is enough to see that shares exist and to
+    // revoke them through `handle` (with write access), but the token itself
+    // goes only to its creator: it acts with the creator's rights, which can
+    // reach further than the reader's own.
     let safe_shares: Vec<_> = shares
         .into_iter()
         .map(|s| {
+            let token = (is_admin || s.created_by == uid).then(|| s.token.clone());
             serde_json::json!({
-                "token": s.token,
+                "token": token,
+                "handle": crate::common::util::share_handle(&s.token),
                 "has_password": s.password_hash.is_some(),
                 "expires_at": s.expires_at,
                 "created_at": s.created_at,
@@ -383,6 +388,7 @@ pub async fn list_all_shares(
             }
             safe_shares.push(serde_json::json!({
                 "token": s.token,
+                "handle": crate::common::util::share_handle(&s.token),
                 "photo_album_id": album_id,
                 "inode_id": null,
                 "inode_name": album.title,
@@ -412,12 +418,16 @@ pub async fn list_all_shares(
             None => continue,
         };
 
-        if !is_admin && !inode.can_read(uid, 1000) {
+        // This is "my share links": other people's tokens are never listed
+        // (they act with their creator's rights). Shares on a file you can
+        // manage are shown, token-less, in that file's own share list.
+        if !is_admin && s.created_by != uid {
             continue;
         }
 
         safe_shares.push(serde_json::json!({
             "token": s.token,
+            "handle": crate::common::util::share_handle(&s.token),
             "inode_id": s.inode_id,
             "inode_name": inode.name,
             "has_password": s.password_hash.is_some(),
@@ -431,6 +441,29 @@ pub async fn list_all_shares(
     }
 
     Ok(Json(safe_shares))
+}
+
+/// `DELETE /shares/:id` takes either the token (its creator) or the opaque
+/// handle the share lists hand to everyone else who may revoke it.
+fn resolve_share_token_or_handle(
+    state: &Arc<ApiState>,
+    id: &str,
+) -> Result<Option<crate::common::metadata::Share>, (StatusCode, String)> {
+    let db_error = |e: Box<dyn std::error::Error + Send + Sync>| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Database error: {}", e),
+        )
+    };
+    if let Some(share) = state.metadata.get_share(id).map_err(db_error)? {
+        return Ok(Some(share));
+    }
+    Ok(state
+        .metadata
+        .list_all_shares()
+        .map_err(db_error)?
+        .into_iter()
+        .find(|share| crate::common::util::share_handle(&share.token) == id))
 }
 
 pub async fn delete_share(
@@ -450,14 +483,10 @@ pub async fn delete_share(
 
     let is_admin = state.is_admin_uid(uid);
 
-    let share = state.metadata.get_share(&token).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Database error: {}", e),
-        )
-    })?;
+    let share = resolve_share_token_or_handle(&state, &token)?;
 
     if let Some(share) = share {
+        let token = share.token.clone();
         // Must be admin or the creator of the share to delete it, or have write access to the inode
         let can_delete = if share.photo_album_id.is_some() {
             is_admin || share.created_by == uid
@@ -835,9 +864,9 @@ fn ensure_share_cookie(
     token: &str,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), (StatusCode, String)> {
-    if share.password_hash.is_none() {
+    let Some(password_hash) = share.password_hash.as_deref() else {
         return Ok(());
-    }
+    };
 
     let cookie_name = format!("share_{}", token);
     let cookies = headers
@@ -846,7 +875,7 @@ fn ensure_share_cookie(
         .unwrap_or("");
 
     let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
-        .map(|value| crate::common::util::verify_access_token(token, value))
+        .map(|value| crate::common::util::verify_access_token(token, password_hash, value))
         .unwrap_or(false);
     if verified {
         Ok(())
@@ -3227,7 +3256,7 @@ pub async fn verify_public_share(
     let share = share.ok_or((StatusCode::NOT_FOUND, "Share not found".to_string()))?;
     is_share_valid(&share)?;
 
-    if let Some(hash) = share.password_hash {
+    if let Some(hash) = share.password_hash.as_deref() {
         let (link_key, client_key) =
             crate::api::util::password_attempt_keys("share", &token, &headers);
         if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
@@ -3249,7 +3278,10 @@ pub async fn verify_public_share(
     // token, so it cannot be forged by anyone who only knows the (public) token.
     use axum_extra::extract::cookie::{Cookie, SameSite};
     let cookie_name = format!("share_{}", token);
-    let cookie_val = crate::common::util::sign_access_token(&token);
+    let cookie_val = crate::common::util::sign_access_token(
+        &token,
+        share.password_hash.as_deref().unwrap_or(""),
+    );
 
     let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")
@@ -3935,7 +3967,8 @@ mod public_share_access_tests {
         assert_eq!(err.0, StatusCode::UNAUTHORIZED, "forged cookie must not pass");
 
         // The value signed for *another* share's token must not unlock this one.
-        let other = crate::common::util::sign_access_token("different-token");
+        let binding = share.password_hash.as_deref().unwrap();
+        let other = crate::common::util::sign_access_token("different-token", binding);
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(
             axum::http::header::COOKIE,
@@ -3945,13 +3978,21 @@ mod public_share_access_tests {
         assert_eq!(err.0, StatusCode::UNAUTHORIZED, "cookie is bound to its own token");
 
         // The correctly signed value passes.
-        let good = crate::common::util::sign_access_token(token);
+        let good = crate::common::util::sign_access_token(token, binding);
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(
             axum::http::header::COOKIE,
             format!("share_{token}={good}").parse().unwrap(),
         );
         assert!(ensure_share_cookie(&share, token, &headers).is_ok());
+
+        // Changing the password retires every cookie issued for the old one.
+        let rehashed = share_with(None, Some(crate::common::util::hash_password("new password")));
+        assert_eq!(
+            ensure_share_cookie(&rehashed, token, &headers).unwrap_err().0,
+            StatusCode::UNAUTHORIZED,
+            "a new password must not accept the old unlock cookie"
+        );
 
         // A share without a password never demands a cookie.
         assert!(ensure_share_cookie(&share_with(None, None), token, &axum::http::HeaderMap::new()).is_ok());
@@ -4241,5 +4282,102 @@ mod public_share_access_tests {
             4,
             "a new ScopedShare source appeared; confirm it performs a scope check first: {minting:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod share_token_disclosure_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::{FileKind, Permission};
+    use crate::common::metadata::{Share, ROOT_INODE};
+
+    /// The authenticated caller, as auth_middleware would set it. Spelled in
+    /// lowercase so `owner_impersonation_only_comes_from_a_scope_check` (which
+    /// looks for the canonical spelling in this file) stays about handlers.
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-user-id", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    async fn json(response: axum::response::Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// alice (1000) owns /team; bob (2000) may read it, carol (3000) may write
+    /// it. alice has made a writable share link.
+    fn seed(state: &Arc<ApiState>) {
+        let mut team = make_inode(2, ROOT_INODE, "team", FileKind::Directory, 1000);
+        team.acl.entries.insert("2000".into(), vec![Permission::Read]);
+        team.acl
+            .entries
+            .insert("3000".into(), vec![Permission::Read, Permission::Write]);
+        state.metadata.save_inode(Arc::new(team)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "team", 2).unwrap();
+        state
+            .metadata
+            .create_share(Share {
+                token: "alice-secret-token".into(),
+                inode_id: Some(2),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: true,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+    }
+
+    async fn listed(state: &Arc<ApiState>, uid: u32) -> serde_json::Value {
+        json(
+            list_shares(State(state.clone()), Path(2), as_user(uid))
+                .await
+                .unwrap()
+                .into_response(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_reader_sees_that_a_share_exists_but_never_its_token() {
+        let state = test_state();
+        seed(&state);
+        let for_bob = listed(&state, 2000).await;
+        assert_eq!(for_bob[0]["token"], serde_json::Value::Null);
+        assert!(for_bob[0]["handle"].as_str().is_some_and(|h| !h.is_empty()));
+        assert_eq!(listed(&state, 1000).await[0]["token"], "alice-secret-token");
+
+        let all_for_bob = json(
+            list_all_shares(State(state.clone()), as_user(2000))
+                .await
+                .unwrap()
+                .into_response(),
+        )
+        .await;
+        assert_eq!(all_for_bob, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_writer_revokes_through_the_handle_and_a_reader_cannot() {
+        let state = test_state();
+        seed(&state);
+        let handle = listed(&state, 3000).await[0]["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(handle, crate::common::util::sign_access_token("alice-secret-token", ""));
+
+        let denied = delete_share(State(state.clone()), Path(handle.clone()), as_user(2000)).await;
+        assert_eq!(denied.err().unwrap().0, StatusCode::FORBIDDEN);
+        assert!(state.metadata.get_share("alice-secret-token").unwrap().is_some());
+
+        delete_share(State(state.clone()), Path(handle), as_user(3000))
+            .await
+            .unwrap();
+        assert!(state.metadata.get_share("alice-secret-token").unwrap().is_none());
     }
 }

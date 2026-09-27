@@ -152,21 +152,43 @@ fn cookie_signing_secret() -> &'static [u8] {
     })
 }
 
-/// Produce an unforgeable verification marker bound to a share/page token.
-/// A client that never learned the password cannot compute this value because
-/// it does not know the server secret.
-pub fn sign_access_token(token: &str) -> String {
+/// Produce an unforgeable verification marker bound to a share/page token
+/// and to its current password (`binding` is the stored password hash). A
+/// client that never learned the password cannot compute this value because
+/// it does not know the server secret, and changing the password changes the
+/// hash, so every marker issued for the old one stops verifying.
+pub fn sign_access_token(token: &str, binding: &str) -> String {
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
     let mut mac = Hmac::<Sha256>::new_from_slice(cookie_signing_secret())
         .expect("HMAC accepts keys of any length");
     mac.update(token.as_bytes());
+    mac.update(b"\0");
+    mac.update(binding.as_bytes());
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// Verify a marker previously issued by [`sign_access_token`] for `token`.
-pub fn verify_access_token(token: &str, provided: &str) -> bool {
-    constant_time_eq(sign_access_token(token).as_bytes(), provided.as_bytes())
+/// Opaque, stable handle for a share whose token the caller must not see.
+/// The token *is* the share -- whoever holds it acts with its creator's
+/// rights -- so people who may revoke a share without owning it (the file's
+/// owner or writers) get this instead. The message is domain-separated so it
+/// is never equal to the unlock marker [`sign_access_token`] makes.
+pub fn share_handle(token: &str) -> String {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    let mut mac = Hmac::<Sha256>::new_from_slice(cookie_signing_secret())
+        .expect("HMAC accepts keys of any length");
+    mac.update(b"share-handle\0");
+    mac.update(token.as_bytes());
+    let mut hex = hex::encode(mac.finalize().into_bytes());
+    hex.truncate(32);
+    hex
+}
+
+/// Verify a marker previously issued by [`sign_access_token`] for `token`
+/// under the same `binding`.
+pub fn verify_access_token(token: &str, binding: &str, provided: &str) -> bool {
+    constant_time_eq(sign_access_token(token, binding).as_bytes(), provided.as_bytes())
 }
 
 /// JSON text that is safe to paste inside an inline `<script>` element.

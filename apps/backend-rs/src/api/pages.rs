@@ -8,7 +8,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::api::util::{check_visible, extract_uid};
+use crate::api::util::{check_visible, check_writable, extract_uid};
 use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
 use axum_extra::extract::cookie::{Cookie, SameSite};
@@ -116,12 +116,25 @@ pub async fn publish_page(
         }
     };
 
-    if !check_visible(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Read permission required").into_response();
+    // Publishing hands the tree to anonymous readers, so it takes the same
+    // right as creating a share link: write access to the target itself.
+    // Being able to *see* it is not enough -- a directory is visible to anyone
+    // with something visible below it (ROOT, other users' homes).
+    if !check_writable(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Write permission required").into_response();
     }
 
     let normalized_slug = payload.slug.trim().to_string();
     match state.metadata.get_page(&normalized_slug) {
+        // Re-publishing replaces owner, password and expiry, so only the
+        // current owner (or an admin) may do it.
+        Ok(Some(existing)) if existing.owner_uid != uid && !state.is_admin_uid(uid) => {
+            return (
+                StatusCode::CONFLICT,
+                format!("Slug '{}' is already used", normalized_slug),
+            )
+                .into_response()
+        }
         Ok(Some(existing)) if existing.inode_id != payload.inode_id => {
             return (
                 StatusCode::CONFLICT,
@@ -241,15 +254,21 @@ pub struct ListQuery {
 }
 
 pub async fn list_pages(
+    headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
     Query(q): Query<ListQuery>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
         return Json(Vec::<PageListItem>::new()).into_response();
     }
+    let uid = extract_uid(&headers);
+    let is_admin = state.is_admin_uid(uid);
 
     match state.metadata.list_pages() {
         Ok(mut list) => {
+            if !is_admin {
+                list.retain(|p| p.owner_uid == uid);
+            }
             if let Some(target) = q.inode_id {
                 list.retain(|p| p.inode_id == target);
             }
@@ -316,9 +335,13 @@ pub async fn serve_page(
         return (status, msg).into_response();
     }
 
-    // Resolve inode
+    // Everything below is served anonymously *as the page's owner*, the way a
+    // share link acts as its creator: each step, the index and the listing
+    // must be visible to them, and a page whose owner lost access serves
+    // nothing.
+    let owner = page.owner_uid;
     let mut current_inode = match state.metadata.get_inode(page.inode_id) {
-        Ok(Some(i)) => i,
+        Ok(Some(i)) if check_visible(&state, &i, owner) => i,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
 
@@ -327,7 +350,7 @@ pub async fn serve_page(
         for segment in remaining.iter() {
             let next = match state.metadata.lookup(current_inode.id, segment) {
                 Ok(Some(child_id)) => match state.metadata.get_inode(child_id) {
-                    Ok(Some(child)) => child,
+                    Ok(Some(child)) if check_visible(&state, &child, owner) => child,
                     _ => return StatusCode::NOT_FOUND.into_response(),
                 },
                 _ => return StatusCode::NOT_FOUND.into_response(),
@@ -355,6 +378,9 @@ pub async fn serve_page(
         for name in index_candidates.iter() {
             if let Ok(Some(child_ino)) = state.metadata.lookup(current_inode.id, name) {
                 if let Ok(Some(child)) = state.metadata.get_inode(child_ino) {
+                    if !check_visible(&state, &child, owner) {
+                        continue;
+                    }
                     if let Some(uuid) = &child.file_uuid {
                         if let Some(path) = state.storage.get_read_path(uuid) {
                             let mime =
@@ -382,6 +408,7 @@ pub async fn serve_page(
             .get_children_metadata(current_inode.id)
             .unwrap_or_default()
             .into_iter()
+            .filter(|child| check_visible(&state, child, owner))
             .map(|child| {
                 (
                     child.name.clone(),
@@ -485,7 +512,7 @@ pub async fn verify_public_page(
         return (StatusCode::GONE, "Published page has expired").into_response();
     }
 
-    if let Some(hash) = page.password_hash {
+    if let Some(hash) = page.password_hash.as_deref() {
         let (link_key, client_key) =
             crate::api::util::password_attempt_keys("page", &slug, &headers);
         if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
@@ -505,7 +532,10 @@ pub async fn verify_public_page(
     }
 
     let cookie_name = format!("page_{}", slug);
-    let cookie_val = crate::common::util::sign_access_token(&slug);
+    let cookie_val = crate::common::util::sign_access_token(
+        &slug,
+        page.password_hash.as_deref().unwrap_or(""),
+    );
     let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")
         .http_only(true)
@@ -530,7 +560,7 @@ fn ensure_page_authorized(
         return Err((StatusCode::GONE, "Published page has expired".to_string()));
     }
 
-    if page.password_hash.is_some() {
+    if let Some(password_hash) = page.password_hash.as_deref() {
         let cookie_name = format!("page_{}", slug);
         let cookies = headers
             .get(axum::http::header::COOKIE)
@@ -538,7 +568,7 @@ fn ensure_page_authorized(
             .unwrap_or("");
 
         let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
-            .map(|value| crate::common::util::verify_access_token(slug, value))
+            .map(|value| crate::common::util::verify_access_token(slug, password_hash, value))
             .unwrap_or(false);
 
         if !verified {
@@ -641,6 +671,131 @@ fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::{FileKind, Permission};
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// ```text
+    /// root -> alice(2, 1000) -> site(3, 1000) -> index-less
+    ///      -> bob(4, 2000)   -> private(5, 2000) -> tax.pdf(6, 2000)
+    ///                        -> for-alice(7, 2000, alice: Read)
+    ///      -> team(8, 2000, *: Read+Write) -> bob-only(9, 2000)
+    /// ```
+    fn seed(state: &Arc<ApiState>) {
+        for (id, parent, name, kind, uid, grant) in [
+            (2u64, ROOT_INODE, "alice", FileKind::Directory, 1000u32, None),
+            (3, 2, "site", FileKind::Directory, 1000, None),
+            (4, ROOT_INODE, "bob", FileKind::Directory, 2000, None),
+            (5, 4, "private", FileKind::Directory, 2000, None),
+            (6, 5, "tax.pdf", FileKind::File, 2000, None),
+            (7, 4, "for-alice", FileKind::Directory, 2000, Some(("1000", vec![Permission::Read]))),
+            (8, ROOT_INODE, "team", FileKind::Directory, 2000, Some(("*", vec![Permission::Read, Permission::Write]))),
+            (9, 8, "bob-only", FileKind::Directory, 2000, None),
+        ] {
+            let mut inode = make_inode(id, parent, name, kind, uid);
+            if let Some((who, perms)) = grant {
+                inode.acl.entries.insert(who.to_string(), perms);
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+    }
+
+    async fn publish(state: &Arc<ApiState>, uid: u32, slug: &str, ino: u64) -> StatusCode {
+        publish_page(
+            as_user(uid),
+            State(state.clone()),
+            Json(PublishRequest {
+                slug: slug.to_string(),
+                inode_id: ino,
+                is_dir: None,
+                password: None,
+                expires_in_seconds: None,
+            }),
+        )
+        .await
+        .into_response()
+        .status()
+    }
+
+    async fn serve(state: &Arc<ApiState>, path: &str) -> axum::response::Response {
+        serve_page(
+            State(state.clone()),
+            HeaderMap::new(),
+            OriginalUri(format!("/pages/{path}").parse().unwrap()),
+            Path(path.to_string()),
+        )
+        .await
+        .into_response()
+    }
+
+    async fn body_text(response: axum::response::Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn seeing_a_directory_is_not_enough_to_publish_it() {
+        let state = test_state();
+        seed(&state);
+        // ROOT and bob's home are visible to alice only through what she can
+        // see below them.
+        assert_eq!(publish(&state, 1000, "everything", ROOT_INODE).await, StatusCode::FORBIDDEN);
+        assert_eq!(publish(&state, 1000, "bob", 4).await, StatusCode::FORBIDDEN);
+        assert_eq!(publish(&state, 1000, "shared-to-me", 7).await, StatusCode::FORBIDDEN);
+        assert_eq!(publish(&state, 1000, "mine", 3).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn another_user_cannot_take_over_a_slug() {
+        let state = test_state();
+        seed(&state);
+        assert_eq!(publish(&state, 2000, "team", 8).await, StatusCode::OK);
+        // alice can write /team too, but re-publishing would make her the
+        // owner and drop bob's password and expiry.
+        assert_eq!(publish(&state, 1000, "team", 8).await, StatusCode::CONFLICT);
+        assert_eq!(state.metadata.get_page("team").unwrap().unwrap().owner_uid, 2000);
+        assert_eq!(publish(&state, 2000, "team", 8).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_published_directory_serves_only_what_its_owner_can_see() {
+        let state = test_state();
+        seed(&state);
+        // alice publishes /team; bob keeps a private folder inside it.
+        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+
+        let listing = serve(&state, "t/").await;
+        assert_eq!(listing.status(), StatusCode::OK);
+        assert!(!body_text(listing).await.contains("bob-only"));
+        assert_eq!(serve(&state, "t/bob-only/").await.status(), StatusCode::NOT_FOUND);
+
+        // Once alice loses access to the root, the page serves nothing.
+        let mut team = (*state.metadata.get_inode(8).unwrap().unwrap()).clone();
+        team.acl.entries.clear();
+        state.metadata.save_inode(Arc::new(team)).unwrap();
+        assert_eq!(serve(&state, "t/").await.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_page_list_shows_only_your_own_pages() {
+        let state = test_state();
+        seed(&state);
+        assert_eq!(publish(&state, 1000, "a", 3).await, StatusCode::OK);
+        assert_eq!(publish(&state, 2000, "b", 5).await, StatusCode::OK);
+        let response = list_pages(as_user(1000), State(state.clone()), Query(ListQuery { inode_id: None }))
+            .await
+            .into_response();
+        let text = body_text(response).await;
+        assert!(text.contains("\"slug\":\"a\""));
+        assert!(!text.contains("\"slug\":\"b\""));
+    }
 
     #[test]
     fn published_html_and_listings_get_the_page_sandbox() {

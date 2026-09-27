@@ -108,9 +108,9 @@
 
 **順序**: PA-152 → PA-155 → PA-51 (PA-51 は PA-152 で作り直す解錠の上に載る)。SSE の PA-21 と PA-23 は一緒に。
 
-- [ ] **PA-152** (critical・M) publish_page を `can_manage` に限る。serve_page は各段で発行者 (page.owner_uid) の `check_visible_direct` を確かめ、ディレクトリ一覧も同じ条件で絞る (shares の share_scope と同じ形)。同じ slug の再発行は元の所有者か管理者だけ。list_pages は自分のページだけ (管理者は全件)。
-- [ ] **PA-155** (critical・S) list_shares / list_all_shares は、created_by が自分の行 (管理者は全行) にだけ token を返す。他人の共有は token を伏せた要約にする。delete_share の条件とも揃える。ShareSection は token の無い行を表示できるようにする。
-- [ ] **PA-51** (medium・S) `sign_access_token(token, binding)` に束縛する値 (password_hash か発行ごとの乱数) を足し、公開ページと共有の両方で使う。Cookie に Max-Age を付ける。
+- [x] ✅ **PA-152** (critical・M) publish_page を `can_manage` に限る。serve_page は各段で発行者 (page.owner_uid) の `check_visible_direct` を確かめ、ディレクトリ一覧も同じ条件で絞る (shares の share_scope と同じ形)。同じ slug の再発行は元の所有者か管理者だけ。list_pages は自分のページだけ (管理者は全件)。 **→ 2026-09-27**: 発行は check_writable (共有リンクの作成と同じ権利)。同じ slug の再発行は元の所有者か管理者だけ (他人は 409)。serve_page は根・各段・index・一覧を発行者の check_visible で確かめ、発行者が見えなくなったページは 404。list_pages は自分のページだけ (管理者は全件)。can_manage は作らず check_writable で足りた。テスト 4 本
+- [x] ✅ **PA-155** (critical・S) list_shares / list_all_shares は、created_by が自分の行 (管理者は全行) にだけ token を返す。他人の共有は token を伏せた要約にする。delete_share の条件とも揃える。ShareSection は token の無い行を表示できるようにする。 **→ 2026-09-27**: token は作成者と管理者にだけ返し、他人の共有は token を null にして、取り消し用の不透明な handle (common/util.rs の share_handle、解錠 Cookie とは別の HMAC) を返す。delete_share は token か handle を受ける (権限は従来どおり作成者・管理者・書き込み権)。list_all_shares (ダッシュボード) は自分の共有だけ。ShareSection は handle で削除し、token の無い行はリンクを出さず「他のユーザーのリンク」と表示。テスト 2 本
+- [x] ✅ **PA-51** (medium・S) `sign_access_token(token, binding)` に束縛する値 (password_hash か発行ごとの乱数) を足し、公開ページと共有の両方で使う。Cookie に Max-Age を付ける。 **→ 2026-09-27**: sign_access_token / verify_access_token に binding (保存しているパスワードのハッシュ) を足し、公開ページと共有の両方で使う。パスワードを変えると古い解錠 Cookie は通らない (テストを足した)。Max-Age はセッション Cookie と同じく付けていない (ブラウザを閉じるまで)
 - [ ] **PA-177** (low・S) 公開共有の /metadata と写真 API に公開用の応答型 (名前・大きさ・mtime・種別・共有ルートからの相対パス) を作り、絶対パス・ACL・xattr・ino を出さない。
 - [ ] **PA-9** (high・S) PROPPATCH で `check_writable` を要求する (ゴースト可視だけのディレクトリは拒否)。名前 255B・値 64KiB・プロパティ数の上限を FUSE と揃え、serialize_xml_node の xmlns の二重宣言を直す。
 - [ ] **PA-113** (low・S) PROPFIND で xattr の dead property を出すとき、整形式の XML でなければテキストとしてエスケープする (PA-9 と同じ場所)。

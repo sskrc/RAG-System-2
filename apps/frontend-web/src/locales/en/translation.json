@@ -196,6 +196,7 @@
         "linkCreated": "Link Created!",
         "readyToShare": "Your sharing link is ready to use.",
         "shareEmptyState": "No share links created yet",
+        "shareByOtherUser": "Another user's link",
         "inheritOwner": "Inherit Owner",
         "publishWeb": "Publish as web page",
         "inheritedSharePublish": "This file is shared or published through a parent directory",

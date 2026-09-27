@@ -16,9 +16,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 4 | 電子書籍ビューアの保存型 XSS (PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 55 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 134 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| critical | 3 | 電子書籍ビューアの保存型 XSS (PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 54 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 133 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 105 | 小さな不具合 |
 
 severity の基準:
@@ -132,7 +132,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 ---
 
-## critical (4 件)
+## critical (3 件)
 
 ### PA-5. run_code サンドボックスが残したシンボリックリンクを収集時に root で辿り、ホスト任意ファイルを読み出せる
 
@@ -143,16 +143,6 @@ run_code の実行ディレクトリ (work_dir) は 0o777 で作られ (set_worl
 **起きること**: code_sandbox_enabled が有効なインスタンスで、任意の認証済みユーザーがチャットから run_code に `import os; os.symlink('/etc/rag-system/backend.env','out.txt')` を実行させる → 収集フェーズで work_dir/out.txt が /etc/rag-system/backend.env を指すため std::fs::read が root でホストの backend.env を読む → FS_INTERNAL_API_TOKEN (uid を選べる万能鍵)・cookie 署名鍵・OIDC secret 等が out.txt 添付として返る。同様に SQLite DB や TLS 秘密鍵など root が読めるホスト上の任意ファイル (他ユーザー全員のデータを含む) を読み出せる。8MB 超は捨てられるが (413行) 秘密ファイルはいずれも小さい。
 
 **補足**: run_code は既定で無効。管理画面で有効にした時点で一般ユーザー全員が使える。rag-backend.service に User= が無く、収集処理は root で動く。
-
-### PA-152. 公開ページの発行が「読めるだけ」で通り、配信側は配下を無検査で辿るため、一般ユーザーが ROOT を発行して全ユーザーのファイルを認証なしで読める
-
-場所: [pages.rs:103](../../../../apps/backend-rs/src/api/pages.rs#L103)
-
-publish_page (POST /api/v1/internal/pages、ブラウザからは /api/fs/pages) は対象 inode に check_visible しか要求しない。check_visible はゴースト可視 (子孫に見えるものがあるディレクトリは見える) を含むため、ROOT_INODE=1 は自分のファイルを 1 つでも持つ全ユーザーに可視で、他人のホームなど『自分の共有先を含むだけのディレクトリ』も可視になる。一方 serve_page (GET /pages/*path、auth_middleware の外で認証なし) は、ディレクトリ発行なら残りのパスを state.metadata.lookup で辿るだけで各段に可視性検査が一切なく (312 行)、index.html の配信・ディレクトリ一覧 (365 行 get_children_metadata を無フィルタで全件) もそのまま返す。発行者 (page.owner_uid) が今もその inode を見られるかも確認しない。共有リンク (create_share) が Inode::can_write を要求し、配信側が share_scope で created_by の可視性を各段で検査しているのと比べて、公開ページだけ認可が丸ごと抜けている。さらに 109 行の衝突判定は『同じ slug で別 inode』しか拒まず、upsert_page は INSERT OR REPLACE なので、同じ slug・同じ inode で再発行すると他人のページの owner_uid・password_hash・expires_at を差し替えられる (パスワード除去と、元の所有者の unpublish 不能化)。list_pages (227 行) も認証ユーザーなら全員の slug を無条件に返す。
-
-**起きること**: 一般ユーザー B (管理者ではない) が POST /api/fs/pages {"slug":"x","inode_id":1} を送る → ROOT はゴースト可視なので 200。以後だれでも (未ログインでも) GET /pages/x/ で ROOT のディレクトリ一覧 (全ユーザーのトップフォルダ名) が見え、GET /pages/x/alice/private/tax.pdf のように辿れば他ユーザーの非公開ファイルの中身をそのまま取得できる。ROOT でなくても、A が /A/proj だけを B に共有していれば /A はゴースト可視なので、B は /A を発行して A の全ファイルを公開できる。また A がパスワード付きで発行したページ (slug=doc, inode=X) を X を読める B が {slug:doc, inode_id:X, password:null} で再発行すると、パスワードが外れ owner が B になり、A は 403 で取り下げられない。
-
-**補足**: 発行 (publish_page) は読めるだけで通り、配信 (serve_page) は認証なしで配下を無検査に辿る。同じ slug・同じ inode で再発行すると INSERT OR REPLACE で他人のページの owner とパスワードも差し替えられる。
 
 ### PA-153. MOBI / AZW / AZW3 / FB2 のプレビュー (foliate-js) で本文のスクリプトがアプリと同じオリジンで動く (保存型 XSS、共有リンク経由でも可)
 
@@ -175,7 +165,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (55 件)
+## high (54 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -473,16 +463,6 @@ write_heic_primary_png のフォールバックは `convert {source}[0] -auto-or
 
 **補足**: コンテナで、.heic の名前の SVG が内容判定で内蔵の MSVG に渡ること、バックエンドが root で動くことを確かめた。テキストの秘密を読み出すところまでは実証できていない (このコンテナの policy が `@*` と URL デリゲートを塞いでおり、MSL は内容判定で届かない)。硬化されていない面が残っている、という指摘。
 
-### PA-155. 共有リンク一覧が「読めるだけ」のユーザーに他人の共有トークンを返し、書き込み可能な共有を経由して読み取り専用の相手が作成者として書き込み・削除できる
-
-場所: [shares.rs:201](../../../../apps/backend-rs/src/api/shares.rs#L201)
-
-list_shares (GET /api/v1/internal/files/:ino/shares) は対象 inode に Inode::can_read があれば、created_by を見ずにその inode の全共有の token を返す (201 行)。list_all_shares (GET /api/v1/internal/shares) も inode 共有については can_read だけで他人の token を返す (415 行。アルバム共有だけは created_by で絞っている)。公開共有の各エンドポイントは token (パスワードなしなら token だけ) で『共有の作成者 (created_by) の権限』として動くため、token を得た人は自分の権限ではなく作成者の権限を持つ。作成には can_write が要るのに、token の取得は can_read で足りるという非対称があり、(1) allow_write=true の共有なら upload / directories / files DELETE / files/rename が作成者として実行でき、読み取り専用 ACL の相手が書き込み・削除できる。(2) 読み取り専用の共有でも、作成者には見えるが閲覧者には見えない配下 (継承なし ACL のサブフォルダ等) を /content や /download で読める。フロントの ShareSection は選択中のファイルについてこの一覧を常に取得・表示するので、特別な操作なしに読み手の画面に token が出る。
-
-**起きること**: A が自分の /A/team に B へ Read だけを付与し (ACL {B: [Read]})、外部の協力者向けにパスワードなしの書き込み可能共有を作る。B がサイドバーで /A/team を選ぶと GET /api/fs/files/<ino>/shares が 200 で token を返す (または GET /api/fs/shares)。B は DELETE /api/v1/public/shares/<token>/files?path=報告書.docx や POST .../upload (overwrite=true) を送り、A の権限で A のファイルを削除・上書きできる。読み取り専用共有の場合も、B に ACL がない /A/team/人事 を /api/v1/public/shares/<token>/content?path=人事 で一覧・取得できる。
-
-**補足**: フロントの ShareSection は選択中のファイルについてこの一覧を毎回取得して表示するので、普通の操作で相手の画面にトークンが出る。
-
 ### PA-156. Collabora が認証なしで公開され、しかも任意の WOPI ホストを信頼するので、外部の誰でも Collabora を踏み台に内部へ HTTP 要求を出させ、Office エンジンを無断で使える (検証で medium → high)
 
 場所: [async-setup.sh:1817](../../../../async-setup.sh#L1817)
@@ -670,7 +650,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (134 件)
+## medium (133 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -729,12 +709,6 @@ sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾
 場所: [openai_compat.rs:557](../../../../apps/backend-rs/src/common/openai_compat.rs#L557)
 
 `StreamAccumulator::push` は `bytes_stream()` のチャンクを 1 つずつ `String::from_utf8_lossy` で文字列にしてからバッファに足している。HTTP/2 の DATA フレーム・TCP セグメント・複数イベントの合体などで、チャンク境界が UTF-8 の文字の途中に来ることがある。
-
-### PA-51. パスワード保護ページの解錠 Cookie が slug だけに束縛され、パスワードを変えても失効しない
-
-場所: [util.rs:158](../../../../apps/backend-rs/src/common/util.rs#L158)
-
-`sign_access_token(token)` は `HMAC(secret, token)` だけを返す。公開ページ (pages.rs) ではここに利用者が決める固定の slug を渡しており、`ensure_page_authorized` も `verify_access_token(slug, value)` しか確かめていない。
 
 ### PA-53. yt-dlp のダウンロード実体 (と write_file の一時ファイル) を /tmp から消さない
 

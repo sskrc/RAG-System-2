@@ -14,7 +14,11 @@ interface ShareSectionProps {
 }
 
 interface Share {
-    token: string;
+    /** Only for shares you created (or as an admin): the token acts with its
+     * creator's rights, so other people's shares arrive without one. */
+    token: string | null;
+    /** Opaque id for revoking a share without seeing its token. */
+    handle: string;
     inode_id: number;
     has_password: boolean;
     expires_at: number | null;
@@ -41,7 +45,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
 
     // Delete Modal state
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-    const [tokenToDelete, setTokenToDelete] = useState<string | null>(null);
+    const [shareToDelete, setShareToDelete] = useState<Share | null>(null);
 
     const formatExpiry = (unixSeconds: number | null) => {
         if (!unixSeconds) return String(t('sidebar.noExpiry') || 'No expiry');
@@ -112,23 +116,23 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         }
     };
 
-    const handleDelete = (token: string) => {
-        setTokenToDelete(token);
+    const handleDelete = (share: Share) => {
+        setShareToDelete(share);
         setDeleteModalOpen(true);
     };
 
     const confirmDelete = async () => {
-        if (!tokenToDelete) return;
+        if (!shareToDelete) return;
         try {
-            await apiClient.delete(api.fs(`shares/${tokenToDelete}`));
+            await apiClient.delete(api.fs(`shares/${shareToDelete.handle}`));
             window.dispatchEvent(new CustomEvent('shares-updated', { detail: { fileId: file.id } }));
             fetchShares();
-            if (lastCreatedToken === tokenToDelete) setLastCreatedToken(null);
+            if (shareToDelete.token && lastCreatedToken === shareToDelete.token) setLastCreatedToken(null);
         } catch {
             alert(t('share.deleteFailed'));
         } finally {
             setDeleteModalOpen(false);
-            setTokenToDelete(null);
+            setShareToDelete(null);
         }
     };
 
@@ -559,10 +563,11 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             ) : Array.isArray(shares) && shares.length > 0 ? (
                                 <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                                     {shares.map((share, idx) => {
-                                        const shortToken = share.token ? share.token.substring(0, 10).toUpperCase() : '???';
+                                        const shortToken = (share.token ?? share.handle).substring(0, 10).toUpperCase();
+                                        const token = share.token;
                                         return (
                                             <div
-                                                key={share.token}
+                                                key={share.handle}
                                                 style={{
                                                     display: 'grid',
                                                     gridTemplateColumns: '1fr auto',
@@ -606,24 +611,32 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                     )}
                                                 </div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                                    <a
-                                                        href={`/share/${share.token}`}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="ui-pill-action"
-                                                        title={String(t('common.open') || 'Open')}
-                                                    >
-                                                        <ExternalLink size={12} />
-                                                    </a>
+                                                    {token ? (
+                                                        <>
+                                                            <a
+                                                                href={`/share/${token}`}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="ui-pill-action"
+                                                                title={String(t('common.open') || 'Open')}
+                                                            >
+                                                                <ExternalLink size={12} />
+                                                            </a>
+                                                            <button
+                                                                onClick={() => copyToClipboard(token)}
+                                                                className={`ui-pill-action${copying === token ? ' is-done' : ''}`}
+                                                                title={String(t('sidebar.copyToClipboard'))}
+                                                            >
+                                                                {copying === token ? <Check size={12} /> : <Copy size={12} />}
+                                                            </button>
+                                                        </>
+                                                    ) : (
+                                                        <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
+                                                            {String(t('sidebar.shareByOtherUser', "Another user's link"))}
+                                                        </span>
+                                                    )}
                                                     <button
-                                                        onClick={() => copyToClipboard(share.token)}
-                                                        className={`ui-pill-action${copying === share.token ? ' is-done' : ''}`}
-                                                        title={String(t('sidebar.copyToClipboard'))}
-                                                    >
-                                                        {copying === share.token ? <Check size={12} /> : <Copy size={12} />}
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleDelete(share.token)}
+                                                        onClick={() => handleDelete(share)}
                                                         className="ui-pill-action ui-pill-action--danger"
                                                         title={String(t('sidebar.deleteShare'))}
                                                     >
@@ -648,10 +661,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
 
             <ShareDeleteConfirmModal
                 isOpen={deleteModalOpen}
-                token={tokenToDelete || ''}
+                token={shareToDelete ? (shareToDelete.token ?? shareToDelete.handle) : ''}
                 onClose={() => {
                     setDeleteModalOpen(false);
-                    setTokenToDelete(null);
+                    setShareToDelete(null);
                 }}
                 onConfirm={confirmDelete}
             />

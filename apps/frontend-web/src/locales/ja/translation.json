@@ -196,6 +196,7 @@
         "linkCreated": "リンクを作成しました",
         "readyToShare": "共有リンクの準備ができました。",
         "shareEmptyState": "共有リンクは作成されていません",
+        "shareByOtherUser": "他のユーザーのリンク",
         "itemsSelected_plural": "{{count}} 個の項目を選択中",
         "publishWeb": "Webとして公開",
         "inheritedSharePublish": "このファイルは親ディレクトリ経由で共有/公開されています",
