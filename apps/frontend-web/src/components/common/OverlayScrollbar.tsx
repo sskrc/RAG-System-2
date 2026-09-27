@@ -113,7 +113,8 @@ const OverlayScrollbar = ({ targetRef }: Props) => {
         mutations.observe(el, { childList: true, subtree: true });
 
         window.addEventListener('resize', measure);
-        measure();
+        // No explicit first measure: a ResizeObserver reports once when
+        // observation starts, after layout and before the first paint.
 
         return () => {
             el.removeEventListener('scroll', onScroll);

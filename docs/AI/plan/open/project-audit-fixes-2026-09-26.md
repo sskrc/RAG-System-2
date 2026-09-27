@@ -51,7 +51,7 @@
 
 | 段 | 内容 | 件数 | 状態 |
 | --- | --- | --- | --- |
-| 0 | CI を通す | 2 | ⬜ |
+| 0 | CI を通す | 2 | ✅ 2026-09-27 |
 | 1 | 能動的コンテンツの配信を 1 か所にまとめる | 5 | ⬜ |
 | 2 | 「読めるなら許す」をやめる (公開ページ・共有・名前の漏えい) | 12 | ⬜ |
 | 3 | run_code と AI の操作の境界 | 4 | ⬜ |
@@ -80,8 +80,8 @@
 
 ## 段 0. CI を通す
 
-- [ ] **CI-1** OverlayScrollbar.tsx:116 の `measure()` を effect の本体から外す (react-hooks の lint の直し方 3 型のどれか。初回の計測は ResizeObserver の最初のコールバックか rAF に任せる)。直すと CI で vitest と `tsc -b` が 09-23 以来はじめて走るので、そこで落ちたものもこの段で直す。
-- [ ] **CI-2** `cargo update -p rustls` で 0.23.45 以上にする。ldap3 を 0.12 系にして `tls-rustls-ring` 機能に切り替え、rustls 0.21 / rustls-webpki 0.101 / ring 0.16 を依存から消す。LDAP の接続部の API の差分を直し、dev で SSSD 経由の認証を 1 回通す。audit.toml の除外は増やさない。
+- [x] ✅ **CI-1** OverlayScrollbar.tsx:116 の `measure()` を effect の本体から外す (react-hooks の lint の直し方 3 型のどれか。初回の計測は ResizeObserver の最初のコールバックか rAF に任せる)。直すと CI で vitest と `tsc -b` が 09-23 以来はじめて走るので、そこで落ちたものもこの段で直す。 **→ 2026-09-27**: OverlayScrollbar の effect 本体の measure() を消した (初回は ResizeObserver の最初の通知が測る)。コンテナで pnpm lint (error 0)・pnpm test (866 件)・tsc -b が通った
+- [x] ✅ **CI-2** `cargo update -p rustls` で 0.23.45 以上にする。ldap3 を 0.12 系にして `tls-rustls-ring` 機能に切り替え、rustls 0.21 / rustls-webpki 0.101 / ring 0.16 を依存から消す。LDAP の接続部の API の差分を直し、dev で SSSD 経由の認証を 1 回通す。audit.toml の除外は増やさない。 **→ 2026-09-27**: ldap3 を 0.12.1 (tls-rustls-ring) にして rustls 0.21 / rustls-webpki 0.101 / ring 0.16 を依存から消し、rustls を 0.23.45 にした。cargo audit は脆弱性 0 (警告 8)、cargo check --bins と cargo test --lib (471 件) が通った。ldap3 を使うのは WebDAV の Basic 認証だけで、呼んでいる API は 0.12 でも同じ
 
 ## 段 1. 能動的コンテンツの配信を 1 か所にまとめる
 

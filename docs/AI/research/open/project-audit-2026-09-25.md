@@ -20,7 +20,6 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 56 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 134 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 105 | 小さな不具合 |
-| CI | 2 | main の CI が 2026-09-13 から通っていない (CI-1)、cargo audit の脆弱性 5 件 (CI-2) |
 
 severity の基準:
 
@@ -34,7 +33,7 @@ severity の基準:
 7bae5ff (fe3b8a5 に文書だけを足したもの) で、304 件すべてを領域ごとに 11 本のエージェントに読み直させた。
 1 回目・2 回目の検証とは別の読み手で、「今のコードで成り立つか」「severity は妥当か」「どう直すか」を見た。
 critical の PA-1・PA-152、severity の根拠にした PA-24、新しく足した事実 (PA-8・PA-107・PA-262・PA-282) は手でもコードを読んで確かめた。
-CI-1 は手元の eslint で、CI-2 は最新の勧告 DB を取り直した cargo audit で、同じ結果を再現した (5 件。手元の古い DB では rustls の 1 件が出ない)。
+CI-1 は手元の eslint で、CI-2 は最新の勧告 DB を取り直した cargo audit で、同じ結果を再現した (5 件。手元の古い DB では rustls の 1 件が出ない)。CI-1・CI-2 は 2026-09-27 に直して本文から消した。
 
 | 判定 | 件数 | 該当 |
 | --- | --- | --- |
@@ -126,36 +125,10 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 | --- | --- |
 | `cargo clippy --all-targets` | 警告 324 件。すべて style / complexity 系 (引数が多い、参照の取り方など) |
 | `tsc -p tsconfig.app.json --noEmit` | エラー 0 |
-| `eslint .` | エラー 1 件 (CI-1 の原因)、警告 242 件 (すべて `no-explicit-any`) |
+| `eslint .` | エラー 1 件 (CI-1 の原因。2026-09-27 に直した)、警告 242 件 (すべて `no-explicit-any`) |
 | `vitest run` | 866 件すべて通過 |
 | ai-worker の unittest | 89 件通過 (1 件 skip) |
 | `cargo test --lib` | CI の backend ジョブで通過 |
-
----
-
-## CI と依存
-
-### CI-1. main の CI が 2026-09-13 から一度も通っていない
-
-最後に通ったのは 2026-09-13 09:51 の run 34750385140。いま落ちているのは次の 2 ジョブで、backend と settings registry は通っている
-(2026-09-26 に fe3b8a5 の run 36137037516 で見直しても同じ)。
-
-- **frontend**: `pnpm lint` が [OverlayScrollbar.tsx:116](../../../../apps/frontend-web/src/components/common/OverlayScrollbar.tsx#L116) の
-  `react-hooks/set-state-in-effect` (error) で落ちる。090d220 (2026-09-23) で入った。lint がジョブの最初の段なので、
-  **それ以降 CI では `pnpm test` と `tsc -b` が一度も走っていない**。
-- **audit**: `cargo audit` が脆弱性 5 件 (CI-2) で落ちる。遅くとも 2026-09-22 から。
-
-### CI-2. cargo audit の脆弱性 5 件
-
-| crate | 版 | 勧告 | 入ってくる経路 |
-| --- | --- | --- | --- |
-| rustls | 0.23.40 | RUSTSEC-2026-0285: TLS 1.3 のハンドシェイクメッセージを暗号化レベルの境界を越えて受け入れる (5.3) | reqwest → hyper-rustls / tokio-rustls |
-| rustls-webpki | 0.101.7 | RUSTSEC-2026-0098 / 0099: 名前制約を誤って受け入れる。RUSTSEC-2026-0104: CRL の解析で panic する | ldap3 0.11.5 → rustls 0.21.12 |
-| ring | 0.16.20 | RUSTSEC-2025-0009: overflow check が有効だと AES の関数が panic する | ldap3 0.11.5 |
-
-rustls 0.23 系は semver 互換の範囲に 0.23.45 が出ている。ldap3 は 0.12.1 が出ていて、`tls-rustls-ring` 機能で rustls 0.23 系を使う。
-このほか警告 (CI は落とさない) として、unmaintained が ring 0.16 / rustls-pemfile / smallstr / users、unsound が anyhow / event-listener / fuser / users、
-yanked が aes 0.9.0 / spin 0.9.8。`apps/backend-rs/.cargo/audit.toml` の除外は rsa と users の 2 件だけ。
 
 ---
 
