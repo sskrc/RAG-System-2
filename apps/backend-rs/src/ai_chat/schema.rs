@@ -156,17 +156,20 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             ToolKind::EditFileLines,
             None,
         ),
+        // `target` is the only location argument on purpose: `target` +
+        // `filename` side by side was read as folder + name, which the tool
+        // did not do (ai-chat-write-file-args-2026-09-27.md). The pair is
+        // still accepted, just not offered.
         tool_def_schema(
             "write_file",
-            "新規ファイル作成の確認待ち操作を作成します。既存ファイル全体を上書きする場合は overwrite=true の明示と事前の read_file が必要です。部分的な変更には edit_file_replace を使ってください。",
+            "テキストファイルを 1 つ作成する確認待ち操作を作成します。target にはファイル名まで含めた / から始まる完全な path を指定します (例: /サイト/index.html)。保存先フォルダが無ければ先に create_directory で作成してください。ファイルを複数作るときはファイルごとに呼びます。既存ファイル全体を上書きする場合は overwrite=true の明示と事前の read_file が必要です。部分的な変更には edit_file_replace を使ってください。",
             object_schema(
                 json!({
-                    "target": {"type": "string"},
-                    "filename": {"type": "string"},
+                    "target": {"type": "string", "description": "作成するファイルの完全な path。フォルダではなくファイル名まで含める (例: /サイト/index.html)"},
                     "content": {"type": "string"},
-                    "overwrite": {"type": "boolean"},
+                    "overwrite": {"type": "boolean", "description": "既存ファイルを丸ごと置き換えるときだけ true"},
                 }),
-                &["content"],
+                &["target", "content"],
             ),
             ToolKind::WriteFile,
             None,
@@ -177,8 +180,8 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             object_schema(
                 json!({
                     "target": {"type": "string"},
-                    "destination": {"type": "string"},
-                    "new_name": {"type": "string"},
+                    "destination": {"type": "string", "description": "既存のフォルダの path (その中へ移動)、またはファイル名まで含めた移動先の path"},
+                    "new_name": {"type": "string", "description": "新しい名前だけ (フォルダは含めない)"},
                 }),
                 &["target"],
             ),
@@ -530,4 +533,22 @@ pub(super) fn native_tool_schema(tools: &[ToolDef]) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_file_offers_one_location_argument() {
+        let state = crate::api::test_support::test_state_routed();
+        let tools = base_tool_definitions(&state);
+        let write = tools.iter().find(|tool| tool.name == "write_file").expect("write_file");
+        let properties = write.parameters["properties"].as_object().expect("properties");
+        assert!(properties.contains_key("target"));
+        assert!(!properties.contains_key("filename"), "{properties:?}");
+        assert_eq!(write.parameters["required"], json!(["target", "content"]));
+        let described = properties["target"]["description"].as_str().unwrap_or("");
+        assert!(described.contains("ファイル名まで"), "{described}");
+    }
 }
