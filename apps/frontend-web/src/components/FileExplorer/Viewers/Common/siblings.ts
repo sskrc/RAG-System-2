@@ -156,14 +156,31 @@ export interface AssetResolverOptions {
  * runs as a three.js `setURLModifier` - it also sees the model's own URL, and
  * every `data:`/`blob:`/external URL the loader builds.
  */
+/**
+ * A reference this app may hand to a loader as-is: the bytes themselves
+ * (`data:` / `blob:`) or a URL already resolved against one of our endpoints.
+ * Everything else that `normalizeAssetReference` rejected -- `http(s):`,
+ * protocol-relative `//host`, `file:` -- is an off-origin fetch a preview must
+ * not make on the user's behalf (a closed network still reaches out, and it is
+ * a data-exfiltration channel), so it is blocked rather than passed through.
+ */
+const isUsableAsIs = (reference: string): boolean => {
+    const raw = reference.trim();
+    return /^(data|blob):/i.test(raw) || isResolvedAssetUrl(raw);
+};
+
+// A syntactically valid URL that resolves to nothing, so a blocked reference
+// fails to load instead of reaching its author's server.
+const BLOCKED_ASSET_URL = 'data:,';
+
 export const createAssetResolver = ({
     baseFileUuid,
     shareToken,
     remapReference,
 }: AssetResolverOptions) => (requested: string): string => {
-    if (!baseFileUuid) return requested;
     const relative = normalizeAssetReference(requested);
-    if (!relative) return requested;
+    if (!relative) return isUsableAsIs(requested) ? requested : BLOCKED_ASSET_URL;
+    if (!baseFileUuid) return requested;
     const remapped = remapReference?.(relative);
     const target = (remapped && normalizeAssetReference(remapped)) || relative;
     return buildRelativeAssetUrl(baseFileUuid, target, shareToken);

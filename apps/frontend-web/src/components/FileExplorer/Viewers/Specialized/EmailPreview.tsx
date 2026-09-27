@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, Mail, Paperclip } from 'lucide-react';
-import PostalMime, { type Email, type Attachment } from 'postal-mime';
+import PostalMime, { type Email } from 'postal-mime';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 
 // Email viewer for .eml (single message) and .mbox (mailbox) files.
 
@@ -62,7 +63,6 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
     const [email, setEmail] = useState<Email | null>(null);
     const [parsingMessage, setParsingMessage] = useState(false);
-    const objectUrlsRef = useRef<string[]>([]);
 
     const isMbox = filename.toLowerCase().endsWith('.mbox');
 
@@ -113,10 +113,21 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
         return () => { cancelled = true; };
     }, [fileUuid, shareToken, isMbox, t]);
 
+    // Blob URLs for the current message's attachments, made once and revoked
+    // when the message changes or the view unmounts. Building them inline in
+    // render (the old attachmentUrl) leaked a fresh URL on every paint.
+    const attachmentUrls = useMemo(() => {
+        return (email?.attachments ?? []).map((attachment) =>
+            URL.createObjectURL(
+                new Blob([attachment.content as BlobPart], {
+                    type: attachment.mimeType || 'application/octet-stream',
+                }),
+            ),
+        );
+    }, [email]);
     useEffect(() => () => {
-        objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
-        objectUrlsRef.current = [];
-    }, []);
+        attachmentUrls.forEach((url) => URL.revokeObjectURL(url));
+    }, [attachmentUrls]);
 
     const openMailboxMessage = async (index: number) => {
         const item = mailboxItems?.[index];
@@ -133,21 +144,12 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
         }
     };
 
-    const attachmentUrl = (attachment: Attachment) => {
-        const blob = new Blob([attachment.content as BlobPart], { type: attachment.mimeType || 'application/octet-stream' });
-        const url = URL.createObjectURL(blob);
-        objectUrlsRef.current.push(url);
-        return url;
-    };
-
-    const sanitizedHtml = useMemo(() => {
-        if (!email?.html) return null;
-        // Render inside a sandboxed iframe; strip scripts defensively as well
-        return email.html
-            .replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/\son\w+="[^"]*"/gi, '')
-            .replace(/\son\w+='[^']*'/gi, '');
-    }, [email]);
+    // A CSP meta blocks the body from loading tracking pixels, remote CSS and
+    // fonts; scripts are already dead in the sandbox but stripped too.
+    const sanitizedHtml = useMemo(
+        () => (email?.html ? buildMailSrcDoc(email.html) : null),
+        [email],
+    );
 
     if (loading) {
         return (
@@ -268,7 +270,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                             <a
                                 key={index}
                                 className="ui-secondary-action"
-                                href={attachmentUrl(attachment)}
+                                href={attachmentUrls[index]}
                                 download={attachment.filename || `attachment-${index}`}
                                 style={{ gap: 'var(--space-3)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)', textDecoration: 'none' }}
                             >

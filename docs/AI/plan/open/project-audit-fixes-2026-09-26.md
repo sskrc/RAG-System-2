@@ -149,10 +149,10 @@ AI チャットの削除で親を確かめていない件は、段 6 の PA-8 �
 - [x] ✅ **PA-234** (medium・S) 同じパッチで Netron の consent() と age() を無効にし、index.html の CSP に connect-src 'self' を足す。 **→ 2026-09-27**: 同じパッチで browser.js の age / consent / telemetry を即 return にし、index.html の CSP に connect-src 'self' blob: data:・object-src 'none'・base-uri 'self' を足した
 - [ ] (PA-193 の残り) 本文 API がユーザーの .js / .mjs をスクリプトとして読める型で返す点を見直す。HTML プレビューの埋め込み (fetchInlineAsset は応答の型をそのまま data: URL に使う) と PA-38・PA-189 の作業の中で、互換を確かめてから決める。
 - [ ] **PA-38** (high・M) /relative の解決に「基準ファイルの所有者 (共有なら共有の作成者) からも見えること」を 2 人目の主体として課す。srcDoc の先頭に connect-src 'none' などの CSP meta を差す。段 17 の PA-189 と同じ PR。
-- [ ] **PA-222** (medium・S) 共同編集の相手の色は awareness の値を使わず、相手の id から手元で作る。
-- [ ] **PA-175** (medium・S) EmailPreview と MsgPreview で `buildMailSrcDoc` を使い、既定では外部の画像やスタイルを読まない (「外部画像を表示」で img-src に https: を足す)。cid: は添付の blob: に置き換える。
-- [ ] **PA-185** (low・S) 添付の URL はメールが変わったときだけ作り、変わったら前の分を revoke する (PA-175 と同じファイル)。
-- [ ] **PA-231** (medium・S) createAssetResolver で、自オリジン以外の http(s):// と // を素通しせず遮断する。X3D の srcdoc にも CSP を足す。
+- [x] ✅ **PA-222** (medium・S) 共同編集の相手の色は awareness の値を使わず、相手の id から手元で作る。 **→ 2026-09-27**: 共同編集の相手の色を、hsl(...) か hex の形だけ通す safeRemoteColor にした (それ以外は colorFromId で id から作る)。<style> への CSS 注入を止めた
+- [x] ✅ **PA-175** (medium・S) EmailPreview と MsgPreview で `buildMailSrcDoc` を使い、既定では外部の画像やスタイルを読まない (「外部画像を表示」で img-src に https: を足す)。cid: は添付の blob: に置き換える。 **→ 2026-09-27**: utils/mailSrcDoc.ts の buildMailSrcDoc: srcDoc 先頭に CSP meta (default-src none・img/media は data: blob: のみ・style は unsafe-inline+data:・font は data:) を差し込む。EmailPreview と MsgPreview の両方で使う。外部画像・トラッキングピクセル・リモート CSS/フォントを既定で止める。allowRemote で img/media に https: を足せる (今は未使用)。テスト 3 本
+- [x] ✅ **PA-185** (low・S) 添付の URL はメールが変わったときだけ作り、変わったら前の分を revoke する (PA-175 と同じファイル)。 **→ 2026-09-27**: EmailPreview の添付 URL を useMemo で email ごとに 1 回作り、変わるとき・アンマウントで revoke する (描画のたびに作らない)。MsgPreview は effect 内で作るので元から問題なし
+- [x] ✅ **PA-231** (medium・S) createAssetResolver で、自オリジン以外の http(s):// と // を素通しせず遮断する。X3D の srcdoc にも CSP を足す。 **→ 2026-09-27**: createAssetResolver は normalizeAssetReference が弾いた参照のうち data:/blob:/解決済み URL だけ通し、外部 (http(s)/`//`/file:) は data:, にして遮断する。X3dPreview の srcdoc に CSP を足し (script/style は自オリジン、img/media/connect は blob:/data: のみ)、外部テクスチャの取得を止めた。テストを更新
 - [ ] (任意) SPA の応答に `script-src 'self'` の CSP を付ける。上の XSS を弱める長期の対策。foliate の blob: と Netron の srcdoc は CSP だけでは塞げないので、個別の修正の代わりにはならない。
 
 ## 段 5. 共同編集・保存で文書を壊さない

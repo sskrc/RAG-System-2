@@ -18,8 +18,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 1 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 129 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 102 | 小さな不具合 |
+| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 101 | 小さな不具合 |
 
 severity の基準:
 
@@ -558,7 +558,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (129 件)
+## medium (126 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1014,12 +1014,6 @@ AppState.connect / completeLogin は serverUrl と Cookie だけを差し替え�
 
 SyncStore は assetId (photo_manager の AssetEntity.id。Android では MediaStore の _id を文字列にしたもの) だけを鍵に『同期済み』を記録し、サイズ・更新日時・ハッシュなど中身の手掛かりを持たない。
 
-### PA-175. メール系ビューア (.eml / .msg) の HTML 本文でリモート画像 (トラッキングピクセル) が無条件に読み込まれる
-
-場所: [EmailPreview.tsx:297](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L297)
-
-EmailPreview と MsgPreview は HTML 本文を sandbox="" (allow-scripts なし=スクリプト無効) の iframe に srcDoc で描画するため XSS にはならないが、本文中の <img src="http://…"> / <link> / 背景画像などの外部リソースは何のガードもなく読み込まれる。メール本文の資源は一切インライン化・遮断されない (EmailPreview は inline 処理を全くせず、MsgPreview も同様)。
-
 ### PA-176. TSX / JSX プレビューのランタイムを opaque origin の iframe から CORS なしで import するため、本番の Caddy 配信では必ず失敗する
 
 場所: [tsxPreviewRuntime.ts:13](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/tsxPreviewRuntime.ts#L13)
@@ -1212,14 +1206,6 @@ parseBinaryPlist は trailer の numObjects (u64) をそのまま offsetTable �
 
 parseXpm はヘッダ文字列の ncolors を parseInt したまま `for (let i = 1; i <= ncolors; i++)` の上限に使い、存在しない行は `continue` で飛ばすだけなので、実際の行数では止まらない。ncolors=999999999999999999 なら事実上終わらない。
 
-### PA-222. 共同編集の相手が awareness に入れた color を無加工で document.head の <style> に差し込むため、書き込み権のある相手がアプリ全体に任意の CSS を注入できる
-
-場所: [CollaborativeMonacoEditor.tsx:294](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx#L294)
-
-updateRemoteCursorStyles は他クライアントの awareness 状態から `const remoteColor = String(userInfo.color || colorFromId(...))` を取り、`background-color: color-mix(in srgb, ${remoteColor} 24%, transparent)`・`border-left: 2px solid ${remoteColor}` などへそのまま埋め込んだ文字列を document.head の <style> の textContent にする。名前 (userInfo.name) は escapeCssContent を通すが、色は何も検査しない。
-
-**補足**: 指摘どおりのペイロード (`red} …`) は最初の color-mix( に呑まれて効かない。関数を閉じる形 (`red);} … .q{x:y`) にすると、headless Chrome で任意の規則が入った (保存ボタンが消え、外部 URL の読み込みも起きた)。
-
 ### PA-223. KiCad 旧形式シンボルライブラリ (.lib) の P / B 行の点数をそのままループ回数に使い、20 バイトの 1 行でタブが数秒固まり、その後も描画のたびに固まる (検証で high → medium)
 
 場所: [kicadSym.ts:174](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSym.ts#L174)
@@ -1269,14 +1255,6 @@ niceTicks は刻み st を span/n から決め、`for (x = ceil(lo/st)*st; x <= 
 drawEntity は INSERT に出会うとブロックの entities を `block.entities.forEach(drawEntity)` でその場で再帰描画する。展開結果のキャッシュも、深さ・総数の上限も、自分自身を含むブロックの検出もない。
 
 **補足 (再検証)**: 自分自身を参照するだけのブロックは、数千段でスタックが溢れて例外になり、固まらない。固まるのは、1 つのブロックが複数を参照する入れ子を重ねた場合。
-
-### PA-231. glTF / VRM / OBJ の MTL / X3D に書かれた http(s):// や // の外部 URL を、3D プレビューがそのまま取りに行く (閉域でも外部へ要求が出る)
-
-場所: [siblings.ts:115](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Common/siblings.ts#L115)
-
-外部参照の解決器 normalizeAssetReference は http(s): と // で始まる参照を null (解決対象外) にし、createAssetResolver は入力をそのまま返す。three.js の GLTFLoader は LoaderUtils.resolveURL で絶対 URL / プロトコル相対 URL を resourcePath と連結せずに返すため、ASSET_REFERENCE_BASE の番兵が付かないまま URL modifier に届き、そのまま fetch / Image で読み込まれる。
-
-**補足 (再検証)**: 外部に出るのは glTF・VRM・MTL (http(s):// だけ)・X3D。MTL の `//` と FBX・MMD は、番兵を付けた相対パスとして扱われるので安全。
 
 ### PA-232. MMD プレビューの window resize リスナーが外されず、閉じた後も旧 WebGLRenderer (コンテキストとテクスチャ) が残り続ける。ドロップした音声も止まらずループし続ける
 
@@ -1405,7 +1383,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 **再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
 
 
-## low (102 件)
+## low (101 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1447,7 +1425,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-182 | [sync_engine.dart:312](../../../../apps/mobile-app/lib/services/sync_engine.dart#L312) | 書き込み権限の 403 をセッション切れとして扱い、同期のたびにログイン画面へ戻す (大きいファイルで同期先が書けないとき) — **再検証**: ログイン画面に戻るのは 8MB を超える分割アップロードのときだけ。8MB 以下は resolve_upload_parent が書き込み不可を 500 で返し、失敗に数えられるだけ。 |
 | PA-183 | [app_state.dart:150](../../../../apps/mobile-app/lib/state/app_state.dart#L150) | セッション Cookie を SharedPreferences に平文で保存し、Android の自動バックアップ (allowBackup 既定 true) にもそのまま含まれる |
 | PA-184 | [cleanup_service.dart:84](../../../../apps/mobile-app/lib/services/cleanup_service.dart#L84) | iOS の space モード自動削除は削除した写真が『最近削除した項目』に 30 日残って空き容量が戻らないため、同期のたびに次の古い写真を削除し続ける |
-| PA-185 | [EmailPreview.tsx:271](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx#L271) | EmailPreview の添付リンクが描画のたびに Blob URL を作り直し、閉じるまで積み上がる — **再検証**: アンマウント時の effect で全部 revoke されるので、解放しないわけではない。実害は、生きている間に描画のたびと mbox のメッセージ切り替えのたびに、添付の Blob のコピーと URL が積み上がること。MsgPreview は effect の中で作るので同じ問題は無い。 |
 | PA-145 | [ShareSection.tsx:92](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/ShareSection.tsx#L92) | パスワード保護をオンにして空欄のまま作ると、鍵マーク付きなのに誰でも開ける共有ができる — パスワード欄の placeholder は「空で無効化」と案内しているので穴ではない。食い違うのは鍵マークとパスワード画面の表示。 |
 | PA-146 | [FileExplorer.tsx:1581](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1581) | 連続した戻る操作 (または戻る直後のクリック移動) で、古い URL 復元が新しい表示フォルダを上書きする |
 | PA-147 | [FileDetailsSidebar.tsx:759](../../../../apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L759) | 公開ページ削除の確認ダイアログを連打すると、成功後に失敗 alert が出る (非管理者) — 起こるのは非管理者のときだけ (管理者の経路は 404 を返さない)。 |

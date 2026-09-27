@@ -6,6 +6,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 
 // Viewer for Outlook .msg files (CFB container), the binary sibling of .eml.
 
@@ -122,12 +123,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
         );
     }
 
-    const sanitizedHtml = msg.bodyHtml
-        ? msg.bodyHtml
-            .replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/\son\w+="[^"]*"/gi, '')
-            .replace(/\son\w+='[^']*'/gi, '')
-        : null;
+    const sanitizedHtml = msg.bodyHtml ? buildMailSrcDoc(msg.bodyHtml) : null;
 
     // From / To / CC / Date are the app reporting on the message rather than
     // the message speaking, so they are chrome: the shared key/value grid,

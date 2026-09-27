@@ -108,10 +108,24 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shar
             // allow-scripts only: the frame is an opaque origin and can neither
             // read the parent's DOM nor call the API with the viewer's session.
             iframe.setAttribute('sandbox', 'allow-scripts');
+            // The frame's own scripts/styles come from the app origin (x3dom),
+            // so allow that; textures the model names must resolve to bytes we
+            // already hold (blob:/data:), never an off-origin fetch x3dom would
+            // make for an `ImageTexture url="http://..."`.
+            const appOrigin = window.location.origin;
+            const csp = [
+                "default-src 'none'",
+                `script-src ${appOrigin} 'unsafe-inline'`,
+                `style-src ${appOrigin} 'unsafe-inline'`,
+                'img-src blob: data:',
+                'media-src blob: data:',
+                'connect-src blob: data:',
+            ].join('; ');
             const srcdoc = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <link rel="stylesheet" href="/x3dom/x3dom.css" />
   <style>
     /* The frame is a sandboxed opaque origin, so a custom property declared

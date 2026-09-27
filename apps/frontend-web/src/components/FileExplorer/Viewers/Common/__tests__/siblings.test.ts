@@ -116,12 +116,15 @@ describe('createAssetResolver', () => {
         );
     });
 
-    it('passes through what it must not rewrite', () => {
+    it('passes through the bytes and already-resolved URLs, but blocks off-origin fetches', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
         // The model's own URL goes through the same modifier.
         expect(resolve(api.fs('files/model-uuid'))).toBe(api.fs('files/model-uuid'));
         expect(resolve('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
-        expect(resolve('https://example.com/a.png')).toBe('https://example.com/a.png');
+        // A closed network must not be made to reach out for a texture.
+        expect(resolve('https://example.com/a.png')).toBe('data:,');
+        expect(resolve('//example.com/a.png')).toBe('data:,');
+        expect(resolve('file:///etc/passwd')).toBe('data:,');
     });
 
     it('is a no-op without a base file, rather than building a broken URL', () => {

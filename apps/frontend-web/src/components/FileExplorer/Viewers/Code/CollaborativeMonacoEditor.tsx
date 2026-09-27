@@ -127,6 +127,19 @@ const colorFromId = (input: string) => {
     return `hsl(${hue} 84% 60%)`;
 };
 
+/**
+ * A peer chooses its own cursor colour and sends it over awareness, and it is
+ * interpolated straight into a <style> element in document.head -- so a value
+ * like `red);} .anything { ... ` would inject arbitrary CSS app-wide. Only a
+ * plain hex colour or the `hsl(H S% L%)` shape `colorFromId` produces is
+ * allowed through; anything else falls back to a colour derived from the id.
+ */
+const CSS_COLOR = /^(#[0-9a-f]{3,8}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/i;
+const safeRemoteColor = (raw: unknown, fallbackKey: string): string => {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    return CSS_COLOR.test(value) ? value : colorFromId(fallbackKey);
+};
+
 const escapeCssContent = (value: string) => value
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
@@ -291,7 +304,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             const stateRecord = asRecord(state);
             const userInfo = asRecord(stateRecord.user);
             const remoteBaseName = String(userInfo.name || userInfo.username || `Client ${clientKey}`).trim();
-            const remoteColor = String(userInfo.color || colorFromId(String(clientKey)));
+            const remoteColor = safeRemoteColor(userInfo.color, String(clientKey));
             const escapedName = escapeCssContent(remoteBaseName);
             entries.push(`
 .yRemoteSelection-${clientKey} {
