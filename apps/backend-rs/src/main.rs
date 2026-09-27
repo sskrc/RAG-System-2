@@ -260,8 +260,16 @@ fn main() {
             } else {
                 Some(payload.oidc_client_id)
             };
+            // The setup page never receives the configured secrets (they
+            // would go out unauthenticated), so a blank field means "keep
+            // what the environment already has".
+            let env_defaults = Config::load_from_env().unwrap_or_default();
             config.oidc_client_secret = if payload.oidc_client_secret.is_empty() {
-                None
+                config
+                    .oidc_client_secret
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+                    .or(env_defaults.oidc_client_secret.clone())
             } else {
                 Some(payload.oidc_client_secret)
             };
@@ -298,9 +306,28 @@ fn main() {
 
             // Backends
             if !payload.backends.is_empty() {
-                if let Ok(backends) = serde_json::from_str::<Vec<fs::common::config::BackendConfig>>(
+                if let Ok(mut backends) = serde_json::from_str::<Vec<fs::common::config::BackendConfig>>(
                     &payload.backends,
                 ) {
+                    let known = config
+                        .backends
+                        .clone()
+                        .or(env_defaults.backends.clone())
+                        .unwrap_or_default();
+                    for backend in &mut backends {
+                        let Some(previous) = known.iter().find(|b| b.name == backend.name) else {
+                            continue;
+                        };
+                        let blank = |value: &Option<String>| {
+                            value.as_deref().is_none_or(|v| v.trim().is_empty())
+                        };
+                        if blank(&backend.google_client_secret) {
+                            backend.google_client_secret = previous.google_client_secret.clone();
+                        }
+                        if blank(&backend.google_refresh_token) {
+                            backend.google_refresh_token = previous.google_refresh_token.clone();
+                        }
+                    }
                     if root_mount_count(&backends) > 1 {
                         tracing::error!("only one backend can be mounted at /");
                         std::process::exit(1);
@@ -561,8 +588,7 @@ fn main() {
     // OIDC-derived admin uids, shared between the API server (which populates it
     // from session claims) and the FUSE layer, so SMB/FUSE access gets the same
     // admin bypass as the Web API.
-    let oidc_admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>> =
-        Arc::new(std::sync::RwLock::new(std::collections::HashSet::new()));
+    let oidc_admin_uids = Arc::new(fs::common::admin_grants::OidcAdminGrants::default());
 
     // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all, off.
     // Read-side auditing means one row per lookup/read, so it is opt-in. The

@@ -372,6 +372,10 @@ pub struct PhotoEventsQuery {
     pub dir_prefixes: Option<String>,
     pub person_id: Option<i64>,
     pub cluster_id: Option<i64>,
+    /// Set by the server, never by the client (a public share's root): every
+    /// path-bearing event must fall under it, whatever the prefixes say.
+    #[serde(skip)]
+    pub scope_root: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct PatchSimilarityGroupRequest {

@@ -91,7 +91,7 @@ pub struct VirtualFS {
     pub next_fh: u64,
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
-    pub admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
+    pub admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Audit rows go through this queue to a dedicated thread so a FUSE
     /// callback never performs a synchronous `INSERT` (see `log_action`).
@@ -105,7 +105,7 @@ impl VirtualFS {
     pub fn new(
         metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
         metadata_path: PathBuf,
-        admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
+        admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
@@ -389,11 +389,7 @@ impl VirtualFS {
     }
 
     pub fn is_admin_uid(&self, uid: u32) -> bool {
-        let in_session_set = self
-            .admin_uids
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&uid);
+        let in_session_set = self.admin_uids.is_admin(uid);
         // Fall back to NSS group membership so admin works over SMB/FUSE
         // without requiring a prior Web login to populate the session set, and
         // to the no-auth operator so a single-user deployment can write through
@@ -407,14 +403,10 @@ impl VirtualFS {
     /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
     /// for directories, because something below it is visible to them.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
-        {
-            let admins = self
-                .admin_uids
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if inode.is_visible(uid, &admins) {
-                return true;
-            }
+        // Admins are handled by `is_admin_uid` right below, so the inode
+        // check only needs owner/ACL.
+        if inode.is_visible(uid, &std::collections::HashSet::new()) {
+            return true;
         }
         if self.is_admin_uid(uid) {
             return true;
@@ -432,14 +424,8 @@ impl VirtualFS {
         uid: u32,
         required: crate::common::inode::Permission,
     ) -> bool {
-        {
-            let admins = self
-                .admin_uids
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if inode.check_acl(uid, required, &admins) {
-                return true;
-            }
+        if inode.check_acl(uid, required, &std::collections::HashSet::new()) {
+            return true;
         }
         self.is_admin_uid(uid)
     }
@@ -570,7 +556,7 @@ mod tests {
         let vfs = VirtualFS::new(
             routing_store,
             db_path,
-            Arc::new(std::sync::RwLock::new(Default::default())),
+            Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
@@ -860,7 +846,7 @@ mod tests {
         let vfs = VirtualFS::new(
             routing_store,
             metadata_path,
-            Arc::new(std::sync::RwLock::new(Default::default())),
+            Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );

@@ -318,8 +318,14 @@ struct SetupDefaultsResponse {
     audit_level: String,
     oidc_issuer_url: String,
     oidc_client_id: String,
+    /// Always empty. This endpoint answers before any authentication exists,
+    /// so it says only whether a secret is configured; a blank field in the
+    /// submitted form keeps the configured one (main.rs).
     oidc_client_secret: String,
+    oidc_client_secret_configured: bool,
     oidc_redirect_url: String,
+    /// Backends with their Google client secret and refresh token removed,
+    /// for the same reason.
     backends: String,
 }
 
@@ -343,8 +349,22 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .as_deref()
             .is_some_and(|value| !value.trim().is_empty());
 
-    let backends = serde_json::to_string(&cfg.backends.unwrap_or_default())
-        .unwrap_or_else(|_| "[]".to_string());
+    let backends: Vec<_> = cfg
+        .backends
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut backend| {
+            backend.google_client_secret = None;
+            backend.google_refresh_token = None;
+            backend
+        })
+        .collect();
+    let backends = serde_json::to_string(&backends).unwrap_or_else(|_| "[]".to_string());
+    let oidc_client_secret_configured = cfg
+        .oidc_client_secret
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
 
     Json(SetupDefaultsResponse {
         mount_point: cfg.mount_point,
@@ -425,7 +445,8 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .to_string(),
         oidc_issuer_url: cfg.oidc_issuer_url.unwrap_or_default(),
         oidc_client_id: cfg.oidc_client_id.unwrap_or_default(),
-        oidc_client_secret: cfg.oidc_client_secret.unwrap_or_default(),
+        oidc_client_secret: String::new(),
+        oidc_client_secret_configured,
         oidc_redirect_url: cfg.oidc_redirect_url.unwrap_or_default(),
         backends,
     })

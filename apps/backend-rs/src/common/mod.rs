@@ -1,3 +1,4 @@
+pub mod admin_grants;
 pub mod admin_groups;
 pub mod app_config;
 pub mod audit;

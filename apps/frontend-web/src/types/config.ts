@@ -133,6 +133,8 @@ export interface UnifiedConfig {
   oidc_issuer_url: string;
   oidc_client_id: string;
   oidc_client_secret: string;
+  /** Setup defaults only: a secret is configured server-side (the value itself is never sent). */
+  oidc_client_secret_configured?: boolean;
   oidc_redirect_url: string;
   backends: BackendConfig[];
 }

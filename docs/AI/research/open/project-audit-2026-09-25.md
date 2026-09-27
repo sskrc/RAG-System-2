@@ -16,10 +16,10 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 3 | 電子書籍ビューアの保存型 XSS (PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 54 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 133 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 105 | 小さな不具合 |
+| critical | 3 | 電子書籍ビューアの保存型 XSS (PA-153)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 50 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 131 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 102 | 小さな不具合 |
 
 severity の基準:
 
@@ -78,6 +78,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 - **認可は各ハンドラが手で呼ぶ規約で、Web の REST 側にある検査が別の入口に無い。** 写真の人物・人物グループ・類似グループ・イベント SSE、
   WebDAV の PROPPATCH、FUSE の removexattr と chown、再帰削除・再帰 ACL、AI チャットの ffmpeg 出力先・写真の人物解決がこの形をしている。
   「読めるなら許す」で通している操作もある: 公開ページの発行 (PA-152)、共有リンクの一覧 (他人のトークンが返る、PA-155)。
+  (「読めるなら許す」の型は、段 2 として 2026-09-27 に直した: 公開ページ・共有・PROPPATCH・写真 SSE・FS イベント・ディスク使用量)
 - **上書きが原子的でない。** `replace_file_contents` (PA-30) が既存 blob をその場で切り詰めて書き直し、WebDAV・WOPI・エディタの保存が全部ここを通る。
   上書きアップロード (PA-44)・WebDAV PUT (PA-45) も、新しい内容が揃う前に古い内容を消す。
 - **ワーカーが「失敗」「SKIP」と「空の成功」を区別しない。** 顔の子タスクが失敗すると手動の顔修正ごと空で上書きする (PA-24)、
@@ -165,7 +166,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (54 件)
+## high (50 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -196,14 +197,6 @@ delete_file が確認するのは「親ディレクトリに書き込めるか�
 (同じ問題を [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639) の側からも確認した: Web / WebDAV の削除が親ディレクトリの sticky bit を見ず、共用置き場 (1777 相当) で他人のファイルを消せる (FUSE/SMB では EACCES))
 
 **補足 (再検証)**: AI チャットの削除 (ai_chat/operations.rs の execute_delete_file) も、親ではなく対象自体の書き込み権 (check_writable(inode)) しか見ておらず、同じ形の抜けがある。
-
-### PA-9. PROPPATCH が書き込み権限を確認せず、読めるだけのユーザーが他人の inode を書き換えられる
-
-場所: [webdav.rs:820](../../../../apps/backend-rs/src/api/webdav.rs#L820)
-
-handle_proppatch は resolve_existing (各段で check_visible = 読み取りかゴースト走査) を通ったあと、check_writable を一度も呼ばずに staged inode の xattrs を書き換え、save_inode で inode 全体を保存する。値の大きさにも上限がない (本文の上限は 1 GiB)。FUSE の setxattr には 255 バイト / 64 KiB の上限があるのに、こちらにはない。
-
-**起きること**: B が読み取りだけ共有されている A のファイル (またはゴースト走査で見えるだけの A のディレクトリ) に PROPPATCH を送る。(1) DAV:displayname の dead property を書き、A の WebDAV クライアントに出る表示名を偽装できる。(2) 数百 MB の値を入れると、DB の xattrs が膨れる。get_inode のたびにそれが読み込まれ、そのフォルダの allprop PROPFIND 応答にも毎回載るので、A の WebDAV 一覧が実質的に止まる。(3) 子要素と属性が同じ名前空間を使う値を入れると、serialize_xml_node が同じ要素に xmlns:nsXXX を二重に宣言し、壊れた XML になる。そのディレクトリの PROPFIND 応答は全員にとって不正な XML になる。いずれも ctime が更新され、AttributesChanged イベントも出る。
 
 ### PA-10. MOVE/COPY で Destination が Source の祖先だと、上書き削除で Source ごとツリー全体が消える
 
@@ -242,14 +235,6 @@ get_table_data は async ハンドラの中で rusqlite を同期のまま実行
 **起きること**: 未認証の攻撃者が `POST /api/v1/public/shares/xxx/verify` に `Content-Type: application/json` で 1GiB 近いボディを送る。トークンは実在しなくてよく、共有機能が無効でもよい。同時に数本送れば、バックエンドはリクエストごとに約 1〜2GiB を確保して OOM になる。FUSE も同じプロセスにあるので、マウントごと落ちる。`/browser/dist/cool.html` (system.rs:258 の `body: Bytes`、認証の外) なら Content-Type も要らず、しかも試行ごとに `body.to_vec()` でさらに複製される。
 
 **補足**: Caddy にもボディの上限が無い。verify_public_share は共有機能が有効かを確かめる前に JSON 本体を全部読む。
-
-### PA-14. OIDC 由来の管理者集合が期限切れやログアウトで外れず、権限を剥奪された管理者が SMB/FUSE/WebDAV で管理者のまま残る
-
-場所: [mod.rs:1345](../../../../apps/backend-rs/src/api/mod.rs#L1345)
-
-oidc_admin_uids はプロセス全体の集合で、FUSE (VirtualFS::is_admin_uid) と共有している。書き換えるのは OIDC コールバックと、有効なセッション Cookie が届いたときのミドルウェアの 2 箇所だけで、管理者セッションの期限切れやログアウトでは uid が外れない。auth.rs のコメントは、admin セッションを 1 時間で切ることで IdP での剥奪を 1 時間以内に反映させる (remaining.md 14) としているが、その保証が効くのは Web の Cookie 経路だけ。Cookie を持たない SMB/FUSE/WebDAV は、集合に残った uid を無期限に管理者として扱う。NSS グループの判定は 60 秒で剥奪を拾うが、OR で結んでいるので効かない。
-
-**起きること**: 管理者 A が一度 Web にログインし、oidc_admin_uids に A の uid が入る。運営が Authentik で A を rag-admins から外す。1 時間後に A の admin Cookie は失効するが、A は Web に再ログインせず、SMB マウントや WebDAV (Basic 認証) だけを使い続ける。VirtualFS::is_admin_uid と ApiState::is_admin_uid はどちらも集合を見て true を返すので、A はバックエンドを再起動するまで全ユーザーのファイルを読み書きできる。logout_handler も集合から外さない。
 
 ### PA-15. FS_AUTH_ENABLED が "true"/"false" 以外 ("1"/"yes"/"True") だと無言で認証が外れ、全リクエストが管理者になる
 
@@ -305,16 +290,6 @@ resolve_photo_people は match_all のとき person_id_groups にグループを
 
 **起きること**: 「佐藤と鈴木が船の前でピースしている写真」でモデルが photo_search(people=[佐藤,鈴木], people_match=all, queries=[船の前]) を呼ぶと、人物で絞られずに「船の前」に近い写真全般が返る。AI はそれを佐藤と鈴木の写真として提示する (検索語も無ければ前項のとおり 0 件)。
 
-### PA-21. 公開共有の写真 SSE で dir_prefixes を渡すと共有範囲外のイベントまで受信できる
-
-場所: [events.rs:256](../../../../apps/backend-rs/src/api/photos/events.rs#L256)
-
-photo_event_dir_prefixes はサーバーが決めた dir_prefix と、クライアントが送った dir_prefixes をまとめて 1 つの OR 集合にする。photo_basic_event_matches はその中に "/" が 1 つでもあれば無条件で true を返す。公開共有 (ディレクトリ共有) の SSE 経路 stream_public_photo_events (shares.rs:3160-3175) は query.dir_prefix を共有ディレクトリで上書きするだけで、匿名の閲覧者が付けた query.dir_prefixes を消さずに stream_photo_events へ渡している。そのため閲覧者は共有範囲の絞り込みを好きなだけ広げられる。
-
-**起きること**: 写真モード付きのディレクトリ共有リンクを持つ匿名の閲覧者が GET /api/v1/public/shares/<token>/photos/events?dir_prefixes=/ に接続する。(1) AssetChanged は、共有作成者に見えるアセットすべてについて届く (共有ディレクトリ外も含む。可視性判定は作成者の uid で photo_asset_event_matches が行う)。作成者が管理者ならシステム全体になる。起動時スキャン・インデックス・プレビュー完成・回転のたびに virtual_path / file_uuid / asset_id が流れる。(2) AssetDeleted は可視性を見ないので、システム全体の写真削除のパスが届く。中身は取れないが、共有外のファイル名・フォルダ構成が匿名の相手に漏れる。
-
-**補足**: 匿名の閲覧者でも ?dir_prefixes=/ を付けるだけで届く。
-
 ### PA-22. patch_person が対象人物の可視性を確認せず、他人の人物の閲覧・改名・クラスタ剥奪ができる
 
 場所: [people.rs:317](../../../../apps/backend-rs/src/api/photos/people.rs#L317)
@@ -322,14 +297,6 @@ photo_event_dir_prefixes はサーバーが決めた dir_prefix と、クライ�
 PATCH /photos/people/:id は、payload.cluster_ids に clusters_visible をかけるだけで、path の person_id がこのユーザーに見えるかを一切確認しない。merge_person は person_has_visible_assets で source と target の両方を確認しているのに、ここは呼び忘れている。さらに primary_cluster_id は検査なしで replace_person_clusters に渡る。そこで `DELETE FROM photo_person_clusters WHERE cluster_id = ? AND person_id != ?` が走るので、見えないクラスタでも他人物から奪える。レスポンスは対象人物の PhotoPerson 全体 (display_name / aliases / cluster_ids / cluster_keys / asset_count) を返す。
 
 **起きること**: 認証済みユーザー A が PATCH /api/v1/internal/photos/people/1..N に `{}` を送ると、B の非公開写真にしか写っていない人物の名前と別名を ID 総当たりで全件取得できる (updated_at も書き換わる)。`{"display_name":"x"}` で B の人物を改名できる。`{"cluster_ids":[]}` なら clusters_visible が空配列で true になり、主クラスタ以外の紐付けを全部外せる。自分の人物に `{"primary_cluster_id":X,"cluster_ids":[]}` を送ると、B の人物からクラスタ X を奪える。
-
-### PA-23. 削除・移動の写真イベントが可視性を見ずに全購読者へ配信され、他人のパスが漏れる
-
-場所: [events.rs:130](../../../../apps/backend-rs/src/api/photos/events.rs#L130)
-
-photo_event_relevant は AssetsMoved を無条件で true にしている。AssetDeleted は media_type / dir_prefix の一致しか見ず、asset の可視性を確かめない。AssetsMoved は old_path / new_path を、AssetDeleted は virtual_path / file_uuid を持つ。通常の写真画面 (PhotoExplorer.tsx:975-983) は dir_prefix を付けずに購読するので、ログイン中の全ユーザーにシステム全体の削除イベントが届く。AssetsMoved は公開共有の SSE (ディレクトリ共有は本関数経由、アルバム共有は shares.rs:3196) でも true なので、匿名の閲覧者にも届く。
-
-**起きること**: ユーザー B が自分の非公開フォルダ /home/b/病院/ の写真を消すと、写真タブを開いている全ユーザーの SSE に AssetDeleted{virtual_path:"/home/b/病院/xxx.jpg"} が届く。B が写真入りのフォルダ /home/b/旧名 を /home/b/新名 に改名すると、任意の公開共有リンクで SSE をつないでいる匿名の閲覧者にも AssetsMoved{old_path,new_path} が届く。接続したまま待つだけで、他人のディレクトリ名やファイル名を集められる。
 
 ### PA-24. 索引結果の適用が、その段の結果が無いときも顔 (手動修正ごと) と画像ベクトル・pHash を消す
 
@@ -650,7 +617,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (133 件)
+## medium (131 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1033,18 +1000,6 @@ transcribe は media_path を作ったあと、セッションロックを待ち
 場所: [thumbnail.rs:46](../../../../apps/backend-rs/src/common/thumbnail.rs#L46)
 
 run_imagemagick (thumbnail.rs:46) と run_imagemagick_with_input (thumbnail.rs:66) は Command::output()/wait_with_output() を使い、タイムアウトも kill_on_drop も持たない。これらは media_jobs::acquire で確保したスロットの下 (spawn_blocking) で実行される (api/photos/preview.rs の HEIC 高品質、workers 経由の generate_thumbnail_data)。
-
-### PA-160. ディスク使用量ツリーが、見えないファイル・フォルダの名前を "denied" ノードとして返す
-
-場所: [system.rs:715](../../../../apps/backend-rs/src/api/system.rs#L715)
-
-GET /api/v1/internal/system/disk-usage (calculate_usage_recursive) は ROOT から readdir で全エントリを辿り、check_visible に落ちた子について `UsageNode::leaf(inode.name.clone(), "denied", 0)` を返す。名前を伏せていないので、見えるディレクトリ (ゴースト可視を含む。
-
-### PA-161. ファイル変更イベントの SSE が、親ディレクトリが (ゴーストでも) 見えるだけで、見えないファイルの作成・削除・改名の名前を配信する
-
-場所: [system.rs:35](../../../../apps/backend-rs/src/api/system.rs#L35)
-
-GET /api/v1/internal/fs/events (stream_events) の fs_event_visible は FileCreated / FileDeleted / DirectoryCreated / DirectoryDeleted を visible(parent_ino) だけで、Renamed を visible(old_parent) || visible(new_parent) だけで通す。イベントには name (Renamed は old_name / new_name) が入っており、対象の子そのものが見えるかは見ていない。
 
 ### PA-162. AI ノードで async-setup.sh を 2 回目に実行すると必ず停止する (初回に自動生成した FS_INTERNAL_API_TOKEN を secrets に書き、次回の禁止検査に自分で当たる)
 
@@ -1523,15 +1478,13 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 **再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
 
 
-## low (105 件)
+## low (102 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
 | PA-110 | [files.rs:976](../../../../apps/backend-rs/src/api/files.rs#L976) | Range 解析が suffix 指定と逆順の範囲を誤って扱う |
 | PA-111 | [webdav.rs:1974](../../../../apps/backend-rs/src/api/webdav.rs#L1974) | COPY が途中で失敗すると部分コピーが残る (検証で medium → low) — 指摘のうち「FUSE/SMB で作った空ファイルは GET も 404」はほぼ誤り (書き込みフラグで作ると blob がすぐ実体化する)。部分コピーの問題は本当で、ゴースト可視でしか見えないフォルダをコピーすると隠れた子で失敗する。 |
 | PA-112 | [webdav.rs:1570](../../../../apps/backend-rs/src/api/webdav.rs#L1570) | WebDAV の DELETE がゴースト可視性を再計算しない (REST の削除は再計算する) |
-| PA-113 | [webdav.rs:1189](../../../../apps/backend-rs/src/api/webdav.rs#L1189) | xattr の dead property をエスケープも検証もせず生 XML として PROPFIND に出す — /mnt/rag に届くシェルを持つ人だけ。SMB の拡張属性名には \| を使えないので SMB からはできない。 |
-| PA-114 | [setup.rs:428](../../../../apps/backend-rs/src/bootstrap/setup.rs#L428) | 初回セットアップ中の GET /api/setup/defaults が OIDC クライアントシークレットとバックエンドの資格情報を未認証で返す |
 | PA-115 | [config.rs:166](../../../../apps/backend-rs/src/common/config.rs#L166) | AI エンドポイント表は 1 行でも型が違うと全行が黙って捨てられ、既定の表に置き換わる |
 | PA-116 | [native_binaries.rs:530](../../../../apps/backend-rs/src/common/native_binaries.rs#L530) | ネイティブバイナリの解決が、リクエストのたびに async 文脈でサブプロセスと初回プローブを同期実行する |
 | PA-117 | [edit_match.rs:281](../../../../apps/backend-rs/src/ai_chat/edit_match.rs#L281) | 編集の曖昧一致で、SEARCH/REPLACE がどちらも改行で終わると空行が 1 行増える (検証で medium → low) |
@@ -1560,7 +1513,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-141 | [whisper.rs:28](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L28) | whisper.cpp の CLI 実行ログが 1 回 1 ファイルで無制限に溜まる |
 | PA-142 | [thumbnail_worker.rs:323](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L323) | サムネイル回収パスのカーソルが再起動で 0 に戻るため、大きなツリーでは新しいファイルまで届かない (検証で medium → low) |
 | PA-144 | [thumbnail_worker.rs:145](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L145) | 更新イベントで既存のサムネイルを生成前に消すため、ゲート待ちの間は一覧から消える |
-| PA-177 | [shares.rs:3704](../../../../apps/backend-rs/src/api/shares.rs#L3704) | 公開共有の /metadata と写真 API が、共有範囲より上の祖先を含む絶対パスと ACL・xattr を未認証の閲覧者に返す |
 | PA-178 | [async-setup.sh:3276](../../../../async-setup.sh#L3276) | AI サービス (yomitoku / face / clip)・whisper・埋め込みサーバー・index worker のユニットに User= が無く、信頼できないファイルを解析するプロセスがすべてコンテナの root で動く |
 | PA-179 | [async-setup.sh:1776](../../../../async-setup.sh#L1776) | 秘密がコンテナ内の誰でも読めるファイルや展開済みアーカイブに残る (compose の Authentik ブートストラップトークン、tar に紛れる rag-deploy.toml / *.secrets.env) — 確認の途中で、deploy/support-services/searxng/core-config/settings.yml に本物の secret_key が入ったまま git 管理されていることも見つかった。本番はセットアップ時にこのファイルを上書きするので影響は小さい。 |
 | PA-180 | [native-stack-dist.sh:355](../../../../scripts/native-stack-dist.sh#L355) | native-stack-dist.sh fetch は展開先を消してからその場で展開し、ディレクトリがあれば中身を見ずにスキップするので、初回の展開が途中で失敗すると壊れたバイナリ群が直らない |

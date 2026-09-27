@@ -58,7 +58,7 @@ pub struct ApiState {
         tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
-    pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
+    pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
     pub db_type: String,
     pub mount_point: String,
     pub ai_processing_enabled: bool,
@@ -87,13 +87,14 @@ impl ApiState {
     /// claim. This is authoritative per call: passing `is_admin = false` revokes a
     /// previously-remembered admin, so a downgrade in the IdP takes effect on the
     /// user's next login/session instead of persisting for the life of the process.
-    pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool) {
-        if let Ok(mut admin_uids) = self.oidc_admin_uids.write() {
-            if is_admin {
-                admin_uids.insert(uid);
-            } else {
-                admin_uids.remove(&uid);
-            }
+    /// What a verified session (login, or a request carrying the cookie)
+    /// says about `uid`: an admin grant until `admin_until` (unix seconds,
+    /// when that admin session expires), or none at all.
+    pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool, admin_until: u64) {
+        if is_admin {
+            self.oidc_admin_uids.grant(uid, admin_until);
+        } else {
+            self.oidc_admin_uids.revoke(uid);
         }
     }
 
@@ -105,11 +106,7 @@ impl ApiState {
             // open the settings page at all.
             || crate::common::no_auth::is_operator(uid)
             || self.admin_uids.contains(&uid)
-            || self
-                .oidc_admin_uids
-                .read()
-                .map(|admin_uids| admin_uids.contains(&uid))
-                .unwrap_or(false)
+            || self.oidc_admin_uids.is_admin(uid)
             // NSS group fallback: covers sessions that never carry OIDC claims
             // (WebDAV), matching the FUSE/SMB layer's admin resolution.
             || crate::common::admin_groups::resolver().is_admin(uid)
@@ -185,7 +182,7 @@ pub struct ServerDeps {
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
-    pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
+    pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
     pub db_type: String,
     pub mount_point: String,
     pub ai_processing_enabled: bool,
@@ -1362,7 +1359,11 @@ pub async fn auth_middleware(
             // the short `FS_ADMIN_SESSION_MAX_AGE_SECONDS` lifetime (see
             // `auth::admin_session_max_age_secs`). To cut every session at
             // once, bump `FS_SESSION_GENERATION` and restart.
-            state.set_oidc_admin_uid(session.uid, session.oidc_admin);
+            state.set_oidc_admin_uid(
+                session.uid,
+                session.oidc_admin,
+                auth::admin_grant_until(session.issued_at),
+            );
 
             if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
                 req.headers_mut().insert("X-User-ID", header_val);

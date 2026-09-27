@@ -53,7 +53,7 @@
 | --- | --- | --- | --- |
 | 0 | CI を通す | 2 | ✅ 2026-09-27 |
 | 1 | 能動的コンテンツの配信を 1 か所にまとめる | 5 | ✅ 2026-09-27 |
-| 2 | 「読めるなら許す」をやめる (公開ページ・共有・名前の漏えい) | 12 | ⬜ |
+| 2 | 「読めるなら許す」をやめる (公開ページ・共有・名前の漏えい) | 12 | ✅ 2026-09-27 |
 | 3 | run_code と AI の操作の境界 | 4 | ⬜ |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない (フロント) | 9 | ⬜ |
 | 5 | 共同編集・保存で文書を壊さない | 12 | ⬜ |
@@ -109,17 +109,17 @@
 **順序**: PA-152 → PA-155 → PA-51 (PA-51 は PA-152 で作り直す解錠の上に載る)。SSE の PA-21 と PA-23 は一緒に。
 
 - [x] ✅ **PA-152** (critical・M) publish_page を `can_manage` に限る。serve_page は各段で発行者 (page.owner_uid) の `check_visible_direct` を確かめ、ディレクトリ一覧も同じ条件で絞る (shares の share_scope と同じ形)。同じ slug の再発行は元の所有者か管理者だけ。list_pages は自分のページだけ (管理者は全件)。 **→ 2026-09-27**: 発行は check_writable (共有リンクの作成と同じ権利)。同じ slug の再発行は元の所有者か管理者だけ (他人は 409)。serve_page は根・各段・index・一覧を発行者の check_visible で確かめ、発行者が見えなくなったページは 404。list_pages は自分のページだけ (管理者は全件)。can_manage は作らず check_writable で足りた。テスト 4 本
-- [x] ✅ **PA-155** (critical・S) list_shares / list_all_shares は、created_by が自分の行 (管理者は全行) にだけ token を返す。他人の共有は token を伏せた要約にする。delete_share の条件とも揃える。ShareSection は token の無い行を表示できるようにする。 **→ 2026-09-27**: token は作成者と管理者にだけ返し、他人の共有は token を null にして、取り消し用の不透明な handle (common/util.rs の share_handle、解錠 Cookie とは別の HMAC) を返す。delete_share は token か handle を受ける (権限は従来どおり作成者・管理者・書き込み権)。list_all_shares (ダッシュボード) は自分の共有だけ。ShareSection は handle で削除し、token の無い行はリンクを出さず「他のユーザーのリンク」と表示。テスト 2 本
+- [x] ✅ **PA-155** (high・S) list_shares / list_all_shares は、created_by が自分の行 (管理者は全行) にだけ token を返す。他人の共有は token を伏せた要約にする。delete_share の条件とも揃える。ShareSection は token の無い行を表示できるようにする。 **→ 2026-09-27**: token は作成者と管理者にだけ返し、他人の共有は token を null にして、取り消し用の不透明な handle (common/util.rs の share_handle、解錠 Cookie とは別の HMAC) を返す。delete_share は token か handle を受ける (権限は従来どおり作成者・管理者・書き込み権)。list_all_shares (ダッシュボード) は自分の共有だけ。ShareSection は handle で削除し、token の無い行はリンクを出さず「他のユーザーのリンク」と表示。テスト 2 本
 - [x] ✅ **PA-51** (medium・S) `sign_access_token(token, binding)` に束縛する値 (password_hash か発行ごとの乱数) を足し、公開ページと共有の両方で使う。Cookie に Max-Age を付ける。 **→ 2026-09-27**: sign_access_token / verify_access_token に binding (保存しているパスワードのハッシュ) を足し、公開ページと共有の両方で使う。パスワードを変えると古い解錠 Cookie は通らない (テストを足した)。Max-Age はセッション Cookie と同じく付けていない (ブラウザを閉じるまで)
-- [ ] **PA-177** (low・S) 公開共有の /metadata と写真 API に公開用の応答型 (名前・大きさ・mtime・種別・共有ルートからの相対パス) を作り、絶対パス・ACL・xattr・ino を出さない。
-- [ ] **PA-9** (high・S) PROPPATCH で `check_writable` を要求する (ゴースト可視だけのディレクトリは拒否)。名前 255B・値 64KiB・プロパティ数の上限を FUSE と揃え、serialize_xml_node の xmlns の二重宣言を直す。
-- [ ] **PA-113** (low・S) PROPFIND で xattr の dead property を出すとき、整形式の XML でなければテキストとしてエスケープする (PA-9 と同じ場所)。
-- [ ] **PA-160** (medium・S) ディスク使用量のツリーでは、見えない子をノードにしない (「その他 (権限なし)」の件数に畳む)。
-- [ ] **PA-161** (medium・M) ファイル変更の SSE は、Created / Renamed では子そのものの可視性を見る。Deleted は親が直接見える (`check_visible_direct`) ときだけ名前を付け、それ以外は名前を伏せた「親が変わった」通知にする。
-- [ ] **PA-21** (high・S) 公開共有の写真 SSE で、閲覧者が付けた dir_prefixes を捨てる。サーバーが決めた範囲は別のフィールド (forced_root) で持ち、AND 条件として必ず先に判定する。
-- [ ] **PA-23** (high・M) 写真 SSE に出す直前に、クライアント向けの形 (asset_id・ino・種別だけ) に変換してパスと uuid を落とす (events.rs に `redact_for_client`)。AssetsMoved は移動先の親が購読者に見えるときだけ、共有では共有ルートの配下のときだけ通す。
-- [ ] **PA-14** (high・M) OIDC 由来の管理者の集合を「uid → 期限」の表にし、期限切れは無視して掃除する。ログアウトとフロントチャネルログアウトで外す。SMB / FUSE / WebDAV でも、剥奪が admin セッションの寿命 (既定 1 時間) で効くようにする。
-- [ ] **PA-114** (low・S) 初回セットアップの /api/setup/defaults は秘密の値を返さず、「設定済み」だけを返す。handle_setup は空なら env の値を使う。
+- [x] ✅ **PA-177** (low・S) 公開共有の /metadata と写真 API に公開用の応答型 (名前・大きさ・mtime・種別・共有ルートからの相対パス) を作り、絶対パス・ACL・xattr・ino を出さない。 **→ 2026-09-27**: 公開共有の /metadata は PublicInodeMetadata (名前・大きさ・mtime・uuid・MIME) だけを返す (フロントは使っていない経路)。公開ギャラリーの virtual_path は共有内の相対パスに書き換える (絞り込みで使うので欄は残す)。テスト 2 本
+- [x] ✅ **PA-9** (high・S) PROPPATCH で `check_writable` を要求する (ゴースト可視だけのディレクトリは拒否)。名前 255B・値 64KiB・プロパティ数の上限を FUSE と揃え、serialize_xml_node の xmlns の二重宣言を直す。 **→ 2026-09-27**: PROPPATCH に check_writable を要求し、名前 255B・値 64KiB・1 資源 64 個の上限を入れた。serialize_xml_node は同じ要素で同じ prefix を二度宣言しない。検証中に、子を持つ要素の開始タグが > で閉じられず、入れ子の値が壊れて保存されていた不具合も見つけて直した (テストで往復を確かめる)
+- [x] ✅ **PA-113** (low・S) PROPFIND で xattr の dead property を出すとき、整形式の XML でなければテキストとしてエスケープする (PA-9 と同じ場所)。 **→ 2026-09-27**: PROPFIND は dead property の値が整形式の断片 (fragment で包んで roxmltree が通る) のときだけ生 XML で出し、それ以外はテキストとしてエスケープする。テスト 1 本
+- [x] ✅ **PA-160** (medium・S) ディスク使用量のツリーでは、見えない子をノードにしない (「その他 (権限なし)」の件数に畳む)。 **→ 2026-09-27**: ディスク使用量のツリーで見えない子はノードごと落とす (名前の無い denied を返して親が捨てる)。テスト 1 本
+- [x] ✅ **PA-161** (medium・M) ファイル変更の SSE は、Created / Renamed では子そのものの可視性を見る。Deleted は親が直接見える (`check_visible_direct`) ときだけ名前を付け、それ以外は名前を伏せた「親が変わった」通知にする。 **→ 2026-09-27**: fs_event_visible を fs_event_for_viewer にした。作成・改名は子そのものが見えるときだけ、削除は親が見えるときに名前と uuid を空にして流す (フロントは parent_ino で再取得するだけで名前を使っていない)。check_visible_direct は要らなかった。テスト 1 本
+- [x] ✅ **PA-21** (high・S) 公開共有の写真 SSE で、閲覧者が付けた dir_prefixes を捨てる。サーバーが決めた範囲は別のフィールド (forced_root) で持ち、AND 条件として必ず先に判定する。 **→ 2026-09-27**: PhotoEventsQuery にクライアントが指定できない scope_root (#[serde(skip)]) を足し、公開共有の SSE は閲覧者の dir_prefixes を捨てて scope_root を入れる。photo_basic_event_matches はこれを AND で先に判定する。テスト 1 本
+- [x] ✅ **PA-23** (high・M) 写真 SSE に出す直前に、クライアント向けの形 (asset_id・ino・種別だけ) に変換してパスと uuid を落とす (events.rs に `redact_for_client`)。AssetsMoved は移動先の親が購読者に見えるときだけ、共有では共有ルートの配下のときだけ通す。 **→ 2026-09-27**: SSE に出す直前に redact_photo_event_for_client で virtual_path・file_uuid・old_path・new_path を空にする (ディレクトリ共有もアルバム共有も)。フロントは id と種別しか使っていない。ログイン済みの購読者への削除・移動は id だけになったので届けたまま。scope_root 付きの購読者には自分の範囲内の移動だけ。テスト 2 本
+- [x] ✅ **PA-14** (high・M) OIDC 由来の管理者の集合を「uid → 期限」の表にし、期限切れは無視して掃除する。ログアウトとフロントチャネルログアウトで外す。SMB / FUSE / WebDAV でも、剥奪が admin セッションの寿命 (既定 1 時間) で効くようにする。 **→ 2026-09-27**: common/admin_grants.rs の OidcAdminGrants (uid → 期限) に置き換えた。期限はその admin セッションが切れる時刻 (issued_at + FS_ADMIN_SESSION_MAX_AGE_SECONDS)。ログアウトで取り消す。API と FUSE が同じ表を読むので SMB / FUSE / WebDAV でも同じ時刻で外れる。フロントチャネルログアウトは Cookie が届かないので対象外。テスト 2 本
+- [x] ✅ **PA-114** (low・S) 初回セットアップの /api/setup/defaults は秘密の値を返さず、「設定済み」だけを返す。handle_setup は空なら env の値を使う。 **→ 2026-09-27**: defaults は oidc_client_secret を空にして oidc_client_secret_configured を返し、backends から Google の client secret と refresh token を落とす。セットアップの送信で空欄なら既存 (env) の値を残す。フロントの検証と placeholder を合わせた
 
 ## 段 3. run_code と AI の操作の境界
 
@@ -262,13 +262,13 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - PA-35 → PA-97 → PA-93 → PA-138。PA-93 の Phase 1 の SKIP を PA-35 より先に入れると、PA-35 が誤って刻んだ ok がそのまま Phase 1 の SKIP を起こし、悪くなる。
 - PA-37 は PA-91 と同時か先に。上限を入れても、大きな PDF では PA-37 に当たる。
 
-- [ ] **PA-85** (high・S) リース切れの回収では、親のある子を complete_child にエラーの結果で流し、親の無いものだけ failed にする。子が 1 件も残っていない waiting の親を pending に戻す掃除を足す。
+- [ ] **PA-85** (medium・S) リース切れの回収では、親のある子を complete_child にエラーの結果で流し、親の無いものだけ failed にする。子が 1 件も残っていない waiting の親を pending に戻す掃除を足す。
 - [ ] **PA-24** (high・M) PhotoIndexResult の faces と clip を Option にし、Some の段だけを適用する。skipped / error の結果は status と last_error だけを更新する。ai-worker の顔検出 OFF は、空の成功ではなく skip で返す。顔検出を OFF にして再索引しても顔が残る回帰テストを足す (調査の補足)。
 - [ ] **PA-61** (medium・M) 手動の顔修正の付け直しを、配列の添字ではなく、埋め込みのコサイン類似度での 1 対 1 の対応にする。
 - [ ] **PA-62** (medium・S) Phase 2 待ちの親に再投入が来たら、task_results を消して Phase 1 からやり直す。子の結果に、解析した時点の size / mtime / file_uuid を入れる。
 - [ ] **PA-63** (medium・S) 再索引のたびに、その資産の顔の切り抜きのディレクトリを消してから作り直す。photo_asset_faces を AUTOINCREMENT にする (0001_init.sql)。
 - [ ] **PA-121** (low・S) 資産の削除をトランザクションにし、関係するクラスタを再計算する。切り抜きも消す。
-- [ ] **PA-170** (high・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。
+- [ ] **PA-170** (medium・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。
 - [ ] **PA-95** (medium・M) 子の結果に「一時的な失敗」の印を持たせ、1 つでもあれば finalize を fail(requeue) か status=partial にする。
 - [ ] **PA-94** (medium・S) Phase 2 から whisper を実行する分岐を消し、whisper の子の失敗は「文字起こし無し + 警告」で finalize する。
 - [ ] **PA-36** (high・S) AI 処理が無効のときの SKIP は complete せず、遅延を付けて release する (または status=skipped で記録し、reconcile が拾う)。

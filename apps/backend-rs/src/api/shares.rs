@@ -2309,9 +2309,13 @@ fn public_share_preview_url(token: &str, file_uuid: &str) -> String {
 fn public_photo_asset_response(
     token: &str,
     root: &SharePhotoScope,
-    asset: PhotoAsset,
+    mut asset: PhotoAsset,
 ) -> PublicPhotoAssetResponse {
     let share_path = share_relative_photo_path(root, &asset);
+    // The stored path starts at the VFS root, i.e. it names the creator's
+    // folders above the shared one. Anonymous viewers get the path inside
+    // the share instead (the gallery filters on it, so keep the field).
+    asset.virtual_path = format!("/{}", share_path.trim_start_matches('/'));
     let content_url = public_share_uuid_url(token, "content", &asset.file_uuid);
     let high_quality_url = crate::api::photos::is_heic_asset(&asset).then(|| {
         format!(
@@ -3196,6 +3200,10 @@ pub async fn stream_public_photo_events(
     if let Some((directory_path, scope)) =
         share_scope::scope_photo_directory(&headers, &root, share.created_by)
     {
+        // Anonymous viewers may not choose what the stream covers: their own
+        // `dir_prefixes` would otherwise be OR-ed with the share root.
+        query.dir_prefixes = None;
+        query.scope_root = Some(directory_path.clone());
         query.dir_prefix = Some(directory_path);
         return Ok(crate::api::photos::stream_photo_events(
             scope.owner_headers(),
@@ -3229,7 +3237,7 @@ pub async fn stream_public_photo_events(
             return None;
         }
         Event::default()
-            .json_data(event)
+            .json_data(crate::api::photos::redact_photo_event_for_client(event))
             .ok()
             .map(Ok::<Event, Infallible>)
     });
@@ -3740,11 +3748,35 @@ pub async fn get_public_share_metadata(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    Ok(
-        crate::api::files::get_metadata_by_uuid(target.owner_headers, Path(target.uuid), State(state))
-            .await
-            .into_response(),
-    )
+    let inode = state
+        .metadata
+        .get_inode_by_uuid(&target.uuid)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    // Not the internal metadata response: that one carries the absolute
+    // virtual path (the creator's folders above the share), the ACL and the
+    // xattrs, none of which an anonymous link holder should learn.
+    Ok(Json(PublicInodeMetadata {
+        name: inode.name.clone(),
+        size: inode.size,
+        mtime: inode
+            .mtime
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        file_uuid: target.uuid,
+        mime_type: crate::common::media_types::content_type_for_name(&inode.name),
+    }))
+}
+
+#[derive(Serialize)]
+pub struct PublicInodeMetadata {
+    pub name: String,
+    pub size: u64,
+    /// Milliseconds since the epoch.
+    pub mtime: u64,
+    pub file_uuid: String,
+    pub mime_type: String,
 }
 
 pub async fn get_public_share_ai_summary(
@@ -4379,5 +4411,84 @@ mod share_token_disclosure_tests {
             .await
             .unwrap();
         assert!(state.metadata.get_share("alice-secret-token").unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod public_disclosure_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::{Share, ROOT_INODE};
+
+    fn asset_at(virtual_path: &str) -> PhotoAsset {
+        serde_json::from_value(serde_json::json!({
+            "id": 7, "file_uuid": "u-7", "ino": 70, "virtual_path": virtual_path,
+            "filename": "a.jpg", "media_type": "image", "extension": "jpg", "size": 1,
+            "has_faces": false, "face_count": 0,
+            "photo_index_status": "ready", "derivative_status": "ready",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shared_gallery_never_names_the_folders_above_the_share() {
+        let root = SharePhotoScope::Directory {
+            virtual_path: "/home/alice/trips".to_string(),
+        };
+        let response = public_photo_asset_response("tok", &root, asset_at("/home/alice/trips/2026/a.jpg"));
+        assert_eq!(response.asset.virtual_path, "/2026/a.jpg");
+        assert_eq!(response.share_path, "2026/a.jpg");
+        let json = serde_json::to_string(&response).unwrap();
+        assert!(!json.contains("/home/alice"), "{json}");
+    }
+
+    #[tokio::test]
+    async fn public_file_metadata_has_no_path_acl_or_xattrs() {
+        let state = test_state();
+        for (id, parent, name, kind) in [
+            (2u64, ROOT_INODE, "home", FileKind::Directory),
+            (3, 2, "alice", FileKind::Directory),
+            (4, 3, "report.pdf", FileKind::File),
+        ] {
+            let mut inode = make_inode(id, parent, name, kind, 1000);
+            if id == 4 {
+                inode.xattrs.insert("user.secret".into(), b"x".to_vec());
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        state
+            .metadata
+            .create_share(Share {
+                token: "tok".into(),
+                inode_id: Some(4),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+
+        let response = get_public_share_metadata(
+            State(state),
+            Path("tok".to_string()),
+            Query(Default::default()),
+            axum::http::HeaderMap::new(),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["name"], "report.pdf");
+        let text = json.to_string();
+        for leak in ["/home/alice", "acl", "xattrs", "user.secret", "owner_uid"] {
+            assert!(!text.contains(leak), "{leak} leaked: {text}");
+        }
     }
 }

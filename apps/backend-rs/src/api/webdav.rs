@@ -205,13 +205,18 @@ fn serialize_xml_node(node: Node<'_, '_>, out: &mut String) {
             }
             out.push_str(&local_name);
 
+            // One element may not declare the same prefix twice, or the
+            // property -- and every PROPFIND listing it -- is malformed XML.
+            let mut declared: HashSet<String> = HashSet::new();
             if let Some(namespace) = qname.namespace.as_deref() {
+                let element_prefix = prefix.clone().unwrap_or_else(|| "ns".to_string());
                 out.push(' ');
                 out.push_str("xmlns:");
-                out.push_str(&prefix.clone().unwrap_or_else(|| "ns".to_string()));
+                out.push_str(&element_prefix);
                 out.push_str("=\"");
                 out.push_str(&xml_escape(namespace));
                 out.push('"');
+                declared.insert(element_prefix);
             }
 
             for attr in node.attributes() {
@@ -222,7 +227,7 @@ fn serialize_xml_node(node: Node<'_, '_>, out: &mut String) {
                 out.push(' ');
                 if let Some(namespace) = attr.namespace() {
                     let attr_prefix = xml_namespace_prefix(namespace);
-                    if namespace != XML_NS {
+                    if namespace != XML_NS && declared.insert(attr_prefix.clone()) {
                         out.push_str("xmlns:");
                         out.push_str(&attr_prefix);
                         out.push_str("=\"");
@@ -247,6 +252,10 @@ fn serialize_xml_node(node: Node<'_, '_>, out: &mut String) {
 
             let mut had_child = false;
             for child in node.children() {
+                if !had_child {
+                    // Close the start tag before the first child.
+                    out.push('>');
+                }
                 had_child = true;
                 serialize_xml_node(child, out);
             }
@@ -820,6 +829,12 @@ async fn handle_proppatch(
     if inode.id == crate::common::metadata::ROOT_INODE {
         return (StatusCode::METHOD_NOT_ALLOWED, "Cannot modify WebDAV root").into_response();
     }
+    // Dead properties are inode data (xattrs): changing them is a write, not
+    // something being able to see the resource -- or a directory only visible
+    // through its descendants -- allows.
+    if !check_writable(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Write permission required").into_response();
+    }
 
     let instructions = match parse_proppatch_request(Some(headers), &body) {
         Ok(instructions) => instructions,
@@ -1186,10 +1201,30 @@ fn dead_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
         };
         let xml = String::from_utf8(value.clone())
             .unwrap_or_else(|_| String::from_utf8_lossy(value).into_owned());
-        props.push((name, PropertyValue::RawXml(xml)));
+        // PROPPATCH stores re-serialised, self-contained XML, but these are
+        // plain xattrs: anything else can write them (setfattr on the mount).
+        // Only a well-formed fragment is emitted as markup; the rest is text,
+        // so one bad value cannot break the whole multistatus document.
+        let value = if is_well_formed_fragment(&xml) {
+            PropertyValue::RawXml(xml)
+        } else {
+            PropertyValue::Text(xml)
+        };
+        props.push((name, value));
     }
     props
 }
+
+fn is_well_formed_fragment(xml: &str) -> bool {
+    Document::parse(&format!("<fragment>{xml}</fragment>")).is_ok()
+}
+
+/// The same bounds the FUSE setxattr path enforces (XATTR_NAME_MAX /
+/// XATTR_SIZE_MAX), plus a cap on how many dead properties one resource may
+/// carry: every PROPFIND of the parent loads and prints all of them.
+const DEAD_PROP_MAX_NAME_BYTES: usize = 255;
+const DEAD_PROP_MAX_VALUE_BYTES: usize = 64 * 1024;
+const DEAD_PROP_MAX_PER_RESOURCE: usize = 64;
 
 fn apply_proppatch_instruction(
     inode: &mut Inode,
@@ -1200,9 +1235,19 @@ fn apply_proppatch_instruction(
             if name.namespace.as_deref() == Some(DAV_NS) && name.local_name != "displayname" {
                 return Err(StatusCode::CONFLICT);
             }
-            inode
+            let key = dead_prop_xattr_key(name);
+            if key.len() > DEAD_PROP_MAX_NAME_BYTES || value_xml.len() > DEAD_PROP_MAX_VALUE_BYTES {
+                return Err(StatusCode::INSUFFICIENT_STORAGE);
+            }
+            let existing = inode
                 .xattrs
-                .insert(dead_prop_xattr_key(name), value_xml.clone().into_bytes());
+                .keys()
+                .filter(|k| k.starts_with(DEAD_PROP_XATTR_PREFIX))
+                .count();
+            if !inode.xattrs.contains_key(&key) && existing >= DEAD_PROP_MAX_PER_RESOURCE {
+                return Err(StatusCode::INSUFFICIENT_STORAGE);
+            }
+            inode.xattrs.insert(key, value_xml.clone().into_bytes());
             Ok(())
         }
         ProppatchInstruction::Remove { name } => {
@@ -2258,5 +2303,73 @@ mod tests {
             .body(())
             .unwrap();
         assert!(text.headers().get("Content-Security-Policy").is_none());
+    }
+
+    fn proppatch_set(body: &str) -> Vec<ProppatchInstruction> {
+        parse_proppatch_request(None, &Bytes::from(body.to_string())).unwrap()
+    }
+
+    #[test]
+    fn a_property_sharing_its_namespace_with_an_attribute_stays_well_formed() {
+        let instructions = proppatch_set(
+            r#"<?xml version="1.0"?>
+<D:propertyupdate xmlns:D="DAV:" xmlns:x="urn:a">
+  <D:set><D:prop><x:tag><x:inner x:kind="1">v</x:inner></x:tag></D:prop></D:set>
+</D:propertyupdate>"#,
+        );
+        let ProppatchInstruction::Set { value_xml, .. } = &instructions[0] else {
+            panic!("expected a set");
+        };
+        assert!(is_well_formed_fragment(value_xml), "{value_xml}");
+        let wrapped = format!("<f>{value_xml}</f>");
+        let doc = Document::parse(&wrapped).unwrap();
+        let inner = doc.descendants().find(|n| n.has_tag_name(("urn:a", "inner"))).unwrap();
+        assert_eq!(inner.attribute(("urn:a", "kind")), Some("1"));
+        assert_eq!(inner.text(), Some("v"));
+    }
+
+    #[test]
+    fn oversized_or_too_many_dead_properties_are_refused() {
+        let mut inode = sample_inode();
+        let big = ProppatchInstruction::Set {
+            name: DavQName::new(Some("urn:a"), "big"),
+            value_xml: "x".repeat(DEAD_PROP_MAX_VALUE_BYTES + 1),
+        };
+        assert_eq!(
+            apply_proppatch_instruction(&mut inode, &big),
+            Err(StatusCode::INSUFFICIENT_STORAGE)
+        );
+        for n in 0..DEAD_PROP_MAX_PER_RESOURCE {
+            let set = ProppatchInstruction::Set {
+                name: DavQName::new(Some("urn:a"), &format!("p{n}")),
+                value_xml: "v".to_string(),
+            };
+            apply_proppatch_instruction(&mut inode, &set).unwrap();
+        }
+        let one_more = ProppatchInstruction::Set {
+            name: DavQName::new(Some("urn:a"), "one-more"),
+            value_xml: "v".to_string(),
+        };
+        assert_eq!(
+            apply_proppatch_instruction(&mut inode, &one_more),
+            Err(StatusCode::INSUFFICIENT_STORAGE)
+        );
+        // Rewriting an existing property is still fine at the cap.
+        let rewrite = ProppatchInstruction::Set {
+            name: DavQName::new(Some("urn:a"), "p0"),
+            value_xml: "w".to_string(),
+        };
+        assert!(apply_proppatch_instruction(&mut inode, &rewrite).is_ok());
+    }
+
+    #[test]
+    fn a_malformed_stored_value_is_listed_as_text() {
+        let mut inode = sample_inode();
+        let name = DavQName::new(Some("urn:a"), "raw");
+        inode
+            .xattrs
+            .insert(dead_prop_xattr_key(&name), b"<unclosed><x:y/>".to_vec());
+        let props = dead_properties_for_inode(&inode);
+        assert_eq!(props, vec![(name, PropertyValue::Text("<unclosed><x:y/>".to_string()))]);
     }
 }

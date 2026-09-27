@@ -50,7 +50,7 @@ pub(crate) fn test_state() -> Arc<ApiState> {
             crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap(),
         ))),
         admin_uids: std::collections::HashSet::new(),
-        oidc_admin_uids: Arc::new(RwLock::new(std::collections::HashSet::new())),
+        oidc_admin_uids: Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
         db_type: "sqlite".to_string(),
         mount_point: "/mnt/rag".to_string(),
         ai_processing_enabled: false,

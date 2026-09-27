@@ -37,10 +37,54 @@ pub(crate) fn photo_event_stream(
             return None;
         }
         Event::default()
-            .json_data(event)
+            .json_data(redact_photo_event_for_client(event))
             .ok()
             .map(Ok::<Event, Infallible>)
     })
+}
+
+/// What leaves the server on a photo SSE stream. The gallery acts on ids and
+/// event kinds only (drop this asset, reload the listing); paths and uuids
+/// are matched on above and then removed, so an event that is relevant to a
+/// subscriber -- a deletion, a folder move -- does not also tell them where
+/// the file lived.
+pub(crate) fn redact_photo_event_for_client(event: PhotoEvent) -> PhotoEvent {
+    match event {
+        PhotoEvent::AssetChanged {
+            asset_id,
+            ino,
+            media_type,
+            status,
+            reason,
+            ..
+        } => PhotoEvent::AssetChanged {
+            asset_id,
+            ino,
+            file_uuid: String::new(),
+            virtual_path: String::new(),
+            media_type,
+            status,
+            reason,
+        },
+        PhotoEvent::AssetDeleted {
+            asset_id,
+            ino,
+            media_type,
+            ..
+        } => PhotoEvent::AssetDeleted {
+            asset_id,
+            ino,
+            file_uuid: String::new(),
+            virtual_path: String::new(),
+            media_type,
+        },
+        PhotoEvent::AssetsMoved { count, .. } => PhotoEvent::AssetsMoved {
+            old_path: String::new(),
+            new_path: String::new(),
+            count,
+        },
+        other => other,
+    }
 }
 
 pub(crate) fn emit_photo_event(state: &crate::api::ApiState, event: PhotoEvent) {
@@ -126,8 +170,14 @@ pub(crate) fn photo_event_relevant(
     match event {
         PhotoEvent::ScanCompleted { .. } => true,
         // Directory moves are rare and rewrite many paths at once; every
-        // listener reloads rather than reasoning about old/new prefixes here.
-        PhotoEvent::AssetsMoved { .. } => true,
+        // listener reloads rather than reasoning about old/new prefixes here
+        // -- except a scoped (public share) listener, who only hears about
+        // moves inside its own subtree.
+        PhotoEvent::AssetsMoved {
+            old_path, new_path, ..
+        } => query.scope_root.as_deref().is_none_or(|root| {
+            path_is_under(old_path, root) || path_is_under(new_path, root)
+        }),
         // Same shape: every asset's derivative status changed at once.
         PhotoEvent::DerivativesInvalidated { .. } => true,
         PhotoEvent::AssetChanged {
@@ -238,14 +288,28 @@ pub(crate) fn photo_basic_event_matches(
         return false;
     }
 
+    // The server-set scope is an AND over everything else: the prefixes a
+    // client sends may narrow a public share's stream, never widen it.
+    if let Some(root) = query.scope_root.as_deref() {
+        if !path_is_under(virtual_path, root) {
+            return false;
+        }
+    }
+
     let dir_prefixes = photo_event_dir_prefixes(query);
     if dir_prefixes.is_empty() || dir_prefixes.iter().any(|prefix| prefix == "/") {
         return true;
     }
-    dir_prefixes.iter().any(|prefix| {
-        virtual_path == prefix
-            || virtual_path.starts_with(&format!("{}/", prefix.trim_end_matches('/')))
-    })
+    dir_prefixes
+        .iter()
+        .any(|prefix| path_is_under(virtual_path, prefix))
+}
+
+fn path_is_under(virtual_path: &str, prefix: &str) -> bool {
+    let prefix = prefix.trim_end_matches('/');
+    prefix.is_empty()
+        || virtual_path == prefix
+        || virtual_path.starts_with(&format!("{prefix}/"))
 }
 
 pub(crate) fn photo_event_dir_prefixes(query: &PhotoEventsQuery) -> Vec<String> {
@@ -262,4 +326,60 @@ pub(crate) fn photo_event_dir_prefixes(query: &PhotoEventsQuery) -> Vec<String> 
         );
     }
     values
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    fn query(prefixes: &str, scope_root: Option<&str>) -> PhotoEventsQuery {
+        let mut query: PhotoEventsQuery =
+            serde_json::from_value(serde_json::json!({ "dir_prefixes": prefixes })).unwrap();
+        query.scope_root = scope_root.map(str::to_string);
+        query
+    }
+
+    #[test]
+    fn client_prefixes_cannot_widen_a_scoped_stream() {
+        let scoped = query("/", Some("/home/alice/trips"));
+        assert!(photo_basic_event_matches(&scoped, "/home/alice/trips/a.jpg", "image"));
+        assert!(!photo_basic_event_matches(&scoped, "/home/bob/private/b.jpg", "image"));
+        assert!(!photo_basic_event_matches(&scoped, "/home/alice/tripsX/c.jpg", "image"));
+        // Unscoped (a signed-in user's own gallery) keeps the old meaning.
+        assert!(photo_basic_event_matches(&query("/", None), "/home/bob/b.jpg", "image"));
+    }
+
+    #[test]
+    fn a_scoped_stream_hears_only_moves_inside_its_subtree() {
+        let state = crate::api::test_support::test_state();
+        let scoped = query("", Some("/home/alice/trips"));
+        let moved = |old: &str, new: &str| PhotoEvent::AssetsMoved {
+            old_path: old.into(),
+            new_path: new.into(),
+            count: 3,
+        };
+        assert!(!photo_event_relevant(&state, 1000, &scoped, &moved("/home/bob/old", "/home/bob/new")));
+        assert!(photo_event_relevant(&state, 1000, &scoped, &moved("/home/alice/trips/a", "/home/alice/trips/b")));
+    }
+
+    #[test]
+    fn events_leave_without_paths_or_uuids() {
+        for event in [
+            PhotoEvent::AssetDeleted {
+                asset_id: 1,
+                ino: 2,
+                file_uuid: "uuid-secret".into(),
+                virtual_path: "/home/bob/hospital/x.jpg".into(),
+                media_type: "image".into(),
+            },
+            PhotoEvent::AssetsMoved {
+                old_path: "/home/bob/hospital".into(),
+                new_path: "/home/bob/clinic".into(),
+                count: 1,
+            },
+        ] {
+            let json = serde_json::to_string(&redact_photo_event_for_client(event)).unwrap();
+            assert!(!json.contains("/home/bob") && !json.contains("uuid-secret"), "{json}");
+        }
+    }
 }

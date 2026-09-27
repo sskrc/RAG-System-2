@@ -233,7 +233,7 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
   if (config.auth_enabled) {
     if (!config.oidc_issuer_url) return 'OIDC Issuer URL is required when auth is enabled';
     if (!config.oidc_client_id) return 'Client ID is required when auth is enabled';
-    if (!config.oidc_client_secret && mode === 'bootstrap') {
+    if (!config.oidc_client_secret && !config.oidc_client_secret_configured && mode === 'bootstrap') {
       return 'Client Secret is required when auth is enabled';
     }
   }

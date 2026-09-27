@@ -103,6 +103,14 @@ const COOKIE_PKCE_NAME: &str = "rag_pkce";
 pub(crate) struct SessionClaims {
     pub uid: u32,
     pub oidc_admin: bool,
+    /// Unix seconds the session was issued at.
+    pub issued_at: u64,
+}
+
+/// When an admin grant learned from a session issued at `issued_at` stops
+/// counting: the moment that admin session itself expires.
+pub(crate) fn admin_grant_until(issued_at: u64) -> u64 {
+    issued_at.saturating_add(admin_session_max_age_secs())
 }
 
 /// Session cookie payload format: `v2:{uid}:{role}:{issued_at_unix}:{generation}`.
@@ -217,7 +225,11 @@ fn decode_session_value_at(
         return None;
     }
 
-    Some(SessionClaims { uid, oidc_admin })
+    Some(SessionClaims {
+        uid,
+        oidc_admin,
+        issued_at,
+    })
 }
 
 fn sanitize_return_to(value: Option<&str>) -> String {
@@ -713,7 +725,9 @@ pub async fn callback_handler(
         )
         .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
     let oidc_admin = has_oidc_admin_role(role_claims.additional_claims());
-    state.api_state.set_oidc_admin_uid(uid, oidc_admin);
+    state
+        .api_state
+        .set_oidc_admin_uid(uid, oidc_admin, admin_grant_until(unix_now_secs()));
 
     tracing::info!(username, uid, oidc_admin, "successful login");
 
@@ -757,6 +771,14 @@ pub async fn logout_handler(
     let id_token_hint = jar
         .get(COOKIE_ID_TOKEN_NAME)
         .map(|cookie| cookie.value().to_string());
+    // The admin grant is what SMB/FUSE/WebDAV go by, so it ends with the
+    // logout rather than lingering until the session would have expired.
+    if let Some(session) = jar
+        .get(COOKIE_SESSION_NAME)
+        .and_then(|cookie| decode_session_value(cookie.value()))
+    {
+        state.api_state.oidc_admin_uids.revoke(session.uid);
+    }
     let updated_jar = clear_auth_cookies(jar);
     if let Some(logout_url) = build_oidc_logout_redirect(&state, id_token_hint.as_deref()).await {
         return (updated_jar, Redirect::temporary(logout_url.as_str()));

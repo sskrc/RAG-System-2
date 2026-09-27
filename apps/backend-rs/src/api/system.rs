@@ -13,12 +13,20 @@ use tokio_stream::StreamExt;
 
 const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
-/// Whether `uid` may learn about `event` on the general FS event stream.
-/// Directory-scoped events (create/delete/rename) are visible when the user
-/// can see the containing directory; per-inode events (modify/ACL) when the
-/// user can see the inode or its parent. Summary and photo events have their
-/// own access-checked streams and are never forwarded here.
-fn fs_event_visible(state: &ApiState, uid: u32, event: &crate::common::event::FsEvent) -> bool {
+/// The version of a filesystem event `uid` may see, or `None`. Listing
+/// clients only need to know which directory to refresh, but the events carry
+/// names: a created or renamed entry is passed through only when the entry
+/// itself is visible (a directory being visible says nothing about each of its
+/// children), and a deletion -- whose entry is already gone and cannot be
+/// checked -- only as "something under this visible directory went away",
+/// without its name or uuid. Per-inode events (modify/ACL/attributes) carry no
+/// names and pass when the inode or its parent is visible. Summary and photo
+/// events have their own access-checked streams and are never forwarded here.
+fn fs_event_for_viewer(
+    state: &ApiState,
+    uid: u32,
+    event: &crate::common::event::FsEvent,
+) -> Option<crate::common::event::FsEvent> {
     use crate::common::event::FsEvent;
     let visible = |ino: u64| {
         state
@@ -29,19 +37,30 @@ fn fs_event_visible(state: &ApiState, uid: u32, event: &crate::common::event::Fs
             .is_some_and(|inode| crate::api::util::check_visible(state, &inode, uid))
     };
     match event {
-        FsEvent::FileCreated { parent_ino, .. }
-        | FsEvent::FileDeleted { parent_ino, .. }
-        | FsEvent::DirectoryCreated { parent_ino, .. }
-        | FsEvent::DirectoryDeleted { parent_ino, .. } => visible(*parent_ino),
+        FsEvent::FileCreated { ino, .. }
+        | FsEvent::DirectoryCreated { ino, .. }
+        | FsEvent::Renamed { ino, .. } => visible(*ino).then(|| event.clone()),
+        FsEvent::FileDeleted { ino, parent_ino, .. } => visible(*parent_ino).then(|| {
+            FsEvent::FileDeleted {
+                ino: *ino,
+                parent_ino: *parent_ino,
+                name: String::new(),
+                file_uuid: None,
+            }
+        }),
+        FsEvent::DirectoryDeleted { ino, parent_ino, .. } => visible(*parent_ino).then(|| {
+            FsEvent::DirectoryDeleted {
+                ino: *ino,
+                parent_ino: *parent_ino,
+                name: String::new(),
+            }
+        }),
         FsEvent::FileModified { ino, parent_ino }
         | FsEvent::AclUpdated { ino, parent_ino }
-        | FsEvent::AttributesChanged { ino, parent_ino } => visible(*ino) || visible(*parent_ino),
-        FsEvent::Renamed {
-            old_parent_ino,
-            new_parent_ino,
-            ..
-        } => visible(*old_parent_ino) || visible(*new_parent_ino),
-        FsEvent::SummaryUpdate { .. } | FsEvent::PhotoUpdate { .. } => false,
+        | FsEvent::AttributesChanged { ino, parent_ino } => {
+            (visible(*ino) || visible(*parent_ino)).then(|| event.clone())
+        }
+        FsEvent::SummaryUpdate { .. } | FsEvent::PhotoUpdate { .. } => None,
     }
 }
 
@@ -53,9 +72,7 @@ pub async fn stream_events(
     let rx = state.event_tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(move |res| {
         let event = res.ok()?;
-        if !fs_event_visible(&state, uid, &event) {
-            return None;
-        }
+        let event = fs_event_for_viewer(&state, uid, &event)?;
         Event::default()
             .json_data(event)
             .ok()
@@ -712,7 +729,9 @@ fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32, depth: usize)
         return UsageNode::leaf("unknown".to_string(), "error", 0);
     };
     if !crate::api::util::check_visible(state, &inode, uid) {
-        return UsageNode::leaf(inode.name.clone(), "denied", 0);
+        // Nameless: the caller drops these, and an entry the user cannot see
+        // must not reach them by name through the usage tree either.
+        return UsageNode::leaf(String::new(), "denied", 0);
     }
     if inode.kind != crate::common::inode::FileKind::Directory {
         return UsageNode::leaf(inode.name.clone(), "file", inode.size);
@@ -729,6 +748,9 @@ fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32, depth: usize)
             continue;
         }
         let child_node = calculate_usage_recursive(state, child_ino, uid, depth + 1);
+        if child_node.kind == "denied" {
+            continue;
+        }
         total_size += child_node.size;
         if list_children {
             children.push(child_node);
@@ -934,5 +956,63 @@ mod tests {
         collapse_extra_children(&mut children);
         assert_eq!(children.len(), DISK_USAGE_MAX_CHILDREN);
         assert!(children.iter().all(|node| node.kind == "file"));
+    }
+}
+
+#[cfg(test)]
+mod visibility_leak_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::event::FsEvent;
+    use crate::common::inode::{FileKind, Permission};
+    use crate::common::metadata::ROOT_INODE;
+
+    /// /shared (2000, *: Read) holds bob's private folder (3) and a file
+    /// everyone can read (4).
+    fn seed(state: &Arc<ApiState>) {
+        for (id, parent, name, kind, open) in [
+            (2u64, ROOT_INODE, "shared", FileKind::Directory, true),
+            (3, 2, "bob-private-plans", FileKind::Directory, false),
+            (4, 2, "readme.txt", FileKind::File, true),
+        ] {
+            let mut inode = make_inode(id, parent, name, kind, 2000);
+            if open {
+                inode.acl.entries.insert("*".into(), vec![Permission::Read]);
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_visible_directory_does_not_reveal_its_hidden_children_on_the_event_stream() {
+        let state = test_state();
+        seed(&state);
+        let created = |ino, name: &str| FsEvent::DirectoryCreated {
+            ino,
+            parent_ino: 2,
+            name: name.into(),
+        };
+        assert!(fs_event_for_viewer(&state, 1000, &created(3, "bob-private-plans")).is_none());
+        assert!(fs_event_for_viewer(&state, 1000, &created(4, "readme.txt")).is_some());
+
+        let deleted = FsEvent::FileDeleted {
+            ino: 9,
+            parent_ino: 2,
+            name: "bob-salary.xlsx".into(),
+            file_uuid: Some("u-9".into()),
+        };
+        let seen = serde_json::to_string(&fs_event_for_viewer(&state, 1000, &deleted).unwrap()).unwrap();
+        assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");
+    }
+
+    #[test]
+    fn the_usage_tree_leaves_out_what_the_user_cannot_see() {
+        let state = test_state();
+        seed(&state);
+        let tree = serde_json::to_string(&calculate_usage_recursive(&state, 2, 1000, 0)).unwrap();
+        assert!(tree.contains("readme.txt"));
+        assert!(!tree.contains("bob-private-plans"), "{tree}");
+        assert!(!tree.contains("denied"), "{tree}");
     }
 }

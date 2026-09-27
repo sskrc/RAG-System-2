@@ -2710,6 +2710,7 @@
             "oidcIssuer": "OIDC Issuer URL",
             "oidcClientId": "Client ID",
             "oidcClientSecret": "Client Secret",
+            "secretConfigured": "Configured — leave blank to keep",
             "oidcRedirect": "Redirect URI",
             "oidcIssuerHint": "e.g., https://authentik.company.local/application/o/app-name/",
             "oidcRedirectHint": "e.g., http://your-domain.com/api/auth/callback",
