@@ -321,6 +321,10 @@ fn popup_response(
     backend_name: Option<String>,
     scope: Option<String>,
 ) -> Html<String> {
+    // The callback is a public route and `error` can come straight from the
+    // query string, so it is capped and the whole payload is escaped for the
+    // inline <script> below.
+    let error = error.map(|message| message.chars().take(300).collect::<String>());
     let payload = serde_json::json!({
         "type": "rag:gdrive-oauth",
         "ok": ok,
@@ -329,7 +333,7 @@ fn popup_response(
         "backend_name": backend_name,
         "scope": scope,
     });
-    let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let payload_json = crate::common::util::json_for_script_tag(&payload);
     Html(format!(
         r#"<!doctype html>
 <html>

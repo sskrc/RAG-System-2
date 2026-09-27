@@ -169,6 +169,27 @@ pub fn verify_access_token(token: &str, provided: &str) -> bool {
     constant_time_eq(sign_access_token(token).as_bytes(), provided.as_bytes())
 }
 
+/// JSON text that is safe to paste inside an inline `<script>` element.
+/// serde_json leaves `<`, `>` and `&` alone, so a value containing
+/// `</script>` would close the element and whatever follows would run as
+/// markup on the app origin. U+2028/U+2029 are escaped too: they are legal in
+/// JSON strings but line terminators in older JavaScript parsers.
+pub fn json_for_script_tag(value: &serde_json::Value) -> String {
+    let json = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
+    let mut out = String::with_capacity(json.len());
+    for ch in json.chars() {
+        match ch {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Extract a single cookie value by exact name from a raw `Cookie` header.
 pub fn extract_cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
     cookie_header.split(';').find_map(|c| {
@@ -180,3 +201,23 @@ pub fn extract_cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_json_cannot_close_the_script_element() {
+        let value = serde_json::json!({
+            "error": "</script><script>alert(1)</script> & \u{2028}",
+        });
+        let text = json_for_script_tag(&value);
+        assert!(!text.contains('<'));
+        assert!(!text.contains('>'));
+        assert!(!text.contains('&'));
+        assert!(!text.contains('\u{2028}'));
+        let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, value);
+    }
+}
+

@@ -1331,10 +1331,19 @@ pub async fn auth_middleware(
             if let Some(uid) = auth_result {
                 if let Ok(header_val) = axum::http::HeaderValue::from_str(&uid.to_string()) {
                     req.headers_mut().insert("X-User-ID", header_val);
+                    req.headers_mut().insert(
+                        "X-User-Is-Admin",
+                        axum::http::HeaderValue::from_static("false"),
+                    );
                     return Ok(next.run(req).await);
                 }
             }
         }
+        // WebDAV clients authenticate with Basic only. The session cookie is
+        // not accepted here: a browser sends it on any top-level navigation
+        // to /dav/..., which would let a shared HTML file open in the app's
+        // origin with the viewer's session behind it.
+        return Err(unauthorized_response(path));
     }
 
     // `/api/auth/*` is the OIDC login flow itself; `/api/wopi/*` is Collabora's
@@ -1372,4 +1381,71 @@ pub async fn auth_middleware(
 
     // Missing or invalid session cookie
     Err(unauthorized_response(path))
+}
+
+#[cfg(test)]
+mod auth_middleware_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use axum_extra::extract::cookie::{Cookie, PrivateCookieJar};
+    use tower::ServiceExt;
+
+    fn session_cookie(state: &Arc<ApiState>) -> String {
+        let jar = PrivateCookieJar::new(state.cookie_key.clone()).add(Cookie::new(
+            auth::COOKIE_SESSION_NAME,
+            auth::encode_session_value(1000, false),
+        ));
+        let response = jar.into_response();
+        response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    fn app(state: Arc<ApiState>) -> axum::Router {
+        axum::Router::new()
+            .route("/dav/*path", axum::routing::any(|| async { "reached" }))
+            .route("/api/v1/internal/ping", axum::routing::get(|| async { "reached" }))
+            .layer(axum::middleware::from_fn_with_state(state, auth_middleware))
+    }
+
+    #[tokio::test]
+    async fn dav_does_not_accept_the_session_cookie() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let cookie = session_cookie(&state);
+
+        let api = app(state.clone())
+            .oneshot(
+                Request::get("/api/v1/internal/ping")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(api.status(), StatusCode::OK, "the cookie is a valid session");
+
+        let dav = app(state)
+            .oneshot(
+                Request::get("/dav/home/a/evil.html")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dav.status(), StatusCode::UNAUTHORIZED);
+        assert!(dav.headers().contains_key(header::WWW_AUTHENTICATE));
+    }
 }

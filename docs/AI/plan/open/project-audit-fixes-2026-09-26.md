@@ -52,7 +52,7 @@
 | 段 | 内容 | 件数 | 状態 |
 | --- | --- | --- | --- |
 | 0 | CI を通す | 2 | ✅ 2026-09-27 |
-| 1 | 能動的コンテンツの配信を 1 か所にまとめる | 5 | ⬜ |
+| 1 | 能動的コンテンツの配信を 1 か所にまとめる | 5 | ✅ 2026-09-27 |
 | 2 | 「読めるなら許す」をやめる (公開ページ・共有・名前の漏えい) | 12 | ⬜ |
 | 3 | run_code と AI の操作の境界 | 4 | ⬜ |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない (フロント) | 9 | ⬜ |
@@ -91,11 +91,11 @@
 
 **順序**: 判定の PA-2 を先に。残りは判定を使う側。
 
-- [ ] **PA-2** (critical・S) `is_active_content_type` を「text/html・text/xml・application/xml・application/xhtml+xml・image/svg+xml、またはサブタイプが +xml で終わるもの」に広げる。単体テストに rss / atom / rdf / x3d / dae を足す。
-- [ ] **PA-1** (critical・S) アーカイブ内エントリの抽出応答 (get_archive_file_content) を共通部品に通す。公開共有の /archive/extract も同じ関数なので一緒に直る。
-- [ ] **PA-3** (critical・S) serve_page の index 経路 (index.html / htm / xhtml) とディレクトリ一覧の HTML にも nosniff と PUBLISHED_PAGE_CSP を付ける。単一ファイル経路と応答の組み立てを 1 関数にする。
-- [ ] **PA-4** (critical・S) WebDAV の handle_get (GET・HEAD・Range) を共通部品に通す。/dav の Cookie 認証をやめる (「決めること」)。
-- [ ] **PA-29** (high・S) Google Drive OAuth コールバックの popup_response で、JSON の `<` `>` `&` と U+2028 / U+2029 を `<` などに置き換えてから `<script>` に埋める (common に `json_for_script_tag`)。error_description は長さを切る。
+- [x] ✅ **PA-2** (critical・S) `is_active_content_type` を「text/html・text/xml・application/xml・application/xhtml+xml・image/svg+xml、またはサブタイプが +xml で終わるもの」に広げる。単体テストに rss / atom / rdf / x3d / dae を足す。 **→ 2026-09-27**: 判定を「text/html・text/xml・application/xml、またはサブタイプが +xml で終わるもの」にした (files.rs の is_active_content_type)。rss / atom / rdf / x3d / collada を含む表のテスト
+- [x] ✅ **PA-1** (critical・S) アーカイブ内エントリの抽出応答 (get_archive_file_content) を共通部品に通す。公開共有の /archive/extract も同じ関数なので一緒に直る。 **→ 2026-09-27**: 共通部品 guard_user_content (files.rs) を作り、アーカイブ内エントリの抽出応答に通した。get_file_content_impl の 2 か所も同じ部品に寄せ、inline_content_guard_headers は消した
+- [x] ✅ **PA-3** (critical・S) serve_page の index 経路 (index.html / htm / xhtml) とディレクトリ一覧の HTML にも nosniff と PUBLISHED_PAGE_CSP を付ける。単一ファイル経路と応答の組み立てを 1 関数にする。 **→ 2026-09-27**: pages.rs に published_file_builder を作り、index 経路・ディレクトリ一覧・単一ファイルの 3 つの 200 を全部これにした (nosniff + PUBLISHED_PAGE_CSP)
+- [x] ✅ **PA-4** (critical・S) WebDAV の handle_get (GET・HEAD・Range) を共通部品に通す。/dav の Cookie 認証をやめる (「決めること」)。 **→ 2026-09-27**: WebDAV の common_file_builder が Content-Type と guard を持つようにし、GET / HEAD / Range の 4 経路が必ず通るようにした。/dav はセッション Cookie を受けず Basic だけにした (フロントは /dav の URL を表示するだけで Cookie では使っていない)。Cookie 付きの /dav が 401 + WWW-Authenticate になるミドルウェアのテスト
+- [x] ✅ **PA-29** (high・S) Google Drive OAuth コールバックの popup_response で、JSON の `<` `>` `&` と U+2028 / U+2029 を `<` などに置き換えてから `<script>` に埋める (common に `json_for_script_tag`)。error_description は長さを切る。 **→ 2026-09-27**: common/util.rs に json_for_script_tag (< > & と U+2028/2029 を \uXXXX に) を作り popup_response で使った。error は 300 文字で切る。dev で </script> 入りの error_description を送り、エスケープされて返ることを確かめた
 
 ## 段 2. 「読めるなら許す」をやめる
 

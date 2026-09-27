@@ -18,6 +18,22 @@ use axum_extra::extract::cookie::{Cookie, SameSite};
 const PUBLISHED_PAGE_CSP: &str =
     "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
+/// Every 200 that serves a published page's bytes (single file, directory
+/// index, generated listing) starts here. Published HTML is untrusted user
+/// content on the app's own origin: scripts may run so interactive pages keep
+/// working, but without `allow-same-origin` the document gets an opaque origin
+/// and cannot read the viewer's cookies or make credentialed same-origin API
+/// calls on their behalf.
+fn published_file_builder(content_type: &str) -> axum::http::response::Builder {
+    crate::api::files::guard_user_content_with(
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header(axum::http::header::CONTENT_TYPE, content_type),
+        content_type,
+        PUBLISHED_PAGE_CSP,
+    )
+}
+
 fn publishing_enabled(state: &Arc<ApiState>) -> bool {
     state
         .config_store
@@ -345,9 +361,10 @@ pub async fn serve_page(
                                 crate::common::media_types::content_type_for_name(&child.name);
                             match tokio::fs::read(path).await {
                                 Ok(bytes) => {
-                                    return axum::response::Response::builder()
-                                        .status(StatusCode::OK)
-                                        .header(axum::http::header::CONTENT_TYPE, mime)
+                                    // `/pages/<slug>/` lands here (the redirect above
+                                    // sends every directory page to it), so the index
+                                    // needs the same sandbox as the single-file path.
+                                    return published_file_builder(&mime)
                                         .body(axum::body::Body::from(bytes))
                                         .unwrap()
                                 }
@@ -414,9 +431,7 @@ pub async fn serve_page(
         }
         html.push_str("</tbody></table></body></html>");
 
-        return axum::response::Response::builder()
-            .status(StatusCode::OK)
-            .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+        return published_file_builder("text/html; charset=utf-8")
             .body(axum::body::Body::from(html))
             .unwrap();
     }
@@ -427,19 +442,9 @@ pub async fn serve_page(
                 crate::common::media_types::content_type_for_name(&current_inode.name);
             match tokio::fs::read(path).await {
                 Ok(bytes) => {
-                    let mut builder = axum::response::Response::builder()
-                        .status(StatusCode::OK)
-                        .header(axum::http::header::CONTENT_TYPE, &mime)
-                        .header("X-Content-Type-Options", "nosniff");
-                    if crate::api::files::is_active_content_type(&mime) {
-                        // Published HTML is untrusted user content on the app's own
-                        // origin. Scripts may run (interactive pages keep working) but
-                        // without `allow-same-origin` the document gets an opaque
-                        // origin, so it cannot read the viewer's cookies or make
-                        // credentialed same-origin API calls on their behalf.
-                        builder = builder.header("Content-Security-Policy", PUBLISHED_PAGE_CSP);
-                    }
-                    return builder.body(axum::body::Body::from(bytes)).unwrap();
+                    return published_file_builder(&mime)
+                        .body(axum::body::Body::from(bytes))
+                        .unwrap();
                 }
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             }
@@ -632,3 +637,21 @@ fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> St
 </html>"#
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn published_html_and_listings_get_the_page_sandbox() {
+        for ct in ["text/html", "text/html; charset=utf-8", "application/xhtml+xml"] {
+            let response = published_file_builder(ct).body(()).unwrap();
+            assert_eq!(response.headers()["Content-Security-Policy"], PUBLISHED_PAGE_CSP);
+            assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
+        }
+        assert!(!PUBLISHED_PAGE_CSP.contains("allow-same-origin"));
+        let css = published_file_builder("text/css").body(()).unwrap();
+        assert!(css.headers().get("Content-Security-Policy").is_none());
+    }
+}
+

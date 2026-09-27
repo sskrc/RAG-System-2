@@ -1229,9 +1229,8 @@ async fn handle_get(
 
     if inode.kind != FileKind::File {
         if head_only && inode.kind == FileKind::Directory {
-            return common_file_builder(&inode, StatusCode::OK)
+            return common_file_builder(&inode, StatusCode::OK, "httpd/unix-directory")
                 .header(header::CONTENT_LENGTH, "0")
-                .header(header::CONTENT_TYPE, "httpd/unix-directory")
                 .body(Body::empty())
                 .unwrap();
         }
@@ -1255,13 +1254,12 @@ async fn handle_get(
         Ok(Some((start, end))) => {
             let content_length = end - start + 1;
             if head_only {
-                return common_file_builder(&inode, StatusCode::PARTIAL_CONTENT)
+                return common_file_builder(&inode, StatusCode::PARTIAL_CONTENT, &content_type)
                     .header(
                         header::CONTENT_RANGE,
                         format!("bytes {}-{}/{}", start, end, file_size),
                     )
                     .header(header::CONTENT_LENGTH, content_length.to_string())
-                    .header(header::CONTENT_TYPE, content_type)
                     .body(Body::empty())
                     .unwrap();
             }
@@ -1276,29 +1274,26 @@ async fn handle_get(
                 return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
             }
             let stream = ReaderStream::new(file.take(content_length));
-            common_file_builder(&inode, StatusCode::PARTIAL_CONTENT)
+            common_file_builder(&inode, StatusCode::PARTIAL_CONTENT, &content_type)
                 .header(
                     header::CONTENT_RANGE,
                     format!("bytes {}-{}/{}", start, end, file_size),
                 )
                 .header(header::CONTENT_LENGTH, content_length.to_string())
-                .header(header::CONTENT_TYPE, content_type)
                 .body(Body::from_stream(stream))
                 .unwrap()
         }
         Ok(None) => {
             if head_only {
-                return common_file_builder(&inode, StatusCode::OK)
+                return common_file_builder(&inode, StatusCode::OK, &content_type)
                     .header(header::CONTENT_LENGTH, file_size.to_string())
-                    .header(header::CONTENT_TYPE, content_type)
                     .body(Body::empty())
                     .unwrap();
             }
 
             match File::open(&read_path).await {
-                Ok(file) => common_file_builder(&inode, StatusCode::OK)
+                Ok(file) => common_file_builder(&inode, StatusCode::OK, &content_type)
                     .header(header::CONTENT_LENGTH, file_size.to_string())
-                    .header(header::CONTENT_TYPE, content_type)
                     .body(Body::from_stream(ReaderStream::new(file)))
                     .unwrap(),
                 Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -1812,12 +1807,23 @@ fn parse_range(headers: &HeaderMap, file_size: u64) -> Result<Option<(u64, u64)>
     Ok(Some((start, end)))
 }
 
-fn common_file_builder(inode: &Inode, status: StatusCode) -> axum::http::response::Builder {
-    Response::builder()
-        .status(status)
-        .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::ETAG, etag(inode))
-        .header(header::LAST_MODIFIED, http_date(inode.mtime))
+/// Every GET/HEAD answer for a resource. The content guard lives here so no
+/// branch (Range, HEAD, full body) can hand a user's HTML or SVG to a browser
+/// on the app origin without the sandbox.
+fn common_file_builder(
+    inode: &Inode,
+    status: StatusCode,
+    content_type: &str,
+) -> axum::http::response::Builder {
+    crate::api::files::guard_user_content(
+        Response::builder()
+            .status(status)
+            .header(header::ACCEPT_RANGES, "bytes")
+            .header(header::ETAG, etag(inode))
+            .header(header::LAST_MODIFIED, http_date(inode.mtime))
+            .header(header::CONTENT_TYPE, content_type),
+        content_type,
+    )
 }
 
 fn href_for_segments(segments: &[String], is_dir: bool) -> String {
@@ -2233,5 +2239,24 @@ mod tests {
             props.get(&DavQName::dav("displayname")).cloned(),
             Some(PropertyValue::RawXml("Override".to_string()))
         );
+    }
+
+    #[test]
+    fn get_and_head_responses_sandbox_active_content() {
+        let inode = sample_inode();
+        for status in [StatusCode::OK, StatusCode::PARTIAL_CONTENT] {
+            let html = common_file_builder(&inode, status, "text/html").body(()).unwrap();
+            assert_eq!(html.headers()[header::CONTENT_TYPE], "text/html");
+            assert_eq!(html.headers()["Content-Security-Policy"], "sandbox");
+            assert_eq!(html.headers()["X-Content-Type-Options"], "nosniff");
+        }
+        let svg = common_file_builder(&inode, StatusCode::OK, "image/svg+xml")
+            .body(())
+            .unwrap();
+        assert_eq!(svg.headers()["Content-Security-Policy"], "sandbox");
+        let text = common_file_builder(&inode, StatusCode::OK, "text/plain")
+            .body(())
+            .unwrap();
+        assert!(text.headers().get("Content-Security-Policy").is_none());
     }
 }

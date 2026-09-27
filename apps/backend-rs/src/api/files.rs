@@ -191,9 +191,12 @@ fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMe
 }
 
 /// Content types that can carry executable script when opened as a top-level
-/// document (SVG, HTML, XML with XSLT). Raw user files of these types must not
-/// run with the app's origin, otherwise a shared file becomes stored XSS
-/// against everyone who can view it.
+/// document: HTML, and every XML MIME type (WHATWG: `text/xml`,
+/// `application/xml`, or any subtype ending in `+xml` -- SVG, XHTML, RSS,
+/// Atom, RDF, X3D...), because an XML document can declare the XHTML namespace
+/// and run `<script>`. Raw user files of these types must not run with the
+/// app's origin, otherwise a shared file becomes stored XSS against everyone
+/// who can view it.
 pub(crate) fn is_active_content_type(content_type: &str) -> bool {
     let base = content_type
         .split(';')
@@ -201,24 +204,41 @@ pub(crate) fn is_active_content_type(content_type: &str) -> bool {
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    matches!(
-        base.as_str(),
-        "image/svg+xml" | "text/html" | "application/xhtml+xml" | "text/xml" | "application/xml"
-    )
+    if matches!(base.as_str(), "text/html" | "text/xml" | "application/xml") {
+        return true;
+    }
+    base.split_once('/')
+        .is_some_and(|(_, subtype)| subtype.ends_with("+xml"))
 }
 
-/// Headers for raw user content served inline on the app origin. `nosniff`
-/// stops browsers from upgrading e.g. text/plain to HTML; for active content a
-/// `sandbox` CSP puts the document in an opaque origin so its scripts cannot
-/// use the viewer's session cookie. Has no effect on <img>/<video>/fetch uses.
-pub(crate) fn inline_content_guard_headers(
+/// The guard for raw user bytes served inline on the app origin. Every route
+/// that answers with a user file's own bytes and a Content-Type derived from
+/// its name goes through this (published pages through
+/// [`guard_user_content_with`]); a route that builds its own response and
+/// skips it serves stored XSS. `nosniff` stops browsers from upgrading e.g.
+/// text/plain to HTML; for active content a `sandbox` CSP puts the document
+/// in an opaque origin so its scripts cannot use the viewer's session cookie.
+/// Has no effect on <img>/<video>/fetch uses.
+pub(crate) fn guard_user_content(
+    builder: axum::http::response::Builder,
     content_type: &str,
-) -> Vec<(&'static str, &'static str)> {
-    let mut headers = vec![("X-Content-Type-Options", "nosniff")];
+) -> axum::http::response::Builder {
+    guard_user_content_with(builder, content_type, "sandbox")
+}
+
+/// [`guard_user_content`] with a caller-chosen sandbox policy. Published pages
+/// pass one that still allows scripts and forms, just never `allow-same-origin`.
+pub(crate) fn guard_user_content_with(
+    builder: axum::http::response::Builder,
+    content_type: &str,
+    sandbox_csp: &str,
+) -> axum::http::response::Builder {
+    let builder = builder.header("X-Content-Type-Options", "nosniff");
     if is_active_content_type(content_type) {
-        headers.push(("Content-Security-Policy", "sandbox"));
+        builder.header("Content-Security-Policy", sandbox_csp)
+    } else {
+        builder
     }
-    headers
 }
 
 fn utf8_content_type(mime_type: &str) -> String {
@@ -1002,7 +1022,7 @@ pub async fn get_file_content_impl(
                         let limited = file.take(content_length);
                         let stream = ReaderStream::new(limited);
                         let content_type = utf8_content_type(&mime_type);
-                        let mut builder = axum::response::Response::builder()
+                        let builder = axum::response::Response::builder()
                             .status(StatusCode::PARTIAL_CONTENT)
                             .header(
                                 "Content-Range",
@@ -1011,10 +1031,7 @@ pub async fn get_file_content_impl(
                             .header("Content-Length", content_length.to_string())
                             .header("Accept-Ranges", "bytes")
                             .header("Content-Type", &content_type);
-                        for (name, value) in inline_content_guard_headers(&content_type) {
-                            builder = builder.header(name, value);
-                        }
-                        return builder
+                        return guard_user_content(builder, &content_type)
                             .body(Body::from_stream(stream))
                             .unwrap()
                             .into_response();
@@ -1031,15 +1048,12 @@ pub async fn get_file_content_impl(
             Ok(file) => {
                 let stream = ReaderStream::new(file);
                 let content_type = utf8_content_type(&mime_type);
-                let mut builder = axum::response::Response::builder()
+                let builder = axum::response::Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Length", file_size.to_string())
                     .header("Accept-Ranges", "bytes")
                     .header("Content-Type", &content_type);
-                for (name, value) in inline_content_guard_headers(&content_type) {
-                    builder = builder.header(name, value);
-                }
-                builder
+                guard_user_content(builder, &content_type)
                     .body(Body::from_stream(stream))
                     .unwrap()
                     .into_response()
@@ -3291,7 +3305,10 @@ pub async fn get_archive_file_content(
         Ok(Ok(data)) => {
             let mime =
                 crate::common::media_types::content_type_for_name(&target_path_for_mime);
-            axum::response::Response::builder()
+            // Also reached anonymously through a public share's
+            // /archive/extract, so an HTML entry inside a zip is exactly the
+            // stored-XSS case the guard exists for.
+            guard_user_content(axum::response::Response::builder(), &mime)
                 .header("Content-Type", mime)
                 .body(Body::from(data))
                 .unwrap()
@@ -3505,3 +3522,55 @@ mod relative_reference_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod content_guard_tests {
+    use super::*;
+
+    #[test]
+    fn every_xml_mime_type_is_active_content() {
+        for ct in [
+            "text/html",
+            "text/html; charset=utf-8",
+            "TEXT/HTML",
+            "text/xml",
+            "application/xml",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "application/rss+xml",
+            "application/atom+xml",
+            "application/rdf+xml",
+            "model/x3d+xml",
+            "model/vnd.collada+xml",
+        ] {
+            assert!(is_active_content_type(ct), "{ct} should be sandboxed");
+        }
+        for ct in [
+            "text/plain",
+            "image/png",
+            "application/json",
+            "application/pdf",
+            "video/mp4",
+            "application/octet-stream",
+            "application/xml-dtd",
+        ] {
+            assert!(!is_active_content_type(ct), "{ct} is not a document that runs script");
+        }
+    }
+
+    #[test]
+    fn the_guard_adds_nosniff_always_and_the_sandbox_only_to_active_content() {
+        let html = guard_user_content(axum::response::Response::builder(), "application/rss+xml")
+            .body(())
+            .unwrap();
+        assert_eq!(html.headers()["X-Content-Type-Options"], "nosniff");
+        assert_eq!(html.headers()["Content-Security-Policy"], "sandbox");
+
+        let png = guard_user_content(axum::response::Response::builder(), "image/png")
+            .body(())
+            .unwrap();
+        assert_eq!(png.headers()["X-Content-Type-Options"], "nosniff");
+        assert!(png.headers().get("Content-Security-Policy").is_none());
+    }
+}
+

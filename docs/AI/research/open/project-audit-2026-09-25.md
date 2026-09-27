@@ -16,8 +16,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 8 | 保存型 XSS が 5 経路 (PA-1 〜 PA-4、電子書籍ビューア PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 56 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| critical | 4 | 電子書籍ビューアの保存型 XSS (PA-153)、読めるだけで ROOT を公開ページにでき全ファイルが未認証で見える (PA-152)、run_code のサンドボックスからホストの任意ファイルを読める (PA-5)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 55 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 134 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 105 | 小さな不具合 |
 
@@ -70,7 +70,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 個々の指摘より、同じ形の穴が複数の入口に繰り返し出ていることの方が重い。
 
-- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていない。** `inline_content_guard_headers` (files.rs) を通る経路だけが `CSP: sandbox` で守られていて、
+- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていない。** (サーバー側の PA-1〜PA-4 は 2026-09-27 に `guard_user_content` にまとめて直した。フロントの 3 件は残っている) `inline_content_guard_headers` (files.rs) を通る経路だけが `CSP: sandbox` で守られていて、
   アーカイブ内エントリの取り出し (PA-1)・公開ディレクトリの index.html (PA-3)・WebDAV の GET (PA-4) はそれを通らない。
   判定の関数そのものも `+xml` 系を見落とす (PA-2)。Caddy のグローバルヘッダに CSP は無いので、どれも素通りになる。
   フロントでも、電子書籍ビューア (PA-153)・Graphviz (PA-39)・Netron (PA-193) が信頼できない内容をアプリのオリジンで動かす。
@@ -132,39 +132,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 ---
 
-## critical (8 件)
-
-### PA-1. アーカイブ内エントリの抽出応答に CSP sandbox が付かず、公開共有経由で保存型 XSS になる
-
-場所: [files.rs:3295](../../../../apps/backend-rs/src/api/files.rs#L3295)
-
-get_archive_file_content は、アーカイブ内エントリの名前から決めた Content-Type (text/html や image/svg+xml など) をそのまま付けて本文をインラインで返している。一方、通常のファイル本文の経路 (get_file_content_impl) は inline_content_guard_headers を通し、能動的なコンテンツには `Content-Security-Policy: sandbox` を付けている。この抽出経路だけがその処理を通っていない。Caddy は nosniff を全体に付けるが、CSP は付けないので防げない。この関数は認証の要らない公開共有ルート `/api/v1/public/shares/:token/archive/extract` (shares.rs の get_public_share_archive_extract) からも、共有を作った人の権限で呼ばれる。
-
-**起きること**: 一般ユーザー A が evil.html (中身は `<script>fetch('/api/fs/...')</script>`) を入れた zip をアップロードし、パスワードなしの公開共有リンクを作る。管理者に `https://<app>/api/v1/public/shares/<token>/archive/extract?entry=evil.html` を踏ませると、アプリと同じオリジンで text/html として描画されてスクリプトが動く。ログイン中の管理者の Cookie 付きで /api/fs/* を叩けるため、全ファイルの読み取りや ACL 変更などを管理者として実行できる。
-
-### PA-2. is_active_content_type が +xml 系の型 (rss/atom など) を見落とし、本文配信や共有で保存型 XSS になる
-
-場所: [files.rs:204](../../../../apps/backend-rs/src/api/files.rs#L204)
-
-`CSP: sandbox` を付けるかどうかは is_active_content_type が決める。ところがこの関数は完全一致の 5 種類 (svg+xml / text/html / xhtml+xml / text/xml / application/xml) しか見ていない。WHATWG の定義ではサブタイプが `+xml` で終わる型はすべて XML MIME type で、Chrome も application/rss+xml と application/atom+xml を XML 文書として描画する。そのため XHTML 名前空間の `<script>` が実行される (Firefox は +xml 全般が対象)。media_types の表は `.rss` を application/rss+xml、`.atom` を application/atom+xml、`.rdf` を application/rdf+xml、`.x3d` を model/x3d+xml に対応させている。これらは nosniff だけが付いてインライン配信される。get_file_content_impl (通常の本文、公開共有の /content) と、同じ関数で判定する pages.rs の公開ページがすべて該当する。
-
-**起きること**: 攻撃者が `<html xmlns="http://www.w3.org/1999/xhtml"><script>/* /api/fs を操作 */</script></html>` という中身の feed.rss をアップロードし、公開共有リンクを作る。被害者 (ログイン中の管理者など) が `/api/v1/public/shares/<token>/content` を開くと、`Content-Type: application/rss+xml` (CSP なし) で XML 文書として描画され、アプリのオリジンでスクリプトが動いて被害者のセッションを乗っ取られる。
-
-### PA-3. 公開ディレクトリの index.html がサンドボックス CSP なしで自オリジン配信される (同一オリジンでの任意 JS 実行)
-
-場所: [pages.rs:348](../../../../apps/backend-rs/src/api/pages.rs#L348)
-
-serve_page には HTML を配信する経路が 2 つある。単一ファイル経路 (424-447 行) は「公開 HTML はアプリ自オリジン上の信頼できないユーザーコンテンツ」であることを理由に、アクティブコンテンツに対して X-Content-Type-Options: nosniff と Content-Security-Policy: sandbox allow-scripts ... (PUBLISHED_PAGE_CSP) を明示的に付け、allow-same-origin を与えないことで不透明オリジンにしてクッキー読取・信任付き同一オリジン API 呼び出しを封じている。ところがディレクトリ公開のインデックス配信経路 (339-360 行) は index.html / index.htm / index.xhtml を読んで CONTENT_TYPE だけを付けて返し、サンドボックス CSP も nosniff も一切付けていない。さらに 326-333 行のリダイレクトで /pages/<slug> を /pages/<slug>/ に飛ばすため、閲覧者はこの無防備な経路 (トレイリングスラッシュ形) に誘導される。同じ index.html でも /pages/<slug>/index.html と明示すると単一ファイル経路に入り CSP が付くのに、/pages/<slug>/ ではサンドボックスが外れる、という取りこぼしになっている。公開機能は allow_publishing (既定 true) でゲートされ、読取権さえあれば任意の認証ユーザーが publish_page でディレクトリを公開できる。攻撃者は悪意ある index.html を含むディレクトリを公開し、その /pages/<slug>/ リンクを被害者に踏ませればよい。
-
-**起きること**: 攻撃者(通常の認証ユーザー)が <script> で fetch('/api/fs/...', {credentials:'same-origin'}) を行う index.html を入れたディレクトリを /api/v1/internal/pages で公開し、/pages/<slug>/ のリンクを別の認証ユーザー(被害者)に送る。被害者がリンクを開くと、バックエンドはサンドボックス CSP なしで index.html を自オリジンに配信する。スクリプトはアプリ本体と同一オリジンで動くため、被害者の rag_session クッキー(HttpOnly のため直接読めないが同一オリジン fetch には自動付与される)を伴って /api/fs/* (Caddy が /api/v1/internal/* に書換えて転送) を叩け、被害者として本人のファイルの読取・改変・削除、データ持ち出しができる。加えて同一オリジンの localStorage(SPA が保持するドラフト等)も読める。単一ファイル経路のサンドボックスはまさにこれを防ぐために存在しており、ディレクトリインデックス経路だけがその防御を素通りしている。
-
-### PA-4. WebDAV の GET がユーザーの HTML/SVG をアプリと同じオリジンで sandbox なしに返す (保存型 XSS)
-
-場所: [webdav.rs:1252](../../../../apps/backend-rs/src/api/webdav.rs#L1252)
-
-handle_get は content_type_for_name の結果 (text/html、image/svg+xml、application/xhtml+xml など) をそのまま Content-Type にして本文を返す。REST 側 (files.rs の inline_content_guard_headers) が付けている `Content-Security-Policy: sandbox` も `X-Content-Type-Options: nosniff` も Content-Disposition も付けていない。/dav は Caddy でアプリと同じ APP_SERVICE_PORT に出ており (async-setup.sh の handle /dav*)、auth_middleware は /dav で Basic 認証がないときセッションクッキー rag_session (Path=/、SameSite=Lax) で認証を通す。files.rs のコメントが名指しで防いでいる「共有ファイルが閲覧者全員への stored XSS になる」経路が、WebDAV では開いたまま。
-
-**起きること**: 一般ユーザー A が自分のフォルダに evil.html (または script 入りの evil.svg) を置き、update_acl で `*` (または被害者 B) に Read を付ける。ゴースト走査で祖先も B から見えるようになる。そのうえで B に https://<app>/dav/home/A/evil.html を踏ませる (外部サイトからのトップレベル遷移でも Lax クッキーは送られる)。auth_middleware は B の uid を載せ、check_visible は通り、text/html が sandbox なしで返る。A のスクリプトはアプリのオリジンで動き、B のクッキー付きで /api/fs/* を叩ける。B のファイルを読む・消す・共有設定を変えることができ、B が管理者なら管理 API も使える。
+## critical (4 件)
 
 ### PA-5. run_code サンドボックスが残したシンボリックリンクを収集時に root で辿り、ホスト任意ファイルを読み出せる
 
@@ -207,7 +175,7 @@ EbookPreview はアップロードされたファイルをそのまま foliate-j
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (56 件)
+## high (55 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -424,16 +392,6 @@ create() と mknod() は、保存と link の直後に `self.metadata.get_inode(
 (同じ問題を [local_fs_backend.rs:374](../../../../apps/backend-rs/src/storage/local_fs_backend.rs#L374) の側からも確認した: fs (LocalFS) バックエンド配下に FUSE/SMB でファイルを作ると unwrap で panic してプロセスごと落ちる)
 
 **補足**: fs (LocalFS) バックエンドを使う構成だけ。fs は設定画面でバックエンドを追加するときの既定の種類。mknod も同じ。
-
-### PA-29. Google Drive OAuth コールバックに反射型 XSS (error パラメータが <script> 内に無エスケープで入る)
-
-場所: [google_oauth.rs:362](../../../../apps/backend-rs/src/bootstrap/google_oauth.rs#L362)
-
-oauth_callback は認証なしの公開ルートで、クエリの error / error_description をそのまま popup_response の error に入れる。popup_response は serde_json::to_string の結果を `<script> const payload = {};` にそのまま埋め込む。serde_json は `<` `>` `/` をエスケープしないので、値に `</script>` を含めると script 要素がそこで閉じ、続く任意の HTML/JS がアプリと同じオリジンで実行される。
-
-**起きること**: 攻撃者が `/api/google-drive/oauth/callback?error=x&error_description=%3C/script%3E%3Cscript%3Efetch('/api/fs/...',{credentials:'include'})...%3C/script%3E` を被害者に踏ませる → Google 由来のエラーページとして HTML が返る → 注入スクリプトがアプリのオリジンで動き、被害者のクッキー付きで /api/fs/* を叩ける (ファイルの読み書き・共有作成、被害者が管理者なら設定変更)。稼働中の dev では Caddy → Vite の '/api/google-drive' プロキシ経由でバックエンドに届く。バックエンドには CSP も無い。
-
-**補足**: dev では Caddy → Vite のプロキシ経由で外から届く。本番の Caddyfile には /api/google-drive の振り分けが無いので本番からは届かない (その代わり本番では gdrive の OAuth 自体が動かない)。
 
 ### PA-30. replace_file_contents が既存 blob をその場で切り詰めて書き直す (tmp→rename も fsync も無し)
 
