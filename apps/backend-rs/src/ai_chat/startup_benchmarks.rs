@@ -128,6 +128,30 @@ struct FaceBenchmarkConfig {
     sample_path: PathBuf,
 }
 
+/// The photo search's text → image encoder on the `clip` worker.
+#[derive(Clone)]
+struct PhotoEmbeddingBenchmarkConfig {
+    enabled: bool,
+    base_url: String,
+    /// The configured model: part of the seed, so a model change reruns it.
+    detail: String,
+}
+
+const PHOTO_EMBEDDING_BENCHMARK_KEY: &str = "photo_embedding";
+
+/// Typical queries, encoded as one batch — what a search and the chat's
+/// photo tool send, one to a handful at a time.
+const PHOTO_EMBEDDING_BENCHMARK_QUERIES: [&str; 8] = [
+    "海辺の夕焼け",
+    "電車",
+    "赤い橋",
+    "集合写真",
+    "夜景",
+    "お城",
+    "sunset over the sea",
+    "circuit board",
+];
+
 #[derive(Clone)]
 struct ImageUpscaleBenchmarkConfig {
     enabled: bool,
@@ -171,6 +195,7 @@ struct ResolvedBenchmarks {
     embedding: EmbeddingBenchmarkConfig,
     ocr: OcrBenchmarkConfig,
     face: FaceBenchmarkConfig,
+    photo_embedding: PhotoEmbeddingBenchmarkConfig,
     image_upscale: ImageUpscaleBenchmarkConfig,
     whisper: WhisperBenchmarkConfig,
 }
@@ -419,6 +444,38 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
     }
 }
 
+fn resolve_photo_embedding_config(
+    state: &ApiState,
+    config: Option<&Config>,
+) -> PhotoEmbeddingBenchmarkConfig {
+    let internal_token_ok = state
+        .ai_internal_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .is_some();
+    let app = crate::api::config::resolve_app_config(state);
+    let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
+    let base_url = crate::common::config::resolve_ai_endpoints(
+        config.and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    )
+    .into_iter()
+    .find(|endpoint| endpoint.service == "clip")
+    .map(|endpoint| endpoint.url)
+    .or_else(|| crate::common::config::default_service_url("clip"))
+    .unwrap_or_default();
+    let detail = if !internal_token_ok {
+        "internal token is not configured".to_string()
+    } else {
+        format!("model {}", crate::common::photo_embedding::model_id())
+    };
+    PhotoEmbeddingBenchmarkConfig {
+        enabled: wanted && internal_token_ok && !base_url.trim().is_empty(),
+        base_url,
+        detail,
+    }
+}
+
 fn resolve_image_upscale_config(config: Option<&Config>) -> ImageUpscaleBenchmarkConfig {
     let sample_path = sample_path("benchmarks/upscale.jpg");
     let enabled = config
@@ -507,6 +564,7 @@ fn seed_snapshot(
     embedding: &EmbeddingBenchmarkConfig,
     ocr: &OcrBenchmarkConfig,
     face: &FaceBenchmarkConfig,
+    photo_embedding: &PhotoEmbeddingBenchmarkConfig,
     image_upscale: &ImageUpscaleBenchmarkConfig,
     whisper: &WhisperBenchmarkConfig,
 ) -> StartupBenchmarksSnapshot {
@@ -597,6 +655,23 @@ fn seed_snapshot(
         metric_label: None,
         metric_value: None,
         detail: Some(face.detail.clone()),
+        error: None,
+    });
+    items.push(StartupBenchmarkItem {
+        key: PHOTO_EMBEDDING_BENCHMARK_KEY.to_string(),
+        label: None,
+        enabled: photo_embedding.enabled,
+        status: if photo_embedding.enabled {
+            "pending".to_string()
+        } else {
+            "disabled".to_string()
+        },
+        binary: None,
+        backend: None,
+        duration_ms: None,
+        metric_label: None,
+        metric_value: None,
+        detail: Some(photo_embedding.detail.clone()),
         error: None,
     });
     items.push(StartupBenchmarkItem {
@@ -1273,6 +1348,181 @@ async fn run_face_benchmark(
     Ok(result)
 }
 
+/// The encoder behind the photo search, measured the way a search uses it —
+/// and checked against the collection it has to fill.
+///
+/// The worker reports its model's vector width only once the model is loaded;
+/// a width that differs from the `photo_clip_v1` collection means every
+/// publish will fail, which is worth saying at start rather than per photo.
+async fn run_photo_embedding_benchmark(
+    state: &ApiState,
+    config: &PhotoEmbeddingBenchmarkConfig,
+) -> Result<BenchmarkResult, String> {
+    let token = state
+        .ai_internal_token
+        .as_deref()
+        .unwrap_or_default()
+        .to_string();
+    let base_url = config.base_url.trim().trim_end_matches('/').to_string();
+    wait_for_ai_worker_ready(
+        &state.ai_client,
+        &base_url,
+        &token,
+        "photo embedding benchmark",
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
+    )
+    .await?;
+    let endpoint = format!("{base_url}/api/ai/photo/encode-text");
+    let payload = json!({ "texts": PHOTO_EMBEDDING_BENCHMARK_QUERIES });
+    let post = || {
+        state
+            .ai_client
+            .post(&endpoint)
+            .timeout(Duration::from_secs(120))
+            .header("X-Internal-Token", token.clone())
+            .json(&payload)
+    };
+    // The first request loads the model; only the second is the search's cost.
+    let warmup = post().send().await.map_err(|error| error.to_string())?;
+    let warmup_status = warmup.status();
+    if !warmup_status.is_success() {
+        let body = warmup.json::<Value>().await.unwrap_or(Value::Null);
+        return Err(error_text_from_response(warmup_status, &body));
+    }
+    let _ = warmup.bytes().await;
+
+    let started = Instant::now();
+    let response = post().send().await.map_err(|error| error.to_string())?;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let status = response.status();
+    let body = response
+        .json::<Value>()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(error_text_from_response(status, &body));
+    }
+    let returned = body
+        .get("vectors")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    if returned != PHOTO_EMBEDDING_BENCHMARK_QUERIES.len() {
+        return Err(format!(
+            "encode-text returned {returned} vectors for {} queries",
+            PHOTO_EMBEDDING_BENCHMARK_QUERIES.len()
+        ));
+    }
+
+    let worker = fetch_ai_worker_image_embedding(state, &base_url, &token).await;
+    let collection = crate::common::qdrant::photo_collection_name();
+    let collection_size =
+        crate::common::qdrant::collection_vector_size(&state.ai_client, &collection)
+            .await
+            .ok()
+            .flatten();
+    if let (Some(dimension), Some(size)) = (worker.dimension, collection_size) {
+        if dimension != size {
+            return Err(format!(
+                "the worker's model makes {dimension}-dimension vectors but {collection} holds \
+                 {size}; delete the collection and re-index so the photo search can publish"
+            ));
+        }
+    }
+    let queries = PHOTO_EMBEDDING_BENCHMARK_QUERIES.len();
+    let mut result = result_from_duration(
+        duration_ms,
+        Some(photo_embedding_detail(&worker, queries, collection_size)),
+    );
+    if duration_ms > 0 {
+        result.metric_label = Some("queries/s".to_string());
+        result.metric_value = Some(queries as f64 * 1000.0 / duration_ms as f64);
+    }
+    result.backend = worker.device;
+    Ok(result)
+}
+
+/// What the `clip` worker says about its loaded image/text model.
+#[derive(Debug, Default, PartialEq)]
+struct WorkerImageEmbedding {
+    model: Option<String>,
+    device: Option<String>,
+    dimension: Option<usize>,
+    text_encoder: Option<bool>,
+}
+
+fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
+    let Some(embedding) = status.get("image_embedding") else {
+        return WorkerImageEmbedding::default();
+    };
+    let text = |key: &str| {
+        embedding
+            .get(key)
+            .and_then(Value::as_str)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty() && value != "none" && value != "disabled")
+    };
+    WorkerImageEmbedding {
+        model: text("model"),
+        device: text("device"),
+        dimension: embedding
+            .get("dimension")
+            .and_then(Value::as_u64)
+            .map(|value| value as usize),
+        text_encoder: embedding.get("text_encoder").and_then(Value::as_bool),
+    }
+}
+
+async fn fetch_ai_worker_image_embedding(
+    state: &ApiState,
+    base_url: &str,
+    token: &str,
+) -> WorkerImageEmbedding {
+    let Ok(response) = state
+        .ai_client
+        .get(format!("{base_url}/api/ai/status"))
+        .timeout(Duration::from_secs(10))
+        .header("X-Internal-Token", token)
+        .send()
+        .await
+    else {
+        return WorkerImageEmbedding::default();
+    };
+    if !response.status().is_success() {
+        return WorkerImageEmbedding::default();
+    }
+    response
+        .json::<Value>()
+        .await
+        .map(|status| parse_worker_image_embedding(&status))
+        .unwrap_or_default()
+}
+
+fn photo_embedding_detail(
+    worker: &WorkerImageEmbedding,
+    queries: usize,
+    collection_size: Option<usize>,
+) -> String {
+    let mut parts = vec![worker
+        .model
+        .clone()
+        .unwrap_or_else(crate::common::photo_embedding::model_id)];
+    if let Some(dimension) = worker.dimension {
+        parts.push(format!("{dimension} dims"));
+    }
+    match worker.text_encoder {
+        Some(true) => {}
+        Some(false) => parts.push("no text encoder".to_string()),
+        None => parts.push("text encoder unknown".to_string()),
+    }
+    if collection_size.is_none() {
+        parts.push("photo collection not created yet".to_string());
+    }
+    parts.push(format!("{queries} queries (2nd request)"));
+    parts.join(" · ")
+}
+
 async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
     let model = config
         .model
@@ -1427,6 +1677,39 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_worker_status_names_the_model_its_width_and_whether_it_encodes_text() {
+        let status = json!({ "image_embedding": {
+            "model": "google/siglip2-base-patch16-256",
+            "device": "cuda",
+            "loaded": true,
+            "dimension": 768,
+            "text_encoder": true,
+        }});
+        let worker = parse_worker_image_embedding(&status);
+        assert_eq!(worker.dimension, Some(768));
+        assert_eq!(worker.text_encoder, Some(true));
+        assert_eq!(worker.device.as_deref(), Some("cuda"));
+        assert_eq!(
+            photo_embedding_detail(&worker, 8, Some(768)),
+            "google/siglip2-base-patch16-256 · 768 dims · 8 queries (2nd request)"
+        );
+    }
+
+    #[test]
+    fn an_unloaded_or_old_worker_reads_as_unknown_not_as_a_mismatch() {
+        // Before the model is in memory the worker reports null width; an
+        // older worker has no image_embedding block at all.
+        let unloaded = parse_worker_image_embedding(&json!({ "image_embedding": {
+            "model": "m", "device": "none", "dimension": null, "text_encoder": false,
+        }}));
+        assert_eq!(unloaded.dimension, None);
+        assert_eq!(unloaded.device, None);
+        assert_eq!(parse_worker_image_embedding(&json!({ "face": {} })), WorkerImageEmbedding::default());
+        assert!(photo_embedding_detail(&unloaded, 8, None).contains("no text encoder"));
+        assert!(photo_embedding_detail(&unloaded, 8, None).contains("photo collection not created yet"));
+    }
     use axum::{
         extract::State, http::HeaderMap, http::StatusCode, response::IntoResponse, routing::get,
         routing::post, Json, Router,
@@ -1688,6 +1971,7 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
     let embedding = resolve_embedding_config(config);
     let ocr = resolve_ocr_config(state, config);
     let face = resolve_face_config(state, config);
+    let photo_embedding = resolve_photo_embedding_config(state, config);
     let image_upscale = resolve_image_upscale_config(config);
     let whisper = resolve_whisper_config();
     let snapshot = seed_snapshot(
@@ -1696,6 +1980,7 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
         &embedding,
         &ocr,
         &face,
+        &photo_embedding,
         &image_upscale,
         &whisper,
     );
@@ -1705,6 +1990,7 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
         embedding,
         ocr,
         face,
+        photo_embedding,
         image_upscale,
         whisper,
     }
@@ -1898,6 +2184,31 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                 }
                 Err(error) => {
                     set_item_error(&mut snapshot, "face_detection", error);
+                }
+            }
+            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+        }
+
+        if resolved.photo_embedding.enabled {
+            if !benchmark_run_is_current(&state, run_id) {
+                return;
+            }
+            set_item_running(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY);
+            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            match run_photo_embedding_benchmark(&state, &resolved.photo_embedding).await {
+                Ok(result) => {
+                    let measured = result.detail.clone();
+                    set_item_success(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY, result);
+                    // The seed names the configured model, which is what the
+                    // reuse signature needs; what the loaded worker reports
+                    // (its width, whether it encodes text) is what this row
+                    // is for, so it replaces the seed once measured.
+                    update_item(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY, |item| {
+                        item.detail = measured;
+                    });
+                }
+                Err(error) => {
+                    set_item_error(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY, error);
                 }
             }
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);

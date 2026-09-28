@@ -196,7 +196,7 @@ pub async fn list_place_options(
                 .and_then(|cache| cache.get(&cache_key).cloned());
             if cached.is_none() {
                 pending_geocode.insert(cache_key.clone());
-                spawn_place_label_warmup(state.photo_store.clone(), cache_key, lat, lon);
+                spawn_place_label_warmup(state.clone(), cache_key, lat, lon);
             }
             cached
         });
@@ -490,11 +490,38 @@ pub(crate) fn push_unique_address_part(parts: &mut Vec<String>, part: Option<Str
     parts.push(part);
 }
 
+/// Prefectures by their ISO 3166-2 number (the JIS X 0401 code).
+const JP_PREFECTURES: [&str; 47] = [
+    "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県",
+    "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県",
+    "山梨県", "長野県", "岐阜県", "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府",
+    "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県", "岡山県", "広島県", "山口県", "徳島県",
+    "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県",
+    "鹿児島県", "沖縄県",
+];
+
+/// The prefecture of a reverse hit, named in Japanese.
+///
+/// Nominatim puts it in `state` for most prefectures, but not for Tokyo: a
+/// hit in the 23 wards comes back with the ward as `city` and the prefecture
+/// only as `ISO3166-2-lvl4: JP-13` (checked 2026-09-28 at Tokyo Station). The
+/// address then read "千代田区丸の内…" and a search for 東京 found signs
+/// that say 東京 rather than photos taken there.
+fn japanese_prefecture(address: &HashMap<String, String>) -> Option<String> {
+    address_component(address, &["state", "province", "region"]).or_else(|| {
+        let code = address.get("ISO3166-2-lvl4")?.trim().strip_prefix("JP-")?;
+        let number: usize = code.parse().ok()?;
+        JP_PREFECTURES
+            .get(number.checked_sub(1)?)
+            .map(|name| (*name).to_string())
+    })
+}
+
 pub(crate) fn build_reverse_geocoded_full_address(result: &NominatimReverseResponse) -> Option<String> {
     let country_code = address_component(&result.address, &["country_code"])
         .map(|value| value.to_ascii_lowercase());
     let country = address_component(&result.address, &["country"]);
-    let state = address_component(&result.address, &["state", "province", "region"]);
+    let state = japanese_prefecture(&result.address);
     let is_japanese_address = country_code.as_deref() == Some("jp")
         || country.as_deref() == Some("日本")
         || state
@@ -586,7 +613,9 @@ pub(crate) async fn reverse_geocode_metadata(
 // labels, full addresses, and postal codes for newly synced photos are ready
 // ahead of time. Each sweep only queues cache misses; resolved metadata
 // persists in SQLite, so a steady-state sweep never touches Nominatim.
-pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<ConfigStore>) {
+pub fn spawn_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
+    let store = state.photo_store.clone();
+    let config_store = state.config_store.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(30)).await;
         loop {
@@ -615,12 +644,29 @@ pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<Co
                     if cached {
                         continue;
                     }
-                    spawn_place_label_warmup(store.clone(), cache_key, lat, lon);
+                    spawn_place_label_warmup(state.clone(), cache_key, lat, lon);
                 }
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
         }
     });
+}
+
+/// Queue a lexical rebuild for every photo taken at this place.
+fn enqueue_lexical_rebuild_for_place(state: &Arc<crate::api::ApiState>, cache_key: &str) {
+    let inos = match state.photo_store.inos_with_geocode_key(cache_key) {
+        Ok(inos) => inos,
+        Err(error) => {
+            tracing::warn!(cache_key, %error, "could not list the photos of a resolved place");
+            return;
+        }
+    };
+    for ino in inos {
+        crate::workers::photo_search_index_worker::enqueue(
+            state,
+            crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino },
+        );
+    }
 }
 
 // Seed the in-memory geocoding cache from SQLite once per process so resolved
@@ -646,7 +692,12 @@ pub(crate) fn nominatim_serial_lock() -> &'static tokio::sync::Mutex<()> {
     NOMINATIM_SERIAL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-pub(crate) fn spawn_place_label_warmup(store: Arc<PhotoStore>, cache_key: String, lat: f64, lon: f64) {
+pub(crate) fn spawn_place_label_warmup(
+    state: Arc<crate::api::ApiState>,
+    cache_key: String,
+    lat: f64,
+    lon: f64,
+) {
     {
         let Ok(mut inflight) = place_label_inflight().lock() else {
             return;
@@ -664,7 +715,13 @@ pub(crate) fn spawn_place_label_warmup(store: Arc<PhotoStore>, cache_key: String
                 if let Ok(mut cache) = place_geocode_cache().lock() {
                     cache.insert(cache_key.clone(), metadata.clone());
                 }
-                let _ = store.upsert_geocode_metadata(&metadata);
+                if state.photo_store.upsert_geocode_metadata(&metadata).is_ok() {
+                    // The place name and address are part of each photo's
+                    // lexical document, and resolving happens after the
+                    // photo was indexed: without this the name only arrived
+                    // with whatever next touched the photo.
+                    enqueue_lexical_rebuild_for_place(&state, &cache_key);
+                }
             }
             tokio::time::sleep(Duration::from_millis(1100)).await;
         }

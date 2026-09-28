@@ -603,6 +603,58 @@ mod tests {
     }
 
     #[test]
+    fn a_three_character_place_and_a_named_person_are_searchable() {
+        // The two seeds the original plan listed and the first test left out:
+        // a ward name, which is three characters and so two overlapping
+        // bi-grams, and a person, whose name only reaches the document
+        // through face -> cluster -> person.
+        let fx = fixture();
+        let mut shot = test_asset_upsert("uuid-shibuya", 51, "IMG_5100.jpg");
+        shot.full_address = Some("東京都渋谷区神南1丁目".to_string());
+        fx.seed(shot).unwrap();
+        let before = fx.store.search_text_for_asset(51).unwrap().unwrap();
+        assert!(!before.contains("田中"), "no person yet: {before}");
+
+        let now = unix_now();
+        {
+            let conn = fx.store.db.writer();
+            conn.execute(
+                "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('tanaka', ?1, ?1)",
+                params![now],
+            )
+            .unwrap();
+            let cluster = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO photo_people (display_name, normalized_name, aliases, created_at, updated_at)
+                 VALUES ('田中 花子', '田中 花子', '[\"はなちゃん\"]', ?1, ?1)",
+                params![now],
+            )
+            .unwrap();
+            let person = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (?1, ?2, ?3)",
+                params![person, cluster, now],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at)
+                 VALUES (51, ?1, 0.1, 0.1, 0.2, 0.2, ?2, ?2)",
+                params![cluster, now],
+            )
+            .unwrap();
+        }
+        let text = fx.store.search_text_for_asset(51).unwrap().unwrap();
+        fx.store.update_search_text(51, &text).unwrap();
+
+        assert_eq!(fx.store.search_fts("渋谷区", 10).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("田中", 10).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("花子", 10).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("はなちゃん", 10).unwrap(), vec![51]);
+        // 渋谷 is there, 谷駅 is not: the bi-grams of one word must sit together.
+        assert!(fx.store.search_fts("渋谷駅", 10).unwrap().is_empty());
+    }
+
+    #[test]
     fn a_deleted_asset_leaves_no_lexical_row() {
         let fx = fixture();
         fx.seed(test_asset_upsert("uuid-gone", 31, "gone.jpg")).unwrap();
@@ -646,6 +698,7 @@ mod tests {
         fx.seed(test_asset_upsert("uuid-vec", 51, "vec.jpg")).unwrap();
         // No vector yet: nothing to publish.
         assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
+        assert_eq!(fx.store.count_unpublished_clip().unwrap(), 0);
 
         {
             let conn = fx.store.db.writer();
@@ -657,6 +710,7 @@ mod tests {
             .unwrap();
         }
         assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
+        assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
         let rows = fx.store.clip_publish_rows(&[51]).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].model, "test/model");
@@ -665,6 +719,7 @@ mod tests {
 
         fx.store.mark_clip_published(51, "test/model").unwrap();
         assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
+        assert_eq!(fx.store.count_unpublished_clip().unwrap(), 0);
     }
 
     #[test]
@@ -799,6 +854,9 @@ mod tests {
         assert!(asset.full_address.is_none());
 
         let cache_key = geocode_cache_key(35.685_175, 139.752_8);
+        // The photos a resolved place has to rebuild the lexical row of.
+        assert_eq!(store.inos_with_geocode_key(&cache_key).unwrap(), vec![asset.id]);
+        assert!(store.inos_with_geocode_key("elsewhere").unwrap().is_empty());
         store
             .upsert_geocode_metadata(&PhotoGeocodeMetadata {
                 cache_key,
@@ -816,6 +874,11 @@ mod tests {
         );
         assert_eq!(updated.postal_code.as_deref(), Some("100-8111"));
         assert!(store.list_place_geocode_candidates().unwrap().is_empty());
+        // What the Text job the resolve now enqueues does: the address
+        // reaches the lexical index.
+        let text = store.search_text_for_asset(asset.id).unwrap().unwrap();
+        store.update_search_text(asset.id, &text).unwrap();
+        assert_eq!(store.search_fts("東京", 10).unwrap(), vec![asset.id]);
     }
 
     #[test]

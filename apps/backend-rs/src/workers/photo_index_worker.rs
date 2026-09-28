@@ -33,10 +33,14 @@ const PHOTO_ANALYZE_BATCH_MAX_BYTES: usize = 48 * 1024 * 1024;
 /// バッチ 1 回の上限秒数。タスクリース (1800s) より必ず短く保つ。
 const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
 
+// SVG is vector: the AI worker's PIL cannot open it and answered "cannot
+// identify image file", so an SVG never got a vector and its clip task was
+// retried at every start. The thumbnail pipeline already rasterises it the
+// same way.
 const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
     "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "hdr", "heic", "heif",
     "icns", "j2c", "j2k", "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm",
-    "pnm", "ppm", "psd", "psb", "raf", "rw2", "tga", "xcf", "xbm", "xpm", "jxr",
+    "pnm", "ppm", "psd", "psb", "raf", "rw2", "svg", "tga", "xcf", "xbm", "xpm", "jxr",
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1963,6 +1967,7 @@ mod tests {
         assert!(thumbnail_required_extension("heic"));
         assert!(thumbnail_required_extension(".tga"));
         assert!(thumbnail_required_extension("jxr"));
+        assert!(thumbnail_required_extension("svg"));
         assert!(!thumbnail_required_extension("jpg"));
     }
 

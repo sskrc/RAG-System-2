@@ -152,7 +152,7 @@ pub struct PhotoClusterFaceResponse {
 pub struct PhotoClusterFacesResponse {
     pub faces: Vec<PhotoClusterFaceResponse>,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 pub struct SearchPhotosRequest {
     pub query: Option<String>,
     pub media_type: Option<String>,
@@ -191,6 +191,10 @@ pub struct PhotoSearchResponse {
 #[derive(Debug, Serialize)]
 pub struct PhotoSummaryResponse {
     pub asset_count: usize,
+    /// Assets with an image vector not yet in the search index. Admins only:
+    /// it counts the whole library, not what the viewer can see.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clip_pending: Option<i64>,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoAlbumResponse {
@@ -738,6 +742,46 @@ mod tests {
             build_reverse_geocoded_full_address(&result).as_deref(),
             Some("東京都千代田区千代田1-1")
         );
+    }
+
+    #[test]
+    fn a_tokyo_ward_hit_without_a_state_still_names_the_prefecture() {
+        // The shape Nominatim actually returns inside the 23 wards: no
+        // `state`, the prefecture only as an ISO 3166-2 code.
+        let address = HashMap::from([
+            ("neighbourhood".to_string(), "丸の内一丁目".to_string()),
+            ("quarter".to_string(), "丸の内".to_string()),
+            ("city".to_string(), "千代田区".to_string()),
+            ("ISO3166-2-lvl4".to_string(), "JP-13".to_string()),
+            ("postcode".to_string(), "100-0005".to_string()),
+            ("country".to_string(), "日本".to_string()),
+            ("country_code".to_string(), "jp".to_string()),
+        ]);
+        let result = NominatimReverseResponse {
+            name: Some("東京駅".to_string()),
+            category: Some("railway".to_string()),
+            display_name: None,
+            address,
+        };
+        let full = build_reverse_geocoded_full_address(&result).expect("address");
+        assert!(full.starts_with("東京都千代田区"), "{full}");
+
+        // Hokkaido is 01 and Okinawa 47: the table is not off by one.
+        for (code, name) in [("JP-01", "北海道"), ("JP-47", "沖縄県"), ("JP-26", "京都府")] {
+            let address = HashMap::from([
+                ("city".to_string(), "中央区".to_string()),
+                ("ISO3166-2-lvl4".to_string(), code.to_string()),
+                ("country_code".to_string(), "jp".to_string()),
+            ]);
+            let result = NominatimReverseResponse {
+                name: None,
+                category: None,
+                display_name: None,
+                address,
+            };
+            let full = build_reverse_geocoded_full_address(&result).expect("address");
+            assert!(full.starts_with(name), "{code}: {full}");
+        }
     }
 }
 

@@ -81,6 +81,12 @@ export const describeBenchmarkPerformance = (entry?: BenchmarkPerformanceEntryLi
                 score = scoreLowerIsBetter(entry.duration_ms, [300, 600, 900]);
             }
             break;
+        case 'photo_embedding':
+            // 8 queries in one request: what a search pays before Qdrant is asked.
+            if (typeof entry.duration_ms === 'number') {
+                score = scoreLowerIsBetter(entry.duration_ms, [150, 400, 1_000]);
+            }
+            break;
         case 'yomitoku':
             if (typeof entry.duration_ms === 'number') {
                 score = scoreLowerIsBetter(entry.duration_ms, [4_000, 7_000, 10_000]);

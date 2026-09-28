@@ -428,7 +428,6 @@ async fn ranked_assets_with_debug(
 ) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let media_type = normalized_media_type(payload.media_type.as_deref());
-    let mut base_query = base_query(scope, payload);
     let depth = CANDIDATES_PER_RETRIEVER;
     let (clip, text, lexical) = tokio::join!(
         clip_candidates(state, scope, &query_text, depth, media_type),
@@ -459,16 +458,7 @@ async fn ranked_assets_with_debug(
     }
 
     let answers = [&clip, &text, &lexical];
-    let rankings: Vec<rank_fusion::Ranking<'_, i64>> = FUSION_WEIGHTS
-        .iter()
-        .zip(answers)
-        .map(|((name, weight), retrieved)| rank_fusion::Ranking {
-            name: *name,
-            weight: *weight,
-            ids: &retrieved.kept,
-        })
-        .collect();
-    let fused = rank_fusion::fuse(&rankings);
+    let ranked = fuse_kept(answers);
     if debug {
         meta.debug = Some(SearchDebug {
             rrf_k: rank_fusion::RRF_K,
@@ -483,8 +473,40 @@ async fn ranked_assets_with_debug(
                 .collect(),
         });
     }
-    let ranked: Vec<i64> = fused.into_iter().map(|row| row.id).collect();
+    let mut ordered = filter_in_fused_order(state, scope, payload, &ranked, &moments)?;
+    attach_transcript_moments(state, &query_text, &mut ordered).await;
+    Ok((ordered, meta))
+}
 
+/// The retrievers' surviving candidates, fused into one order.
+fn fuse_kept(answers: [&Retrieved; 3]) -> Vec<i64> {
+    let rankings: Vec<rank_fusion::Ranking<'_, i64>> = FUSION_WEIGHTS
+        .iter()
+        .zip(answers)
+        .map(|((name, weight), retrieved)| rank_fusion::Ranking {
+            name: *name,
+            weight: *weight,
+            ids: &retrieved.kept,
+        })
+        .collect();
+    rank_fusion::fuse(&rankings)
+        .into_iter()
+        .map(|row| row.id)
+        .collect()
+}
+
+/// The fused candidates that pass the filter bar and visibility, in fused
+/// order. Everything after the retrievers, and nothing that leaves the
+/// process — which is what lets a test drive the whole ranking with the
+/// lexical index alone.
+fn filter_in_fused_order(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: &SearchPhotosRequest,
+    ranked: &[i64],
+    moments: &HashMap<i64, i64>,
+) -> Result<Vec<RankedAsset>, (StatusCode, String)> {
+    let mut base_query = base_query(scope, payload);
     // The filter bar, as SQL, over the fused candidates only.
     base_query.limit = SQL_CHUNK as i64;
     let mut kept: HashSet<i64> = HashSet::new();
@@ -505,7 +527,7 @@ async fn ranked_assets_with_debug(
     // Visibility last, in fusion order, because that check is the authority
     // and a vector payload is only a hint.
     let mut ordered: Vec<RankedAsset> = Vec::new();
-    for ino in &ranked {
+    for ino in ranked {
         if !kept.contains(ino) {
             continue;
         }
@@ -519,8 +541,7 @@ async fn ranked_assets_with_debug(
             });
         }
     }
-    attach_transcript_moments(state, &query_text, &mut ordered).await;
-    Ok((ordered, meta))
+    Ok(ordered)
 }
 
 /// Videos whose moment has to come from the transcript, at most.
@@ -880,6 +901,91 @@ pub struct CaptionFramesResponse {
 mod tests {
     use super::{clip_filter, normalized_media_type, scored_moments, take_page};
     use serde_json::json;
+
+    mod fts_only {
+        use super::super::*;
+        use crate::api::test_support::{seed_photo_asset, test_state};
+
+        fn seed(state: &Arc<crate::api::ApiState>, ino: u64, name: &str, media_type: &str, place: &str) {
+            seed_photo_asset(state, ino, name, media_type, Some(place));
+        }
+
+        fn everyone_sees_everything(_: &PhotoAsset) -> bool {
+            true
+        }
+
+        fn lexical_only(state: &Arc<crate::api::ApiState>, query: &str) -> [Retrieved; 3] {
+            let inos = state.photo_store.search_fts(query, 300).unwrap();
+            [
+                Retrieved::empty(),
+                Retrieved::empty(),
+                Retrieved {
+                    scored: inos.iter().map(|ino| (*ino, None)).collect(),
+                    kept: inos,
+                    min_score: None,
+                },
+            ]
+        }
+
+        #[test]
+        fn the_lexical_index_alone_pages_through_the_fused_order() {
+            let state = test_state();
+            for ino in 10..15 {
+                seed(&state, ino, &format!("IMG_{ino}.jpg"), "image", "東京駅");
+            }
+            seed(&state, 20, "IMG_20.jpg", "image", "大阪城");
+            let visible = everyone_sees_everything;
+            let scope = SearchScope {
+                index_uid: 1000,
+                prefilter_uid: None,
+                album_scope: None,
+                visible: Visibility::Custom(&visible),
+            };
+            let payload = SearchPhotosRequest {
+                query: Some("東京".to_string()),
+                ..Default::default()
+            };
+            let [clip, text, lexical] = lexical_only(&state, "東京");
+            let ranked = fuse_kept([&clip, &text, &lexical]);
+            let rows = filter_in_fused_order(&state, &scope, &payload, &ranked, &HashMap::new()).unwrap();
+            let inos: Vec<i64> = rows.iter().map(|row| row.asset.id).collect();
+            assert_eq!(inos.len(), 5, "the five 東京 photos and not 大阪城: {inos:?}");
+            assert!(!inos.contains(&20));
+
+            let (first, more) = take_page(rows, 0, 2);
+            assert_eq!(first.len(), 2);
+            assert!(more);
+            let rows = filter_in_fused_order(&state, &scope, &payload, &ranked, &HashMap::new()).unwrap();
+            let (last, more) = take_page(rows, 4, 2);
+            assert_eq!(last.len(), 1);
+            assert!(!more, "a page that ends on the last row does not ask for another");
+        }
+
+        #[test]
+        fn the_filter_bar_applies_to_the_fused_candidates() {
+            let state = test_state();
+            seed(&state, 30, "a.jpg", "image", "東京タワー");
+            seed(&state, 31, "b.mp4", "video", "東京タワー");
+            let visible = everyone_sees_everything;
+            let scope = SearchScope {
+                index_uid: 1000,
+                prefilter_uid: None,
+                album_scope: None,
+                visible: Visibility::Custom(&visible),
+            };
+            let payload = SearchPhotosRequest {
+                query: Some("東京タワー".to_string()),
+                media_type: Some("video".to_string()),
+                ..Default::default()
+            };
+            let [clip, text, lexical] = lexical_only(&state, "東京タワー");
+            let ranked = fuse_kept([&clip, &text, &lexical]);
+            assert_eq!(ranked.len(), 2, "the lexical index itself does not know the type");
+            let rows = filter_in_fused_order(&state, &scope, &payload, &ranked, &HashMap::new()).unwrap();
+            let inos: Vec<i64> = rows.iter().map(|row| row.asset.id).collect();
+            assert_eq!(inos, vec![31]);
+        }
+    }
 
     #[test]
     fn a_video_hit_carries_the_frame_it_matched_and_a_still_does_not() {

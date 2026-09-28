@@ -54,9 +54,60 @@ const PAYLOAD_INDEXES: &[(&str, &str)] = &[
     ("media_type", "keyword"),
 ];
 
-/// Per-process state the loop carries between jobs.
-struct WorkerState {
+/// Where published photo vectors live. Qdrant in production; the seam is so
+/// the publish / republish / forget logic can be tested without one.
+#[async_trait::async_trait]
+trait PhotoVectorIndex: Send + Sync {
+    /// Vector width of the existing collection, `None` when there is none.
+    async fn vector_size(&self) -> Result<Option<usize>, String>;
+    /// Create the collection if missing, and its payload indexes. Idempotent.
+    async fn ensure(&self, dimension: usize) -> Result<(), String>;
+    /// Drop every point of one asset (all of a video's frames).
+    async fn delete_asset(&self, file_uuid: &str) -> Result<(), String>;
+    async fn upsert(&self, points: &[Value]) -> Result<(), String>;
+    /// For log lines.
+    fn name(&self) -> &str;
+}
+
+struct QdrantPhotoIndex {
+    client: reqwest::Client,
     collection: String,
+}
+
+#[async_trait::async_trait]
+impl PhotoVectorIndex for QdrantPhotoIndex {
+    async fn vector_size(&self) -> Result<Option<usize>, String> {
+        qdrant::collection_vector_size(&self.client, &self.collection).await
+    }
+
+    async fn ensure(&self, dimension: usize) -> Result<(), String> {
+        qdrant::ensure_collection(&self.client, &self.collection, dimension, PAYLOAD_INDEXES).await
+    }
+
+    async fn delete_asset(&self, file_uuid: &str) -> Result<(), String> {
+        qdrant::delete_by_filter(
+            &self.client,
+            &self.collection,
+            qdrant::match_filter("uuid", Value::String(file_uuid.to_string())),
+        )
+        .await
+    }
+
+    async fn upsert(&self, points: &[Value]) -> Result<(), String> {
+        for chunk in points.chunks(UPSERT_CHUNK) {
+            qdrant::upsert_points(&self.client, &self.collection, chunk).await?;
+        }
+        Ok(())
+    }
+
+    fn name(&self) -> &str {
+        &self.collection
+    }
+}
+
+/// Per-process state the loop carries between jobs.
+struct WorkerState<I: PhotoVectorIndex> {
+    index: I,
     model: String,
     /// Set once the collection is known to exist with the right dimension.
     collection_ready: bool,
@@ -68,12 +119,15 @@ pub async fn start_photo_search_index_worker(
     queue_tx: mpsc::Sender<PhotoSearchIndexJob>,
 ) {
     let mut worker = WorkerState {
-        collection: qdrant::photo_collection_name(),
+        index: QdrantPhotoIndex {
+            client: state.ai_client.clone(),
+            collection: qdrant::photo_collection_name(),
+        },
         model: photo_embedding::model_id(),
         collection_ready: false,
     };
     tracing::info!(
-        collection = %worker.collection,
+        collection = %worker.index.name(),
         model = %worker.model,
         "photo search index worker started"
     );
@@ -120,10 +174,10 @@ async fn reconcile(state: &Arc<ApiState>, queue_tx: &mpsc::Sender<PhotoSearchInd
     }
 }
 
-async fn handle(
+async fn handle<I: PhotoVectorIndex>(
     state: &Arc<ApiState>,
     queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
-    worker: &mut WorkerState,
+    worker: &mut WorkerState<I>,
     job: PhotoSearchIndexJob,
 ) -> Result<(), String> {
     match job {
@@ -141,9 +195,9 @@ async fn handle(
     }
 }
 
-async fn publish_vector(
+async fn publish_vector<I: PhotoVectorIndex>(
     state: &Arc<ApiState>,
-    worker: &mut WorkerState,
+    worker: &mut WorkerState<I>,
     ino: i64,
 ) -> Result<(), String> {
     let store = state.photo_store.clone();
@@ -167,7 +221,7 @@ async fn publish_vector(
     }
 
     if !worker.collection_ready {
-        ensure_collection(state, worker, row.embedding.len()).await?;
+        ensure_collection(worker, row.embedding.len()).await?;
     }
 
     let (owner_uid, acl_principals) = visibility_payload(state, ino);
@@ -214,15 +268,8 @@ async fn publish_vector(
     };
     // Points from a previous, denser run of the same asset would otherwise
     // linger: the ids are derived from the timestamps, which move.
-    qdrant::delete_by_filter(
-        &state.ai_client,
-        &worker.collection,
-        qdrant::match_filter("uuid", Value::String(row.file_uuid.clone())),
-    )
-    .await?;
-    for chunk in points.chunks(UPSERT_CHUNK) {
-        qdrant::upsert_points(&state.ai_client, &worker.collection, chunk).await?;
-    }
+    worker.index.delete_asset(&row.file_uuid).await?;
+    worker.index.upsert(&points).await?;
 
     let store = state.photo_store.clone();
     let model = row.model.clone();
@@ -234,12 +281,11 @@ async fn publish_vector(
     Ok(())
 }
 
-async fn ensure_collection(
-    state: &Arc<ApiState>,
-    worker: &mut WorkerState,
+async fn ensure_collection<I: PhotoVectorIndex>(
+    worker: &mut WorkerState<I>,
     dimension: usize,
 ) -> Result<(), String> {
-    match qdrant::collection_vector_size(&state.ai_client, &worker.collection).await? {
+    match worker.index.vector_size().await? {
         Some(existing) if existing != dimension => {
             // Deliberately fatal for this job rather than dropping the
             // collection: the operator changed the model, and the recovery is
@@ -247,20 +293,14 @@ async fn ensure_collection(
             // leaves half the library unsearchable for hours.
             return Err(format!(
                 "photo vector collection {} holds {}-dimensional vectors but the model {} produces {}; delete the collection and run a full photo index",
-                worker.collection, existing, worker.model, dimension
+                worker.index.name(), existing, worker.model, dimension
             ));
         }
         Some(_) => {}
         None => {
-            qdrant::ensure_collection(
-                &state.ai_client,
-                &worker.collection,
-                dimension,
-                PAYLOAD_INDEXES,
-            )
-            .await?;
+            worker.index.ensure(dimension).await?;
             tracing::info!(
-                collection = %worker.collection,
+                collection = %worker.index.name(),
                 dimension,
                 "created the photo vector collection"
             );
@@ -268,13 +308,7 @@ async fn ensure_collection(
     }
     // Idempotent, and cheap: it is how an index added in a later version
     // reaches a collection created by an earlier one.
-    qdrant::ensure_collection(
-        &state.ai_client,
-        &worker.collection,
-        dimension,
-        PAYLOAD_INDEXES,
-    )
-    .await?;
+    worker.index.ensure(dimension).await?;
     worker.collection_ready = true;
     Ok(())
 }
@@ -292,9 +326,9 @@ async fn rebuild_text(state: &Arc<ApiState>, ino: i64) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
-async fn forget(
+async fn forget<I: PhotoVectorIndex>(
     state: &Arc<ApiState>,
-    worker: &WorkerState,
+    worker: &WorkerState<I>,
     ino: i64,
     file_uuid: &str,
 ) -> Result<(), String> {
@@ -304,12 +338,7 @@ async fn forget(
         .map_err(|error| error.to_string())?;
     // Qdrant is best-effort relative to SQLite: an orphan point is invisible
     // (its asset no longer resolves) where a missing SQLite delete is not.
-    let vector = qdrant::delete_by_filter(
-        &state.ai_client,
-        &worker.collection,
-        qdrant::match_filter("uuid", Value::String(file_uuid.to_string())),
-    )
-    .await;
+    let vector = worker.index.delete_asset(file_uuid).await;
     sqlite.map_err(|error| error.to_string())?;
     vector
 }
@@ -409,5 +438,176 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
 pub fn enqueue(state: &ApiState, job: PhotoSearchIndexJob) {
     if state.photo_search_index_tx.try_send(job.clone()).is_err() {
         tracing::debug!(?job, "photo search index queue is full; leaving it to the reconcile");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::{seed_photo_asset, test_state};
+    use crate::stores::photo_store::{FrameEmbedding, PhotoIndexResult};
+    use parking_lot::Mutex;
+    use std::collections::HashMap;
+
+    /// The index as a map from point id to point, with a width once created.
+    #[derive(Default)]
+    struct MemoryIndex {
+        size: Mutex<Option<usize>>,
+        points: Mutex<HashMap<String, Value>>,
+    }
+
+    #[async_trait::async_trait]
+    impl PhotoVectorIndex for MemoryIndex {
+        async fn vector_size(&self) -> Result<Option<usize>, String> {
+            Ok(*self.size.lock())
+        }
+
+        async fn ensure(&self, dimension: usize) -> Result<(), String> {
+            self.size.lock().get_or_insert(dimension);
+            Ok(())
+        }
+
+        async fn delete_asset(&self, file_uuid: &str) -> Result<(), String> {
+            self.points
+                .lock()
+                .retain(|_, point| point["payload"]["uuid"] != file_uuid);
+            Ok(())
+        }
+
+        async fn upsert(&self, points: &[Value]) -> Result<(), String> {
+            let mut stored = self.points.lock();
+            for point in points {
+                stored.insert(point["id"].as_str().unwrap().to_string(), point.clone());
+            }
+            Ok(())
+        }
+
+        fn name(&self) -> &str {
+            "memory"
+        }
+    }
+
+    impl MemoryIndex {
+        fn frames_of(&self, file_uuid: &str) -> Vec<Option<i64>> {
+            let mut frames: Vec<Option<i64>> = self
+                .points
+                .lock()
+                .values()
+                .filter(|point| point["payload"]["uuid"] == file_uuid)
+                .map(|point| point["payload"]["frame_ms"].as_i64())
+                .collect();
+            frames.sort();
+            frames
+        }
+    }
+
+    fn worker(index: MemoryIndex) -> WorkerState<MemoryIndex> {
+        WorkerState {
+            index,
+            model: photo_embedding::model_id(),
+            collection_ready: false,
+        }
+    }
+
+    /// Store a vector (and, for a video, its frames) through the same path
+    /// the photo index uses.
+    fn index(state: &Arc<ApiState>, ino: i64, embedding: Vec<f32>, frames: &[i64]) {
+        state
+            .photo_store
+            .apply_index_result(
+                ino,
+                PhotoIndexResult {
+                    task_id: None,
+                    file_uuid: None,
+                    ino: None,
+                    size: None,
+                    modified_at: None,
+                    status: Some("ready".to_string()),
+                    error: None,
+                    image_embedding_model: Some(photo_embedding::model_id()),
+                    image_embedding: Some(embedding.clone()),
+                    frame_embeddings: frames
+                        .iter()
+                        .map(|frame_ms| FrameEmbedding {
+                            frame_ms: *frame_ms,
+                            embedding: embedding.clone(),
+                        })
+                        .collect(),
+                    perceptual_hash: None,
+                    faces: Vec::new(),
+                },
+            )
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_still_becomes_one_point_that_carries_its_visibility() {
+        let state = test_state();
+        seed_photo_asset(&state, 60, "still.jpg", "image", None);
+        index(&state, 60, vec![0.1, 0.2, 0.3], &[]);
+        let mut worker = worker(MemoryIndex::default());
+
+        publish_vector(&state, &mut worker, 60).await.unwrap();
+
+        assert_eq!(*worker.index.size.lock(), Some(3));
+        assert_eq!(worker.index.frames_of("uuid-60"), vec![None]);
+        let points = worker.index.points.lock();
+        let payload = &points.values().next().unwrap()["payload"];
+        assert_eq!(payload["ino"], 60);
+        assert_eq!(payload["owner_uid"], 1000);
+        assert_eq!(payload["media_type"], "image");
+        drop(points);
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_republished_video_keeps_only_the_frames_it_has_now() {
+        // Point ids come from the timestamps, and a re-index keeps different
+        // frames; without the per-asset delete the old ones would linger and
+        // answer searches with moments the video no longer has.
+        let state = test_state();
+        seed_photo_asset(&state, 61, "clip.mp4", "video", None);
+        index(&state, 61, vec![0.5, 0.5], &[0, 5_000, 9_000]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 61).await.unwrap();
+        assert_eq!(worker.index.frames_of("uuid-61"), vec![Some(0), Some(5_000), Some(9_000)]);
+
+        index(&state, 61, vec![0.5, 0.5], &[0, 7_000]);
+        publish_vector(&state, &mut worker, 61).await.unwrap();
+        assert_eq!(worker.index.frames_of("uuid-61"), vec![Some(0), Some(7_000)]);
+    }
+
+    #[tokio::test]
+    async fn forgetting_an_asset_drops_its_points_and_its_lexical_row() {
+        let state = test_state();
+        seed_photo_asset(&state, 62, "gone.jpg", "image", Some("松島"));
+        index(&state, 62, vec![1.0, 0.0], &[]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 62).await.unwrap();
+        assert_eq!(state.photo_store.search_fts("松島", 10).unwrap(), vec![62]);
+
+        forget(&state, &worker, 62, "uuid-62").await.unwrap();
+
+        assert!(worker.index.frames_of("uuid-62").is_empty());
+        assert!(state.photo_store.search_fts("松島", 10).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_collection_of_another_width_refuses_the_vector() {
+        // The operator changed the model: fail the job and leave the asset
+        // unpublished, so the reconcile retries it once the collection is
+        // rebuilt, rather than mixing two spaces in one collection.
+        let state = test_state();
+        seed_photo_asset(&state, 63, "wide.jpg", "image", None);
+        index(&state, 63, vec![0.1, 0.2, 0.3], &[]);
+        let index = MemoryIndex::default();
+        *index.size.lock() = Some(512);
+        let mut worker = worker(index);
+
+        let error = publish_vector(&state, &mut worker, 63).await.unwrap_err();
+
+        assert!(error.contains("512"), "{error}");
+        assert!(worker.index.points.lock().is_empty());
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 1);
     }
 }

@@ -314,7 +314,18 @@ pub async fn get_summary(
             .iter()
             .filter(|asset| asset_visible(&state, asset, uid))
             .count();
-    (StatusCode::OK, Json(PhotoSummaryResponse { asset_count })).into_response()
+    let clip_pending = state
+        .is_admin_uid(uid)
+        .then(|| state.photo_store.count_unpublished_clip().ok())
+        .flatten();
+    (
+        StatusCode::OK,
+        Json(PhotoSummaryResponse {
+            asset_count,
+            clip_pending,
+        }),
+    )
+        .into_response()
 }
 
 /// 写真インデックスの全域スキャン。photo explorer が有効なら、

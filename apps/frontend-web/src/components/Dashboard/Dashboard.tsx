@@ -689,6 +689,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 return t('dashboard.benchmarks.items.yomitoku');
             case 'face_detection':
                 return t('dashboard.benchmarks.items.faceDetection');
+            case 'photo_embedding':
+                return t('dashboard.benchmarks.items.photoEmbedding');
             case 'image_upscale':
                 return t('dashboard.benchmarks.items.imageUpscale');
             case 'whisper':

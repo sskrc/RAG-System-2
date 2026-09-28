@@ -135,3 +135,57 @@ pub(crate) fn make_inode(
         storage_mode: Some(StorageMode::Object),
     }
 }
+
+/// Seed one photo asset the way ingest leaves it — inode under the root,
+/// media metadata, the photo row — and build its lexical document.
+pub(crate) fn seed_photo_asset(
+    state: &Arc<ApiState>,
+    ino: u64,
+    name: &str,
+    media_type: &str,
+    place: Option<&str>,
+) {
+    let mut inode = make_inode(ino, 1, name, FileKind::File, 1000);
+    inode.size = 100;
+    state.metadata.save_inode(Arc::new(inode)).unwrap();
+    state.metadata.link_child(1, name, ino).unwrap();
+    let metadata = crate::stores::media_metadata::MediaMetadata {
+        file_uuid: format!("uuid-{ino}"),
+        ino,
+        virtual_path: format!("/{name}"),
+        filename: name.to_string(),
+        media_type: media_type.to_string(),
+        mime: None,
+        extension: name.rsplit('.').next().unwrap_or_default().to_string(),
+        size: 100,
+        width: None,
+        height: None,
+        duration_ms: None,
+        captured_at: None,
+        modified_at: Some(ino as i64),
+        gps_lat: None,
+        gps_lon: None,
+        gps_alt: None,
+        place_label: place.map(str::to_string),
+        full_address: None,
+        postal_code: None,
+        camera_make: None,
+        camera_model: None,
+        lens_model: None,
+        iso: None,
+        f_number: None,
+        exposure_time: None,
+        focal_length: None,
+        orientation: None,
+        raw_metadata: None,
+        extracted_at: None,
+        updated_at: 0,
+    };
+    state.media_metadata_store.upsert(&metadata).unwrap();
+    state
+        .photo_store
+        .upsert_asset(crate::stores::photo_store::PhotoAssetUpsert::from_media_metadata(&metadata))
+        .unwrap();
+    let text = state.photo_store.search_text_for_asset(ino as i64).unwrap().unwrap();
+    state.photo_store.update_search_text(ino as i64, &text).unwrap();
+}

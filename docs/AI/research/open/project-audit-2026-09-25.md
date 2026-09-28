@@ -10,7 +10,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 2026-09-26 に 7bae5ff で全件をもう一度読み直し、判定と severity を直した (「再検証」の節)。
 2026-09-27 に CI の 2 件と PA-1・PA-2・PA-3・PA-4・PA-5・PA-9・PA-14・PA-17・PA-21・PA-23・PA-29・PA-39・PA-51・PA-52・PA-54・PA-113・PA-114・PA-152・PA-153・PA-155・PA-160・PA-161・PA-175・PA-177・PA-185・PA-193・PA-222・PA-231・PA-234 の 29 件を直し、本文から消した
 (方針と結果は [project-audit-fixes-2026-09-26.md](../../plan/done/project-audit-fixes-2026-09-26.md))。
-2026-09-28 に、plan と今のコードを突き合わせたときに見つけた 5 件を PA-305〜PA-309 として足した
+2026-09-28 に、plan と今のコードを突き合わせたときに見つけた 5 件を PA-305〜PA-309 として、画像検索の実機評価で見つけた 3 件を PA-310〜PA-312 として足した。同日、PA-306 を画像検索の計画の 3-C として直して本文から消した
 (別エージェントの検証ではなく、手でコードを読んで確かめた。経緯は [open-plans-review-2026-09-28.md](../done/open-plans-review-2026-09-28.md))。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
@@ -22,8 +22,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 128 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 104 | 小さな不具合 |
+| medium | 129 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 105 | 小さな不具合 |
 
 severity の基準:
 
@@ -563,7 +563,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (128 件)
+## medium (129 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -830,6 +830,10 @@ search() は q (ファイル名・パス等の部分一致) と dir_prefixes を
 場所: [rag_search.rs:183](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L183)
 
 rag_search_photo_scored_uuids は doc コメントで「best first」と言いつつ、(uuid, best_score) を group_sources_by_file の並び順のまま返している。この並びは group_rank_key、つまり best_relevance (dense×unit_weight + lexical×0.35 + match_reason 加点 + variant 加点) で決まる。
+
+**補足 (2026-09-28、dev の実写真で計測)**: 画像検索の recall の計測 (日本語・英語のクエリ 20 本、上位を目で判定) で、20 本すべての text の候補が点数の降順になっていなかった。
+0.52 以上なのに手前の 0.52 未満で打ち切られた候補は 437 件で、うち 63 件は正解だった (「集合写真」は 0.52 以上が 78 件あって 1 件しか残らない、「circuit board」は 42 件あって 0 件)。
+0.52 以上を全部残すように計算し直すと、融合の P@10 は 0.750 → 0.770、recall@10 は 0.535 → 0.547 になる。RRF の重みを変えるより効く (重みは 36 通り試して差が写真 1〜2 枚分)。
 
 ### PA-89. 写真検索 1 回ごとに RAG コレクションへ limit=5000・ペイロード付きの問い合わせが飛ぶ
 
@@ -1401,7 +1405,14 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 `execute_move_file` が見ているのは、対象自体の `check_writable` (361 行) と移動先の親だけで、移動元の親に書き込めるかは見ていない。Web の rename / batch_move (PA-42) と同じ穴で、81df8a5 の時点から (当時は 43 行) ある。修正方針の段 6 の `authorize_unlink` の入口の一覧にも入っていなかった。
 
-## low (104 件)
+### PA-310. 映像ストリームの無い webm を動画として索引し、キーフレームの抽出が毎回失敗して clip の子が再試行され続ける
+
+場所: [photo_index_worker.rs:1370](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1370)
+
+拡張子と media_type で動画と決めるので、音声だけの webm (dev の ino 8、幅・高さが NULL) にも clip と顔の子タスクを作る。キーフレームの抽出は `skip_frame is not a decoding option` で失敗し、プレビューも `Stream map '' matches no streams` で失敗する。
+ベクトルが作られないまま `embedding_is_stale` が真を返すので、起動のたびに再索引に回る (PA-305 と同じ形)。ffprobe の結果 (映像ストリームの有無) で、映像の無いファイルは画像の解析をしないと決めるのが要る。2026-09-28 に dev で確かめた。
+
+## low (105 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1506,9 +1517,10 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-302 | [settings-reference.toml:126](../../../../docs/settings-reference.toml#L126) | OIDC_ADMIN_GROUP は『管理者権限を与える Authentik グループ』と説明されるが、アプリの管理者判定は別設定 FS_OIDC_ADMIN_ROLES (既定値は固定の RAG-Admin) で、片方だけ変えると管理者が 1 人もいなくなる |
 | PA-303 | [setup.md:66](../../../../docs/setup.md#L66) | setup.md / README が設定の雛形として示す sssd-config/sssd.conf と authentik-config/bootstrap.yaml はセットアップで使われず、sssd.conf の『証明書検証 demand』の強化も実際の設定 (never) に入っていない |
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
-| PA-306 | [places.rs:648](../../../../apps/backend-rs/src/api/photos/places.rs#L648) | 逆ジオ解決の結果が写真の字句索引に入らない。`spawn_place_label_warmup` は `upsert_geocode_metadata` を呼ぶだけで Text ジョブも PhotoEvent も出さないので、FTS の材料の `place_label`・`full_address` は、ほかの理由で Text ジョブが走るまで古いまま |
 | PA-308 | [schema.rs:279](../../../../apps/backend-rs/src/ai_chat/schema.rs#L279) | チャットの `photo_search` のツール説明に、2026-09-21 に撤去したラベルの「ラベルで絞り込みます」が残っていて、モデルが無い引数を使おうとする |
 | PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
+| PA-311 | [photo_index_worker.rs:1002](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1002) | 67 分・2.4GB の 1080p webm (dev の ino 7) でキーフレームの抽出が `Application provided invalid, non monotonically increasing dts` で失敗し、ベクトルが作られない。抽出の失敗時に一様な間隔での抽出に落とす経路が無い |
+| PA-312 | [photo_index_worker.rs:760](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L760) | base64 の画像を埋め込んだ SVG (dev の ino 880) は ImageMagick のラスタ化に失敗し、ベクトルもプレビューも作られず、clip と顔の子が再試行され続ける。ふつうの SVG は 2026-09-28 にラスタ化してから解析に回すようにした (dev の 2 件にベクトルが付いた) |
 ---
 
 ## 既知だったもの (本文には載せていない)

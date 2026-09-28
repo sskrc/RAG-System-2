@@ -76,6 +76,8 @@ pub enum DatabaseError {
     LegacySchema(PathBuf),
     /// The file was written by a newer build.
     NewerSchema { path: PathBuf, found: i32, supported: i32 },
+    /// The linked SQLite lacks a feature the schema is built on.
+    MissingFeature(&'static str),
 }
 
 impl std::fmt::Display for DatabaseError {
@@ -98,6 +100,11 @@ impl std::fmt::Display for DatabaseError {
                 "metadata database {} has schema version {found} but this build supports \
                  up to {supported}",
                 path.display()
+            ),
+            DatabaseError::MissingFeature(feature) => write!(
+                f,
+                "the linked SQLite was built without {feature}, which the photo search index \
+                 needs; build with rusqlite's bundled SQLite"
             ),
         }
     }
@@ -266,6 +273,7 @@ impl Database {
         // block the writer and vice versa.
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         Self::configure(&conn)?;
+        Self::require_fts5(&conn)?;
         Self::migrate(&mut conn, &path)?;
         conn.busy_timeout(WRITER_BUSY_TIMEOUT)?;
         let mut readers = Vec::with_capacity(reader_pool_size());
@@ -370,6 +378,21 @@ impl Database {
         conn.execute_batch(CONNECTION_PRAGMAS)
     }
 
+    /// Stop at open when FTS5 is missing, rather than halfway through a
+    /// migration with "no such module" or — on a database whose schema is
+    /// already applied — at the first photo search.
+    fn require_fts5(conn: &Connection) -> Result<(), DatabaseError> {
+        let mut stmt = conn.prepare("PRAGMA compile_options")?;
+        let options = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if options.iter().any(|option| option == "ENABLE_FTS5") {
+            Ok(())
+        } else {
+            Err(DatabaseError::MissingFeature("FTS5"))
+        }
+    }
+
     fn migrate(conn: &mut Connection, path: &Path) -> Result<(), DatabaseError> {
         let current: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let latest = MIGRATIONS.last().map(|(v, _)| *v).unwrap_or(0);
@@ -435,6 +458,16 @@ mod tests {
             "task_queue",
             "audit_logs",
             "rag_index_state",
+            // Photo search (image-search-unified-2026-09-20.md) and the chat's
+            // own tables (ai-chat-multi-session-2026-09-23.md), added to 0001
+            // in place: an existing database never sees them, so a fresh one
+            // is the only place they can be checked.
+            "media_image_captions",
+            "photo_asset_frames",
+            "photo_search_fts",
+            "ai_chat_sessions",
+            "ai_chat_messages",
+            "ai_chat_attachments",
         ] {
             let n: i64 = db
                 .writer()

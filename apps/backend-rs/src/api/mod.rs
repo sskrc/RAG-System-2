@@ -296,6 +296,9 @@ pub async fn start_api_server(
     // 写真インデックスが有効なら、オブジェクトストレージ上の全メディアを起動時に
     // 照合する (イベント駆動の取りこぼし回復。photo root の登録は存在しない)
     tokio::spawn(photos::run_photo_index_scan(state.clone()));
+    // Here rather than in main because a resolved place name has to reach
+    // the lexical index, and the job queue for that lives on the state.
+    photos::spawn_place_geocode_backfill(state.clone());
 
     // Editor-collab external sync: any FileModified (SMB write, WOPI save,
     // AI edit, upload overwrite, ...) is pulled into a live collab session.

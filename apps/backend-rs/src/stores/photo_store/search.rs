@@ -146,6 +146,20 @@ impl PhotoStore {
         Ok(inos)
     }
 
+    /// How many vectors are waiting to be published — the number that says
+    /// whether the image search has caught up with the library. Library-wide:
+    /// the caller decides who may see it.
+    pub fn count_unpublished_clip(&self) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let count = conn.query_row(
+            "SELECT COUNT(*) FROM photo_assets
+             WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL",
+            [],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(count)
+    }
+
     pub fn mark_clip_published(
         &self,
         ino: i64,

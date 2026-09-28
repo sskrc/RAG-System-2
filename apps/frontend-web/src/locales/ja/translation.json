@@ -2117,6 +2117,7 @@
                 "ragAiEmbedding": "RAG-AI埋め込み",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "顔検出",
+                "photoEmbedding": "画像検索の埋め込み",
                 "imageUpscale": "画像アップスケーリング",
                 "whisper": "Whisper"
             },

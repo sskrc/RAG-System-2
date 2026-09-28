@@ -2662,6 +2662,7 @@ pub async fn get_public_photo_summary(
             .count();
     Ok(Json(crate::api::photos::PhotoSummaryResponse {
         asset_count,
+        clip_pending: None,
     }))
 }
 

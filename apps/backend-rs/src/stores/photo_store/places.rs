@@ -51,6 +51,20 @@ impl PhotoStore {
         Ok(rows)
     }
 
+    /// The photos taken at one resolved place (one geocode cache key).
+    pub fn inos_with_geocode_key(
+        &self,
+        cache_key: &str,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt =
+            conn.prepare("SELECT ino FROM photo_assets WHERE geocode_cache_key = ?1 ORDER BY ino")?;
+        let inos = stmt
+            .query_map(params![cache_key], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(inos)
+    }
+
     pub fn upsert_geocode_metadata(
         &self,
         metadata: &PhotoGeocodeMetadata,
