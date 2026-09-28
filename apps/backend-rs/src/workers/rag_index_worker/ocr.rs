@@ -26,6 +26,9 @@ pub(super) struct OcrOutcome {
     pub(super) provider: String,
     pub(super) device: String,
     pub(super) warnings: Vec<String>,
+    /// Round trip to the OCR worker, including persisting the layout. Zero
+    /// when OCR did not run.
+    pub(super) duration_ms: u64,
 }
 
 impl Default for OcrOutcome {
@@ -35,6 +38,7 @@ impl Default for OcrOutcome {
             provider: "disabled".to_string(),
             device: "disabled".to_string(),
             warnings: Vec::new(),
+            duration_ms: 0,
         }
     }
 }
@@ -48,6 +52,7 @@ pub(super) async fn ocr_image_payload(
     mime: &str,
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
+    let started = Instant::now();
     // multipart first: the worker streams the part straight into its temp
     // file, so neither side holds the base64 text (remaining.md W-20). The
     // JSON body is only built if a worker turns out not to accept multipart.
@@ -109,6 +114,29 @@ pub(super) async fn ocr_image_payload(
         Ok(None) => {}
         Err(error) => outcome.warnings.push(error),
     }
+    outcome.duration_ms = elapsed_ms(&started).min(u64::MAX as u128) as u64;
+    // Per image, like CAPTION: a slow OCR used to be visible only in the
+    // worker's own INFO lines (yomitoku-ocr-speedup-2026-09-21.md 段 5).
+    let failed = outcome.provider == "disabled" && !outcome.warnings.is_empty();
+    log_index_event(
+        backend,
+        "OCR",
+        Some(file_uuid),
+        Some(filename),
+        None,
+        None,
+        Some("ocr"),
+        i32::from(failed),
+        Some(&format!(
+            "duration_ms={}; provider={}; device={}; text_chars={}; warnings={}",
+            outcome.duration_ms,
+            outcome.provider,
+            outcome.device,
+            outcome.text.chars().count(),
+            outcome.warnings.len()
+        )),
+    )
+    .await;
     outcome
 }
 
@@ -165,6 +193,7 @@ pub(super) async fn process_yomitoku_batch(
                         "provider": ocr.provider,
                         "device": ocr.device,
                         "warnings": ocr.warnings,
+                        "duration_ms": ocr.duration_ms,
                     })
                 }
                 Err(()) => json!({

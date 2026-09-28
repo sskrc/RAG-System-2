@@ -145,6 +145,10 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                         .unwrap_or("disabled")
                         .to_string(),
                     warnings: string_list(result.get("warnings")),
+                    duration_ms: result
+                        .get("duration_ms")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
                 };
                 if let Some(error) = result.get("error").and_then(Value::as_str) {
                     image.ocr.warnings.push(error.to_string());
