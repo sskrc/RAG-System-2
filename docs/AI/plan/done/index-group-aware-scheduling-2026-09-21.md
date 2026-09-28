@@ -4,7 +4,7 @@
 (2 本目の ollama 行が使われない理由)。
 
 **段 1〜9 は 2026-09-21 に実施した。** 記録は [index-group-aware-scheduling-2026-09-21.md](../../prs/index-group-aware-scheduling-2026-09-21.md)。
-段 10 (実機検証) は [index-group-aware-scheduling-remaining-2026-09-28.md](../open/index-group-aware-scheduling-remaining-2026-09-28.md) に移した (2026-09-28)。
+段 10 (実機検証) は [index-group-aware-scheduling-remaining-2026-09-28.md](index-group-aware-scheduling-remaining-2026-09-28.md) に移した (2026-09-28)。同日に済んだ。
 
 ## 狙い
 

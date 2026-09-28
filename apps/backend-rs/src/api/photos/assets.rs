@@ -630,16 +630,17 @@ pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: 
         .as_ref()
         .and_then(|cfg| cfg.photo_video_analysis_enabled)
         .unwrap_or(true);
-    let is_video = asset.media_type.eq_ignore_ascii_case("video");
-    let is_image = asset.media_type.eq_ignore_ascii_case("image");
-    let has_photo_work = if is_video {
-        face_enabled && video_enabled
-    } else if is_image {
-        face_enabled || similarity_enabled
-    } else {
-        false
-    };
-    if !has_photo_work {
+    let semantic_search_enabled = config
+        .as_ref()
+        .and_then(|cfg| cfg.photo_semantic_search_enabled)
+        .unwrap_or(true);
+    if !crate::workers::photo_index_worker::photo_index_has_work(
+        &asset.media_type,
+        face_enabled,
+        similarity_enabled,
+        semantic_search_enabled,
+        video_enabled,
+    ) {
         return false;
     }
 

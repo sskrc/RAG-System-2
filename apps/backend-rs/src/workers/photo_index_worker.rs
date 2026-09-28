@@ -745,6 +745,28 @@ async fn generate_face_thumbnails(
     }
 }
 
+/// Whether the photo index has work for an asset of this kind under these
+/// switches. The two enqueue sites decide with this and the coordinator
+/// spawns its children by the same rules, so a video is not skipped at the
+/// door for a switch its analysis no longer depends on: until 2026-09-28 the
+/// door still required face detection for a video, although its image vector
+/// (video-search 1-E) had been cut loose from it.
+pub(crate) fn photo_index_has_work(
+    media_type: &str,
+    face_enabled: bool,
+    similarity_enabled: bool,
+    semantic_search_enabled: bool,
+    video_enabled: bool,
+) -> bool {
+    if media_type.eq_ignore_ascii_case("video") {
+        video_enabled && (face_enabled || similarity_enabled || semantic_search_enabled)
+    } else if media_type.eq_ignore_ascii_case("image") {
+        face_enabled || similarity_enabled
+    } else {
+        false
+    }
+}
+
 fn is_supported_photo_media(media_type: &str, filename: &str) -> bool {
     media_type.eq_ignore_ascii_case("image")
         || media_type.eq_ignore_ascii_case("video")
@@ -1956,11 +1978,23 @@ pub async fn start_photo_index_worker(
 #[cfg(test)]
 mod tests {
     use super::{
-        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full, PhotoAnalyzeInput,
+        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full, photo_index_has_work,
+        PhotoAnalyzeInput,
         thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
     };
+
+    #[test]
+    fn a_video_is_indexed_for_its_vector_even_with_face_detection_off() {
+        // face, similarity, semantic, video
+        assert!(photo_index_has_work("video", false, false, true, true));
+        assert!(photo_index_has_work("video", false, true, false, true));
+        assert!(!photo_index_has_work("video", true, true, true, false));
+        assert!(!photo_index_has_work("video", false, false, false, true));
+        assert!(photo_index_has_work("image", false, true, false, false));
+        assert!(!photo_index_has_work("audio", true, true, true, true));
+    }
 
     #[test]
     fn thumbnail_required_extension_matches_expected_formats() {

@@ -269,6 +269,49 @@ pub(super) async fn usable_endpoints_for_queue(
         .collect()
 }
 
+/// How many tasks one batch of a stage takes: an even share of the batch
+/// size across the groups that can serve the stage. With one group that is
+/// the whole batch size, as before. With two, the first batch used to take
+/// every queued caption (128 by default) and the other group sat idle until
+/// it finished, the better part of an hour
+/// (index-group-aware-scheduling-remaining-2026-09-28.md).
+///
+/// A group already known to be down does not count, so the one that is up
+/// is not held to half a batch. The share is not a split of what is
+/// queued, which the worker cannot see: ten captions still go to one group.
+pub(super) fn claim_share(configured: &[AiEndpoint], batch_limit: usize) -> usize {
+    let groups: HashSet<&str> = configured
+        .iter()
+        .filter(|endpoint| !known_unreachable(endpoint))
+        .map(|endpoint| endpoint.group.as_str())
+        .collect();
+    batch_limit.div_ceil(groups.len().max(1)).max(1)
+}
+
+/// Claim from `queue_name` until `batch` holds `limit` tasks or the queue
+/// is empty.
+async fn claim_up_to(
+    ctx: &StageContext<'_>,
+    queue_name: &str,
+    batch: &mut Vec<Task>,
+    limit: usize,
+) {
+    while batch.len() < limit {
+        match ctx
+            .backend
+            .claim_task(&[queue_name], ctx.worker_id, ctx.lease_seconds)
+            .await
+        {
+            Ok(Some(task)) => batch.push(task),
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
+                break;
+            }
+        }
+    }
+}
+
 /// What one attempt to start a stage did.
 pub(super) enum StageOutcome {
     /// A batch is now running on this group.
@@ -292,6 +335,79 @@ pub(super) struct StageContext<'a> {
     pub(super) batch_limit: usize,
     pub(super) lease_seconds: u64,
     pub(super) poll_seconds: u64,
+}
+
+/// What starts one stage's batch. The loop's is `start_stage_batch` on the
+/// live queues; the tests drive `dispatch_stages` with a fake.
+pub(super) trait StageStarter {
+    async fn start(
+        &mut self,
+        queue: &'static str,
+        in_flight: &[(&'static str, String)],
+    ) -> StageOutcome;
+}
+
+pub(super) struct LiveStages<'a, 'b> {
+    pub(super) ctx: &'a StageContext<'b>,
+    pub(super) running: &'a mut tokio::task::JoinSet<(&'static str, String)>,
+}
+
+impl StageStarter for LiveStages<'_, '_> {
+    async fn start(
+        &mut self,
+        queue: &'static str,
+        in_flight: &[(&'static str, String)],
+    ) -> StageOutcome {
+        start_stage_batch(self.ctx, queue, in_flight, self.running).await
+    }
+}
+
+/// Hand the free groups to the stages, in two passes. Returns whether any
+/// stage did something: started a batch, or dealt with its tasks on the
+/// spot.
+///
+/// First refusal: a stage with nothing running gets a group before any
+/// stage takes a second one, so no stage is crowded out. Then fill: a group
+/// still free after that round is one no other stage could use, so it goes
+/// to whatever stage still has work, including one that is already running
+/// on another machine.
+pub(super) async fn dispatch_stages(
+    queues: &[&'static str],
+    in_flight: &mut Vec<(&'static str, String)>,
+    starter: &mut impl StageStarter,
+) -> bool {
+    let mut progressed = false;
+    for &queue in queues {
+        if in_flight.iter().any(|(running, _)| *running == queue) {
+            continue;
+        }
+        match starter.start(queue, in_flight).await {
+            StageOutcome::Started(group) => {
+                in_flight.push((queue, group));
+                progressed = true;
+            }
+            StageOutcome::Handled => progressed = true,
+            StageOutcome::Idle => {}
+        }
+    }
+    loop {
+        let mut filled = false;
+        for &queue in queues {
+            match starter.start(queue, in_flight).await {
+                StageOutcome::Started(group) => {
+                    in_flight.push((queue, group));
+                    progressed = true;
+                    filled = true;
+                }
+                StageOutcome::Handled => progressed = true,
+                StageOutcome::Idle => {}
+            }
+        }
+        if !filled {
+            break;
+        }
+    }
+    progressed
 }
 
 /// Claim a batch for `queue` and start it on a free group, if there is one.
@@ -318,25 +434,17 @@ pub(super) async fn start_stage_batch(
     }
 
     let queue_name = format!("tasks:{queue}");
+    let limit = claim_share(&configured, ctx.batch_limit);
+    // One task first. It says whether there is work at all, and it is all
+    // there is to hand back when no group turns out to be free: the loop
+    // comes round every few seconds while batches run, and claiming a whole
+    // batch each time only to defer it would be that many claims and
+    // releases per pass. The rest is claimed once the slot is ours.
     let mut batch: Vec<Task> = Vec::new();
-    while batch.len() < ctx.batch_limit {
-        match ctx
-            .backend
-            .claim_task(&[queue_name.as_str()], ctx.worker_id, ctx.lease_seconds)
-            .await
-        {
-            Ok(Some(task)) => batch.push(task),
-            Ok(None) => break,
-            Err(error) => {
-                tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
-                break;
-            }
-        }
-    }
+    claim_up_to(ctx, &queue_name, &mut batch, 1).await;
     if batch.is_empty() {
         return StageOutcome::Idle;
     }
-    tracing::info!(claimed = batch.len(), queue, "RAG index worker claimed tasks");
 
     // The caption queue keeps its historical `ollama` name; the rows that
     // answer it are the model rows checked for RAG index
@@ -344,12 +452,14 @@ pub(super) async fn start_stage_batch(
     // captions, which is a setting, not a failure.
     let is_caption_queue = queue == "ollama";
     if is_caption_queue && ctx.flags.caption_candidates.is_empty() {
+        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
         let mut flags = ctx.flags.clone();
         flags.active_caption = None;
         process_ollama_batch(ctx.backend, ctx.embedding_client, &batch, &flags).await;
         return StageOutcome::Handled;
     }
     if configured.is_empty() {
+        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
         tracing::error!(service = queue, "no endpoint configured; releasing the batch");
         for task in &batch {
             let _ = ctx
@@ -366,6 +476,9 @@ pub(super) async fn start_stage_batch(
         usable_endpoints_for_queue(ctx.backend, ctx.embedding_client, ctx.flags, queue, configured)
             .await;
     if usable.is_empty() {
+        // The whole share goes back with the delay, as it always did: one
+        // task at a time would come straight back round on the next pass.
+        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
         release_batch(ctx.backend, &batch, &format!("no reachable {queue} endpoint")).await;
         return StageOutcome::Handled;
     }
@@ -395,8 +508,11 @@ pub(super) async fn start_stage_batch(
             return StageOutcome::Handled;
         }
     };
+    // The slot is ours: take the rest of this group's share.
+    claim_up_to(ctx, &queue_name, &mut batch, limit).await;
     tracing::info!(
         queue,
+        claimed = batch.len(),
         endpoint = chosen.url,
         group = chosen.group,
         "RAG index worker running a batch"
@@ -646,6 +762,150 @@ mod tests {
             has_startable_endpoint(&configured, &nothing_busy),
             "gpu1 is still up, so the stage runs there"
         );
+    }
+
+    /// Two groups for captions: each batch takes half, so the second group
+    /// has work of its own instead of watching the first take everything.
+    #[test]
+    fn each_group_that_can_serve_a_stage_gets_its_share_of_a_batch() {
+        let local = endpoint("ollama", "http://share-local:11434", "share-gpu1");
+        let second_row = endpoint("ollama", "http://share-local:11435", "share-gpu1");
+        let remote = endpoint("ollama", "http://share-remote:11434", "share-P40");
+        assert_eq!(claim_share(&[local.clone()], 128), 128);
+        assert_eq!(
+            claim_share(&[local.clone(), second_row.clone()], 128),
+            128,
+            "two rows on one box are still one group"
+        );
+        assert_eq!(claim_share(&[local.clone(), second_row.clone(), remote.clone()], 128), 64);
+        assert_eq!(claim_share(&[local.clone(), remote.clone()], 5), 3);
+        assert_eq!(claim_share(&[], 128), 128);
+
+        set_reachability_for_test(&remote, false);
+        assert_eq!(
+            claim_share(&[local, remote], 128),
+            128,
+            "a group known to be down leaves the whole batch to the other"
+        );
+    }
+
+    /// Stands in for the live queues: each stage has the groups it can run
+    /// on (best first) and a number of batches of work left.
+    struct FakeStages {
+        groups: std::collections::HashMap<&'static str, Vec<&'static str>>,
+        work: std::collections::HashMap<&'static str, usize>,
+    }
+
+    impl FakeStages {
+        fn new(stages: &[(&'static str, &[&'static str], usize)]) -> Self {
+            Self {
+                groups: stages.iter().map(|(queue, groups, _)| (*queue, groups.to_vec())).collect(),
+                work: stages.iter().map(|(queue, _, work)| (*queue, *work)).collect(),
+            }
+        }
+    }
+
+    impl StageStarter for FakeStages {
+        async fn start(
+            &mut self,
+            queue: &'static str,
+            in_flight: &[(&'static str, String)],
+        ) -> StageOutcome {
+            let Some(left) = self.work.get_mut(queue).filter(|left| **left > 0) else {
+                return StageOutcome::Idle;
+            };
+            let busy: HashSet<&str> = in_flight.iter().map(|(_, group)| group.as_str()).collect();
+            match self.groups[queue].iter().find(|group| !busy.contains(**group)) {
+                Some(group) => {
+                    *left -= 1;
+                    StageOutcome::Started(group.to_string())
+                }
+                None => StageOutcome::Idle,
+            }
+        }
+    }
+
+    const QUEUES: [&str; 3] = ["ollama", "yomitoku", "whisper"];
+
+    fn held<'a>(in_flight: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+        in_flight.iter().map(|(queue, group)| (*queue, group.as_str())).collect()
+    }
+
+    /// Captions could take both boxes, but OCR can only run on gpu1: OCR
+    /// gets gpu1 and captions stay on the box that serves nothing else.
+    #[tokio::test]
+    async fn every_stage_gets_a_group_before_any_stage_takes_a_second() {
+        let mut stages = FakeStages::new(&[
+            ("ollama", &["P40", "gpu1"], 2),
+            ("yomitoku", &["gpu1"], 1),
+            ("whisper", &["gpu1"], 0),
+        ]);
+        let mut in_flight = Vec::new();
+        assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
+        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("yomitoku", "gpu1")]);
+    }
+
+    /// With nothing else waiting, the second box goes to captions too: this
+    /// is the overlap stage 10 looked for on dev.
+    #[tokio::test]
+    async fn a_group_no_other_stage_wants_goes_to_a_stage_already_running() {
+        let mut stages = FakeStages::new(&[
+            ("ollama", &["P40", "gpu1"], 2),
+            ("yomitoku", &["gpu1"], 0),
+            ("whisper", &["gpu1"], 0),
+        ]);
+        let mut in_flight = Vec::new();
+        assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
+        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("ollama", "gpu1")]);
+    }
+
+    /// A later pass, captions already running on P40: gpu1 frees up and
+    /// both OCR and captions want it. OCR has nothing running, so it wins.
+    #[tokio::test]
+    async fn a_stage_already_running_waits_behind_one_that_is_not() {
+        let mut stages = FakeStages::new(&[
+            ("ollama", &["P40", "gpu1"], 5),
+            ("yomitoku", &["gpu1"], 1),
+            ("whisper", &["gpu1"], 0),
+        ]);
+        let mut in_flight = vec![("ollama", "P40".to_string())];
+        assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
+        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("yomitoku", "gpu1")]);
+    }
+
+    #[tokio::test]
+    async fn nothing_to_start_is_not_progress() {
+        let mut stages = FakeStages::new(&[
+            ("ollama", &["P40", "gpu1"], 0),
+            ("yomitoku", &["gpu1"], 0),
+            ("whisper", &["gpu1"], 3),
+        ]);
+        // whisper has work, but gpu1 is busy with a batch of ours.
+        let mut in_flight = vec![("yomitoku", "gpu1".to_string())];
+        assert!(!dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
+        assert_eq!(held(&in_flight), vec![("yomitoku", "gpu1")]);
+    }
+
+    /// A stage that deals with its tasks on the spot (handed back, no row
+    /// checked) is progress, but it must not keep the fill pass going round.
+    #[tokio::test]
+    async fn a_stage_that_only_hands_work_back_does_not_spin_the_fill_pass() {
+        struct AlwaysHandled(usize);
+        impl StageStarter for AlwaysHandled {
+            async fn start(
+                &mut self,
+                _: &'static str,
+                _: &[(&'static str, String)],
+            ) -> StageOutcome {
+                self.0 += 1;
+                StageOutcome::Handled
+            }
+        }
+        let mut stages = AlwaysHandled(0);
+        let mut in_flight = Vec::new();
+        assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
+        assert!(in_flight.is_empty());
+        assert_eq!(stages.0, 6, "one first-refusal round and one fill round");
     }
 
     /// An endpoint nobody has probed yet counts as up, so a fresh worker

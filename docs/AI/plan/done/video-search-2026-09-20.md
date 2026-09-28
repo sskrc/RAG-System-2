@@ -6,7 +6,7 @@
 
 **段 1〜5 は 2026-09-21 に実施した** (記録は [video-search-2026-09-21.md](../../prs/video-search-2026-09-21.md))。
 2026-09-28 に今のコードと照合して、実装済みの項目にチェックを入れ、計画と違う形で入ったところを「→ 実装:」で注記した。
-入っていない 2-C・2-D と、段 6 (検証) は [video-search-remaining-2026-09-28.md](../open/video-search-remaining-2026-09-28.md) に移した。
+入っていない 2-C・2-D と、段 6 (検証) は [video-search-remaining-2026-09-28.md](video-search-remaining-2026-09-28.md) に移した。
 
 ## 一言でいうと
 
@@ -69,8 +69,8 @@ VLM キャプション 32 回は分単位。しかも検索に効いているの
       まず max で出す。重み付けは必要なら後段で候補を取り直して計算する。
 - [x] **2-B** [→ 実装: 所有者の検索だけ。公開共有の検索の応答には `match_frame_ms` も `search_meta` も無い (監査の PA-256)。] `SearchPage` の資産に `match_frame_ms: Option<i64>` を足し、API 応答に出す。
       字句・テキスト retriever が当てた場合は `None` のまま (時刻はベクトル経路からしか出ない)。
-- **2-C** 文字起こしからの時刻 — 入っていない。[video-search-remaining-2026-09-28.md](../open/video-search-remaining-2026-09-28.md) に移した。
-- **2-D** `media_type` での絞り込み — 入っていない。[video-search-remaining-2026-09-28.md](../open/video-search-remaining-2026-09-28.md) に移した。
+- **2-C** 文字起こしからの時刻 — 入っていない。[video-search-remaining-2026-09-28.md](video-search-remaining-2026-09-28.md) に移した。
+- **2-D** `media_type` での絞り込み — 入っていない。[video-search-remaining-2026-09-28.md](video-search-remaining-2026-09-28.md) に移した。
 
 ## 段 3. VLM キャプションを減らす
 
@@ -109,7 +109,7 @@ VLM キャプション 32 回は分単位。しかも検索に効いているの
 
 ## 段 6. 検証
 
-[video-search-remaining-2026-09-28.md](../open/video-search-remaining-2026-09-28.md) に移した。シーンの切り出しと `frame_ms` の伝播の単体テストは入っている。
+[video-search-remaining-2026-09-28.md](video-search-remaining-2026-09-28.md) に移した。シーンの切り出しと `frame_ms` の伝播の単体テストは入っている。
 
 ## 入れないもの
 

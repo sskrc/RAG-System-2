@@ -464,13 +464,17 @@ fn photo_index_has_enabled_work(config_store: &ConfigStore, asset: &PhotoAsset) 
         .as_ref()
         .and_then(|cfg| cfg.photo_video_analysis_enabled)
         .unwrap_or(true);
-    if asset.media_type.eq_ignore_ascii_case("video") {
-        return face_enabled && video_enabled;
-    }
-    if asset.media_type.eq_ignore_ascii_case("image") {
-        return face_enabled || similarity_enabled;
-    }
-    false
+    let semantic_search_enabled = config
+        .as_ref()
+        .and_then(|cfg| cfg.photo_semantic_search_enabled)
+        .unwrap_or(true);
+    crate::workers::photo_index_worker::photo_index_has_work(
+        &asset.media_type,
+        face_enabled,
+        similarity_enabled,
+        semantic_search_enabled,
+        video_enabled,
+    )
 }
 
 fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {

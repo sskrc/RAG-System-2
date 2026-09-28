@@ -112,4 +112,4 @@ Qdrant の multivector (`max_sim`) はスコアしか返さず**どのサブベ�
 `metadata.db` の `user_version` が最新で新しい表が入らない)。
 
 **追記 (2026-09-28)**: dev は 2026-09-21 に作り直してあり、上の理由はもう当たらない。
-残りの検証と、入っていない 2-C・2-D は [video-search-remaining-2026-09-28.md](../plan/open/video-search-remaining-2026-09-28.md) にある。
+残りの検証と、入っていない 2-C・2-D は [video-search-remaining-2026-09-28.md](../plan/done/video-search-remaining-2026-09-28.md) にある。

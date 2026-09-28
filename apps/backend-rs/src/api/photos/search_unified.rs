@@ -755,19 +755,42 @@ async fn clip_candidates(
         return Ok((Retrieved::empty(), HashMap::new()));
     }
     let (_model, vector) = photo_embedding::encode_query(state, query).await?;
-    let hits = qdrant::query_point_groups(
-        &state.ai_client,
-        &qdrant::photo_collection_name(),
-        serde_json::json!(vector),
-        "ino",
-        depth,
-        clip_filter(scope.prefilter_uid, media_type),
-    )
-    .await?;
+    let collection = qdrant::photo_collection_name();
+    let search = |filter| {
+        qdrant::query_point_groups(
+            &state.ai_client,
+            &collection,
+            serde_json::json!(vector),
+            "ino",
+            depth,
+            filter,
+        )
+    };
+    // The median is this query's distance to photos it has nothing to do
+    // with, which only the whole library can say. Narrowed to one media type
+    // it was the median of a dozen videos, several of them answers, and the
+    // cut rose above the best one: 8 of 10 video-only queries lost every
+    // CLIP candidate (dev, 2026-09-28). So a narrowed search takes its
+    // baseline from the same query unnarrowed — one more Qdrant round trip,
+    // only when a type is picked.
+    let (hits, baseline) = match media_type {
+        None => (search(clip_filter(scope.prefilter_uid, None)).await?, None),
+        Some(_) => {
+            let (narrowed, whole) = tokio::join!(
+                search(clip_filter(scope.prefilter_uid, media_type)),
+                search(clip_filter(scope.prefilter_uid, None)),
+            );
+            (narrowed?, Some(whole?))
+        }
+    };
     let (scored, mut moments) = scored_moments(&hits);
+    let median = match baseline.as_deref() {
+        Some(whole) => median_score(&scored_moments(whole).0),
+        None => median_score(&scored),
+    };
     // The floor alone lets a flat distribution through whole; the ratio
     // alone would cut a query that genuinely matches much of the library.
-    let min_score = clip_min_score().max(median_score(&scored) * clip_min_median_ratio());
+    let min_score = clip_min_score().max(median * clip_min_median_ratio());
     let retrieved = Retrieved::cut("clip", query, min_score, scored);
     let kept: HashSet<i64> = retrieved.kept.iter().copied().collect();
     moments.retain(|ino, _| kept.contains(ino));

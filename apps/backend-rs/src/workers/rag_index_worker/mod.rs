@@ -876,57 +876,38 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             lease_seconds: TASK_LEASE_SECONDS,
             poll_seconds: IDLE_POLL_SECONDS,
         };
-        // First refusal: a stage with nothing running gets a group before
-        // any stage takes a second one, so no stage is crowded out.
-        for model_queue in MODEL_QUEUES {
-            if in_flight.iter().any(|(queue, _)| *queue == model_queue) {
-                continue;
-            }
-            match start_stage_batch(&stage, model_queue, &in_flight, &mut running).await {
-                StageOutcome::Started(group) => {
-                    in_flight.push((model_queue, group));
-                    progressed = true;
-                }
-                StageOutcome::Handled => progressed = true,
-                StageOutcome::Idle => {}
-            }
-        }
-        // Then fill: a group still free after that round is one no other
-        // stage could use, so give it to whatever stage still has work —
-        // including one that is already running on another machine.
-        loop {
-            let mut filled = false;
-            for model_queue in MODEL_QUEUES {
-                match start_stage_batch(&stage, model_queue, &in_flight, &mut running).await {
-                    StageOutcome::Started(group) => {
-                        in_flight.push((model_queue, group));
-                        progressed = true;
-                        filled = true;
-                    }
-                    StageOutcome::Handled => progressed = true,
-                    StageOutcome::Idle => {}
-                }
-            }
-            if !filled {
-                break;
-            }
+        let mut stages = LiveStages {
+            ctx: &stage,
+            running: &mut running,
+        };
+        if dispatch_stages(&MODEL_QUEUES, &mut in_flight, &mut stages).await {
+            progressed = true;
         }
 
         if !in_flight.is_empty() {
-            // Wait for one batch, then go round again: the freed group is
-            // filled on the spot, and the cheap queues above get their turn
-            // between batches rather than behind all of them.
-            match running.join_next().await {
-                Some(Ok((queue, group))) => {
+            // Wait for a batch to end, but not for long, then go round
+            // again. A freed group is filled on the spot. Meanwhile work keeps
+            // arriving (a delete, a file to fan out, OCR for a group nothing
+            // is running on), and a caption batch can run for the better
+            // part of an hour. Waiting for it blocked all of that
+            // (index-group-aware-scheduling-remaining-2026-09-28.md). One pass
+            // per IDLE_WAIT_SECONDS is what the idle wait below costs anyway
+            // (remaining.md W-21). `join_next` is cancel safe, so a timeout
+            // loses nothing.
+            match tokio::time::timeout(Duration::from_secs(IDLE_WAIT_SECONDS), running.join_next())
+                .await
+            {
+                Err(_) => {}
+                Ok(Some(Ok((queue, group)))) => {
                     in_flight.retain(|held| held != &(queue, group.clone()));
                 }
-                Some(Err(error)) => {
+                Ok(Some(Err(error))) => {
                     tracing::error!(%error, "RAG index worker batch task ended abnormally");
                     if running.is_empty() {
                         in_flight.clear();
                     }
                 }
-                None => in_flight.clear(),
+                Ok(None) => in_flight.clear(),
             }
             continue;
         }

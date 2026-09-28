@@ -4,7 +4,7 @@
 
 **2 の 2-1〜2-6 は、2026-09-21 の動画のフレーム単位化で直した** (記録は [video-search-2026-09-21.md](../../prs/video-search-2026-09-21.md))。
 2-7 のうち、原寸 PNG で送ることと media_jobs の許可を取らないことも直った。動画フレームの OCR は、方針で入れないことにした。
-残っているのは 2-7 の「`media_type` の payload 索引を誰も使っていない」だけで、[video-search-remaining-2026-09-28.md](../../plan/open/video-search-remaining-2026-09-28.md) の 2-D にした。
+残っているのは 2-7 の「`media_type` の payload 索引を誰も使っていない」だけで、[video-search-remaining-2026-09-28.md](../../plan/done/video-search-remaining-2026-09-28.md) の 2-D にし、2026-09-28 に直した。
 他所の実装と文献は [video-search-prior-art-2026-09-20.md](video-search-prior-art-2026-09-20.md) に分けた
 (この文書は**当システムの事実と実測**だけを持つ)。
 画像検索の統合 ([image-search-architecture-2026-09-20.md](image-search-architecture-2026-09-20.md)) の続きで、
