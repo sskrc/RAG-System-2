@@ -5,7 +5,7 @@
 `generating` / `missing` がスキーマの CHECK に弾かれて黙って捨てられていた) と、サムネイル回収ワーカーの
 永久再試行は **2026-09-20 に修正済み**。経緯・証拠・修正内容は
 [prs/photo-preview-self-heal-2026-09-20.md](../../prs/photo-preview-self-heal-2026-09-20.md) にまとめた。
-ここには**まだ直していないもの**だけを残す。
+ここに残していた 2 件も 2026-09-29 に直した ([photo-preview-cache-loss-remaining-2026-09-29.md](../../prs/photo-preview-cache-loss-remaining-2026-09-29.md))。
 
 ## 残作業
 

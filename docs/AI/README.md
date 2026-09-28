@@ -27,7 +27,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [chat-context-window-display-2026-09-22.md](research/open/chat-context-window-display-2026-09-22.md) | チャットのコンテキストのリングで残っている穴 (ホスト型 API には分母の出所がない) |
 | [chat-prompt-fixed-overhead-2026-09-22.md](research/open/chat-prompt-fixed-overhead-2026-09-22.md) | 「こんにちは」が 5,972 トークンになる、プロンプトの固定費の内訳 |
 | [midi-player-timing-2026-09-20.md](research/open/midi-player-timing-2026-09-20.md) | MIDI プレイヤーの主因を直したあとに残る事実 (Set Tempo が効かない など) |
-| [photo-preview-cache-loss-2026-09-20.md](research/open/photo-preview-cache-loss-2026-09-20.md) | 写真プレビューの主因を直したあとに残る事実 (動画サムネが `-ss 1` 固定 など) |
 | [virtual-disk-preview-oom-2026-09-24.md](research/open/virtual-disk-preview-oom-2026-09-24.md) | 仮想 HDD を開くと OOM になる件の経路ごとの事実 |
 | [vision-model-fallback-2026-09-21.md](research/open/vision-model-fallback-2026-09-21.md) | ビジョンモデルのフォールバックの現状 (チャットは行の順送り、RAG index は乗り換えない) |
 

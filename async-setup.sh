@@ -247,7 +247,7 @@ PHOTO_DERIVATIVE_GENERATION_ENABLED|cba|true|写真の派生画像 (プレビュ
 PHOTO_HEIC_HIGH_QUALITY_ENABLED|cba|true|HEIC の高品質変換を有効にするか
 PHOTO_PREVIEW_MAX_EDGE|cba|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
 PHOTO_PREVIEW_WEBP_QUALITY|cba|80|プレビュー WebP の品質
-PHOTO_PREVIEW_VIDEO_CRF|cba|80|動画プレビューの品質
+PHOTO_PREVIEW_VIDEO_CRF|cba|63|動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)
 PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
 PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
 PHOTO_VIDEO_ANALYSIS_ENABLED|cba|true|動画のフレーム解析を有効にするか

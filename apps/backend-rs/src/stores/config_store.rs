@@ -144,7 +144,7 @@ impl ConfigStore {
                 .map(|value| value.clamp(1, 100)),
             photo_preview_video_crf: get_s("photo_preview_video_crf")
                 .and_then(|s| s.parse::<u8>().ok())
-                .map(|value| value.min(100)),
+                .map(crate::common::config::clamp_photo_preview_video_crf),
             default_language: get_s("default_language"),
             instance_name: get_s("instance_name"),
             api_port: get_u16("api_port"),

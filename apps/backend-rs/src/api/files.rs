@@ -298,6 +298,127 @@ fn run_thumbnail_ffmpeg(args: &[&str]) -> Option<std::process::Output> {
     run(args, None)
 }
 
+/// Where a video's poster frame is looked for, in seconds, in order.
+///
+/// One second in, as it always was. A fade from black or a title card on
+/// black makes that frame black (a 224-byte thumbnail on dev), so a tenth
+/// and then half of the way in come next.
+fn video_poster_seek_points(duration_seconds: Option<f64>) -> Vec<f64> {
+    let Some(duration) = duration_seconds.filter(|value| value.is_finite() && *value > 0.0) else {
+        return vec![1.0];
+    };
+    if duration <= 1.0 {
+        return vec![duration / 2.0];
+    }
+    let mut points = vec![1.0];
+    for later in [duration * 0.1, duration * 0.5] {
+        if later > points[points.len() - 1] + 0.5 {
+            points.push(later);
+        }
+    }
+    points
+}
+
+/// A frame too flat to stand for the video: black from a fade-in, white from
+/// a flash or a blank title card. A night scene is dark, but its lights keep
+/// the spread up. On dev the three flat one-second frames spread 6..12 and
+/// the frames later in the same videos 31..56.
+fn frame_is_blank(image: &image::DynamicImage) -> bool {
+    let luma = image.thumbnail(64, 64).to_luma8();
+    let count = luma.pixels().len().max(1) as f64;
+    let mean = luma.pixels().map(|pixel| pixel.0[0] as f64).sum::<f64>() / count;
+    let variance = luma
+        .pixels()
+        .map(|pixel| (pixel.0[0] as f64 - mean).powi(2))
+        .sum::<f64>()
+        / count;
+    variance.sqrt() < 14.0
+}
+
+fn probe_duration_seconds(path: &str) -> Option<f64> {
+    let output = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            path,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
+/// The first frame at [`video_poster_seek_points`] that is not blank; if all
+/// of them are, the first one found, which is what the thumbnail always was.
+fn video_poster_frame(path: &str) -> Option<Vec<u8>> {
+    let mut blank = None;
+    for seek in video_poster_seek_points(probe_duration_seconds(path)) {
+        let seek = format!("{seek:.3}");
+        let Some(output) = run_thumbnail_ffmpeg(&[
+            "-ss",
+            seek.as_str(),
+            "-i",
+            path,
+            "-vframes",
+            "1",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "-",
+        ]) else {
+            continue;
+        };
+        if !output.status.success() || output.stdout.is_empty() {
+            continue;
+        }
+        match image::load_from_memory(&output.stdout) {
+            Ok(frame) if frame_is_blank(&frame) => {
+                blank.get_or_insert(output.stdout);
+            }
+            // Undecodable here is no reason to drop it: the thumbnail step
+            // after this decodes on its own terms, as it always did.
+            _ => return Some(output.stdout),
+        }
+    }
+    blank
+}
+
+#[cfg(test)]
+mod video_poster_tests {
+    use super::{frame_is_blank, video_poster_seek_points};
+
+    #[test]
+    fn a_long_video_is_tried_later_in_when_the_first_frame_is_black() {
+        assert_eq!(video_poster_seek_points(Some(60.0)), vec![1.0, 6.0, 30.0]);
+        assert_eq!(video_poster_seek_points(Some(5.0)), vec![1.0, 2.5]);
+        assert_eq!(video_poster_seek_points(Some(0.8)), vec![0.4]);
+        assert_eq!(video_poster_seek_points(None), vec![1.0]);
+    }
+
+    #[test]
+    fn flat_frames_are_blank_and_a_dark_scene_with_lights_is_not() {
+        let flat = |value| image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(64, 36, image::Luma([value])));
+        assert!(frame_is_blank(&flat(4)), "black from a fade-in");
+        assert!(frame_is_blank(&flat(250)), "white from a flash");
+        let mut night = image::GrayImage::from_pixel(64, 36, image::Luma([10]));
+        for x in (0..64).step_by(6) {
+            for y in 10..20 {
+                night.put_pixel(x, y, image::Luma([230]));
+            }
+        }
+        assert!(!frame_is_blank(&image::DynamicImage::ImageLuma8(night)));
+        let day = image::GrayImage::from_fn(64, 36, |x, y| image::Luma([(x * 3 + y * 2) as u8]));
+        assert!(!frame_is_blank(&image::DynamicImage::ImageLuma8(day)));
+    }
+}
+
 fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
     let mut last = None;
     for program in ["magick", "convert"] {
@@ -1631,22 +1752,9 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
 
         let raw_data = if is_video {
             let read_path_str = read_path_buf.to_str()?;
-            // Extract frame using ffmpeg
-            let output = run_thumbnail_ffmpeg(&[
-                "-ss",
-                "1", // Seek to 1 second
-                "-i",
-                read_path_str,
-                "-vframes",
-                "1",
-                "-f",
-                "image2pipe",
-                "-vcodec",
-                "png",
-                "-",
-            ])?;
-
-            if !output.status.success() || output.stdout.is_empty() {
+            if let Some(frame) = video_poster_frame(read_path_str) {
+                frame
+            } else {
                 // FALLBACK: Try to extract cover art (for audio-only containers)
                 run_thumbnail_ffmpeg(&[
                     "-i",
@@ -1662,8 +1770,6 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 ])
                 .filter(|o| o.status.success() && !o.stdout.is_empty())
                 .map(|o| o.stdout)?
-            } else {
-                output.stdout
             }
         } else if is_audio {
             let read_path_str = read_path_buf.to_str()?;

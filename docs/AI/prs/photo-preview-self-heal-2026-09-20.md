@@ -1,7 +1,7 @@
 # 写真プレビューを「消えても戻る」ようにした (2026-09-20)
 
 計画: [plan/done/photo-preview-self-heal-2026-09-20.md](../plan/done/photo-preview-self-heal-2026-09-20.md)。
-調査: [research/open/photo-preview-cache-loss-2026-09-20.md](../research/open/photo-preview-cache-loss-2026-09-20.md)
+調査: [research/done/photo-preview-cache-loss-2026-09-20.md](../research/done/photo-preview-cache-loss-2026-09-20.md)
 (残作業だけに縮めた。ここに元の事実を残す)。
 
 ## 何が起きていたか

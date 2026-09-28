@@ -246,7 +246,9 @@ fn main() {
             config.code_sandbox_enabled = Some(payload.code_sandbox_enabled);
             config.photo_preview_max_edge = Some(payload.photo_preview_max_edge);
             config.photo_preview_webp_quality = Some(payload.photo_preview_webp_quality);
-            config.photo_preview_video_crf = Some(payload.photo_preview_video_crf);
+            config.photo_preview_video_crf = Some(fs::common::config::clamp_photo_preview_video_crf(
+                payload.photo_preview_video_crf,
+            ));
             config.api_port = Some(payload.api_port);
 
             // OIDC Settings

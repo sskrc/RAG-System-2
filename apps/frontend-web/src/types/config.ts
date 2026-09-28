@@ -212,7 +212,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   openai_temperature: '0.2',
   photo_preview_max_edge: 1280,
   photo_preview_webp_quality: 80,
-  photo_preview_video_crf: 80,
+  photo_preview_video_crf: 63,
   default_language: lang || 'ja',
   instance_name: 'RAG-System',
   oidc_issuer_url: '',

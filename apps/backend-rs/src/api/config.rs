@@ -386,7 +386,16 @@ fn preview_settings_changed(cfg: &Config, payload: &PatchConfig) -> bool {
             cfg.photo_preview_webp_quality,
             payload.photo_preview_webp_quality,
         )
-        || changed(cfg.photo_preview_video_crf, payload.photo_preview_video_crf)
+        // On the CRF scale both sides are read on: the form now offers 0..=63,
+        // so a stored 80 from the old 0..=100 field comes back as 63 — the
+        // same encode, which must not throw away every preview.
+        || changed(
+            cfg.photo_preview_video_crf
+                .map(crate::common::config::clamp_photo_preview_video_crf),
+            payload
+                .photo_preview_video_crf
+                .map(crate::common::config::clamp_photo_preview_video_crf),
+        )
 }
 
 fn root_mount_count(backends: &[BackendConfig]) -> usize {
@@ -599,7 +608,7 @@ pub async fn update_config(
         cfg.photo_preview_webp_quality = Some(val);
     }
     if let Some(val) = payload.photo_preview_video_crf {
-        cfg.photo_preview_video_crf = Some(val);
+        cfg.photo_preview_video_crf = Some(crate::common::config::clamp_photo_preview_video_crf(val));
     }
     if let Some(val) = payload.default_language {
         cfg.default_language = Some(val);
@@ -729,6 +738,16 @@ mod tests {
             &patch(
                 r#"{"photo_preview_max_edge":1280,"photo_preview_webp_quality":80,"photo_preview_video_crf":80}"#
             )
+        ));
+        // A stored 80 from the old 0..=100 field, saved back as the 63 the
+        // form now shows: the encode is the same.
+        assert!(!preview_settings_changed(
+            &stored(),
+            &patch(r#"{"photo_preview_video_crf":63}"#)
+        ));
+        assert!(preview_settings_changed(
+            &stored(),
+            &patch(r#"{"photo_preview_video_crf":40}"#)
         ));
     }
 

@@ -419,6 +419,7 @@ pub(crate) fn load_photo_preview_settings(config_store: &ConfigStore) -> PhotoPr
         .as_ref()
         .and_then(|cfg| cfg.photo_preview_video_crf)
         .or_else(|| env_cfg.as_ref().and_then(|cfg| cfg.photo_preview_video_crf))
+        .map(crate::common::config::clamp_photo_preview_video_crf)
         .unwrap_or(DEFAULT_PHOTO_PREVIEW_VIDEO_CRF);
 
     PhotoPreviewSettings {
@@ -638,11 +639,15 @@ pub(crate) enum VideoPreviewEncoder {
     LibvpxVp9,
 }
 
-pub(crate) fn video_preview_encoder_quality(encoder: VideoPreviewEncoder, quality: u8) -> u8 {
+/// The setting is a CRF on libvpx-vp9's 0..=63 scale. av1_nvenc's constant
+/// QP runs 0..=255 over the same range of quality, so it gets four times the
+/// number: the one knob then means the same on either encoder, where it used
+/// to be the smallest VP9 preview and a mid-quality AV1 one at once.
+pub(crate) fn video_preview_encoder_quality(encoder: VideoPreviewEncoder, crf: u8) -> u8 {
+    let crf = crate::common::config::clamp_photo_preview_video_crf(crf);
     match encoder {
-        VideoPreviewEncoder::Av1Nvenc => quality,
-        // libvpx-vp9 only accepts CRF values up to 63.
-        VideoPreviewEncoder::LibvpxVp9 => quality.min(63),
+        VideoPreviewEncoder::Av1Nvenc => crf * 4,
+        VideoPreviewEncoder::LibvpxVp9 => crf,
     }
 }
 

@@ -1114,12 +1114,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
                 <div>
                   <label className="ui-field-label">
-                    {ai('photoPreviewVideoQuality', 'Video WebM quality / CRF')}
+                    {ai('photoPreviewVideoQuality', 'Video WebM CRF')}
                   </label>
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={63}
                     step={1}
                     name="photo_preview_video_crf"
                     value={config.photo_preview_video_crf}
@@ -1128,7 +1128,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disablePhotoChildren}
                   />
                   <div className="ui-field-hint">
-                    {ai('photoPreviewVideoQualityDesc', 'Higher values are lower quality and smaller files.')}
+                    {ai('photoPreviewVideoQualityDesc', '0 to 63. Higher values are lower quality and smaller files; 63 is the smallest.')}
                   </div>
                 </div>
               </div>

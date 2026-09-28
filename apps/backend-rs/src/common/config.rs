@@ -2,7 +2,18 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_PHOTO_PREVIEW_MAX_EDGE: u32 = 1280;
 pub const DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY: u8 = 80;
-pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 80;
+/// The video preview's CRF, on libvpx-vp9's 0..=63 scale: larger is smaller
+/// and blurrier, 63 the smallest. It used to be offered as 0..=100 and
+/// defaulted to 80, which VP9 quietly clamped to 63, so 63 keeps every
+/// existing preview as it is.
+pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 63;
+pub const PHOTO_PREVIEW_VIDEO_CRF_MAX: u8 = 63;
+
+/// Every reader of the setting goes through this, so a stored 80 from
+/// before the scale was fixed reads as the 63 it always meant.
+pub fn clamp_photo_preview_video_crf(value: u8) -> u8 {
+    value.min(PHOTO_PREVIEW_VIDEO_CRF_MAX)
+}
 pub const DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED: bool = true;
 pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
 pub const DEFAULT_AI_INDEX_BATCH_SIZE: u64 = 128;
@@ -734,7 +745,7 @@ impl Config {
         let photo_preview_video_crf = std::env::var("PHOTO_PREVIEW_VIDEO_CRF")
             .ok()
             .and_then(|s| s.trim().parse::<u8>().ok())
-            .map(|value| value.min(100));
+            .map(clamp_photo_preview_video_crf);
         let default_language = std::env::var("FS_DEFAULT_LANGUAGE").ok();
         let instance_name = std::env::var("FS_INSTANCE_NAME").ok();
         let api_port = std::env::var("FS_API_PORT")

@@ -1,6 +1,6 @@
 # 写真プレビューを「消えても戻る」ようにする (2026-09-20)
 
-調査: [photo-preview-cache-loss-2026-09-20.md](../../research/open/photo-preview-cache-loss-2026-09-20.md) (残作業だけに縮めた)。
+調査: [photo-preview-cache-loss-2026-09-20.md](../../research/done/photo-preview-cache-loss-2026-09-20.md) (残作業だけに縮めた)。
 記録: [prs/photo-preview-self-heal-2026-09-20.md](../../prs/photo-preview-self-heal-2026-09-20.md)。
 ユーザー指示: dev の既存プレビューを手で戻す必要は無い。**再発しないようにする**。
 

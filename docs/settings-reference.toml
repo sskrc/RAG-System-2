@@ -278,8 +278,8 @@
 ## プレビュー WebP の品質
 #PHOTO_PREVIEW_WEBP_QUALITY = "80"
 
-## 動画プレビューの品質
-#PHOTO_PREVIEW_VIDEO_CRF = "80"
+## 動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)
+#PHOTO_PREVIEW_VIDEO_CRF = "63"
 
 ## 類似写真検出を有効にするか
 #PHOTO_SIMILARITY_DETECTION_ENABLED = "true"

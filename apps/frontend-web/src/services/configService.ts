@@ -170,9 +170,9 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
   if (
     !Number.isInteger(config.photo_preview_video_crf) ||
     config.photo_preview_video_crf < 0 ||
-    config.photo_preview_video_crf > 100
+    config.photo_preview_video_crf > 63
   ) {
-    return 'Photo preview video quality must be a whole number between 0 and 100';
+    return 'Photo preview video CRF must be a whole number between 0 and 63';
   }
 
   const rootMountCount = config.backends.filter((backend) => {

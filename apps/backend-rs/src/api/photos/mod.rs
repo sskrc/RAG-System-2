@@ -550,19 +550,17 @@ mod tests {
     }
 
     #[test]
-    fn video_preview_quality_stays_high_for_nvenc() {
-        assert_eq!(
-            video_preview_encoder_quality(VideoPreviewEncoder::Av1Nvenc, 80),
-            80
-        );
+    fn the_preview_crf_means_the_same_on_both_encoders() {
+        assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::LibvpxVp9, 30), 30);
+        assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::Av1Nvenc, 30), 120);
+        assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::Av1Nvenc, 63), 252);
     }
 
+    /// A stored 80 from the old 0..=100 field is what VP9 always made of it.
     #[test]
-    fn video_preview_quality_caps_vp9_to_supported_range() {
-        assert_eq!(
-            video_preview_encoder_quality(VideoPreviewEncoder::LibvpxVp9, 80),
-            63
-        );
+    fn an_old_out_of_range_crf_reads_as_the_largest() {
+        assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::LibvpxVp9, 80), 63);
+        assert_eq!(crate::common::config::clamp_photo_preview_video_crf(80), 63);
     }
 
     #[test]
