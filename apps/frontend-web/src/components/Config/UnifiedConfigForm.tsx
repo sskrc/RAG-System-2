@@ -817,7 +817,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   // chat turn never evicts the local batch models. Keys and
                                   // temperature belong to openai rows; model fields to LLM rows.
                                   if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
-                                  if (service !== 'openai') drop.push('api_key', 'temperature');
+                                  if (service !== 'openai') drop.push('api_key', 'temperature', 'context_length');
                                   if (!nowLlm) drop.push('model', 'id', 'label', 'caption', 'chat_default');
                                   else if (!entry.id) patch.id = randomUUID();
                                   updateRow(patch, drop);
@@ -920,6 +920,30 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                       placeholder="0.2"
                                       disabled={disableAiChildren}
                                       onChange={(e) => updateRow({ temperature: e.target.value })}
+                                    />
+                                  </label>
+                                )}
+                                {entry.service === 'openai' && (
+                                  <label
+                                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}
+                                    title={ai('endpointContextLengthHint', 'Context window in tokens. Needed for the chat ring on hosted APIs; llama-server reports its own.')}
+                                  >
+                                    {ai('endpointContextLength', 'Context length')}
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      className="glass-input"
+                                      style={{ width: '96px', height: '30px', padding: '0 var(--space-3)' }}
+                                      value={entry.context_length ?? ''}
+                                      placeholder="128000"
+                                      disabled={disableAiChildren}
+                                      onChange={(e) => {
+                                        const tokens = Number.parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
+                                        updateRow(
+                                          Number.isFinite(tokens) && tokens > 0 ? { context_length: tokens } : {},
+                                          Number.isFinite(tokens) && tokens > 0 ? [] : ['context_length'],
+                                        );
+                                      }}
                                     />
                                   </label>
                                 )}

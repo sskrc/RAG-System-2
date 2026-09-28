@@ -117,6 +117,12 @@ pub struct AiEndpoint {
     /// (reasoning models that reject it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<String>,
+    /// `openai` rows: the model's context window in tokens. A hosted API has
+    /// nowhere to ask for it (llama-server's `/props` still wins when it
+    /// answers). Absent = unknown, and the chat hides its ring rather than
+    /// guess a share of an unknown window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_length: Option<u64>,
 }
 
 /// Services whose rows are LLM model rows.
@@ -153,6 +159,7 @@ impl AiEndpoint {
             caption: false,
             chat_default: false,
             temperature: None,
+            context_length: None,
         }
     }
 
@@ -262,6 +269,8 @@ pub struct LlmModel {
     pub chat_default: bool,
     /// `None` = do not send `temperature`.
     pub temperature: Option<f64>,
+    /// See [`AiEndpoint::context_length`].
+    pub context_length: Option<u64>,
 }
 
 impl LlmModel {
@@ -300,6 +309,7 @@ impl LlmModel {
             caption: endpoint.caption,
             chat_default: endpoint.chat_default,
             temperature,
+            context_length: endpoint.context_length.filter(|tokens| *tokens > 0),
         })
     }
 
@@ -312,6 +322,7 @@ impl LlmModel {
         endpoint.label = Some(self.label.clone());
         endpoint.caption = self.caption;
         endpoint.chat_default = self.chat_default;
+        endpoint.context_length = self.context_length;
         endpoint
     }
 }
@@ -1082,6 +1093,25 @@ mod ai_endpoint_tests {
         let blank_env = Config::default();
         let kept = Config::overlay(Config { mount_point: "/mnt/db".to_string(), ..Config::default() }, blank_env);
         assert_eq!(kept.mount_point, "/mnt/db");
+    }
+
+    /// A hosted API cannot be asked for its window, so the row says it; a
+    /// row without one (or with 0) leaves the chat's ring hidden.
+    #[test]
+    fn an_llm_row_carries_its_stated_context_length() {
+        let rows: Vec<AiEndpoint> = serde_json::from_str(
+            r#"[{"service":"openai","url":"https://x/v1","group":"cloud","model":"m","context_length":128000},
+                {"service":"openai","url":"https://y/v1","group":"cloud","model":"n","context_length":0},
+                {"service":"openai","url":"https://z/v1","group":"cloud","model":"o"}]"#,
+        )
+        .unwrap();
+        let models = llm_models(&rows);
+        assert_eq!(models[0].context_length, Some(128000));
+        assert_eq!(models[1].context_length, None);
+        assert_eq!(models[2].context_length, None);
+        assert_eq!(models[0].to_endpoint().context_length, Some(128000));
+        let saved = serde_json::to_value(&rows[2]).unwrap();
+        assert!(saved.get("context_length").is_none(), "an unset window is not written back");
     }
 
     #[test]

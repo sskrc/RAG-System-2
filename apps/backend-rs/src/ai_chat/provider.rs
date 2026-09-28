@@ -21,6 +21,8 @@ pub(super) struct OpenAiConfig {
     pub(super) chat_model: String,
     /// `None` when the row blanks `temperature`.
     pub(super) temperature: Option<f64>,
+    /// The row's stated window, for servers that cannot be asked.
+    pub(super) context_length: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +57,7 @@ pub(super) fn backend_for(row: &LlmModel) -> ChatBackend {
             },
             chat_model: row.model.clone(),
             temperature: row.temperature,
+            context_length: row.context_length,
         }),
     }
 }

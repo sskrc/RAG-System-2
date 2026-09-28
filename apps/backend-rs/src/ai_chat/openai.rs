@@ -89,11 +89,18 @@ pub(super) async fn openai_analyze_image(
 }
 
 /// The window `cfg`'s server runs in: llama-server publishes `n_ctx` in
-/// `/props`, and nothing else does. A hosted API gets `None` rather than a
+/// `/props`, and nothing else does. A hosted API falls back to the window
+/// the admin wrote on its row, and without one gets `None` rather than a
 /// guess from the model name -- a wrong denominator draws a wrong gauge,
 /// which is worse than drawing none (chat-context-gauge-2026-09-22.md).
 /// Cached like the vision probe, because the loop asks on every step.
 pub(super) async fn openai_context_length(cfg: &OpenAiConfig) -> Option<u64> {
+    server_context_length(cfg).await.or(cfg.context_length)
+}
+
+/// What llama-server says its window is (`/props`). A hosted API has no such
+/// route and answers `None`; the row's own `context_length` covers those.
+async fn server_context_length(cfg: &OpenAiConfig) -> Option<u64> {
     const TTL: Duration = Duration::from_secs(60);
     type Cache = HashMap<String, (Instant, Option<u64>)>;
     static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();

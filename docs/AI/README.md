@@ -24,7 +24,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
 | [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 276 件 (PA-n)。直したものは本文から消す |
-| [chat-context-window-display-2026-09-22.md](research/open/chat-context-window-display-2026-09-22.md) | チャットのコンテキストのリングで残っている穴 (ホスト型 API には分母の出所がない) |
 | [chat-prompt-fixed-overhead-2026-09-22.md](research/open/chat-prompt-fixed-overhead-2026-09-22.md) | 「こんにちは」が 5,972 トークンになる、プロンプトの固定費の内訳 |
 | [vision-model-fallback-2026-09-21.md](research/open/vision-model-fallback-2026-09-21.md) | ビジョンモデルのフォールバックの現状 (チャットは行の順送り、RAG index は乗り換えない) |
 

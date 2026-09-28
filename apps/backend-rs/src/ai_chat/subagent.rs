@@ -670,6 +670,7 @@ mod tests {
             caption: false,
             chat_default: id == "a",
             temperature: None,
+            context_length: None,
         }
     }
 

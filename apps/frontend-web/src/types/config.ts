@@ -40,6 +40,8 @@ export interface AiEndpointEntry {
   chat_default?: boolean;
   /** openai rows: temperature as text; '' = do not send the field. */
   temperature?: string;
+  /** openai rows: context window in tokens, for hosted APIs that report none. */
+  context_length?: number;
 }
 
 /** Rows that carry a model: the chat / caption LLMs. */
@@ -73,6 +75,9 @@ export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] =>
         if (entry.caption === true) row.caption = true;
         if (entry.chat_default === true) row.chat_default = true;
         if (typeof entry.temperature === 'string') row.temperature = entry.temperature;
+        if (typeof entry.context_length === 'number' && entry.context_length > 0) {
+          row.context_length = Math.floor(entry.context_length);
+        }
         return row;
       });
   } catch {
