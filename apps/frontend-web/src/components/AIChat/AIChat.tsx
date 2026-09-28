@@ -69,6 +69,8 @@ import {
     mergeSources,
     messageHasTimelineActivity,
     messageHasTimelineThinking,
+    presentedFileFolder,
+    presentedFileLayout,
     presentedFileToInode,
     presentedFilesFromUploaded,
     previewablePresentedFiles,
@@ -2173,105 +2175,186 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         );
     };
 
+    // One line per fact: the note once per call, the folder once when shared,
+    // pictures as thumbnails (ai-chat-presented-files-layout-2026-09-28.md).
     const renderPresentedFiles = (items: PresentedFileItem[] = []) => {
         if (items.length === 0) return null;
+        const layout = presentedFileLayout(items);
+        const oneLine: React.CSSProperties = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+        const renderExplorerButton = (file: PresentedFileItem) => {
+            const canOpen = Boolean(file.uuid?.trim());
+            return (
+                <button
+                    type="button"
+                    onClick={() => openPresentedFileInExplorer(file)}
+                    disabled={!canOpen}
+                    aria-label={t('chat.presentedFiles.openInExplorer')}
+                    title={t('chat.presentedFiles.openInExplorer')}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        border: 'none',
+                        background: 'transparent',
+                        color: canOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
+                        padding: 'var(--space-1)',
+                        cursor: canOpen ? 'pointer' : 'not-allowed',
+                    }}
+                >
+                    <ExternalLink size={13} />
+                </button>
+            );
+        };
+        // The explorer button sits on the thumbnail's corner, so the name
+        // under it gets the tile's whole width.
+        const renderTile = (file: PresentedFileItem) => (
+            <div key={file.path || file.uuid || file.filename} style={{ width: '96px', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                <div style={{ position: 'relative' }}>
+                    <button
+                        type="button"
+                        onClick={() => openPresentedFilePreview(file, layout.ordered)}
+                        title={file.path}
+                        aria-label={file.filename || file.path}
+                        style={{
+                            width: '100%',
+                            aspectRatio: '1 / 1',
+                            padding: 0,
+                            border: '1px solid var(--border-color)',
+                            borderRadius: 'var(--radius-2)',
+                            overflow: 'hidden',
+                            background: 'var(--surface-hover)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                        }}
+                    >
+                        <Thumbnail file={presentedFileToInode(file)} size={96} />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => openPresentedFileInExplorer(file)}
+                        aria-label={t('chat.presentedFiles.openInExplorer')}
+                        title={t('chat.presentedFiles.openInExplorer')}
+                        style={{
+                            position: 'absolute',
+                            right: '4px',
+                            top: '4px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            border: 'none',
+                            borderRadius: 'var(--radius-pill)',
+                            padding: 'var(--space-2)',
+                            // On the thumbnail's own pixels, so it is pinned across
+                            // themes: the picture behind it does not lighten.
+                            background: 'var(--on-media-plate)',
+                            color: 'var(--on-media-text)',
+                            cursor: 'pointer',
+                        }}
+                    >
+                        <ExternalLink size={11} />
+                    </button>
+                </div>
+                <span title={file.path} style={{ ...oneLine, fontSize: 'var(--text-2)', color: 'var(--text-primary)' }}>
+                    {file.filename || file.path}
+                </span>
+            </div>
+        );
+        const renderRow = (file: PresentedFileItem) => {
+            const canPreview = Boolean(file.uuid?.trim()) && !file.is_dir;
+            const folder = layout.folder === null ? presentedFileFolder(file.path) : '';
+            return (
+                <div
+                    key={file.path || file.uuid || file.filename}
+                    style={{
+                        minWidth: 0,
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 'var(--radius-2)',
+                        background: 'var(--surface-color)',
+                        padding: 'var(--space-3) var(--space-4)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-3)',
+                    }}
+                >
+                    <button
+                        type="button"
+                        onClick={() => openPresentedFilePreview(file, layout.ordered)}
+                        disabled={!canPreview}
+                        title={file.path}
+                        style={{
+                            minWidth: 0,
+                            flex: 1,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'var(--text-primary)',
+                            padding: 0,
+                            textAlign: 'left',
+                            cursor: canPreview ? 'pointer' : 'default',
+                            display: 'flex',
+                            gap: 'var(--space-4)',
+                            alignItems: 'center',
+                        }}
+                    >
+                        <span
+                            style={{
+                                width: '28px',
+                                height: '28px',
+                                flexShrink: 0,
+                                borderRadius: 'var(--radius-1)',
+                                overflow: 'hidden',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Thumbnail file={presentedFileToInode(file)} size={28} fallbackIconSize={20} />
+                        </span>
+                        <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                            <span style={{ ...oneLine, fontSize: 'var(--text-3)' }}>{file.filename || file.path}</span>
+                            {folder && (
+                                <span style={{ ...oneLine, fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{folder}</span>
+                            )}
+                        </span>
+                    </button>
+                    {renderExplorerButton(file)}
+                </div>
+            );
+        };
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
-                <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-muted)' }}>
-                    {t('chat.presentedFiles.title')}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-4)', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-4)', minWidth: 0, fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                    <span style={{ fontWeight: 'var(--weight-bold)', whiteSpace: 'nowrap' }}>
+                        {t('chat.presentedFiles.titleWithCount', { count: items.length })}
+                    </span>
+                    {layout.folder && (
+                        <span title={layout.folder} style={oneLine}>{layout.folder}</span>
+                    )}
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-                    {items.map((file) => {
-                        const canOpen = Boolean(file.uuid?.trim());
-                        const canPreview = canOpen && !file.is_dir;
-                        const key = file.path || file.uuid || file.filename;
-                        return (
-                            <div
-                                key={key}
-                                style={{
-                                    flex: '1 1 300px',
-                                    minWidth: '220px',
-                                    maxWidth: '100%',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-2)',
-                                    background: 'var(--surface-color)',
-                                    padding: 'var(--space-4) var(--space-5)',
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    justifyContent: 'space-between',
-                                    gap: 'var(--space-4)',
-                                }}
-                            >
-                                <button
-                                    type="button"
-                                    onClick={() => openPresentedFilePreview(file, items)}
-                                    disabled={!canPreview}
-                                    style={{
-                                        minWidth: 0,
-                                        flex: 1,
-                                        border: 'none',
-                                        background: 'transparent',
-                                        color: 'var(--text-primary)',
-                                        padding: 0,
-                                        textAlign: 'left',
-                                        cursor: canPreview ? 'pointer' : 'default',
-                                        display: 'flex',
-                                        gap: 'var(--space-4)',
-                                        alignItems: 'flex-start',
-                                    }}
-                                >
-                                    <span
-                                        style={{
-                                            width: '44px',
-                                            height: '44px',
-                                            flexShrink: 0,
-                                            borderRadius: 'var(--radius-1)',
-                                            overflow: 'hidden',
-                                            background: 'var(--surface-hover)',
-                                            border: '1px solid var(--border-color)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                        }}
-                                    >
-                                        <Thumbnail file={presentedFileToInode(file)} size={44} />
-                                    </span>
-                                    <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-                                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', overflowWrap: 'anywhere' }}>
-                                            {file.filename || file.path}
-                                        </span>
-                                        <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
-                                            {file.path}
-                                        </span>
-                                        {file.note && (
-                                            <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
-                                                {file.note}
-                                            </span>
-                                        )}
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => openPresentedFileInExplorer(file)}
-                                    disabled={!canOpen}
-                                    aria-label={t('chat.presentedFiles.openInExplorer')}
-                                    style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        border: 'none',
-                                        background: 'transparent',
-                                        color: canOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                        padding: 'var(--space-1)',
-                                        cursor: canOpen ? 'pointer' : 'not-allowed',
-                                    }}
-                                >
-                                    <ExternalLink size={13} />
-                                </button>
+                {layout.groups.map((group, groupIndex) => (
+                    <div key={groupIndex} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                        {group.note && (
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+                                {group.note}
                             </div>
-                        );
-                    })}
-                </div>
+                        )}
+                        {/* Wrapping fixed-width tiles, not an auto-fill grid: the
+                            bubble sizes to its content, and auto-fill inside a
+                            content-sized box collapses to one column. */}
+                        {group.tiles.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+                                {group.tiles.map(renderTile)}
+                            </div>
+                        )}
+                        {group.rows.length > 0 && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                                {group.rows.map(renderRow)}
+                            </div>
+                        )}
+                    </div>
+                ))}
             </div>
         );
     };

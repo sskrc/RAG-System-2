@@ -1,5 +1,6 @@
 import type { Inode } from '../../types';
 import { api, apiClient } from '../../lib/api';
+import { isImageFile, isVideoFile } from '../../utils/fileUtils';
 import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus } from './chatTypes';
 
 /**
@@ -155,6 +156,63 @@ export const todoItemsFromPayload = (items: unknown): TodoItem[] => {
         })
         .filter((item): item is TodoItem => item !== null)
         .slice(0, 30);
+};
+
+/**
+ * How the presented-file cards are laid out
+ * (ai-chat-presented-files-layout-2026-09-28.md).
+ *
+ * `present_files` copies its one `note` onto every file of the call, and a
+ * call's files sit next to each other, so a run of the same note is one call
+ * and the note is drawn once per run. The folder is drawn once when every
+ * file is in it. Pictures and videos that have a thumbnail go in a tile
+ * grid, everything else in one-line rows.
+ */
+export interface PresentedFileGroup {
+    note: string;
+    tiles: PresentedFileItem[];
+    rows: PresentedFileItem[];
+}
+
+export interface PresentedFileLayout {
+    /** The folder every file is in, or null when they differ. */
+    folder: string | null;
+    groups: PresentedFileGroup[];
+    /** Every file in the order it is drawn: what the preview steps through. */
+    ordered: PresentedFileItem[];
+}
+
+/** `/a/b/c.jpg` → `/a/b`, `/c.jpg` → `/`; empty for a card without a path. */
+export const presentedFileFolder = (path: string) => {
+    const trimmed = path.trim().replace(/\/+$/, '');
+    if (!trimmed) return '';
+    const index = trimmed.lastIndexOf('/');
+    return index <= 0 ? '/' : trimmed.slice(0, index);
+};
+
+export const isPresentedFileTile = (file: PresentedFileItem) => {
+    if (file.is_dir || !file.uuid?.trim()) return false;
+    const name = file.filename || file.path;
+    return isImageFile(name) || isVideoFile(name);
+};
+
+export const presentedFileLayout = (items: PresentedFileItem[]): PresentedFileLayout => {
+    const groups: PresentedFileGroup[] = [];
+    items.forEach((file) => {
+        const note = (file.note || '').trim();
+        let group = groups[groups.length - 1];
+        if (!group || group.note !== note) {
+            group = { note, tiles: [], rows: [] };
+            groups.push(group);
+        }
+        (isPresentedFileTile(file) ? group.tiles : group.rows).push(file);
+    });
+    const folders = new Set(items.map((file) => presentedFileFolder(file.path)).filter(Boolean));
+    return {
+        folder: folders.size === 1 ? [...folders][0] : null,
+        groups,
+        ordered: groups.flatMap((group) => [...group.tiles, ...group.rows]),
+    };
 };
 
 /**

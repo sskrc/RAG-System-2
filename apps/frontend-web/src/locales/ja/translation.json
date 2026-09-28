@@ -2286,7 +2286,7 @@
             "failedToLoad": "ファイル内容の読み込みに失敗しました。"
         },
         "presentedFiles": {
-            "title": "提示されたファイル",
+            "titleWithCount": "提示されたファイル ({{count}})",
             "openInExplorer": "エクスプローラーで開く"
         },
         "errors": {

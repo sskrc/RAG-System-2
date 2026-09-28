@@ -2286,7 +2286,7 @@
             "failedToLoad": "Failed to load file content."
         },
         "presentedFiles": {
-            "title": "Presented files",
+            "titleWithCount": "Presented files ({{count}})",
             "openInExplorer": "Open in Explorer"
         },
         "errors": {

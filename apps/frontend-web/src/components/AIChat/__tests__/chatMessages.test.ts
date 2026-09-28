@@ -5,6 +5,8 @@ import {
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
+    presentedFileFolder,
+    presentedFileLayout,
     presentedFilesFromUploaded,
     previewablePresentedFiles,
     takeBackDraft,
@@ -158,5 +160,49 @@ describe('streamed answer drafts', () => {
 
     it('does nothing when there is no draft', () => {
         expect(takeBackDraft(empty, 1)).toBe(empty);
+    });
+});
+
+describe('presentedFileLayout', () => {
+    const photo = (name: string, note = '', folder = '/gallery') => ({
+        path: `${folder}/${name}`, filename: name, uuid: `u-${name}`, note,
+    });
+
+    it('draws a note repeated on every file of one call once', () => {
+        const layout = presentedFileLayout([photo('a.jpg', 'boats'), photo('b.jpeg', 'boats'), photo('c.mp4', 'boats')]);
+        expect(layout.groups).toHaveLength(1);
+        expect(layout.groups[0].note).toBe('boats');
+        expect(layout.groups[0].tiles.map((file) => file.filename)).toEqual(['a.jpg', 'b.jpeg', 'c.mp4']);
+        expect(layout.folder).toBe('/gallery');
+    });
+
+    it('keeps separate calls apart and leaves the folder to the rows when folders differ', () => {
+        const layout = presentedFileLayout([
+            photo('a.jpg', 'first'),
+            { path: '/docs/report.pdf', filename: 'report.pdf', uuid: 'u-r', note: 'second' },
+            photo('b.jpg', 'second', '/other'),
+        ]);
+        expect(layout.groups.map((group) => group.note)).toEqual(['first', 'second']);
+        expect(layout.groups[1].tiles.map((file) => file.filename)).toEqual(['b.jpg']);
+        expect(layout.groups[1].rows.map((file) => file.filename)).toEqual(['report.pdf']);
+        expect(layout.folder).toBeNull();
+        expect(layout.ordered.map((file) => file.filename)).toEqual(['a.jpg', 'b.jpg', 'report.pdf']);
+    });
+
+    it('puts folders, documents and pictures without a thumbnail in rows', () => {
+        const layout = presentedFileLayout([
+            { path: '/gallery', filename: 'gallery', uuid: 'u-d', is_dir: true },
+            { path: '/gallery/x.png', filename: 'x.png' },
+            { path: '/gallery/notes.txt', filename: 'notes.txt', uuid: 'u-t' },
+        ]);
+        expect(layout.groups[0].tiles).toEqual([]);
+        expect(layout.groups[0].rows).toHaveLength(3);
+    });
+
+    it('takes the folder off the file name', () => {
+        expect(presentedFileFolder('/a/b/c.jpg')).toBe('/a/b');
+        expect(presentedFileFolder('/c.jpg')).toBe('/');
+        expect(presentedFileFolder('/a/dir/')).toBe('/a');
+        expect(presentedFileFolder('')).toBe('');
     });
 });
