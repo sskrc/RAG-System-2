@@ -13,6 +13,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 2026-09-28 に、plan と今のコードを突き合わせたときに見つけた 5 件を PA-305〜PA-309 として、画像検索の実機評価で見つけた 3 件を PA-310〜PA-312 として、動画の検索の実機検証で見つけた 1 件を PA-313 として足した。同日、PA-306 を画像検索の計画の 3-C として直して本文から消した
 (別エージェントの検証ではなく、手でコードを読んで確かめた。経緯は [open-plans-review-2026-09-28.md](../done/open-plans-review-2026-09-28.md))。
 2026-09-29 に PA-88 を直して本文から消した。
+同日、写真の索引の PA-305・PA-310〜PA-313 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -23,8 +24,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 128 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 106 | 小さな不具合 |
+| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 103 | 小さな不具合 |
 
 severity の基準:
 
@@ -564,7 +565,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (128 件)
+## medium (126 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1383,27 +1384,13 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 **再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
 
 
-### PA-305. 類似検出を OFF・意味検索を ON にすると静止画に画像ベクトルが作られず、しかも起動のたびに全静止画が再索引に回る
-
-場所: [photo_index_worker.rs:1428](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1428)
-
-静止画の `tasks:clip` の子は `is_image && similarity_enabled` のときだけ作られる。動画は video-search の 1-E で `similarity_enabled || semantic_search_enabled` にした (同 1392-1393 行) が、静止画は元のまま。そのためこの設定では、静止画は意味検索 (CLIP の retriever) に一枚も出ない。
-一方 `embedding_is_stale` ([assets.rs:569](../../../../apps/backend-rs/src/api/photos/assets.rs#L569)) は、意味検索か類似検出のどちらかが ON でベクトルが無ければ true を返す。すると `photo_asset_is_current` (同 550 行) が偽になり、起動時の `run_photo_index_scan` (同 355 行) が全部の静止画を再索引に回す。再索引してもベクトルは作られないので、次の起動でも同じことが起きる。
-
 ### PA-307. AI チャットのファイル移動が、移動元の親ディレクトリの書き込み権限と sticky bit を確認しない (PA-42 と同じ形)
 
 場所: [operations.rs:350](../../../../apps/backend-rs/src/ai_chat/operations.rs#L350)
 
 `execute_move_file` が見ているのは、対象自体の `check_writable` (361 行) と移動先の親だけで、移動元の親に書き込めるかは見ていない。Web の rename / batch_move (PA-42) と同じ穴で、81df8a5 の時点から (当時は 43 行) ある。修正方針の段 6 の `authorize_unlink` の入口の一覧にも入っていなかった。
 
-### PA-310. 映像ストリームの無い webm を動画として索引し、キーフレームの抽出が毎回失敗して clip の子が再試行され続ける
-
-場所: [photo_index_worker.rs:1392](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1392)
-
-拡張子と media_type で動画と決めるので、音声だけの webm (dev の ino 8、幅・高さが NULL) にも clip と顔の子タスクを作る。キーフレームの抽出は `skip_frame is not a decoding option` で失敗し、プレビューも `Stream map '' matches no streams` で失敗する。
-ベクトルが作られないまま `embedding_is_stale` が真を返すので、起動のたびに再索引に回る (PA-305 と同じ形)。ffprobe の結果 (映像ストリームの有無) で、映像の無いファイルは画像の解析をしないと決めるのが要る。2026-09-28 に dev で確かめた。
-
-## low (106 件)
+## low (103 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1510,14 +1497,11 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
 | PA-308 | [schema.rs:279](../../../../apps/backend-rs/src/ai_chat/schema.rs#L279) | チャットの `photo_search` のツール説明に、2026-09-21 に撤去したラベルの「ラベルで絞り込みます」が残っていて、モデルが無い引数を使おうとする |
 | PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
-| PA-311 | [photo_index_worker.rs:1024](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1024) | 67 分・2.4GB の 1080p webm (dev の ino 7) でキーフレームの抽出が `Application provided invalid, non monotonically increasing dts` で失敗し、ベクトルが作られない。抽出の失敗時に一様な間隔での抽出に落とす経路が無い |
-| PA-312 | [photo_index_worker.rs:782](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L782) | base64 の画像を埋め込んだ SVG (dev の ino 880) は ImageMagick のラスタ化に失敗し、ベクトルもプレビューも作られず、clip と顔の子が再試行され続ける。ふつうの SVG は 2026-09-28 にラスタ化してから解析に回すようにした (dev の 2 件にベクトルが付いた) |
-| PA-313 | [photo_index_worker.rs:1038](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1038) | VP9 の webm ではキーフレームの抽出の `-skip_frame nokey` が効かず、全フレームをデコードする (dev の ino 6 は K フラグのパケット 11 に対して 996 枚、ino 961 は 45 に対して 4,411 枚)。ffprobe で数えたキーフレームと枚数が合わないので、時刻は尺の均等割りになり、当たった時刻が数秒ずれる (ino 6 で 5 秒)。長い VP9 は全フレームのデコードで遅く、PA-311 の失敗もこの経路で起きる。2026-09-28 に dev で確かめた |
 ---
 
 ## 既知だったもの (本文には載せていない)
 
-- 顔検出を切ると動画が photo_index に積まれず、動画ベクトルと pHash が作られない — [video-search-2026-09-20.md](../done/video-search-2026-09-20.md) に記録済み。2026-09-21 に直した (動画の CLIP は顔検出と切り離した。静止画の同じ形は PA-305)。投入の入口 2 か所 (`queue_photo_index` と photo_event_worker) は顔検出を見たままだったので、2026-09-28 に子を作る側と同じ `photo_index_has_work` にそろえた
+- 顔検出を切ると動画が photo_index に積まれず、動画ベクトルと pHash が作られない — [video-search-2026-09-20.md](../done/video-search-2026-09-20.md) に記録済み。2026-09-21 に直した (動画の CLIP は顔検出と切り離した。静止画の同じ形は PA-305 で、2026-09-29 に直した)。投入の入口 2 か所 (`queue_photo_index` と photo_event_worker) は顔検出を見たままだったので、2026-09-28 に子を作る側と同じ `photo_index_has_work` にそろえた
 - 人物名を含む写真検索クエリの展開で、元のクエリだけの検索が無くなる — 2026-09-28 に PA-309 として本文に上げた
 
 ## 検証で退けた候補

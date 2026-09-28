@@ -452,29 +452,10 @@ fn photo_index_has_enabled_work(config_store: &ConfigStore, asset: &PhotoAsset) 
     if !photo_explorer_enabled {
         return false;
     }
-    let face_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_face_detection_enabled)
-        .unwrap_or(true);
-    let similarity_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_similarity_detection_enabled)
-        .unwrap_or(true);
-    let video_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_video_analysis_enabled)
-        .unwrap_or(true);
-    let semantic_search_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_semantic_search_enabled)
-        .unwrap_or(true);
-    crate::workers::photo_index_worker::photo_index_has_work(
-        &asset.media_type,
-        face_enabled,
-        similarity_enabled,
-        semantic_search_enabled,
-        video_enabled,
-    )
+    let switches =
+        crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(config.as_ref());
+    crate::workers::photo_index_worker::photo_index_work_for_media_type(&asset.media_type, switches)
+        .any()
 }
 
 fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {

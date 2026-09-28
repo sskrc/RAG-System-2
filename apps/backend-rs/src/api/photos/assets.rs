@@ -579,7 +579,21 @@ fn photo_asset_is_current(
 /// re-queueing it forever would be the worse failure.
 fn embedding_is_stale(state: &crate::api::ApiState, existing: &PhotoAsset) -> bool {
     let config = crate::api::config::resolve_app_config(state);
-    if !config.photo_semantic_search_enabled && !config.photo_similarity_detection_enabled {
+    let switches = crate::workers::photo_index_worker::PhotoIndexSwitches {
+        face: config.photo_face_detection_enabled,
+        similarity: config.photo_similarity_detection_enabled,
+        semantic_search: config.photo_semantic_search_enabled,
+        video: config.photo_video_analysis_enabled,
+    };
+    // Only an asset the photo index would give a vector can lack one. The
+    // index and this check read the same rule, so a switch that stops the
+    // one stops the other.
+    if !crate::workers::photo_index_worker::photo_index_work_for_media_type(
+        &existing.media_type,
+        switches,
+    )
+    .clip
+    {
         return false;
     }
     match state.photo_store.embedding_model_for(existing.id) {
@@ -618,29 +632,14 @@ pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: 
     if !photo_explorer_enabled {
         return false;
     }
-    let face_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_face_detection_enabled)
-        .unwrap_or(true);
-    let similarity_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_similarity_detection_enabled)
-        .unwrap_or(true);
-    let video_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_video_analysis_enabled)
-        .unwrap_or(true);
-    let semantic_search_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_semantic_search_enabled)
-        .unwrap_or(true);
-    if !crate::workers::photo_index_worker::photo_index_has_work(
+    let switches =
+        crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(config.as_ref());
+    if !crate::workers::photo_index_worker::photo_index_work_for_media_type(
         &asset.media_type,
-        face_enabled,
-        similarity_enabled,
-        semantic_search_enabled,
-        video_enabled,
-    ) {
+        switches,
+    )
+    .any()
+    {
         return false;
     }
 

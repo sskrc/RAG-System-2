@@ -745,27 +745,96 @@ async fn generate_face_thumbnails(
     }
 }
 
-/// Whether the photo index has work for an asset of this kind under these
-/// switches. The two enqueue sites decide with this and the coordinator
-/// spawns its children by the same rules, so a video is not skipped at the
-/// door for a switch its analysis no longer depends on: until 2026-09-28 the
-/// door still required face detection for a video, although its image vector
-/// (video-search 1-E) had been cut loose from it.
-pub(crate) fn photo_index_has_work(
-    media_type: &str,
-    face_enabled: bool,
-    similarity_enabled: bool,
-    semantic_search_enabled: bool,
-    video_enabled: bool,
-) -> bool {
-    if media_type.eq_ignore_ascii_case("video") {
-        video_enabled && (face_enabled || similarity_enabled || semantic_search_enabled)
-    } else if media_type.eq_ignore_ascii_case("image") {
-        face_enabled || similarity_enabled
-    } else {
-        false
+/// The four switches the photo index answers to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PhotoIndexSwitches {
+    pub(crate) face: bool,
+    pub(crate) similarity: bool,
+    pub(crate) semantic_search: bool,
+    pub(crate) video: bool,
+}
+
+impl PhotoIndexSwitches {
+    /// Every switch defaults to on, as the settings do; no stored config at
+    /// all reads the same way.
+    pub(crate) fn from_config(config: Option<&Config>) -> Self {
+        let on = |read: fn(&Config) -> Option<bool>| config.and_then(read).unwrap_or(true);
+        Self {
+            face: on(|config| config.photo_face_detection_enabled),
+            similarity: on(|config| config.photo_similarity_detection_enabled),
+            semantic_search: on(|config| config.photo_semantic_search_enabled),
+            video: on(|config| config.photo_video_analysis_enabled),
+        }
     }
 }
+
+/// Which analyses the photo index runs on one asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PhotoIndexWork {
+    pub(crate) face: bool,
+    /// The image vector (and, for a video, the per-moment ones). Both the
+    /// duplicate detector and semantic search read it, so either asks for it.
+    pub(crate) clip: bool,
+}
+
+impl PhotoIndexWork {
+    pub(crate) fn any(self) -> bool {
+        self.face || self.clip
+    }
+}
+
+/// The one rule for what the photo index does with an asset.
+///
+/// The coordinator spawns its children by it, the two enqueue sites ask it
+/// whether there is anything to do, and the boot scan asks it whether a
+/// missing vector makes an asset stale. Kept apart, they drifted twice: the
+/// door still wanted face detection for a video after its vector had been
+/// cut loose from it (video-search 1-E), and a still got no vector with only
+/// semantic search on, while the boot scan re-queued it on every start for
+/// lacking one.
+pub(crate) fn photo_index_work(
+    is_image: bool,
+    is_video: bool,
+    switches: PhotoIndexSwitches,
+) -> PhotoIndexWork {
+    let wants_vector = switches.similarity || switches.semantic_search;
+    if is_video {
+        PhotoIndexWork {
+            face: switches.video && switches.face,
+            clip: switches.video && wants_vector,
+        }
+    } else if is_image {
+        PhotoIndexWork {
+            face: switches.face,
+            clip: wants_vector,
+        }
+    } else {
+        PhotoIndexWork {
+            face: false,
+            clip: false,
+        }
+    }
+}
+
+/// [`photo_index_work`] for a stored asset, which knows its kind by media
+/// type alone.
+pub(crate) fn photo_index_work_for_media_type(
+    media_type: &str,
+    switches: PhotoIndexSwitches,
+) -> PhotoIndexWork {
+    photo_index_work(
+        media_type.eq_ignore_ascii_case("image"),
+        media_type.eq_ignore_ascii_case("video"),
+        switches,
+    )
+}
+
+/// What a child's error says when the file itself could not be turned into
+/// model input: a still that will not rasterise, a video with no decodable
+/// frame. Retried like any failure (it can be a busy ffmpeg), but once the
+/// retries are spent it is a fact about the file, and the parent records it
+/// as such instead of an error the boot scan would retry on every start.
+const INPUT_UNAVAILABLE: &str = "input unavailable: ";
 
 fn is_supported_photo_media(media_type: &str, filename: &str) -> bool {
     media_type.eq_ignore_ascii_case("image")
@@ -979,44 +1048,6 @@ impl Drop for ScratchDirectory {
     }
 }
 
-/// Keyframe timestamps in milliseconds, read from the container without
-/// decoding anything.
-///
-/// Measured at 0.09 s per minute of video, against 1.25 s per minute to
-/// decode — so asking where the keyframes are is free next to reading them.
-async fn keyframe_timestamps_ms(path: &Path) -> Result<Vec<i64>, String> {
-    let output = Command::new("ffprobe")
-        .args([
-            "-v", "error",
-            "-select_streams", "v:0",
-            "-show_entries", "packet=pts_time,flags",
-            "-of", "csv=p=0",
-        ])
-        .arg(path)
-        .output()
-        .await
-        .map_err(|error| format!("ffprobe execution failed: {error}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(format!("ffprobe failed to list keyframes: {stderr}"));
-    }
-    let mut timestamps = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let mut parts = line.split(',');
-        let (Some(pts), Some(flags)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if !flags.starts_with('K') {
-            continue;
-        }
-        if let Ok(seconds) = pts.trim().parse::<f64>() {
-            timestamps.push((seconds * 1000.0).round() as i64);
-        }
-    }
-    timestamps.sort_unstable();
-    Ok(timestamps)
-}
-
 /// Every keyframe of a video, small, as one ffmpeg pass.
 ///
 /// `-skip_frame nokey` decodes only keyframes, which is where the speed comes
@@ -1025,7 +1056,37 @@ async fn keyframe_timestamps_ms(path: &Path) -> Result<Vec<i64>, String> {
 /// between. The frames are scaled here rather than shipped at native size —
 /// the old single-frame path sent full-resolution PNGs, so 390 scaled JPEGs
 /// are *fewer* bytes than the four PNGs they replace.
+///
+/// The VP9 decoder ignores `-skip_frame` and hands over every frame, so
+/// `select=key` keeps only the keyframes whichever decoder ran, and
+/// `showinfo` reports each kept frame's own time. Counting keyframes
+/// separately and matching the two lists by position went wrong exactly
+/// there: 996 decoded frames against 11 keyframes, so the times were spread
+/// over the duration and landed seconds off. Passing every frame through
+/// also broke the image muxer on a 67-minute webm (non-monotonic dts).
+///
+/// When the pass fails anyway, the video still gets a vector from frames
+/// seeked to at an even interval: fewer moments, but not none.
 async fn extract_video_keyframes(
+    path: &Path,
+    max_fps: f64,
+) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    match extract_keyframes_in_one_pass(path, max_fps).await {
+        Ok(inputs) => Ok(inputs),
+        Err(error) => {
+            tracing::warn!(
+                path = %path.display(),
+                %error,
+                "keyframe pass failed; falling back to frames at an even interval"
+            );
+            extract_evenly_spaced_frames(path).await.map_err(|fallback| {
+                format!("{error}; the even-interval fallback failed too: {fallback}")
+            })
+        }
+    }
+}
+
+async fn extract_keyframes_in_one_pass(
     path: &Path,
     max_fps: f64,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
@@ -1034,23 +1095,24 @@ async fn extract_video_keyframes(
     let directory = ScratchDirectory::new("rag-video-frames")
         .map_err(|error| format!("failed to create a frame directory: {error}"))?;
     let pattern = directory.path().join("f_%06d.jpg");
+    // `info`, because that is the level `showinfo` reports at.
     let output = Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "error", "-skip_frame", "nokey"])
+        .args(["-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey"])
         .arg("-i")
         .arg(path)
         .args([
             "-an",
             "-fps_mode", "passthrough",
-            "-vf", &format!("scale={PHOTO_FRAME_EDGE}:-2"),
+            "-vf", &format!("select=key,showinfo,scale={PHOTO_FRAME_EDGE}:-2"),
             "-q:v", "4",
         ])
         .arg(&pattern)
         .output()
         .await
         .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(format!("ffmpeg failed to extract keyframes: {stderr}"));
+        return Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3)));
     }
 
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(directory.path())
@@ -1063,35 +1125,27 @@ async fn extract_video_keyframes(
         return Err("no decodable keyframes".to_string());
     }
 
-    // The probe and the decode can disagree (a first frame that is not a
-    // keyframe, a stream that reports no packet times). Spreading the
-    // timestamps over the duration is wrong by a fraction of a shot, which
-    // still points the viewer at the right moment; refusing to index would
-    // lose the video entirely.
-    let probed = keyframe_timestamps_ms(path).await.unwrap_or_default();
-    let timestamps: Vec<i64> = if probed.len() == files.len() {
-        probed
+    let shown = showinfo_times_ms(&stderr);
+    let timestamps: Vec<i64> = if shown.len() == files.len() {
+        shown
     } else {
+        // Should not happen: every frame the muxer wrote passed showinfo.
+        // Spreading the times over the duration is wrong by a fraction of a
+        // shot, which still points the viewer near the moment; refusing to
+        // index would lose the video entirely.
         let duration_ms = video_duration_seconds(path)
             .await
             .ok()
             .flatten()
             .map(|seconds| (seconds * 1000.0).round() as i64)
             .unwrap_or(0);
-        tracing::debug!(
-            probed = probed.len(),
+        tracing::warn!(
+            shown = shown.len(),
             extracted = files.len(),
-            "keyframe timestamps did not line up; spreading them over the duration"
+            path = %path.display(),
+            "keyframe times did not line up; spreading them over the duration"
         );
-        (0..files.len())
-            .map(|index| {
-                if files.len() <= 1 || duration_ms <= 0 {
-                    0
-                } else {
-                    duration_ms * index as i64 / (files.len() as i64 - 1)
-                }
-            })
-            .collect()
+        spread_over(files.len(), duration_ms)
     };
 
     let keep = crate::common::video_frames::thin_by_rate(&timestamps, max_fps);
@@ -1108,6 +1162,131 @@ async fn extract_video_keyframes(
         return Err("no keyframes survived thinning".to_string());
     }
     Ok(inputs)
+}
+
+/// How many frames the even-interval fallback takes at most, and the closest
+/// they come together. A seek per frame, so this bounds the cost on a long
+/// file (60 seeks into a 67-minute webm) as much as the moments it finds.
+const FALLBACK_FRAMES: usize = 60;
+const FALLBACK_MIN_INTERVAL_MS: i64 = 2_000;
+
+/// Frames at an even interval, each found by its own seek. Slower per frame
+/// than the keyframe pass, but a seek does not go through the muxer that a
+/// long stream with broken timestamps trips over.
+async fn extract_evenly_spaced_frames(path: &Path) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    let duration_ms = video_duration_seconds(path)
+        .await?
+        .map(|seconds| (seconds * 1000.0).round() as i64)
+        .unwrap_or(0);
+    let mut inputs = Vec::new();
+    let mut last_error = None;
+    for frame_ms in even_interval_times_ms(duration_ms) {
+        let _permit =
+            crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index)
+                .await;
+        match extract_scaled_frame_at(path, frame_ms).await {
+            Ok(bytes) => inputs.push(PhotoAnalyzeInput {
+                frame_ms: Some(frame_ms),
+                bytes,
+            }),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if inputs.is_empty() {
+        return Err(last_error.unwrap_or_else(|| "no decodable frames".to_string()));
+    }
+    Ok(inputs)
+}
+
+fn even_interval_times_ms(duration_ms: i64) -> Vec<i64> {
+    if duration_ms <= 0 {
+        return vec![0];
+    }
+    let interval = (duration_ms / FALLBACK_FRAMES as i64).max(FALLBACK_MIN_INTERVAL_MS);
+    (0..FALLBACK_FRAMES as i64)
+        .map(|index| index * interval)
+        .take_while(|frame_ms| *frame_ms < duration_ms)
+        .collect()
+}
+
+fn spread_over(count: usize, duration_ms: i64) -> Vec<i64> {
+    (0..count)
+        .map(|index| {
+            if count <= 1 || duration_ms <= 0 {
+                0
+            } else {
+                duration_ms * index as i64 / (count as i64 - 1)
+            }
+        })
+        .collect()
+}
+
+/// The `pts_time` of every frame `showinfo` passed, in order, in ms.
+fn showinfo_times_ms(stderr: &str) -> Vec<i64> {
+    stderr
+        .lines()
+        .filter(|line| line.contains("Parsed_showinfo") && line.contains(" n:"))
+        .filter_map(|line| {
+            let rest = &line[line.find("pts_time:")? + "pts_time:".len()..];
+            let value = rest.split_whitespace().next()?;
+            value.parse::<f64>().ok().map(|seconds| (seconds * 1000.0).round() as i64)
+        })
+        .collect()
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(count)..].join(" / ")
+}
+
+async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, String> {
+    let timestamp = format!("{:.3}", frame_ms as f64 / 1000.0);
+    let output = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-ss", timestamp.as_str()])
+        .arg("-i")
+        .arg(path)
+        .args([
+            "-an",
+            "-frames:v", "1",
+            "-vf", &format!("scale={PHOTO_FRAME_EDGE}:-2"),
+            "-q:v", "4",
+            "-f", "image2pipe",
+            "-vcodec", "mjpeg",
+            "-",
+        ])
+        .output()
+        .await
+        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("ffmpeg failed to extract a frame: {}", last_lines(&stderr, 2)));
+    }
+    Ok(output.stdout)
+}
+
+/// Whether the file has a video stream at all, cover art aside. `None` when
+/// ffprobe cannot say, which is not the same as "no": the analysis then runs
+/// and fails on its own terms.
+async fn video_stream_present(path: &Path) -> Option<bool> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v", "error",
+            "-select_streams", "v",
+            "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+            "-of", "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.starts_with("video") && !line.trim_end().ends_with(",1")),
+    )
 }
 
 /// CLIP タスクの入力。画像そのもの、動画は全キーフレーム。
@@ -1276,6 +1455,82 @@ async fn analyze_inputs_individually(
     results
 }
 
+/// Phase 2 of a photo task: fold the children's answers into the asset's
+/// index result.
+fn combine_child_results(
+    context: &PhotoIndexTaskContext,
+    results: Vec<(String, String)>,
+) -> PhotoIndexResult {
+    let mut result = build_base_result(context);
+    result.status = Some("ready".to_string());
+    let mut errors: Vec<String> = Vec::new();
+    let mut unavailable: Vec<String> = Vec::new();
+    let mut any_success = false;
+    for (kind, raw) in results {
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+            match error.strip_prefix(INPUT_UNAVAILABLE) {
+                Some(reason) => {
+                    unavailable.push(format!("{kind}: {reason}"));
+                    // Analysed with today's model, and it has no vector to
+                    // give: not stale until the model changes.
+                    if kind == "clip" {
+                        result.image_embedding_model =
+                            Some(crate::common::photo_embedding::model_id());
+                    }
+                }
+                None => errors.push(format!("{kind}: {error}")),
+            }
+            continue;
+        }
+        match kind.as_str() {
+            "face" => {
+                result.faces = value
+                    .get("faces")
+                    .cloned()
+                    .and_then(|faces| serde_json::from_value(faces).ok())
+                    .unwrap_or_default();
+                any_success = true;
+            }
+            "clip" => {
+                result.image_embedding_model = value
+                    .get("image_embedding_model")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string);
+                result.image_embedding = value
+                    .get("image_embedding")
+                    .cloned()
+                    .and_then(|embedding| serde_json::from_value(embedding).ok());
+                result.perceptual_hash = value
+                    .get("perceptual_hash")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string);
+                result.frame_embeddings = value
+                    .get("frame_embeddings")
+                    .cloned()
+                    .and_then(|frames| serde_json::from_value(frames).ok())
+                    .unwrap_or_default();
+                any_success = true;
+            }
+            _ => {}
+        }
+    }
+    if any_success {
+        let warnings: Vec<String> = errors.into_iter().chain(unavailable).collect();
+        if !warnings.is_empty() {
+            result.error = Some(warnings.join("; "));
+        }
+        result
+    } else if errors.is_empty() && !unavailable.is_empty() {
+        // Nothing could be read out of the file at all. `skipped` is what
+        // the boot scan leaves alone; `error` it would retry forever.
+        build_skipped_result(context, unavailable.join("; "))
+    } else {
+        let all: Vec<String> = errors.into_iter().chain(unavailable).collect();
+        build_error_result(context, all.join("; "))
+    }
+}
+
 enum PhotoCoordinationOutcome {
     Completed(Result<(), String>),
     SpawnedChildren,
@@ -1304,56 +1559,7 @@ async fn coordinate_photo_task(
     // Phase 2: all child results are in — combine and apply.
     let results = task_queue.child_results(&task.id).unwrap_or_default();
     if !results.is_empty() {
-        let mut result = build_base_result(&context);
-        result.status = Some("ready".to_string());
-        let mut errors: Vec<String> = Vec::new();
-        let mut any_success = false;
-        for (kind, raw) in results {
-            let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-            if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-                errors.push(format!("{kind}: {error}"));
-                continue;
-            }
-            match kind.as_str() {
-                "face" => {
-                    result.faces = value
-                        .get("faces")
-                        .cloned()
-                        .and_then(|faces| serde_json::from_value(faces).ok())
-                        .unwrap_or_default();
-                    any_success = true;
-                }
-                "clip" => {
-                    result.image_embedding_model = value
-                        .get("image_embedding_model")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_string);
-                    result.image_embedding = value
-                        .get("image_embedding")
-                        .cloned()
-                        .and_then(|embedding| serde_json::from_value(embedding).ok());
-                    result.perceptual_hash = value
-                        .get("perceptual_hash")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_string);
-                    result.frame_embeddings = value
-                        .get("frame_embeddings")
-                        .cloned()
-                        .and_then(|frames| serde_json::from_value(frames).ok())
-                        .unwrap_or_default();
-                    any_success = true;
-                }
-                _ => {}
-            }
-        }
-        let result = if !errors.is_empty() && !any_success {
-            build_error_result(&context, errors.join("; "))
-        } else {
-            if !errors.is_empty() {
-                result.error = Some(errors.join("; "));
-            }
-            result
-        };
+        let result = combine_child_results(&context, results);
         let applied =
             apply_index_result(photo_store, storage, event_tx, context.asset_id, result).await;
         return PhotoCoordinationOutcome::Completed(applied);
@@ -1383,20 +1589,11 @@ async fn coordinate_photo_task(
         );
     }
 
-    let face_enabled = config.photo_face_detection_enabled.unwrap_or(true);
-    let similarity_enabled = config.photo_similarity_detection_enabled.unwrap_or(true);
-    let video_enabled = config.photo_video_analysis_enabled.unwrap_or(true);
     let is_image = is_image_media(&context.media_type, &context.filename);
     let is_video = is_video_media(&context.media_type, &context.filename);
-    let semantic_search_enabled = config.photo_semantic_search_enabled.unwrap_or(true);
-    let video_face_enabled = is_video && face_enabled && video_enabled;
-    // The embedding has nothing to do with faces. Tying them together meant a
-    // library with face detection off lost every video's vector, its
-    // perceptual hash and therefore its place in search.
-    let video_clip_enabled =
-        is_video && video_enabled && (similarity_enabled || semantic_search_enabled);
+    let work = photo_index_work(is_image, is_video, PhotoIndexSwitches::from_config(Some(&config)));
 
-    if is_video && !video_face_enabled && !video_clip_enabled {
+    if is_video && !work.any() {
         return PhotoCoordinationOutcome::Completed(
             apply_skip("photo video analysis is disabled".to_string()).await,
         );
@@ -1415,6 +1612,19 @@ async fn coordinate_photo_task(
         );
     }
 
+    // A webm with only an audio track is still named and typed as a video.
+    // Every frame extraction fails on it, so without this each start would
+    // queue it again for a vector it can never have.
+    if is_video {
+        if let Some(path) = storage.get_read_path(&context.file_uuid) {
+            if video_stream_present(&path).await == Some(false) {
+                return PhotoCoordinationOutcome::Completed(
+                    apply_skip("no video stream".to_string()).await,
+                );
+            }
+        }
+    }
+
     let mut children: Vec<(String, Task)> = Vec::new();
     let spawn = |model: &str| {
         (
@@ -1426,10 +1636,10 @@ async fn coordinate_photo_task(
             },
         )
     };
-    if (is_image && face_enabled) || video_face_enabled {
+    if work.face {
         children.push(spawn("face"));
     }
-    if (is_image && similarity_enabled) || video_clip_enabled {
+    if work.clip {
         children.push(spawn("clip"));
     }
     if children.is_empty() {
@@ -1840,7 +2050,11 @@ pub async fn start_photo_index_worker(
                                 %error,
                                 "photo input preparation failed"
                             );
-                            let _ = task_queue.fail(&task.id, &error, true);
+                            let _ = task_queue.fail(
+                                &task.id,
+                                &format!("{INPUT_UNAVAILABLE}{error}"),
+                                true,
+                            );
                         }
                     }
                 }
@@ -1978,22 +2192,139 @@ pub async fn start_photo_index_worker(
 #[cfg(test)]
 mod tests {
     use super::{
-        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full, photo_index_has_work,
-        PhotoAnalyzeInput,
+        analysis_timeout, clip_child_result, combine_child_results, even_interval_times_ms,
+        face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
+        showinfo_times_ms, PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
+        PhotoIndexWork, INPUT_UNAVAILABLE,
         thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
     };
 
+    fn switches(face: bool, similarity: bool, semantic_search: bool, video: bool) -> PhotoIndexSwitches {
+        PhotoIndexSwitches {
+            face,
+            similarity,
+            semantic_search,
+            video,
+        }
+    }
+
     #[test]
     fn a_video_is_indexed_for_its_vector_even_with_face_detection_off() {
-        // face, similarity, semantic, video
-        assert!(photo_index_has_work("video", false, false, true, true));
-        assert!(photo_index_has_work("video", false, true, false, true));
-        assert!(!photo_index_has_work("video", true, true, true, false));
-        assert!(!photo_index_has_work("video", false, false, false, true));
-        assert!(photo_index_has_work("image", false, true, false, false));
-        assert!(!photo_index_has_work("audio", true, true, true, true));
+        let only_vector = PhotoIndexWork {
+            face: false,
+            clip: true,
+        };
+        let semantic_only = switches(false, false, true, true);
+        assert_eq!(photo_index_work_for_media_type("video", semantic_only), only_vector);
+        assert_eq!(
+            photo_index_work_for_media_type("video", switches(false, true, false, true)),
+            only_vector
+        );
+        assert!(!photo_index_work_for_media_type("video", switches(true, true, true, false)).any());
+        assert!(!photo_index_work_for_media_type("video", switches(false, false, false, true)).any());
+        assert!(!photo_index_work_for_media_type("audio", switches(true, true, true, true)).any());
+    }
+
+    /// With the duplicate detector off and semantic search on, a still used
+    /// to get no vector at all, while the boot scan re-queued it on every
+    /// start for lacking one. Both now read this answer.
+    #[test]
+    fn a_still_gets_its_vector_with_only_semantic_search_on() {
+        let work = photo_index_work(true, false, switches(false, false, true, true));
+        assert_eq!(
+            work,
+            PhotoIndexWork {
+                face: false,
+                clip: true
+            }
+        );
+        assert!(!photo_index_work(true, false, switches(true, false, false, true)).clip);
+    }
+
+    fn context() -> PhotoIndexTaskContext {
+        PhotoIndexTaskContext {
+            task_id: "photo_index:u".to_string(),
+            asset_id: 1,
+            file_uuid: "u".to_string(),
+            filename: "a.svg".to_string(),
+            media_type: "image".to_string(),
+            extension: "svg".to_string(),
+            ino: None,
+            size: None,
+            modified_at: None,
+        }
+    }
+
+    fn failed(kind: &str, message: &str) -> (String, String) {
+        (kind.to_string(), serde_json::json!({ "error": message }).to_string())
+    }
+
+    /// A file nothing can be read out of is skipped, which the boot scan
+    /// leaves alone, rather than an error it retries on every start.
+    #[test]
+    fn a_file_no_child_could_read_is_skipped_not_failed() {
+        let result = combine_child_results(
+            &context(),
+            vec![
+                failed("face", &format!("{INPUT_UNAVAILABLE}failed to generate thumbnail")),
+                failed("clip", &format!("{INPUT_UNAVAILABLE}failed to generate thumbnail")),
+            ],
+        );
+        assert_eq!(result.status.as_deref(), Some("skipped"));
+        assert!(result.error.unwrap().contains("failed to generate thumbnail"));
+    }
+
+    /// Faces found, but no vector could be made: ready, and marked as
+    /// analysed by today's model so the boot scan does not call it stale.
+    #[test]
+    fn a_vector_that_cannot_be_made_is_recorded_against_the_model() {
+        let result = combine_child_results(
+            &context(),
+            vec![
+                ("face".to_string(), serde_json::json!({ "faces": [] }).to_string()),
+                failed("clip", &format!("{INPUT_UNAVAILABLE}no decodable keyframes")),
+            ],
+        );
+        assert_eq!(result.status.as_deref(), Some("ready"));
+        assert_eq!(
+            result.image_embedding_model,
+            Some(crate::common::photo_embedding::model_id())
+        );
+        assert!(result.image_embedding.is_none());
+    }
+
+    /// A failure of the model itself is still an error, retried later.
+    #[test]
+    fn an_analysis_failure_stays_an_error() {
+        let result = combine_child_results(&context(), vec![failed("clip", "worker returned 500")]);
+        assert_eq!(result.status.as_deref(), Some("error"));
+        assert!(result.image_embedding_model.is_none());
+    }
+
+    /// The time of each kept frame comes from the decoder, not from matching
+    /// a separate keyframe list by position.
+    #[test]
+    fn showinfo_times_are_read_in_order() {
+        let stderr = "\
+[Parsed_showinfo_1 @ 0x5d] config in time_base: 1/1000, frame_rate: 30/1
+[Parsed_showinfo_1 @ 0x5d] n:   0 pts:      0 pts_time:0       duration:     33 key:1
+[Parsed_showinfo_1 @ 0x5d] n:   1 pts:    334 pts_time:0.334   duration:     33 key:1
+[opus @ 0x58] Error parsing Opus packet header.
+[Parsed_showinfo_1 @ 0x5d] n:   2 pts:   9843 pts_time:9.843   duration:     33 key:1
+";
+        assert_eq!(showinfo_times_ms(stderr), vec![0, 334, 9843]);
+    }
+
+    #[test]
+    fn the_fallback_spreads_a_bounded_number_of_frames() {
+        let long = even_interval_times_ms(67 * 60 * 1000);
+        assert_eq!(long.len(), 60);
+        assert!(long.windows(2).all(|pair| pair[1] > pair[0]));
+        let short = even_interval_times_ms(9_000);
+        assert_eq!(short, vec![0, 2000, 4000, 6000, 8000], "no closer than 2 s");
+        assert_eq!(even_interval_times_ms(0), vec![0]);
     }
 
     #[test]
