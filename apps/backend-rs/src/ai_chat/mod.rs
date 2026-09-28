@@ -334,7 +334,6 @@ impl ToolResult {
 #[derive(Debug, Clone)]
 struct AssistantReply {
     content: String,
-    content_chunks: Vec<String>,
     thinking: String,
     tool_calls: Vec<ParsedToolCall>,
     raw_chunks: Vec<Value>,

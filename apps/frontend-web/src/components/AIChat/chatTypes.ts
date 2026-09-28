@@ -171,6 +171,12 @@ export interface ToolTraceItem {
     label?: string;
     detail?: string;
     content?: string;
+    /**
+     * On an `assistant_text`: the loop sent this finished-looking reply back
+     * to the model instead of using it as the answer, and why
+     * (`retryable_error` / `unfinished_work` / `generic_reply`).
+     */
+    discarded?: string;
     summary?: string;
     error?: string;
     duration_ms?: number;

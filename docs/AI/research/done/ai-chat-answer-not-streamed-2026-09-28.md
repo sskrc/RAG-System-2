@@ -2,7 +2,9 @@
 
 依頼: 「Thinking などは TextStream されるが、ツール使用後の標準的な出力が TextStream されない。仕方のないことか」。
 
-調査だけ。方針はまだ無い。
+調査だけ。方針は [plan/done/ai-chat-answer-streaming-2026-09-28.md](../../plan/done/ai-chat-answer-streaming-2026-09-28.md)、
+修正は [prs/ai-chat-answer-streaming-2026-09-28.md](../../prs/ai-chat-answer-streaming-2026-09-28.md) に入った。
+以下は修正前のコードの記述。
 
 ## 結論
 

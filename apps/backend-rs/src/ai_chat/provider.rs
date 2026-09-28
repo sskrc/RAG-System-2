@@ -81,7 +81,9 @@ pub(super) fn chat_group(state: &ApiState, model_id: Option<&str>) -> String {
         .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
 }
 
-/// One model step of the agent loop.
+/// One model step of the agent loop. While streaming, answer text goes to
+/// `content_tx` as `draft_token` and reasoning to `thinking_tx` as
+/// `thinking`, both tagged with `step`.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn chat_once(
     state: &ApiState,
@@ -91,7 +93,7 @@ pub(super) async fn chat_once(
     stream: bool,
     content_tx: Option<&mpsc::Sender<Value>>,
     thinking_tx: Option<&mpsc::Sender<Value>>,
-    thinking_step: Option<usize>,
+    step: Option<usize>,
 ) -> Result<AssistantReply, String> {
     match backend {
         ChatBackend::Ollama(cfg) => {
@@ -103,7 +105,7 @@ pub(super) async fn chat_once(
                 stream,
                 content_tx,
                 thinking_tx,
-                thinking_step,
+                step,
             )
             .await
         }
@@ -116,7 +118,7 @@ pub(super) async fn chat_once(
                 stream,
                 content_tx,
                 thinking_tx,
-                thinking_step,
+                step,
             )
             .await
         }

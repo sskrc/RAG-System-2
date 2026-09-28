@@ -62,6 +62,7 @@ import {
 import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
 import {
+    appendDraftToken,
     attachmentsToShow,
     contextUsageFromPayload,
     mergePresentedFiles,
@@ -72,8 +73,10 @@ import {
     presentedFilesFromUploaded,
     previewablePresentedFiles,
     resolvePresentedFileInode,
+    takeBackDraft,
     todoItemsFromPayload,
 } from './chatMessages';
+import type { StreamedAnswer } from './chatMessages';
 
 /** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
 interface ChatModelOption {
@@ -705,7 +708,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         return `${label} ${percent}% (${formatSize(progress.completed)} / ${formatSize(progress.total)})`;
     };
 
-    const applyStreamPayload = (parsed: any, fullContentRef: { current: string }) => {
+    const applyStreamPayload = (parsed: any, answerRef: { current: StreamedAnswer }) => {
         if (!parsed || typeof parsed !== 'object') return;
 
         if (parsed.type === 'todo') {
@@ -807,16 +810,32 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
 
+        // The step's streamed text was not the answer: it leaves the answer
+        // and, unless blank, joins the trace.
         if (parsed.type === 'assistant_text') {
+            const step = typeof parsed.step === 'number' ? parsed.step : undefined;
             const content = String(parsed.content || '');
-            if (!content.trim()) return;
-            appendToolTrace({
+            const before = answerRef.current;
+            answerRef.current = takeBackDraft(before, step);
+            const answer = answerRef.current.content;
+            const tookBack = answerRef.current !== before;
+            if (!content.trim()) {
+                if (tookBack) updateLastAssistantMessage((message) => ({ ...message, content: answer }));
+                return;
+            }
+            const trace: ToolTraceItem = {
                 type: 'assistant_text',
                 tool: 'assistant',
-                step: typeof parsed.step === 'number' ? parsed.step : undefined,
+                step,
                 label: t('chat.assistantLabel', { defaultValue: 'Assistant' }),
                 content,
-            });
+                discarded: typeof parsed.discarded === 'string' && parsed.discarded ? parsed.discarded : undefined,
+            };
+            updateLastAssistantMessage((message) => ({
+                ...message,
+                content: tookBack ? answer : message.content,
+                toolTrace: [...(message.toolTrace || []), trace],
+            }));
             return;
         }
 
@@ -967,11 +986,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
 
-        if (parsed.type === 'token') {
-            fullContentRef.current += String(parsed.content || '');
+        if (parsed.type === 'draft_token' || parsed.type === 'token') {
+            const chunk = String(parsed.content || '');
+            answerRef.current = parsed.type === 'draft_token'
+                ? appendDraftToken(answerRef.current, chunk, typeof parsed.step === 'number' ? parsed.step : undefined)
+                : { ...answerRef.current, content: `${answerRef.current.content}${chunk}` };
+            const answer = answerRef.current.content;
             updateLastAssistantMessage((message) => ({
                 ...message,
-                content: fullContentRef.current,
+                content: answer,
             }));
         }
     };
@@ -1708,7 +1731,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
             const reader = response.body?.getReader();
             const decoder = new TextDecoder();
-            const fullContentRef = { current: nextStreamingContent };
+            const answerRef: { current: StreamedAnswer } = { current: { content: nextStreamingContent, draft: null } };
             let buffer = '';
             let doneStreaming = false;
 
@@ -1740,7 +1763,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 doneStreaming = true;
                                 break;
                             }
-                            applyStreamPayload(parsed, fullContentRef);
+                            applyStreamPayload(parsed, answerRef);
                         } catch (e) {
                             console.warn('Streaming parse error:', e, dataStr);
                         }
@@ -2503,7 +2526,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     key={`assistant-text-${trace.step ?? 'x'}-${traceIndex}`}
                     style={{
                         borderRadius: 'var(--radius-3)',
-                        border: '1px solid var(--border-color)',
+                        border: `1px ${trace.discarded ? 'dashed' : 'solid'} var(--border-color)`,
                         background: 'var(--surface-color)',
                         padding: 'var(--space-4)',
                         color: 'var(--text-primary)',
@@ -2511,6 +2534,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         lineHeight: 'var(--leading-normal)',
                     }}
                 >
+                    {trace.discarded && (
+                        <div style={{ marginBottom: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                            {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
+                        </div>
+                    )}
                     <GrowiMarkdownPreview content={content} normalizeMathDelimiters />
                 </div>
             );

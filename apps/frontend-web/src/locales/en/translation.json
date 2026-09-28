@@ -2160,6 +2160,12 @@
     },
     "chat": {
         "assistantLabel": "Assistant",
+        "discardedReply": {
+            "default": "Not used as the answer; the model was asked to think again",
+            "retryable_error": "A tool had failed, so this reply was not used as the answer and the model was asked to try another way",
+            "unfinished_work": "Work was left unfinished, so this reply was not used as the answer and the model was asked to carry on",
+            "generic_reply": "This reply asked what to do instead of using the tool results, so it was not used as the answer and the model was asked to answer again"
+        },
         "title": "AI Assistant",
         "subtitle": "AI Runtime",
         "modelSwitcher": "Model",

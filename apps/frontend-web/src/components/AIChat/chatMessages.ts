@@ -157,6 +157,30 @@ export const todoItemsFromPayload = (items: unknown): TodoItem[] => {
         .slice(0, 30);
 };
 
+/**
+ * The answer as it streams (ai-chat-answer-streaming-2026-09-28.md).
+ *
+ * A step's `draft_token` text goes into the answer at once, and `draft`
+ * remembers where that step's text starts. When the step turns out not to be
+ * the answer — it called a tool, or the loop sent the reply back to the
+ * model — the step's `assistant_text` takes the text back out again.
+ */
+export interface StreamedAnswer {
+    content: string;
+    draft: { step: number | undefined; start: number } | null;
+}
+
+export const appendDraftToken = (answer: StreamedAnswer, chunk: string, step: number | undefined): StreamedAnswer => ({
+    content: `${answer.content}${chunk}`,
+    draft: answer.draft && answer.draft.step === step ? answer.draft : { step, start: answer.content.length },
+});
+
+/** The same object back when `step` has no draft to take. */
+export const takeBackDraft = (answer: StreamedAnswer, step: number | undefined): StreamedAnswer => {
+    if (!answer.draft || answer.draft.step !== step) return answer;
+    return { content: answer.content.slice(0, answer.draft.start), draft: null };
+};
+
 export const messageHasTimelineThinking = (message: Message) => (
     (message.toolTrace || []).some((trace) => trace.type === 'thinking' && Boolean((trace.content || '').trim()))
 );

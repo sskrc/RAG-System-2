@@ -15,3 +15,14 @@ pub(super) fn json_event(
     }
     Value::Object(map)
 }
+
+/// One piece of a model step as it streams: `thinking`, or `draft_token` —
+/// answer text the step's `assistant_text` can still take back
+/// (ai-chat-answer-streaming-2026-09-28.md).
+pub(super) fn step_chunk_event(event_type: &str, content: &str, step: Option<usize>) -> Value {
+    let mut fields = vec![("content".to_string(), Value::String(content.to_string()))];
+    if let Some(step) = step {
+        fields.push(("step".to_string(), Value::Number(step.into())));
+    }
+    json_event(event_type, fields)
+}

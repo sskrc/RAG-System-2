@@ -277,7 +277,7 @@ pub(super) async fn ollama_chat_once(
     stream: bool,
     content_tx: Option<&mpsc::Sender<Value>>,
     thinking_tx: Option<&mpsc::Sender<Value>>,
-    thinking_step: Option<usize>,
+    step: Option<usize>,
 ) -> Result<AssistantReply, String> {
     let model = cfg.chat_model.trim().to_string();
     if model.is_empty() {
@@ -347,12 +347,7 @@ pub(super) async fn ollama_chat_once(
             }
             let usage = ollama_usage(&payload, num_ctx);
             return Ok(AssistantReply {
-                content: content.clone(),
-                content_chunks: if content.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![content]
-                },
+                content,
                 thinking,
                 tool_calls,
                 raw_chunks: vec![payload],
@@ -363,7 +358,6 @@ pub(super) async fn ollama_chat_once(
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
         let mut content = String::new();
-        let mut content_chunks = Vec::new();
         let mut thinking = String::new();
         let mut tool_calls = Vec::new();
         let mut raw_chunks = Vec::new();
@@ -387,26 +381,15 @@ pub(super) async fn ollama_chat_once(
                         if !chunk.is_empty() {
                             thinking.push_str(chunk);
                             if let Some(tx) = thinking_tx {
-                                let mut fields =
-                                    vec![("content".to_string(), Value::String(chunk.to_string()))];
-                                if let Some(step) = thinking_step {
-                                    fields.push(("step".to_string(), Value::Number(step.into())));
-                                }
-                                let _ = tx.send(json_event("thinking", fields)).await;
+                                let _ = tx.send(step_chunk_event("thinking", chunk, step)).await;
                             }
                         }
                     }
                     if let Some(chunk) = message.get("content").and_then(Value::as_str) {
                         if !chunk.is_empty() {
                             content.push_str(chunk);
-                            content_chunks.push(chunk.to_string());
                             if let Some(tx) = content_tx {
-                                let _ = tx
-                                    .send(json_event(
-                                        "token",
-                                        [("content", Value::String(chunk.to_string()))],
-                                    ))
-                                    .await;
+                                let _ = tx.send(step_chunk_event("draft_token", chunk, step)).await;
                             }
                         }
                     }
@@ -422,7 +405,6 @@ pub(super) async fn ollama_chat_once(
                     let usage = ollama_usage(&parsed, num_ctx);
                     return Ok(AssistantReply {
                         content,
-                        content_chunks,
                         thinking,
                         tool_calls,
                         raw_chunks,
@@ -434,7 +416,6 @@ pub(super) async fn ollama_chat_once(
         let usage = raw_chunks.last().and_then(|last| ollama_usage(last, num_ctx));
         return Ok(AssistantReply {
             content,
-            content_chunks,
             thinking,
             tool_calls,
             raw_chunks,

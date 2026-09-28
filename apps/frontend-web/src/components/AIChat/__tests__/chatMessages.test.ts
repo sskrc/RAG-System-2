@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+    appendDraftToken,
     attachmentsToShow,
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
     presentedFilesFromUploaded,
     previewablePresentedFiles,
+    takeBackDraft,
     todoItemsFromPayload,
 } from '../chatMessages';
+import type { StreamedAnswer } from '../chatMessages';
 
 describe('presentedFilesFromUploaded', () => {
     it('turns an executed download into cards and drops entries without a path', () => {
@@ -125,5 +128,35 @@ describe('attachmentsToShow', () => {
     it('leaves a message with no figures alone', () => {
         const attachments = [upload];
         expect(attachmentsToShow({ role: 'user', content: '', attachments })).toBe(attachments);
+    });
+});
+
+describe('streamed answer drafts', () => {
+    const empty: StreamedAnswer = { content: '', draft: null };
+
+    it('keeps the final step\'s text as the answer', () => {
+        let answer = appendDraftToken(empty, 'Hel', 1);
+        answer = appendDraftToken(answer, 'lo', 1);
+        expect(answer).toEqual({ content: 'Hello', draft: { step: 1, start: 0 } });
+    });
+
+    it('takes back only the step that turned out not to be the answer', () => {
+        let answer = appendDraftToken(empty, 'Let me look.', 1);
+        answer = takeBackDraft(answer, 1);
+        expect(answer).toEqual({ content: '', draft: null });
+        answer = appendDraftToken(answer, 'Found it.', 2);
+        expect(takeBackDraft(answer, 1)).toBe(answer);
+        expect(answer.content).toBe('Found it.');
+    });
+
+    it('leaves what was there before the turn when taking a draft back', () => {
+        const continued: StreamedAnswer = { content: 'Earlier answer\n', draft: null };
+        const answer = appendDraftToken(continued, 'retry text', 3);
+        expect(answer.draft).toEqual({ step: 3, start: 15 });
+        expect(takeBackDraft(answer, 3)).toEqual({ content: 'Earlier answer\n', draft: null });
+    });
+
+    it('does nothing when there is no draft', () => {
+        expect(takeBackDraft(empty, 1)).toBe(empty);
     });
 });

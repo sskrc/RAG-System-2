@@ -133,7 +133,6 @@ fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> A
     let usage = usage_from(&reply, context_length);
     AssistantReply {
         content: reply.content,
-        content_chunks: reply.content_chunks,
         thinking: reply.reasoning,
         tool_calls: reply
             .tool_calls
@@ -150,7 +149,7 @@ fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> A
 }
 
 /// One `POST /chat/completions`, streaming the deltas out as the same
-/// `token` / `thinking` events the Ollama path emits.
+/// `draft_token` / `thinking` events the Ollama path emits.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn openai_chat_once(
     cfg: &OpenAiConfig,
@@ -160,7 +159,7 @@ pub(super) async fn openai_chat_once(
     stream: bool,
     content_tx: Option<&mpsc::Sender<Value>>,
     thinking_tx: Option<&mpsc::Sender<Value>>,
-    thinking_step: Option<usize>,
+    step: Option<usize>,
 ) -> Result<AssistantReply, String> {
     if !cfg.endpoint.is_configured() {
         return Err(unconfigured_endpoint_error());
@@ -208,24 +207,20 @@ pub(super) async fn openai_chat_once(
 
     let mut accumulator = oai::StreamAccumulator::new();
     let mut bytes = response.bytes_stream();
+    let mut sent_content_len = 0usize;
     while let Some(item) = bytes.next().await {
         let chunk = item.map_err(|error| error.to_string())?;
         for event in accumulator.push(&chunk) {
             match event {
                 oai::StreamEvent::Content(text) => {
+                    sent_content_len += text.len();
                     if let Some(tx) = content_tx {
-                        let _ = tx
-                            .send(json_event("token", [("content", Value::String(text))]))
-                            .await;
+                        let _ = tx.send(step_chunk_event("draft_token", &text, step)).await;
                     }
                 }
                 oai::StreamEvent::Reasoning(text) => {
                     if let Some(tx) = thinking_tx {
-                        let mut fields = vec![("content".to_string(), Value::String(text))];
-                        if let Some(step) = thinking_step {
-                            fields.push(("step".to_string(), Value::Number(step.into())));
-                        }
-                        let _ = tx.send(json_event("thinking", fields)).await;
+                        let _ = tx.send(step_chunk_event("thinking", &text, step)).await;
                     }
                 }
                 oai::StreamEvent::Done => {}
@@ -240,6 +235,14 @@ pub(super) async fn openai_chat_once(
         return Err(format!(
             "openai-compatible chat failed for {model}: {error}"
         ));
+    }
+    // `finish` applies a last line the server cut off before its newline
+    // without handing the delta back; the streamed answer is the only copy
+    // on screen, so it must not lose that tail.
+    if let (Some(tx), Some(tail)) = (content_tx, reply.content.get(sent_content_len..)) {
+        if !tail.is_empty() {
+            let _ = tx.send(step_chunk_event("draft_token", tail, step)).await;
+        }
     }
     Ok(assistant_reply_from(reply, context_length))
 }

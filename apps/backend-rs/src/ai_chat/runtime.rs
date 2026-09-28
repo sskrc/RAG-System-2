@@ -122,7 +122,6 @@ pub(super) async fn run_chat_request(
     .await;
 
     while max_agent_steps == 0 || step <= max_agent_steps {
-        let stream_model_text = !tools_enabled;
         log_chat_trace(
             "llm_input",
             || json!({
@@ -149,7 +148,7 @@ pub(super) async fn run_chat_request(
                 None
             },
             true,
-            if stream_model_text { Some(&tx) } else { None },
+            Some(&tx),
             Some(&tx),
             Some(step),
         )
@@ -157,6 +156,9 @@ pub(super) async fn run_chat_request(
         {
             Ok(reply) => reply,
             Err(error) => {
+                // What streamed before the failure is not kept: the row
+                // holds the error alone.
+                take_back_draft(&tx, &mut ctx, step, "", None).await;
                 let message = format!("(エラー: {error})");
                 let _ = tx
                     .send(json_event(
@@ -225,21 +227,17 @@ pub(super) async fn run_chat_request(
         }));
         loop_messages.push(assistant_message_from_reply(&reply));
 
-        if tools_enabled && !reply.tool_calls.is_empty() && !reply_content.trim().is_empty() {
-            let text_event = json_event(
-                "assistant_text",
-                [
-                    ("content", Value::String(reply_content.clone())),
-                    ("step", Value::Number(step.into())),
-                ],
-            );
-            ctx.tool_trace.push(text_event.clone());
-            let _ = tx.send(text_event).await;
+        if !reply.tool_calls.is_empty() && !reply_content.is_empty() {
+            take_back_draft(&tx, &mut ctx, step, &reply_content, None).await;
         }
 
         if reply.tool_calls.is_empty() {
             if last_tool_turn_had_retryable_error && retryable_error_reprompt_count < 2 {
                 retryable_error_reprompt_count += 1;
+                if !reply_content.is_empty() {
+                    take_back_draft(&tx, &mut ctx, step, &reply_content, Some("retryable_error"))
+                        .await;
+                }
                 final_reply.clear();
                 loop_messages.push(retryable_tool_error_reprompt(&ctx));
                 last_tool_turn_had_retryable_error = false;
@@ -255,6 +253,10 @@ pub(super) async fn run_chat_request(
             {
                 if let Some(reprompt) = unfinished_work_reprompt(&ctx.file_operations, &ctx.todos) {
                     unfinished_work_reprompted = true;
+                    if !reply_content.is_empty() {
+                        take_back_draft(&tx, &mut ctx, step, &reply_content, Some("unfinished_work"))
+                            .await;
+                    }
                     final_reply.clear();
                     loop_messages.push(reprompt);
                     last_tool_turn_had_result = false;
@@ -267,35 +269,15 @@ pub(super) async fn run_chat_request(
                 && is_generic_help_reply(&reply_content)
             {
                 generic_completion_reprompt_count += 1;
+                take_back_draft(&tx, &mut ctx, step, &reply_content, Some("generic_reply")).await;
                 final_reply.clear();
                 loop_messages.push(generic_tool_result_reprompt());
                 last_tool_turn_had_result = false;
                 step += 1;
                 continue;
             }
+            // Already on screen: its `draft_token`s are the answer.
             final_reply = reply_content.clone();
-            if tools_enabled && !reply_content.trim().is_empty() {
-                if reply.content_chunks.is_empty() {
-                    let _ = tx
-                        .send(json_event(
-                            "token",
-                            [("content", Value::String(reply_content.clone()))],
-                        ))
-                        .await;
-                } else {
-                    for chunk in &reply.content_chunks {
-                        if chunk.is_empty() {
-                            continue;
-                        }
-                        let _ = tx
-                            .send(json_event(
-                                "token",
-                                [("content", Value::String(chunk.clone()))],
-                            ))
-                            .await;
-                    }
-                }
-            }
             break;
         }
 
@@ -524,6 +506,32 @@ pub(super) async fn run_chat_request(
         };
         finish_turn(&state, turn, &ctx, &final_reply, &final_thinking, status);
     }
+}
+
+/// Step `step`'s `draft_token`s were not the answer after all: the client
+/// takes them back out of the answer and files the text in the trace, where
+/// a reload finds it too (ai-chat-answer-streaming-2026-09-28.md).
+/// `discarded` names the reprompt that threw a finished-looking reply away.
+/// Blank text only takes the draft back.
+async fn take_back_draft(
+    tx: &mpsc::Sender<Value>,
+    ctx: &mut ChatSessionState,
+    step: usize,
+    content: &str,
+    discarded: Option<&str>,
+) {
+    let mut fields = vec![
+        ("content".to_string(), Value::String(content.to_string())),
+        ("step".to_string(), Value::Number(step.into())),
+    ];
+    if let Some(reason) = discarded {
+        fields.push(("discarded".to_string(), Value::String(reason.to_string())));
+    }
+    let event = json_event("assistant_text", fields);
+    if !content.trim().is_empty() {
+        ctx.tool_trace.push(event.clone());
+    }
+    let _ = tx.send(event).await;
 }
 
 pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionState) {
