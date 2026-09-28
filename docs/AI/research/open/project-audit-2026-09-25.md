@@ -15,6 +15,9 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 2026-09-29 に PA-88 を直して本文から消した。
 同日、写真の索引の PA-305・PA-310〜PA-313 を直して本文から消した。
 同日、PA-308 を直して本文から消した (チャットの固定費の整理と一緒に)。
+同日、PA-33 が e6e9485 (再起動で共同編集の本文が 2 倍になる件の修正) で直っていたことが分かったので、本文から消した。
+PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、残っている後半だけに書き直した
+(どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -24,7 +27,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 45 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
@@ -352,14 +355,6 @@ GoogleDriveBackend::from_config は、起動時にトークンを更新して ro
 **起きること**: gdrive バックエンドを設定済みで、OAuth クライアントが Google 側で『テスト』公開ステータスのまま (refresh token が 7 日で失効する)、あるいは起動時にネットワークや DNS がまだ上がっていない → access_token() の更新が失敗 → from_config が Err → exit(1)。systemd が再起動しても毎回落ち、NAS 全体が使えなくなる。
 
 **補足**: gdrive バックエンドを設定した構成だけ。原因が永続的だと Restart=always と組み合わさって 5 秒ごとの再起動ループになる。
-
-### PA-33. バックエンド再起動や猶予切れの後に再接続すると、共同編集中の文書が二重になる
-
-場所: [editor_collab.rs:266](../../../../apps/backend-rs/src/api/editor_collab.rs#L266)
-
-セッションが消えた後に作り直すとき、CollabSession::new は Doc::new() (client ID はランダム) にディスクの内容を新しく挿入する。一方クライアント (collabSession.ts) はエディタを開いている間 Y.Doc を持ち続ける。再接続すると handleSnapshot がサーバーの全状態を無条件に Y.applyUpdate でマージし、さらに state vector の差分として旧 doc のアイテムを全部サーバーへ送り返す。旧セッションと新セッションのアイテムは client ID が違う別系統なので、CRDT からは『同じ位置への独立した 2 つの挿入』に見える。その結果、本文が丸ごと 2 回つながる。サーバーの doc も二重になって他の参加者にも配られ、保存すると二重の内容がディスクに書かれる。snapshot にはセッションを識別するもの (エポック) が無いので、クライアントは作り直されたことに気付けない。
-
-**起きること**: テキストファイルをエディタで開いたまま backend を再起動する (デプロイ時の service 再起動など) → クライアントが自動で再接続 → サーバーがディスクから新しいセッションを作る → マージで "hello world\n" が "hello world\nhello world\n" になる。そのまま Ctrl+S するとファイルが二重の内容で上書きされる。WebSocket が SESSION_GRACE (120 秒) より長く切れてから再接続した場合も同じ。yjs で再現した (サーバー doc を 2 回作る → クライアントがマージ → 差分を返送 → クライアントもサーバーも本文が 2 倍)。
 
 ### PA-34. Shift_JIS などの非 UTF-8 テキストを共同編集で保存すると、非 ASCII 文字がすべて U+FFFD になり元に戻せない
 
@@ -1036,13 +1031,15 @@ TSX プレビューは sandbox="allow-scripts allow-popups"(allow-same-origin �
 
 fetchAiSummary は、要約もインデックスも無いファイル (要約文がプレースホルダで units が空) の場合に `tasks/pending` を GET する。このエンドポイントはバックエンドで管理者専用 (非管理者には 403) で、その例外が try 全体の catch に落ちる。
 
-### PA-107. プレビューの前後送りで、古いファイル内容の取得結果が新しいファイルの editContent を上書きする (最悪は共同編集ドキュメントに他ファイルの内容が入る)
+### PA-107. 共同編集のエディタが、接続前にプログラムから入れた本文を下書きと見なし、接続したときに Y.Text を丸ごと置き換える (他の参加者の未保存の編集が消える)
 
-場所: [FileExplorer.tsx:1530](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1530)
+場所: [CollaborativeMonacoEditor.tsx:505](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx#L505)
 
-openFullPreviewWithContent は `files/{uuid}` や `archive/list` を await したあと、無条件に setEditContent / setArchiveEntries / setPreviewLoading(false) を呼ぶ。応答がどのファイル宛てかを確かめていない。
+接続前は、value の変化を反映する effect が model.setValue(value) を呼ぶ (CollaborativeMonacoEditor.tsx:498-507)。エディタには defaultValue しか渡していないが、@monaco-editor/react 4.7.0 は自分の value 同期のとき以外のモデルの変更でも onChange を呼ぶ。そのため handleEditorChange が typedBeforeReadyRef=true を立てる (516-520)。接続が済むと、tryBindEditor がモデルの内容で Y.Text を丸ごと置き換える (390-399)。プログラムから入れた本文と、利用者が打った下書きを区別していない。
 
-**補足 (再検証)**: 利用者が何も打たなくても、他ファイルの本文が共同編集の文書に入る仕組みがある。CollaborativeMonacoEditor は接続前に value が変わると model.setValue で反映する (CollaborativeMonacoEditor.tsx:486-494)。@monaco-editor/react 4.7.0 は自分の value 同期以外のモデル変更でも onChange を呼ぶので、handleEditorChange が typedBeforeReadyRef=true を立てる (503-507)。接続が完了すると、tryBindEditor がモデルの内容で Y.Text を丸ごと置き換える (378-387)。遅れて届いた前のファイルの本文が、そのまま新しいファイルのセッションに入る。
+**起きること**: プレビューは本文を Range で非同期に読む (FullPreviewOverlay。e6f06a8 から)。本文がセッションのスナップショットより先に届くと、ディスクの内容が「接続前に打った下書き」になる。他の参加者が保存していない編集がセッションにあると、接続した瞬間にディスクの内容で置き換わって消える。
+
+**経緯**: 監査のときは、この仕組みに他のファイルの本文を運ぶ経路があった (前後送りで、古いファイルの本文の取得結果が新しいファイルの editContent を上書きする。FileExplorer.openFullPreviewWithContent)。2026-09-29 の e6f06a8 で、本文を読むのは FullPreviewOverlay の 1 か所 (ファイルごとの key と AbortController 付き) になり、その経路は消えた。
 
 ### PA-108. サイドバーの共有リンク一覧が、ファイル切替時に前のファイルの一覧 (古い応答) のまま表示される
 

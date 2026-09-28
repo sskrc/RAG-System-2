@@ -203,17 +203,18 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 - **`unwrap()` 785 / `expect()` 97** (2026-09-15 再測)。`lock().unwrap()` は 0 なので、
   ロック取得起因のパニックは無い。残りは大半が `Mutex` 以外。
 
-## W-22. RAG ワーカーの 6 キュー順次長ポーリング
+## W-22. RAG ワーカーの毎周の claim
 
-2026-09-19 の効率化 ([prs](../../prs/efficiency-fixes-2026-09-19.md) 段 4) でアイドル時の writer トランザクションは 351/分 → 96/分 になったが、
-残る大半は `rag_index_worker` が delete / repath / index / ollama / yomitoku / whisper の 6 キューを**順に** `claim_or_wait` する構造
-(キューごとに claim 2 回 = 20 秒に約 12 トランザクション)。API の `claim` は複数キューを 1 回で受けられるので、
-ワーカー側のループを「6 キューを 1 回の長ポーリングで待ち、返ってきた種別で分岐」に組み替えれば 1/6 になる。
-ステージ主導バッチ (ollama → yomitoku → whisper の順で 1 モデルずつ) の意味論を崩さない設計が要る。
+2026-09-19 の効率化 ([prs](../../prs/efficiency-fixes-2026-09-19.md) 段 4) でアイドル時の writer トランザクションは 351/分 → 96/分 になった。
+その後、アイドル時は delete / repath / index の 3 キューを **1 回の長ポーリング (20 秒)** で待つようになった
+([rag_index_worker/mod.rs](../../../../apps/backend-rs/src/workers/rag_index_worker/mod.rs) の末尾。W-21 の頃の修正)。
+残っているのは、1 周ごとに delete / repath / index を 1 回ずつと、モデルの 3 キュー (ollama / yomitoku / whisper) を
+`dispatch_stages` が 1 回ずつ claim すること。96/分 は長ポーリングの前の数字なので、今の値は測り直していない (2026-09-29)。
+モデルの 3 キューも長ポーリングに入れるなら、ステージ主導バッチ (1 モデルずつ) の意味論を崩さない設計が要る。
 
 ## W-23. Cargo.lock の重複バージョン (rand / sha1 / hmac)
 
-`rand` ×3 (Cargo.toml は 0.8、木は 0.9 / 0.10)、`sha1` / `hmac` / `digest` ×2 (0.11 / 0.13 は RC)。
+`rand` ×2 (Cargo.toml は 0.8.6、木に 0.10.2。0.9 は 2026-09-29 までに消えた)、`sha1` 0.10 / 0.11・`hmac` 0.12 / 0.13・`digest` 0.10 / 0.11 の ×2。
 `rand 0.9` は `thread_rng` → `rng`、`gen_range` → `random_range` の API 変更を伴う。コンパイル時間だけの話で実行時コストは無い。
 
 ## W-24. FsEvent fan-out の dispatcher 化
@@ -229,18 +230,21 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 
 ## [~] 28. 巨大コンポーネントの残り (3-11)
 
-3,000 行超は 0。現状で大きいのは次の 5 つ。`AIChat.tsx` は状態ではなく JSX とロジックが長い型。
+**3,000 行超が 1 つ戻った**: `AIChat.tsx` が 2,875 行 (2026-09-14) → 3,923 行 (2026-09-29)。
+複数の会話・承認待ちの DB 化・再アタッチ・ストリーミングの作業で、状態も 12 → 21 に増えた。
+監査の段 14 の「ターンコントローラ」(1 ターン分の状態を 1 つにまとめる) を切り出すのと同じ作業で分ける
+(research-open-backlog-2026-09-29.md の段 D)。
 
 | ファイル | 行数 | useState | useRef |
 | --- | --- | --- | --- |
-| [`AIChat.tsx`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 2,875 | 12 | 19 |
-| [`FileExplorer.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,753 | 37 | 38 |
-| [`PeopleWorkspace.tsx`](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx) | 2,591 | 25 | 3 |
-| [`FullPreviewOverlay.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx) | 2,037 | 20 | 24 |
-| [`PhotoExplorer.tsx`](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 1,910 | 31 | 13 |
+| [`AIChat.tsx`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 3,923 | 21 | 25 |
+| [`FileExplorer.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,807 | 38 | 39 |
+| [`PeopleWorkspace.tsx`](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx) | 2,560 | 25 | 3 |
+| [`FullPreviewOverlay.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx) | 2,062 | 20 | 24 |
+| [`PhotoExplorer.tsx`](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 1,988 | 33 | 13 |
 
-(2026-09-14 実測。`PhotoExplorer.tsx` のみ 2026-09-15 に重複削除クラスタを切り出して再測。
-`useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。)
+(2026-09-29 実測。`useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。
+下の `PhotoExplorer.tsx` のクラスタ分けは 2026-09-13〜15 の数え方のまま。)
 
 ### `PhotoExplorer.tsx` に残るクラスタ (2026-09-13 に 44 useState / 14 useRef を全件分類)
 
@@ -315,7 +319,7 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 `XMLHttpRequest.open` の差し替えで同ファイルから遮断した) ・
 `/api/` リテラル / `axios` 直 import / 生 `fetch` 0 (ESLint で禁止) ・
 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
-`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 (上の 28) ・
+`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 (上の 28。2026-09-29 に `AIChat.tsx` が 3,923 行で戻った) ・
 寸法はトークン 2 層 (段 + 役割) で、生の px は 0 (`dimensionScale.test.ts` が固定) ・
 **画面幅で変わる塗りは class + `@media` の 1 機構** (`isMobile ? A : B` の `style` は 0、
 `useIsMobile` の購読 8 は全部挙動) ・ `index.css` の `!important` は **0** (`important.test.ts` が固定) ・
