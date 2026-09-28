@@ -50,6 +50,12 @@ pub enum CollabBroadcastEvent {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CollabSnapshot {
+    /// Which server session this is. A new one (after a restart, or after
+    /// every client stayed away past the grace) holds a document rebuilt
+    /// from the file, made of different Yjs items than the one a returning
+    /// client grew from: merging the two would double the text, so the
+    /// client needs to know the lineage changed.
+    pub session_id: String,
     /// Full document state encoded as a single Yjs update (v1 encoding).
     pub update: String,
     /// State vector of the server document, so reconnecting clients can send
@@ -116,6 +122,8 @@ impl CollabSessionInner {
 
 #[derive(Debug)]
 pub struct CollabSession {
+    /// See [`CollabSnapshot::session_id`].
+    id: String,
     event_tx: broadcast::Sender<CollabBroadcastEvent>,
     inner: Mutex<CollabSessionInner>,
 }
@@ -271,6 +279,7 @@ impl CollabSession {
         }
         let (event_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         Self {
+            id: uuid::Uuid::new_v4().to_string(),
             event_tx,
             inner: Mutex::new(CollabSessionInner {
                 doc,
@@ -282,7 +291,7 @@ impl CollabSession {
         }
     }
 
-    fn build_snapshot(inner: &CollabSessionInner, client_id: &str) -> CollabSnapshot {
+    fn build_snapshot(&self, inner: &CollabSessionInner, client_id: &str) -> CollabSnapshot {
         let dirty = inner.is_dirty();
         let txn = inner.doc.transact();
         let update = txn.encode_state_as_update_v1(&StateVector::default());
@@ -296,6 +305,7 @@ impl CollabSession {
             .collect();
 
         CollabSnapshot {
+            session_id: self.id.clone(),
             update: base64::engine::general_purpose::STANDARD.encode(update),
             state_vector: base64::engine::general_purpose::STANDARD.encode(state_vector),
             awareness,
@@ -315,7 +325,7 @@ impl CollabSession {
             .or_insert(0) += 1;
         inner.generation = inner.generation.wrapping_add(1);
         let receiver = self.event_tx.subscribe();
-        let snapshot = Self::build_snapshot(&inner, client_id);
+        let snapshot = self.build_snapshot(&inner, client_id);
         (snapshot, receiver)
     }
 
@@ -324,7 +334,7 @@ impl CollabSession {
     async fn resnapshot(&self, client_id: &str) -> CollabSnapshot {
         let mut inner = self.inner.lock().await;
         prune_stale_awareness(&mut inner);
-        Self::build_snapshot(&inner, client_id)
+        self.build_snapshot(&inner, client_id)
     }
 
     /// Returns `Some(generation)` when this was the last active client.
@@ -596,6 +606,7 @@ fn craft_awareness_removal(update_b64: &str) -> Option<String> {
 fn snapshot_json(snapshot: &CollabSnapshot) -> serde_json::Value {
     serde_json::json!({
         "type": "snapshot",
+        "session_id": snapshot.session_id,
         "update": snapshot.update,
         "state_vector": snapshot.state_vector,
         "awareness": snapshot.awareness,
@@ -912,6 +923,21 @@ mod tests {
         assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
         assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
         assert_eq!(&bytes[pos..pos + 4], b"null");
+    }
+
+    /// A returning client tells a reconnect (same session, merge) from a new
+    /// session built from the file (different items, must not merge) by this.
+    #[tokio::test]
+    async fn a_session_keeps_its_id_and_a_new_one_gets_another() {
+        let first = CollabSession::new("hello".to_string());
+        let (a, _rx) = first.connect_and_snapshot("c1").await;
+        let (b, _rx2) = first.connect_and_snapshot("c2").await;
+        assert_eq!(a.session_id, b.session_id);
+        assert_eq!(first.resnapshot("c1").await.session_id, a.session_id);
+        let rebuilt = CollabSession::new("hello".to_string());
+        let (c, _rx3) = rebuilt.connect_and_snapshot("c1").await;
+        assert_ne!(c.session_id, a.session_id);
+        assert_eq!(snapshot_json(&c)["session_id"], c.session_id);
     }
 
     #[tokio::test]

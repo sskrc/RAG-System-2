@@ -26,6 +26,58 @@ const REMOTE_TTL_MS = 30_000;
 
 export const REMOTE_ORIGIN = { source: 'remote' };
 export const LOCAL_ORIGIN = { source: 'local' };
+/** Edits that move this doc onto a new server session. Sent to the server
+ *  like local ones, but not undoable: they are not something the user typed. */
+export const RESET_ORIGIN = { source: 'reset' };
+
+/**
+ * The one edit that turns `from` into `to`: everything between their common
+ * prefix and common suffix. Never splits a surrogate pair.
+ */
+export const plainTextSplice = (from: string, to: string): { index: number; remove: number; insert: string } => {
+    let start = 0;
+    while (start < from.length && start < to.length && from[start] === to[start]) start += 1;
+    if (start > 0 && isHighSurrogate(from.charCodeAt(start - 1))) start -= 1;
+    let endFrom = from.length;
+    let endTo = to.length;
+    while (endFrom > start && endTo > start && from[endFrom - 1] === to[endTo - 1]) {
+        endFrom -= 1;
+        endTo -= 1;
+    }
+    if (endFrom < from.length && isLowSurrogate(from.charCodeAt(endFrom))) {
+        endFrom += 1;
+        endTo += 1;
+    }
+    return { index: start, remove: endFrom - start, insert: to.slice(start, endTo) };
+};
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+/**
+ * Move `doc` onto a server session it did not grow from.
+ *
+ * A new session (the backend restarted, or every client stayed away past the
+ * server's grace) rebuilt its document from the file, so its text is made of
+ * different Yjs items than ours even where the characters match. A CRDT merge
+ * keeps both, which doubled the text on screen, and the diff sent back
+ * doubled the server's copy too, one save away from the file. So our items
+ * go, the server's come in, and what this editor was showing is laid back on
+ * top as one plain edit, which carries over anything not yet saved.
+ */
+export const adoptServerDocument = (doc: Y.Doc, text: Y.Text, serverUpdate: Uint8Array): void => {
+    const shown = text.toString();
+    doc.transact(() => {
+        text.delete(0, text.length);
+    }, RESET_ORIGIN);
+    Y.applyUpdate(doc, serverUpdate, REMOTE_ORIGIN);
+    const splice = plainTextSplice(text.toString(), shown);
+    if (splice.remove === 0 && splice.insert.length === 0) return;
+    doc.transact(() => {
+        if (splice.remove > 0) text.delete(splice.index, splice.remove);
+        if (splice.insert.length > 0) text.insert(splice.index, splice.insert);
+    }, RESET_ORIGIN);
+};
 
 export type CollabStatus = 'connecting' | 'connected' | 'offline';
 export type CollabContentSource = 'initial' | 'local' | 'remote';
@@ -41,6 +93,8 @@ export interface EditorCursorSnapshot {
 
 interface CollabServerSnapshot {
     type: 'snapshot';
+    /** Which server session this is; a new one means a new document lineage. */
+    session_id?: string;
     update: string;
     state_vector?: string;
     awareness?: string[];
@@ -135,6 +189,8 @@ export class CollabSession {
     private readyValue = false;
 
     private savedContentValue: string | null = null;
+    /** The server session this doc is in step with. */
+    private serverSessionId: string | null = null;
     private pendingUpdates: Uint8Array[] = [];
     private docFlushTimer: number | null = null;
     private awarenessFlushTimer: number | null = null;
@@ -380,9 +436,19 @@ export class CollabSession {
     }
 
     private handleSnapshot(snapshot: CollabServerSnapshot): void {
-        // Applying the full server state is a CRDT merge: local pending edits
-        // and undo history survive, missing remote edits are filled in.
-        Y.applyUpdate(this.doc, bytesFromBase64(snapshot.update), REMOTE_ORIGIN);
+        const lineageChanged = this.serverSessionId !== null
+            && typeof snapshot.session_id === 'string'
+            && snapshot.session_id !== this.serverSessionId;
+        if (lineageChanged) {
+            adoptServerDocument(this.doc, this.text, bytesFromBase64(snapshot.update));
+            // Undo steps point at the items that just went away.
+            this.undoManager.clear();
+        } else {
+            // Applying the full server state is a CRDT merge: local pending
+            // edits and undo history survive, missing remote edits are filled in.
+            Y.applyUpdate(this.doc, bytesFromBase64(snapshot.update), REMOTE_ORIGIN);
+        }
+        if (typeof snapshot.session_id === 'string') this.serverSessionId = snapshot.session_id;
         snapshot.awareness?.forEach((encoded) => {
             awarenessProtocol.applyAwarenessUpdate(this.awareness, bytesFromBase64(encoded), REMOTE_ORIGIN);
         });
