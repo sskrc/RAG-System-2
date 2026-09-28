@@ -31,3 +31,4 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [project-audit-fixes-remaining-2026-09-28.md](plan/open/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (275 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
+| [research-open-backlog-2026-09-29.md](plan/open/research-open-backlog-2026-09-29.md) | remaining.md の未解決 (計画の無かった 17 節と実機確認) の直し方と、監査の計画との順番 (段 A〜G) |
