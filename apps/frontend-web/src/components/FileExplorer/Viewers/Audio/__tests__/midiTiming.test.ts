@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+    DEFAULT_PPQ,
     LATE_TOLERANCE_SEC,
+    MAX_PLAYBACK_RATE,
     MELODIC_MIN_SEC,
+    MIN_PLAYBACK_RATE,
     PERCUSSION_MIN_SEC,
     PREFERRED_DRUM_SUFFIX,
+    SMPTE_NOMINAL_BPM,
     START_LATENCY_SEC,
+    type PlaybackAnchor,
     bpmAtTick,
     buildTempoMap,
+    catchUpAnchor,
+    clampPlaybackRate,
+    contextSeconds,
     drumPresetName,
     melodicPresetName,
     noteScheduleTime,
     presetVariableName,
+    rateForBpm,
+    readTimeDivision,
+    retimeAnchor,
     secondsToTicks,
     songSecondsAt,
     ticksToSeconds,
+    timingBasis,
     wafNoteDuration,
 } from '../midiTiming';
 
@@ -113,7 +125,7 @@ describe('note length handed to WebAudioFont', () => {
 describe('playback clock', () => {
     // Playback resumed at song 10 s; the anchor sits START_LATENCY ahead of the clock.
     const ctxAtPress = 100;
-    const anchor = { positionSec: 10, startedAtCtx: ctxAtPress + START_LATENCY_SEC };
+    const anchor: PlaybackAnchor = { positionSec: 10, startedAtCtx: ctxAtPress + START_LATENCY_SEC, rate: 1 };
 
     it('holds the playhead until the anchor, then runs with the clock', () => {
         expect(songSecondsAt(anchor, ctxAtPress)).toBe(10);
@@ -140,5 +152,146 @@ describe('playback clock', () => {
         const now = anchor.startedAtCtx + 5;
         expect(noteScheduleTime(anchor, 15 - LATE_TOLERANCE_SEC / 2, now)).toBe(now);
         expect(noteScheduleTime(anchor, 15 - LATE_TOLERANCE_SEC * 2, now)).toBeNull();
+    });
+});
+
+
+describe('playback rate (Set Tempo)', () => {
+    const ctxAtPress = 100;
+    const anchor: PlaybackAnchor = { positionSec: 10, startedAtCtx: ctxAtPress + START_LATENCY_SEC, rate: 2 };
+
+    it('runs the song rate times as fast as the clock and schedules on the same line', () => {
+        expect(songSecondsAt(anchor, anchor.startedAtCtx + 1)).toBeCloseTo(12, 9);
+        const at = noteScheduleTime(anchor, 13, ctxAtPress);
+        expect(at).toBeCloseTo(anchor.startedAtCtx + 1.5, 9);
+        // the playhead reaches the note exactly when it sounds
+        expect(songSecondsAt(anchor, at!)).toBeCloseTo(13, 9);
+        expect(contextSeconds(anchor, 0.5)).toBeCloseTo(0.25, 9);
+    });
+
+    it('keeps the song position continuous when the rate changes mid-song', () => {
+        const playing: PlaybackAnchor = { positionSec: 10, startedAtCtx: 100, rate: 1 };
+        const changeAt = 103.25;
+        const next = retimeAnchor(playing, 1.5, changeAt);
+        expect(songSecondsAt(next, changeAt)).toBeCloseTo(songSecondsAt(playing, changeAt), 9);
+        expect(next.rate).toBe(1.5);
+        // from there on, 1.5 song seconds per context second
+        expect(songSecondsAt(next, changeAt + 2) - songSecondsAt(next, changeAt)).toBeCloseTo(3, 9);
+        // and a note after the change is queued where the playhead will be
+        const at = noteScheduleTime(next, 16, changeAt)!;
+        expect(songSecondsAt(next, at)).toBeCloseTo(16, 9);
+    });
+
+    it('survives a chain of changes without drifting', () => {
+        let a: PlaybackAnchor = { positionSec: 0, startedAtCtx: 0, rate: 1 };
+        let expected = 0;
+        let t = 0;
+        for (const [dt, rate] of [[1.3, 2], [0.7, 0.5], [2.1, 3.3], [0.01, 1]] as const) {
+            expected += dt * a.rate;
+            t += dt;
+            a = retimeAnchor(a, rate, t);
+            expect(songSecondsAt(a, t)).toBeCloseTo(expected, 9);
+        }
+    });
+
+    it('only swaps the rate while the start hold has not run out', () => {
+        const next = retimeAnchor(anchor, 1, ctxAtPress + 0.01);
+        expect(next).toEqual({ ...anchor, rate: 1 });
+        expect(songSecondsAt(next, ctxAtPress + 0.01)).toBe(10);
+    });
+
+    it('turns a BPM entry into a rate against the file tempo, within bounds', () => {
+        expect(rateForBpm(240, 120)).toBe(2);
+        expect(rateForBpm(51, 102)).toBe(0.5);
+        expect(rateForBpm(999, 60)).toBe(MAX_PLAYBACK_RATE);
+        expect(rateForBpm(1, 120)).toBe(MIN_PLAYBACK_RATE);
+        expect(clampPlaybackRate(Number.NaN)).toBe(1);
+        expect(clampPlaybackRate(-2)).toBe(1);
+    });
+});
+
+describe('scheduler catch-up', () => {
+    const anchor: PlaybackAnchor = { positionSec: 0, startedAtCtx: 10, rate: 1 };
+
+    it('leaves the anchor alone while the scheduler keeps ahead', () => {
+        // last pass queued up to song 5.2 s; the clock is at song 5 s
+        expect(catchUpAnchor(anchor, 5.2, 15)).toBeNull();
+        // slightly behind, within what a late note may be
+        expect(catchUpAnchor(anchor, 5 - LATE_TOLERANCE_SEC / 2, 15)).toBeNull();
+    });
+
+    it('moves the song back to the last queued position after a stall', () => {
+        // nothing ran for a second: the clock is at song 6 s, notes were queued up to 5.2 s
+        const ctxNow = 16;
+        const next = catchUpAnchor(anchor, 5.2, ctxNow)!;
+        expect(next).toEqual({ positionSec: 5.2, startedAtCtx: ctxNow + START_LATENCY_SEC, rate: 1 });
+        // the first note not yet queued is now in the future instead of dropped
+        expect(noteScheduleTime(anchor, 5.3, ctxNow)).toBeNull();
+        expect(noteScheduleTime(next, 5.3, ctxNow)).toBeCloseTo(ctxNow + START_LATENCY_SEC + 0.1, 9);
+        // and the playhead holds where the audio stopped
+        expect(songSecondsAt(next, ctxNow)).toBe(5.2);
+    });
+
+    it('measures the tolerance in context time at the current rate', () => {
+        const fast: PlaybackAnchor = { positionSec: 0, startedAtCtx: 10, rate: 2 };
+        // song 10 s at ctx 15; 0.08 song s behind = 0.04 context s, inside the tolerance
+        expect(catchUpAnchor(fast, 10 - 0.08, 15)).toBeNull();
+        expect(catchUpAnchor(fast, 10 - 0.12, 15)?.rate).toBe(2);
+    });
+});
+
+describe('time division', () => {
+    const header = (hi: number, lo: number) => new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, hi, lo]);
+
+    it('reads ticks per quarter note', () => {
+        expect(readTimeDivision(header(0x01, 0xe0))).toEqual({ kind: 'ppq', ppq: 480 });
+    });
+
+    it('reads an SMPTE division (negative frame rate, ticks per frame)', () => {
+        // -25 fps, 40 ticks per frame
+        expect(readTimeDivision(header(0xe7, 0x28))).toEqual({ kind: 'smpte', framesPerSecond: 25, ticksPerFrame: 40 });
+        // -29 (30 drop frame), 80 ticks per frame
+        expect(readTimeDivision(header(0xe3, 0x50))).toEqual({ kind: 'smpte', framesPerSecond: 29, ticksPerFrame: 80 });
+    });
+
+    it('ignores anything that is not a standard MIDI header', () => {
+        expect(readTimeDivision(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xe0]))).toBeNull();
+        expect(readTimeDivision(new Uint8Array([0x4d, 0x54]))).toBeNull();
+    });
+
+    it('keeps a PPQ file as it is', () => {
+        const tempos = [{ ticks: 0, bpm: 90 }];
+        expect(timingBasis({ kind: 'ppq', ppq: 480 }, 480, tempos)).toEqual({ ppq: 480, tempos });
+    });
+
+    it('lays an SMPTE file on a fixed tempo that makes ticks real time', () => {
+        // 25 fps × 40 ticks = 1000 ticks per second; the file's 60 bpm Set Tempo has no say
+        const basis = timingBasis({ kind: 'smpte', framesPerSecond: 25, ticksPerFrame: 40 }, undefined, [{ ticks: 0, bpm: 60 }]);
+        expect(basis.tempos).toEqual([{ ticks: 0, bpm: SMPTE_NOMINAL_BPM }]);
+        const map = buildTempoMap(basis.tempos, basis.ppq);
+        expect(ticksToSeconds(500, map, basis.ppq)).toBeCloseTo(0.5, 9);
+        expect(ticksToSeconds(7750, map, basis.ppq)).toBeCloseTo(7.75, 9);
+        expect(secondsToTicks(1, map, basis.ppq)).toBeCloseTo(1000, 6);
+    });
+
+    it('treats 29 as 29.97 frames per second', () => {
+        const basis = timingBasis({ kind: 'smpte', framesPerSecond: 29, ticksPerFrame: 80 }, undefined, []);
+        const map = buildTempoMap(basis.tempos, basis.ppq);
+        expect(ticksToSeconds(30000 / 1001 * 80, map, basis.ppq)).toBeCloseTo(1, 9);
+    });
+
+    it('never hands out a ppq that turns times into NaN', () => {
+        for (const [division, parserPpq] of [
+            [null, undefined],
+            [{ kind: 'ppq', ppq: 0 }, undefined],
+            [{ kind: 'ppq', ppq: 96 }, Number.NaN],
+            [{ kind: 'smpte', framesPerSecond: 25, ticksPerFrame: 0 }, undefined],
+        ] as const) {
+            const basis = timingBasis(division, parserPpq, []);
+            const map = buildTempoMap(basis.tempos, basis.ppq);
+            expect(Number.isFinite(ticksToSeconds(960, map, basis.ppq))).toBe(true);
+        }
+        expect(timingBasis({ kind: 'ppq', ppq: 96 }, undefined, []).ppq).toBe(96);
+        expect(timingBasis(null, undefined, []).ppq).toBe(DEFAULT_PPQ);
     });
 });

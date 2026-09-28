@@ -1,6 +1,6 @@
 # MIDI プレイヤーのタイミングずれを直す — 実装記録 (2026-09-20)
 
-調査: `docs/AI/research/open/midi-player-timing-2026-09-20.md` (残作業だけに縮めてある)。
+調査: `docs/AI/research/done/midi-player-timing-2026-09-20.md` (残作業だけに縮めてあった。残りは 2026-09-29 に処理)。
 方針: `docs/AI/plan/done/midi-player-timing-2026-09-20.md`。
 
 ## 何が起きていたか

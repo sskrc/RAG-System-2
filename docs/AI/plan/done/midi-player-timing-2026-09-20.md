@@ -1,6 +1,6 @@
 # MIDI プレイヤーのタイミングずれを直す (2026-09-20)
 
-調査: [research/open/midi-player-timing-2026-09-20.md](../../research/open/midi-player-timing-2026-09-20.md)。
+調査: [research/done/midi-player-timing-2026-09-20.md](../../research/done/midi-player-timing-2026-09-20.md)。
 実装記録: [prs/midi-player-timing-2026-09-20.md](../../prs/midi-player-timing-2026-09-20.md)。
 対象は調査の A (ドラム入り MIDI が全 Lite に落ちて 100 ms 遅れる) と B (開始・シーク直後の最初の音が遅れる)。
 **全段 ✅ (2026-09-20)。**

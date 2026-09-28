@@ -1,7 +1,67 @@
 /* Pure helpers behind MidiDAWPlayer: the tempo map, WebAudioFont preset
    naming and the playback clock the note scheduler runs on. Nothing here
    touches Tone.js or the DOM, so vitest (node) can pin the arithmetic down.
-   Background: midi-player-timing-2026-09-20.md (research + plan). */
+   Background: midi-player-timing-2026-09-20.md (research + plan) and
+   midi-player-timing-remaining-2026-09-29.md (tempo, catch-up, SMPTE). */
+
+/* ── Time division (MThd) ───────────────────────────────────────── */
+
+/* The header's division word says what a tick is. With the top bit clear it
+   is ticks per quarter note, and the Set Tempo events turn beats into
+   seconds. With the top bit set it is SMPTE: `-fps` in the high byte and
+   ticks per frame in the low one, so a tick is a fixed slice of real time and
+   Set Tempo does not move anything. @tonejs/midi only reads the first form;
+   for SMPTE its `ppq` stays undefined and every time it derives is NaN. */
+
+export type TimeDivision =
+    | { kind: 'ppq'; ppq: number }
+    | { kind: 'smpte'; framesPerSecond: number; ticksPerFrame: number };
+
+export function readTimeDivision(bytes: Uint8Array): TimeDivision | null {
+    // "MThd", chunk length (4), format (2), track count (2), division (2)
+    if (bytes.length < 14 || bytes[0] !== 0x4d || bytes[1] !== 0x54 || bytes[2] !== 0x68 || bytes[3] !== 0x64) {
+        return null;
+    }
+    const division = (bytes[12] << 8) | bytes[13];
+    if (division & 0x8000) {
+        return { kind: 'smpte', framesPerSecond: 0x100 - (division >> 8), ticksPerFrame: division & 0xff };
+    }
+    return { kind: 'ppq', ppq: division };
+}
+
+/** Ticks per quarter note when neither the parser nor the header gives one. */
+export const DEFAULT_PPQ = 480;
+
+/** Nominal tempo an SMPTE file is laid on. Only the ratio to it matters (the
+    BPM field shows it, and Set Tempo scales from it). */
+export const SMPTE_NOMINAL_BPM = 120;
+
+/**
+ * The ppq and tempo events the player times the file with. A PPQ file keeps
+ * its own; an SMPTE file becomes one fixed tempo whose ppq makes a tick last
+ * exactly 1 / (fps × ticksPerFrame) seconds, which is what the file means.
+ * `-29` is 30-drop-frame, i.e. 29.97 frames per second.
+ */
+export function timingBasis(
+    division: TimeDivision | null,
+    parserPpq: number | undefined,
+    tempos: { ticks: number; bpm: number }[],
+): { ppq: number; tempos: { ticks: number; bpm: number }[] } {
+    if (division?.kind === 'smpte') {
+        const fps = division.framesPerSecond === 29 ? 30000 / 1001 : division.framesPerSecond;
+        const ticksPerSecond = fps * division.ticksPerFrame;
+        if (Number.isFinite(ticksPerSecond) && ticksPerSecond > 0) {
+            return {
+                ppq: ticksPerSecond * 60 / SMPTE_NOMINAL_BPM,
+                tempos: [{ ticks: 0, bpm: SMPTE_NOMINAL_BPM }],
+            };
+        }
+    }
+    const usable = (ppq: number | undefined): ppq is number => typeof ppq === 'number' && Number.isFinite(ppq) && ppq > 0;
+    const headerPpq = division?.kind === 'ppq' ? division.ppq : undefined;
+    const ppq = usable(parserPpq) ? parserPpq : usable(headerPpq) ? headerPpq : DEFAULT_PPQ;
+    return { ppq, tempos };
+}
 
 /* ── Tempo map: tick ↔ seconds (O(log n) per call) ─────────────── */
 
@@ -128,15 +188,18 @@ export function wafNoteDuration(durationSec: number, isPercussion: boolean): num
 /* ── Playback clock ─────────────────────────────────────────────── */
 
 /* The player anchors song time to the AudioContext clock at one point:
-   `positionSec` of the song sits at `startedAtCtx` on the context clock.
-   Everything else (the playhead, every scheduled note, on every sound path)
-   is derived from that anchor, so the paths cannot drift apart. */
+   `positionSec` of the song sits at `startedAtCtx` on the context clock, and
+   from there the song runs `rate` song seconds per context second (Set
+   Tempo). Everything else (the playhead, every scheduled note, on every
+   sound path) is derived from that anchor, so the paths cannot drift apart. */
 
 export interface PlaybackAnchor {
     /** Song position (seconds) at the anchor. */
     positionSec: number;
     /** AudioContext time the song reaches `positionSec`. */
     startedAtCtx: number;
+    /** Song seconds per context second; 1 plays the file's own tempo map. */
+    rate: number;
 }
 
 /** When playback (re)starts, the anchor is placed this far ahead of the
@@ -144,12 +207,12 @@ export interface PlaybackAnchor {
     the start position in the future instead of already late. */
 export const START_LATENCY_SEC = 0.05;
 
-/** A note this far in the past is dropped rather than played late. */
+/** A note this far in the past (context seconds) is dropped rather than played late. */
 export const LATE_TOLERANCE_SEC = 0.05;
 
 /** Song position at `ctxNow`; holds at the anchor until the clock reaches it. */
 export function songSecondsAt(anchor: PlaybackAnchor, ctxNow: number): number {
-    return anchor.positionSec + Math.max(0, ctxNow - anchor.startedAtCtx);
+    return anchor.positionSec + Math.max(0, ctxNow - anchor.startedAtCtx) * anchor.rate;
 }
 
 /**
@@ -162,7 +225,60 @@ export function noteScheduleTime(
     ctxNow: number,
     lateTolerance: number = LATE_TOLERANCE_SEC,
 ): number | null {
-    const at = anchor.startedAtCtx + (startTimeSec - anchor.positionSec);
+    const at = anchor.startedAtCtx + (startTimeSec - anchor.positionSec) / anchor.rate;
     if (at < ctxNow - lateTolerance) return null;
     return Math.max(ctxNow, at);
+}
+
+/** Context seconds a span of song seconds lasts at the anchor's rate (note lengths). */
+export function contextSeconds(anchor: PlaybackAnchor, songSec: number): number {
+    return songSec / anchor.rate;
+}
+
+/* ── Set Tempo ──────────────────────────────────────────────────── */
+
+export const MIN_PLAYBACK_RATE = 0.25;
+export const MAX_PLAYBACK_RATE = 4;
+
+export function clampPlaybackRate(rate: number): number {
+    if (!Number.isFinite(rate) || rate <= 0) return 1;
+    return Math.min(MAX_PLAYBACK_RATE, Math.max(MIN_PLAYBACK_RATE, rate));
+}
+
+/** Rate that makes the file's tempo at this point sound at `targetBpm`. The
+    same ratio then scales every later tempo change of the file. */
+export function rateForBpm(targetBpm: number, fileBpm: number): number {
+    return clampPlaybackRate(targetBpm / fileBpm);
+}
+
+/**
+ * The anchor re-cut at `ctxNow` for a new rate. The song position at
+ * `ctxNow` is the same under both, so the song does not jump; only its speed
+ * from there on changes. Still inside the start hold nothing has played at
+ * the old rate yet, so the anchor just takes the new one.
+ */
+export function retimeAnchor(anchor: PlaybackAnchor, rate: number, ctxNow: number): PlaybackAnchor {
+    if (ctxNow <= anchor.startedAtCtx) return { ...anchor, rate };
+    return { positionSec: songSecondsAt(anchor, ctxNow), startedAtCtx: ctxNow, rate };
+}
+
+/* ── Scheduler catch-up ─────────────────────────────────────────── */
+
+/**
+ * When the scheduler has fallen so far behind that the next notes would be
+ * dropped as late (a throttled background timer, a long main-thread stall),
+ * the anchor moves back to `scheduledUntilSec`, the last song position whose
+ * notes were handed to a sound path. The song then resumes from there a
+ * moment from now instead of skipping the gap in silence, and the playhead
+ * keeps showing what was actually heard. Null while the scheduler keeps up.
+ */
+export function catchUpAnchor(
+    anchor: PlaybackAnchor,
+    scheduledUntilSec: number,
+    ctxNow: number,
+    lateTolerance: number = LATE_TOLERANCE_SEC,
+): PlaybackAnchor | null {
+    const behindSec = songSecondsAt(anchor, ctxNow) - scheduledUntilSec;
+    if (behindSec <= lateTolerance * anchor.rate) return null;
+    return { positionSec: scheduledUntilSec, startedAtCtx: ctxNow + START_LATENCY_SEC, rate: anchor.rate };
 }

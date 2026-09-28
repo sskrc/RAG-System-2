@@ -18,13 +18,19 @@ import {
     START_LATENCY_SEC,
     bpmAtTick,
     buildTempoMap,
+    catchUpAnchor,
+    contextSeconds,
     drumPresetName,
     melodicPresetName,
     noteScheduleTime,
     presetVariableName,
+    rateForBpm,
+    readTimeDivision,
+    retimeAnchor,
     secondsToTicks,
     songSecondsAt,
     ticksToSeconds,
+    timingBasis,
     wafNoteDuration,
 } from './midiTiming';
 import {
@@ -120,11 +126,26 @@ function findStartIndex(notes: MidiNote[], tick: number): number {
     return low;
 }
 
+/* The same by song seconds, for the scheduler, whose position comes from the
+   anchor. A tick recomputed from seconds can land a hair past the note it
+   came from and skip it; the seconds of both come from ticksToSeconds. */
+function findStartIndexAtSec(notes: MidiNote[], songSec: number): number {
+    let low = 0;
+    let high = notes.length;
+    while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (notes[mid].startTimeSec < songSec) low = mid + 1;
+        else high = mid;
+    }
+    return low;
+}
+
 
 /* ── Constants ─────────────────────────────────────────── */
 const TOTAL_KEYS = 128;
 
-/* Scheduler window: how far ahead notes are queued and how often the
+/* Scheduler window: how far ahead notes are queued (context seconds, so
+   it covers `rate` times as much song under Set Tempo) and how often the
    scheduler runs. The gap between the two absorbs main-thread jitter. */
 const SCHEDULE_AHEAD_SEC = 0.2;
 const LOOKAHEAD_MS = 25;
@@ -179,6 +200,42 @@ async function loadWafPreset(player: WafPlayerLike, rawCtx: AudioContext, url: s
         await new Promise(resolve => setTimeout(resolve, 50));
     }
     return preset;
+}
+
+/* ── Lite voices (Tone.js) ──
+   The synth voices play every note whose soundfont preset is missing, and
+   all of them under "Force Lite". They are rebuilt whenever queued sound has
+   to stop (see resetLiteVoices), so they are made in one place. */
+interface Adsr {
+    attack: number;
+    decay: number;
+    sustain: number;
+    release: number;
+}
+type LiteVoiceOptions = Parameters<Tone.PolySynth['set']>[0];
+
+/* Partials are appended to the type (`sine4`, `fatsawtooth8`); pwm and
+   pulse take none. */
+function liteVoiceOptions(oscillatorType: string, partials: number, envelope: Adsr): LiteVoiceOptions {
+    const type = partials > 1 && !['pwm', 'pulse'].includes(oscillatorType)
+        ? `${oscillatorType}${partials}`
+        : oscillatorType;
+    return { oscillator: { type: type as any }, envelope };
+}
+
+function createLiteVoices(options: LiteVoiceOptions): { synth: Tone.PolySynth; noise: Tone.NoiseSynth } {
+    const synth = new Tone.PolySynth(Tone.Synth);
+    synth.set(options);
+    synth.maxPolyphony = 64;
+    synth.volume.value = 0;
+    synth.toDestination();
+    const noise = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.05 },
+    });
+    noise.volume.value = -14;
+    noise.toDestination();
+    return { synth, noise };
 }
 
 function formatTime(seconds: number): string {
@@ -261,19 +318,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         userForcedLiteRef.current = userForcedLite;
     }, [userForcedLite]);
 
+    // The voices are rebuilt on every pause and seek (resetLiteVoices), so the
+    // current settings live in a ref the rebuild reads, not only on the synth.
+    const liteOptionsRef = useRef<LiteVoiceOptions>(liteVoiceOptions(oscillatorType, partials, adsr));
     useEffect(() => {
-        if (fallbackSynthRef.current) {
-            // Append partials if > 1 and not a special type like pwm/pulse
-            let finalType = oscillatorType;
-            if (partials > 1 && !['pwm', 'pulse'].includes(oscillatorType)) {
-                finalType = `${oscillatorType}${partials}`;
-            }
-
-            fallbackSynthRef.current.set({
-                oscillator: { type: finalType as any },
-                envelope: adsr
-            });
-        }
+        const options = liteVoiceOptions(oscillatorType, partials, adsr);
+        liteOptionsRef.current = options;
+        fallbackSynthRef.current?.set(options);
     }, [oscillatorType, adsr, partials]);
 
     const [keyHeight, setKeyHeight] = useState(14);
@@ -298,8 +349,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const tempoMapRef = useRef<TempoEvent[]>([{ ticks: 0, bpm: 120, cumulativeSeconds: 0 }]);
     const maxNoteDurationRef = useRef(0);
     const userForcedLiteRef = useRef(false);
-    const playbackPositionSecRef = useRef(0);
-    const playbackStartedAtSecRef = useRef(0);
+    const anchorRef = useRef<PlaybackAnchor>({ positionSec: 0, startedAtCtx: 0, rate: 1 });
+    /* Song position up to which the scheduler has handed notes to a sound
+       path. Reset to the anchor on every re-anchor (play, seek, tempo). */
+    const scheduledUntilSecRef = useRef(0);
 
     /* ── rAF handle (kept outside useEffect for draw-on-scroll) ── */
     const rafRef = useRef(0);
@@ -317,27 +370,48 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const masterGainRef = useRef<GainNode | null>(null);
     const tempoRef = useRef<HTMLSpanElement>(null);
 
-    const cancelQueuedSounds = () => {
+    const cancelWafQueue = () => {
         if (wafPlayerRef.current) {
             const actx = Tone.context;
             if (actx && actx.rawContext) {
                 wafPlayerRef.current.cancelQueue(actx.rawContext);
             }
         }
-        fallbackSynthRef.current?.releaseAll();
+    };
+
+    const disposeLiteVoices = () => {
+        fallbackSynthRef.current?.dispose();
+        fallbackSynthRef.current = null;
+        fallbackNoiseRef.current?.dispose();
+        fallbackNoiseRef.current = null;
+    };
+
+    /* Tone's PolySynth parks every attack further ahead than its lookAhead
+       (0.1 s) in a context timeout it cannot take back, and releaseAll() only
+       reaches voices already sounding, a lookAhead late. A pause used to leave
+       up to a scheduler window of synth notes ringing on. Disposed voices drop
+       their pending attacks and fall silent, so the voices are replaced. */
+    const resetLiteVoices = () => {
+        fallbackSynthRef.current?.dispose();
+        fallbackNoiseRef.current?.dispose();
+        const { synth, noise } = createLiteVoices(liteOptionsRef.current);
+        fallbackSynthRef.current = synth;
+        fallbackNoiseRef.current = noise;
+    };
+
+    const cancelQueuedSounds = () => {
+        cancelWafQueue();
+        resetLiteVoices();
     };
 
     /* ── Playback clock ──
-       One anchor (song position ⇄ AudioContext time) drives the playhead and
-       every scheduled note on every sound path, so the paths cannot drift
-       apart. The arithmetic lives in midiTiming.ts. */
-    const currentAnchor = (): PlaybackAnchor => ({
-        positionSec: playbackPositionSecRef.current,
-        startedAtCtx: playbackStartedAtSecRef.current,
-    });
+       One anchor (song position ⇄ AudioContext time, plus the Set Tempo
+       rate) drives the playhead and every scheduled note on every sound path,
+       so the paths cannot drift apart. The arithmetic lives in midiTiming.ts. */
+    const currentAnchor = (): PlaybackAnchor => anchorRef.current;
 
     const getPlaybackSeconds = () => {
-        if (!isPlayingRef.current) return playbackPositionSecRef.current;
+        if (!isPlayingRef.current) return anchorRef.current.positionSec;
         return songSecondsAt(currentAnchor(), Tone.context.currentTime);
     };
 
@@ -347,37 +421,47 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
        interval late, or be dropped). */
     const syncPlaybackPosition = (targetTick: number) => {
         const targetSec = ticksToSeconds(targetTick, tempoMapRef.current, ppqRef.current);
-        playbackPositionSecRef.current = targetSec;
-        playbackStartedAtSecRef.current = Tone.context.currentTime + START_LATENCY_SEC;
+        anchorRef.current = {
+            positionSec: targetSec,
+            startedAtCtx: Tone.context.currentTime + START_LATENCY_SEC,
+            rate: anchorRef.current.rate,
+        };
+        scheduledUntilSecRef.current = targetSec;
         tickRef.current = targetTick;
-        Tone.Transport.seconds = targetSec;
-        Tone.Transport.ticks = targetTick;
     };
 
-    const resetSchedulerIndices = (targetTick: number) => {
+    /* Points every instrument's queue at its first note at or after `songSec`. */
+    const resetSchedulerIndices = (songSec: number) => {
         const indices: Record<string, number> = {};
         const instMap = notesByInstrumentRef.current;
         Object.keys(instMap).forEach(key => {
-            indices[key] = findStartIndex(instMap[key], targetTick);
+            indices[key] = findStartIndexAtSec(instMap[key], songSec);
         });
         nextNoteIndicesRef.current = indices;
     };
 
     /* ── Note scheduler ──
-       Runs every LOOKAHEAD_MS while playing, and once immediately on start
-       and after a seek. Every note is queued at the absolute context time
-       the anchor maps it to, on the WebAudioFont path and the Tone.js
-       fallback alike. Tone.now() is deliberately not used: it adds the
-       context's 100 ms lookAhead, which put the fallback voices 100 ms
-       behind the playhead and behind the soundfont voices. */
+       Runs every LOOKAHEAD_MS while playing (and on Tone's worker tick, see
+       the loop below), and once immediately on start and after a seek. Every
+       note is queued at the absolute context time the anchor maps it to, on
+       the WebAudioFont path and the Tone.js fallback alike. Tone.now() is
+       deliberately not used: it adds the context's 100 ms lookAhead, which
+       put the fallback voices 100 ms behind the playhead and behind the
+       soundfont voices. */
     const pumpScheduler = () => {
         if (!isPlayingRef.current) return;
         const actx = Tone.context;
         if (!actx || !actx.rawContext) return;
         const player = wafPlayerRef.current;
-        const anchor = currentAnchor();
         const ctxNow = actx.currentTime;
-        const aheadSec = songSecondsAt(anchor, ctxNow) + SCHEDULE_AHEAD_SEC;
+        // Nothing ran for longer than the queue reaches (a throttled timer, a
+        // long frame): resume from the last note handed over rather than
+        // dropping the gap and letting the playhead run on in silence.
+        const caughtUp = catchUpAnchor(currentAnchor(), scheduledUntilSecRef.current, ctxNow);
+        if (caughtUp) anchorRef.current = caughtUp;
+        const anchor = currentAnchor();
+        // The window is SCHEDULE_AHEAD_SEC of context time, whatever the rate.
+        const aheadSec = songSecondsAt(anchor, ctxNow) + SCHEDULE_AHEAD_SEC * anchor.rate;
 
         const enabledTracks = enabledTracksRef.current;
         const noteMap = notesByInstrumentRef.current;
@@ -404,6 +488,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 const useLite = userForcedLiteRef.current ||
                     !preset?.zones?.length ||
                     !preset.zones[0].buffer;
+                const durationSec = contextSeconds(anchor, note.durationSec);
 
                 if (!useLite && player && masterGainRef.current) {
                     // WAF path
@@ -414,7 +499,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             preset,
                             at,
                             note.pitch,
-                            wafNoteDuration(note.durationSec, note.isPercussion),
+                            wafNoteDuration(durationSec, note.isPercussion),
                             note.velocity * 0.5
                         );
                     } catch (e) {
@@ -425,7 +510,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     try {
                         if (note.isPercussion) {
                             fallbackNoiseRef.current?.triggerAttackRelease(
-                                Math.max(0.02, note.durationSec * 0.3),
+                                Math.max(0.02, durationSec * 0.3),
                                 at,
                                 note.velocity * 0.4
                             );
@@ -433,7 +518,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             const noteName = Tone.Frequency(note.pitch, 'midi').toNote();
                             fallbackSynthRef.current.triggerAttackRelease(
                                 noteName,
-                                Math.max(0.05, note.durationSec),
+                                Math.max(0.05, durationSec),
                                 at,
                                 note.velocity * 0.5
                             );
@@ -445,6 +530,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             }
             indices[instKey] = idx;
         });
+        scheduledUntilSecRef.current = Math.max(scheduledUntilSecRef.current, aheadSec);
     };
 
     /* Seek (playing or paused): silence what was queued, re-anchor, and
@@ -452,7 +538,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const seekToTick = (targetTick: number) => {
         cancelQueuedSounds();
         syncPlaybackPosition(targetTick);
-        resetSchedulerIndices(targetTick);
+        resetSchedulerIndices(anchorRef.current.positionSec);
         if (isPlayingRef.current) pumpScheduler();
         else requestAnimationFrame(draw);
     };
@@ -461,12 +547,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const pausePlayback = (): number => {
         const currentSec = getPlaybackSeconds();
         const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
-        playbackPositionSecRef.current = currentSec;
-        playbackStartedAtSecRef.current = Tone.context.currentTime;
+        anchorRef.current = { ...anchorRef.current, positionSec: currentSec, startedAtCtx: Tone.context.currentTime };
         tickRef.current = currentTick;
-        Tone.Transport.pause();
         cancelQueuedSounds();
-        resetSchedulerIndices(currentTick);
+        resetSchedulerIndices(currentSec);
         isPlayingRef.current = false;
         setIsPlaying(false);
         return currentTick;
@@ -479,35 +563,54 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         const isAtEnd = totalDurationRef.current > 0 &&
             (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
         if (isAtEnd) {
-            Tone.Transport.stop();
             tickRef.current = 0;
             if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         }
         syncPlaybackPosition(tickRef.current);
-        resetSchedulerIndices(tickRef.current);
-        Tone.Transport.start();
+        resetSchedulerIndices(anchorRef.current.positionSec);
         isPlayingRef.current = true;
         setIsPlaying(true);
         pumpScheduler();
         return tickRef.current;
     };
 
+    /* ── Set Tempo ──
+       The BPM field sets a rate on the anchor: the file's tempo at the
+       playhead against the number typed in, applied to the whole tempo map.
+       While playing, the anchor is re-cut at the current position so the song
+       does not jump, and what was queued at the old rate is replaced, as on a
+       seek. (It used to set Tone.Transport's bpm, which nothing played from.) */
+    const shownBpm = () => Math.round(bpmAtTick(tickRef.current, tempoMapRef.current) * anchorRef.current.rate);
+
+    const changePlaybackRate = (rate: number) => {
+        const anchor = currentAnchor();
+        if (rate === anchor.rate) return;
+        if (!isPlayingRef.current) {
+            anchorRef.current = { ...anchor, rate };
+            return;
+        }
+        const next = retimeAnchor(anchor, rate, Tone.context.currentTime);
+        cancelQueuedSounds();
+        anchorRef.current = next;
+        scheduledUntilSecRef.current = next.positionSec;
+        resetSchedulerIndices(next.positionSec);
+        pumpScheduler();
+    };
+
     const handleBpmClick = () => {
-        setBpmInput(Math.round(bpmAtTick(tickRef.current, tempoMapRef.current)).toString());
+        setBpmInput(shownBpm().toString());
         setIsEditingBpm(!isEditingBpm);
     };
 
     const applyBpm = () => {
         const v = parseFloat(bpmInput);
         if (!isNaN(v) && v > 0 && v < 500) {
-            Tone.Transport.bpm.value = v;
-        } else {
-            // Revert to current actual BPM if invalid
-            setBpmInput(Math.round(bpmAtTick(tickRef.current, tempoMapRef.current)).toString());
+            changePlaybackRate(rateForBpm(v, bpmAtTick(tickRef.current, tempoMapRef.current)));
         }
+        // Show what is now in force: an invalid entry reverts, and the rate
+        // bounds may have moved a valid one.
+        setBpmInput(shownBpm().toString());
     };
-
-
 
     /* ── Zoom: Ctrl+wheel and two-finger pinch ──
        Both land in applyView, which writes the refs the canvas reads and grows
@@ -632,12 +735,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ratio * 100)}%`;
 
             if (isPlayingRef.current && totalSec > 0 && currentSec >= totalSec + 0.05) {
-                Tone.Transport.pause();
                 cancelQueuedSounds();
-                playbackPositionSecRef.current = totalSec;
-                playbackStartedAtSecRef.current = Tone.context.currentTime;
+                anchorRef.current = { ...anchorRef.current, positionSec: totalSec, startedAtCtx: Tone.context.currentTime };
                 tickRef.current = maxTickRef.current;
-                resetSchedulerIndices(maxTickRef.current);
+                resetSchedulerIndices(totalSec);
                 isPlayingRef.current = false;
                 setIsPlaying(false);
                 onStateChange?.({ tick: maxTickRef.current, isPlaying: false });
@@ -650,7 +751,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             }
         }
         if (tempoRef.current) {
-            const bpm = Math.round(bpmAtTick(tickRef.current, tempoMapRef.current)).toString();
+            const bpm = shownBpm().toString();
             if (tempoRef.current.innerText !== bpm) tempoRef.current.innerText = bpm;
         }
 
@@ -793,12 +894,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     /* ═══════════════════════════════════════════════════════
        INIT  –  load MIDI + instruments
        ═══════════════════════════════════════════════════════ */
-    // The loader is keyed on the file only. It reads the synth settings once,
-    // when it creates the audio nodes; later changes reach those nodes through
-    // the volume and synth-settings effects. Reading them through an event
-    // keeps the loader from restarting (refetching every instrument) on each
-    // slider move.
-    const readSynthSettings = useEffectEvent(() => ({ volume, oscillatorType, adsr }));
+    // The loader is keyed on the file only. It reads the volume once, when it
+    // creates the master gain; later changes reach that node through the
+    // volume effect. Reading it through an event keeps the loader from
+    // restarting (refetching every instrument) on each slider move. The synth
+    // voices take their settings from liteOptionsRef.
+    const readSynthSettings = useEffectEvent(() => ({ volume }));
     useEffect(() => {
         let dead = false;
 
@@ -860,26 +961,21 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 /* Parse with Tone.js Midi */
                 const midi = new Midi(buf);
 
-                Tone.Transport.PPQ = midi.header.ppq;
-
-                const ppq = midi.header.ppq;
-                const tMap = buildTempoMap(
+                // The ppq and tempo map come from the header's own division word:
+                // for an SMPTE file @tonejs/midi leaves ppq undefined, and every
+                // time (and midi.duration) came out NaN (timingBasis).
+                const timing = timingBasis(
+                    readTimeDivision(new Uint8Array(buf, 0, Math.min(buf.byteLength, 14))),
+                    midi.header.ppq,
                     midi.header.tempos.map(t => ({ ticks: t.ticks, bpm: t.bpm })),
-                    ppq
                 );
+                const ppq = timing.ppq;
+                const tMap = buildTempoMap(timing.tempos, ppq);
                 tempoMapRef.current = tMap;
-                Tone.Transport.bpm.value = tMap[0].bpm;
-
-                // Handle tempo map for Tone.Transport (for visual BPM display)
-                tMap.forEach((t) => {
-                    if (t.ticks === 0) return;
-                    Tone.Transport.schedule(() => {
-                        Tone.Transport.bpm.value = t.bpm;
-                    }, t.ticks + "i");
-                });
+                // A new file plays at its own tempo until Set Tempo says otherwise.
+                anchorRef.current = { ...anchorRef.current, rate: 1 };
 
                 ppqRef.current = ppq;
-                totalDurationRef.current = midi.duration;
                 maxTickRef.current = midi.durationTicks;
 
                 const allNotes: MidiNote[] = [];
@@ -1038,7 +1134,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 notesByInstrumentRef.current = byInstrument;
                 maxNoteDurationRef.current = maxDuration;
                 totalDurationRef.current = Math.max(
-                    midi.duration,
+                    ticksToSeconds(midi.durationTicks, tMap, ppq),
                     ...allNotes.map(note => note.startTimeSec + note.durationSec)
                 );
 
@@ -1059,25 +1155,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 // Tone.context.rawContext is the native one.
                 const rawCtx = actx.rawContext as AudioContext;
 
-                // Create fallback Tone.PolySynth (used when WAF instruments fail to load)
-                if (!fallbackSynthRef.current) {
-                    const synthSettings = readSynthSettings();
-                    fallbackSynthRef.current = new Tone.PolySynth(Tone.Synth, {
-                        oscillator: { type: synthSettings.oscillatorType as any },
-                        envelope: synthSettings.adsr,
-                    });
-                    fallbackSynthRef.current.maxPolyphony = 64;
-                    fallbackSynthRef.current.volume.value = 0
-                    fallbackSynthRef.current.toDestination();
-                }
-                if (!fallbackNoiseRef.current) {
-                    fallbackNoiseRef.current = new Tone.NoiseSynth({
-                        noise: { type: 'white' },
-                        envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.05 },
-                    });
-                    fallbackNoiseRef.current.volume.value = -14;
-                    fallbackNoiseRef.current.toDestination();
-                }
+                // Create the fallback Tone voices (used when WAF instruments fail to load)
+                if (!fallbackSynthRef.current || !fallbackNoiseRef.current) resetLiteVoices();
 
                 // With no soundfont host to ask, skip the loads outright. Every
                 // track then falls back to the synth voices below, and the banner
@@ -1132,7 +1211,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 // rather than yanking the song back to the top.
                 if (!isPlayingRef.current) {
                     syncPlaybackPosition(0);
-                    resetSchedulerIndices(0);
+                    resetSchedulerIndices(anchorRef.current.positionSec);
                 }
 
                 setLoading(false);
@@ -1145,30 +1224,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             }
         };
 
-        // Ensure transport is stopped/reset on mount
-        Tone.Transport.stop();
-        Tone.Transport.cancel();
-
         init();
 
         return () => {
             dead = true;
             cancelAnimationFrame(rafRef.current);
-            Tone.Transport.stop();
-            Tone.Transport.cancel();
-
-            cancelQueuedSounds();
-
-            // Dispose fallback synths
-            if (fallbackSynthRef.current) {
-                fallbackSynthRef.current.releaseAll();
-                fallbackSynthRef.current.dispose();
-                fallbackSynthRef.current = null;
-            }
-            if (fallbackNoiseRef.current) {
-                fallbackNoiseRef.current.dispose();
-                fallbackNoiseRef.current = null;
-            }
+            cancelWafQueue();
+            disposeLiteVoices();
         };
     }, [fileUuid, filename, initialData, shareToken, shareSubPath]);
 
@@ -1195,13 +1257,33 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     /* ── Scheduler loop ──
        `pumpScheduler` is re-created every render (it closes over the latest
        refs only, but so does everything in this component); the loop binds
-       once per play state and reaches the current body through this event. */
+       once per play state and reaches the current body through this event.
+
+       Two clocks drive it. The page interval is the tight one, but a hidden
+       tab gets its timers cut to one a second (Chrome does so until the page
+       has made a sound), which is further than the queue reaches: every note
+       was dropped and the song ran on in silence. Tone's context emits `tick`
+       from a Worker, whose timers are not throttled, so the queue keeps up in
+       the background too. Either caller only queues what is not queued yet.
+       Coming back to the front also pumps once, so a catch-up happens before
+       the first frame is drawn. */
     const pumpSchedulerEvent = useEffectEvent(pumpScheduler);
     useEffect(() => {
         if (!isPlaying) return;
-        pumpSchedulerEvent();
-        const interval = setInterval(pumpSchedulerEvent, LOOKAHEAD_MS);
-        return () => clearInterval(interval);
+        const pump = () => pumpSchedulerEvent();
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') pump();
+        };
+        const context = Tone.context;
+        pump();
+        const interval = setInterval(pump, LOOKAHEAD_MS);
+        context.on('tick', pump);
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            clearInterval(interval);
+            context.off('tick', pump);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
     }, [isPlaying]);
 
     /* ── Volume ── */
@@ -1280,7 +1362,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     };
 
     const stopPlay = () => {
-        Tone.Transport.stop();
         isPlayingRef.current = false;
         setIsPlaying(false);
         seekToTick(0); // paused now, so this also repaints
