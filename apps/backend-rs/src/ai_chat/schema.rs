@@ -276,32 +276,25 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     if photo_tools_enabled {
         tools.push(tool_def_schema(
             "photo_search",
-            "写真・動画の統合検索です。query/queries は画像そのもののベクトル・キャプション・OCR・ファイル名の字句索引を同時に引いて順位を統合し、人物、カメラ、場所の部分一致、撮影日時、ラベルで絞り込みます。異なるカテゴリ間は常にANDです。同じカテゴリの複数値は各 *_match の any(OR)/all(AND)で指定します。人物名候補の部分一致解決もこのツール内で行います。一般文書など画像以外のRAG検索には search_rag を使ってください。",
+            "写真・動画の統合検索です。query/queries は画像そのもののベクトル・キャプション・OCR・ファイル名の字句索引を同時に引いて順位を統合し、人物、カメラ、場所の部分一致、撮影日時、種類 (画像・動画) で絞り込みます。異なるカテゴリ間は常にANDです。同じカテゴリの複数値は各 *_match の any(OR)/all(AND)で指定します。人物名候補の部分一致解決もこのツール内で行います。一般文書など画像以外のRAG検索には search_rag を使ってください。",
+            // One name per filter. The handler still reads the old aliases
+            // (person, camera_model, location, from, dir_prefix, ...) so a model
+            // that reaches for one is not refused, but listing them all cost
+            // every request ~100 tokens for nothing (chat-prompt-fixed-overhead-2026-09-29.md).
             object_schema(
                 json!({
                     "query": {"type": "string", "description": "画像内容を探す自然言語。カメラ・人物・場所・日時は専用引数に分ける"},
                     "queries": {"type": "array", "items": {"type": "string"}, "description": "複数の画像内容条件"},
                     "query_match": {"type": "string", "enum": ["any", "all"], "description": "queries内をOR(any)またはAND(all)で照合"},
-                    "person": {"type": "string"},
                     "people": {"type": "array", "items": {"type": "string"}},
-                    "person_name": {"type": "string"},
-                    "person_names": {"type": "array", "items": {"type": "string"}},
                     "people_match": {"type": "string", "enum": ["any", "all"]},
-                    "person_match": {"type": "string", "enum": ["any", "all"]},
-                    "camera": {"type": "string"},
                     "cameras": {"type": "array", "items": {"type": "string"}},
-                    "camera_model": {"type": "string"},
                     "camera_match": {"type": "string", "enum": ["any", "all"]},
-                    "place": {"type": "string"},
                     "places": {"type": "array", "items": {"type": "string"}},
-                    "location": {"type": "string"},
                     "place_match": {"type": "string", "enum": ["any", "all"]},
                     "date_from": {"type": "string"},
                     "date_to": {"type": "string"},
-                    "from": {"type": "string"},
-                    "to": {"type": "string"},
                     "media_type": {"type": "string", "enum": ["image", "video"]},
-                    "dir_prefix": {"type": "string"},
                     "dir_prefixes": {"type": "array", "items": {"type": "string"}},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 80},
                 }),
@@ -538,6 +531,23 @@ pub(super) fn native_tool_schema(tools: &[ToolDef]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler reads the aliases; the schema offers one name per filter,
+    /// and nothing about the labels removed on 2026-09-21.
+    #[test]
+    fn photo_search_offers_one_name_per_filter() {
+        let state = crate::api::test_support::test_state_routed();
+        let tools = base_tool_definitions(&state);
+        let photo = tools.iter().find(|tool| tool.name == "photo_search").expect("photo_search");
+        let properties = photo.parameters["properties"].as_object().expect("properties");
+        for alias in ["person", "person_name", "person_names", "person_match", "camera", "camera_model", "place", "location", "from", "to", "dir_prefix"] {
+            assert!(!properties.contains_key(alias), "{alias}");
+        }
+        for name in ["people", "cameras", "places", "date_from", "date_to", "dir_prefixes", "media_type"] {
+            assert!(properties.contains_key(name), "{name}");
+        }
+        assert!(!photo.description.contains("ラベル"), "{}", photo.description);
+    }
 
     #[test]
     fn write_file_offers_one_location_argument() {

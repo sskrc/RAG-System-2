@@ -5,6 +5,8 @@
 
 **数字は正しい。動かないのは、プロンプトのほぼ全部が固定費だから。**
 
+**2026-09-29**: 無駄だった `photo_search` の別名を外し (7,541 → 7,430 トークン)、小さい窓向けの絞り込みは理由を書いて行わないことにした ([chat-prompt-fixed-overhead-2026-09-29.md](../../plan/done/chat-prompt-fixed-overhead-2026-09-29.md))。
+
 **追記 (2026-09-28)**: 同じ「こんにちは」を dev に送り直すと 7,541 トークン (窓 32,768) だった。09-22 から run_code・メディア・create_directory のツールが増えた分。
 履歴はこれを踏まえ、窓の半分から固定分を引いた残りに入るだけ積むようにした ([ai-chat-multi-session-remaining-2026-09-28.md](../../plan/done/ai-chat-multi-session-remaining-2026-09-28.md))。
 

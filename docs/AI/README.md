@@ -23,12 +23,11 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
-| [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 276 件 (PA-n)。直したものは本文から消す |
-| [chat-prompt-fixed-overhead-2026-09-22.md](research/open/chat-prompt-fixed-overhead-2026-09-22.md) | 「こんにちは」が 5,972 トークンになる、プロンプトの固定費の内訳 |
+| [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 275 件 (PA-n)。直したものは本文から消す |
 | [vision-model-fallback-2026-09-21.md](research/open/vision-model-fallback-2026-09-21.md) | ビジョンモデルのフォールバックの現状 (チャットは行の順送り、RAG index は乗り換えない) |
 
 ### plan/open
 
 | 文書 | 内容 |
 | --- | --- |
-| [project-audit-fixes-remaining-2026-09-28.md](plan/open/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (276 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
+| [project-audit-fixes-remaining-2026-09-28.md](plan/open/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (275 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |

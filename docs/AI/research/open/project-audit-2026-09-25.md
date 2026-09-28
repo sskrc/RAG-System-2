@@ -14,6 +14,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 (別エージェントの検証ではなく、手でコードを読んで確かめた。経緯は [open-plans-review-2026-09-28.md](../done/open-plans-review-2026-09-28.md))。
 2026-09-29 に PA-88 を直して本文から消した。
 同日、写真の索引の PA-305・PA-310〜PA-313 を直して本文から消した。
+同日、PA-308 を直して本文から消した (チャットの固定費の整理と一緒に)。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -25,7 +26,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 103 | 小さな不具合 |
+| low | 102 | 小さな不具合 |
 
 severity の基準:
 
@@ -1390,7 +1391,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 `execute_move_file` が見ているのは、対象自体の `check_writable` (361 行) と移動先の親だけで、移動元の親に書き込めるかは見ていない。Web の rename / batch_move (PA-42) と同じ穴で、81df8a5 の時点から (当時は 43 行) ある。修正方針の段 6 の `authorize_unlink` の入口の一覧にも入っていなかった。
 
-## low (103 件)
+## low (102 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1495,7 +1496,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-302 | [settings-reference.toml:126](../../../../docs/settings-reference.toml#L126) | OIDC_ADMIN_GROUP は『管理者権限を与える Authentik グループ』と説明されるが、アプリの管理者判定は別設定 FS_OIDC_ADMIN_ROLES (既定値は固定の RAG-Admin) で、片方だけ変えると管理者が 1 人もいなくなる |
 | PA-303 | [setup.md:66](../../../../docs/setup.md#L66) | setup.md / README が設定の雛形として示す sssd-config/sssd.conf と authentik-config/bootstrap.yaml はセットアップで使われず、sssd.conf の『証明書検証 demand』の強化も実際の設定 (never) に入っていない |
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
-| PA-308 | [schema.rs:279](../../../../apps/backend-rs/src/ai_chat/schema.rs#L279) | チャットの `photo_search` のツール説明に、2026-09-21 に撤去したラベルの「ラベルで絞り込みます」が残っていて、モデルが無い引数を使おうとする |
 | PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
 ---
 
