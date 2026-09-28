@@ -1,10 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import remarkEmoji from 'remark-emoji';
-import remarkDirective from 'remark-directive';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -17,8 +13,8 @@ import { encode as encodePlantUml } from 'plantuml-encoder';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from './growiRemarkPlugins';
 import type { AlertType } from './growiRemarkPlugins';
+import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
 
@@ -647,7 +643,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
         >
             <ReactMarkdown
                 urlTransform={urlTransform}
-                remarkPlugins={[remarkDirective, remarkGrowiDirectives, remarkGfm, remarkMath, remarkEmoji, remarkGrowiAlerts, remarkGrowiWikiLinks]}
+                remarkPlugins={GROWI_REMARK_PLUGINS}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
                 components={{
                     div({ node, className, children, ...props }) {

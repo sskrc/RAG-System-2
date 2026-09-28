@@ -25,3 +25,25 @@
 
 - `cargo test --lib` 571 件通過 (1 件 ignored)。足したテスト: 場所の引数が 1 つずつであること (`save_and_present_tools_offer_one_location_argument`)、編集の別名の対応が説明にあり、その名前が全部スキーマにあること (`edit_tool_aliases_say_what_they_alias`)。
 - 道具の定義の JSON (テスト用の state の 23 本。`native_tool_schema` を直列化した文字数) は 13,425 → 13,410 文字。引数ごとに説明を足した最初の版は 13,597 文字 (+172) だったので、上の形に直した。dev でチャットを送って測る方法は、共有の dev に会話を作るので使わなかった。
+
+## W-25. CJK の強調が Markdown で閉じない
+
+調査: remaining.md W-25 (直したので本文から消した)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `remark-cjk-friendly` と `remark-cjk-friendly-gfm-strikethrough` (tats-u/markdown-cjk-friendly、MIT、unified 11 用) を remark-gfm の後ろに足した。`**「…」**と`・`**重要です。**次`・`~~「旧説」~~は` が閉じる | `components/Markdown/remarkPipeline.ts`、`package.json` |
+| remark のプラグインの並びを `GROWI_REMARK_PLUGINS` として別の .ts に出し、GrowiMarkdownPreview はそれを使う。テストが同じ並びで描けるようにするため (.tsx からは部品以外を export できない) | `components/Markdown/GrowiMarkdownPreview.tsx` |
+
+Markdown を描くのは GrowiMarkdownPreview の 1 本だけなので、AI チャット・Markdown エディタのプレビュー・ipynb のセルが全部直る。
+
+### どのくらい起きていたか
+
+dev の `ai_chat_messages` を読み取り専用で数えた。回答 (assistant) で `**` を含む 72 件のうち、**22 件 (31%) に閉じない強調があった (36 か所)**。
+数え方: `**…**` の内側の端が約物 (Unicode の P・S) で、外側が文字 (L・N) のもの。例: `**「一般的には東京が首都とされていますが、…」**と` (2026-09-23 に見つけた文そのもの)、`**音声ファイル（MP3）**で`、`**「アニメーションの概念」**を`。
+
+### 確認
+
+- `cjkEmphasis.test.tsx` 5 件 (react-markdown に同じ並びを渡して `renderToStaticMarkup`)。2 つのプラグインを外すと 4 件が落ち、戻すと通る。ASCII の強調・`2 ** 3`・`snake_case_name` は変わらない。
+- vitest 全体 65 ファイル / 948 件、tsc・eslint のエラー 0。
+- dev の実画面: /api/* を CDP で全部模擬し、上の文を含む会話を 1 つ返して AI チャットで開いた (共有の dev の会話は読まない)。`<strong>` が 3 つ (「…」・重要です。・b)、`<del>` が 1 つ、画面に残る `**` は `2 ** 3` の 1 か所だけ。
