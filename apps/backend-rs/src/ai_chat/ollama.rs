@@ -364,8 +364,7 @@ pub(super) async fn ollama_chat_once(
         while let Some(item) = stream.next().await {
             let bytes = item.map_err(|e| e.to_string())?;
             buffer.push_str(&String::from_utf8_lossy(&bytes));
-            loop {
-                let Some(pos) = buffer.find('\n') else { break };
+            while let Some(pos) = buffer.find('\n') {
                 let line = buffer[..pos].trim().to_string();
                 buffer = buffer[pos + 1..].to_string();
                 if line.is_empty() {

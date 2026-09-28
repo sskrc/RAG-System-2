@@ -542,10 +542,13 @@ pub(super) fn load_face_cluster_context(
     .optional()
 }
 
+/// `(asset_id, cluster_id, embedding_model, embedding)` of one face.
+pub(super) type FaceMoveContext = (i64, Option<i64>, Option<String>, Option<Vec<u8>>);
+
 pub(super) fn load_face_move_context(
     conn: &Connection,
     face_id: i64,
-) -> rusqlite::Result<Option<(i64, Option<i64>, Option<String>, Option<Vec<u8>>)>> {
+) -> rusqlite::Result<Option<FaceMoveContext>> {
     conn.query_row(
         r#"
         SELECT asset_id, COALESCE(manual_cluster_id, cluster_id), embedding_model, embedding
@@ -661,7 +664,7 @@ pub(super) fn find_or_create_face_cluster(
         let Some(score) = cosine_similarity(&embedding, &cluster_embedding) else {
             continue;
         };
-        if best.map_or(true, |(_, best_score)| score > best_score) {
+        if best.is_none_or(|(_, best_score)| score > best_score) {
             best = Some((cluster_id, score));
         }
     }

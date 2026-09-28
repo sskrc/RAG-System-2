@@ -7,14 +7,14 @@
 //! extra model step for a difference the server could see. The strategies
 //! here resolve those cases directly, in order of how little they assume:
 //!
-//! 1. `exact`        the bytes as given
-//! 2. `indentation`  same lines once each side's common leading whitespace is
-//!                   removed; the replacement is re-indented to the file's
-//!                   depth (OpenCode leaves it as the model wrote it)
-//! 3. `line_trimmed` every line equal after trimming both ends
-//! 4. `whitespace`   every line equal after collapsing whitespace runs
-//! 5. `anchor`       first and last line equal (trimmed) and the middle lines
-//!                   at least 65% similar on average, for blocks of 3+ lines
+//! 1. `exact`: the bytes as given
+//! 2. `indentation`: same lines once each side's common leading whitespace is
+//!    removed; the replacement is re-indented to the file's depth (OpenCode
+//!    leaves it as the model wrote it)
+//! 3. `line_trimmed`: every line equal after trimming both ends
+//! 4. `whitespace`: every line equal after collapsing whitespace runs
+//! 5. `anchor`: first and last line equal (trimmed) and the middle lines at
+//!    least 65% similar on average, for blocks of 3+ lines
 //!
 //! A strategy that finds nothing hands over to the next; the first one with
 //! a hit decides. Several hits at that level are the caller's ambiguity

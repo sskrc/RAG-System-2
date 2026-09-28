@@ -573,7 +573,7 @@ fn has_oidc_admin_role(claims: &RoleClaims) -> bool {
         .chain(claims.groups.iter())
         .map(|role| role.trim().to_ascii_lowercase())
         .filter(|role| !role.is_empty())
-        .any(|role| expected_roles.iter().any(|expected| *expected == role))
+        .any(|role| expected_roles.contains(&role))
 }
 
 pub async fn callback_handler(

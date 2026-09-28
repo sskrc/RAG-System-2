@@ -87,6 +87,7 @@ impl TaskQueueStore {
     ///   back to `pending` once instead of deleting it — the run in flight may
     ///   have read bytes that are already stale;
     /// - a `failed` row is revived.
+    ///
     /// Before this, every enqueue was a fresh random id and the reconcile pass
     /// stacked up to 4 full re-indexes per file (efficiency-fixes-2026-09-19.md 段 1).
     pub fn enqueue_with_outcome(

@@ -498,7 +498,7 @@ fn fuse_kept(answers: [&Retrieved; 3]) -> Vec<i64> {
         .iter()
         .zip(answers)
         .map(|((name, weight), retrieved)| rank_fusion::Ranking {
-            name: *name,
+            name,
             weight: *weight,
             ids: &retrieved.kept,
         })

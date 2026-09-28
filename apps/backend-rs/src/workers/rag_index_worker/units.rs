@@ -1067,7 +1067,7 @@ pub(super) fn extract_caption_keywords(caption_text: &str) -> Vec<String> {
     };
 
     let mut keywords: Vec<String> = Vec::new();
-    for term in body.split(|ch| matches!(ch, '、' | ',' | '/')) {
+    for term in body.split(['、', ',', '/']) {
         let term = term
             .trim()
             .trim_matches(|ch| matches!(ch, '*' | '`' | '・' | '-' | '。' | '，'))

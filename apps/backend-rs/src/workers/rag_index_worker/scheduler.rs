@@ -171,7 +171,7 @@ pub(super) async fn wait_for_slot(
         }
         tokio::time::sleep(Duration::from_secs(poll_seconds)).await;
         waited += poll_seconds;
-        if waited % 60 == 0 {
+        if waited.is_multiple_of(60) {
             let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
             let _ = backend
                 .heartbeat_tasks(&ids, worker_id, lease_seconds)
@@ -771,7 +771,7 @@ mod tests {
         let local = endpoint("ollama", "http://share-local:11434", "share-gpu1");
         let second_row = endpoint("ollama", "http://share-local:11435", "share-gpu1");
         let remote = endpoint("ollama", "http://share-remote:11434", "share-P40");
-        assert_eq!(claim_share(&[local.clone()], 128), 128);
+        assert_eq!(claim_share(std::slice::from_ref(&local), 128), 128);
         assert_eq!(
             claim_share(&[local.clone(), second_row.clone()], 128),
             128,

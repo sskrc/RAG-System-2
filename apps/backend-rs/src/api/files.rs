@@ -449,7 +449,7 @@ fn looks_like_heif_family_container(bytes: &[u8]) -> bool {
     }
 
     heif_family_brand_matches(&bytes[8..12])
-        || bytes[16..].chunks_exact(4).any(heif_family_brand_matches)
+        || bytes[16..].as_chunks::<4>().0.iter().any(|brand| heif_family_brand_matches(brand))
 }
 
 fn decode_thumbnail_image(
@@ -1298,7 +1298,7 @@ pub async fn list_archive_contents(
                 entries.push(ArchiveEntry {
                     // entry.filename is a PathBuf, convert to String
                     name: entry.filename.to_string_lossy().into_owned(),
-                    size: entry.unpacked_size as u64,
+                    size: entry.unpacked_size,
                     is_dir: entry.is_directory(),
                     last_modified: None,
                 });
@@ -2661,16 +2661,15 @@ pub async fn update_acl(
     }
 
     // Restriction: Owner changes (UID/GID) are ONLY allowed for system admins
-    if (payload.owner_uid.is_some() && payload.owner_uid != Some(inode.owner_uid))
-        || (payload.owner_gid.is_some() && payload.owner_gid != Some(inode.owner_gid))
+    if ((payload.owner_uid.is_some() && payload.owner_uid != Some(inode.owner_uid))
+        || (payload.owner_gid.is_some() && payload.owner_gid != Some(inode.owner_gid)))
+        && !is_admin
     {
-        if !is_admin {
-            return (
-                StatusCode::FORBIDDEN,
-                "Only system administrators can change ownership",
-            )
-                .into_response();
-        }
+        return (
+            StatusCode::FORBIDDEN,
+            "Only system administrators can change ownership",
+        )
+            .into_response();
     }
 
     // Resolve usernames to UIDs
@@ -3597,7 +3596,7 @@ mod relative_reference_tests {
         }
 
         // Past the top there is nowhere to go.
-        let err = resolve(&state, 2, "../../../../x.png").err().expect("no such file");
+        let err = resolve(&state, 2, "../../../../x.png").expect_err("no such file");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 

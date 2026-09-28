@@ -34,7 +34,7 @@ impl PhotoStore {
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
         let status = clean_optional(status);
-        if status.as_deref().map_or(true, |status| status == "pending") {
+        if status.as_deref().is_none_or(|status| status == "pending") {
             prune_invalid_pending_similarity_groups(&conn)?;
             backfill_missing_pending_similarity_groups(&conn, limit.clamp(1, 200) as usize)?;
         }
@@ -384,11 +384,11 @@ pub(super) fn f32_vec_to_blob(values: &[f32]) -> Vec<u8> {
 }
 
 pub(super) fn blob_to_f32_vec(blob: &[u8]) -> Option<Vec<f32>> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         return None;
     }
     Some(
-        blob.chunks_exact(4)
+        blob.as_chunks::<4>().0.iter()
             .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect(),
     )

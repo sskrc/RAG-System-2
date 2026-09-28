@@ -124,7 +124,7 @@ impl Storage {
         }
 
         // Sort by capacity DESC (Use largest available space)
-        group_capacities.sort_by(|a, b| b.1.cmp(&a.1));
+        group_capacities.sort_by_key(|(_, free)| std::cmp::Reverse(*free));
 
         if let Some((best_group, _)) = group_capacities.first() {
             // Return all paths in the best group (Mirroring)
@@ -496,6 +496,7 @@ impl Storage {
             let mut file = match std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
+                .truncate(true)
                 .open(&test_file)
             {
                 Ok(f) => f,
@@ -644,6 +645,7 @@ impl Storage {
         let mut file = match std::fs::OpenOptions::new()
             .write(true)
             .create(true)
+            .truncate(true)
             .open(&test_file)
         {
             Ok(f) => f,

@@ -325,7 +325,7 @@ pub async fn serve_page(
                 .flatten()
                 .and_then(|c| c.default_language)
                 .unwrap_or_else(|| "ja".to_string());
-            let html = build_page_password_html(slug, &orig.path().to_string(), &default_language);
+            let html = build_page_password_html(slug, orig.path(), &default_language);
             return axum::response::Response::builder()
                 .status(StatusCode::UNAUTHORIZED)
                 .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -416,7 +416,7 @@ pub async fn serve_page(
                 )
             })
             .collect();
-        entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        entries.sort_by_key(|a| a.0.to_lowercase());
 
         let path_prefix = if remaining.is_empty() {
             format!("/pages/{}", slug)
@@ -523,7 +523,7 @@ pub async fn verify_public_page(
                 .into_response();
         }
         let provided = payload.password.unwrap_or_default();
-        if !crate::common::util::verify_password(&provided, &hash) {
+        if !crate::common::util::verify_password(&provided, hash) {
             crate::common::util::note_failed_password(&link_key);
             crate::common::util::note_failed_password(&client_key);
             return (StatusCode::UNAUTHORIZED, "Invalid password").into_response();

@@ -24,7 +24,7 @@
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの-6-キュー順次長ポーリング) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#-w-21-細かいもの) ・ [W-22](#w-22-rag-ワーカーの毎周の-claim) ・ [W-23](#w-23-cargolock-の重複バージョン-rand--sha1--hmac) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [W-26](#w-26-入れ子のスクロール領域は従来型スクロールバーのまま) ・ [35](#-35-実機で見ていないフロントの修正) |
 
@@ -171,16 +171,14 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 - 残すなら: 作業ツリー外へ退避する (`sudo mv` で構わない)。ディレクトリ自体が root 所有なので
   どちらにせよ `sudo` が要る
 
-## W-21. 細かいもの
+## [~] W-21. 細かいもの
 
-数値はすべて 2026-09-15 実測。
+clippy の警告は 2026-09-29 に 0 件にし、CI の clippy (`--all-targets -D warnings`) を失敗扱いにした。
+わざと切っている lint (`too_many_arguments`・`result_large_err`) は Cargo.toml の `[lints.clippy]` に理由付きで書いてある。
 
-- **`clippy --all-targets` が 154 警告** (2026-09-15 再測)。内訳上位は
-  `too_many_arguments` 39 / `taken reference of right operand` 12 /
-  `large Err-variant` 7 / `collapsible_if` 6 /
-  `field assignment outside of initializer` 6。CI では潰すまで non-fatal。
-- **`unwrap()` 785 / `expect()` 97** (2026-09-15 再測)。`lock().unwrap()` は 0 なので、
-  ロック取得起因のパニックは無い。残りは大半が `Mutex` 以外。
+**残り**: **`unwrap()` 785 / `expect()` 97** (2026-09-15 実測)。`lock().unwrap()` は 0 なので、
+ロック取得起因のパニックは無い。残りは大半が `Mutex` 以外。数だけを減らす作業はせず、
+監査の PA-28 (VirtualFS の unwrap を洗う) で、要求の経路にあるものから直す。
 
 ## W-22. RAG ワーカーの毎周の claim
 

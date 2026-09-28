@@ -55,6 +55,7 @@ pub struct ClaimRequest {
 /// Upper bound on how long a claim may block. Has to stay comfortably below
 /// the worker's request timeout.
 const MAX_CLAIM_WAIT_SECONDS: u64 = 20;
+const _: () = assert!(MAX_CLAIM_WAIT_SECONDS < 30, "must stay under the worker's 30 s timeout");
 
 /// Fallback re-check interval while a claim waits. Enqueues wake the waiter
 /// through `TaskQueue::claim_or_wait`, so this only bounds how long a missed
@@ -713,6 +714,5 @@ mod tests {
             parse(&format!("{{{base},\"wait_seconds\":9999}}")),
             std::time::Duration::from_secs(MAX_CLAIM_WAIT_SECONDS)
         );
-        assert!(MAX_CLAIM_WAIT_SECONDS < 30, "must stay under the worker's 30 s timeout");
     }
 }

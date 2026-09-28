@@ -272,12 +272,10 @@ async fn coordinate_or_finalize(
                             children.push(child_task(task, "whisper", whisper_extra));
                         }
                     }
-                    Some("audio") => {
-                        if remote_flags.whisper_transcription_enabled {
-                            let mut whisper_extra = extra.clone();
-                            whisper_extra["media"] = json!("audio");
-                            children.push(child_task(task, "whisper", whisper_extra));
-                        }
+                    Some("audio") if remote_flags.whisper_transcription_enabled => {
+                        let mut whisper_extra = extra.clone();
+                        whisper_extra["media"] = json!("audio");
+                        children.push(child_task(task, "whisper", whisper_extra));
                     }
                     _ => {}
                 }
@@ -1044,8 +1042,7 @@ mod tests {
     #[test]
     fn chunk_text_overlap_is_bounded_for_paragraph_per_line_text() {
         // 500 字の段落が 1 行ずつ: 旧実装では 18 チャンク / 3.55 倍に退化していた。
-        let text = std::iter::repeat("あ".repeat(500))
-            .take(20)
+        let text = std::iter::repeat_n("あ".repeat(500), 20)
             .collect::<Vec<_>>()
             .join("\n");
         let chunks = chunk_text(&text, None, 1800, 3);
@@ -1059,8 +1056,7 @@ mod tests {
     #[test]
     fn chunk_text_long_lines_do_not_degenerate_into_one_chunk_per_line() {
         // 900 字/行 × 30 行: 旧実装では 30 チャンク / 3.87 倍。
-        let text = std::iter::repeat("い".repeat(900))
-            .take(30)
+        let text = std::iter::repeat_n("い".repeat(900), 30)
             .collect::<Vec<_>>()
             .join("\n");
         let chunks = chunk_text(&text, None, 1800, 3);
@@ -1093,8 +1089,7 @@ mod tests {
     #[test]
     fn long_transcript_becomes_multiple_units() {
         let line = "こんにちは、これは文字起こしのテスト行です。";
-        let text = std::iter::repeat(line)
-            .take(400)
+        let text = std::iter::repeat_n(line, 400)
             .collect::<Vec<_>>()
             .join("\n");
         let units = build_media_transcript_units_from_text(

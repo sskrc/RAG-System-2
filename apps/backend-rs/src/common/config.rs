@@ -38,8 +38,10 @@ pub const DEFAULT_OPENAI_TEMPERATURE: &str = "0.2";
 
 /// Which API family serves the chat / caption LLM calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum LlmProvider {
     /// Ollama's native API: `/api/chat`, `/api/show`, `/api/pull`, `/api/ps`.
+    #[default]
     Ollama,
     /// OpenAI-compatible `/chat/completions` (see `AI_ENDPOINT_SERVICES`).
     OpenAi,
@@ -375,11 +377,6 @@ pub struct LegacyLlmSettings {
     pub openai_temperature: String,
 }
 
-impl Default for LlmProvider {
-    fn default() -> Self {
-        Self::Ollama
-    }
-}
 
 /// Turn the pre-2026-09-20 shape (one chat model and one vision model per
 /// provider, provider switches) into model rows. Runs only while **no** LLM

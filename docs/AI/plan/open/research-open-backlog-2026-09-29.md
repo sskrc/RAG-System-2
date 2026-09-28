@@ -67,7 +67,7 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 | 段 | 内容 | 件数 | 状態 |
 | --- | --- | --- | --- |
 | A | 記録を今のコードに合わせる | 5 | ✅ 2026-09-29 |
-| B | 小さく独立したもの | 6 | ⬜ |
+| B | 小さく独立したもの | 6 | 🔶 36・W-25・W-21 済み |
 | C | 測ってから決めるもの | 3 | ⬜ |
 | D | 設計の変更 (着手のときに別の plan に切り出す) | 4 | ⬜ |
 | E | 実機での確認 | 7 | ⬜ |
@@ -98,7 +98,7 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
   - yt-dlp の 2 つ: 保存先の引数を 1 つにする。どれにするかは、ハンドラの読み方 (無いフォルダ名はファイル名として読み、拡張子を補う) を見て決め、説明に書く。
   - 検証: 固定費を dev で測る (PA-308 と同じ測り方。今は 7,430 トークン)。増えていないこと。スキーマに別名が無いことと、ハンドラが別名を読むことの単体テスト。
 - [x] ✅ **W-25** (S) CJK の強調。`GrowiMarkdownPreview` の remarkPlugins に `remark-cjk-friendly` を足す (AI チャット・Markdown エディタ・ipynb はどれもこの 1 本を通る)。`**「…」**と` が強調になることを vitest で固定する。gfm の打ち消し線 (`~~`) にも同じ穴があれば、同じ作者の gfm 用のプラグインも足す。 **→ 2026-09-29**: `remark-cjk-friendly` と `remark-cjk-friendly-gfm-strikethrough` (2.3.1) を足し、remark の並びを `remarkPipeline.ts` に出した。dev のチャットの回答 72 件 (`**` を含むもの) のうち 22 件・36 か所が閉じていなかった ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
-- [ ] **W-21** (M) clippy。測り直す → `cargo clippy --fix` で機械的に直せるものを直す → 残り (`too_many_arguments` など) は、直すか、理由を書いて allow する → CI の clippy を fatal にし、ci.yml のコメントを W-21 とファイル名だけに直す。`unwrap()` の数は、監査の段 10 の PA-28 (VirtualFS の unwrap を洗う) に任せ、ここでは数えない。
+- [x] ✅ **W-21** (M) clippy。測り直す → `cargo clippy --fix` で機械的に直せるものを直す → 残り (`too_many_arguments` など) は、直すか、理由を書いて allow する → CI の clippy を fatal にし、ci.yml のコメントを W-21 とファイル名だけに直す。`unwrap()` の数は、監査の段 10 の PA-28 (VirtualFS の unwrap を洗う) に任せ、ここでは数えない。 **→ 2026-09-29**: `clippy --fix` で 44 件、手で 36 件を直し、`too_many_arguments` 41・`result_large_err` 9 は Cargo.toml の `[lints.clippy]` で理由付きで切った。`clippy --all-targets -D warnings` は 0 件で、CI の clippy を失敗扱いにした ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
 - [ ] **W-23** (S) Cargo.lock の重複。直接依存の rand を 0.8 → 0.10 に上げる (`thread_rng` → `rng`、`gen_range` → `random_range`)。sha1・hmac・digest は `cargo tree -d` で親を確かめ、直接依存を上げれば消えるものだけ消す。上流が RC に依存していて消せないものは、理由を書いて残す。
 - [ ] **17** (M) フロントの推移依存の脆弱性。`pnpm audit --prod` を測り直す → `pnpm.overrides` で dompurify (monaco-editor の下) と ws・engine.io (webtorrent の下) を上げる → Monaco と torrent のビューアを CDP で開いて確かめる → 上流待ちだけが残ったら、理由を書く。CI の `continue-on-error` は、0 にできたときだけ外す。
 - [ ] **W-26** (M) 入れ子のスクロール領域 (決めること 5)。モーダルの本文・ビューアのスクロール枠に `.ui-oscroll` と `OverlayScrollbar` を入れる。`overflow: auto / scroll` を書いた要素に `.ui-oscroll` を求めるテストを `styleConventions.test.ts` に足す (例外は直前の行に理由。textarea とアプリが所有しない iframe の中身)。狭い画面と広い画面で撮って確かめる。

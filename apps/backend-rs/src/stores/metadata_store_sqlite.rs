@@ -218,9 +218,11 @@ impl SqliteMetadataStore {
                 let parent_id: Option<i64> = row.get(15)?;
                 let name: Option<String> = row.get(16)?;
                 let link_count: i64 = row.get(17)?;
-                let mut acl = Acl::default();
-                acl.inherit = row.get::<_, i64>(12)? != 0;
-                acl.inherit_owner = row.get::<_, i64>(13)? != 0;
+                let acl = Acl {
+                    inherit: row.get::<_, i64>(12)? != 0,
+                    inherit_owner: row.get::<_, i64>(13)? != 0,
+                    ..Acl::default()
+                };
                 let nlink = if kind == FileKind::Directory {
                     1
                 } else {

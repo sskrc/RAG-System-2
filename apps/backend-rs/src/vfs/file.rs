@@ -383,9 +383,7 @@ impl VirtualFS {
     /// pattern), so the common case costs nothing; only a file that was inline
     /// is read back to see whether the backend materialized it.
     pub(super) fn resolve_open_inline_pattern(&self, ino: u64, before: &Inode) -> Option<u8> {
-        if before.inline_pattern.is_none() {
-            return None;
-        }
+        before.inline_pattern?;
         self.metadata
             .get_inode(ino)
             .ok()
@@ -980,15 +978,14 @@ impl VirtualFS {
                 }
 
                 // Sticky bit check for destination parent
-                if (new_parent.mode & 0o1000) != 0 {
-                    if req.uid() != 0
-                        && req.uid() != new_parent.owner_uid
-                        && req.uid() != existing_inode.owner_uid
-                        && !self.is_admin_uid(req.uid())
-                    {
-                        reply.error(libc::EPERM);
-                        return;
-                    }
+                if (new_parent.mode & 0o1000) != 0
+                    && req.uid() != 0
+                    && req.uid() != new_parent.owner_uid
+                    && req.uid() != existing_inode.owner_uid
+                    && !self.is_admin_uid(req.uid())
+                {
+                    reply.error(libc::EPERM);
+                    return;
                 }
 
                 // Replace the existing target. Announce it exactly like

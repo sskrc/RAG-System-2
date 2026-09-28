@@ -1967,7 +1967,7 @@ pub async fn start_photo_index_worker(
                 }
                 sleep(Duration::from_secs(2)).await;
                 waited += 2;
-                if waited % 60 == 0 {
+                if waited.is_multiple_of(60) {
                     let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
                     let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
                 }

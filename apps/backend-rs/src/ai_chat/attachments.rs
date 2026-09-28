@@ -22,9 +22,7 @@ pub(super) fn is_document_attachment(att: &ChatAttachment) -> bool {
 }
 
 pub(super) fn parse_data_url(data_url: &str) -> Option<(String, Vec<u8>)> {
-    let mut split = data_url.splitn(2, ',');
-    let meta = split.next()?;
-    let data = split.next()?;
+    let (meta, data) = data_url.split_once(',')?;
     let mime = meta
         .trim_start_matches("data:")
         .split(';')
@@ -110,9 +108,7 @@ pub(super) async fn prepare_attachment_context(
         }
 
         let payload = att
-            .content
-            .as_ref()
-            .map(|s| s.as_str())
+            .content.as_deref()
             .or(att.data.as_deref())
             .or(att.data_url.as_deref());
         let Some(payload) = payload else { continue };

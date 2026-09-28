@@ -596,7 +596,7 @@ fn localized_unit_type_label(unit_type: &str) -> String {
         "image_ocr" => "画像OCR",
         "text_chunk" => "本文チャンク",
         "media_transcript" => "文字起こし",
-        other if other.is_empty() => "ユニット",
+        "" => "ユニット",
         other => other,
     }
     .to_string()
@@ -632,7 +632,7 @@ fn localized_search_role_label(payload: &Map<String, Value>) -> String {
         "text" => "本文",
         "text_chunk" => "本文チャンク",
         "transcript" => "文字起こし",
-        other if other.is_empty() => "本文",
+        "" => "本文",
         other => other,
     }
     .to_string()
@@ -709,7 +709,7 @@ fn resolve_current_projection(
     };
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
         .ok()
-        .and_then(|value| if value.is_empty() { None } else { Some(value) });
+        .filter(|value| !value.is_empty());
     (filename, path)
 }
 

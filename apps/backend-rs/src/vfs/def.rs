@@ -203,7 +203,7 @@ impl VirtualFS {
         };
         if self.audit_tx.try_send(entry).is_err() {
             let dropped = self.audit_dropped.fetch_add(1, Ordering::Relaxed) + 1;
-            if dropped == 1 || dropped % 10_000 == 0 {
+            if dropped == 1 || dropped.is_multiple_of(10_000) {
                 tracing::warn!(
                     "audit queue full; {} FUSE audit entries dropped so far",
                     dropped
@@ -305,7 +305,7 @@ impl VirtualFS {
         FileAttr {
             ino,
             size: inode.size,
-            blocks: (inode.size + 511) / 512,
+            blocks: inode.size.div_ceil(512),
             atime: inode.atime,
             mtime: inode.mtime,
             ctime: inode.ctime,
@@ -633,8 +633,10 @@ mod tests {
 
     #[test]
     fn test_acl_inheritance() {
-        let mut parent_acl = Acl::default();
-        parent_acl.inherit = true;
+        let mut parent_acl = Acl {
+            inherit: true,
+            ..Acl::default()
+        };
         parent_acl
             .entries
             .insert("1001".to_string(), vec![Permission::Read]);
@@ -681,8 +683,10 @@ mod tests {
 
     #[test]
     fn test_acl_inheritance_wildcard() {
-        let mut parent_acl = Acl::default();
-        parent_acl.inherit = true;
+        let mut parent_acl = Acl {
+            inherit: true,
+            ..Acl::default()
+        };
         parent_acl
             .entries
             .insert("*".to_string(), vec![Permission::Read, Permission::Write]);

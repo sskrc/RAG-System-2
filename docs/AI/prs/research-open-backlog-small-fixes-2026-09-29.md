@@ -47,3 +47,35 @@ dev の `ai_chat_messages` を読み取り専用で数えた。回答 (assistant
 - `cjkEmphasis.test.tsx` 5 件 (react-markdown に同じ並びを渡して `renderToStaticMarkup`)。2 つのプラグインを外すと 4 件が落ち、戻すと通る。ASCII の強調・`2 ** 3`・`snake_case_name` は変わらない。
 - vitest 全体 65 ファイル / 948 件、tsc・eslint のエラー 0。
 - dev の実画面: /api/* を CDP で全部模擬し、上の文を含む会話を 1 つ返して AI チャットで開いた (共有の dev の会話は読まない)。`<strong>` が 3 つ (「…」・重要です。・b)、`<del>` が 1 つ、画面に残る `**` は `2 ** 3` の 1 か所だけ。
+
+## W-21. clippy の警告を 0 にし、CI で失敗扱いにする
+
+調査: remaining.md W-21 (clippy の部分を消した。`unwrap()` の数は残る)。
+
+2026-09-29 に測り直すと、`cargo clippy --all-targets` の警告は 130 件 (場所の重複を除く)。
+
+| 何をしたか | 件数 |
+| --- | --- |
+| `cargo clippy --fix` (機械的に直せるもの)。1 回目は、`chunks_exact(4)` → `as_chunks::<4>()` の書き換えが型の合わない関数を渡してコンパイルできず、全部が巻き戻った。その 1 か所を手で直してから通した | 44 |
+| 手で直した: 引数の説明の字下げ、`Default::default()` の後の代入 → 構造体の初期化子、`sort_by` → `sort_by_key(Reverse)`、定数の `assert!` → `const _: () = assert!`、同じ中身の `if` の枝、`match` 1 本 → `if` / `if let`、`if let Err(_)` → `.is_err()`、`create(true)` に `truncate(true)`、複雑な型に名前 (`FaceMoveContext`・`FrameVector`・`SearchTextRow`・`NamedInodes`・`CachedQueryVector`) ほか | 36 |
+| `Cargo.toml` の `[lints.clippy]` で切った: `too_many_arguments` (41。うち 7 は fuser の `Filesystem` の trait が決める引数)、`result_large_err` (9。Err は handler がそのまま返す axum の `Response`) | 50 |
+
+CI (`.github/workflows/ci.yml`) の clippy は `--all-targets --no-deps --locked -- -D warnings` にして、`continue-on-error` を外した。
+コメントが指していた `remaining.md 30` (無い番号) と `docs/problem/` (古いパス) も直した。
+
+### `--fix` の書き換えで見直したもの
+
+- **`collapsible_match` は、腕の中の `if` を match の guard に移す。** `FsEvent::FileDeleted { .. } if queue_tx.send(..).await.is_err() => { break }` のように、送信 (副作用のある `.await`) が guard に入った。後ろの腕が `_ => {}` なので動きは同じだが、guard が送るのは読み違えやすいので、送った結果を変数に受けてから `if` で見る形に戻した (`photo_event_worker.rs`)。`Some("audio") if whisper_enabled` のほうは guard がただの bool なのでそのまま使った。
+- `collapsible_if` で結合した条件は、どれも `else` の無い入れ子だったので同じ意味。`{` の位置と字下げだけ rustfmt の形に直した (`cargo fmt` はリポジトリ全体がまだ整形されていないので、ファイル単位でも当てていない)。
+- `is_multiple_of` (Rust 1.87) と `as_chunks` (1.88) は、依存がすでに 1.93 を要るので、要る版を上げない (監査の PA-314)。
+
+### 確認
+
+- `cargo clippy --all-targets --no-deps --locked -- -D warnings` が 0 件で通る。
+- `cargo test --lib` 571 件通過、`cargo check --bins` 通過。
+- dev の release ビルドと `rag-backend`・`rag-index-worker` の再起動。起動のログに error / panic は無い。
+- VFS の回帰確認 (remaining.md の手順に xattr と rename を足したもの): git clone OK、create → unlink 300 回で EIO 0・p99 10.5 ms、`user.*` の set / get / remove、ディレクトリ内の rename。
+
+### 気づいたこと
+
+- セットアップは既存の Rust を上げない (`install_rust` は cargo があれば何もしない)。依存は 1.93 を要るので、古いホストでは再セットアップのビルドが止まる。同じ日に別のセッションも見つけて、監査の PA-314 (段 18) として足してある。

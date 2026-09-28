@@ -140,8 +140,12 @@ fn query_cache() -> &'static parking_lot::Mutex<QueryVectorCache> {
 struct QueryVectorCache {
     capacity: usize,
     clock: u64,
-    entries: HashMap<(String, String), (u64, (String, Vec<f32>))>,
+    /// `(model, text)` → (last use, cached value).
+    entries: HashMap<(String, String), (u64, CachedQueryVector)>,
 }
+
+/// What [`QueryVectorCache`] hands back for one query.
+type CachedQueryVector = (String, Vec<f32>);
 
 impl QueryVectorCache {
     fn new(capacity: usize) -> Self {
@@ -152,7 +156,7 @@ impl QueryVectorCache {
         }
     }
 
-    fn get(&mut self, key: &(String, String)) -> Option<(String, Vec<f32>)> {
+    fn get(&mut self, key: &(String, String)) -> Option<CachedQueryVector> {
         self.clock += 1;
         let clock = self.clock;
         self.entries.get_mut(key).map(|(used, value)| {
@@ -161,7 +165,7 @@ impl QueryVectorCache {
         })
     }
 
-    fn insert(&mut self, key: (String, String), value: (String, Vec<f32>)) {
+    fn insert(&mut self, key: (String, String), value: CachedQueryVector) {
         self.clock += 1;
         if !self.entries.contains_key(&key) && self.entries.len() >= self.capacity {
             if let Some(oldest) = self

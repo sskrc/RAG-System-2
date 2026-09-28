@@ -437,8 +437,7 @@ pub async fn get_rich_metadata(
             Ok(Some(metadata)) => metadata
                 .raw_metadata
                 .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-                .map(|raw_json| merge_rich_metadata(Some(raw_json), stored_rich_metadata.clone()))
-                .flatten()
+                .and_then(|raw_json| merge_rich_metadata(Some(raw_json), stored_rich_metadata.clone()))
                 .map(|json| (StatusCode::OK, Json(json)).into_response())
                 .or_else(|| {
                     stored_rich_metadata
@@ -459,10 +458,10 @@ pub async fn get_rich_metadata(
     if let Some(meta_str) = &stored {
         if let Ok(json) = serde_json::from_str::<Value>(meta_str) {
             // Special check for Gerber: if it has archive_type="gerber" but NO gerber_files, it's incomplete
-            if json.get("archive_type").and_then(|v| v.as_str()) == Some("gerber") {
-                if json.get("gerber_files").is_none() {
-                    needs_reextract = true;
-                }
+            if json.get("archive_type").and_then(|v| v.as_str()) == Some("gerber")
+                && json.get("gerber_files").is_none()
+            {
+                needs_reextract = true;
             }
 
             if !needs_reextract {
@@ -529,6 +528,86 @@ pub async fn get_transcription(
     load_transcription_payload(&state, &uuid)
         .map(|payload| (StatusCode::OK, Json(payload)).into_response())
         .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response())
+}
+
+pub async fn get_media_metadata(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(inode)) if check_visible(&state, &inode, uid) => inode,
+        Ok(_) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+
+    // This normalized API intentionally omits raw_metadata. Callers that need
+    // the original ExifTool/ffprobe JSON use /metadata/rich, while filters and
+    // RAG context use this stable schema.
+    match ensure_media_metadata(
+        state.media_metadata_store.as_ref(),
+        state.metadata.as_ref(),
+        &state.storage,
+        &inode,
+    )
+    .await
+    {
+        Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Media metadata not available").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+pub async fn search_media_metadata(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<SearchMediaMetadataRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let requested_limit = payload.limit.unwrap_or(20).clamp(1, 320);
+    let records = match state.media_metadata_store.search(
+        state.metadata.as_ref(),
+        MediaMetadataQuery {
+            q: payload.query,
+            file_uuids: payload.file_uuids,
+            media_type: payload.media_type,
+            camera: payload.camera,
+            cameras: payload.cameras,
+            camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
+            place: payload.place,
+            places: payload.places,
+            place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
+            date_from: payload.date_from,
+            date_to: payload.date_to,
+            dir_prefixes: payload.dir_prefixes,
+            // Fetch extra candidates because ACL filtering happens through the
+            // filesystem metadata abstraction, not inside this auxiliary DB.
+            limit: (requested_limit * 4).min(320),
+            offset: payload.offset.unwrap_or(0),
+        },
+    ) {
+        Ok(records) => records,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+
+    let assets = records
+        .into_iter()
+        .filter(|record| {
+            state
+                .metadata
+                .get_inode(record.ino)
+                .ok()
+                .flatten()
+                .is_some_and(|inode| check_visible(&state, &inode, uid))
+        })
+        .take(requested_limit as usize)
+        .collect();
+    (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response()
 }
 
 #[cfg(test)]
@@ -644,84 +723,4 @@ mod tests {
         assert_eq!(extracted["text"], "hello");
         assert!(extracted.get("ocr").is_none());
     }
-}
-
-pub async fn get_media_metadata(
-    headers: axum::http::HeaderMap,
-    Path(uuid): Path<String>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(inode)) if check_visible(&state, &inode, uid) => inode,
-        Ok(_) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
-        }
-    };
-
-    // This normalized API intentionally omits raw_metadata. Callers that need
-    // the original ExifTool/ffprobe JSON use /metadata/rich, while filters and
-    // RAG context use this stable schema.
-    match ensure_media_metadata(
-        state.media_metadata_store.as_ref(),
-        state.metadata.as_ref(),
-        &state.storage,
-        &inode,
-    )
-    .await
-    {
-        Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "Media metadata not available").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
-    }
-}
-
-pub async fn search_media_metadata(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<SearchMediaMetadataRequest>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let requested_limit = payload.limit.unwrap_or(20).clamp(1, 320);
-    let records = match state.media_metadata_store.search(
-        state.metadata.as_ref(),
-        MediaMetadataQuery {
-            q: payload.query,
-            file_uuids: payload.file_uuids,
-            media_type: payload.media_type,
-            camera: payload.camera,
-            cameras: payload.cameras,
-            camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
-            place: payload.place,
-            places: payload.places,
-            place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
-            date_from: payload.date_from,
-            date_to: payload.date_to,
-            dir_prefixes: payload.dir_prefixes,
-            // Fetch extra candidates because ACL filtering happens through the
-            // filesystem metadata abstraction, not inside this auxiliary DB.
-            limit: (requested_limit * 4).min(320),
-            offset: payload.offset.unwrap_or(0),
-        },
-    ) {
-        Ok(records) => records,
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
-        }
-    };
-
-    let assets = records
-        .into_iter()
-        .filter(|record| {
-            state
-                .metadata
-                .get_inode(record.ino)
-                .ok()
-                .flatten()
-                .is_some_and(|inode| check_visible(&state, &inode, uid))
-        })
-        .take(requested_limit as usize)
-        .collect();
-    (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response()
 }

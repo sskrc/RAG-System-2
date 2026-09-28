@@ -235,7 +235,8 @@ impl GoogleDriveBackend {
 
         let created = parse_google_time(file.created_time.as_deref());
         let modified = parse_google_time(file.modified_time.as_deref());
-        let inode = Inode {
+
+        Inode {
             id: ino,
             parent_id,
             name: file.name,
@@ -265,9 +266,7 @@ impl GoogleDriveBackend {
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(StorageMode::GoogleDrive),
-        };
-
-        inode
+        }
     }
 
     fn list_entries(&self, parent: u64) -> Result<Vec<crate::common::metadata::DirEntry>, BoxError> {
@@ -1061,7 +1060,7 @@ impl GoogleDriveFile {
         self.file.sync_all()?;
         self.client
             .upload_media_from_path(&self.drive_id, &self.path)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         self.dirty = false;
         Ok(())
     }

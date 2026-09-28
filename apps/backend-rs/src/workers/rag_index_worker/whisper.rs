@@ -33,6 +33,7 @@ pub(super) async fn persist_whisper_run_log(
     let mut file = match fs::OpenOptions::new()
         .create(true)
         .write(true)
+        .truncate(true)
         .open(&log_path)
         .await
     {
@@ -261,9 +262,7 @@ impl WhisperRuntime {
             if !server_bin.is_file() {
                 continue;
             }
-            let Some(port) = pick_free_port() else {
-                return None;
-            };
+            let port = pick_free_port()?;
             let mut command = Command::new(&server_bin);
             command.args([
                 "-m",

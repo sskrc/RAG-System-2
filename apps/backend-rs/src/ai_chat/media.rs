@@ -292,7 +292,7 @@ pub(super) fn parse_clock(value: &Value) -> Option<f64> {
 fn parse_clock_text(text: &str) -> Option<f64> {
     let text = text
         .trim()
-        .trim_end_matches(|ch| ch == 's' || ch == '秒')
+        .trim_end_matches(['s', '秒'])
         .trim();
     if text.is_empty() {
         return None;
@@ -326,7 +326,7 @@ fn timestamps_from_args(args: &Value) -> Vec<f64> {
         Value::Array(items) => items.iter().filter_map(parse_clock).collect(),
         Value::String(text) => text
             .split([',', '、', ' '])
-            .filter_map(|piece| parse_clock_text(piece))
+            .filter_map(parse_clock_text)
             .collect(),
         other => parse_clock(other).into_iter().collect(),
     }
@@ -786,7 +786,7 @@ pub(super) fn render_transcript(
     let in_range: Vec<usize> = chunks
         .iter()
         .enumerate()
-        .filter(|(_, chunk)| chunk.end > start && end.map_or(true, |end| chunk.start < end))
+        .filter(|(_, chunk)| chunk.end > start && end.is_none_or(|end| chunk.start < end))
         .map(|(index, _)| index)
         .collect();
     let selected: Vec<usize> = match query.map(str::trim).filter(|query| !query.is_empty()) {
@@ -1137,7 +1137,7 @@ async fn moments_matching_query(
     let scored: Vec<(f64, f32)> = frames
         .iter()
         .map(|(frame_ms, vector)| (*frame_ms as f64 / 1000.0, cosine(&query_vector, vector)))
-        .filter(|(seconds, _)| *seconds >= start && end.map_or(true, |end| *seconds < end))
+        .filter(|(seconds, _)| *seconds >= start && end.is_none_or(|end| *seconds < end))
         .collect();
     if scored.is_empty() {
         return Err(format!("指定の範囲に索引済みの場面がありません。{fallback}"));

@@ -38,7 +38,8 @@ pub fn thin_by_rate(timestamps_ms: &[i64], max_fps: f64) -> Vec<usize> {
     if timestamps_ms.is_empty() {
         return Vec::new();
     }
-    if !(max_fps > 0.0) {
+    // NaN disables the thinning too.
+    if max_fps.is_nan() || max_fps <= 0.0 {
         return (0..timestamps_ms.len()).collect();
     }
     let min_gap_ms = (1000.0 / max_fps).round() as i64;
@@ -151,7 +152,7 @@ pub fn caption_timestamps(
             (next - start, *index)
         })
         .collect();
-    ranked.sort_by(|left, right| right.0.cmp(&left.0));
+    ranked.sort_by_key(|(gap, _)| std::cmp::Reverse(*gap));
     ranked.truncate(max);
     let mut kept: Vec<i64> = ranked.into_iter().map(|(_, index)| frames[index].0).collect();
     kept.sort_unstable();

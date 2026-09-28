@@ -1,5 +1,5 @@
-# 最小の CI (docs/problem/remaining.md 30)。
-# - backend : cargo build --locked / cargo test --lib / cargo clippy (警告 156 件を潰すまで non-fatal)
+# 最小の CI。
+# - backend : cargo test --lib / cargo check --bins / cargo clippy --all-targets -D warnings (remaining.md W-21 で 0 件にした)
 # - frontend: pnpm lint / pnpm test / tsc -b
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
@@ -47,10 +47,9 @@ jobs:
         # テストが lib をコンパイルするので、bin 4 本のラッパだけ型検査する
         # (以前は cargo build で lib をもう一度コンパイルしていた)。
         run: cargo check --bins --locked
-      - name: cargo clippy (non-fatal)
-        # 既存の警告 156 件 (remaining.md 30) を解消するまでは失敗にしない。
-        continue-on-error: true
-        run: cargo clippy --no-deps --locked -- -D warnings
+      - name: cargo clippy
+        # 警告は 0 件 (remaining.md W-21)。わざと切っている lint は Cargo.toml の [lints.clippy] に理由付きで書く。
+        run: cargo clippy --all-targets --no-deps --locked -- -D warnings
 
   frontend:
     name: frontend (pnpm)

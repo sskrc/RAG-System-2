@@ -163,10 +163,8 @@ impl Inode {
         }
 
         // Owner Visibility
-        if self.owner_uid == uid {
-            if (self.mode & 0o400) != 0 {
-                return true;
-            }
+        if self.owner_uid == uid && (self.mode & 0o400) != 0 {
+            return true;
         }
 
         if let Some(perms) = self.acl.entries.get(&uid.to_string()) {

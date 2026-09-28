@@ -298,7 +298,7 @@ fn request_charset(headers: Option<&HeaderMap>) -> Option<String> {
 }
 
 fn decode_utf16_body(body: &[u8], big_endian: bool) -> Result<String, DavError> {
-    if body.len() % 2 != 0 {
+    if !body.len().is_multiple_of(2) {
         return Err(DavError::new(
             StatusCode::BAD_REQUEST,
             "Request body is not valid UTF-16 XML",
@@ -306,7 +306,7 @@ fn decode_utf16_body(body: &[u8], big_endian: bool) -> Result<String, DavError> 
     }
 
     let units = body
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|chunk| {
             if big_endian {
                 u16::from_be_bytes([chunk[0], chunk[1]])
@@ -1147,9 +1147,7 @@ fn available_properties_for_inode(inode: &Inode) -> HashMap<DavQName, PropertyVa
 
 fn live_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
     let mut props = Vec::new();
-    let display_name = if inode.parent_id == 0 && inode.name == "." {
-        "/".to_string()
-    } else if inode.name.is_empty() {
+    let display_name = if (inode.parent_id == 0 && inode.name == ".") || inode.name.is_empty() {
         "/".to_string()
     } else {
         inode.name.clone()
@@ -1611,19 +1609,16 @@ async fn handle_delete(
         return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
     }
 
-    match inode.kind {
-        FileKind::Directory => {
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::DirectoryDeleted {
-                    ino: inode.id,
-                    parent_ino: inode.parent_id,
-                    name: inode.name.clone(),
-                });
-        }
-        // File targets: delete_recursive already emitted FileDeleted (with
-        // uuid) for every deleted file.
-        _ => {}
+    // File targets: delete_recursive already emitted FileDeleted (with uuid)
+    // for every deleted file.
+    if inode.kind == FileKind::Directory {
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::DirectoryDeleted {
+                ino: inode.id,
+                parent_ino: inode.parent_id,
+                name: inode.name.clone(),
+            });
     }
 
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {

@@ -538,7 +538,7 @@ async fn search_units_boolean(
     // more units than the final top_k. Qdrant is asked for a bounded multiple
     // of that instead of the default profile's top_k*10 (800 points per
     // variant per query, of which top_k files survived).
-    let candidate_top_k = top_k.saturating_mul(4).max(80).min(320);
+    let candidate_top_k = top_k.saturating_mul(4).clamp(80, 320);
     let candidate_limit = boolean_candidate_limit(candidate_top_k);
     let mut results = Vec::new();
     for query in &normalized_queries {
@@ -1379,7 +1379,7 @@ fn build_search_variants(query_text: &str) -> Vec<String> {
     }
     if base.contains('/') || base.contains('\\') {
         let tail = base
-            .rsplit(|ch| matches!(ch, '/' | '\\'))
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or("");
         if !tail.is_empty() {

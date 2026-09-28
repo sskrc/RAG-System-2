@@ -347,7 +347,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         .cloned();
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
-            .or_else(|| native_binaries::resolve_llama_embedding_binary())
+            .or_else(native_binaries::resolve_llama_embedding_binary)
     } else {
         native_binaries::resolve_llama_embedding_binary()
     };

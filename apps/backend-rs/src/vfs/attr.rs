@@ -23,58 +23,56 @@ impl VirtualFS {
             }
         };
 
-        match self.metadata.get_inode(parent) {
-            Ok(Some(parent_inode)) => {
-                if parent_inode.kind != FileKind::Directory {
-                    reply.error(ENOTDIR);
+        // Ok(None) or Err falls through to the final error.
+        if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
+            if parent_inode.kind != FileKind::Directory {
+                reply.error(ENOTDIR);
+                return;
+            }
+
+            // Parent directory Execute (Search) permission check
+            if !self.check_acl(
+                &parent_inode,
+                req.uid(),
+                crate::common::inode::Permission::Execute,
+            ) {
+                // Ghost Traversal: If parent is visible (due to children), allow lookup to proceed
+                if !self.is_visible(&parent_inode, req.uid(), req.gid()) {
+                    reply.error(ENOENT);
                     return;
                 }
+            }
 
-                // Parent directory Execute (Search) permission check
-                if !self.check_acl(
-                    &parent_inode,
-                    req.uid(),
-                    crate::common::inode::Permission::Execute,
-                ) {
-                    // Ghost Traversal: If parent is visible (due to children), allow lookup to proceed
-                    if !self.is_visible(&parent_inode, req.uid(), req.gid()) {
-                        reply.error(ENOENT);
-                        return;
-                    }
-                }
+            if name_str == "." {
+                let attr = Self::file_attr(parent, &parent_inode);
+                reply.entry(&ttl(), &attr, 0);
+                return;
+            }
 
-                if name_str == "." {
-                    let attr = Self::file_attr(parent, &parent_inode);
+            if name_str == ".." {
+                if let Ok(Some(parent_of_parent_inode)) =
+                    self.metadata.get_inode(parent_inode.parent_id)
+                {
+                    let attr = Self::file_attr(parent_inode.parent_id, &parent_of_parent_inode);
                     reply.entry(&ttl(), &attr, 0);
                     return;
+                } else {
+                    reply.error(ENOENT);
+                    return;
                 }
+            }
 
-                if name_str == ".." {
-                    if let Ok(Some(parent_of_parent_inode)) =
-                        self.metadata.get_inode(parent_inode.parent_id)
-                    {
-                        let attr = Self::file_attr(parent_inode.parent_id, &parent_of_parent_inode);
+            if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
+                self.flush_pending_size_for_ino(child_ino);
+                if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
+                    // Visibility Check
+                    if self.is_visible(&child_inode, req.uid(), req.gid()) {
+                        let attr = Self::file_attr(child_ino, &child_inode);
                         reply.entry(&ttl(), &attr, 0);
                         return;
-                    } else {
-                        reply.error(ENOENT);
-                        return;
-                    }
-                }
-
-                if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
-                    self.flush_pending_size_for_ino(child_ino);
-                    if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
-                        // Visibility Check
-                        if self.is_visible(&child_inode, req.uid(), req.gid()) {
-                            let attr = Self::file_attr(child_ino, &child_inode);
-                            reply.entry(&ttl(), &attr, 0);
-                            return;
-                        }
                     }
                 }
             }
-            _ => {} // Handle other cases (Ok(None) or Err) by falling through to the final error
         }
         // If parent not found, or child not found, or child not visible:
         reply.error(ENOENT);
@@ -240,18 +238,19 @@ impl VirtualFS {
             }
 
             // 基本的に所有者のみが chmod/chown/utimens 可能 (システム管理者は Root)
-            if req.uid() != 0 && req.uid() != inode.owner_uid && !self.is_admin_uid(req.uid()) {
-                if mode.is_some()
+            if req.uid() != 0
+                && req.uid() != inode.owner_uid
+                && !self.is_admin_uid(req.uid())
+                && (mode.is_some()
                     || uid.is_some()
                     || gid.is_some()
                     || atime.is_some()
                     || mtime.is_some()
                     || crtime.is_some()
-                    || flags.is_some()
-                {
-                    reply.error(EPERM);
-                    return;
-                }
+                    || flags.is_some())
+            {
+                reply.error(EPERM);
+                return;
             }
 
             // Truncate (size 変更) の場合は W 権限が必要

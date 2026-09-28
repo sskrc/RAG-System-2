@@ -29,6 +29,24 @@ pub struct ClipPublishRow {
 /// caption/OCR vectors, which have no such limit.
 const SEARCH_TEXT_LIMIT: usize = 4_000;
 
+/// `(frame_ms, embedding)` of one moment of a video.
+pub type FrameVector = (i64, Vec<f32>);
+
+/// The `photo_asset_view` columns [`PhotoStore::search_text_for_asset`] reads:
+/// filename, virtual_path, place_label, full_address, postal_code,
+/// camera_make, camera_model, lens_model, file_uuid.
+type SearchTextRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
 impl PhotoStore {
     // ---------------------------------------------------------------- vectors
 
@@ -110,7 +128,7 @@ impl PhotoStore {
     pub fn clip_publish_frames(
         &self,
         ino: i64,
-    ) -> Result<Vec<(i64, Vec<f32>)>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<FrameVector>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT frame_ms, embedding FROM photo_asset_frames WHERE ino = ?1 ORDER BY frame_ms",
@@ -185,7 +203,7 @@ impl PhotoStore {
         ino: i64,
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let base: Option<(String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, String)> = conn
+        let base: Option<SearchTextRow> = conn
             .query_row(
                 "SELECT filename, virtual_path, place_label, full_address, postal_code,
                         camera_make, camera_model, lens_model, file_uuid

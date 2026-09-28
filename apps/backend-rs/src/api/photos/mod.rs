@@ -504,7 +504,7 @@ mod tests {
         NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
 
     #[test]
     fn video_previews_use_webm() {

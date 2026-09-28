@@ -951,13 +951,16 @@ fn album_share_id(inode: &crate::common::inode::Inode) -> Option<i64> {
     (inode.id >= ALBUM_SHARE_INODE_BASE).then(|| (inode.id - ALBUM_SHARE_INODE_BASE) as i64)
 }
 
+/// `(name, asset inode)` pairs, in listing order.
+type NamedInodes = Vec<(String, Arc<crate::common::inode::Inode>)>;
+
 /// `(name, asset inode)` for every asset of an album share, with names made
 /// unique the same way a directory listing would.
 fn album_share_entries(
     state: &Arc<ApiState>,
     owner_uid: u32,
     album_id: i64,
-) -> Result<Vec<(String, Arc<crate::common::inode::Inode>)>, (StatusCode, String)> {
+) -> Result<NamedInodes, (StatusCode, String)> {
     let asset_ids = state
         .photo_store
         .list_album_asset_ids(album_id, owner_uid)
@@ -3275,7 +3278,7 @@ pub async fn verify_public_share(
             ));
         }
         let provided = payload.password.unwrap_or_default();
-        if !crate::common::util::verify_password(&provided, &hash) {
+        if !crate::common::util::verify_password(&provided, hash) {
             crate::common::util::note_failed_password(&link_key);
             crate::common::util::note_failed_password(&client_key);
             return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()));
@@ -3370,7 +3373,7 @@ pub async fn get_public_share_content(
                 });
             }
         }
-        return Ok(Json(children).into_response());
+        Ok(Json(children).into_response())
     } else {
         // Serve the file content
         let uuid = inode.file_uuid.clone().ok_or((
@@ -3481,7 +3484,7 @@ pub async fn get_public_share_download(
             axum::http::header::CONTENT_DISPOSITION,
             axum::http::HeaderValue::from_str(&content_disposition).unwrap(),
         );
-        return Ok(response);
+        Ok(response)
     } else {
         if share.photo_album_id.is_some() && inode.id == root_inode.id {
             let mut files_to_zip = Vec::new();
@@ -4094,8 +4097,7 @@ mod public_share_access_tests {
 
         // A name that simply is not in the share is a 404, not a silent root hit.
         let err = resolve_shared_inode(&state, root, Some(&"outside.txt".to_string()), 1000)
-            .err()
-            .expect("a sibling of the share root must not resolve");
+            .expect_err("a sibling of the share root must not resolve");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -4113,14 +4115,12 @@ mod public_share_access_tests {
         // The uuid of a file outside it must not, even though the visitor
         // knows the uuid and the share owner can read the file.
         let err = resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-4", 1000)
-            .err()
-            .expect("a uuid outside the share must not resolve");
+            .expect_err("a uuid outside the share must not resolve");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
 
         // An unknown uuid is a 404 rather than a panic.
         let err = resolve_shared_inode_by_uuid(&state, root, "uuid-does-not-exist", 1000)
-            .err()
-            .expect("unknown uuid must not resolve");
+            .expect_err("unknown uuid must not resolve");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -4234,14 +4234,12 @@ mod public_share_access_tests {
         // A root-absolute reference is refused rather than quietly treated as
         // relative: only the caller knows what its root is.
         let err = resolve_shared_relative(&state, root.clone(), "uuid-5", "/outside.txt", 1000)
-            .err()
-            .expect("an absolute path must not resolve");
+            .expect_err("an absolute path must not resolve");
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
 
         // The share root itself is not a way out either.
         let err = resolve_shared_relative(&state, root, "uuid-4", "outside.txt", 1000)
-            .err()
-            .expect("a base outside the share must not resolve");
+            .expect_err("a base outside the share must not resolve");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
@@ -4254,8 +4252,7 @@ mod public_share_access_tests {
         let file_root = Arc::new((*state.metadata.get_inode(5).unwrap().unwrap()).clone());
 
         let err = resolve_shared_relative(&state, file_root, "uuid-5", "tex/body.png", 1000)
-            .err()
-            .expect("a file share must not resolve relative references");
+            .expect_err("a file share must not resolve relative references");
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
 

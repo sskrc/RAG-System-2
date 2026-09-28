@@ -428,24 +428,21 @@ pub(super) async fn finalize_units(
     // The file may have been deleted while the models were working on it;
     // re-check just before the vectors land so we never leave orphaned
     // points for a file that no longer exists.
-    match backend.resolve_virtual_metadata(file_uuid).await {
-        Ok(None) => {
-            let _ = qdrant.delete_by_uuid(file_uuid).await;
-            log_index_event(
-                backend,
-                "SKIPPED",
-                Some(file_uuid),
-                Some(filename),
-                Some(path),
-                Some(task_id),
-                Some("upsert"),
-                0,
-                Some("file was deleted during indexing; dropping results"),
-            )
-            .await;
-            return true;
-        }
-        Ok(Some(_)) | Err(_) => {}
+    if let Ok(None) = backend.resolve_virtual_metadata(file_uuid).await {
+        let _ = qdrant.delete_by_uuid(file_uuid).await;
+        log_index_event(
+            backend,
+            "SKIPPED",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("upsert"),
+            0,
+            Some("file was deleted during indexing; dropping results"),
+        )
+        .await;
+        return true;
     }
 
     log_index_event(
@@ -730,7 +727,7 @@ pub(super) async fn build_image_modality(
                 .await;
             }
             if media_metadata.is_none() {
-                media_metadata = match backend.get_media_metadata(&file_uuid).await {
+                media_metadata = match backend.get_media_metadata(file_uuid).await {
                     Ok(value) => value,
                     Err(error) => {
                         tracing::warn!(filename, %error, "image metadata fetch failed");
@@ -952,7 +949,7 @@ pub(super) async fn build_media_modality(
     let mut stage = "fetch";
     let units = {
         if media_metadata.is_none() {
-            media_metadata = match backend.get_media_metadata(&file_uuid).await {
+            media_metadata = match backend.get_media_metadata(file_uuid).await {
                 Ok(value) => value,
                 Err(error) => {
                     log_index_event(

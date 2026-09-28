@@ -1491,18 +1491,20 @@ pub(super) async fn media_search_impl(
                 .to_string(),
         );
     }
-    let mut query_struct = crate::stores::media_metadata::MediaMetadataQuery::default();
-    query_struct.q = filters.query_for_store();
-    query_struct.media_type = filters.media_type.clone();
-    query_struct.cameras = filters.cameras.clone();
-    query_struct.camera_match_all = filters.camera_match_all;
-    query_struct.places = filters.places.clone();
-    query_struct.place_match_all = filters.place_match_all;
-    query_struct.date_from = filters.date_from.clone();
-    query_struct.date_to = filters.date_to.clone();
-    query_struct.dir_prefixes = filters.dir_prefixes.clone();
-    query_struct.limit = filters.limit_i64();
-    query_struct.offset = 0;
+    let query_struct = crate::stores::media_metadata::MediaMetadataQuery {
+        q: filters.query_for_store(),
+        media_type: filters.media_type.clone(),
+        cameras: filters.cameras.clone(),
+        camera_match_all: filters.camera_match_all,
+        places: filters.places.clone(),
+        place_match_all: filters.place_match_all,
+        date_from: filters.date_from.clone(),
+        date_to: filters.date_to.clone(),
+        dir_prefixes: filters.dir_prefixes.clone(),
+        limit: filters.limit_i64(),
+        offset: 0,
+        ..Default::default()
+    };
     let records = state
         .media_metadata_store
         .search(state.metadata.as_ref(), query_struct)

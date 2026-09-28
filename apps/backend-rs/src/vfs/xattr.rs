@@ -109,7 +109,7 @@ impl VirtualFS {
 
                     let new_visible = inode.direct_visible_principals();
 
-                    if let Err(_) = self.metadata.save_inode(Arc::new(inode.clone())) {
+                    if self.metadata.save_inode(Arc::new(inode.clone())).is_err() {
                         reply.error(libc::EIO);
                         return;
                     }
@@ -161,7 +161,7 @@ impl VirtualFS {
 
         let parent_ino = inode.parent_id;
         inode.xattrs.insert(name_string, value.to_vec());
-        if let Err(_) = self.metadata.save_inode(Arc::new(inode)) {
+        if self.metadata.save_inode(Arc::new(inode)).is_err() {
             reply.error(libc::EIO);
             return;
         }
@@ -211,7 +211,7 @@ impl VirtualFS {
 
                 let new_visible = inode.direct_visible_principals();
 
-                if let Err(_) = self.metadata.save_inode(Arc::new(inode.clone())) {
+                if self.metadata.save_inode(Arc::new(inode.clone())).is_err() {
                     reply.error(libc::EIO);
                     return;
                 }
@@ -243,7 +243,7 @@ impl VirtualFS {
 
         if inode.xattrs.remove(name_str).is_some() {
             let parent_ino = inode.parent_id;
-            if let Err(_) = self.metadata.save_inode(Arc::new(inode)) {
+            if self.metadata.save_inode(Arc::new(inode)).is_err() {
                 reply.error(libc::EIO);
                 return;
             }

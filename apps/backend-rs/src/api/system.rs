@@ -570,27 +570,27 @@ fn rewrite_collabora_data_host(html: &str, public_socket_origin: &str) -> String
 }
 
 fn should_skip_forwarded_header(name: &header::HeaderName) -> bool {
-    name == &header::HOST
-        || name == &header::CONTENT_LENGTH
-        || name == &header::ACCEPT_ENCODING
-        || name == &header::CONNECTION
-        || name == &header::UPGRADE
+    name == header::HOST
+        || name == header::CONTENT_LENGTH
+        || name == header::ACCEPT_ENCODING
+        || name == header::CONNECTION
+        || name == header::UPGRADE
         // Collabora never uses the app's cookies (WOPI auth travels in
         // access_token), and oversized cookie headers (e.g. Authentik
         // sessions, shared per-host across ports) push the request over
         // coolwsd's header size limit, which makes it hang without replying.
-        || name == &header::COOKIE
+        || name == header::COOKIE
         || name.as_str().starts_with("proxy-")
         || name.as_str().starts_with("x-forwarded-")
 }
 
 fn should_skip_response_header(name: &header::HeaderName) -> bool {
-    name == &header::CONTENT_LENGTH
-        || name == &header::CONTENT_ENCODING
-        || name == &header::TRANSFER_ENCODING
-        || name == &header::ETAG
-        || name == &header::CONTENT_SECURITY_POLICY
-        || name == &header::X_FRAME_OPTIONS
+    name == header::CONTENT_LENGTH
+        || name == header::CONTENT_ENCODING
+        || name == header::TRANSFER_ENCODING
+        || name == header::ETAG
+        || name == header::CONTENT_SECURITY_POLICY
+        || name == header::X_FRAME_OPTIONS
 }
 
 /// Serialized disk-usage tree per uid, plus the per-uid lock that makes the
@@ -776,7 +776,7 @@ fn collapse_extra_children(children: &mut Vec<UsageNode>) {
     if children.len() <= DISK_USAGE_MAX_CHILDREN {
         return;
     }
-    children.sort_unstable_by(|a, b| b.size.cmp(&a.size));
+    children.sort_unstable_by_key(|node| std::cmp::Reverse(node.size));
     let folded = children.split_off(DISK_USAGE_MAX_CHILDREN);
     let size = folded.iter().map(|node| node.size).sum();
     children.push(UsageNode::leaf(

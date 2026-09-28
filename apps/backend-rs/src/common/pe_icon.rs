@@ -514,8 +514,8 @@ mod tests {
         for _ in 0..size * size {
             dib.extend_from_slice(&bgra);
         }
-        let mask_row = ((size + 31) / 32 * 4) as usize;
-        dib.extend(std::iter::repeat(0u8).take(mask_row * size as usize));
+        let mask_row = (size.div_ceil(32) * 4) as usize;
+        dib.extend(std::iter::repeat_n(0u8, mask_row * size as usize));
         dib
     }
 

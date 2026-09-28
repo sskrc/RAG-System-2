@@ -367,7 +367,7 @@ fn create_mcp_client(
     Ok(client_runtime::with_transport_options(
         client_details,
         StreamableTransportOptions {
-            mcp_url: spec.url.clone().into(),
+            mcp_url: spec.url.clone(),
             request_options: mcp_request_options(&spec.headers),
         },
         handler,
@@ -392,9 +392,10 @@ fn mcp_cache_ttl() -> Duration {
 }
 
 fn mcp_transport_options() -> TransportOptions {
-    let mut options = TransportOptions::default();
-    options.timeout = mcp_request_timeout();
-    options
+    TransportOptions {
+        timeout: mcp_request_timeout(),
+        ..TransportOptions::default()
+    }
 }
 
 fn mcp_request_options(headers: &HashMap<String, String>) -> RequestOptions {

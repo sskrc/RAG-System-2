@@ -124,7 +124,7 @@ impl ConversionManager {
         // Use temp dir for ffmpeg output
         let temp_dir = std::env::temp_dir().join("rag_conversions");
         let _ = std::fs::create_dir_all(&temp_dir);
-        let temp_output = temp_dir.join(&format!("{}_{}", job_id, output_filename));
+        let temp_output = temp_dir.join(format!("{}_{}", job_id, output_filename));
         let temp_output_str = temp_output.to_string_lossy().into_owned();
 
         let job = ConversionJob {
@@ -530,7 +530,7 @@ impl ConversionManager {
 
     async fn get_duration(source: &str) -> Option<f64> {
         let output = Command::new("ffprobe")
-            .args(&[
+            .args([
                 "-v",
                 "error",
                 "-show_entries",
@@ -566,15 +566,15 @@ impl ConversionManager {
             Some(FfmpegHwAccel::Cuda) => {
                 // NVDEC decode; frames return to system memory so any encoder
                 // (h264_nvenc included — it uploads internally) can consume them.
-                cmd.args(&["-hwaccel", "cuda"]);
+                cmd.args(["-hwaccel", "cuda"]);
             }
             Some(FfmpegHwAccel::Vaapi) => {
-                cmd.args(&["-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128"]);
+                cmd.args(["-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128"]);
                 if hw_mp4_encode {
                     // h264_vaapi consumes VAAPI surfaces; keep frames on the GPU.
                     // For software targets (webm/gif/...) frames must come back
                     // to system memory, so no output format is forced there.
-                    cmd.args(&["-hwaccel_output_format", "vaapi"]);
+                    cmd.args(["-hwaccel_output_format", "vaapi"]);
                 }
             }
             None => {}
@@ -595,15 +595,15 @@ impl ConversionManager {
                 if let Some(qp) = qp {
                     match hw {
                         Some(FfmpegHwAccel::Cuda) if hw_mp4_encode => {
-                            cmd.args(&["-c:v", "h264_nvenc", "-cq", qp]);
+                            cmd.args(["-c:v", "h264_nvenc", "-cq", qp]);
                             vcodec_set = true;
                         }
                         Some(FfmpegHwAccel::Vaapi) if hw_mp4_encode => {
-                            cmd.args(&["-c:v", "h264_vaapi", "-qp", qp]);
+                            cmd.args(["-c:v", "h264_vaapi", "-qp", qp]);
                             vcodec_set = true;
                         }
                         _ => {
-                            cmd.args(&["-crf", qp]);
+                            cmd.args(["-crf", qp]);
                         }
                     }
                 }
@@ -614,17 +614,17 @@ impl ConversionManager {
         if hw_mp4_encode && !vcodec_set {
             match hw {
                 Some(FfmpegHwAccel::Cuda) => {
-                    cmd.args(&["-c:v", "h264_nvenc"]);
+                    cmd.args(["-c:v", "h264_nvenc"]);
                 }
                 Some(FfmpegHwAccel::Vaapi) => {
-                    cmd.args(&["-c:v", "h264_vaapi"]);
+                    cmd.args(["-c:v", "h264_vaapi"]);
                 }
                 None => {}
             }
         }
 
         if requires_single_frame_image_output(format) {
-            cmd.args(&["-frames:v", "1"]);
+            cmd.args(["-frames:v", "1"]);
         }
 
         cmd.arg(target);
@@ -653,8 +653,8 @@ impl ConversionManager {
 
         while let Ok(Some(line)) = reader.next_line().await {
             let line = line.trim().to_string();
-            if line.starts_with("out_time_us=") {
-                if let Ok(us) = line["out_time_us=".len()..].parse::<u64>() {
+            if let Some(value) = line.strip_prefix("out_time_us=") {
+                if let Ok(us) = value.parse::<u64>() {
                     let current_seconds = us as f64 / 1_000_000.0;
                     if duration > 0.0 {
                         let progress = (current_seconds / duration * 100.0).min(99.0) as f32;

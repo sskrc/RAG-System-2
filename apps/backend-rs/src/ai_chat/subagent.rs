@@ -268,7 +268,7 @@ fn tag_agent(mut event: Value, agent_id: &str, description: &str) -> Value {
 
 async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) -> SubagentOutcome {
     let started = Instant::now();
-    let agent_id = format!("task-{}", Uuid::new_v4().simple().to_string()[..8].to_string());
+    let agent_id = format!("task-{}", &Uuid::new_v4().simple().to_string()[..8]);
     let mut outcome = SubagentOutcome {
         agent_id: agent_id.clone(),
         spec: spec.clone(),

@@ -70,10 +70,8 @@ impl VirtualFS {
         if let Some(opened) = open_dirs.get(&fh) {
             let entries = &opened.entries;
             // . and .. are virtual
-            if offset == 0 {
-                if reply.add(ino, 1, FileType::Directory, ".") {
-                    return;
-                }
+            if offset == 0 && reply.add(ino, 1, FileType::Directory, ".") {
+                return;
             }
             if offset <= 1 {
                 if let Ok(Some(inode)) = self.metadata.get_inode(ino) {

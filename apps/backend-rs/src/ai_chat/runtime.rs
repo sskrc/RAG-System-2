@@ -1145,7 +1145,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
 pub(super) fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
-    let held = state.task_queue.group_slot_count(&group).unwrap_or(0);
+    let held = state.task_queue.group_slot_count(group).unwrap_or(0);
     let yielded = state
         .task_queue
         .group_slot_count(&format!("yield:{group}"))

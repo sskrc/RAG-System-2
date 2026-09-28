@@ -97,7 +97,10 @@ pub async fn start_photo_event_worker(
                     }
                 }
                 FsEvent::FileDeleted { ino, .. } => {
-                    if queue_tx.send(PhotoWorkItem::Delete(ino)).await.is_err() {
+                    // Not an `if` alone in the arm: clippy would fold it into a
+                    // match guard, and a guard that sends is easy to misread.
+                    let sent = queue_tx.send(PhotoWorkItem::Delete(ino)).await;
+                    if sent.is_err() {
                         break;
                     }
                 }

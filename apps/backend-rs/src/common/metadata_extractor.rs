@@ -57,7 +57,7 @@ const EXIFTOOL_IMAGE_EXTENSIONS: &[&str] = &[
 ];
 
 pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
-    let ext = filename.split('.').last().unwrap_or("").to_lowercase();
+    let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
 
     // 1. Media (Audio/Video) via ffprobe
     if FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str()) {
@@ -226,6 +226,16 @@ fn scan_zip_for_gerber(path: &Path) -> Option<String> {
     )
 }
 
+pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<String> {
+    // Image/video metadata is normalized and stored by MediaMetadataStore.
+    // Inode rich_metadata remains only for other formats such as audio and
+    // ZIP/Gerber, whose schemas do not belong to the photo-oriented table.
+    if crate::common::media_types::media_kind_for_name(filename).is_some() {
+        return None;
+    }
+    extract_metadata(path, filename).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,14 +341,4 @@ mod tests {
         let found = entries(&["gerber/", "gerber/board.gtl"]).expect("a board");
         assert_eq!(found, vec!["gerber/board.gtl"]);
     }
-}
-
-pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<String> {
-    // Image/video metadata is normalized and stored by MediaMetadataStore.
-    // Inode rich_metadata remains only for other formats such as audio and
-    // ZIP/Gerber, whose schemas do not belong to the photo-oriented table.
-    if crate::common::media_types::media_kind_for_name(filename).is_some() {
-        return None;
-    }
-    extract_metadata(path, filename).await
 }

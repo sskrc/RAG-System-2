@@ -47,7 +47,7 @@ impl BrandingAssets {
         PNG_ASSETS
             .iter()
             .find(|(asset_name, _)| *asset_name == name)
-            .map(|(asset_name, _)| self.asset_path(*asset_name))
+            .map(|(asset_name, _)| self.asset_path(asset_name))
     }
 
     fn asset_mime_type(name: &str) -> Option<&'static str> {
@@ -106,7 +106,7 @@ impl BrandingAssets {
         for (name, size) in PNG_ASSETS {
             let resized = resize_to_square(&source_image, *size);
             let encoded = encode_image(DynamicImage::ImageRgba8(resized), ImageFormat::Png)?;
-            tokio::fs::write(self.asset_path(*name), encoded)
+            tokio::fs::write(self.asset_path(name), encoded)
                 .await
                 .map_err(|e| format!("Failed to save {}: {}", name, e))?;
         }
