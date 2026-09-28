@@ -18,6 +18,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 同日、PA-33 が e6e9485 (再起動で共同編集の本文が 2 倍になる件の修正) で直っていたことが分かったので、本文から消した。
 PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、残っている後半だけに書き直した
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
+同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -28,7 +29,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 45 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 127 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
 severity の基準:
@@ -156,7 +157,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (46 件)
+## high (45 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -561,7 +562,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (126 件)
+## medium (127 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1387,6 +1388,14 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 場所: [operations.rs:350](../../../../apps/backend-rs/src/ai_chat/operations.rs#L350)
 
 `execute_move_file` が見ているのは、対象自体の `check_writable` (361 行) と移動先の親だけで、移動元の親に書き込めるかは見ていない。Web の rename / batch_move (PA-42) と同じ穴で、81df8a5 の時点から (当時は 43 行) ある。修正方針の段 6 の `authorize_unlink` の入口の一覧にも入っていなかった。
+
+### PA-314. セットアップは既にある Rust を上げないので、依存が求める rustc (今は 1.93) より古いホストでは、再セットアップでバックエンドのビルドが失敗する
+
+場所: [async-setup.sh:1677](../../../../async-setup.sh#L1677)
+
+`install_rust` は `cargo` がコマンドとして見つかれば何もせずに戻る (1678-1680 行)。rustup で入れた toolchain は、最初のセットアップのときの stable のまま更新されない。一方、Cargo.lock の依存の `rust-version` は上がり続けていて、2026-09-29 の時点で最大は sevenz-rust2 0.22.2 の 1.93 (次が jsonwebtoken・time・zip・serde_with の 1.88。`cargo metadata` で数えた)。Cargo.toml には `rust-version` が無い。`build_backend` の `cargo build --release --bins` (2103 行) と、AI ノードの `cargo build --release --bin whisper_service` (2090 行) は、古い toolchain では依存の rust-version で止まる。
+
+**起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
 ## low (102 件)
 
