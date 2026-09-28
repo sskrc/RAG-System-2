@@ -379,7 +379,10 @@
             "dedicatedHint": "Windows 98 などの環境では、プレビューと同じタブだと WASM がアプリ本体とメモリを取り合い OOM しやすいです。別タブならヒープが分離され、より多くのゲストRAMを確保できます。",
             "tryInline": "どうしてもこの画面に埋め込む（RAM少なめ・失敗しやすい）",
             "guestRamHint": "ゲスト RAM {{mb}} MB（既定は JIT オフ）",
-            "dedicatedRamHint": "専用タブではゲスト RAM 最大 {{max}} MB まで。"
+            "dedicatedRamHint": "専用タブではゲスト RAM 最大 {{max}} MB まで。",
+            "notRawTitle": "{{format}} のイメージは v86 では起動できません",
+            "notRawBody": "v86 が読めるのは raw のディスクイメージ (.img・.iso・固定長の .vhd) だけです。この形式はディスクを素のセクタの並びで持っていないので、起動しても「No bootable device」で止まります。",
+            "convertHint": "raw に変換すれば起動できます (qemu-img が必要です):"
         },
         "epub": {
             "book": "EPUB",
@@ -407,6 +410,7 @@
         "htmlPreview": "HTML プレビュー",
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
+        "textTruncated": "ファイルが大きいため、先頭 {{loaded}} だけを表示しています (全 {{total}})。この表示では編集できません。",
         "urlNotFound": "URL が見つかりません。",
         "zoomIn": "ズームイン",
         "zoomOut": "ズームアウト",

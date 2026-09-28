@@ -376,7 +376,10 @@
             "dedicatedHint": "Windows 9x and other heavy guests need a separate tab so WASM memory is not competing with this app (avoids OOM in the preview panel).",
             "tryInline": "Load inline anyway (low RAM, may run out of memory)",
             "guestRamHint": "{{mb}} MB guest RAM, JIT off unless enabled in URL",
-            "dedicatedRamHint": "Dedicated tab allows up to {{max}} MB guest RAM."
+            "dedicatedRamHint": "Dedicated tab allows up to {{max}} MB guest RAM.",
+            "notRawTitle": "v86 cannot boot a {{format}} image",
+            "notRawBody": "v86 reads raw disk images only (.img, .iso, fixed-size .vhd). This format does not store the disk as plain sectors, so the guest would stop at \"No bootable device\".",
+            "convertHint": "Convert it to raw to boot it (requires qemu-img):"
         },
         "epub": {
             "book": "EPUB",
@@ -407,6 +410,7 @@
         "htmlPreview": "HTML Preview",
         "tsxPreview": "TSX Preview",
         "invalidDataStructure": "Invalid data structure",
+        "textTruncated": "The file is large; only the first {{loaded}} of {{total}} is shown, read-only.",
         "urlNotFound": "URL not found.",
         "zoomIn": "Zoom in",
         "zoomOut": "Zoom out",

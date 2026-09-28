@@ -1,6 +1,14 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buildContentUrl } from '../Common/fileUrls';
+import { useFileUrls } from '../Common/ShareContext';
+import StatusPane from '../../../common/StatusPane';
+import { fetchHeadBytes } from '../../utils/previewText';
+import {
+    DISK_IMAGE_FORMAT_LABEL,
+    DISK_IMAGE_SNIFF_BYTES,
+    sniffDiskImage,
+    type DiskImageFormat,
+} from './v86/diskImageSniff';
 
 interface V86PreviewProps {
     fileUuid: string;
@@ -45,11 +53,35 @@ const V86Preview: React.FC<V86PreviewProps> = ({
     fileSizeBytes,
 }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
+    const sourcePath = contentUrl(fileUuid);
 
     const fileUrl = useMemo(
-        () => window.location.origin + buildContentUrl(fileUuid, shareToken),
-        [fileUuid, shareToken]
+        () => window.location.origin + sourcePath,
+        [sourcePath]
     );
+
+    // v86 boots raw sectors only. Look at the head before starting it, so a
+    // container format gets its name and a way out instead of SeaBIOS's
+    // "No bootable device" (diskImageSniff.ts). The result only counts while
+    // its key matches, so another file reads as "not looked at yet".
+    const [sniffed, setSniffed] = useState<{ key: string; format: DiskImageFormat } | null>(null);
+    useEffect(() => {
+        const controller = new AbortController();
+        void (async () => {
+            let format: DiskImageFormat = 'raw';
+            try {
+                format = sniffDiskImage(await fetchHeadBytes(sourcePath, DISK_IMAGE_SNIFF_BYTES, controller.signal));
+            } catch (e) {
+                if (controller.signal.aborted) return;
+                // Could not look: boot as before and let the guest say what it finds.
+                console.warn('[V86Preview] Could not read the disk image head:', e);
+            }
+            if (!controller.signal.aborted) setSniffed({ key: sourcePath, format });
+        })();
+        return () => controller.abort();
+    }, [sourcePath]);
+    const diskFormat = sniffed?.key === sourcePath ? sniffed.format : null;
 
     const ext = filename.split('.').pop()?.toLowerCase();
 
@@ -98,6 +130,43 @@ const V86Preview: React.FC<V86PreviewProps> = ({
     const openDedicatedTab = useCallback(() => {
         window.open(standaloneUrl, '_blank', 'noopener,noreferrer');
     }, [standaloneUrl]);
+
+    if (!diskFormat) {
+        return <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
+    }
+
+    if (diskFormat !== 'raw') {
+        const formatLabel = DISK_IMAGE_FORMAT_LABEL[diskFormat];
+        return (
+            <div className="vw-shell">
+                <div className="vw-bar vw-bar--wrap">
+                    <div className="vw-bar-title" style={{ fontWeight: 'var(--weight-semibold)' }}>
+                        {filename}
+                    </div>
+                    <div className="vw-bar-note">{formatLabel}</div>
+                </div>
+                {/* Same panel as the dedicated-tab hint below: nothing runs,
+                    so this stands in for the machine. */}
+                <div
+                    className="status-pane status-pane--stacked status-pane--padded"
+                    style={{ flex: 1, gap: 'var(--space-6)', maxWidth: '560px', margin: '0 auto' }}
+                >
+                    <p style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', margin: 0, color: 'var(--text-primary)' }}>
+                        {t('preview.v86.notRawTitle', { format: formatLabel })}
+                    </p>
+                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
+                        {t('preview.v86.notRawBody')}
+                    </p>
+                    <p style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
+                        {t('preview.v86.convertHint')}
+                    </p>
+                    <code className="vw-code vw-code--pane" style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', wordBreak: 'break-all' }}>
+                        qemu-img convert -O raw &quot;{filename}&quot; disk.img
+                    </code>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="vw-shell">

@@ -22,6 +22,7 @@ import {
 import ErrorBoundary from '../common/ErrorBoundary';
 import ZoomablePreviewImage, { type OcrMetadataStatus } from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
+import { loadPreviewText, needsPreviewText, type PreviewText } from './utils/previewText';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
@@ -34,7 +35,7 @@ import {
     formatSize, isTextFile, isImageFile, isBrowserViewableImage, isAudioFile,
     isRomFile, isPotentiallyRom,
     isVideoFile, isArchiveFile, is3DFile, isBinaryFile, isSpecializedImageFile,
-    getRomSystem, formatMediaTime, isLikelyBinary, isEpsFile, isModelFile,
+    getRomSystem, formatMediaTime, isLikelyBinary, isEpsFile,
     isBrowserPlayableVideo, isExifRotatableImage
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
@@ -188,7 +189,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const seekDragging = useRef(false);
     const sidebarMediaPlayingRef = useRef(sidebarMediaPlaying);
     const [localEditContent, setLocalEditContent] = useState<string | undefined>(undefined);
-    const [localPreviewLoading, setLocalPreviewLoading] = useState(false);
+    // What the head read found for one file. It only counts while its key
+    // matches, so switching files reads as "not loaded yet" without a reset.
+    const [rawText, setRawText] = useState<{ key: string; result: PreviewText | { kind: 'error' } } | null>(null);
     const [localRichMetadata, setLocalRichMetadata] = useState<PreviewRichMetadata | null>(null);
     const [localOcrMetadata, setLocalOcrMetadata] = useState<PreviewOcrMetadata | null>(null);
     const [localOcrMetadataStatus, setLocalOcrMetadataStatus] = useState<OcrMetadataStatus>('idle');
@@ -669,7 +672,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setIsDirty(false);
         setCollabPeerCount(1);
         setLocalEditContent(undefined);
-        setLocalPreviewLoading(false);
         setLocalRichMetadata(null);
         setLocalOcrMetadata(null);
         setLocalOcrMetadataStatus('idle');
@@ -750,46 +752,44 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         }
     }, [setEditContent]);
 
+    // The body is read here and nowhere else: the explorer used to read it
+    // too, in full, for every disk image and model it opened
+    // (virtual-disk-preview-oom-2026-09-29.md). Only the head is read to tell
+    // text from binary, and text only up to a cap (previewText.ts). A parent
+    // that owns the content (the explorer, for saving) gets it through
+    // `setEditContent` exactly as the editor's edits reach it.
+    const wantsRawText = React.useMemo(
+        () => needsPreviewText(actualFilename, Boolean(findViewer(actualFilename, richMetadata))),
+        [actualFilename, richMetadata]
+    );
+    const rawTextKey = `${actualFileUuid}\u0000${shareToken ?? ''}\u0000${shareSubPath ?? ''}`;
+    const rawTextLoadedKey = rawText?.key;
     useEffect(() => {
-        let cancelled = false;
-        if (editContent !== undefined || localEditContent !== undefined) return;
+        if (!wantsRawText) return;
         if (!actualFileUuid && !shareToken) return;
+        if (rawTextLoadedKey === rawTextKey) return;
 
-        // Determine if we need to fetch raw content for this file
-        const isText = isTextFile(actualFilename);
-        const isModel = isModelFile(actualFilename);
-        const viewer = findViewer(actualFilename, richMetadata);
-        const isArchive = isArchiveFile(actualFilename);
-        // Images/videos render via the media viewers (preview derivative or the
-        // <img>/<video> element) and never consume text content. Plain jpg/png are
-        // not in VIEWER_REGISTRY, so without this guard the `!viewer` fallback
-        // downloads the full-size original as text on every photo open, defeating
-        // the lightweight preview.
-        const isMediaPreview = isImageFile(actualFilename)
-            || isVideoFile(actualFilename)
-            || isEpsFile(actualFilename);
+        const controller = new AbortController();
+        void (async () => {
+            let result: PreviewText | { kind: 'error' };
+            try {
+                result = await loadPreviewText(resolveUrl('content'), { signal: controller.signal });
+            } catch (e) {
+                if (controller.signal.aborted) return;
+                console.error('Failed to self-fetch content:', e);
+                result = { kind: 'error' };
+            }
+            if (controller.signal.aborted) return;
+            const text = result.kind === 'text'
+                ? result.text
+                : (result.kind === 'error' ? 'Failed to load content.' : '');
+            if (setEditContent) setEditContent(text);
+            else setLocalEditContent(text);
+            setRawText({ key: rawTextKey, result });
+        })();
 
-        // Dedicated model viewers load the file stream themselves; avoid fetching large model bytes as text.
-        const shouldFetchRawContent = !isArchive && !isMediaPreview && ((isText && !isModel) || !viewer);
-
-        if (shouldFetchRawContent) {
-            (async () => {
-                setLocalPreviewLoading(true);
-                try {
-                    const res = await apiFetch(resolveUrl('content'));
-                    const text = await res.text();
-                    if (!cancelled) setLocalEditContent(text);
-                } catch (e) {
-                    console.error('Failed to self-fetch content:', e);
-                    if (!cancelled) setLocalEditContent('Failed to load content.');
-                } finally {
-                    if (!cancelled) setLocalPreviewLoading(false);
-                }
-            })();
-        }
-
-        return () => { cancelled = true; };
-    }, [actualFilename, actualFileUuid, editContent, localEditContent, previewLoading, resolveUrl, richMetadata, shareToken, shareSubPath]);
+        return () => controller.abort();
+    }, [actualFileUuid, rawTextKey, rawTextLoadedKey, resolveUrl, setEditContent, shareToken, wantsRawText]);
 
     useEffect(() => {
         let cancelled = false;
@@ -1000,7 +1000,47 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, []);
 
     const currentEditContent = editContent !== undefined ? editContent : localEditContent;
-    const currentPreviewLoading = previewLoading !== undefined ? previewLoading : localPreviewLoading;
+    const rawTextResult = rawText?.key === rawTextKey ? rawText.result : null;
+    const rawTextPending = wantsRawText && Boolean(actualFileUuid || shareToken) && !rawTextResult;
+    const currentPreviewLoading = Boolean(previewLoading) || rawTextPending;
+    // The head decided binary: there is no text, and BinaryPreview reads its
+    // own head. It is decided once per file, so an edit can never flip an
+    // open editor into the hex view; the live-content test stays where it
+    // was (`.dat` and the final fallback).
+    const headIsBinary = rawTextResult?.kind === 'binary';
+    const contentIsBinary = headIsBinary || isLikelyBinary(currentEditContent || '');
+    // Past PREVIEW_TEXT_MAX_BYTES only the head is loaded. It is shown
+    // read-only: saving it would cut the file there, and a read-only editor
+    // opens no collaborative session (which would read the whole file on the
+    // server and send it back).
+    const textCut = rawTextResult?.kind === 'text' && rawTextResult.truncated ? rawTextResult : null;
+    const renderTextEditor = () => {
+        const editor = (
+            <TextEditor
+                value={currentEditContent || ''}
+                onChange={handleTextEditorChange}
+                filename={actualFilename}
+                fileUuid={actualFileUuid}
+                fileSizeBytes={metadata.size}
+                readOnly={isShareMode || !onSave || Boolean(textCut)}
+                shareToken={shareToken}
+                shareSubPath={shareSubPath}
+                onPeerCountChange={setCollabPeerCount}
+            />
+        );
+        if (!textCut) return editor;
+        return (
+            <div className="vw-shell">
+                <div className="vw-note vw-note--ruled" role="status">
+                    {t('preview.textTruncated', {
+                        loaded: formatSize(textCut.loadedBytes),
+                        total: formatSize(textCut.totalBytes ?? metadata.size),
+                    })}
+                </div>
+                {editor}
+            </div>
+        );
+    };
 
     useEffect(() => {
         latestEditContentRef.current = currentEditContent;
@@ -1829,23 +1869,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             }
 
                                             // 3. Fallbacks
-                                            if (isTextFile(actualFilename) && !(actualFilename.toLowerCase().endsWith('.dat') && isLikelyBinary(currentEditContent || ''))) {
-                                                return (
-                                                    <TextEditor
-                                                        value={currentEditContent || ''}
-                                                        onChange={handleTextEditorChange}
-                                                        filename={actualFilename}
-                                                        fileUuid={actualFileUuid}
-                                                        fileSizeBytes={metadata.size}
-                                                        readOnly={isShareMode || !onSave}
-                                                        shareToken={shareToken}
-                                                        shareSubPath={shareSubPath}
-                                                        onPeerCountChange={setCollabPeerCount}
-                                                    />
-                                                );
+                                            // A text extension whose head is binary (a UTF-16 or
+                                            // corrupt `.txt`) has no text to edit: the final
+                                            // fallback below shows it as binary.
+                                            if (isTextFile(actualFilename) && !headIsBinary && !(actualFilename.toLowerCase().endsWith('.dat') && contentIsBinary)) {
+                                                return renderTextEditor();
                                             }
 
-                                            if ((actualFilename.toLowerCase().endsWith('.dat') && isLikelyBinary(currentEditContent || '')) || (isBinaryFile(actualFilename) && !is3DFile(actualFilename))) {
+                                            if ((actualFilename.toLowerCase().endsWith('.dat') && contentIsBinary) || (isBinaryFile(actualFilename) && !is3DFile(actualFilename))) {
                                                 return <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />;
                                             }
 
@@ -1957,20 +1988,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             }
 
                                             // Final Text/Binary (double safety)
-                                            const isBinary = isLikelyBinary(currentEditContent || "");
-                                            return isBinary ? (
+                                            return contentIsBinary ? (
                                                 <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />
-                                            ) : (
-                                                <TextEditor
-                                                    value={currentEditContent || ""}
-                                                    onChange={handleTextEditorChange}
-                                                    filename={actualFilename}
-                                                    fileUuid={actualFileUuid}
-                                                    fileSizeBytes={metadata.size}
-                                                    readOnly={isShareMode || !onSave} shareToken={shareToken} shareSubPath={shareSubPath}
-                                                    onPeerCountChange={setCollabPeerCount}
-                                                />
-                                            );
+                                            ) : renderTextEditor();
                                         })()}
                                     </div>
                                     </ErrorBoundary>

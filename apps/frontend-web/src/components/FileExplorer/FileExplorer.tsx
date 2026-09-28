@@ -36,41 +36,7 @@ import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
 
-import {
-    isTextFile,
-    isArchiveFile,
-    isBinaryFile,
-    isWasmFile,
-    isVideoFile,
-    isAudioFile,
-    isImageFile,
-    is3DFile,
-    isGCodeFile,
-    isMidiFile,
-    isDicomFile,
-    isOfficeFile,
-    isPdfFile,
-    isDrawioFile,
-    isPmxFile,
-    isScratchFile,
-    isFontFile,
-    isIpynbFile,
-    isUrlFile,
-    isX3dFile,
-    isModelFile,
-    isNetpbmFile,
-    isXbmFile,
-    isXpmFile,
-    isPsdFile,
-    isXcfFile,
-    isDdsFile,
-    isTgaFile,
-    isEpsFile,
-    isTorrentFile,
-    isCadFile,
-    isEpubFile,
-    isGeoMapFile
-} from '../../utils/fileUtils';
+import { isArchiveFile } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { BREAKPOINT } from '../../theme/breakpoints';
@@ -1485,64 +1451,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
         if (!file.file_uuid) return;
 
-        const isText = isTextFile(file.name);
-        const hasDedicatedPreviewWithoutRawFetch =
-            isBinaryFile(file.name) ||
-            isWasmFile(file.name) ||
-            isVideoFile(file.name) ||
-            isAudioFile(file.name) ||
-            isImageFile(file.name) ||
-            is3DFile(file.name) ||
-            isGCodeFile(file.name) ||
-            isMidiFile(file.name) ||
-            isDicomFile(file.name) ||
-            isOfficeFile(file.name) ||
-            isPdfFile(file.name) ||
-            isDrawioFile(file.name) ||
-            isPmxFile(file.name) ||
-            isScratchFile(file.name) ||
-            isFontFile(file.name) ||
-            isIpynbFile(file.name) ||
-            isUrlFile(file.name) ||
-            isX3dFile(file.name) ||
-            isNetpbmFile(file.name) ||
-            isXbmFile(file.name) ||
-            isXpmFile(file.name) ||
-            isPsdFile(file.name) ||
-            isXcfFile(file.name) ||
-            isDdsFile(file.name) ||
-            isTgaFile(file.name) ||
-            isEpsFile(file.name) ||
-            isTorrentFile(file.name) ||
-            isCadFile(file.name) ||
-            isEpubFile(file.name) ||
-            isGeoMapFile(file.name);
-
-        const shouldFetchRawContent = isText || isModelFile(file.name) || !hasDedicatedPreviewWithoutRawFetch;
-        if (isText || isArchiveFile(file.name)) {
-            setPreviewLoading(true);
-            try {
-                if (isArchiveFile(file.name)) {
-                    await fetchArchiveContents(file.file_uuid);
-                } else {
-                    const resp = await apiClient.get(api.fs(`files/${file.file_uuid}`));
-                    const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
-                    setEditContent(content);
-                }
-            } catch {
-                setEditContent('Failed to load content for editing.');
-            }
-            setPreviewLoading(false);
-        } else if (shouldFetchRawContent) {
-            setPreviewLoading(true);
-            try {
-                const resp = await apiClient.get(api.fs(`files/${file.file_uuid}`));
-                const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
-                setEditContent(content);
-            } catch {
-                setEditContent('Failed to load content.');
-            }
-            setPreviewLoading(false);
+        // The body is not read here. FullPreviewOverlay reads the head, and
+        // text up to a cap, and hands the text back through setEditContent.
+        // This used to download the whole file for anything outside a
+        // hand-kept list, which left out disk images and forced models in:
+        // a 293 MB .vhd crashed the tab (virtual-disk-preview-oom-2026-09-29.md).
+        if (isArchiveFile(file.name)) {
+            await fetchArchiveContents(file.file_uuid);
         }
     };
 

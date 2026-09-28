@@ -32,3 +32,26 @@
   Windows のスワップやインストールのように長時間書き続けると、書き込んだ量の数倍のメモリを使う。
 - `vmdk` `vdi` `qcow2`、および可変長の `vhd` は raw ではない。v86 は raw しか解釈しないので、
   メモリは食わないが起動もしない (「No bootable device」)。
+
+## 追記 (2026-09-29): エクスプローラから開くと別の経路で全量を読む
+
+- エクスプローラのダブルクリックは `FileExplorer.openFullPreviewWithContent` を通る。
+  ここが `apiClient.get(files/{uuid})` で本文を**全量**取る。Range も上限も無い。
+- 取る条件は `isText || isModelFile || !hasDedicatedPreviewWithoutRawFetch`。
+  このリストに `isVirtualDiskFile` が無いので、v86 が開く `vhd` `img` `iso` なども全量を取る。
+  モデル (`onnx` など) は条件に明記されていて、必ず全量を取る。
+- 取り終わるまで `previewLoading` が立つので、ビューア (v86 を含む) はその後にしか出ない。
+- 取った本文はレジストリのビューアに渡らない。使うのは TextEditor と `isLikelyBinary` だけ。
+- この経路では親が `editContent` を渡すので、`FullPreviewOverlay` 自身の取得 (上の表の最後の行) は走らない。
+  上の表の経路は、`editContent` を渡さない呼び出し元 (共有ページ・AI チャット・写真) のもの。
+
+dev での実測 (修正前、headless Chrome + CDP、エクスプローラから開く):
+
+| ファイル | 転送 | 結果 |
+| --- | --- | --- |
+| 拡張子なしのバイナリ 33 MB | 全量 33,626,344 B + BinaryPreview の Range 64 KiB | JS ヒープ 16→118 MB、レンダラ RSS 222→498 MB |
+| 可変長 VHD 293 MB (`vhd`、v86 の対象) | 全量 293,735,936 B | 約 20 秒で**タブがクラッシュ**。RSS は 941 MB まで |
+| `vhdx` 2 GB (スパース) | 全量 2,147,483,648 B (約 25 秒) | 文字列化に失敗し、TextEditor に「Failed to load content.」。RSS は 1,182 MB まで |
+
+- dev の `Windows 98 Second Edition (Czech).vhd` は先頭が `conectix` で、ディスク種別が 3 (可変長)。
+  v86 では起動できない形式。

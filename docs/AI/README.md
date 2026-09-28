@@ -26,7 +26,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 276 件 (PA-n)。直したものは本文から消す |
 | [chat-context-window-display-2026-09-22.md](research/open/chat-context-window-display-2026-09-22.md) | チャットのコンテキストのリングで残っている穴 (ホスト型 API には分母の出所がない) |
 | [chat-prompt-fixed-overhead-2026-09-22.md](research/open/chat-prompt-fixed-overhead-2026-09-22.md) | 「こんにちは」が 5,972 トークンになる、プロンプトの固定費の内訳 |
-| [virtual-disk-preview-oom-2026-09-24.md](research/open/virtual-disk-preview-oom-2026-09-24.md) | 仮想 HDD を開くと OOM になる件の経路ごとの事実 |
 | [vision-model-fallback-2026-09-21.md](research/open/vision-model-fallback-2026-09-21.md) | ビジョンモデルのフォールバックの現状 (チャットは行の順送り、RAG index は乗り換えない) |
 
 ### plan/open
