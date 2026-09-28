@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 282 件 (critical 1 / high 46 / medium 129 / low 106)。PA-306 は 2026-09-28 に直した。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 281 件 (critical 1 / high 46 / medium 128 / low 106)。PA-306 は 2026-09-28 に直した。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -300,7 +300,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 
 - [ ] **PA-19** (high・S) AI の photo_search で検索語が空なら、SQL の経路 (paged_sql_search) を使う。
 - [ ] **PA-20** (high・S) SearchPhotosRequest に person_id_groups を足し、人物の AND 条件を通す (PA-19 と同じ変更)。
-- [ ] **PA-88** (medium・S) テキストの retriever の足切りを take_while から filter にする (または best_score の順に並べ直す)。
+- [x] ✅ **PA-88** (medium・S) テキストの retriever の足切りを take_while から filter にする (または best_score の順に並べ直す)。 **→ 2026-09-29**: filter にした (並びは retriever のまま)。デバッグ出力は候補ごとに `kept` を返す。dev の 20 クエリで、同じ応答に古い足切りを当て直した値と比べて P@10 0.765 → 0.785、recall@10 0.573 → 0.584 ([photo-search-text-cut-2026-09-29.md](../../prs/photo-search-text-cut-2026-09-29.md))
 - [ ] **PA-89** (medium・S) 写真検索の RAG への問い合わせの候補数を有界にし、payload を必要なフィールドだけに絞る。
 - [ ] **PA-64** (medium・M) イベントバスの Lagged を受けたら、差分スキャンを 1 回走らせる (rag_event_worker・thumbnail_worker と共通の部品にする)。期限切れの処理で受信を止めない。
 - [ ] **PA-101** (medium・S) サムネイルワーカーが Renamed も見る。拡張子で判定する他のワーカーも確かめる。

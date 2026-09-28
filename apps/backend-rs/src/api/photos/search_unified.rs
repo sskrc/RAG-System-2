@@ -75,15 +75,20 @@ fn text_min_score() -> f64 {
     crate::common::env::env_optional_f64("PHOTO_SEARCH_TEXT_MIN_SCORE").unwrap_or(TEXT_MIN_SCORE)
 }
 
-/// Drop the tail below `min_score` and say in the log what was cut.
+/// Keep the candidates that score at least `min_score`, in the order the
+/// retriever gave them, and say in the log what was cut.
 ///
-/// Scored best first, so the first miss ends the list. The log line is the
-/// one place the thresholds can be judged against a real query without a
-/// rebuild, so it carries the numbers the cut was made from.
+/// That order is not always the score's. The text retriever ranks files by
+/// relevance (the cosine blended with lexical overlap and unit weights) but
+/// is cut on the raw cosine, so a miss can sit in front of hits. Stopping at
+/// the first miss threw away everything behind it: on dev, 63 right answers
+/// over 20 queries, and "集合写真" kept 1 of the 78 photos above the cut.
+/// The log line is the one place the thresholds can be judged against a real
+/// query without a rebuild, so it carries the numbers the cut was made from.
 fn keep_above(retriever: &str, query: &str, min_score: f64, scored: &[(i64, f64)]) -> Vec<i64> {
     let kept: Vec<i64> = scored
         .iter()
-        .take_while(|(_, score)| *score >= min_score)
+        .filter(|(_, score)| *score >= min_score)
         .map(|(id, _)| *id)
         .collect();
     tracing::debug!(
@@ -92,8 +97,12 @@ fn keep_above(retriever: &str, query: &str, min_score: f64, scored: &[(i64, f64)
         min_score,
         total = scored.len(),
         kept = kept.len(),
-        best = scored.first().map(|(_, score)| *score).unwrap_or(0.0),
-        median = median_score(scored),
+        best = scored.iter().map(|(_, score)| *score).fold(0.0, f64::max),
+        median = {
+            let mut scores: Vec<f64> = scored.iter().map(|(_, score)| *score).collect();
+            scores.sort_by(|a, b| b.total_cmp(a));
+            scores.get(scores.len() / 2).copied().unwrap_or(0.0)
+        },
         "photo search relevance cut"
     );
     kept
@@ -141,6 +150,7 @@ impl Retrieved {
     }
 
     fn debug(&self) -> RetrieverDebug {
+        let kept: HashSet<i64> = self.kept.iter().copied().collect();
         RetrieverDebug {
             min_score: self.min_score,
             kept: self.kept.len(),
@@ -150,6 +160,7 @@ impl Retrieved {
                 .map(|(ino, score)| DebugCandidate {
                     ino: *ino,
                     score: *score,
+                    kept: kept.contains(ino),
                 })
                 .collect(),
         }
@@ -239,10 +250,12 @@ pub struct SearchDebug {
 pub struct RetrieverDebug {
     /// The cut this query got. `None` for the lexical index, which has none.
     pub min_score: Option<f64>,
-    /// How many of `candidates` (from the top) survived the cut.
+    /// How many of `candidates` survived the cut. Not the first `kept` of
+    /// them: the text retriever's order is not the order of its score, so
+    /// each candidate says whether it was kept.
     pub kept: usize,
-    /// Best first, before the cut. Not yet filtered by the filter bar or by
-    /// visibility.
+    /// In the retriever's own order, before the cut. Not yet filtered by the
+    /// filter bar or by visibility.
     pub candidates: Vec<DebugCandidate>,
 }
 
@@ -250,6 +263,7 @@ pub struct RetrieverDebug {
 pub struct DebugCandidate {
     pub ino: i64,
     pub score: Option<f64>,
+    pub kept: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -922,8 +936,17 @@ pub struct CaptionFramesResponse {
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_filter, normalized_media_type, scored_moments, take_page};
+    use super::{clip_filter, keep_above, normalized_media_type, scored_moments, take_page};
     use serde_json::json;
+
+    /// The text retriever's order is by relevance, not by the cosine it is
+    /// cut on: a miss in front must not take the hits behind it along.
+    #[test]
+    fn a_miss_ahead_of_hits_does_not_cut_them_off() {
+        let scored = [(1, 0.61), (2, 0.49), (3, 0.58), (4, 0.30), (5, 0.53)];
+        assert_eq!(keep_above("text", "q", 0.52, &scored), vec![1, 3, 5]);
+        assert!(keep_above("text", "q", 0.9, &scored).is_empty());
+    }
 
     mod fts_only {
         use super::super::*;

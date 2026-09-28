@@ -172,9 +172,14 @@ pub(crate) fn photo_modalities_for(media_type: Option<&str>) -> &'static [&'stat
 }
 
 /// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
-/// expansion included) and returns the ranked file UUIDs, so callers such as
-/// the photo explorer can map hits back to their own asset records.
-/// Photo file uuids with the dense score that found them, best first.
+/// expansion included) and returns photo file uuids with the dense score
+/// that found them, so callers such as the photo explorer can map hits back
+/// to their own asset records.
+///
+/// The order is the pipeline's relevance ranking, which blends the cosine
+/// with lexical overlap and unit weights — it is *not* sorted by the score
+/// returned beside each uuid, so a caller cutting on that score must look at
+/// every entry rather than stop at the first miss.
 ///
 /// The score comes back because the caller has to decide what counts as a
 /// match: a dense retriever returns its `max_files` nearest neighbours

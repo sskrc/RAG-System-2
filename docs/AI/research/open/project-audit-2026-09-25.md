@@ -12,6 +12,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 (方針と結果は [project-audit-fixes-2026-09-26.md](../../plan/done/project-audit-fixes-2026-09-26.md))。
 2026-09-28 に、plan と今のコードを突き合わせたときに見つけた 5 件を PA-305〜PA-309 として、画像検索の実機評価で見つけた 3 件を PA-310〜PA-312 として、動画の検索の実機検証で見つけた 1 件を PA-313 として足した。同日、PA-306 を画像検索の計画の 3-C として直して本文から消した
 (別エージェントの検証ではなく、手でコードを読んで確かめた。経緯は [open-plans-review-2026-09-28.md](../done/open-plans-review-2026-09-28.md))。
+2026-09-29 に PA-88 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -22,7 +23,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
 | high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 129 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 128 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 106 | 小さな不具合 |
 
 severity の基準:
@@ -563,7 +564,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (129 件)
+## medium (128 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -824,16 +825,6 @@ MetadataStore の inode 更新手段は save_inode(完全な Inode) だけで、
 場所: [media_metadata.rs:642](../../../../apps/backend-rs/src/stores/media_metadata.rs#L642)
 
 search() は q (ファイル名・パス等の部分一致) と dir_prefixes を SQL ではなく Rust 側で判定する。そのため、目標件数が集まるまで search_candidates を LIMIT batch OFFSET raw_offset で繰り返し呼ぶ。
-
-### PA-88. 写真検索のテキスト retriever: 並べ替えのキーと足切りに使うスコアが違うため、閾値未満の 1 件でそれ以降が全部捨てられる
-
-場所: [rag_search.rs:183](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L183)
-
-rag_search_photo_scored_uuids は doc コメントで「best first」と言いつつ、(uuid, best_score) を group_sources_by_file の並び順のまま返している。この並びは group_rank_key、つまり best_relevance (dense×unit_weight + lexical×0.35 + match_reason 加点 + variant 加点) で決まる。
-
-**補足 (2026-09-28、dev の実写真で計測)**: 画像検索の recall の計測 (日本語・英語のクエリ 20 本、上位を目で判定) で、20 本すべての text の候補が点数の降順になっていなかった。
-0.52 以上なのに手前の 0.52 未満で打ち切られた候補は 437 件で、うち 63 件は正解だった (「集合写真」は 0.52 以上が 78 件あって 1 件しか残らない、「circuit board」は 42 件あって 0 件)。
-0.52 以上を全部残すように計算し直すと、融合の P@10 は 0.750 → 0.770、recall@10 は 0.535 → 0.547 になる。RRF の重みを変えるより効く (重みは 36 通り試して差が写真 1〜2 枚分)。
 
 ### PA-89. 写真検索 1 回ごとに RAG コレクションへ limit=5000・ペイロード付きの問い合わせが飛ぶ
 
