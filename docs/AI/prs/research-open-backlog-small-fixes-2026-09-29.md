@@ -79,3 +79,32 @@ CI (`.github/workflows/ci.yml`) の clippy は `--all-targets --no-deps --locked
 ### 気づいたこと
 
 - セットアップは既存の Rust を上げない (`install_rust` は cargo があれば何もしない)。依存は 1.93 を要るので、古いホストでは再セットアップのビルドが止まる。同じ日に別のセッションも見つけて、監査の PA-314 (段 18) として足してある。
+
+## W-23. Cargo.lock の重複バージョン
+
+調査: remaining.md W-23 (閉じたので本文から消した)。
+
+計画では「直接依存の rand を 0.8 → 0.10 に上げる」としていたが、測ると逆効果だった。
+
+| クレート | 今コンパイルされている版 | 分かったこと | したこと |
+| --- | --- | --- | --- |
+| rand | 0.8.6 だけ | 0.8 は cookie・jsonwebtoken・rsa (num-bigint-dig)・oauth2 も使う。0.10.2 は Cargo.lock に載っているだけで (quinn-proto・zip の使っていない経路)、`cargo tree --target all -e all` にも release の成果物にも出てこない | 上げない。上げると 0.10 が 2 つ目としてコンパイルされる |
+| sha1・hmac・digest | 0.10 / 0.11・0.12 / 0.13・0.10 / 0.11 の 2 つずつ | 新しい版は zip 8.6 の `aes-crypto` (pbkdf2 0.13・aes 0.9) だけが引いていた。残りの木 (axum 0.7・tungstenite・argon2・jsonwebtoken・hkdf) は 0.10 の世代 | zip の既定の機能から `aes-crypto` だけを外した |
+
+Cargo.lock から 15 パッケージが消え、足されたものは無い (aes 0.9・block-buffer 0.12・cipher 0.5・cmov・const-oid 0.10・constant_time_eq・cpubits・crypto-common 0.2・ctutils・digest 0.11・hmac 0.13・hybrid-array・inout 0.2・pbkdf2 0.13・sha1 0.11)。
+ほかの行の差分は、版が 1 つになった依存を名前だけで指すようになった分。
+
+### `aes-crypto` を外しても変わらないこと
+
+このリポジトリは `*_decrypt` を呼ばないので、暗号化されたエントリは機能の有無にかかわらず `by_index` が `Password required to decrypt file` で断る。
+7z (`-mem=AES256`) と `zip -P` (ZipCrypto) で作った ZIP と、暗号化していない ZIP を、使い捨てのテストで両方の設定で開き、
+`by_index_raw` の名前・圧縮方式・暗号化の印と、`by_index` の結果が同じであることを確かめた (テストはコミットしていない)。
+
+### 確認
+
+- `cargo test --lib` は既存の 571 件が通過 (同じ作業ツリーで別のセッションが書いている途中の PA-38 のテスト 1 件は、その変更の側のもの)。
+- `cargo clippy --all-targets -D warnings` と `cargo check --bins` が通る。
+
+### 気づいたこと
+
+- 暗号化されたエントリが 1 つでもある ZIP は、一覧 (`archive/list`) も ROM の判定も全体が失敗する (`by_index(i)?`)。上の確認で、AES でも ZipCrypto でも起きることが分かった。remaining.md に W-27 として足した。
