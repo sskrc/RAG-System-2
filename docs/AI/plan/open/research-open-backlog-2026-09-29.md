@@ -90,7 +90,7 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 
 ## 段 B. 小さく独立したもの
 
-- [ ] **36** (M) AI チャットの道具定義。別名をスキーマから外し (ハンドラは今までどおり別名も読む。PA-308 と `write_file` と同じ形)、場所の引数にだけ 1 行の説明を足す。
+- [x] ✅ **36** (M) AI チャットの道具定義。別名をスキーマから外し (ハンドラは今までどおり別名も読む。PA-308 と `write_file` と同じ形)、場所の引数にだけ 1 行の説明を足す。 **→ 2026-09-29**: 場所の引数は 1 つにした (yt-dlp の 2 つは `output_path` だけ・image_upscale は `source` と `output_path`・present_files は `paths` と `note`)。編集の 2 つは、09-29 の固定費の判断 (chat-prompt-fixed-overhead-2026-09-29.md で「他の道具の別名は外さない」) に従って別名を残し、どれが何の別名かを説明の 1 文にした。定義の JSON は 13,425 → 13,410 文字。上の箇条のうち編集の 2 つは、この判断で置き換えた ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
   - `edit_file_replace`: 11 → 5 (`target`・`search`・`replace`・`patch`・`replace_all`)。
   - `edit_file_lines`: 8 → 5 (`target`・`start_line`・`end_line`・`replacement`・`expected_text`)。
   - `present_files`: `paths` と `note` だけにする (1 件のときも `paths`)。

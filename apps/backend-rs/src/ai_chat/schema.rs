@@ -23,6 +23,13 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
     })
 }
 
+/// Where a yt-dlp download is saved. The handler also reads `path` (the same
+/// thing) and `parent_path` (the folder a bare name goes into), but offering
+/// all three, undescribed, is the shape that broke `write_file`: a folder and a
+/// name side by side, with nothing to say whether they combine
+/// (remaining.md 36, ai-chat-write-file-args-2026-09-27.md).
+const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
+
 pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
@@ -117,14 +124,14 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "edit_file_replace",
-            "検索置換でファイルを編集します。事前に read_file で対象を読んでいる必要があります。search (oldString) には read_file の内容にある文字列を指定してください。インデント・行頭行末の空白・空白の並びの違いは自動で吸収され、それでも見つからないときは近い箇所をヒントとして返します。複数箇所に一致すると失敗するので、前後の行を含めて一意にするか replace_all=true を指定してください。複数箇所を一度に直すときは patch (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE のブロック列) を使えます。",
+            "検索置換でファイルを編集します。事前に read_file で対象を読んでいる必要があります。search には read_file の内容にある文字列を指定してください。インデント・行頭行末の空白・空白の並びの違いは自動で吸収され、それでも見つからないときは近い箇所をヒントとして返します。複数箇所に一致すると失敗するので、前後の行を含めて一意にするか replace_all=true を指定してください。複数箇所を一度に直すときは patch (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE のブロック列) を使えます。oldString と old は search、newString と new は replace、diff は patch、replaceAll は replace_all の別名です。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
                     "search": {"type": "string"},
                     "replace": {"type": "string"},
-                    "oldString": {"type": "string", "description": "search の別名"},
-                    "newString": {"type": "string", "description": "replace の別名"},
+                    "oldString": {"type": "string"},
+                    "newString": {"type": "string"},
                     "old": {"type": "string"},
                     "new": {"type": "string"},
                     "patch": {"type": "string"},
@@ -139,7 +146,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "edit_file_lines",
-            "行番号指定による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。行番号ズレを防ぐため expected_text に置換対象範囲の現内容を渡すことを推奨します。",
+            "行番号指定による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。行番号ズレを防ぐため expected_text に置換対象範囲の現内容を渡すことを推奨します。start は start_line、end は end_line、new_content は replacement の別名です。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
@@ -241,9 +248,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
                     "limit": {"type": "integer", "minimum": 1, "maximum": 20},
                     "format": {"type": "string", "enum": ["best", "audio", "video"]},
                     "target_format": {"type": "string"},
-                    "path": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "parent_path": {"type": "string"},
+                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
                 }),
                 &[],
             ),
@@ -261,9 +266,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
                     "limit": {"type": "integer", "minimum": 1, "maximum": 20},
                     "format": {"type": "string", "enum": ["best", "audio", "video"]},
                     "target_format": {"type": "string"},
-                    "path": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "parent_path": {"type": "string"},
+                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
                 }),
                 &[],
             ),
@@ -328,17 +331,16 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             "画像高解像度化の確認待ち操作を作成します。source には uuid:... 形式の UUID か / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
             image_upscale_models
         );
+        // One source and one destination on offer; the handler still reads
+        // `source_uuid` / `path` and `parent_path` (remaining.md 36).
         tools.push(tool_def_schema(
             "image_upscale",
             &image_upscale_description,
             object_schema(
                 json!({
                     "source": {"type": "string"},
-                    "source_uuid": {"type": "string"},
-                    "path": {"type": "string"},
                     "model_id": {"type": "string"},
                     "output_path": {"type": "string"},
-                    "parent_path": {"type": "string"},
                     "save_to_storage": {"type": "boolean"},
                 }),
                 &["source"],
@@ -354,19 +356,18 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
 
     tools.extend(media_tool_definitions());
 
+    // `paths` only: the handler also reads `path` / `target` / `targets` and
+    // `description` for `note`, which the schema listed side by side with
+    // nothing to say they were the same (remaining.md 36).
     tools.push(tool_def_schema(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
         object_schema(
             json!({
-                "path": {"type": "string"},
-                "paths": {"type": "array", "items": {"type": "string"}},
-                "target": {"type": "string"},
-                "targets": {"type": "array", "items": {"type": "string"}},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "提示するファイルの path か uuid。1 つでも配列にする"},
                 "note": {"type": "string", "description": "提示するファイル全体への短い一言 (任意)。カードの上に 1 回だけ表示される。各ファイルの説明ではなく、回答本文と同じことは書かない"},
-                "description": {"type": "string", "description": "note の別名"},
             }),
-            &[],
+            &["paths"],
         ),
         ToolKind::PresentFiles,
         None,
@@ -560,5 +561,71 @@ mod tests {
         assert_eq!(write.parameters["required"], json!(["target", "content"]));
         let described = properties["target"]["description"].as_str().unwrap_or("");
         assert!(described.contains("ファイル名まで"), "{described}");
+    }
+
+    fn properties_of<'a>(tools: &'a [ToolDef], name: &str) -> &'a serde_json::Map<String, Value> {
+        tools
+            .iter()
+            .find(|tool| tool.name == name)
+            .unwrap_or_else(|| panic!("{name}"))
+            .parameters["properties"]
+            .as_object()
+            .expect("properties")
+    }
+
+    /// One destination per tool (remaining.md 36): a folder and a name side
+    /// by side, undescribed, is the shape that broke `write_file`. The
+    /// handlers still read `path` / `parent_path` / `source_uuid` / `targets`.
+    #[test]
+    fn save_and_present_tools_offer_one_location_argument() {
+        let state = crate::api::test_support::test_state_routed();
+        let tools = base_tool_definitions(&state);
+        for name in ["yt_dlp_download", "yt_dlp_download_search"] {
+            let properties = properties_of(&tools, name);
+            for alias in ["path", "parent_path"] {
+                assert!(!properties.contains_key(alias), "{name}: {alias}");
+            }
+            let described = properties["output_path"]["description"].as_str().unwrap_or("");
+            assert!(described.contains("ファイル名まで"), "{name}: {described}");
+        }
+        let upscale = properties_of(&tools, "image_upscale");
+        for alias in ["source_uuid", "path", "parent_path"] {
+            assert!(!upscale.contains_key(alias), "image_upscale: {alias}");
+        }
+        assert!(upscale.contains_key("source") && upscale.contains_key("output_path"));
+        let present = properties_of(&tools, "present_files");
+        let mut names = present.keys().map(String::as_str).collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, ["note", "paths"]);
+    }
+
+    /// The edit tools keep the argument names other harnesses use
+    /// (chat-prompt-fixed-overhead-2026-09-29.md), but the description says
+    /// which argument each alias stands for, so it cannot be read as a second
+    /// one to combine. One sentence per tool, not one per argument: that is
+    /// about half the characters.
+    #[test]
+    fn edit_tool_aliases_say_what_they_alias() {
+        let state = crate::api::test_support::test_state_routed();
+        let tools = base_tool_definitions(&state);
+        for (tool, sentence, pairs) in [
+            (
+                "edit_file_replace",
+                "oldString と old は search、newString と new は replace、diff は patch、replaceAll は replace_all の別名です。",
+                &[("oldString", "search"), ("old", "search"), ("newString", "replace"), ("new", "replace"), ("diff", "patch"), ("replaceAll", "replace_all")][..],
+            ),
+            (
+                "edit_file_lines",
+                "start は start_line、end は end_line、new_content は replacement の別名です。",
+                &[("start", "start_line"), ("end", "end_line"), ("new_content", "replacement")][..],
+            ),
+        ] {
+            let def = tools.iter().find(|def| def.name == tool).expect(tool);
+            assert!(def.description.contains(sentence), "{tool}: {}", def.description);
+            let properties = properties_of(&tools, tool);
+            for (alias, canonical) in pairs {
+                assert!(properties.contains_key(*alias) && properties.contains_key(*canonical), "{tool}: {alias} / {canonical}");
+            }
+        }
     }
 }
