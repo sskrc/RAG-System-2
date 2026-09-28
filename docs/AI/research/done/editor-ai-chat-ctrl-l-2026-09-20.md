@@ -1,6 +1,7 @@
 # テキストエディタから AI チャットが Ctrl+L で開かない (2026-09-20)
 
-調査だけ。直し方はここには書かない。
+調査だけ。方針は [plan/done/editor-ai-chat-ctrl-l-2026-09-29.md](../../plan/done/editor-ai-chat-ctrl-l-2026-09-29.md)、
+修正は [prs/editor-ai-chat-ctrl-l-2026-09-29.md](../../prs/editor-ai-chat-ctrl-l-2026-09-29.md) に入った。
 
 ## 症状
 

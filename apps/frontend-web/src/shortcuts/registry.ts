@@ -57,7 +57,7 @@ export interface ShortcutDefinition {
      * `bubble` (the default) lets a focused widget -- Monaco, a media player,
      * the file grid -- handle the key first and call `preventDefault`.
      * `capture` runs before them, and is reserved for keys that must win no
-     * matter what has focus (Escape).
+     * matter what has focus (Escape, and Ctrl+L over Monaco's line selection).
      */
     phase?: 'bubble' | 'capture';
     /**
@@ -382,6 +382,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['Mod+S'],
         labelKey: 'shortcuts.keys.previewSave',
         fallback: '保存（テキスト / drawio）',
+        // Stays in the bubble phase: Ctrl+S is also the second stroke of the
+        // editor's Ctrl+K Ctrl+S chord, which must win while it is pending.
         whenFocused: 'always',
     },
     {
@@ -461,6 +463,10 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['Mod+L'],
         labelKey: 'shortcuts.keys.previewToggleAiChat',
         fallback: 'AIチャットの開閉',
+        // Monaco binds Ctrl+L to line selection and stops the event on its own
+        // node, so a bubble binding never hears it while the editor has focus.
+        // Ctrl+L is the chat inside the editor too (editor-ai-chat-ctrl-l-2026-09-29.md).
+        phase: 'capture',
         whenFocused: 'always',
         stopPropagation: true,
     },
