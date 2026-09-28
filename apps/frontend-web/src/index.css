@@ -3260,7 +3260,7 @@ input:checked+.slider:before {
 }
 
 .photo-filter-grid {
-  grid-template-columns: 2fr 1fr 1fr 140px 140px 140px;
+  grid-template-columns: 2fr 1fr 1fr 140px 132px 140px 140px;
 }
 
 .map-picker-header {

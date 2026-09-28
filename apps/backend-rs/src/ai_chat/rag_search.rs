@@ -158,6 +158,19 @@ pub(super) async fn rag_search_impl(
 /// throws it away in Rust.
 pub(crate) const PHOTO_MODALITIES: &[&str] = &["image", "video"];
 
+/// The RAG modalities a photo search's `media_type` narrows to.
+///
+/// The gallery's filter bar offers "photos only" / "videos only"; applied as
+/// SQL after fusion alone, a video-only search would spend its 300 candidates
+/// on stills and hand back whatever few videos survived.
+pub(crate) fn photo_modalities_for(media_type: Option<&str>) -> &'static [&'static str] {
+    match media_type.map(str::trim) {
+        Some("image") => &["image"],
+        Some("video") => &["video"],
+        _ => PHOTO_MODALITIES,
+    }
+}
+
 /// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
 /// expansion included) and returns the ranked file UUIDs, so callers such as
 /// the photo explorer can map hits back to their own asset records.
@@ -174,8 +187,11 @@ pub(crate) async fn rag_search_photo_scored_uuids(
     uid: u32,
     query: &str,
     max_files: usize,
+    modalities: &'static [&'static str],
 ) -> Result<Vec<(String, f64)>, String> {
-    let files = rag_search_photo_files(state, uid, &[query.to_string()], false, max_files).await?;
+    let files =
+        rag_search_photo_files(state, uid, &[query.to_string()], false, max_files, modalities)
+            .await?;
     Ok(files
         .iter()
         .filter_map(|file| {
@@ -194,6 +210,7 @@ pub(crate) async fn rag_search_photo_files(
     queries: &[String],
     query_match_all: bool,
     max_files: usize,
+    modalities: &'static [&'static str],
 ) -> Result<Vec<Value>, String> {
     let queries = dedupe_strings(
         queries
@@ -224,7 +241,7 @@ pub(crate) async fn rag_search_photo_files(
             top_k,
             Some(profile),
             &projections,
-            Some(PHOTO_MODALITIES),
+            Some(modalities),
         )
         .await?
     } else {
@@ -235,7 +252,7 @@ pub(crate) async fn rag_search_photo_files(
             if query_match_all { "all" } else { "any" },
             top_k,
             &projections,
-            Some(PHOTO_MODALITIES),
+            Some(modalities),
         )
         .await?
     };

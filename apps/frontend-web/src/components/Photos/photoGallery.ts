@@ -33,7 +33,11 @@ export interface PhotoSearchFilters {
   selectedPersonIds: number[];
   personMatch: 'any' | 'all';
   selectedClusterId: number | '';
+  mediaType: PhotoMediaTypeFilter;
 }
+
+/** 検索タブの「種類」: 空は写真と動画の両方。値はサーバーの `media_type` と同じ。 */
+export type PhotoMediaTypeFilter = '' | 'image' | 'video';
 
 /**
  * 写真検索の唯一のペイロード。`POST {apiBase}/search` は所有者ビューにも
@@ -58,6 +62,9 @@ export const buildPhotoSearchPayload = (
     payload.person_match = filters.personMatch;
   }
   if (filters.selectedClusterId) payload.cluster_ids = [filters.selectedClusterId];
+  // サーバーは SQL で絞るだけでなく、ベクトルの候補もこの種類に絞る。
+  // 動画だけを探すときに、候補の 300 件が静止画で埋まらないように。
+  if (filters.mediaType) payload.media_type = filters.mediaType;
   return payload;
 };
 
@@ -167,6 +174,7 @@ export interface AssetFilterSnapshot {
   dateFrom: string;
   dateTo: string;
   selectedClusterId: number | '';
+  mediaType: PhotoMediaTypeFilter;
 }
 
 export const assetTime = (asset: PhotoAsset) => {
@@ -181,6 +189,8 @@ export const sortPhotoAssets = (items: PhotoAsset[]) =>
   [...items].sort((left, right) => assetTime(right) - assetTime(left) || right.id - left.id);
 
 export const assetMatchesLocalFilters = (asset: PhotoAsset, filters: AssetFilterSnapshot) => {
+  if (filters.mediaType && (asset.media_type || '').toLowerCase() !== filters.mediaType) return false;
+
   const query = filters.query.trim().toLowerCase();
   if (query) {
     const haystack = [

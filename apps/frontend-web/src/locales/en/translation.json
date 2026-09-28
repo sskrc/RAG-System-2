@@ -1589,6 +1589,12 @@
             "clear": "Clear area",
             "active": "Map area filter active"
         },
+        "mediaFilter": {
+            "label": "Type",
+            "all": "All",
+            "image": "Photos",
+            "video": "Videos"
+        },
         "loading": {
             "photos": "Loading photos..."
         },

@@ -109,6 +109,53 @@ fn median_score(scored: &[(i64, f64)]) -> f64 {
     scored.get(scored.len() / 2).map(|(_, score)| *score).unwrap_or(0.0)
 }
 
+/// Weight of each retriever in the fusion, in the order they are fused.
+const FUSION_WEIGHTS: [(&str, f64); 3] = [("clip", 1.0), ("text", 1.0), ("lexical", 1.0)];
+
+/// What one retriever answered: the candidates that survived its cut, and —
+/// for the debug view — everything it returned before the cut.
+struct Retrieved {
+    kept: Vec<i64>,
+    /// Best first. `None` scores are the lexical index's, which ranks by BM25
+    /// and has no score comparable across queries.
+    scored: Vec<(i64, Option<f64>)>,
+    min_score: Option<f64>,
+}
+
+impl Retrieved {
+    fn empty() -> Self {
+        Retrieved {
+            kept: Vec::new(),
+            scored: Vec::new(),
+            min_score: None,
+        }
+    }
+
+    fn cut(retriever: &str, query: &str, min_score: f64, scored: Vec<(i64, f64)>) -> Self {
+        let kept = keep_above(retriever, query, min_score, &scored);
+        Retrieved {
+            kept,
+            scored: scored.into_iter().map(|(id, score)| (id, Some(score))).collect(),
+            min_score: Some(min_score),
+        }
+    }
+
+    fn debug(&self) -> RetrieverDebug {
+        RetrieverDebug {
+            min_score: self.min_score,
+            kept: self.kept.len(),
+            candidates: self
+                .scored
+                .iter()
+                .map(|(ino, score)| DebugCandidate {
+                    ino: *ino,
+                    score: *score,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Which library the search runs over, and who may see a row.
 ///
 /// The owner's gallery and a public share differ only in these two answers,
@@ -173,6 +220,42 @@ pub struct SearchMeta {
     /// Retrievers that failed this time. The search still returns results
     /// from the others; the UI says so rather than pretending.
     pub degraded: Vec<String>,
+    /// Each retriever's answer before fusion. Only for an admin who asks with
+    /// `?debug=1`: it is what the relevance cut and the fusion weights are
+    /// judged against, and it names inos the caller could not otherwise list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debug: Option<SearchDebug>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchDebug {
+    /// Reciprocal-rank constant and weights the fusion used.
+    pub rrf_k: f64,
+    pub weights: BTreeMap<String, f64>,
+    pub retrievers: BTreeMap<String, RetrieverDebug>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RetrieverDebug {
+    /// The cut this query got. `None` for the lexical index, which has none.
+    pub min_score: Option<f64>,
+    /// How many of `candidates` (from the top) survived the cut.
+    pub kept: usize,
+    /// Best first, before the cut. Not yet filtered by the filter bar or by
+    /// visibility.
+    pub candidates: Vec<DebugCandidate>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DebugCandidate {
+    pub ino: i64,
+    pub score: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct SearchDebugQuery {
+    #[serde(default)]
+    pub debug: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -186,6 +269,7 @@ pub struct UnifiedSearchResponse {
 pub async fn search_photos(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,
+    Query(debug_query): Query<SearchDebugQuery>,
     Json(payload): Json<SearchPhotosRequest>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
@@ -193,19 +277,21 @@ pub async fn search_photos(
     }
     let uid = extract_uid(&headers);
     let scope = SearchScope::owner(&state, uid);
-    match run(&state, &scope, payload).await {
+    let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
+    match run(&state, &scope, payload, debug).await {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
         Err((status, message)) => (status, message).into_response(),
     }
 }
 
 /// The search itself, independent of how the caller authenticated.
-pub(crate) async fn run(
+async fn run(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
+    debug: bool,
 ) -> Result<UnifiedSearchResponse, (StatusCode, String)> {
-    let page = run_page(state, scope, payload).await?;
+    let page = run_page_with_debug(state, scope, payload, debug).await?;
     Ok(UnifiedSearchResponse {
         page: PhotoSearchResponse {
             assets: page
@@ -250,6 +336,15 @@ pub(crate) async fn run_page(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
+) -> Result<SearchPage, (StatusCode, String)> {
+    run_page_with_debug(state, scope, payload, false).await
+}
+
+async fn run_page_with_debug(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: SearchPhotosRequest,
+    debug: bool,
 ) -> Result<SearchPage, (StatusCode, String)> {
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let page_size = payload.limit.unwrap_or(60).clamp(1, 200);
@@ -297,7 +392,7 @@ pub(crate) async fn run_page(
         });
     }
 
-    let (ranked_rows, meta) = ranked_assets(state, scope, &payload).await?;
+    let (ranked_rows, meta) = ranked_assets_with_debug(state, scope, &payload, debug).await?;
 
     let (page, has_more) = take_page(ranked_rows, offset, page_size);
     let next_offset = offset + page.len() as i64;
@@ -322,26 +417,36 @@ pub(crate) async fn ranked_assets(
     scope: &SearchScope<'_>,
     payload: &SearchPhotosRequest,
 ) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
+    ranked_assets_with_debug(state, scope, payload, false).await
+}
+
+async fn ranked_assets_with_debug(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: &SearchPhotosRequest,
+    debug: bool,
+) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
+    let media_type = normalized_media_type(payload.media_type.as_deref());
     let mut base_query = base_query(scope, payload);
     let depth = CANDIDATES_PER_RETRIEVER;
     let (clip, text, lexical) = tokio::join!(
-        clip_candidates(state, scope, &query_text, depth),
-        text_candidates(state, scope, &query_text, depth),
+        clip_candidates(state, scope, &query_text, depth, media_type),
+        text_candidates(state, scope, &query_text, depth, media_type),
         lexical_candidates(state, &query_text, depth),
     );
 
     let mut meta = SearchMeta::default();
     let (clip, moments) = match clip {
-        Ok((inos, moments)) => {
-            meta.retrievers.insert("clip".to_string(), inos.len());
-            (inos, moments)
+        Ok((retrieved, moments)) => {
+            meta.retrievers.insert("clip".to_string(), retrieved.kept.len());
+            (retrieved, moments)
         }
         Err(error) => {
             tracing::warn!(retriever = "clip", %error, "photo search retriever failed");
             meta.retrievers.insert("clip".to_string(), 0);
             meta.degraded.push("clip".to_string());
-            (Vec::new(), HashMap::new())
+            (Retrieved::empty(), HashMap::new())
         }
     };
     let text = unwrap_retriever(text, "text", &mut meta);
@@ -353,23 +458,31 @@ pub(crate) async fn ranked_assets(
         ));
     }
 
-    let fused = rank_fusion::fuse(&[
-        rank_fusion::Ranking {
-            name: "clip",
-            weight: 1.0,
-            ids: &clip,
-        },
-        rank_fusion::Ranking {
-            name: "text",
-            weight: 1.0,
-            ids: &text,
-        },
-        rank_fusion::Ranking {
-            name: "lexical",
-            weight: 1.0,
-            ids: &lexical,
-        },
-    ]);
+    let answers = [&clip, &text, &lexical];
+    let rankings: Vec<rank_fusion::Ranking<'_, i64>> = FUSION_WEIGHTS
+        .iter()
+        .zip(answers)
+        .map(|((name, weight), retrieved)| rank_fusion::Ranking {
+            name: *name,
+            weight: *weight,
+            ids: &retrieved.kept,
+        })
+        .collect();
+    let fused = rank_fusion::fuse(&rankings);
+    if debug {
+        meta.debug = Some(SearchDebug {
+            rrf_k: rank_fusion::RRF_K,
+            weights: FUSION_WEIGHTS
+                .iter()
+                .map(|(name, weight)| (name.to_string(), *weight))
+                .collect(),
+            retrievers: FUSION_WEIGHTS
+                .iter()
+                .zip(answers)
+                .map(|((name, _), retrieved)| (name.to_string(), retrieved.debug()))
+                .collect(),
+        });
+    }
     let ranked: Vec<i64> = fused.into_iter().map(|row| row.id).collect();
 
     // The filter bar, as SQL, over the fused candidates only.
@@ -406,7 +519,57 @@ pub(crate) async fn ranked_assets(
             });
         }
     }
+    attach_transcript_moments(state, &query_text, &mut ordered).await;
     Ok((ordered, meta))
+}
+
+/// Videos whose moment has to come from the transcript, at most.
+///
+/// Each one is a transcript read and a scan of its segments; the ranking the
+/// caller pages through rarely shows more videos than this before the user
+/// has stopped scrolling.
+const TRANSCRIPT_MOMENT_VIDEOS: usize = 60;
+
+/// Give a video matched on its caption, transcript or name a moment too.
+///
+/// Only the picture retriever knows which frame matched. A video it did not
+/// find would otherwise open at 0:00 even when the words searched for are
+/// spoken twenty minutes in, and the stored transcript says when.
+async fn attach_transcript_moments(
+    state: &Arc<crate::api::ApiState>,
+    query: &str,
+    rows: &mut [RankedAsset],
+) {
+    let targets: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            row.match_frame_ms.is_none() && row.asset.media_type.eq_ignore_ascii_case("video")
+        })
+        .take(TRANSCRIPT_MOMENT_VIDEOS)
+        .map(|(index, row)| (index, row.asset.file_uuid.clone()))
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let store = state.media_metadata_store.clone();
+    let query = query.to_string();
+    let found = tokio::task::spawn_blocking(move || {
+        targets
+            .into_iter()
+            .filter_map(|(index, file_uuid)| {
+                let stored = store.get_transcription_by_uuid(&file_uuid).ok().flatten()?;
+                let transcript = crate::common::transcription::transcription_from_stored(&stored)?;
+                crate::common::transcription::moment_for_query_ms(&transcript, &query)
+                    .map(|ms| (index, ms))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    for (index, ms) in found {
+        rows[index].match_frame_ms = Some(ms);
+    }
 }
 
 /// Slice one page out of the ranked list.
@@ -425,22 +588,45 @@ fn take_page<T>(ranked: Vec<T>, offset: i64, page_size: i64) -> (Vec<T>, bool) {
 }
 
 fn unwrap_retriever(
-    result: Result<Vec<i64>, String>,
+    result: Result<Retrieved, String>,
     name: &str,
     meta: &mut SearchMeta,
-) -> Vec<i64> {
+) -> Retrieved {
     match result {
-        Ok(ids) => {
-            meta.retrievers.insert(name.to_string(), ids.len());
-            ids
+        Ok(retrieved) => {
+            meta.retrievers.insert(name.to_string(), retrieved.kept.len());
+            retrieved
         }
         Err(error) => {
             tracing::warn!(retriever = name, %error, "photo search retriever failed");
             meta.retrievers.insert(name.to_string(), 0);
             meta.degraded.push(name.to_string());
-            Vec::new()
+            Retrieved::empty()
         }
     }
+}
+
+/// `image` / `video`, or `None` for "both". Anything else is treated as both
+/// by the retrievers and left to the SQL filter, which is the authority.
+fn normalized_media_type(media_type: Option<&str>) -> Option<&'static str> {
+    match media_type.map(str::trim) {
+        Some("image") => Some("image"),
+        Some("video") => Some("video"),
+        _ => None,
+    }
+}
+
+/// The Qdrant filter for the CLIP retriever: the ACL hint and the media type,
+/// both optional.
+fn clip_filter(prefilter_uid: Option<u32>, media_type: Option<&str>) -> Option<serde_json::Value> {
+    let mut must = Vec::new();
+    if let Some(media_type) = media_type {
+        must.push(serde_json::json!({ "key": "media_type", "match": { "value": media_type } }));
+    }
+    if let Some(uid) = prefilter_uid {
+        must.push(qdrant::acl_prefilter(uid, false));
+    }
+    (!must.is_empty()).then(|| serde_json::json!({ "must": must }))
 }
 
 fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAssetQuery {
@@ -542,9 +728,10 @@ async fn clip_candidates(
     scope: &SearchScope<'_>,
     query: &str,
     depth: usize,
-) -> Result<(Vec<i64>, HashMap<i64, i64>), String> {
+    media_type: Option<&str>,
+) -> Result<(Retrieved, HashMap<i64, i64>), String> {
     if !crate::api::config::resolve_app_config(state).photo_semantic_search_enabled {
-        return Ok((Vec::new(), HashMap::new()));
+        return Ok((Retrieved::empty(), HashMap::new()));
     }
     let (_model, vector) = photo_embedding::encode_query(state, query).await?;
     let hits = qdrant::query_point_groups(
@@ -553,14 +740,27 @@ async fn clip_candidates(
         serde_json::json!(vector),
         "ino",
         depth,
-        scope
-            .prefilter_uid
-            .map(|uid| qdrant::acl_prefilter(uid, false)),
+        clip_filter(scope.prefilter_uid, media_type),
     )
     .await?;
+    let (scored, mut moments) = scored_moments(&hits);
+    // The floor alone lets a flat distribution through whole; the ratio
+    // alone would cut a query that genuinely matches much of the library.
+    let min_score = clip_min_score().max(median_score(&scored) * clip_min_median_ratio());
+    let retrieved = Retrieved::cut("clip", query, min_score, scored);
+    let kept: HashSet<i64> = retrieved.kept.iter().copied().collect();
+    moments.retain(|ino, _| kept.contains(ino));
+    Ok((retrieved, moments))
+}
+
+/// `(ino, score)` best first, and the frame each video matched on.
+///
+/// A still has no `frame_ms`, so it simply has no moment; a hit without an
+/// `ino` is a point from before the payload carried one and is skipped.
+fn scored_moments(hits: &[serde_json::Value]) -> (Vec<(i64, f64)>, HashMap<i64, i64>) {
     let mut scored = Vec::with_capacity(hits.len());
     let mut moments = HashMap::new();
-    for hit in &hits {
+    for hit in hits {
         let Some(payload) = hit.get("payload") else {
             continue;
         };
@@ -576,13 +776,7 @@ async fn clip_candidates(
             moments.insert(ino, frame_ms);
         }
     }
-    // The floor alone lets a flat distribution through whole; the ratio
-    // alone would cut a query that genuinely matches much of the library.
-    let min_score = clip_min_score().max(median_score(&scored) * clip_min_median_ratio());
-    let inos = keep_above("clip", query, min_score, &scored);
-    let kept: HashSet<i64> = inos.iter().copied().collect();
-    moments.retain(|ino, _| kept.contains(ino));
-    Ok((inos, moments))
+    (scored, moments)
 }
 
 /// Caption, OCR and file-name units from the RAG collection.
@@ -591,11 +785,18 @@ async fn text_candidates(
     scope: &SearchScope<'_>,
     query: &str,
     depth: usize,
-) -> Result<Vec<i64>, String> {
-    let scored =
-        crate::ai_chat::rag_search_photo_scored_uuids(state, scope.index_uid, query, depth).await?;
+    media_type: Option<&str>,
+) -> Result<Retrieved, String> {
+    let scored = crate::ai_chat::rag_search_photo_scored_uuids(
+        state,
+        scope.index_uid,
+        query,
+        depth,
+        crate::ai_chat::photo_modalities_for(media_type),
+    )
+    .await?;
     if scored.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Retrieved::empty());
     }
     // The uuid → ino mapping loses rows (a unit whose asset is not indexed),
     // so the cut happens on the uuids, where the scores still are.
@@ -611,7 +812,7 @@ async fn text_candidates(
         .zip(scores)
         .filter_map(|(ino, score)| ino.map(|ino| (ino, score)))
         .collect();
-    Ok(keep_above("text", query, text_min_score(), &scored_inos))
+    Ok(Retrieved::cut("text", query, text_min_score(), scored_inos))
 }
 
 /// The lexical index: exact words, names and identifiers the vectors blur.
@@ -619,13 +820,18 @@ async fn lexical_candidates(
     state: &Arc<crate::api::ApiState>,
     query: &str,
     depth: usize,
-) -> Result<Vec<i64>, String> {
+) -> Result<Retrieved, String> {
     let store = state.photo_store.clone();
     let query = query.to_string();
-    tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64))
+    let inos = tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64))
         .await
         .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(Retrieved {
+        scored: inos.iter().map(|ino| (*ino, None)).collect(),
+        kept: inos,
+        min_score: None,
+    })
 }
 
 /// `GET /api/v1/internal/photos/assets/by-file/:uuid/caption-frames`
@@ -672,7 +878,46 @@ pub struct CaptionFramesResponse {
 
 #[cfg(test)]
 mod tests {
-    use super::take_page;
+    use super::{clip_filter, normalized_media_type, scored_moments, take_page};
+    use serde_json::json;
+
+    #[test]
+    fn a_video_hit_carries_the_frame_it_matched_and_a_still_does_not() {
+        let hits = vec![
+            json!({ "score": 0.91, "payload": { "ino": 100, "frame_ms": 261000 } }),
+            json!({ "score": 0.80, "payload": { "ino": 200 } }),
+            json!({ "score": 0.70, "payload": { "uuid": "no-ino" } }),
+            json!({ "score": 0.60 }),
+        ];
+        let (scored, moments) = scored_moments(&hits);
+        assert_eq!(scored, vec![(100, 0.91), (200, 0.80)]);
+        assert_eq!(moments.get(&100), Some(&261000));
+        assert!(!moments.contains_key(&200));
+    }
+
+    #[test]
+    fn the_clip_filter_narrows_to_the_media_type_and_keeps_the_acl_hint() {
+        assert_eq!(clip_filter(None, None), None);
+        assert_eq!(
+            clip_filter(None, Some("video")),
+            Some(json!({ "must": [{ "key": "media_type", "match": { "value": "video" } }] }))
+        );
+        let both = clip_filter(Some(7), Some("image")).expect("filter");
+        let must = both["must"].as_array().expect("must");
+        assert_eq!(must.len(), 2);
+        assert_eq!(must[0]["match"]["value"], "image");
+        assert!(must[1]["should"].is_array(), "the ACL hint stays a nested should");
+    }
+
+    #[test]
+    fn only_image_and_video_narrow_the_retrievers() {
+        assert_eq!(normalized_media_type(Some("video")), Some("video"));
+        assert_eq!(normalized_media_type(Some(" image ")), Some("image"));
+        assert_eq!(normalized_media_type(Some("audio")), None);
+        assert_eq!(normalized_media_type(None), None);
+        assert_eq!(crate::ai_chat::photo_modalities_for(Some("video")), &["video"]);
+        assert_eq!(crate::ai_chat::photo_modalities_for(None), &["image", "video"]);
+    }
 
     #[test]
     fn a_page_that_ends_on_the_last_row_does_not_ask_for_another() {

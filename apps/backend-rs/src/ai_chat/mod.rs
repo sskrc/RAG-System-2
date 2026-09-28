@@ -422,7 +422,7 @@ mod prompt;
 mod run_code;
 mod provider;
 mod rag_search;
-pub(crate) use rag_search::rag_search_photo_scored_uuids;
+pub(crate) use rag_search::{photo_modalities_for, rag_search_photo_scored_uuids};
 mod runtime;
 mod safety;
 mod schema;

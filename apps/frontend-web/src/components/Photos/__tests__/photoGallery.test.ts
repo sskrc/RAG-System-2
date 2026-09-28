@@ -35,6 +35,7 @@ const NO_FILTERS: AssetFilterSnapshot = {
     dateFrom: '',
     dateTo: '',
     selectedClusterId: '',
+    mediaType: '',
 };
 
 describe('date parsing', () => {
@@ -185,6 +186,15 @@ describe('local filters', () => {
         expect(assetMatchesLocalFilters(item, { ...NO_FILTERS, query: 'nikon' })).toBe(false);
     });
 
+    it('keeps a pushed asset of the other kind out of a "videos only" search', () => {
+        // SSE で届いた静止画を、動画だけの検索結果に差し込まない。
+        const still = asset({ id: 1, media_type: 'image' });
+        const clip = asset({ id: 2, media_type: 'video' });
+        expect(assetMatchesLocalFilters(still, { ...NO_FILTERS, mediaType: 'video' })).toBe(false);
+        expect(assetMatchesLocalFilters(clip, { ...NO_FILTERS, mediaType: 'video' })).toBe(true);
+        expect(assetMatchesLocalFilters(still, NO_FILTERS)).toBe(true);
+    });
+
     it('excludes an asset with no capture date from a date range', () => {
         const undated = asset({ id: 1 });
         expect(assetMatchesLocalFilters(undated, { ...NO_FILTERS, dateFrom: '2020-01-01' })).toBe(false);
@@ -250,6 +260,7 @@ describe('buildPhotoSearchPayload', () => {
         selectedPersonIds: [],
         personMatch: 'any',
         selectedClusterId: '',
+        mediaType: '',
     };
 
     it('sends only the page for a tab with no filters', () => {
@@ -277,6 +288,7 @@ describe('buildPhotoSearchPayload', () => {
             selectedPersonIds: [7, 9],
             personMatch: 'all',
             selectedClusterId: 3,
+            mediaType: 'video',
         })).toEqual({
             limit: PHOTO_PAGE_SIZE,
             query: '猫',
@@ -287,6 +299,7 @@ describe('buildPhotoSearchPayload', () => {
             person_ids: [7, 9],
             person_match: 'all',
             cluster_ids: [3],
+            media_type: 'video',
         });
     });
 

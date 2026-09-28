@@ -107,6 +107,51 @@ pub fn transcription_from_stored(payload: &Value) -> Option<TranscriptionResult>
     Some(result)
 }
 
+/// When the words of `query` are spoken: the start, in milliseconds, of the
+/// segment that holds the most of them.
+///
+/// A picture match says which frame matched; a caption or transcript match
+/// says nothing about when. The stored segments do, and the query's own
+/// tokens (the ones the lexical index is built from) are the cheapest honest
+/// way to pick one — the search already paid for the vectors once.
+///
+/// Tokens are looked for as substrings, not as tokens of the segment: a lone
+/// kanji query ("海") is one token, but the segment "海の近く" splits into
+/// bi-grams and would never contain it as one.
+///
+/// Whisper cuts sentences mid-phrase, so each segment is also read run on into
+/// the next ("東京" + "タワー" holds the bi-gram "京タ" that neither holds
+/// alone). That run-on count decides first; among segments that tie on it,
+/// the one that says more of the query itself wins, so a segment is not
+/// credited for words only its successor speaks; then the earliest. A segment
+/// has to reach half of the query's tokens: one shared particle is not a
+/// moment, and no badge is better than a wrong one.
+pub fn moment_for_query_ms(transcription: &TranscriptionResult, query: &str) -> Option<i64> {
+    let wanted = crate::common::text_tokens::unique_tokens(query);
+    if wanted.is_empty() {
+        return None;
+    }
+    let needed = wanted.len().div_ceil(2);
+    let count_in = |text: &str| wanted.iter().filter(|token| text.contains(token.as_str())).count();
+    let mut best: Option<((usize, usize), f64)> = None;
+    for (index, chunk) in transcription.chunks.iter().enumerate() {
+        let own = chunk.text.to_lowercase();
+        let mut run_on = own.clone();
+        if let Some(next) = transcription.chunks.get(index + 1) {
+            run_on.push_str(&next.text.to_lowercase());
+        }
+        let key = (count_in(&run_on), count_in(&own));
+        // Strictly greater: the earliest of equally good segments wins, which
+        // is where the viewer would want to start watching.
+        if key.0 >= needed && best.is_none_or(|(best_key, _)| key > best_key) {
+            best = Some((key, chunk.start));
+        }
+    }
+    best.and_then(|(_, start)| {
+        (start.is_finite() && start >= 0.0).then(|| (start * 1000.0).round() as i64)
+    })
+}
+
 /// Send one media file to the standalone whisper service.
 ///
 /// `token` is only for a client that does not already carry the AI-node
@@ -209,6 +254,59 @@ mod tests {
             ],
             warnings: Vec::new(),
         }
+    }
+
+    fn spoken(segments: &[(&str, f64)]) -> TranscriptionResult {
+        TranscriptionResult {
+            chunks: segments
+                .iter()
+                .map(|(text, start)| TranscriptionChunk {
+                    text: text.to_string(),
+                    start: *start,
+                    end: start + 5.0,
+                })
+                .collect(),
+            ..sample()
+        }
+    }
+
+    #[test]
+    fn the_moment_is_the_segment_that_says_the_query() {
+        let transcript = spoken(&[
+            ("今日はいい天気ですね", 0.0),
+            ("では鉄道路線を見ていきましょう", 12.5),
+            ("最後に道路網の話をします", 40.0),
+        ]);
+        assert_eq!(moment_for_query_ms(&transcript, "鉄道路線"), Some(12_500));
+        assert_eq!(moment_for_query_ms(&transcript, "道路網"), Some(40_000));
+    }
+
+    #[test]
+    fn a_lone_kanji_and_a_latin_word_are_found_inside_longer_text() {
+        let transcript = spoken(&[("街の話", 0.0), ("海の近くで", 3.0), ("Google Maps を開く", 9.0)]);
+        assert_eq!(moment_for_query_ms(&transcript, "海"), Some(3_000));
+        assert_eq!(moment_for_query_ms(&transcript, "google"), Some(9_000));
+    }
+
+    #[test]
+    fn a_phrase_cut_between_two_segments_still_matches_the_first() {
+        let transcript = spoken(&[("それでは東京", 20.0), ("タワーに登ります", 24.0)]);
+        assert_eq!(moment_for_query_ms(&transcript, "東京タワー"), Some(20_000));
+    }
+
+    #[test]
+    fn no_moment_when_the_words_are_not_spoken() {
+        let transcript = spoken(&[("今日はいい天気ですね", 0.0), ("また明日", 5.0)]);
+        assert_eq!(moment_for_query_ms(&transcript, "鉄道路線"), None);
+        // One shared bi-gram out of five is a coincidence, not the moment.
+        assert_eq!(moment_for_query_ms(&transcript, "今日の東京タワー"), None);
+        assert_eq!(moment_for_query_ms(&transcript, "の"), None);
+    }
+
+    #[test]
+    fn equally_good_segments_resolve_to_the_earliest() {
+        let transcript = spoken(&[("猫がいる", 1.0), ("また猫がいる", 8.0)]);
+        assert_eq!(moment_for_query_ms(&transcript, "猫"), Some(1_000));
     }
 
     #[test]

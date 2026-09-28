@@ -181,6 +181,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedPersonIds: [],
     personMatch: 'any',
     selectedClusterId: '',
+    mediaType: '',
   }));
   const updateFilterValues = useCallback((patch: Partial<PhotoFilterValues>) => {
     setFilterValues((current) => ({ ...current, ...patch }));
@@ -194,6 +195,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedPersonIds,
     personMatch,
     selectedClusterId,
+    mediaType,
   } = filterValues;
   const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
   const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
@@ -298,9 +300,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         selectedPersonIds,
         personMatch,
         selectedClusterId,
+        mediaType,
       }
       : null
-  ), [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
+  ), [camera, dateFrom, dateTo, gpsBounds, mediaType, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
 
   const loadAssets = useCallback(async (force = false) => {
     // 入口は 1 本。`query` が空ならサーバーが時系列の SQL 経路に委譲するので、
@@ -970,7 +973,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     dateFrom: tab === 'search' ? dateFrom : '',
     dateTo: tab === 'search' ? dateTo : '',
     selectedClusterId: tab === 'search' ? selectedClusterId : '',
-  }), [camera, dateFrom, dateTo, gpsBounds, query, selectedClusterId, tab]);
+    mediaType: tab === 'search' ? mediaType : '',
+  }), [camera, dateFrom, dateTo, gpsBounds, mediaType, query, selectedClusterId, tab]);
 
   const photoEventQuery = useMemo(() => {
     const params = new URLSearchParams();

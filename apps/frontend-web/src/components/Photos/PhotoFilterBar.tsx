@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronDown, MapPin, Search, Users, X } from 'lucide-react';
+import { Check, ChevronDown, Film, Image as ImageIcon, Images, MapPin, Search, Users, X } from 'lucide-react';
 
+import SelectMenu from '../common/SelectMenu';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PhotoDatePicker from './PhotoDatePicker';
 import type { GpsBoundsValue } from './MapAreaPicker';
 import type { PhotoPerson } from './photoTypes';
 import { visiblePhotoPersonName } from './photoTypes';
+import type { PhotoMediaTypeFilter } from './photoGallery';
 
 export interface PhotoCameraOption {
   key: string;
@@ -29,7 +31,11 @@ export interface PhotoFilterValues {
   selectedPersonIds: number[];
   personMatch: 'any' | 'all';
   selectedClusterId: number | '';
+  mediaType: PhotoMediaTypeFilter;
 }
+
+const isMediaTypeFilter = (value: string): value is PhotoMediaTypeFilter =>
+  value === '' || value === 'image' || value === 'video';
 
 type SearchPersonFilterOption =
   | { key: 'all'; kind: 'all'; id: null; label: string; count: null; faceId: null }
@@ -67,6 +73,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
     selectedPersonIds,
     personMatch,
     selectedClusterId,
+    mediaType,
   } = values;
   const [cameraInputFocused, setCameraInputFocused] = useState(false);
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
@@ -432,10 +439,22 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               : t('photos.mapFilter.placeholder', 'Location (pick on map)')}
           </span>
         </button>
+        <SelectMenu
+          value={mediaType}
+          onChange={(value) => {
+            if (isMediaTypeFilter(value)) onChange({ mediaType: value });
+          }}
+          ariaLabel={t('photos.mediaFilter.label', 'Type')}
+          options={[
+            { value: '', label: t('photos.mediaFilter.all', 'All'), icon: Images },
+            { value: 'image', label: t('photos.mediaFilter.image', 'Photos'), icon: ImageIcon },
+            { value: 'video', label: t('photos.mediaFilter.video', 'Videos'), icon: Film },
+          ]}
+        />
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
+          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || mediaType) && (
             <button
               onClick={() => onChange({
                 query: '',
@@ -446,6 +465,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 selectedPersonIds: [],
                 personMatch: 'any',
                 selectedClusterId: '',
+                mediaType: '',
               })}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}

@@ -208,6 +208,13 @@ pub async fn query_point_groups(
             .unwrap_or_default();
         return Err(format!("Qdrant group search failed: HTTP {status}: {detail}"));
     }
+    first_hit_per_group(&payload)
+}
+
+/// One hit per group, best group first: the shape `query_point_groups` hands
+/// back. A video's keyframes are one group, so this is where a video stops
+/// taking a candidate slot per frame.
+fn first_hit_per_group(payload: &Value) -> Result<Vec<Value>, String> {
     let groups = payload
         .pointer("/result/groups")
         .and_then(Value::as_array)
@@ -398,4 +405,30 @@ pub async fn has_vectors_for(client: &reqwest::Client, file_uuid: &str) -> Resul
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| "Qdrant count returned an unexpected response".to_string())?;
     Ok(count > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_hit_per_group;
+    use serde_json::json;
+
+    #[test]
+    fn each_group_contributes_its_best_hit_once_and_in_order() {
+        let payload = json!({ "result": { "groups": [
+            { "id": 100, "hits": [
+                { "id": "a", "score": 0.9, "payload": { "ino": 100, "frame_ms": 40000 } },
+                { "id": "b", "score": 0.8, "payload": { "ino": 100, "frame_ms": 1000 } },
+            ]},
+            { "id": 200, "hits": [] },
+            { "id": 300, "hits": [ { "id": "c", "score": 0.5, "payload": { "ino": 300 } } ] },
+        ]}});
+        let hits = first_hit_per_group(&payload).expect("groups");
+        let ids: Vec<&str> = hits.iter().filter_map(|hit| hit["id"].as_str()).collect();
+        assert_eq!(ids, vec!["a", "c"]);
+    }
+
+    #[test]
+    fn a_response_without_groups_is_an_error_not_an_empty_answer() {
+        assert!(first_hit_per_group(&json!({ "result": { "points": [] } })).is_err());
+    }
 }
