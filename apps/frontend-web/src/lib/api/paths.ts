@@ -70,6 +70,11 @@ export const api = {
     chatSession: (id: string) => fsPath(`ai/chat/sessions/${encodeURIComponent(id)}`),
     chatSessionTruncate: (id: string) =>
         fsPath(`ai/chat/sessions/${encodeURIComponent(id)}/truncate`),
+    /** Join a turn that is still running, from its first event. 204 when none is. */
+    chatSessionStream: (id: string) =>
+        fsPath(`ai/chat/sessions/${encodeURIComponent(id)}/stream`),
+    /** The caller's conversations that mention every word of `q`. */
+    chatSearch: (q: string, limit?: number) => fsPath('ai/chat/search') + query({ q, limit }),
     chatAttachment: (id: string) => fsPath(`ai/chat/attachments/${encodeURIComponent(id)}`),
     /** Audio / video for the next message, streamed ahead of it. */
     chatUploads: () => fsPath('ai/chat/uploads'),

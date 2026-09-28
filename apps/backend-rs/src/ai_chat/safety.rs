@@ -12,85 +12,74 @@ use std::time::SystemTime;
 // ようにするための仕組み。
 // ---------------------------------------------------------------------------
 
-const MAX_PENDING_OPERATIONS: usize = 1000;
-
-struct PendingRecord {
-    operation: Value,
-    uid: u32,
-    created_at: Instant,
-}
-
-fn pending_store() -> &'static Mutex<HashMap<String, PendingRecord>> {
-    static STORE: OnceLock<Mutex<HashMap<String, PendingRecord>>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(HashMap::new()))
-}
+const MAX_PENDING_OPERATIONS: i64 = 1000;
 
 fn pending_operation_ttl() -> Duration {
     let secs = env_positive_u64("AI_PENDING_OPERATION_TTL_SECS", 6 * 60 * 60);
     Duration::from_secs(secs)
 }
 
-fn prune_pending_locked(store: &mut HashMap<String, PendingRecord>) {
-    let ttl = pending_operation_ttl();
-    store.retain(|_, record| record.created_at.elapsed() < ttl);
-    while store.len() >= MAX_PENDING_OPERATIONS {
-        let Some(oldest) = store
-            .iter()
-            .min_by_key(|(_, record)| record.created_at)
-            .map(|(key, _)| key.clone())
-        else {
-            break;
-        };
-        store.remove(&oldest);
-    }
+fn pending_operation_ttl_secs() -> i64 {
+    pending_operation_ttl().as_secs().min(i64::MAX as u64) as i64
 }
 
-pub(super) fn register_pending_operation(pending: &Value, uid: u32) {
-    let Some(operation_id) = field_str(pending, "operation_id").map(str::to_string) else {
+/// 確認待ち操作を登録する。SQLite の `ai_chat_pending_operations` に置くので、
+/// バックエンドを再起動しても、開き直した会話のカードから実行できる
+/// (ai-chat-session-storage-remaining-2026-09-28.md)。
+pub(super) fn register_pending_operation(
+    state: &ApiState,
+    pending: &Value,
+    uid: u32,
+    session_id: Option<&str>,
+) {
+    let Some(operation_id) = field_str(pending, "operation_id") else {
         return;
     };
-    let Ok(mut store) = pending_store().lock() else {
-        return;
-    };
-    prune_pending_locked(&mut store);
-    store.insert(
+    if let Err(error) = state.ai_chat_store.put_pending_operation(
         operation_id,
-        PendingRecord {
-            operation: pending.clone(),
-            uid,
-            created_at: Instant::now(),
-        },
-    );
+        uid,
+        session_id,
+        pending,
+        pending_operation_ttl_secs(),
+        MAX_PENDING_OPERATIONS,
+    ) {
+        tracing::warn!(%error, operation_id, "AI chat: registering an approval card failed");
+    }
 }
 
 /// 登録済みの pending operation を取り出す(取り出した時点でストアから消える)。
 /// 実行に失敗した場合は `restore_pending_operation` で戻せる。
-pub(super) fn take_pending_operation(operation_id: &str, uid: u32) -> Result<Value, String> {
+pub(super) fn take_pending_operation(
+    state: &ApiState,
+    operation_id: &str,
+    uid: u32,
+) -> Result<Value, String> {
     let operation_id = operation_id.trim();
     if operation_id.is_empty() {
         return Err("operation_id がありません。".to_string());
     }
-    let mut store = pending_store()
-        .lock()
-        .map_err(|_| "pending operation store is unavailable".to_string())?;
-    prune_pending_locked(&mut store);
-    let Some(record) = store.get(operation_id) else {
-        return Err(
+    use crate::stores::ai_chat_store::PendingTake;
+    match state
+        .ai_chat_store
+        .take_pending_operation(operation_id, uid, pending_operation_ttl_secs())
+    {
+        Ok(PendingTake::Found(operation)) => Ok(operation),
+        Ok(PendingTake::Missing) => Err(
             "この確認待ち操作はサーバーに存在しないか期限切れです。AI に再度依頼して新しい確認待ち操作を作成してください。"
                 .to_string(),
-        );
-    };
-    if record.uid != uid {
-        return Err("この確認待ち操作を実行する権限がありません。".to_string());
+        ),
+        Ok(PendingTake::Forbidden) => Err("この確認待ち操作を実行する権限がありません。".to_string()),
+        Err(error) => {
+            tracing::warn!(%error, operation_id, "AI chat: reading an approval card failed");
+            Err("pending operation store is unavailable".to_string())
+        }
     }
-    Ok(store
-        .remove(operation_id)
-        .map(|record| record.operation)
-        .unwrap_or(Value::Null))
 }
 
-pub(super) fn restore_pending_operation(operation: Value, uid: u32) {
-    register_pending_operation(&operation, uid);
+/// 実行に失敗した操作を戻す。会話との結び付きは実行の時点では分からないので、
+/// 戻した行は会話に紐づかない (会話を消しても残り、寿命で消える)。
+pub(super) fn restore_pending_operation(state: &ApiState, operation: Value, uid: u32) {
+    register_pending_operation(state, &operation, uid, None);
 }
 
 // ---------------------------------------------------------------------------
@@ -397,35 +386,57 @@ mod tests {
 
     #[test]
     fn pending_store_round_trip_enforces_uid_and_consumes() {
+        let state = crate::api::test_support::test_state();
         let pending = json!({
             "operation_id": "test-op-safety-1",
             "kind": "delete_file",
             "arguments": {"target": "/tmp.txt"},
             "expected_sha256": "abc",
         });
-        register_pending_operation(&pending, 42);
+        register_pending_operation(&state, &pending, 42, None);
 
-        // 別 uid では実行できない
-        assert!(take_pending_operation("test-op-safety-1", 7).is_err());
+        // 別 uid では実行できない (しかも取り出されない)
+        assert!(take_pending_operation(&state, "test-op-safety-1", 7).is_err());
 
-        let stored = take_pending_operation("test-op-safety-1", 42).unwrap();
+        let stored = take_pending_operation(&state, "test-op-safety-1", 42).unwrap();
         assert_eq!(
             stored.get("expected_sha256").and_then(Value::as_str),
             Some("abc")
         );
         // 取り出し後は消えている(再実行不可)
-        assert!(take_pending_operation("test-op-safety-1", 42).is_err());
+        assert!(take_pending_operation(&state, "test-op-safety-1", 42).is_err());
 
         // 失敗時は戻せる
-        restore_pending_operation(stored, 42);
-        assert!(take_pending_operation("test-op-safety-1", 42).is_ok());
+        restore_pending_operation(&state, stored, 42);
+        assert!(take_pending_operation(&state, "test-op-safety-1", 42).is_ok());
     }
 
     #[test]
     fn unknown_pending_operation_is_rejected() {
-        let error = take_pending_operation("does-not-exist", 1).unwrap_err();
+        let state = crate::api::test_support::test_state();
+        let error = take_pending_operation(&state, "does-not-exist", 1).unwrap_err();
         assert!(error.contains("存在しないか期限切れ"));
-        assert!(take_pending_operation("", 1).is_err());
+        assert!(take_pending_operation(&state, "", 1).is_err());
+    }
+
+    #[test]
+    fn an_approval_card_outlives_the_process_that_made_it() {
+        // The store is the database, so a second state over the same file —
+        // what a restarted backend is — still finds the card.
+        let db = std::sync::Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let first = crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap();
+        let session = first.create_session(42, None, None).unwrap();
+        let pending = json!({"operation_id": "op-restart", "kind": "move_file"});
+        first
+            .put_pending_operation("op-restart", 42, Some(&session.id), &pending, 3600, 1000)
+            .unwrap();
+        drop(first);
+
+        let second = crate::stores::ai_chat_store::AiChatStore::new(db).unwrap();
+        assert_eq!(
+            second.take_pending_operation("op-restart", 42, 3600).unwrap(),
+            crate::stores::ai_chat_store::PendingTake::Found(pending)
+        );
     }
 
     #[test]

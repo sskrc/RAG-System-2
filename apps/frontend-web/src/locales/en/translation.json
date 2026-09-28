@@ -2365,7 +2365,10 @@
             "deleteHint": "Delete this conversation (Shift+click to skip the confirmation)",
             "open": "Conversation list",
             "loadFailed": "Could not load the conversation",
-            "busy": "This conversation is already answering"
+            "busy": "This conversation is already answering",
+            "search": "Search conversations",
+            "searchPlaceholder": "Search conversations…",
+            "noMatches": "No matches"
         },
         "runCode": {
             "source": "Code that ran",

@@ -6,11 +6,11 @@
 //! the path is never trusted on its own, and the request body never names a
 //! user.
 
-pub use crate::ai_chat::{chat, chat_activity, execute_operation, status};
+pub use crate::ai_chat::{chat, chat_activity, execute_operation, follow_turn, status};
 
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::stores::ai_chat_store::{ChatMessage, ChatSession, SessionPatch};
+use crate::stores::ai_chat_store::{ChatMessage, ChatSearchHit, ChatSession, SessionPatch};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -82,6 +82,32 @@ pub async fn list_sessions(
         }),
     )
         .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SessionSearchQuery {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionSearchResponse {
+    pub hits: Vec<ChatSearchHit>,
+}
+
+/// `GET /ai/chat/search?q=` — the caller's conversations that mention every
+/// word of `q`, best first, one row (its best message) per conversation.
+pub async fn search_sessions(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Query(query): Query<SessionSearchQuery>,
+) -> impl IntoResponse {
+    let text = query.q.unwrap_or_default();
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
+    match state.ai_chat_store.search_messages(uid, text.trim(), limit) {
+        Ok(hits) => (StatusCode::OK, Json(SessionSearchResponse { hits })).into_response(),
+        Err(error) => internal_error(error),
+    }
 }
 
 pub async fn create_session(

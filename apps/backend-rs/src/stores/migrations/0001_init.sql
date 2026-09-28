@@ -693,6 +693,37 @@ CREATE TABLE ai_chat_attachments (
     UNIQUE (message_id, position)
 );
 
+-- Approval cards the model has asked for (operations that wait for a click).
+-- They used to live in process memory, so a backend restart left every open
+-- conversation with cards that answered "no such operation". The approve
+-- endpoint runs `operation` exactly as registered here, never what the client
+-- sends back; the owner is checked before a row is taken.
+CREATE TABLE ai_chat_pending_operations (
+    operation_id TEXT    PRIMARY KEY,
+    owner_uid    INTEGER NOT NULL,
+    session_id   TEXT    REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
+    operation    TEXT    NOT NULL,
+    created_at   INTEGER NOT NULL
+);
+CREATE INDEX idx_ai_chat_pending_operations_session ON ai_chat_pending_operations(session_id);
+CREATE INDEX idx_ai_chat_pending_operations_created ON ai_chat_pending_operations(created_at);
+
+-- Full-text search over a user's conversations: one row per visible user or
+-- assistant message. The text is split into bi-grams in Rust
+-- (common::text_tokens), as for photo_search_fts, because unicode61 cannot
+-- segment Japanese and trigram misses two-character words. The ids are
+-- columns rather than the rowid: ai_chat_messages has no INTEGER PRIMARY KEY,
+-- so VACUUM may renumber its rowids.
+CREATE VIRTUAL TABLE ai_chat_messages_fts USING fts5(
+    session_id UNINDEXED,
+    message_id UNINDEXED,
+    grams,
+    tokenize = 'unicode61'
+);
+CREATE TRIGGER ai_chat_messages_fts_forget AFTER DELETE ON ai_chat_messages BEGIN
+    DELETE FROM ai_chat_messages_fts WHERE message_id = old.id;
+END;
+
 -- Indexes on the FK child columns.
 --
 -- `PRAGMA foreign_keys = ON` is set on every connection, so deleting a parent

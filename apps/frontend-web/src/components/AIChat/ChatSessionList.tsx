@@ -9,9 +9,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
 import ConfirmDialog from '../common/ConfirmDialog';
-import type { ChatSessionSummary } from './chatSessionsApi';
+import { searchChatSessions } from './chatSessionsApi';
+import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
+
+/** How long typing has to pause before the search asks the server. */
+const SEARCH_DEBOUNCE_MS = 250;
 
 interface ChatSessionListProps {
     sessions: ChatSessionSummary[];
@@ -44,6 +48,34 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [draftTitle, setDraftTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement | null>(null);
     const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null);
+    // What is in the box, and what was last settled on: a Japanese word is
+    // still being composed while the box already holds its kana, and asking
+    // the server about half a word is noise.
+    const [searchText, setSearchText] = useState('');
+    const [searchQuery, setSearchQuery] = useState('');
+    const composingRef = useRef(false);
+    const [searchResult, setSearchResult] = useState<{ query: string; hits: ChatSearchHit[] } | null>(null);
+
+    useEffect(() => {
+        const query = searchQuery.trim();
+        if (!query) return undefined;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            searchChatSessions(query, controller.signal)
+                .then((hits) => setSearchResult({ query, hits }))
+                .catch(() => {
+                    if (!controller.signal.aborted) setSearchResult({ query, hits: [] });
+                });
+        }, SEARCH_DEBOUNCE_MS);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [searchQuery]);
+
+    const searching = searchQuery.trim().length > 0;
+    // Only the answer to what is in the box now; an older one is not shown.
+    const hits = searching && searchResult?.query === searchQuery.trim() ? searchResult.hits : null;
 
     useEffect(() => {
         if (renamingId) renameInputRef.current?.focus();
@@ -89,6 +121,63 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                     </button>
                 </div>
 
+                <label className="chat-sessions-search">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                        type="search"
+                        className="glass-input"
+                        value={searchText}
+                        placeholder={t('chat.sessions.searchPlaceholder')}
+                        aria-label={t('chat.sessions.search')}
+                        onChange={(event) => {
+                            setSearchText(event.target.value);
+                            if (!composingRef.current) setSearchQuery(event.target.value);
+                        }}
+                        onCompositionStart={() => {
+                            composingRef.current = true;
+                        }}
+                        onCompositionEnd={(event) => {
+                            composingRef.current = false;
+                            setSearchQuery(event.currentTarget.value);
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape' && searchText) {
+                                event.stopPropagation();
+                                setSearchText('');
+                                setSearchQuery('');
+                            }
+                        }}
+                    />
+                </label>
+
+                {searching ? (
+                    <ul className="chat-sessions-list" aria-busy={hits === null}>
+                        {hits !== null && hits.length === 0 && (
+                            <li className="chat-sessions-empty">{t('chat.sessions.noMatches')}</li>
+                        )}
+                        {(hits ?? []).map((hit) => (
+                            <li
+                                key={hit.session_id}
+                                className={`chat-session-row${hit.session_id === activeId ? ' is-active' : ''}`}
+                            >
+                                <button
+                                    type="button"
+                                    className="chat-session-open"
+                                    onClick={() => onSelect(hit.session_id)}
+                                    title={hit.title.trim() || t('chat.sessions.untitled')}
+                                >
+                                    <Search size={14} className="chat-session-icon" />
+                                    <span className="chat-session-text">
+                                        <span className="chat-session-title ui-text-ellipsis">
+                                            {hit.title.trim() || t('chat.sessions.untitled')}
+                                        </span>
+                                        <span className="chat-session-snippet">{hit.snippet}</span>
+                                    </span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
                 <ul className="chat-sessions-list">
                     {sessions.length === 0 && (
                         <li className="chat-sessions-empty">{t('chat.sessions.empty')}</li>
@@ -191,6 +280,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         );
                     })}
                 </ul>
+                )}
             </aside>
             <ConfirmDialog
                 isOpen={pendingDelete !== null}

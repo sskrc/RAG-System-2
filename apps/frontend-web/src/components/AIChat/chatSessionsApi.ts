@@ -96,6 +96,27 @@ export const deleteChatSession = async (id: string): Promise<void> => {
     await apiClient.delete(api.chatSession(id));
 };
 
+/** One conversation that matched a search, with its best message. */
+export interface ChatSearchHit {
+    session_id: string;
+    title: string;
+    updated_at: number;
+    message_id: string;
+    seq: number;
+    role: StoredMessageRole;
+    /** The matched message around its first match, one line. */
+    snippet: string;
+}
+
+export const searchChatSessions = async (
+    q: string,
+    signal?: AbortSignal,
+): Promise<ChatSearchHit[]> => {
+    const response = await apiClient.get(api.chatSearch(q), { signal });
+    const hits = response.data?.hits;
+    return Array.isArray(hits) ? hits : [];
+};
+
 /** Drop `fromSeq` and everything after it: editing or retrying a message. */
 export const truncateChatSession = async (id: string, fromSeq: number): Promise<void> => {
     await apiClient.post(api.chatSessionTruncate(id), { from_seq: fromSeq });
@@ -142,6 +163,17 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
 
 const hasTimelineActivity = (message: StoredMessage) =>
     (message.tool_trace?.length ?? 0) > 0 || (message.todos?.length ?? 0) > 0;
+
+/**
+ * Whether the conversation's last visible message is an answer still being
+ * written. A continuation after an approval appends to a finished row, so
+ * only a turn that opened its own bubble shows up here.
+ */
+export const hasRunningTurn = (detail: Pick<ChatSessionDetail, 'messages'>): boolean => {
+    const visible = detail.messages.filter((message) => !message.hidden && message.role !== 'system');
+    const last = visible[visible.length - 1];
+    return last?.role === 'assistant' && last.status === 'streaming';
+};
 
 /** The visible thread of a conversation; hidden rows are prompt-only. */
 export const hydrateStoredMessages = (

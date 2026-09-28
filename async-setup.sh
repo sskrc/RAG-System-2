@@ -336,9 +336,10 @@ AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル�
 AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
 AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限
 AI_AGENT_MAX_STEPS|cb|40|エージェントが 1 応答で回すツール実行の最大ステップ数
-AI_CHAT_HISTORY_MESSAGES|cb|8|1 ターンのプロンプトに積む過去メッセージ数 (0=履歴なし)
+AI_CHAT_HISTORY_MESSAGES|cb|40|1 ターンのプロンプトに積む過去メッセージの上限 (0=履歴なし)。実際に積むのは、窓の半分からシステムプロンプト・ツール定義・今回の発言を引いた残りに入る分
 AI_CHAT_MAX_SESSIONS_PER_USER|cb|200|1 ユーザーが保持できる会話数 (超えた分は古い順に消える。ピン留めは対象外)
 AI_CHAT_EMPTY_SESSION_TTL_SECS|cb|3600|1 度も発言のない会話を消すまでの秒数
+AI_CHAT_LLM_TITLES|cb|false|会話の最初の回答のあと、同じモデルに 12 字以内のタイトルを付けさせる (失敗したら最初の発言から作った題のまま)
 AI_SUBAGENT_MAX_STEPS|cb|12|サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
 AI_GREP_TOOL_TIME_BUDGET_MS|cb|8000|AI チャットの grep_files が 1 回の走査に使える最大時間 (ミリ秒)。超えた分は「一部の結果」として返す
 AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる

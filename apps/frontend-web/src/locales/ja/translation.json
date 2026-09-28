@@ -2365,7 +2365,10 @@
             "deleteHint": "この会話を削除 (Shift+クリックで確認せずに削除)",
             "open": "会話の一覧",
             "loadFailed": "会話を読み込めませんでした",
-            "busy": "この会話は応答中です"
+            "busy": "この会話は応答中です",
+            "search": "会話を検索",
+            "searchPlaceholder": "会話を検索…",
+            "noMatches": "見つかりませんでした"
         },
         "runCode": {
             "source": "実行したコード",

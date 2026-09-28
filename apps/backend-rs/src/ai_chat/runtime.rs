@@ -44,18 +44,34 @@ pub(super) async fn run_chat_request(
     // token: a turn whose reader walks away still ends up in the
     // conversation (ai-chat-session-storage-2026-09-23.md).
     let turn = begin_turn(&state, uid, &request, &effective_prompt, &tx).await;
+    let system_content = if tools_enabled {
+        system_prompt(&tool_defs, language, &approval)
+    } else {
+        direct_system_prompt(language)
+    };
     let history: Vec<Value> = match turn.as_ref() {
-        Some(turn) => load_history(&state, &turn.session_id, turn.user_seq),
+        Some(turn) => {
+            // What this turn sends no matter what: the history gets what the
+            // window has left after it.
+            let fixed_tokens = estimate_tokens(&system_content)
+                + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
+                + estimate_tokens(&effective_prompt);
+            // The last step's window; the first turn has none, and no history.
+            let window = state
+                .ai_chat_store
+                .get_session(&turn.session_id, uid)
+                .ok()
+                .flatten()
+                .and_then(|session| session.last_context_length)
+                .and_then(|length| u64::try_from(length).ok());
+            load_history(&state, &turn.session_id, turn.user_seq, window, fixed_tokens)
+        }
         None => Vec::new(),
     };
     let normalized_history_count = history.len();
     messages.push(json!({
         "role": "system",
-        "content": if tools_enabled {
-            system_prompt(&tool_defs, language, &approval)
-        } else {
-            direct_system_prompt(language)
-        }
+        "content": system_content,
     }));
     messages.extend(history);
     let mut selected_parent_path = "/".to_string();
@@ -357,7 +373,12 @@ pub(super) async fn run_chat_request(
                     }
                     if let Some(pending) = still_pending {
                         // 承認時はサーバー側に登録した内容だけを実行する
-                        register_pending_operation(&pending, uid);
+                        register_pending_operation(
+                            &state,
+                            &pending,
+                            uid,
+                            turn.as_ref().map(|turn| turn.session_id.as_str()),
+                        );
                         ctx.pending_operations.push(pending.clone());
                         result.pending_operation = Some(pending.clone());
                         let event = result.clone().into_event();
@@ -376,6 +397,16 @@ pub(super) async fn run_chat_request(
                             },
                             "available_tools": tool_schema,
                         });
+                        name_first_turn(
+                            &state,
+                            uid,
+                            turn.as_ref(),
+                            request.model_id.as_deref(),
+                            &request.text,
+                            &final_reply,
+                            &tx,
+                        )
+                        .await;
                         send_metadata_and_done(&tx, &ctx).await;
                         // The turn is over even though the answer is not:
                         // the conversation holds the card the user has to
@@ -494,12 +525,27 @@ pub(super) async fn run_chat_request(
         },
         "available_tools": tool_schema,
     });
+    name_first_turn(
+        &state,
+        uid,
+        turn.as_ref(),
+        request.model_id.as_deref(),
+        &request.text,
+        &final_reply,
+        &tx,
+    )
+    .await;
     send_metadata_and_done(&tx, &ctx).await;
     if let Some(turn) = turn.as_ref() {
         // A closed channel means the reader is gone. The loop was let run to
         // the end anyway, so the answer is here when they come back — it is
         // just marked as the interrupted turn it was.
-        let status = if tx.is_closed() {
+        // Nobody reading any more — neither the first reader nor anyone who
+        // came back to follow the turn.
+        let reader_left = turn_has_reader(&turn.session_id)
+            .map(|has_reader| !has_reader)
+            .unwrap_or_else(|| tx.is_closed());
+        let status = if reader_left {
             MessageStatus::Stopped
         } else {
             MessageStatus::Complete
@@ -1279,8 +1325,19 @@ pub(super) async fn with_sse_stream(
     turn_guard: SessionTurnGuard,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (tx, rx) = mpsc::channel::<Value>(128);
+    // A turn written into a conversation is relayed, so a reader who leaves
+    // and comes back can join it where it is (live_turns.rs).
+    let loop_tx = match request
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        Some(session_id) => relay_turn(session_id, tx),
+        None => tx,
+    };
     tokio::spawn(async move {
-        chat_stream_inner(state, uid, request, accept_language, tx).await;
+        chat_stream_inner(state, uid, request, accept_language, loop_tx).await;
         drop(turn_guard);
     });
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
@@ -1324,7 +1381,7 @@ pub async fn execute_operation(
     let operation_id = field_str(&payload.operation, "operation_id")
         .unwrap_or("")
         .to_string();
-    let stored = match take_pending_operation(&operation_id, uid) {
+    let stored = match take_pending_operation(&state, &operation_id, uid) {
         Ok(stored) => stored,
         Err(error) => {
             return (
@@ -1340,7 +1397,7 @@ pub async fn execute_operation(
         Ok(value) => (StatusCode::OK, value),
         Err(error) => {
             // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
-            restore_pending_operation(stored, uid);
+            restore_pending_operation(&state, stored, uid);
             (
                 StatusCode::BAD_REQUEST,
                 json!({

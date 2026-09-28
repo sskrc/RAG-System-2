@@ -5,6 +5,9 @@
 
 **数字は正しい。動かないのは、プロンプトのほぼ全部が固定費だから。**
 
+**追記 (2026-09-28)**: 同じ「こんにちは」を dev に送り直すと 7,541 トークン (窓 32,768) だった。09-22 から run_code・メディア・create_directory のツールが増えた分。
+履歴はこれを踏まえ、窓の半分から固定分を引いた残りに入るだけ積むようにした ([ai-chat-multi-session-remaining-2026-09-28.md](../../plan/done/ai-chat-multi-session-remaining-2026-09-28.md))。
+
 ## 内訳 (gemma4:e4b, num_ctx 32,768 で実測)
 
 `AI_CHAT_TRACE_INCLUDE_TEXT` で実際に送っている messages を取り出し、

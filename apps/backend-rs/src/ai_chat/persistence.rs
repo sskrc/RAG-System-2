@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::stores::ai_chat_store::{
-    ChatMessage, MessageCompletion, MessageRole, MAX_ATTACHMENT_PREVIEW_CHARS,
+    ChatMessage, MessageCompletion, MessageRole, PromptEntry, MAX_ATTACHMENT_PREVIEW_CHARS,
 };
 // Re-exported so the loop can name the state it is closing a turn in.
 pub(super) use crate::stores::ai_chat_store::MessageStatus;
@@ -74,6 +74,9 @@ pub(super) struct TurnRecord {
     /// approved operation appends to the same bubble rather than opening a
     /// new one, which is what the UI draws.
     pub appending: bool,
+    /// The automatic title this turn gave the conversation — set only on the
+    /// first message, which is the one turn an LLM title may follow.
+    pub auto_title: Option<String>,
 }
 
 /// The first line of the first user message, as the conversation's name.
@@ -273,7 +276,7 @@ pub(super) async fn begin_turn(
         }
     };
 
-    let mut title = None;
+    let mut title: Option<String> = None;
     if first_message && !request.hidden_user_message {
         let candidate = auto_title(&request.text);
         if !candidate.is_empty() {
@@ -314,8 +317,8 @@ pub(super) async fn begin_turn(
             Value::Number(assistant_seq.into()),
         ),
     ];
-    if let Some(title) = title {
-        fields.push(("title".to_string(), Value::String(title)));
+    if let Some(title) = title.as_ref() {
+        fields.push(("title".to_string(), Value::String(title.clone())));
     }
     let _ = tx.send(json_event("session", fields)).await;
 
@@ -324,23 +327,227 @@ pub(super) async fn begin_turn(
         assistant_message_id,
         user_seq,
         appending,
+        auto_title: title,
     })
+}
+
+// ---------------------------------------------------------------------------
+// A short name from the model, after the first answer
+// ---------------------------------------------------------------------------
+
+/// `AI_CHAT_LLM_TITLES`: after a conversation's first answer, ask the same
+/// model for a short title. Off by default — it is one more request on the
+/// GPU the answer just used, and the automatic title already exists.
+fn llm_titles_enabled() -> bool {
+    crate::common::env::env_opt_in("AI_CHAT_LLM_TITLES", false)
+}
+
+/// The answer is already on screen; this only holds back the "done". A model
+/// that cannot name a conversation in this long is not going to.
+const LLM_TITLE_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// What is asked for is 12 characters; a little over is still a title, a
+/// sentence is not.
+const LLM_TITLE_MAX_CHARS: usize = 24;
+
+/// How much of the question and the answer the naming request carries.
+const LLM_TITLE_CONTEXT_CHARS: usize = 400;
+
+const LLM_TITLE_INSTRUCTION: &str = "あなたは会話に短いタイトルを付ける係です。\
+次の質問と回答の内容を表すタイトルを、質問と同じ言語で 12 文字以内で 1 つだけ書いてください。\
+タイトルだけを 1 行で返し、引用符・句点・説明は付けないでください。";
+
+/// The model's reply as a title, or `None` when it is not one.
+///
+/// Models wrap the answer in quotes, prefix it with "タイトル:", or add a
+/// trailing full stop; all of that goes. What is left has to be one short
+/// line — anything longer is a model that did not follow the instruction,
+/// and the automatic title stays.
+fn clean_llm_title(reply: &str) -> Option<String> {
+    let line = reply.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let mut title = line.to_string();
+    for prefix in ["タイトル:", "タイトル：", "Title:", "title:"] {
+        if let Some(rest) = title.strip_prefix(prefix) {
+            title = rest.trim().to_string();
+        }
+    }
+    let quotes: &[char] = &['"', '\'', '「', '」', '『', '』', '“', '”', '*', '#', '`'];
+    let title = title
+        .trim_matches(|ch: char| quotes.contains(&ch) || ch.is_whitespace())
+        .trim_end_matches(['。', '.', '．'])
+        .trim()
+        .to_string();
+    let length = title.chars().count();
+    (length > 0 && length <= LLM_TITLE_MAX_CHARS).then_some(title)
+}
+
+fn clip_chars(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
+
+/// Rename a conversation after its first answer, when that is turned on.
+///
+/// Runs before the turn's "done" so the new title reaches the client on the
+/// same stream (it stops reading at "done"). Every failure — the setting is
+/// off, the model is slow, the reply is not a title, the user renamed the
+/// conversation meanwhile — leaves the automatic title as it is.
+pub(super) async fn name_first_turn(
+    state: &Arc<ApiState>,
+    uid: u32,
+    record: Option<&TurnRecord>,
+    model_id: Option<&str>,
+    question: &str,
+    answer: &str,
+    tx: &mpsc::Sender<Value>,
+) {
+    let Some(record) = record else {
+        return;
+    };
+    let Some(auto_title) = record.auto_title.as_deref() else {
+        return;
+    };
+    if !llm_titles_enabled() || answer.trim().is_empty() {
+        return;
+    }
+    let Ok(backend) = resolve_chat_backend(state, model_id) else {
+        return;
+    };
+    let messages = vec![
+        json!({"role": "system", "content": LLM_TITLE_INSTRUCTION}),
+        json!({
+            "role": "user",
+            "content": format!(
+                "質問:\n{}\n\n回答:\n{}",
+                clip_chars(question.trim(), LLM_TITLE_CONTEXT_CHARS),
+                clip_chars(answer.trim(), LLM_TITLE_CONTEXT_CHARS),
+            ),
+        }),
+    ];
+    let reply = match tokio::time::timeout(
+        LLM_TITLE_TIMEOUT,
+        chat_once(state, &backend, messages, None, false, None, None, None),
+    )
+    .await
+    {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "AI chat: the model could not name the conversation");
+            return;
+        }
+        Err(_) => {
+            tracing::debug!("AI chat: naming the conversation timed out");
+            return;
+        }
+    };
+    let Some(title) = clean_llm_title(&reply.content) else {
+        return;
+    };
+    match state
+        .ai_chat_store
+        .replace_auto_title(&record.session_id, uid, auto_title, &title)
+    {
+        Ok(true) => {
+            let _ = tx
+                .send(json_event(
+                    "session",
+                    vec![
+                        ("session_id".to_string(), Value::String(record.session_id.clone())),
+                        ("title".to_string(), Value::String(title)),
+                    ],
+                ))
+                .await;
+        }
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, "AI chat: saving the model's title failed"),
+    }
+}
+
+/// A token count that errs high: UTF-8 bytes over three. A Japanese
+/// character is three bytes and rarely less than one token; English runs
+/// about four characters to a token, so this over-counts it by a third. Over
+/// is the safe side — an under-count overflows the window.
+pub(super) fn estimate_tokens(text: &str) -> usize {
+    text.len().div_ceil(3)
+}
+
+/// The share of the window the prompt may fill before the turn starts. The
+/// rest is for what the turn itself adds: tool results, then the answer.
+const HISTORY_WINDOW_SHARE: f64 = 0.5;
+
+/// Tokens the history may take, or `None` when the window is unknown (the
+/// first turn of a conversation, or a hosted API that does not say).
+///
+/// The fixed part — system prompt, tool definitions, this message — was
+/// measured at 7,541 tokens of a 32,768 window on 2026-09-28, and it grows
+/// with every tool added; a fixed count of past messages cannot know that.
+pub(super) fn history_budget(window: Option<u64>, fixed_tokens: usize) -> Option<usize> {
+    let window = window.filter(|window| *window > 0)? as f64;
+    Some(((window * HISTORY_WINDOW_SHARE) as usize).saturating_sub(fixed_tokens))
+}
+
+/// The newest entries that fit `budget`, oldest first, starting on a user
+/// message so the model does not read an answer to a question it never saw.
+fn fit_history(entries: Vec<PromptEntry>, budget: Option<usize>) -> Vec<PromptEntry> {
+    let Some(budget) = budget else {
+        return entries;
+    };
+    let mut kept = Vec::new();
+    let mut used = 0usize;
+    for entry in entries.into_iter().rev() {
+        let cost = estimate_tokens(&entry.content);
+        if used + cost > budget {
+            break;
+        }
+        used += cost;
+        kept.push(entry);
+    }
+    kept.reverse();
+    while kept
+        .first()
+        .is_some_and(|entry| entry.role == MessageRole::Assistant)
+    {
+        kept.remove(0);
+    }
+    kept
 }
 
 /// The turns before this one, as prompt messages.
 ///
 /// `before_seq` is the row the loop is about to send itself, so the current
-/// message is not handed to the model twice.
-pub(super) fn load_history(state: &ApiState, session_id: &str, before_seq: i64) -> Vec<Value> {
+/// message is not handed to the model twice. `AI_CHAT_HISTORY_MESSAGES` is
+/// the most it reads; of those it keeps the newest that fit what the window
+/// has left once `fixed_tokens` are in (see [`history_budget`]).
+pub(super) fn load_history(
+    state: &ApiState,
+    session_id: &str,
+    before_seq: i64,
+    window: Option<u64>,
+    fixed_tokens: usize,
+) -> Vec<Value> {
     let limit = chat_history_messages();
     match state
         .ai_chat_store
         .history_for_prompt(session_id, before_seq, limit)
     {
-        Ok(entries) => entries
-            .into_iter()
-            .map(|entry| json!({"role": entry.role.as_str(), "content": entry.content}))
-            .collect(),
+        Ok(entries) => {
+            let read = entries.len();
+            let budget = history_budget(window, fixed_tokens);
+            let kept = fit_history(entries, budget);
+            if kept.len() < read {
+                tracing::debug!(
+                    session_id,
+                    read,
+                    kept = kept.len(),
+                    ?window,
+                    fixed_tokens,
+                    ?budget,
+                    "AI chat: history trimmed to the window"
+                );
+            }
+            kept.into_iter()
+                .map(|entry| json!({"role": entry.role.as_str(), "content": entry.content}))
+                .collect()
+        }
         Err(error) => {
             tracing::warn!(%error, "AI chat: reading the conversation history failed");
             Vec::new()
@@ -467,6 +674,62 @@ mod tests {
         let title = auto_title(&"あ".repeat(60));
         assert_eq!(title.chars().count(), 41);
         assert!(title.ends_with('…'));
+    }
+
+    fn entry(role: MessageRole, text: &str) -> PromptEntry {
+        PromptEntry {
+            role,
+            content: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_history_keeps_the_newest_turns_that_fit_and_starts_on_a_question() {
+        let entries = vec![
+            entry(MessageRole::User, &"あ".repeat(100)),       // 100 tokens
+            entry(MessageRole::Assistant, &"い".repeat(100)),  // 100
+            entry(MessageRole::User, &"う".repeat(100)),       // 100
+            entry(MessageRole::Assistant, &"え".repeat(100)),  // 100
+        ];
+        // Room for three: the oldest question goes, and the answer to it
+        // would open the history, so it goes too.
+        let kept = fit_history(entries.clone(), Some(320));
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].role, MessageRole::User);
+        assert!(kept[0].content.starts_with('う'));
+        // Unknown window: everything that was read.
+        assert_eq!(fit_history(entries.clone(), None).len(), 4);
+        // No room at all.
+        assert!(fit_history(entries, Some(10)).is_empty());
+    }
+
+    #[test]
+    fn the_budget_is_half_the_window_less_the_fixed_part() {
+        assert_eq!(history_budget(Some(32_768), 7_541), Some(16_384 - 7_541));
+        assert_eq!(history_budget(Some(8_192), 7_541), Some(0));
+        assert_eq!(history_budget(None, 100), None);
+        assert_eq!(history_budget(Some(0), 100), None);
+        // Japanese is three bytes a character: about a token each.
+        assert_eq!(estimate_tokens("こんにちは"), 5);
+        assert_eq!(estimate_tokens("hello world!"), 4);
+    }
+
+    #[test]
+    fn a_model_title_loses_its_quotes_prefix_and_full_stop() {
+        assert_eq!(clean_llm_title("「京都の紅葉めぐり」").as_deref(), Some("京都の紅葉めぐり"));
+        assert_eq!(clean_llm_title("タイトル: Rust の所有権。\n").as_deref(), Some("Rust の所有権"));
+        assert_eq!(clean_llm_title("\n\n\"Trip plan\"").as_deref(), Some("Trip plan"));
+        assert_eq!(clean_llm_title("**写真の整理**").as_deref(), Some("写真の整理"));
+    }
+
+    #[test]
+    fn a_reply_that_is_not_a_title_keeps_the_automatic_one() {
+        assert_eq!(clean_llm_title(""), None);
+        assert_eq!(clean_llm_title("「」"), None);
+        assert_eq!(
+            clean_llm_title("この会話は京都の紅葉の見頃と、おすすめの寺院の回り方についての相談です。"),
+            None
+        );
     }
 
     #[test]

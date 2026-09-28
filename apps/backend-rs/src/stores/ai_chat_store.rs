@@ -17,6 +17,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -172,6 +173,83 @@ pub struct AiChatStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
+}
+
+/// How many matching messages the search reads before folding them into one
+/// hit per conversation.
+const SEARCH_CANDIDATES: i64 = 300;
+
+/// Characters of context kept on each side of the first match.
+const SNIPPET_BEFORE: usize = 30;
+const SNIPPET_AFTER: usize = 70;
+
+/// One conversation that matched a search, with its best message.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatSearchHit {
+    pub session_id: String,
+    pub title: String,
+    pub updated_at: i64,
+    pub message_id: String,
+    pub seq: i64,
+    pub role: String,
+    /// The matched message around its first match, one line.
+    pub snippet: String,
+}
+
+/// What taking an approval card found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PendingTake {
+    Found(Value),
+    /// Never registered, already run, or expired.
+    Missing,
+    /// Registered by another user.
+    Forbidden,
+}
+
+/// Rewrite one message's row in the search index.
+fn index_message_text(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    message_id: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM ai_chat_messages_fts WHERE message_id = ?1",
+        params![message_id],
+    )?;
+    let grams = text_tokens::fts_document(text);
+    if !grams.trim().is_empty() {
+        tx.execute(
+            "INSERT INTO ai_chat_messages_fts (session_id, message_id, grams) VALUES (?1, ?2, ?3)",
+            params![session_id, message_id, grams],
+        )?;
+    }
+    Ok(())
+}
+
+/// The message around the first place a query word appears, on one line.
+fn search_snippet(content: &str, words: &[String]) -> String {
+    let flat: String = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = flat.to_lowercase();
+    let start_byte = words
+        .iter()
+        .filter_map(|word| lower.find(word.as_str()))
+        .min()
+        .unwrap_or(0);
+    // Lowercasing can change byte lengths; count characters on the lowered
+    // text and cut the original at the same character positions.
+    let start_char = lower[..start_byte.min(lower.len())].chars().count();
+    let chars: Vec<char> = flat.chars().collect();
+    let from = start_char.saturating_sub(SNIPPET_BEFORE).min(chars.len());
+    let to = (start_char + SNIPPET_AFTER).min(chars.len());
+    let mut snippet: String = chars[from..to].iter().collect();
+    if from > 0 {
+        snippet.insert(0, '…');
+    }
+    if to < chars.len() {
+        snippet.push('…');
+    }
+    snippet
 }
 
 fn now_epoch() -> i64 {
@@ -437,6 +515,30 @@ impl AiChatStore {
         Ok(())
     }
 
+    /// Replace the automatic title with a better one, but only while it is
+    /// still exactly the automatic one: a rename by the user (or anything
+    /// else that changed it in the meantime) wins. Returns whether it changed.
+    pub fn replace_auto_title(
+        &self,
+        id: &str,
+        owner_uid: u32,
+        expected: &str,
+        title: &str,
+    ) -> StoreResult<bool> {
+        let conn = self.writer();
+        let changed = conn.execute(
+            "UPDATE ai_chat_sessions SET title = ?4 \
+             WHERE id = ?1 AND owner_uid = ?2 AND title_overridden = 0 AND title = ?3",
+            params![
+                id,
+                owner_uid as i64,
+                clamp_chars(expected.trim(), MAX_TITLE_CHARS),
+                clamp_chars(title.trim(), MAX_TITLE_CHARS)
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Record the last step's window accounting, so reopening the session can
     /// redraw the composer's gauge.
     pub fn set_context_usage(
@@ -637,6 +739,9 @@ impl AiChatStore {
             "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
             params![session_id, now],
         )?;
+        if !hidden && role != MessageRole::System {
+            index_message_text(&tx, session_id, &id, content)?;
+        }
         tx.commit()?;
         Ok((id, seq))
     }
@@ -676,6 +781,17 @@ impl AiChatStore {
              WHERE id = (SELECT session_id FROM ai_chat_messages WHERE id = ?1)",
             params![message_id, now],
         )?;
+        let visible: Option<String> = tx
+            .query_row(
+                "SELECT session_id FROM ai_chat_messages \
+                 WHERE id = ?1 AND hidden = 0 AND role IN ('user', 'assistant')",
+                params![message_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(session_id) = visible {
+            index_message_text(&tx, &session_id, message_id, &completion.content)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -746,6 +862,195 @@ impl AiChatStore {
         )?;
         tx.commit()?;
         Ok(attachment_ids)
+    }
+
+    // ---------------------------------------------------------------
+    // Search across conversations
+    // ---------------------------------------------------------------
+
+    /// Conversations of `owner_uid` whose messages hold every word of
+    /// `query`, best match first, one hit (the best message) per conversation.
+    pub fn search_messages(
+        &self,
+        owner_uid: u32,
+        query: &str,
+        limit: i64,
+    ) -> StoreResult<Vec<ChatSearchHit>> {
+        let Some(expression) = text_tokens::fts_match_query(query) else {
+            return Ok(Vec::new());
+        };
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT f.session_id, f.message_id FROM ai_chat_messages_fts f \
+             JOIN ai_chat_sessions s ON s.id = f.session_id \
+             WHERE ai_chat_messages_fts MATCH ?1 AND s.owner_uid = ?2 \
+             ORDER BY bm25(ai_chat_messages_fts) LIMIT ?3",
+        )?;
+        let rows = match stmt.query_map(
+            params![expression, owner_uid as i64, SEARCH_CANDIDATES],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        ) {
+            Ok(rows) => rows.collect::<Result<Vec<_>, _>>()?,
+            // A query FTS5 cannot parse is the user's typing, not a failure.
+            Err(_) => return Ok(Vec::new()),
+        };
+        let words = text_tokens::unique_tokens(query);
+        let mut seen = std::collections::HashSet::new();
+        let mut hits = Vec::new();
+        for (session_id, message_id) in rows {
+            if hits.len() as i64 >= limit.clamp(1, 100) {
+                break;
+            }
+            if !seen.insert(session_id.clone()) {
+                continue;
+            }
+            let hit = conn
+                .query_row(
+                    "SELECT s.id, s.title, s.updated_at, m.id, m.seq, m.role, m.content \
+                     FROM ai_chat_messages m JOIN ai_chat_sessions s ON s.id = m.session_id \
+                     WHERE m.id = ?1 AND s.owner_uid = ?2",
+                    params![message_id, owner_uid as i64],
+                    |row| {
+                        Ok(ChatSearchHit {
+                            session_id: row.get(0)?,
+                            title: row.get(1)?,
+                            updated_at: row.get(2)?,
+                            message_id: row.get(3)?,
+                            seq: row.get(4)?,
+                            role: row.get(5)?,
+                            snippet: search_snippet(&row.get::<_, String>(6)?, &words),
+                        })
+                    },
+                )
+                .optional()?;
+            hits.extend(hit);
+        }
+        Ok(hits)
+    }
+
+    /// Index the messages the search does not know yet. Run at start: it is
+    /// how conversations written before the index existed become findable,
+    /// and a no-op afterwards.
+    pub fn backfill_search_index(&self) -> StoreResult<usize> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let missing = {
+            let mut stmt = tx.prepare(
+                "SELECT m.session_id, m.id, m.content FROM ai_chat_messages m \
+                 WHERE m.hidden = 0 AND m.role IN ('user', 'assistant') AND m.content != '' \
+                   AND NOT EXISTS (SELECT 1 FROM ai_chat_messages_fts f WHERE f.message_id = m.id)",
+            )?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        for (session_id, message_id, content) in &missing {
+            index_message_text(&tx, session_id, message_id, content)?;
+        }
+        tx.commit()?;
+        Ok(missing.len())
+    }
+
+    // ---------------------------------------------------------------
+    // Approval cards
+    // ---------------------------------------------------------------
+
+    /// Register an operation that waits for the user's click. Expired rows
+    /// and, past `max`, the oldest ones go first.
+    pub fn put_pending_operation(
+        &self,
+        operation_id: &str,
+        owner_uid: u32,
+        session_id: Option<&str>,
+        operation: &Value,
+        ttl_secs: i64,
+        max: i64,
+    ) -> StoreResult<()> {
+        let now = now_epoch();
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        tx.execute(
+            "DELETE FROM ai_chat_pending_operations WHERE created_at < ?1",
+            params![now - ttl_secs.max(1)],
+        )?;
+        let count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_chat_pending_operations WHERE operation_id != ?1",
+            params![operation_id],
+            |row| row.get(0),
+        )?;
+        let excess = count - (max.max(1) - 1);
+        if excess > 0 {
+            tx.execute(
+                "DELETE FROM ai_chat_pending_operations WHERE operation_id IN (\
+                   SELECT operation_id FROM ai_chat_pending_operations \
+                   WHERE operation_id != ?1 ORDER BY created_at, operation_id LIMIT ?2)",
+                params![operation_id, excess],
+            )?;
+        }
+        // A session that is gone (or never existed) must not fail the
+        // registration; the card then simply is not tied to one.
+        let session_id = match session_id {
+            Some(id) => tx
+                .query_row(
+                    "SELECT id FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+                    params![id, owner_uid as i64],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?,
+            None => None,
+        };
+        tx.execute(
+            "INSERT OR REPLACE INTO ai_chat_pending_operations \
+             (operation_id, owner_uid, session_id, operation, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                operation_id,
+                owner_uid as i64,
+                session_id,
+                operation.to_string(),
+                now
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take a registered operation out, for running it. Someone else's
+    /// operation is refused and left where it is.
+    pub fn take_pending_operation(
+        &self,
+        operation_id: &str,
+        owner_uid: u32,
+        ttl_secs: i64,
+    ) -> StoreResult<PendingTake> {
+        let now = now_epoch();
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let row: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT owner_uid, operation FROM ai_chat_pending_operations \
+                 WHERE operation_id = ?1 AND created_at >= ?2",
+                params![operation_id, now - ttl_secs.max(1)],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((owner, operation)) = row else {
+            return Ok(PendingTake::Missing);
+        };
+        if owner != owner_uid as i64 {
+            return Ok(PendingTake::Forbidden);
+        }
+        tx.execute(
+            "DELETE FROM ai_chat_pending_operations WHERE operation_id = ?1",
+            params![operation_id],
+        )?;
+        tx.commit()?;
+        Ok(serde_json::from_str(&operation)
+            .map(PendingTake::Found)
+            .unwrap_or(PendingTake::Missing))
     }
 
     /// Rows left `streaming` by a crash: nothing is going to finish them.
@@ -1144,6 +1449,163 @@ mod tests {
         let session = store.get_session(&session.id, 1000).unwrap().unwrap();
         assert_eq!(session.title, "手で付けた");
         assert!(session.title_overridden);
+    }
+
+    #[test]
+    fn a_model_title_replaces_only_the_automatic_one_it_was_asked_about() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        store.set_auto_title(&session.id, 1000, "京都の紅葉はいつ見頃ですか").unwrap();
+        // Another user cannot rename it, and a stale expectation does nothing.
+        assert!(!store.replace_auto_title(&session.id, 2000, "京都の紅葉はいつ見頃ですか", "x").unwrap());
+        assert!(!store.replace_auto_title(&session.id, 1000, "別の題", "x").unwrap());
+        assert!(store
+            .replace_auto_title(&session.id, 1000, "京都の紅葉はいつ見頃ですか", "京都の紅葉")
+            .unwrap());
+        assert_eq!(store.get_session(&session.id, 1000).unwrap().unwrap().title, "京都の紅葉");
+
+        // Once the user has named it, the model never does.
+        let named = store.create_session(1000, None, None).unwrap();
+        store.set_auto_title(&named.id, 1000, "自動").unwrap();
+        store
+            .update_session(
+                &named.id,
+                1000,
+                &SessionPatch {
+                    title: Some("自動".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!store.replace_auto_title(&named.id, 1000, "自動", "モデルの題").unwrap());
+    }
+
+    fn say(store: &AiChatStore, session: &str, uid: u32, role: MessageRole, text: &str) -> String {
+        let (id, _) = store
+            .append_message(session, uid, role, text, None, MessageStatus::Complete, false)
+            .unwrap();
+        id
+    }
+
+    #[test]
+    fn a_search_finds_two_character_japanese_in_the_owners_conversations_only() {
+        let store = store();
+        let kyoto = store.create_session(1000, None, None).unwrap();
+        say(&store, &kyoto.id, 1000, MessageRole::User, "京都の紅葉はいつが見頃ですか");
+        let other = store.create_session(2000, None, None).unwrap();
+        say(&store, &other.id, 2000, MessageRole::User, "京都の旅館を探しています");
+
+        let hits = store.search_messages(1000, "京都", 10).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].session_id, kyoto.id);
+        assert!(hits[0].snippet.contains("京都"));
+        assert!(store.search_messages(1000, "旅館", 10).unwrap().is_empty());
+        // Nothing searchable is an empty answer, not an error.
+        assert!(store.search_messages(1000, "の", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_conversation_is_one_hit_and_the_answer_is_searchable_once_finished() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        say(&store, &session.id, 1000, MessageRole::User, "写真の整理について");
+        let (answer, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        assert!(store.search_messages(1000, "アルバム", 10).unwrap().is_empty());
+        store
+            .finish_message(
+                &answer,
+                &MessageCompletion {
+                    content: "写真はアルバムにまとめると整理しやすいです".to_string(),
+                    thinking: None,
+                    tool_trace: None,
+                    sources: None,
+                    presented_files: None,
+                    todos: None,
+                    status: Some(MessageStatus::Complete),
+                },
+            )
+            .unwrap();
+        let hits = store.search_messages(1000, "アルバム", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].message_id, answer);
+        assert_eq!(hits[0].role, "assistant");
+        // Both messages say 写真; the conversation still comes back once.
+        assert_eq!(store.search_messages(1000, "写真", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn deleting_or_truncating_takes_the_messages_out_of_the_search() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        say(&store, &session.id, 1000, MessageRole::User, "最初の質問は東京タワー");
+        say(&store, &session.id, 1000, MessageRole::User, "次の質問は大阪城");
+        store.truncate_from(&session.id, 1000, 2).unwrap();
+        assert!(store.search_messages(1000, "大阪城", 10).unwrap().is_empty());
+        assert_eq!(store.search_messages(1000, "東京タワー", 10).unwrap().len(), 1);
+
+        // Session delete cascades to the messages; the trigger follows.
+        assert!(store.delete_session(&session.id, 1000).unwrap());
+        assert!(store.search_messages(1000, "東京タワー", 10).unwrap().is_empty());
+        let rows: i64 = store
+            .reader()
+            .query_row("SELECT COUNT(*) FROM ai_chat_messages_fts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn the_backfill_indexes_messages_the_search_does_not_know() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        say(&store, &session.id, 1000, MessageRole::User, "古い会話の鎌倉旅行");
+        // As if written before the index existed.
+        store
+            .writer()
+            .execute("DELETE FROM ai_chat_messages_fts", [])
+            .unwrap();
+        assert!(store.search_messages(1000, "鎌倉", 10).unwrap().is_empty());
+        assert_eq!(store.backfill_search_index().unwrap(), 1);
+        assert_eq!(store.search_messages(1000, "鎌倉", 10).unwrap().len(), 1);
+        assert_eq!(store.backfill_search_index().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_snippet_is_centred_on_the_first_match() {
+        let text = format!("{}ここに京都の話がある{}", "前".repeat(50), "後".repeat(100));
+        let snippet = search_snippet(&text, &["京都".to_string()]);
+        assert!(snippet.starts_with('…') && snippet.ends_with('…'), "{snippet}");
+        assert!(snippet.contains("京都の話"));
+        assert!(snippet.chars().count() <= SNIPPET_BEFORE + SNIPPET_AFTER + 2);
+    }
+
+    #[test]
+    fn approval_cards_expire_and_keep_to_the_cap() {
+        let store = store();
+        for index in 0..3 {
+            store
+                .put_pending_operation(&format!("op-{index}"), 1000, None, &json_value(index), 3600, 2)
+                .unwrap();
+        }
+        // The cap of 2 dropped the oldest.
+        assert_eq!(store.take_pending_operation("op-0", 1000, 3600).unwrap(), PendingTake::Missing);
+        assert_eq!(store.take_pending_operation("op-2", 2000, 3600).unwrap(), PendingTake::Forbidden);
+        assert_eq!(
+            store.take_pending_operation("op-2", 1000, 3600).unwrap(),
+            PendingTake::Found(json_value(2))
+        );
+        // Deleting the session takes its cards with it.
+        let session = store.create_session(1000, None, None).unwrap();
+        store
+            .put_pending_operation("op-s", 1000, Some(&session.id), &json_value(9), 3600, 10)
+            .unwrap();
+        store.delete_session(&session.id, 1000).unwrap();
+        assert_eq!(store.take_pending_operation("op-s", 1000, 3600).unwrap(), PendingTake::Missing);
+    }
+
+    fn json_value(index: i64) -> Value {
+        serde_json::json!({ "operation_id": format!("op-{index}"), "n": index })
     }
 
     #[test]

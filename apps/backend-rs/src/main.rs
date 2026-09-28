@@ -581,6 +581,13 @@ fn main() {
         Ok(swept) => tracing::info!(swept, "AI chat: marked interrupted turns as stopped"),
         Err(error) => tracing::warn!(%error, "AI chat: sweeping interrupted turns failed"),
     }
+    // Conversations written before the search index existed, or while a write
+    // to it failed, become findable here.
+    match ai_chat_store.backfill_search_index() {
+        Ok(0) => {}
+        Ok(indexed) => tracing::info!(indexed, "AI chat: indexed messages for search"),
+        Err(error) => tracing::warn!(%error, "AI chat: indexing messages for search failed"),
+    }
 
     // Admin privileges are now derived from OIDC role claims in auth callback.
     // Static FS_ADMIN_USERS / admin_uids are intentionally disabled.

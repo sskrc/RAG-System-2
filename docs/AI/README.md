@@ -24,9 +24,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
-| [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 279 件 (PA-n)。直したものは本文から消す |
-| [ai-chat-session-storage-remaining-2026-09-28.md](research/open/ai-chat-session-storage-remaining-2026-09-28.md) | 会話をサーバーに移したあとに残る事実: 承認待ちがプロセス内のメモリにある・履歴を件数で選ぶ |
-| [yomitoku-ocr-slow-remaining-2026-09-28.md](research/open/yomitoku-ocr-slow-remaining-2026-09-28.md) | OCR の主因を直したあとに残る事実: 検出器が次の律速・AR デコードが上限まで回る・版が 0.4.1 に張り付く |
+| [project-audit-2026-09-25.md](research/open/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 281 件 (PA-n)。直したものは本文から消す |
 | [chat-context-window-display-2026-09-22.md](research/open/chat-context-window-display-2026-09-22.md) | チャットのコンテキストのリングで残っている穴 (ホスト型 API には分母の出所がない) |
 | [chat-prompt-fixed-overhead-2026-09-22.md](research/open/chat-prompt-fixed-overhead-2026-09-22.md) | 「こんにちは」が 5,972 トークンになる、プロンプトの固定費の内訳 |
 | [editor-ai-chat-ctrl-l-2026-09-20.md](research/open/editor-ai-chat-ctrl-l-2026-09-20.md) | テキストエディタにフォーカスがあると Ctrl+L で AI チャットが開かない |
@@ -39,9 +37,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [project-audit-fixes-remaining-2026-09-28.md](plan/open/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (279 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
-| [image-search-unified-remaining-2026-09-28.md](plan/open/image-search-unified-remaining-2026-09-28.md) | 画像検索の統合の残り: 段 7 の実機検証と、実装から漏れた小さな項目 |
+| [project-audit-fixes-remaining-2026-09-28.md](plan/open/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (281 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
 | [video-search-remaining-2026-09-28.md](plan/open/video-search-remaining-2026-09-28.md) | 動画のフレーム単位化の残り: 文字起こしからの時刻・`media_type` での絞り込み・検証 |
-| [ai-chat-multi-session-remaining-2026-09-28.md](plan/open/ai-chat-multi-session-remaining-2026-09-28.md) | AI チャットの複数会話の任意の後段 5 項目 |
 | [index-group-aware-scheduling-remaining-2026-09-28.md](plan/open/index-group-aware-scheduling-remaining-2026-09-28.md) | 索引のグループ割り振りの実機検証 (今の dev はキャプションの行が 1 本なので、そのままではできない) |
-| [yomitoku-ocr-speedup-remaining-2026-09-28.md](plan/open/yomitoku-ocr-speedup-remaining-2026-09-28.md) | OCR 高速化の段 2〜6 (fp16・検出器・AR の上限・所要時間の記録・Python 3.13) |

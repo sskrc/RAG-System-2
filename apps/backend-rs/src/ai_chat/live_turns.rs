@@ -1,0 +1,248 @@
+//! Coming back to a turn that is still running.
+//!
+//! A turn outlives its reader on purpose: the loop runs to the end when the
+//! tab closes, and the answer is in the conversation afterwards
+//! (ai-chat-session-storage-2026-09-23.md). Until it ends, though, the rows
+//! hold an empty assistant message, so a reader who came back saw nothing
+//! until they reloaded later. This keeps each running turn's events, and
+//! `GET /ai/chat/sessions/:id/stream` replays them and follows the rest.
+//!
+//! The events are the same ones the first reader got, in order, so the
+//! client rebuilds the bubble with the code that drew it the first time.
+
+use super::*;
+use std::sync::Mutex;
+use tokio::sync::broadcast;
+
+/// A turn whose events outgrow this stops being replayable; a reader who
+/// comes back to it waits for the stored answer instead. Tokens are small, so
+/// this is a very long answer with many tool results.
+const LIVE_TURN_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Events a following reader may fall behind by before it is cut off.
+const LIVE_TURN_FOLLOW_CAPACITY: usize = 1024;
+
+struct LiveTurn {
+    events: Vec<Value>,
+    bytes: usize,
+    overflowed: bool,
+    /// The first reader's channel. Kept to ask whether it is still open.
+    first_reader: mpsc::Sender<Value>,
+    followers: broadcast::Sender<Value>,
+}
+
+fn live_turns() -> &'static Mutex<HashMap<String, Arc<Mutex<LiveTurn>>>> {
+    static LIVE: OnceLock<Mutex<HashMap<String, Arc<Mutex<LiveTurn>>>>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Put a relay between the loop and the first reader.
+///
+/// Returns the sender the loop writes to. Everything it sends is kept for
+/// replay and passed on to `first_reader` — which may go away at any time
+/// without the loop noticing, exactly as before.
+pub(super) fn relay_turn(session_id: &str, first_reader: mpsc::Sender<Value>) -> mpsc::Sender<Value> {
+    let (loop_tx, mut loop_rx) = mpsc::channel::<Value>(128);
+    let (followers, _) = broadcast::channel(LIVE_TURN_FOLLOW_CAPACITY);
+    let turn = Arc::new(Mutex::new(LiveTurn {
+        events: Vec::new(),
+        bytes: 0,
+        overflowed: false,
+        first_reader: first_reader.clone(),
+        followers,
+    }));
+    if let Ok(mut live) = live_turns().lock() {
+        live.insert(session_id.to_string(), turn.clone());
+    }
+    let session_id = session_id.to_string();
+    tokio::spawn(async move {
+        let mut first_reader = Some(first_reader);
+        while let Some(event) = loop_rx.recv().await {
+            record(&turn, &event);
+            if let Some(reader) = first_reader.as_ref() {
+                if reader.send(event).await.is_err() {
+                    first_reader = None;
+                }
+            }
+        }
+        // The loop is done. Followers get Closed once they have read what was
+        // sent; a reader arriving after this reads the stored answer.
+        if let Ok(mut live) = live_turns().lock() {
+            if live.get(&session_id).is_some_and(|current| Arc::ptr_eq(current, &turn)) {
+                live.remove(&session_id);
+            }
+        }
+    });
+    loop_tx
+}
+
+fn record(turn: &Arc<Mutex<LiveTurn>>, event: &Value) {
+    let Ok(mut turn) = turn.lock() else {
+        return;
+    };
+    if !turn.overflowed {
+        let size = event.to_string().len();
+        if turn.bytes + size > LIVE_TURN_MAX_BYTES {
+            turn.overflowed = true;
+            turn.events = Vec::new();
+        } else {
+            turn.bytes += size;
+            turn.events.push(event.clone());
+        }
+    }
+    // Under the same lock as the push, so a follower that subscribes between
+    // two events sees each of them exactly once: in its replay or live.
+    let _ = turn.followers.send(event.clone());
+}
+
+/// Whether anyone is still reading this conversation's running turn: the
+/// first reader, or someone who came back. `None` when no turn is running.
+pub(super) fn turn_has_reader(session_id: &str) -> Option<bool> {
+    let turn = live_turns().lock().ok()?.get(session_id).cloned()?;
+    let turn = turn.lock().ok()?;
+    Some(!turn.first_reader.is_closed() || turn.followers.receiver_count() > 0)
+}
+
+/// What a returning reader gets: everything so far, and the rest as it
+/// comes. `None` when no turn is running, or it grew too large to replay.
+fn follow(session_id: &str) -> Option<(Vec<Value>, broadcast::Receiver<Value>)> {
+    let turn = live_turns().lock().ok()?.get(session_id).cloned()?;
+    let turn = turn.lock().ok()?;
+    if turn.overflowed {
+        return None;
+    }
+    Some((turn.events.clone(), turn.followers.subscribe()))
+}
+
+/// `GET /ai/chat/sessions/:id/stream` — join a turn that is still running.
+///
+/// 204 when there is none to join (it finished, or never ran here): the
+/// stored conversation is then the whole answer.
+pub async fn follow_turn(
+    headers: HeaderMap,
+    axum::extract::Path(session_id): axum::extract::Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> axum::response::Response {
+    let uid = extract_uid(&headers);
+    match state.ai_chat_store.get_session(&session_id, uid) {
+        Ok(Some(_)) => {}
+        Ok(None) => return (StatusCode::NOT_FOUND, "Chat session not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    }
+    let Some((replay, mut live)) = follow(&session_id) else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let (tx, rx) = mpsc::channel::<Value>(128);
+    tokio::spawn(async move {
+        for event in replay {
+            let done = is_done(&event);
+            if tx.send(event).await.is_err() || done {
+                return;
+            }
+        }
+        loop {
+            match live.recv().await {
+                Ok(event) => {
+                    let done = is_done(&event);
+                    if tx.send(event).await.is_err() || done {
+                        return;
+                    }
+                }
+                // Too far behind to replay faithfully: say so, and let the
+                // client read the stored answer when the turn ends.
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = tx.send(json!({"type": "follow_lagged"})).await;
+                    return;
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+    let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
+    Sse::new(stream).into_response()
+}
+
+fn is_done(event: &Value) -> bool {
+    event.get("type").and_then(Value::as_str) == Some("done")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn drain(rx: &mut mpsc::Receiver<Value>, count: usize) -> Vec<Value> {
+        let mut events = Vec::new();
+        for _ in 0..count {
+            events.push(rx.recv().await.expect("event"));
+        }
+        events
+    }
+
+    #[tokio::test]
+    async fn a_returning_reader_gets_the_whole_turn_in_order() {
+        let (first_tx, mut first_rx) = mpsc::channel(16);
+        let loop_tx = relay_turn("live-a", first_tx);
+        loop_tx.send(json!({"type": "draft_token", "n": 1})).await.unwrap();
+        loop_tx.send(json!({"type": "draft_token", "n": 2})).await.unwrap();
+        drain(&mut first_rx, 2).await;
+
+        let (replay, mut live) = follow("live-a").expect("running");
+        assert_eq!(replay.len(), 2);
+        loop_tx.send(json!({"type": "done"})).await.unwrap();
+        assert_eq!(live.recv().await.unwrap()["type"], "done");
+        // The first reader still got everything.
+        assert_eq!(drain(&mut first_rx, 1).await[0]["type"], "done");
+        drop(loop_tx);
+    }
+
+    #[tokio::test]
+    async fn the_turn_has_a_reader_while_anyone_follows_it() {
+        let (first_tx, first_rx) = mpsc::channel(16);
+        let loop_tx = relay_turn("live-b", first_tx);
+        assert_eq!(turn_has_reader("live-b"), Some(true));
+        drop(first_rx);
+        assert_eq!(turn_has_reader("live-b"), Some(false));
+        let (_, follower) = follow("live-b").expect("running");
+        assert_eq!(turn_has_reader("live-b"), Some(true));
+        drop(follower);
+        assert_eq!(turn_has_reader("live-b"), Some(false));
+        drop(loop_tx);
+    }
+
+    #[tokio::test]
+    async fn a_finished_turn_is_no_longer_followable() {
+        let (first_tx, mut first_rx) = mpsc::channel(16);
+        let loop_tx = relay_turn("live-c", first_tx);
+        loop_tx.send(json!({"type": "done"})).await.unwrap();
+        drain(&mut first_rx, 1).await;
+        drop(loop_tx);
+        // The relay removes the turn once the loop's sender is gone.
+        for _ in 0..50 {
+            if follow("live-c").is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(follow("live-c").is_none());
+        assert_eq!(turn_has_reader("live-c"), None);
+    }
+
+    #[test]
+    fn a_turn_too_large_to_replay_is_not_offered() {
+        let (first_tx, _first_rx) = mpsc::channel(16);
+        let (followers, _) = broadcast::channel(4);
+        let turn = Arc::new(Mutex::new(LiveTurn {
+            events: Vec::new(),
+            bytes: LIVE_TURN_MAX_BYTES - 10,
+            overflowed: false,
+            first_reader: first_tx,
+            followers,
+        }));
+        record(&turn, &json!({"type": "draft_token", "text": "x".repeat(64)}));
+        let turn = turn.lock().unwrap();
+        assert!(turn.overflowed);
+        assert!(turn.events.is_empty());
+    }
+}

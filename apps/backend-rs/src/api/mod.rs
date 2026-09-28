@@ -788,6 +788,15 @@ pub async fn start_api_server(
             "/api/v1/internal/ai/chat/sessions/:session_id/truncate",
             post(ai_chat::truncate_session),
         )
+        .route(
+            "/api/v1/internal/ai/chat/search",
+            get(ai_chat::search_sessions),
+        )
+        // Join a turn that is still running, from its first event.
+        .route(
+            "/api/v1/internal/ai/chat/sessions/:session_id/stream",
+            get(ai_chat::follow_turn),
+        )
         // Flat, not under the session: the id is a uuid the store resolves
         // to its owner, so naming the session again would only be a second
         // thing to keep in step.

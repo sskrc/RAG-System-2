@@ -51,14 +51,17 @@ import {
     revokeAttachmentPreviewUrl,
 } from './chatAttachments';
 import ChatSessionList from './ChatSessionList';
+import { readChatEvents } from './chatStream';
 import {
     fetchAttachmentDataUrl,
     fetchChatSession,
     fetchChatUploadStatus,
+    hasRunningTurn,
     hydrateStoredMessages,
     truncateChatSession,
     uploadChatMedia,
 } from './chatSessionsApi';
+import type { ChatSessionDetail } from './chatSessionsApi';
 import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
 import {
@@ -298,6 +301,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const registeredAiJobIdsRef = useRef<Set<string>>(new Set());
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const abortControllerRef = useRef<AbortController | null>(null);
+    // Reading a turn this tab joined rather than sent (followRunningTurn).
+    const followAbortRef = useRef<AbortController | null>(null);
     const messagesRef = useRef<Message[]>([]);
     // Which conversation this mount is showing, and the request that
     // loaded it: two mounts (the tab and the preview panel) can be
@@ -396,6 +401,100 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     }, [registerImageUpscaleJob]);
 
+    /** Draw a conversation from the server's rows. */
+    const restoreConversation = (detail: ChatSessionDetail) => {
+        const restored = hydrateStoredMessages(detail.messages, stoppedTextRef.current)
+            .map((message) => ({
+                ...message,
+                presentedFiles: message.presentedFiles
+                    ? mergePresentedFiles([], message.presentedFiles)
+                    : undefined,
+            }));
+        registerImageUpscaleJobs(restored);
+        setMessages(restored);
+        // The gauge starts from where this conversation left off
+        // rather than from nothing (chat-context-gauge-2026-09-22.md).
+        setContextUsage(
+            detail.last_prompt_tokens === null
+                ? null
+                : {
+                    promptTokens: detail.last_prompt_tokens,
+                    completionTokens: 0,
+                    contextLength: detail.last_context_length,
+                },
+        );
+        // The conversation carries its own model; the browser's
+        // last choice only seeds a new one.
+        if (detail.model_id) setChatModelId(detail.model_id);
+    };
+
+    /**
+     * Join a turn that is still running in this conversation — sent from
+     * another tab, or from this one before it switched away — instead of
+     * showing an empty bubble until a reload finds the answer. The server
+     * replays the turn's events from the start and follows the rest, so the
+     * bubble is drawn by the same code the sending tab uses
+     * (ai-chat-multi-session-remaining-2026-09-28.md).
+     */
+    const followRunningTurn = async (sessionId: string, requestId: number) => {
+        const isCurrent = () =>
+            sessionLoadSeqRef.current === requestId && activeSessionIdRef.current === sessionId;
+        const controller = new AbortController();
+        followAbortRef.current = controller;
+        const reload = async () => {
+            try {
+                const detail = await fetchChatSession(sessionId);
+                if (isCurrent()) restoreConversation(detail);
+            } catch {
+                // The next open of the conversation reads it again.
+            }
+        };
+        let response: Response;
+        try {
+            response = await apiFetch(api.chatSessionStream(sessionId), {
+                headers: { Accept: 'text/event-stream' },
+                signal: controller.signal,
+            });
+        } catch {
+            return;
+        }
+        if (!isCurrent() || controller.signal.aborted) return;
+        if (response.status === 204) {
+            // It ended between the two requests: the stored rows are the answer.
+            await reload();
+            return;
+        }
+        setLoading(true);
+        stickToBottomRef.current = true;
+        updateLastAssistantMessage((message) => ({
+            ...message,
+            content: '',
+            thinking: undefined,
+            toolTrace: [],
+            sources: [],
+            presentedFiles: [],
+            isStreaming: true,
+        }));
+        const answerRef: { current: StreamedAnswer } = { current: { content: '', draft: null } };
+        let finished = false;
+        try {
+            finished = await readChatEvents(response.body, (event) => {
+                if (isCurrent()) applyStreamPayload(event, answerRef);
+            });
+        } catch {
+            // Aborted: the reader switched away or pressed stop.
+        } finally {
+            if (followAbortRef.current === controller) followAbortRef.current = null;
+            if (isCurrent()) {
+                setLoading(false);
+                updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
+            }
+        }
+        // Cut off before the end (too far behind, or the connection dropped):
+        // what is stored is more complete than what was drawn.
+        if (!finished && !controller.signal.aborted && isCurrent()) await reload();
+    };
+
     // Load whichever conversation is open. The thread is a view of the
     // server's rows now, so switching sessions is a fetch, not a merge
     // (ai-chat-session-storage-2026-09-23.md).
@@ -410,33 +509,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
         let cancelled = false;
+        // Leaving a conversation stops reading the turn joined in it; the
+        // turn itself runs on.
+        followAbortRef.current?.abort();
+        followAbortRef.current = null;
         const load = async () => {
             try {
                 const detail = await fetchChatSession(sessionId);
                 if (cancelled || sessionLoadSeqRef.current !== requestId) return;
-                const restored = hydrateStoredMessages(detail.messages, stoppedTextRef.current)
-                    .map((message) => ({
-                        ...message,
-                        presentedFiles: message.presentedFiles
-                            ? mergePresentedFiles([], message.presentedFiles)
-                            : undefined,
-                    }));
-                registerImageUpscaleJobs(restored);
-                setMessages(restored);
-                // The gauge starts from where this conversation left off
-                // rather than from nothing (chat-context-gauge-2026-09-22.md).
-                setContextUsage(
-                    detail.last_prompt_tokens === null
-                        ? null
-                        : {
-                            promptTokens: detail.last_prompt_tokens,
-                            completionTokens: 0,
-                            contextLength: detail.last_context_length,
-                        },
-                );
-                // The conversation carries its own model; the browser's
-                // last choice only seeds a new one.
-                if (detail.model_id) setChatModelId(detail.model_id);
+                restoreConversation(detail);
+                if (hasRunningTurn(detail)) void followRunningTurn(sessionId, requestId);
             } catch (error) {
                 if (cancelled || sessionLoadSeqRef.current !== requestId) return;
                 console.warn('Failed to load the conversation:', error);
@@ -464,6 +546,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const polls = uploadPollsRef.current;
         return () => {
             abortControllerRef.current?.abort();
+            followAbortRef.current?.abort();
             attachmentsRef.current.forEach((attachment) => {
                 if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
             });
@@ -1494,6 +1577,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (editAbortPendingRef.current) return;
         abortControllerRef.current?.abort();
         abortControllerRef.current = null;
+        // A joined turn is only left, not stopped: it answers on the server.
+        followAbortRef.current?.abort();
+        followAbortRef.current = null;
         setLoading(false);
         updateLastAssistantMessage((message) => ({
             ...message,
@@ -1731,49 +1817,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 })
             });
 
-            const reader = response.body?.getReader();
-            const decoder = new TextDecoder();
             const answerRef: { current: StreamedAnswer } = { current: { content: nextStreamingContent, draft: null } };
-            let buffer = '';
-            let doneStreaming = false;
-
-            if (reader) {
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (value) {
-                        buffer += decoder.decode(value, { stream: true });
-                    }
-
-                    while (true) {
-                        const eventBoundary = buffer.indexOf('\n\n');
-                        if (eventBoundary === -1) break;
-
-                        const rawEvent = buffer.slice(0, eventBoundary).trim();
-                        buffer = buffer.slice(eventBoundary + 2);
-                        if (!rawEvent) continue;
-
-                        const dataLines = rawEvent
-                            .split('\n')
-                            .filter((line) => line.startsWith('data:'))
-                            .map((line) => line.slice(5).trimStart());
-                        const dataStr = dataLines.join('\n').trim();
-                        if (!dataStr) continue;
-
-                        try {
-                            const parsed = JSON.parse(dataStr);
-                            if (parsed.type === 'done') {
-                                doneStreaming = true;
-                                break;
-                            }
-                            applyStreamPayload(parsed, answerRef);
-                        } catch (e) {
-                            console.warn('Streaming parse error:', e, dataStr);
-                        }
-                    }
-
-                    if (done || doneStreaming) break;
-                }
-            }
+            await readChatEvents(response.body, (parsed) => applyStreamPayload(parsed, answerRef));
 
             // Mark as finished
             updateLastAssistantMessage((message) => ({
