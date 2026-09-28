@@ -59,7 +59,7 @@ clip の正解を後ろへ押す。3 本のうち 1 本しか意見を持たな�
 
 ## 段 7 が未実施だったこと
 
-[plan/open/image-search-unified-2026-09-20.md](../../plan/open/image-search-unified-2026-09-20.md) の進捗表で
+[plan/done/image-search-unified-2026-09-20.md](../../plan/done/image-search-unified-2026-09-20.md) の進捗表で
 段 0〜6 は ✅、**段 7 (実機での recall 計測) だけが ⬜** のまま。上の症状は段 7 で見つかるはずのもの。
 
 ## ゼロショットラベル (カテゴリチップ) も当たっていない

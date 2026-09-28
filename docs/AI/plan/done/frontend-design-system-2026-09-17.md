@@ -1,6 +1,6 @@
 # フロントエンドのデザイン実装を進める計画 (2026-09-17)
 
-[frontend-style-management-2026-09-17.md](../../research/open/frontend-style-management-2026-09-17.md)
+[frontend-style-management-2026-09-17.md](../../research/done/frontend-style-management-2026-09-17.md)
 の監査を受けた**方針**。事実は調査側にあり、ここは**判断**を書く。
 
 段は 2 群ある。
@@ -648,6 +648,6 @@ DIFFERENT: 0
 ## 実装したら
 
 段が全部 ✅ になったら `plan/done/` に移す。各段の実装内容は `prs/` に 1 ファイル。
-監査側 ([frontend-style-management-2026-09-17.md](../../research/open/frontend-style-management-2026-09-17.md))
+監査側 ([frontend-style-management-2026-09-17.md](../../research/done/frontend-style-management-2026-09-17.md))
 は A 群 (段 1〜5) が入った時点で本文を残件だけに縮め、
 B 群まで終わったら `research/done/` に移す。

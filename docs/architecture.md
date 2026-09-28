@@ -30,7 +30,7 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 | --- | --- |
 | files / upload | メタデータ取得、コンテンツ入出力、チャンクアップロード、サムネイル、アーカイブ閲覧、ACL、一括操作 |
 | media-metadata | ffprobe / exiftool による詳細メタデータ、OCR 結果、文字起こし結果、メタデータ検索 |
-| photos | 写真ルート・アセット・人物・顔クラスタ (統合/分割/割当)・類似グループ・SSE イベント |
+| photos | 写真ルート・アセット・統合検索 (画像ベクトル・テキスト・字句索引の融合)・人物・顔クラスタ (統合/分割/割当)・類似グループ・SSE イベント |
 | convert | ffmpeg 変換ジョブ (開始・状態・キャンセル・ダウンロード) |
 | ai | AI チャット (SSE ストリーミング)、承認待ち操作の実行、AI ステータス、アップスケール、要約・文字起こし |
 | editor collab | テキスト共同編集の WebSocket と保存 |
@@ -50,7 +50,8 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 | ffmpeg_worker | メディア変換ジョブ (同時実行 2) |
 | image_upscale_worker | Real-ESRGAN によるアップスケール (x4plus / anime / animevideo) |
 | media_metadata_event_worker | ffprobe (音声/動画) と exiftool (画像/RAW) によるメタデータ・EXIF 抽出 |
-| photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出)、プレビュー生成、類似グループ化 |
+| photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出と画像ベクトル)、プレビュー生成、類似グループ化 |
+| photo_search_index_worker | 写真検索の索引: 画像ベクトルを Qdrant の `photo_clip_v1` に公開し、字句索引 (FTS5 の `photo_search_fts`) を作り直す |
 | rebuild_worker | ストレージプールのミラー再構築 |
 | rag_index_worker | RAG インデックス ([ai-features.md](ai-features.md) 参照)。別プロセス (systemd サービス) として動作 |
 

@@ -1,7 +1,7 @@
 # 写真検索: 足切りを入れ、「似た写真」とカテゴリチップを廃止する (2026-09-21)
 
 調査: [research/done/photo-search-no-relevance-cut-2026-09-21.md](../../research/done/photo-search-no-relevance-cut-2026-09-21.md)。
-関連: [plan/open/image-search-unified-2026-09-20.md](../open/image-search-unified-2026-09-20.md) (段 7 が未実施)。
+関連: [plan/done/image-search-unified-2026-09-20.md](image-search-unified-2026-09-20.md) (段 7 は [image-search-unified-remaining-2026-09-28.md](../open/image-search-unified-remaining-2026-09-28.md) に移した)。
 
 ユーザー指示 (2026-09-21):
 
@@ -81,7 +81,7 @@
 - [x] `docs/AI/prs/photo-search-cut-and-feature-removal-2026-09-21.md`
 - [x] `image-search-unified-2026-09-20.md` の段 5 (❌ 全廃) / 段 6 / 段 7 (🔶) を更新
 - [x] 調査を `research/done/` へ、本計画を `plan/done/` へ
-      (recall の数値評価は [image-search-unified-2026-09-20.md](../open/image-search-unified-2026-09-20.md) 段 7 の宿題で、本計画の範囲外)
+      (recall の数値評価は [image-search-unified-2026-09-20.md](image-search-unified-2026-09-20.md) 段 7 の宿題で、本計画の範囲外)
 
 ## 気を付けること
 

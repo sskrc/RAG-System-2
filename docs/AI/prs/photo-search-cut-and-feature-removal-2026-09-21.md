@@ -130,7 +130,7 @@ dev の実データでの判定がそもそも当たっていなかった: 521 �
 ## 残していること
 
 - **recall の数値評価はしていない。** 正解セット 20 本での recall@10 比較は
-  [image-search-unified-2026-09-20.md](../plan/open/image-search-unified-2026-09-20.md) 段 7 のまま。
+  [image-search-unified-2026-09-20.md](../plan/done/image-search-unified-2026-09-20.md) 段 7 のまま。
   今回測ったのは「絞り込むかどうか」と上位の目視だけ。
 - しきい値は dev の 1 ライブラリ (521 件、被写体の偏りが強い) での校正。別のライブラリでは
   `PHOTO_SEARCH_CLIP_MIN_SCORE` / `PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO` / `PHOTO_SEARCH_TEXT_MIN_SCORE` で調整する。

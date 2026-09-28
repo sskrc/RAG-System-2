@@ -1,6 +1,11 @@
 # AI エージェント向け設定をリポジトリに置く (2026-09-17)
 
-調査: [research/open/agent-tooling-2026-09-17.md](../../research/open/agent-tooling-2026-09-17.md)。
+調査: [agent-tooling-2026-09-17.md](../../research/done/agent-tooling-2026-09-17.md)。
+
+**行わない (2026-09-28 に利用者が判断して閉じた)。どの段も実装していない。** 提案の記録として残す。
+閉じた時点の事実: `CLAUDE.md` は docs/AI の節だけ、`.claude/` は `settings.local.json` と `worktrees/` だけ、
+`docs/problem/` の旧パスの参照 5 か所と空の `.agents/`・`.codex/` は残ったまま。
+`common/env.rs` 以外での `std::env::var` の直接使用は 56 → 62 か所、個人メモリの索引は 9,449 B → 14,729 B に増えていた。
 
 ## 方針
 
@@ -133,11 +138,11 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 1 | CLAUDE.md に実行場所と不変条件 | ☐ |
-| 2 | `.claude/settings.json` + hook 2 本 | ☐ |
-| 3 | skill 3 本 (`dev-verify` / `add-setting` / `work-log`) | ☐ |
-| 4 | 旧パス 5 箇所 + CI の grep ガード | ☐ |
-| 5 | 実機確認ハーネス | ☐ 要判断 |
-| 6 | 個人メモリの整理 | ☐ |
+| 1 | CLAUDE.md に実行場所と不変条件 | — 行わない |
+| 2 | `.claude/settings.json` + hook 2 本 | — 行わない |
+| 3 | skill 3 本 (`dev-verify` / `add-setting` / `work-log`) | — 行わない |
+| 4 | 旧パス 5 箇所 + CI の grep ガード | — 行わない |
+| 5 | 実機確認ハーネス | — 行わない |
+| 6 | 個人メモリの整理 | — 行わない |
 
 段 1 → 2 → 3 の順。段 4 は独立していていつでもよい。段 6 は段 3 が入ってから。

@@ -7,8 +7,12 @@ main のコミット済みのコードを領域ごとに読み、見つけた不
 (同じ問題の重複 13 組は 1 件にまとめた。既に記録済みだったもののうち、別の文書にあった 2 件は末尾に分け、
 この監査の 1 回目と同じだった 1 件は PA-59 の補足に回した)。critical はすべて、さらに手でもコードを読んで確かめた。
 PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の代わりに手で確かめた。
-2026-09-26 に 7bae5ff で全件をもう一度読み直し、判定と severity を直した (「再検証」の節)。調べただけで、まだ何も直していない。
-修正の方針は [project-audit-fixes-2026-09-26.md](../../plan/open/project-audit-fixes-2026-09-26.md)。
+2026-09-26 に 7bae5ff で全件をもう一度読み直し、判定と severity を直した (「再検証」の節)。
+2026-09-27 に CI の 2 件と PA-1・PA-2・PA-3・PA-4・PA-5・PA-9・PA-14・PA-17・PA-21・PA-23・PA-29・PA-39・PA-51・PA-52・PA-54・PA-113・PA-114・PA-152・PA-153・PA-155・PA-160・PA-161・PA-175・PA-177・PA-185・PA-193・PA-222・PA-231・PA-234 の 29 件を直し、本文から消した
+(方針と結果は [project-audit-fixes-2026-09-26.md](../../plan/done/project-audit-fixes-2026-09-26.md))。
+2026-09-28 に、plan と今のコードを突き合わせたときに見つけた 5 件を PA-305〜PA-309 として足した
+(別エージェントの検証ではなく、手でコードを読んで確かめた。経緯は [open-plans-review-2026-09-28.md](../done/open-plans-review-2026-09-28.md))。
+残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
 
@@ -16,10 +20,10 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 1 | 電子書籍ビューアの保存型 XSS (PA-153)、共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、Netron のプレビューがアプリのオリジンでスクリプトを動かす (PA-193)、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 101 | 小さな不具合 |
+| critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| high | 46 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 128 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 104 | 小さな不具合 |
 
 severity の基準:
 
@@ -69,7 +73,8 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 個々の指摘より、同じ形の穴が複数の入口に繰り返し出ていることの方が重い。
 
-- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていない。** (サーバー側の PA-1〜PA-4 は 2026-09-27 に `guard_user_content` にまとめて直した。フロントの 3 件は残っている) `inline_content_guard_headers` (files.rs) を通る経路だけが `CSP: sandbox` で守られていて、
+- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていなかった。** (2026-09-27 に直した。サーバー側は `guard_user_content` にまとめ、フロントの PA-153・PA-39・PA-193 も直した。残っているのは PA-38 と、本文 API がユーザーの .js を読める型で返す点)
+  直す前は `inline_content_guard_headers` (files.rs、今は無い) を通る経路だけが `CSP: sandbox` で守られていて、
   アーカイブ内エントリの取り出し (PA-1)・公開ディレクトリの index.html (PA-3)・WebDAV の GET (PA-4) はそれを通らない。
   判定の関数そのものも `+xml` 系を見落とす (PA-2)。Caddy のグローバルヘッダに CSP は無いので、どれも素通りになる。
   フロントでも、電子書籍ビューア (PA-153)・Graphviz (PA-39)・Netron (PA-193) が信頼できない内容をアプリのオリジンで動かす。
@@ -558,7 +563,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (126 件)
+## medium (128 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1383,7 +1388,20 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 **再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
 
 
-## low (101 件)
+### PA-305. 類似検出を OFF・意味検索を ON にすると静止画に画像ベクトルが作られず、しかも起動のたびに全静止画が再索引に回る
+
+場所: [photo_index_worker.rs:1406](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1406)
+
+静止画の `tasks:clip` の子は `is_image && similarity_enabled` のときだけ作られる。動画は video-search の 1-E で `similarity_enabled || semantic_search_enabled` にした (同 1370-1371 行) が、静止画は元のまま。そのためこの設定では、静止画は意味検索 (CLIP の retriever) に一枚も出ない。
+一方 `embedding_is_stale` ([assets.rs:569](../../../../apps/backend-rs/src/api/photos/assets.rs#L569)) は、意味検索か類似検出のどちらかが ON でベクトルが無ければ true を返す。すると `photo_asset_is_current` (同 550 行) が偽になり、起動時の `run_photo_index_scan` (同 355 行) が全部の静止画を再索引に回す。再索引してもベクトルは作られないので、次の起動でも同じことが起きる。
+
+### PA-307. AI チャットのファイル移動が、移動元の親ディレクトリの書き込み権限と sticky bit を確認しない (PA-42 と同じ形)
+
+場所: [operations.rs:350](../../../../apps/backend-rs/src/ai_chat/operations.rs#L350)
+
+`execute_move_file` が見ているのは、対象自体の `check_writable` (361 行) と移動先の親だけで、移動元の親に書き込めるかは見ていない。Web の rename / batch_move (PA-42) と同じ穴で、81df8a5 の時点から (当時は 43 行) ある。修正方針の段 6 の `authorize_unlink` の入口の一覧にも入っていなかった。
+
+## low (104 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1488,12 +1506,15 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-302 | [settings-reference.toml:126](../../../../docs/settings-reference.toml#L126) | OIDC_ADMIN_GROUP は『管理者権限を与える Authentik グループ』と説明されるが、アプリの管理者判定は別設定 FS_OIDC_ADMIN_ROLES (既定値は固定の RAG-Admin) で、片方だけ変えると管理者が 1 人もいなくなる |
 | PA-303 | [setup.md:66](../../../../docs/setup.md#L66) | setup.md / README が設定の雛形として示す sssd-config/sssd.conf と authentik-config/bootstrap.yaml はセットアップで使われず、sssd.conf の『証明書検証 demand』の強化も実際の設定 (never) に入っていない |
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
+| PA-306 | [places.rs:648](../../../../apps/backend-rs/src/api/photos/places.rs#L648) | 逆ジオ解決の結果が写真の字句索引に入らない。`spawn_place_label_warmup` は `upsert_geocode_metadata` を呼ぶだけで Text ジョブも PhotoEvent も出さないので、FTS の材料の `place_label`・`full_address` は、ほかの理由で Text ジョブが走るまで古いまま |
+| PA-308 | [schema.rs:279](../../../../apps/backend-rs/src/ai_chat/schema.rs#L279) | チャットの `photo_search` のツール説明に、2026-09-21 に撤去したラベルの「ラベルで絞り込みます」が残っていて、モデルが無い引数を使おうとする |
+| PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
 ---
 
 ## 既知だったもの (本文には載せていない)
 
-- 顔検出を切ると動画が photo_index に積まれず、動画ベクトルと pHash が作られない — [video-search-2026-09-20.md](video-search-2026-09-20.md) に記録済み
-- 人物名を含む写真検索クエリの展開で、元のクエリだけの検索が無くなる — [image-search-architecture-2026-09-20.md](image-search-architecture-2026-09-20.md) に記録済み
+- 顔検出を切ると動画が photo_index に積まれず、動画ベクトルと pHash が作られない — [video-search-2026-09-20.md](../done/video-search-2026-09-20.md) に記録済み。2026-09-21 に直した (動画の CLIP は顔検出と切り離した。静止画の同じ形は PA-305)
+- 人物名を含む写真検索クエリの展開で、元のクエリだけの検索が無くなる — 2026-09-28 に PA-309 として本文に上げた
 
 ## 検証で退けた候補
 

@@ -1,6 +1,6 @@
 # スマートフォン幅で一覧性が落ちている (2026-09-23)
 
-調査だけ。直し方は [plan/open/mobile-density-2026-09-23.md](../../plan/done/mobile-density-2026-09-23.md)。
+調査だけ。直し方は [plan/done/mobile-density-2026-09-23.md](../../plan/done/mobile-density-2026-09-23.md)。
 
 ## 測り方
 

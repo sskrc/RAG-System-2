@@ -1,6 +1,9 @@
 # OCR を速くする (2026-09-21)
 
-調査: [research/open/yomitoku-ocr-slow-2026-09-21.md](../../research/open/yomitoku-ocr-slow-2026-09-21.md)。
+調査: [yomitoku-ocr-slow-2026-09-21.md](../../research/done/yomitoku-ocr-slow-2026-09-21.md)。
+
+**段 1 は 2026-09-21 に実施した** (記録は [yomitoku-dataloader-workers-2026-09-21.md](../../prs/yomitoku-dataloader-workers-2026-09-21.md))。
+段 2〜6 は [yomitoku-ocr-speedup-remaining-2026-09-28.md](../open/yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した (2026-09-28)。
 
 ## 方針
 
@@ -36,50 +39,9 @@ forkserver) と Yomitoku の DataLoader の作り方が噛み合っていない�
       8.35 秒 → 0.27 秒)。出力の JSON は num_workers=4 と **sha256 まで一致**。
       ai-worker の unittest 89 件パス (skip 1)
 
-## 段 2. 認識器の forward を fp16 にする
+## 段 2〜6
 
-0.56 秒 → 0.26 秒。段 1 のあとでは全体の 1 割強。**段 1 を入れて測り直してから判断する。**
-
-- [ ] `rec.model(...)` を `torch.autocast("cuda", dtype=torch.float16)` の中で呼ぶ経路が要る。
-      Yomitoku の `TextRecognizer.__call__` の中なので、`analyzer(img)` を autocast で囲む形にする
-      (`.half()` は入力が float32 のままで落ちる。実測済み)
-- [ ] 文字の取りこぼし・化けが出ないか、日本語ページ数枚で段 1 の出力と突き合わせる
-
-## 段 3. TextDetector を調べる (段 1 のあとの新しい律速)
-
-段 1 のあと、実写真での段別は TextRecognizer 0.0004〜2.88 秒に対し **TextDetector 0.44〜4.70 秒**。
-写真によって 10 倍ぶれるので、GPU 推論ではなく CPU 側の後処理 (pyclipper のポリゴン膨張) が
-箱の候補数に比例している疑いがある。
-
-- [ ] 検出器の中で GPU 推論と後処理の時間を分けて測る
-- [ ] 箱の候補数と時間の相関を見る。ノイズの多い写真で候補が爆発しているなら、
-      `cfg_text_detector_dbnet` の閾値で落とせる
-
-## 段 4. AR デコードの上限を下げる
-
-`max_label_length=100` に対し、返ってくる logits は毎回 101 ステップ。1 箱でも EOS を
-出さないと全体が打ち切れないため。32 まで下げると速くなる**気配**はあるが、今の計測では
-DataLoader の揺れに埋もれている。
-
-- [ ] 段 1 のあとに、32 / 48 / 64 / 100 で速度と欠落文字を測り直す
-- [ ] 下げる場合、1 箱に 32 文字を超える行 (横に長い表のセル、URL) が切れないか確認する
-
-## 段 5. 1 枚あたりの OCR 時間を索引イベントに残す
-
-今は Yomitoku の INFO ログを journal から拾うしかなく、遅くなったことに気づけない。
-
-- [ ] `ocr_image_payload` の結果に所要ミリ秒を足し、`log_index_event` に出す
-- [ ] ダッシュボードのベンチマークカードに 1 枚あたりの OCR 時間を出すかは、出してから決める
-
-## 段 6. (別件・大きい) venv の Python を 3.13 に下げて Yomitoku を 0.15 系へ
-
-今の 0.4.1 は Python 3.14 が原因の上限。下げれば `lite` モデル・ONNX 推論経路・PDF 入力が
-使えるようになる。ただし **Ubuntu 26.04 の apt に python3.13 は無い** ので、deadsnakes か
-uv の管理する standalone build を持ち込むことになり、`async-setup.sh` の venv 生成と
-`requirements.lock` の作り方に手が入る。段 1〜5 とは費用が桁違いなので、**段 1 を入れて
-なお足りないときに初めて検討する**。
-
-- [ ] 段 2〜5 の後の実測を見て、着手するかを決める
+[yomitoku-ocr-speedup-remaining-2026-09-28.md](../open/yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した。
 
 ---
 

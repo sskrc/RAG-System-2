@@ -1,7 +1,7 @@
 # 画像検索の統合 — 実装記録 (2026-09-20)
 
-調査: [research/open/image-search-architecture-2026-09-20.md](../research/open/image-search-architecture-2026-09-20.md)。
-方針と進捗表: [plan/open/image-search-unified-2026-09-20.md](../plan/open/image-search-unified-2026-09-20.md)。
+調査: [research/done/image-search-architecture-2026-09-20.md](../research/done/image-search-architecture-2026-09-20.md)。
+方針と進捗表: [plan/done/image-search-unified-2026-09-20.md](../plan/done/image-search-unified-2026-09-20.md)。
 
 「画像を探すのが大変」の原因は、**全写真に作っている CLIP ベクトルが検索に一切使われておらず**
 (読み手は類似重複の確認 1 か所だけ)、内容検索が英語 CLIP と日本語の弱い VLM キャプションに乗っていたこと、
@@ -146,3 +146,7 @@ push 済みなので履歴は書き換えない。差分としては `git diff 3
 どちらも再セットアップで解決する。作り直したあとに残るのは、実クエリでの体感確認と RRF の重み調整
 (現在は 3 つとも 1.0)、そして UI の CDP スナップショット (チップ・似た写真・縮退表示はまだブラウザで見ていない。
 vitest は node 環境のみでコンポーネントを描画しない)。
+
+**追記 (2026-09-28)**: dev は 2026-09-21 に作り直した。`ai-worker.env` は SigLIP 2 になり、`metadata.db` にも新しい表と列がある (dev を読んで確かめた)。
+上の 1・2 はもう当たらない。チップと似た写真は 2026-09-21 に撤去した。
+残りの検証と、実装から漏れた項目は [image-search-unified-remaining-2026-09-28.md](../plan/open/image-search-unified-remaining-2026-09-28.md) にある。

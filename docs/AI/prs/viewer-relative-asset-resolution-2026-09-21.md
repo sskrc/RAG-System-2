@@ -10,7 +10,7 @@ HTML の CSS) の解決を、**ディレクトリ一覧 API + 名前表**から
 ## バックエンド
 
 - **新設** `GET /api/fs/files/:uuid/relative?path=tex/body.png`
-  ([files.rs](../../apps/backend-rs/src/api/files.rs))。基準ファイルのディレクトリから段歩きし、
+  ([files.rs](../../../apps/backend-rs/src/api/files.rs))。基準ファイルのディレクトリから段歩きし、
   段ごとに `check_visible`、最後は既存の `get_file_content_impl` に委譲 (ETag / Range /
   Content-Type をそのまま継承)。`files/:uuid/:filename` (ファイル名ヒント) と静的セグメントで共存する。
 - **`..` は許す。** OBJ/MTL と PMX が実際に `..\tex\body.png` と書く。代わりに
@@ -18,7 +18,7 @@ HTML の CSS) の解決を、**ディレクトリ一覧 API + 名前表**から
   `check_visible` で担保する。段数は歩く前に数える (「参照が壊れている」がツリーの形に依存しないように)。
 - **共有の `content`**: `uuid` と `path` が排他だったのをやめ、両方あるときは
   「uuid を封じ込め確認 → その親から `path` を歩く」に
-  ([shares.rs](../../apps/backend-rs/src/api/shares.rs))。ビューアは共有ルートからのパスを
+  ([shares.rs](../../../apps/backend-rs/src/api/shares.rs))。ビューアは共有ルートからのパスを
   知らないので、基準がモデル自身でないと届かない。
   - 封じ込めは `ensure_under_share_root` に切り出し、uuid 経路と相対経路の両方で使う
     (アルバム共有の合成ディレクトリも従来どおり一覧照合で通す)。

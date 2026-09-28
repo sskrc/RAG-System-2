@@ -1,7 +1,10 @@
 # AI チャットを複数セッションにし、正をサーバーに移す (2026-09-23)
 
-調査: [research/open/ai-chat-session-storage-2026-09-23.md](../../research/open/ai-chat-session-storage-2026-09-23.md)。
-**未着手。** 過去データの移行は行わない (ユーザー指示)。
+調査: [ai-chat-session-storage-2026-09-23.md](../../research/done/ai-chat-session-storage-2026-09-23.md)。
+過去データの移行は行わない (ユーザー指示)。
+
+**段 1〜4 は 2026-09-23 に実施した** (記録は [ai-chat-multi-session-2026-09-23.md](../../prs/ai-chat-multi-session-2026-09-23.md))。
+任意の段 5 は [ai-chat-multi-session-remaining-2026-09-28.md](../open/ai-chat-multi-session-remaining-2026-09-28.md) に移した (2026-09-28)。
 
 ## 方針
 
@@ -77,6 +80,8 @@ CREATE TABLE ai_chat_attachments (
     mime       TEXT    NOT NULL,
     size       INTEGER NOT NULL,
     truncated  INTEGER NOT NULL DEFAULT 0,
+    -- テキスト添付の先頭数百字。吹き出しのチップに、実体を取り直さずに出すため (実装で足した)
+    preview    TEXT,
     created_at INTEGER NOT NULL,
     -- FK 子列のインデックスを兼ねる
     UNIQUE (message_id, position)
@@ -171,7 +176,8 @@ CREATE TABLE ai_chat_attachments (
       生 URL は書かず、`api.fs()` を通すヘルパーを 1 本作る (viewer-share-url-conventions)。
 - [x] `permission_mode` と `auto_approve_kinds` は**ブラウザ側のまま** (下の「入れないもの」参照)。
       `model_id` はセッションの列に入れてあり、新規作成時に今のモデルを載せる。
-      既存の会話を開いたときにその列へ切り替える UI は**まだ**無い (localStorage の選択が勝つ)。
+      既存の会話を開くとその列のモデルへ切り替え、選び直すと会話の行を PATCH する (bb91908。
+      `AIChat.tsx` の `detail.model_id`、`useChatSessions.ts` の `setModel`)。localStorage の選択は、新しい会話の既定にだけ使う。
 - [x] `ContextGauge` はセッションを開いた時点で `last_prompt_tokens` / `last_context_length` から復元。
 - [x] i18n: `chat.sessions.*` を ja / en に追加。
 - [x] 検証 (すべて通過):
@@ -185,18 +191,7 @@ CREATE TABLE ai_chat_attachments (
 
 ## 段 5 (任意). 後から効くもの
 
-- [ ] **タイトルの LLM 命名**。最初のターンが終わったあと、`title_overridden=0` のときだけ
-      小さい 1 回の呼び出しで 12 字以内に付け替える。決定論の名前は必ず残す。設定 1 つ、既定 off。
-- [ ] **会話横断の全文検索**。`ai_chat_messages` に FTS5 の外部コンテンツ表を足す。
-      写真検索と同じ形なので前例がある。
-- [ ] **走行中ターンへの再アタッチ**。セッションごとにイベントを短時間バッファし、
-      `GET /ai/chat/sessions/:id/stream` で途中から乗る。段 3 で行が残るようになれば
-      「答えが消える」は直っているので、これは体験の上積み。
-- [ ] **履歴をトークン予算で選ぶ**。固定費 5,951 トークンが実測済み
-      ([chat-prompt-fixed-overhead-2026-09-22.md](../../research/open/chat-prompt-fixed-overhead-2026-09-22.md))
-      なので、`context_length` から引き算して入るだけ詰める方が「8 件固定」より素直。
-- [ ] **承認待ち operation を DB へ**。プロセス内メモリ (調査 7) をやめると、再起動をまたいで
-      承認カードが押せるようになる。安全層の前提 (read 強制・バックアップ) は変えない。
+[ai-chat-multi-session-remaining-2026-09-28.md](../open/ai-chat-multi-session-remaining-2026-09-28.md) に移した。
 
 ## 入れないもの
 
@@ -218,4 +213,4 @@ CREATE TABLE ai_chat_attachments (
 | 2 | HTTP API | ✅ |
 | 3 | サーバーが会話を書く | ✅ |
 | 4 | フロント (一覧 UI と IndexedDB 撤去) | ✅ |
-| 5 | 任意の後段 | ⬜ |
+| 5 | 任意の後段 | → remaining の文書へ移した |

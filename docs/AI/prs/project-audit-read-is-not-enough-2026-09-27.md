@@ -1,6 +1,6 @@
 # 監査の段 2: 「読めるなら許す」をやめた (2026-09-27)
 
-方針: [project-audit-fixes-2026-09-26.md](../plan/open/project-audit-fixes-2026-09-26.md) の段 2。
+方針: [project-audit-fixes-2026-09-26.md](../plan/done/project-audit-fixes-2026-09-26.md) の段 2。
 調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の PA-152・155・51・177・9・113・160・161・21・23・14・114 (直したので本文から消した)。
 
 `check_visible` はゴースト可視 (子孫に見えるものがあるディレクトリも見える) を含む。それなのに、公開ページの発行・共有トークンの開示・

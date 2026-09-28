@@ -1,6 +1,6 @@
 # 顔の箱を画像に対する比率で持つようにした (2026-09-21)
 
-調査: [research/open/face-crop-scale-2026-09-21.md](../research/done/face-crop-scale-2026-09-21.md)
+調査: [research/done/face-crop-scale-2026-09-21.md](../research/done/face-crop-scale-2026-09-21.md)
 
 顔アバターに顔ではなく壁や床が出ていた。検出器が返す箱は**検出に使った縮小画像のピクセル**、
 切り抜きは**原寸の画像**に対して行われるので、縮尺のぶんだけ位置も大きさもずれていた。

@@ -1,6 +1,6 @@
 # スマートフォンでの一覧性を上げる計画 (2026-09-23)
 
-[research/open/mobile-density-2026-09-23.md](../../research/done/mobile-density-2026-09-23.md)
+[research/done/mobile-density-2026-09-23.md](../../research/done/mobile-density-2026-09-23.md)
 を受けた**方針**。事実は調査側、ここは**判断**。
 
 ## 依頼と、この計画で決めたこと

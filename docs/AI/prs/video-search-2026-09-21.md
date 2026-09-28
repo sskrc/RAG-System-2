@@ -1,8 +1,8 @@
 # 動画をフレーム単位で扱う — 実装記録 (2026-09-21)
 
-調査: [research/open/video-search-2026-09-20.md](../research/open/video-search-2026-09-20.md) (当システムの実測) と
-[video-search-prior-art-2026-09-20.md](../research/open/video-search-prior-art-2026-09-20.md) (他所の実装と文献)。
-方針: [plan/open/video-search-2026-09-20.md](../plan/open/video-search-2026-09-20.md)。
+調査: [research/done/video-search-2026-09-20.md](../research/done/video-search-2026-09-20.md) (当システムの実測) と
+[video-search-prior-art-2026-09-20.md](../research/done/video-search-prior-art-2026-09-20.md) (他所の実装と文献)。
+方針: [plan/done/video-search-2026-09-20.md](../plan/done/video-search-2026-09-20.md)。
 
 ## なぜ
 
@@ -110,3 +110,6 @@ Qdrant の multivector (`max_sim`) はスコアしか返さず**どのサブベ�
 タイムラインが原本の `frame_ms` と一致するか) もここに含まれる。
 実クエリは写真検索と同じく dev の再セットアップ待ちで、理由も同じ (生成済み env が旧モデルを固定、
 `metadata.db` の `user_version` が最新で新しい表が入らない)。
+
+**追記 (2026-09-28)**: dev は 2026-09-21 に作り直してあり、上の理由はもう当たらない。
+残りの検証と、入っていない 2-C・2-D は [video-search-remaining-2026-09-28.md](../plan/open/video-search-remaining-2026-09-28.md) にある。

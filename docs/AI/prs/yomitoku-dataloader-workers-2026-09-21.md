@@ -1,7 +1,7 @@
 # OCR の認識器を DataLoader ワーカー無しにする (2026-09-21)
 
-調査: [research/open/yomitoku-ocr-slow-2026-09-21.md](../research/open/yomitoku-ocr-slow-2026-09-21.md)
-方針: [plan/open/yomitoku-ocr-speedup-2026-09-21.md](../plan/open/yomitoku-ocr-speedup-2026-09-21.md) の段 1
+調査: [research/done/yomitoku-ocr-slow-2026-09-21.md](../research/done/yomitoku-ocr-slow-2026-09-21.md)
+方針: [plan/done/yomitoku-ocr-speedup-2026-09-21.md](../plan/done/yomitoku-ocr-speedup-2026-09-21.md) の段 1
 
 ## 変えたもの
 

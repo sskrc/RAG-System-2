@@ -1,6 +1,6 @@
 # 監査の段 0: main の CI を通した (2026-09-27)
 
-方針: [project-audit-fixes-2026-09-26.md](../plan/open/project-audit-fixes-2026-09-26.md) の段 0。
+方針: [project-audit-fixes-2026-09-26.md](../plan/done/project-audit-fixes-2026-09-26.md) の段 0。
 調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の CI-1・CI-2 (直したので本文から消した)。
 
 main の CI は 2026-09-13 から通っていなかった。落ちていたのは frontend と audit の 2 ジョブ。
