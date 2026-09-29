@@ -20,3 +20,18 @@
 
 - `cargo test --lib` 606 件 (足したもの 1 件: 1000 の写真 1 枚が他人の非公開の写真 29 枚より古いクラスタも 1000 に見える・他人の写真しか無いクラスタと人物は見えない・存在しない id は入らない・管理者は全部・別のバックエンドの写真は `foreign` で返る)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 件数と応答時間だけを見た (中身は読んでいない)。顔クラスタの一覧 (limit=300) は 168 件で直す前と同じ、応答は 46 ms → 14 ms。dev には人物が 0 件なので、人物の一覧は比べられなかった。
+
+## PA-18 (high)・PA-55 (medium): 人物の名前の解決が、ほかの利用者だけに見える人物まで照合する
+
+PA-18: AI チャットの photo_search の people 引数 (`resolve_photo_people`) と、スキーマに載っていないが名前で呼べる photo_people (`photo_people_impl`) は、全員の人物を見える範囲で絞らずに照合していた。他人の非公開の写真にしか写っていない人物の名前・別名・写真数・顔の数・cluster_keys が、結果の本文と raw.meta に出た。1 文字ずつ試せば名前を並べられた。PA-55: Web の写真検索 (`POST /photos/search` と `POST /photos/assets`) の `resolve_people_from_query` も同じで、LIKE の部分一致のフォールバック (最大 20 件) も絞っていなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `resolve_photo_people(state, uid, …)` と `photo_people_impl` は、`visible_people` (PA-58) で絞った人物の中だけで照合する | `ai_chat/tools.rs` |
+| `resolve_people_from_query(state, query, uid)`: 名前の照合も、LIKE のフォールバックも `visible_people` で絞る。統合検索 (`run_page`) では索引の持ち主 (本人、公開共有なら共有の作成者) として解決する。公開共有に返す人物は、前から共有の中の人物だけ (`resolve_people_for_share_query`) | `api/photos/assets.rs`、`api/photos/search_unified.rs` |
+| テスト用に、顔検出を通さずに顔とクラスタを作る `PhotoStore::seed_face_for_tests` | `stores/photo_store/mod.rs` |
+
+### 確認
+
+- `cargo test --lib` 608 件 (足したもの 2 件: 1000 の写真の田中太郎と、2000 の非公開の写真の田中花子。Web の解決は、名前を全部書いても他人の人物は出ず、部分一致のフォールバックでも自分に見える人物だけ・2000 には田中花子だけ / AI の `resolve_photo_people` は「田」で田中太郎だけ、「田中花子」は解決できない語になる、photo_people の一覧にも田中花子は出ない)。clippy 0 件。
+- dev の実機: release ビルドを入れて再起動した。dev には人物が 0 件なので、名前の解決は実機では比べられなかった。

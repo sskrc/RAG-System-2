@@ -1365,12 +1365,20 @@ struct ResolvedPhotoPeople {
     unresolved_terms: Vec<String>,
 }
 
+/// Resolve `requested` names among the people `uid` can see, like the Web's
+/// people list: other users' named people (and their faces and cluster keys)
+/// used to come back in the result and its raw meta (PA-18).
 fn resolve_photo_people(
     state: &Arc<ApiState>,
+    uid: u32,
     requested: &[String],
     match_all: bool,
 ) -> Result<ResolvedPhotoPeople, String> {
-    let all_people = state.photo_store.list_people().map_err(|e| e.to_string())?;
+    let all_people = crate::api::photos::visible_people(
+        state,
+        state.photo_store.list_people().map_err(|e| e.to_string())?,
+        uid,
+    );
     let mut resolved = ResolvedPhotoPeople::default();
     let mut seen_people = HashSet::new();
 
@@ -1685,7 +1693,7 @@ pub(super) async fn photo_search_impl(
         );
     }
 
-    let resolved = resolve_photo_people(state, &filters.people, filters.people_match_all)?;
+    let resolved = resolve_photo_people(state, uid, &filters.people, filters.people_match_all)?;
     let people_cannot_match = !filters.people.is_empty()
         && (resolved.person_ids.is_empty() && resolved.person_id_groups.is_empty()
             || filters.people_match_all && !resolved.unresolved_terms.is_empty());
@@ -1831,7 +1839,12 @@ pub(super) async fn photo_people_impl(
     let query = field_str_any(args, &["query", "name"]).unwrap_or("");
     let query_l = query.to_lowercase();
     let limit = as_usize(args.get("limit").or_else(|| args.get("max_results")), 30).clamp(1, 80);
-    let people = state.photo_store.list_people().map_err(|e| e.to_string())?;
+    // Only the people `uid` can see, as in the Web's people list (PA-18).
+    let people = crate::api::photos::visible_people(
+        state,
+        state.photo_store.list_people().map_err(|e| e.to_string())?,
+        uid,
+    );
     let mut lines = vec!["写真の人物候補:".to_string()];
     if !query.is_empty() {
         lines.push(format!("絞り込み: {query}"));
@@ -2167,6 +2180,41 @@ pub(super) async fn yt_dlp_search_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-18: the chat's person lookup (photo_search's people, and the
+    /// unlisted photo_people) sees only the people the user can see, like
+    /// the Web. Before, bob's 田中花子 came back to alice by a partial name.
+    #[tokio::test]
+    async fn the_chat_only_names_people_the_user_can_see() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        let state = test_state();
+        seed_photo_asset(&state, 10, "mine.jpg", "image", None);
+        seed_photo_asset(&state, 11, "theirs.jpg", "image", None);
+        let mut theirs = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        theirs.owner_uid = 2000;
+        theirs.mode = 0o600;
+        state.metadata.save_inode(Arc::new(theirs)).unwrap();
+        let mine = state.photo_store.seed_face_for_tests(10, "face_mine");
+        let theirs = state.photo_store.seed_face_for_tests(11, "face_theirs");
+        let taro = state
+            .photo_store
+            .create_person("田中太郎".to_string(), Vec::new(), vec![mine])
+            .unwrap();
+        state
+            .photo_store
+            .create_person("田中花子".to_string(), Vec::new(), vec![theirs])
+            .unwrap();
+
+        let resolved = resolve_photo_people(&state, 1000, &["田".to_string()], false).unwrap();
+        assert_eq!(resolved.person_ids, vec![taro.id]);
+        let resolved = resolve_photo_people(&state, 1000, &["田中花子".to_string()], false).unwrap();
+        assert!(resolved.person_ids.is_empty());
+        assert_eq!(resolved.unresolved_terms, vec!["田中花子".to_string()]);
+
+        let listed = photo_people_impl(&state, 1000, &json!({}), "call", 0).await.unwrap();
+        assert!(listed.content.contains("田中太郎"));
+        assert!(!listed.content.contains("田中花子"), "{}", listed.content);
+    }
 
     #[test]
     fn photo_media_filters_gate_media_search_like_python() {

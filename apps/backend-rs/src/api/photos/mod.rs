@@ -506,6 +506,45 @@ mod tests {
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
     use std::collections::HashMap;
 
+    /// PA-55 / PA-18: a name typed into the search box, or given to the AI,
+    /// resolves only among the people this user can see. 田中花子 is on
+    /// 2000's private photo only.
+    #[test]
+    fn a_name_resolves_only_to_people_the_user_can_see() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        use std::sync::Arc;
+        let state = test_state();
+        seed_photo_asset(&state, 10, "mine.jpg", "image", None);
+        seed_photo_asset(&state, 11, "theirs.jpg", "image", None);
+        let mut theirs = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        theirs.owner_uid = 2000;
+        theirs.mode = 0o600;
+        state.metadata.save_inode(Arc::new(theirs)).unwrap();
+        let mine_cluster = state.photo_store.seed_face_for_tests(10, "face_mine");
+        let their_cluster = state.photo_store.seed_face_for_tests(11, "face_theirs");
+        let taro = state
+            .photo_store
+            .create_person("田中太郎".to_string(), Vec::new(), vec![mine_cluster])
+            .unwrap();
+        let hanako = state
+            .photo_store
+            .create_person("田中花子".to_string(), Vec::new(), vec![their_cluster])
+            .unwrap();
+        let names = |query: &str, uid: u32| {
+            super::resolve_people_from_query(&state, query, uid)
+                .into_iter()
+                .map(|person| person.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(names("田中太郎と海", 1000), vec![taro.id], "a full name in the query");
+        assert!(names("田中花子", 1000).is_empty(), "someone else's person, even by full name");
+        assert_eq!(names("田中", 1000), vec![taro.id], "the partial-match fallback");
+        assert_eq!(names("田中", 2000), vec![hanako.id]);
+        let visible = super::visible_people(&state, state.photo_store.list_people().unwrap(), 1000);
+        assert_eq!(visible.iter().map(|person| person.id).collect::<Vec<_>>(), vec![taro.id]);
+    }
+
     #[test]
     fn video_previews_use_webm() {
         assert_eq!(photo_preview_extension("video"), Some("webm"));

@@ -363,6 +363,35 @@ pub struct PhotoStore {
     db: Arc<Database>,
 }
 
+#[cfg(test)]
+impl PhotoStore {
+    /// A face on `asset_id` in the cluster `cluster_key` (made if missing),
+    /// for tests above the store that need people without face detection.
+    /// Returns the cluster id.
+    pub(crate) fn seed_face_for_tests(&self, asset_id: i64, cluster_key: &str) -> i64 {
+        let conn = self.writer();
+        let now = unix_now();
+        conn.execute(
+            "INSERT OR IGNORE INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES (?1, ?2, ?2)",
+            params![cluster_key, now],
+        )
+        .unwrap();
+        let cluster_id: i64 = conn
+            .query_row(
+                "SELECT id FROM photo_face_clusters WHERE cluster_key = ?1",
+                params![cluster_key],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at) VALUES (?1, ?2, 0.1, 0.1, 0.2, 0.2, ?3, ?3)",
+            params![asset_id, cluster_id, now],
+        )
+        .unwrap();
+        cluster_id
+    }
+}
+
 impl PhotoStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).

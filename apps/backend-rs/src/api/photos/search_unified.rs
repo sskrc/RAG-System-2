@@ -368,7 +368,8 @@ async fn run_page_with_debug(
     // not applied as a filter here: the vector retrievers already rank a
     // named person's photos highly, and ANDing on a guessed name would hide
     // everything else the query asked for.
-    let resolved_people = resolve_people_from_query(state, &query_text);
+    // As whoever's index this is: the signed-in user, or a share's creator.
+    let resolved_people = resolve_people_from_query(state, &query_text, scope.index_uid);
     let cluster_keys: Vec<String> = {
         let mut keys: Vec<String> = payload
             .cluster_keys

@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 37 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 115 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 36 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 114 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 100 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (37 件)
+## high (36 件)
 
 ### PA-7. Web からの削除がハードリンクを考慮せず、別名のファイル本体と dir_entry まで消える
 
@@ -215,14 +215,6 @@ Config::load_from_env は FS_AUTH_ENABLED を `s.parse::<bool>()` で読む。Ru
 `Config::load_from_env` は文字列設定の多くを `std::env::var(..).ok()` のまま読むので、空文字の環境変数も `Some("")` になる (例: 717 行 `external_services`)。`Config::overlay` は null 以外をすべて「env が勝つ」値として DB に重ね (837-841 行、空文字の例外は mount_point だけ)、main.rs:350 がその結果を設定 DB に保存する。一方 async-setup.sh の `write_backend_env` は、表に `b` が付いた設定を既定値込みで全部 backend.env に書く。`FS_EXTERNAL_SERVICES|cb||` は `FS_EXTERNAL_SERVICES=''` として出力される。このため、管理画面で保存した `external_services` は再起動のたびに空文字で消える。空文字をフロントは既定値 (enabled: true) として扱う。同じ理由で `FS_ALLOW_PUBLISHING=true` / `FS_ALLOW_SHARING=true` / `FS_AI_CHAT_FULL_ACCESS_ENABLED=true` など既定値が書かれる真偽値も、管理画面で false にしても再起動で true に戻る。W-25 の修正は「env を書いた人の意図だけを重ねる」前提だったが、env は既定値付きで自動生成されるので、この前提が成り立っていない。
 
 **起きること**: 閉域網やプライバシーのために、管理者が管理画面で外部サービスを {"enabled":false} にする (または公開リンクを無効にする)。その後バックエンドを再起動 (デプロイやホスト再起動) する → `FS_EXTERNAL_SERVICES=''` が overlay で DB 値を上書きして保存され、`/public/config/shell` が "" を返す → normalizeExternalServices が DEFAULT (enabled: true) にする → PlantUML のソース・draw.io の XML・写真の座標が再び plantuml.com / embed.diagrams.net / OSM へ送られる。管理者には何も通知されない。公開リンクの許可も同じ経路で黙って有効に戻る。
-
-### PA-18. 写真の人物名一覧が他ユーザーの分まで AI に出る (photo_people / photo_search の人物解決)
-
-場所: [tools.rs:1740](../../../../apps/backend-rs/src/ai_chat/tools.rs#L1740)
-
-photo_people_impl と resolve_photo_people (photo_search の people 引数) は、state.photo_store.list_people() の全件を見える範囲で絞らずに使っている。表示名・別名・写真数・顔数・representative_face_id・cluster_keys が結果本文と raw.meta.resolved_people に入る。Web の GET /photos/people は person_has_visible_assets(state, person, uid) で、見える写真に写っている人物だけに絞っている。つまり人物は利用者ごとに見える範囲が決まる前提で、このツールはその絞り込みを飛ばしている。
-
-**起きること**: bob が自分の非公開写真の顔クラスタに「田中花子」と名前を付けている。alice がチャットで photo_search(people=["田"]) を呼ばせると、部分一致で他人の人物まで解決される。写真自体は見える範囲で除かれるが、「解決した人物: 田中花子」と raw.resolved_people (顔 ID・クラスタキー・件数を含む) が alice に返る。1 文字ずつ試せば他ユーザーが付けた人物名を列挙できる。photo_people はスキーマに載っていないが、dispatch_tool は名前だけで実行するので、モデルがこの名前で呼べば全件一覧 (最大 80 件) が出る。
 
 ### PA-19. 検索語なしの photo_search (人物・場所・カメラ・日付だけ) が常に 0 件になる
 
@@ -479,7 +471,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (115 件)
+## medium (114 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -530,12 +522,6 @@ sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾
 場所: [operations.rs:519](../../../../apps/backend-rs/src/ai_chat/operations.rs#L519)
 
 execute_yt_dlp_operation は temp_dir()/rag_ytdlp/<uuid>/ にダウンロードし、import_file でストレージへ取り込む。しかし import_file はコピー (fs::copy) で元を残す実装で、output_root を削除する処理が成功時にも失敗時にも無い。
-
-### PA-55. 写真検索の resolved_people が可視性を見ずに他人の人物名・別名を返す
-
-場所: [search_unified.rs:262](../../../../apps/backend-rs/src/api/photos/search_unified.rs#L262)
-
-POST /photos/search (run_page) と POST /photos/assets (search_assets) は resolve_people_from_query の結果をそのまま resolved_people として返す。この関数は全人物を名前で照合し、当たらなければ photo_store.resolve_people の部分一致 LIKE '%q%' (最大 20 件) にフォールバックする。
 
 ### PA-56. assign_cluster_to_person が割当先人物の可視性を確認せず、任意の人物情報を返す
 

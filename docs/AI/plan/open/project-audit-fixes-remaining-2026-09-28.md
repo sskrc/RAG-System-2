@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 252 件 (critical 0 / high 37 / medium 115 / low 100)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 250 件 (critical 0 / high 36 / medium 114 / low 100)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -57,7 +57,7 @@
 | 4 | 信頼できない内容をアプリのオリジンで動かさない | 2 (+ 番号なし 2) | 🔶 PA-38 済み |
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
-| 7 | 写真の人物・グループの認可 | 11 | 🔶 PA-58 済み |
+| 7 | 写真の人物・グループの認可 | 11 | 🔶 PA-58・PA-18・PA-55 済み |
 | 8 | 上書きと削除でデータを失わない | 14 | ⬜ |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
@@ -145,8 +145,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 **順序**: PA-58 → PA-18・PA-55 → 各ハンドラ → PA-59。
 
 - [x] ✅ **PA-58** (medium・M) 上の SQL の判定を作り、visibility.rs の 2 関数と ai_chat の複製を置き換える (先頭 24 件で判定するのをやめる)。 **→ 2026-09-29**: store に `clusters_with_visible_assets` / `people_with_visible_assets` (id の一覧を 1 本の SQL で判定し、別のバックエンドの写真だけを返して API 側で `check_visible`)。visibility.rs の判定・一覧の絞り込み (人物・人物グループ・顔クラスタ)・ai_chat の複製をこれに置き換えた ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
-- [ ] **PA-18** (high・M) AI の photo_people と photo_search の人物の解決を、見える人物の中だけで行う。
-- [ ] **PA-55** (medium・S) 写真検索の resolve_people_from_query も、見える人物の中だけで照合する (LIKE のフォールバックも)。
+- [x] ✅ **PA-18** (high・M) AI の photo_people と photo_search の人物の解決を、見える人物の中だけで行う。 **→ 2026-09-29**: `resolve_photo_people` と `photo_people_impl` は `visible_people` で絞った人物の中だけで照合する ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
+- [x] ✅ **PA-55** (medium・S) 写真検索の resolve_people_from_query も、見える人物の中だけで照合する (LIKE のフォールバックも)。 **→ 2026-09-29**: `resolve_people_from_query(state, query, uid)`。全員の一覧と LIKE のフォールバックの両方を `visible_people` で絞る。統合検索では索引の持ち主 (本人、共有なら作成者) として解決する ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [ ] **PA-22** (high・S) patch_person の先頭で `require_person_visible`、primary_cluster_id にも clusters_visible。
 - [ ] **PA-56** (medium・S) assign_cluster_to_person で、payload.person_id に `require_person_visible`。
 - [ ] **PA-57** (medium・S) patch_similarity_group は、更新の前に `require_similarity_group_visible` (1 件だけ読む関数を新設)。

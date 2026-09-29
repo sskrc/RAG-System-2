@@ -133,7 +133,7 @@ pub async fn search_assets(
     }
     let uid = extract_uid(&headers);
     let query_text = payload.query.clone().unwrap_or_default();
-    let resolved_people = resolve_people_from_query(&state, &query_text);
+    let resolved_people = resolve_people_from_query(&state, &query_text, uid);
     let mut person_ids = payload.person_ids;
     let mut cluster_keys = payload.cluster_keys;
     for person in &resolved_people {
@@ -458,12 +458,15 @@ pub(crate) fn parent_dir_path(path: &str) -> Option<String> {
     }
 }
 
-pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &str) -> Vec<PhotoPerson> {
+/// The people `query` names, among those `uid` can see: a person whose
+/// photos are all someone else's private ones used to come back here too,
+/// name and aliases, one guessed letter at a time (PA-55).
+pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &str, uid: u32) -> Vec<PhotoPerson> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
     }
-    let all_people = state.photo_store.list_people().unwrap_or_default();
+    let all_people = visible_people(state, state.photo_store.list_people().unwrap_or_default(), uid);
     let normalized_query = query.to_lowercase();
     let mut resolved = Vec::new();
     for person in all_people {
@@ -476,7 +479,7 @@ pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &st
         }
     }
     if resolved.is_empty() {
-        state.photo_store.resolve_people(query).unwrap_or_default()
+        visible_people(state, state.photo_store.resolve_people(query).unwrap_or_default(), uid)
     } else {
         resolved
     }
