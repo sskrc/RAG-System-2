@@ -180,14 +180,25 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
 
 enum CoordinationOutcome {
     /// Done: whether it worked, the (size, mtime_ns) the file had when read
-    /// (for the ack to stamp into `rag_index_state`), and whether a stage
-    /// failed along the way (recorded as `partial`, PA-95).
+    /// (for the ack to stamp into `rag_index_state`), and what the ack says
+    /// about it.
     Finalized {
         success: bool,
         indexed: Option<(u64, i64)>,
-        partial: bool,
+        status: IndexAckStatus,
     },
     SpawnedChildren,
+}
+
+/// What `rag_index_state` should say about a finished index task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IndexAckStatus {
+    Ok,
+    /// Indexed, but a stage failed along the way (PA-95).
+    Partial,
+    /// Nothing was indexed (AI processing is off): nothing is recorded, so
+    /// the file is found again once it is on (PA-36).
+    Skipped,
 }
 
 fn child_task(parent: &Task, model: &str, extra: Value) -> (String, Task) {
@@ -221,6 +232,31 @@ async fn coordinate_or_finalize(
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
+    // AI processing is off: index nothing, and record nothing. Completing
+    // this as indexed stamped `ok` with the current fingerprint, so the file
+    // stayed out of the index after it was turned back on (PA-36).
+    if !remote_flags.ai_processing_enabled {
+        let file_uuid = task.payload.get("uuid").and_then(Value::as_str);
+        let filename = task.payload.get("filename").and_then(Value::as_str);
+        log_index_event(
+            backend,
+            "SKIP",
+            file_uuid,
+            filename,
+            None,
+            Some(&task.id),
+            None,
+            0,
+            Some("ai_processing_enabled=false; not recorded as indexed"),
+        )
+        .await;
+        return CoordinationOutcome::Finalized {
+            success: true,
+            indexed: None,
+            status: IndexAckStatus::Skipped,
+        };
+    }
+
     let results = backend.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() {
         let pre = precomputed_from_results(results);
@@ -248,7 +284,7 @@ async fn coordinate_or_finalize(
         return CoordinationOutcome::Finalized {
             success,
             indexed: indexed_fingerprint,
-            partial,
+            status: if partial { IndexAckStatus::Partial } else { IndexAckStatus::Ok },
         };
     }
 
@@ -330,7 +366,7 @@ async fn coordinate_or_finalize(
         return CoordinationOutcome::Finalized {
             success,
             indexed: indexed_fingerprint,
-            partial: false,
+            status: IndexAckStatus::Ok,
         };
     }
 
@@ -358,7 +394,7 @@ async fn coordinate_or_finalize(
             CoordinationOutcome::Finalized {
                 success,
                 indexed: indexed_fingerprint,
-                partial: false,
+                status: IndexAckStatus::Ok,
             }
         }
     }
@@ -783,7 +819,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_deletion(&backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id, None, false).await
+                        backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
                     } else {
                         backend.fail_task(&task.id, "rag_delete failed", true).await
                     };
@@ -810,7 +846,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_repath(&config, &backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id, None, false).await
+                        backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
                     } else {
                         backend.fail_task(&task.id, "rag_repath failed", true).await
                     };
@@ -867,10 +903,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         CoordinationOutcome::Finalized {
                             success,
                             indexed,
-                            partial,
+                            status,
                         } => {
                             let ack = if success {
-                                backend.complete_task(&task.id, indexed, partial).await
+                                backend.complete_task(&task.id, indexed, status).await
                             } else {
                                 backend.fail_task(&task.id, "rag_index failed", true).await
                             };

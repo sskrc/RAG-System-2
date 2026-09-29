@@ -126,21 +126,8 @@ pub(super) async fn process_ingestion(
         return true;
     }
 
-    if !remote_flags.ai_processing_enabled {
-        log_index_event(
-            backend,
-            "SKIP",
-            Some(&file_uuid),
-            Some(&filename),
-            Some(&path),
-            Some(task_id),
-            None,
-            0,
-            Some("ai_processing_enabled=false"),
-        )
-        .await;
-        return true;
-    }
+    // With AI processing off, `coordinate_or_finalize` does not get here: it
+    // acks the task as skipped, which records nothing (PA-36).
 
     log_index_event(
         backend,

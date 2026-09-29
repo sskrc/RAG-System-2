@@ -907,6 +907,14 @@ pub(super) async fn process_whisper_batch(
             }
             continue;
         }
+        // Switched off after this child was queued: no download, no whisper
+        // (PA-140). Not a failure, so the file is not `partial`.
+        if !remote_flags.whisper_transcription_enabled {
+            if let Err(error) = backend.complete_child(&task.id, &json!({"disabled": true})).await {
+                tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
+            }
+            continue;
+        }
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let ext = file_ext_lower(&filename);
         let suffix = if ext.is_empty() {

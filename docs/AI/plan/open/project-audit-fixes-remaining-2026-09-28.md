@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 218 件 (critical 0 / high 27 / medium 95 / low 96)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 215 件 (critical 0 / high 26 / medium 94 / low 95)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -59,7 +59,7 @@
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
-| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94 済み |
+| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140 済み |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
@@ -207,9 +207,9 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-170** (medium・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。 **→ 2026-09-29**: Python は例外を握らず上げる (エンドポイントが 500)。読めない画像 (cv2) は今までどおり警告。Rust の yomitoku の子は、失敗なら transcription を POST せず `fail_task(requeue)` (使い切ったら PA-85 のとおりエラーの結果で親へ)。子を使わない単体の経路 (`build_image_units`) の失敗は PA-95 で扱う ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [x] ✅ **PA-95** (medium・M) 子の結果に「一時的な失敗」の印を持たせ、1 つでもあれば finalize を fail(requeue) か status=partial にする。 **→ 2026-09-29**: status=partial の方。子の結果の `error` とキャプションの `caption_failed` を Phase 2 が集め、ack に `status: "partial"`。`rag_index_state` に `partial` を足し (dev の DB に届くよう採番の `0003` で表を作り直した。行はそのまま)、reconcile は 6 時間休ませてから拾い直す。子を使わない単体の経路 (`build_image_units` の中の失敗) はまだ ok で記録する ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [x] ✅ **PA-94** (medium・S) Phase 2 から whisper を実行する分岐を消し、whisper の子の失敗は「文字起こし無し + 警告」で finalize する。 **→ 2026-09-29**: `PrecomputedMedia.from_children` が立っていれば (Phase 2)、字幕も文字起こしも無くても whisper をその場で走らせず、警告の索引イベントを出して文字起こし無しで仕上げる。失敗は PA-95 のとおり partial ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
-- [ ] **PA-36** (high・S) AI 処理が無効のときの SKIP は complete せず、遅延を付けて release する (または status=skipped で記録し、reconcile が拾う)。
-- [ ] **PA-71** (medium・M) rag_event_worker・reconcile・ApiState が ai_processing_enabled を実行時に読む。reconcile は無効でも return せずに待つ。
-- [ ] **PA-140** (low・S) whisper を無効にしたら、キュー済みの whisper の子は {"disabled": true} で完了する。
+- [x] ✅ **PA-36** (high・S) AI 処理が無効のときの SKIP は complete せず、遅延を付けて release する (または status=skipped で記録し、reconcile が拾う)。 **→ 2026-09-29**: `status: "skipped"` で ack し、バックエンドは何も記録しない (記録が無いか指紋が違うので、有効に戻した後の reconcile が拾う)。SKIP の判定は `coordinate_or_finalize` の先頭に移した ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
+- [x] ✅ **PA-71** (medium・M) rag_event_worker・reconcile・ApiState が ai_processing_enabled を実行時に読む。reconcile は無効でも return せずに待つ。 **→ 2026-09-29**: `ConfigStore::ai_processing_enabled()` (キャッシュ付き) をイベントごと・パスごとに読む。ApiState の起動時の値は消した ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
+- [x] ✅ **PA-140** (low・S) whisper を無効にしたら、キュー済みの whisper の子は {"disabled": true} で完了する。 **→ 2026-09-29**: そのとおり (保存済みの文字起こしが使えるときはそれを返す。失敗ではないので partial にしない) ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [ ] **PA-35** (high・M) Phase 1 で取った (size, mtime_ns) を子と親の payload に載せ、ack と RDB への保存 (post_transcription など) にその値を使う。live の値と違えば ok を刻まず、子を出し直す。
 - [ ] **PA-97** (medium・S) failed になった親の task_results を、fail()・復活・prune_failed でも消す。指紋が live と違う結果は捨てる。
 - [ ] **PA-93** (medium・M) Phase 1 で鮮度の SKIP をする。ollama と yomitoku の子でも、保存済みのキャプション・OCR を再利用できるか見る (whisper の子と同じ形)。

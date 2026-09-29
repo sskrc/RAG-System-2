@@ -104,3 +104,21 @@ Phase 2 は常駐の埋め込みサーバーだけで済むはずだが、whispe
 
 - `cargo test --lib` 643 件 (Phase 2 の組み立てで `from_children` が立ち、既定では立たないことを、PA-95 のテストに足した)。clippy 0 件。
 - dev の実機: release ビルドを入れて再起動した。whisper の子の失敗は実機では起こしていない。
+
+## PA-36 (high)・PA-71 (medium)・PA-140 (low): AI 処理を切っている間のファイルが索引済みで固まり、切り替えが再起動まで効かない
+
+- PA-36: AI 処理が無効のとき、索引ワーカーは何もせずに成功として ack し、バックエンドは `rag_index_state` に `ok` と今の指紋を刻んだ。reconcile は指紋が合う行を最新として飛ばすので、有効に戻しても、その間に来たファイルとキューに溜まっていたファイルは、書き換わるまで検索に出なかった。
+- PA-71: `ai_processing_enabled` は起動時に 1 度だけ読まれ、その bool が RAG のイベントワーカー・reconcile・ApiState に渡っていた。reconcile は無効なら起動直後に終わって二度と動かず、設定画面で切り替えても再起動まで効かなかった (索引ワーカーだけは 30 秒ごとに読み直すので、イベントの経路が溜めた分を全部 ok で捌いた)。
+- PA-140: whisper を無効にしても、キュー済みの whisper の子はダウンロードと文字起こしを続けた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `ConfigStore::ai_processing_enabled()`: 保存されている今の値 (読み込みはキャッシュ付き)。起動時の上書き (環境変数) も起動時に保存されるので、同じ値になる | `stores/config_store.rs` |
+| RAG のイベントワーカーはイベントごとに、reconcile はパスごとに読む。reconcile は無効な間は待って次のパスで見直す (終わらない)。ApiState の起動時の `ai_processing_enabled` を消し、写真の索引の投入も今の値を読む | `workers/rag_event_worker.rs`、`workers/rag_reconcile_worker.rs`、`main.rs`、`api/mod.rs`、`api/photos/assets.rs`、`api/test_support.rs` |
+| 索引ワーカーは、AI 処理が無効なら `coordinate_or_finalize` の先頭で SKIP し、`status: "skipped"` で ack する (`IndexAckStatus`)。バックエンドは skipped を何も記録しない (`record_index_ack`)。有効に戻すと、記録が無いか指紋が違うファイルとして reconcile が拾う。`process_ingestion` の中の古い SKIP (ok で ack していた) は消した | `workers/rag_index_worker/mod.rs`、`workers/rag_index_worker/backend.rs`、`workers/rag_index_worker/ingestion.rs`、`api/tasks.rs` |
+| whisper が無効になった後のキュー済みの whisper の子は、ダウンロードせずに `{"disabled": true}` で完了する (保存済みの文字起こしが使えるときは、今までどおりそれを返す)。失敗ではないので partial にはしない | `workers/rag_index_worker/whisper.rs` |
+
+### 確認
+
+- `cargo test --lib` 645 件 (足したもの 2 件: skipped の ack は何も記録せず、partial は partial、ほかは ok で記録する / `ai_processing_enabled()` は保存した値にすぐ追いつき、何も無ければ無効)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): 起動のログで、RAG のイベントワーカーは `indexing="enabled"`、reconcile は `started first_pass_secs=120 interval_secs=1800` (今までどおり)。共有の dev の設定は切り替えていないので、無効にしたときの動きは単体テストだけで見ている。

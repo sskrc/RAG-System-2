@@ -65,6 +65,18 @@ impl ConfigStore {
         Ok(loaded)
     }
 
+    /// Whether AI processing is on, as saved now. Read where it is needed
+    /// (the value is cached): the RAG event worker, the reconcile pass and
+    /// the photo queue used to keep the value from startup, so turning it on
+    /// in the settings did nothing until a restart (PA-71).
+    pub fn ai_processing_enabled(&self) -> bool {
+        self.load()
+            .ok()
+            .flatten()
+            .and_then(|config| config.ai_processing_enabled)
+            .unwrap_or(false)
+    }
+
     fn invalidate_cache(&self) {
         if let Ok(mut cache) = self.cache.write() {
             *cache = None;
@@ -396,6 +408,25 @@ mod tests {
     use std::sync::Mutex;
 
     static GUARD: Mutex<()> = Mutex::new(());
+
+    /// PA-71: the switch is read as saved now; a save is seen at once.
+    #[test]
+    fn ai_processing_follows_what_was_saved() {
+        let dir = std::env::temp_dir().join(format!("rag-config-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ConfigStore::new(dir.join("config.db")).unwrap();
+        assert!(!store.ai_processing_enabled(), "off until someone turns it on");
+        let mut config = Config {
+            ai_processing_enabled: Some(true),
+            ..Config::default()
+        };
+        store.save(&config).unwrap();
+        assert!(store.ai_processing_enabled());
+        config.ai_processing_enabled = Some(false);
+        store.save(&config).unwrap();
+        assert!(!store.ai_processing_enabled());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Production always sets one of the two variables, so the branch this
     /// changes is the unconfigured one: it must not put a database (and a

@@ -32,12 +32,8 @@ const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
 pub async fn start_rag_reconcile_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     task_queue: Arc<TaskQueue>,
-    ai_processing_enabled: bool,
+    config_store: Arc<crate::stores::config_store::ConfigStore>,
 ) {
-    if !ai_processing_enabled {
-        tracing::info!("RAG reconcile worker disabled (AI processing is off)");
-        return;
-    }
     tracing::info!(
         first_pass_secs = FIRST_PASS_DELAY.as_secs(),
         interval_secs = PASS_INTERVAL.as_secs(),
@@ -46,6 +42,13 @@ pub async fn start_rag_reconcile_worker(
     let http = reqwest::Client::new();
     tokio::time::sleep(FIRST_PASS_DELAY).await;
     loop {
+        // Asked each pass: with AI processing off the pass waits instead of
+        // the worker exiting for good at startup (PA-71). What it misses
+        // while off is not recorded as indexed (PA-36), so it is found then.
+        if !config_store.ai_processing_enabled() {
+            tokio::time::sleep(PASS_INTERVAL).await;
+            continue;
+        }
         let outcome = reconcile_pass(metadata.as_ref(), &task_queue, &http).await;
         if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(

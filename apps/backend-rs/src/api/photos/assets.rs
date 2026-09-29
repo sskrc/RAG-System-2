@@ -625,7 +625,8 @@ pub(crate) async fn build_asset_upsert(
 }
 
 pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: &PhotoAsset) -> bool {
-    if !state.ai_processing_enabled {
+    // As saved now, not at startup (PA-71).
+    if !state.config_store.ai_processing_enabled() {
         return false;
     }
     let config = state.config_store.load().ok().flatten();

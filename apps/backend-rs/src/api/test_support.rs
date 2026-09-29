@@ -119,7 +119,6 @@ fn state_over_with_storage(
         oidc_admin_uids: Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
         db_type: "sqlite".to_string(),
         mount_point: "/mnt/rag".to_string(),
-        ai_processing_enabled: false,
         conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
             metadata.clone(),
             event_tx.clone(),

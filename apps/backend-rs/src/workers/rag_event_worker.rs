@@ -49,16 +49,17 @@ pub async fn start_rag_event_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     task_queue: Arc<TaskQueue>,
     mut event_rx: broadcast::Receiver<FsEvent>,
-    ai_processing_enabled: bool,
+    config_store: Arc<crate::stores::config_store::ConfigStore>,
 ) {
     tracing::info!(
-        indexing = if ai_processing_enabled {
+        indexing = if config_store.ai_processing_enabled() {
             "enabled"
         } else {
-            "disabled; deletions still cleaned up"
+            "disabled for now; deletions still cleaned up"
         },
         "RAG event worker started, listening for FsEvents"
     );
+    let dispatch_config = config_store.clone();
     let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
 
     let dispatcher = tokio::spawn(async move {
@@ -66,7 +67,8 @@ pub async fn start_rag_event_worker(
             let item = match event_rx.recv().await {
                 Ok(FsEvent::FileCreated { ino, .. }) | Ok(FsEvent::FileModified { ino, .. }) => {
                     // Indexing is opt-in, but stale-vector cleanup below is not.
-                    if !ai_processing_enabled {
+                    // Asked per event, so the switch takes effect at once.
+                    if !dispatch_config.ai_processing_enabled() {
                         continue;
                     }
                     RagWorkItem::Upsert(ino)
@@ -120,7 +122,7 @@ pub async fn start_rag_event_worker(
                     ino,
                     &old_name,
                     &new_name,
-                    ai_processing_enabled,
+                    config_store.ai_processing_enabled(),
                 )
                 .await;
             }

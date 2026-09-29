@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,9 +30,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 27 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 95 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 96 | 小さな不具合 |
+| high | 26 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 94 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 95 | 小さな不具合 |
 
 severity の基準:
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (27 件)
+## high (26 件)
 
 ### PA-12. SQLite プレビューで再帰 CTE のビューを読ませると tokio ワーカーが永久に止まる (共有リンクからも可)
 
@@ -245,14 +245,6 @@ GoogleDriveBackend::from_config は、起動時にトークンを更新して ro
 画像・音声・動画は、Phase 1 で子タスク (ollama / yomitoku / whisper) が先にファイルを読みます。ところが complete_task に添える (size, mtime_ns) は、Phase 2 の process_ingestion 冒頭で resolve_virtual_metadata を呼んだ時点の値です。つまり「バイトを読んだ時刻」と「指紋を取った時刻」がずれています。そのずれの間に書き込みが終わると、古い (または途中までの) 内容から作った文字起こし・キャプション・フレームキャプションが、新しい内容の指紋で rag_index_state=ok と刻まれます。RDB 側も post_transcription / post_frame_captions / post_image_caption がその時点の inode 指紋で保存します。書き込みの FileModified で rerun=1 が立つので、complete() は行を pending に戻し、Phase 1 が子タスクを出し直して正しい内容で GPU 段をもう一度回します。しかし Phase 2 の `already_current && !force` が真になって SKIP し、正しい結果を捨てます。
 
 **起きること**: SMB/FUSE で 100MB の MP3 (または MKV/WebM) をコピーする。create 時の FileCreated で待機中のワーカーがすぐ claim し、whisper 子タスクが途中までのファイルを文字起こしする (数十秒〜数分)。その間にコピーが終わり、release の FileModified で rerun=1 が立つ。子タスク完了後の Phase 2 は完成後の size/mtime を読むので、途中までの文字起こしが完成版の指紋付きで Qdrant と media_transcriptions に入り ok と記録される。rerun で whisper がファイル全体を文字起こしし直しても Phase 2 で SKIP され、索引は冒頭の一部だけのまま固定される。RDB の文字起こしも fresh 扱いなので、以後の再索引でも再利用され直らない。
-
-### PA-36. ai_processing_enabled=false の SKIP を完了扱いにするため、無効中に来たファイルが rag_index_state=ok で固定され、再度有効にしても索引されない
-
-場所: [ingestion.rs:129](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L129)
-
-AI 処理が無効のとき、process_ingestion は何も索引しないまま true を返します。メインループはこれを complete_task(indexed=Some(size,mtime)) として ack し、バックエンドは rag_index_state に status=ok と現在の指紋を記録します。reconcile の抽出クエリ (list_rag_stale_inos) は指紋が一致する行を status に関係なく「最新」として飛ばすので、後で AI 処理を有効に戻してもこれらのファイルは二度とキューに入りません。しかも rag_event_worker と rag_reconcile_worker は起動時の ai_processing_enabled をスナップショットで持ちます (main.rs:650)。一方このワーカーは 30 秒ごとに設定を取り直します。そのため、UI で無効にしてもイベント経路は enqueue を続け、ワーカーがそれを全部「ok」で捌いてしまいます。
-
-**起きること**: GPU を空けるために管理画面で AI 処理を一時的にオフにする。その間にアップロード・更新したファイルと、オフにした時点でキューに溜まっていた rag_index はすべて SKIP され、ok と記録される。オンに戻しても reconcile は指紋一致で飛ばし、イベントも来ないため、これらのファイルは内容が書き換わるまで検索に一切出てこない。
 
 ### PA-37. Qdrant への upsert を全ポイント 1 リクエストで送り、しかも先に全削除するため、1,000〜1,700 ユニットを超えるファイルは恒常的に失敗し既存ベクトルも失う
 
@@ -388,7 +380,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (95 件)
+## medium (94 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -445,12 +437,6 @@ publish_vector は公開した時点の inode から owner_uid / acl_principals 
 場所: [file.rs:634](../../../../apps/backend-rs/src/vfs/file.rs#L634)
 
 FUSE の flush は fd を close するたびに (読み取り専用ハンドルでも、dup した fd でも) 送られる。本来は fsync の要求ではないが、実装は毎回 opened.file.sync_all() (= fsync) を呼ぶ。
-
-### PA-71. AI 処理の ON/OFF が起動時の値で RAG イベントワーカーと reconcile に固定され、設定画面で ON にしても再起動するまでインデックスされない
-
-場所: [main.rs:650](../../../../apps/backend-rs/src/main.rs#L650)
-
-main.rs は `config.ai_processing_enabled.unwrap_or(false)` を 1 回だけ評価し、その bool を start_rag_event_worker、start_rag_reconcile_worker、ServerDeps に値で渡す。reconcile ワーカーは false なら起動直後に return して二度と動かない。
 
 ### PA-72. 複数バックエンド構成で list_* 系が ino を変換せず、サムネ補完と RAG 再照合が無言で止まる
 
@@ -1011,7 +997,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (96 件)
+## low (95 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1035,7 +1021,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-136 | [startup_benchmarks.rs:1765](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1765) | 一時的に失敗したベンチ結果が「complete」として保存され、再起動をまたいで 7 日間再利用される |
 | PA-137 | [text_tokens.rs:98](../../../../apps/backend-rs/src/common/text_tokens.rs#L98) | 写真の語彙索引 (FTS) は漢字 1 文字のクエリ (犬・猫・海など) で文中の出現に一致しない |
 | PA-139 | [subtitles.rs:95](../../../../apps/backend-rs/src/common/subtitles.rs#L95) | 字幕抽出の ffmpeg/ffprobe が media_jobs のゲートを通らず、タイムアウトしても子プロセスを止めない |
-| PA-140 | [whisper.rs:923](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L923) | whisper を無効にしても、キュー済みの whisper 子タスクはダウンロードと文字起こしを続ける |
 | PA-141 | [whisper.rs:28](../../../../apps/backend-rs/src/workers/rag_index_worker/whisper.rs#L28) | whisper.cpp の CLI 実行ログが 1 回 1 ファイルで無制限に溜まる |
 | PA-142 | [thumbnail_worker.rs:323](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L323) | サムネイル回収パスのカーソルが再起動で 0 に戻るため、大きなツリーでは新しいファイルまで届かない (検証で medium → low) |
 | PA-144 | [thumbnail_worker.rs:145](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L145) | 更新イベントで既存のサムネイルを生成前に消すため、ゲート待ちの間は一覧から消える |

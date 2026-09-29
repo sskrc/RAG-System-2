@@ -136,10 +136,10 @@ pub async fn complete_task(
     match state.task_queue.complete(&request.id) {
         Ok(_requeued) => {
             match rag_task {
-                Some((RagTaskKind::Index, uuid)) => record_rag_index_state(
+                Some((RagTaskKind::Index, uuid)) => record_index_ack(
                     &state,
                     &uuid,
-                    if request.status.as_deref() == Some("partial") { "partial" } else { "ok" },
+                    request.status.as_deref(),
                     request.indexed_size.zip(request.indexed_mtime_ns),
                 ),
                 Some((RagTaskKind::Delete, uuid)) => {
@@ -174,6 +174,18 @@ fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKin
         .filter(|uuid| !uuid.is_empty())?
         .to_string();
     Some((kind, uuid))
+}
+
+/// What an index ack records: `skipped` (AI processing was off and nothing
+/// was indexed) records nothing, so the file is found again once it is on
+/// (PA-36); `partial` (a stage failed) is recorded as such and retried later
+/// (PA-95); anything else is `ok`.
+fn record_index_ack(state: &super::ApiState, uuid: &str, status: Option<&str>, indexed: Option<(u64, i64)>) {
+    match status {
+        Some("skipped") => {}
+        Some("partial") => record_rag_index_state(state, uuid, "partial", indexed),
+        _ => record_rag_index_state(state, uuid, "ok", indexed),
+    }
 }
 
 /// Stamp the file's current size and mtime against `status`, so the reconcile
@@ -692,6 +704,22 @@ pub async fn task_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-36 / PA-95: a skipped ack leaves no record behind; a partial one
+    /// is recorded as partial, anything else as ok.
+    #[test]
+    fn an_index_ack_records_what_the_worker_said() {
+        let state = crate::api::test_support::test_state();
+        let recorded = |uuid: &str| {
+            state.metadata.get_rag_index_state(uuid).unwrap().map(|row| row.status)
+        };
+        record_index_ack(&state, "blob-a", Some("skipped"), Some((1, 1)));
+        assert_eq!(recorded("blob-a"), None);
+        record_index_ack(&state, "blob-b", Some("partial"), Some((1, 1)));
+        assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
+        record_index_ack(&state, "blob-c", None, Some((1, 1)));
+        assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
+    }
 
     /// The wait is what turns 2 s polling into one held request
     /// (remaining.md W-21), and it has to stay under the worker's request
