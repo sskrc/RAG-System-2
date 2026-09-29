@@ -74,3 +74,20 @@ CheckFileInfo は `LastModifiedTime` を返さず、PutFile は `X-COOL-WOPI-Tim
 
 - `cargo test --lib` 626 件 (足したもの 1 件: 新しい inode と名前が一緒に入る・名前が取られていれば失敗し、新しい inode は残らず、元の名前はそのまま)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa78` で create・mkdir・symlink・mkfifo が通り、同じ名前の create・mkdir・symlink は EEXIST。確かめたあとフォルダは消した。
+
+## PA-78 (medium): 同名の取り込みが並んで競合すると、inode の行と blob が孤児として残る
+
+`import_file` は名前が空いているかを見てから、ファイル全体のコピーと `save_inode` をして、最後に `link_child` していた。そのあいだに同じ名前の取り込みが先に名前を取ると `link_child` が失敗し、どこからもたどれない inode と blob が残った。mkdir と FUSE の create / mknod / mkdir / symlink も「保存してから名前を付ける」2 段で、落ちたときに同じものが残りえた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `MetadataStore::create_linked_inode(inode, parent, name)`。SQLite は、名前が空いているかの確認・inode の保存・名前の追加を 1 トランザクションで行う (`save_inode_in` / `link_child_in` に分けて `save_inode` / `link_child` と共有)。既定の実装は順に行い、名前で失敗したら inode を消す | `common/metadata.rs`、`stores/metadata_store_sqlite.rs` |
+| object storage のバックエンドとルーティングの store が、それぞれの下へ渡す | `storage/object_storage_backend.rs`、`storage/routing_metadata_store.rs` |
+| 入口: object storage の `import_file` (名前で負けたら書いた blob も消す) と `create_directory`、FUSE の create・mknod・mkdir・symlink (競合で名前を取られたら EIO ではなく EEXIST) | `storage/object_storage_backend.rs`、`vfs/file.rs`、`vfs/dir.rs`、`vfs/link.rs` |
+
+方針にあった「起動時に dir_entries を持たない inode を掃除する」は、開いたまま消されたファイル (PA-69) と同じ仕組みで扱うので、PA-69 に移した。
+
+### 確認
+
+- `cargo test --lib` 626 件 (足したもの 1 件: 名前が取られていれば新しい inode は保存されず、先の inode がその名前のまま)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa78` で create・mkdir・symlink・mkfifo が通り、同じ名前の 2 回目はどれも EEXIST、symlink の先も正しい。確かめたあとフォルダは消した (競合そのものは実機では起こしていない)。
