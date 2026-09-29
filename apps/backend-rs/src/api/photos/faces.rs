@@ -13,19 +13,33 @@ pub async fn list_face_clusters(
         return response;
     }
     let uid = extract_uid(&headers);
-    match state
-        .photo_store
-        .list_face_clusters(query.limit.unwrap_or(200), query.offset.unwrap_or(0))
-    {
-        Ok(clusters) => {
+    let page_size = query
+        .limit
+        .unwrap_or(200)
+        .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
+    let page = fill_page(
+        query.offset.unwrap_or(0),
+        page_size,
+        |offset, limit| state.photo_store.list_face_clusters(limit, offset),
+        |clusters| {
             let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
-            let visible_ids = visible_cluster_ids(&state, &ids, uid);
-            let visible = clusters
+            let visible = visible_cluster_ids(&state, &ids, uid);
+            clusters
                 .into_iter()
-                .filter(|cluster| visible_ids.contains(&cluster.id))
-                .collect::<Vec<_>>();
-            (StatusCode::OK, Json(visible)).into_response()
-        }
+                .map(|cluster| visible.contains(&cluster.id).then_some(cluster))
+                .collect()
+        },
+    );
+    match page {
+        Ok((clusters, next_offset, has_more)) => (
+            StatusCode::OK,
+            Json(FaceClusterPage {
+                clusters,
+                next_offset,
+                has_more,
+            }),
+        )
+            .into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -295,26 +309,40 @@ pub async fn list_similarity_groups(
         return response;
     }
     let uid = extract_uid(&headers);
-    match state
-        .photo_store
-        .list_similarity_groups(query.status, query.limit.unwrap_or(50))
-    {
-        Ok(groups) => {
-            let visible = groups
+    let page_size = query
+        .limit
+        .unwrap_or(50)
+        .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
+    let page = fill_page(
+        query.offset.unwrap_or(0),
+        page_size,
+        |offset, limit| {
+            state
+                .photo_store
+                .list_similarity_groups(query.status.clone(), limit, offset)
+        },
+        |groups| {
+            groups
                 .into_iter()
-                .filter_map(|mut group| {
+                .map(|mut group| {
                     group
                         .items
                         .retain(|item| asset_visible_in_photo_index(&state, &item.asset, uid));
-                    if group.items.len() < 2 {
-                        None
-                    } else {
-                        Some(similarity_group_response(group))
-                    }
+                    (group.items.len() >= 2).then(|| similarity_group_response(group))
                 })
-                .collect::<Vec<_>>();
-            (StatusCode::OK, Json(visible)).into_response()
-        }
+                .collect()
+        },
+    );
+    match page {
+        Ok((groups, next_offset, has_more)) => (
+            StatusCode::OK,
+            Json(SimilarityGroupPage {
+                groups,
+                next_offset,
+                has_more,
+            }),
+        )
+            .into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }

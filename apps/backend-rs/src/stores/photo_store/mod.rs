@@ -30,8 +30,8 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
-pub use faces::VisibleIds;
-pub use similarity::SimilarityUpkeep;
+pub use faces::{VisibleIds, FACE_CLUSTERS_PAGE_MAX};
+pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
@@ -1213,7 +1213,7 @@ mod tests {
         store
             .maintain_similarity_groups(10, &mut HashSet::new())
             .unwrap();
-        let groups = store.list_similarity_groups(None, 10).unwrap();
+        let groups = store.list_similarity_groups(None, 10, 0).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].items.len(), 2);
     }
@@ -1785,12 +1785,12 @@ mod tests {
             )
             .unwrap();
         let group = store.seed_similarity_group_for_tests("pair", &[lonely.id, other.id]);
-        assert_eq!(store.list_similarity_groups(None, 10).unwrap().len(), 1);
+        assert_eq!(store.list_similarity_groups(None, 10, 0).unwrap().len(), 1);
         store
             .writer()
             .execute("DELETE FROM photo_similarity_items WHERE asset_id = ?1", params![other.id])
             .unwrap();
-        assert!(store.list_similarity_groups(None, 10).unwrap().is_empty(), "one photo is no group");
+        assert!(store.list_similarity_groups(None, 10, 0).unwrap().is_empty(), "one photo is no group");
         assert!(store.get_similarity_group(group).unwrap().is_some(), "listing deleted nothing");
 
         let mut tried = HashSet::new();

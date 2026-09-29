@@ -73,7 +73,7 @@ impl PhotoStore {
         let mut stmt = conn.prepare(face_cluster_select_sql("WHERE c.status != 'hidden' ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ?1 OFFSET ?2").as_str())?;
         let clusters = stmt
             .query_map(
-                params![limit.clamp(1, 500), offset.max(0)],
+                params![limit.clamp(1, FACE_CLUSTERS_PAGE_MAX), offset.max(0)],
                 map_face_cluster,
             )?
             .collect::<Result<Vec<_>, _>>()?;
@@ -792,6 +792,9 @@ enum FaceOwner {
     Cluster,
     Person,
 }
+
+/// The most clusters [`PhotoStore::list_face_clusters`] returns at once.
+pub const FACE_CLUSTERS_PAGE_MAX: i64 = 500;
 
 /// Bound on the ids in one statement, well under SQLite's variable limit.
 const VISIBLE_IDS_CHUNK: usize = 500;

@@ -70,3 +70,43 @@ export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbna
 };
 
 export const galleryThumbnailUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
+
+/** One page of a photo list the server pages (face clusters, similarity groups). */
+export interface PhotoListPage<T> {
+  items: T[];
+  nextOffset: number;
+  hasMore: boolean;
+}
+
+/**
+ * Every item of a list paged by `next_offset` / `has_more`, reading at most
+ * `maxPages` pages. The server leaves out what the viewer cannot see, so
+ * `next_offset` is where the next page starts, not how many came back; the
+ * cluster list used to be one page of 300, cut before that filtering (PA-59).
+ */
+export const readAllPages = async <T,>(
+  fetchPage: (offset: number) => Promise<PhotoListPage<T>>,
+  maxPages = 20,
+): Promise<T[]> => {
+  const all: T[] = [];
+  let offset = 0;
+  for (let page = 0; page < maxPages; page += 1) {
+    const { items, nextOffset, hasMore } = await fetchPage(offset);
+    all.push(...items);
+    if (!hasMore || nextOffset <= offset) break;
+    offset = nextOffset;
+  }
+  return all;
+};
+
+/** The body of a paged photo list, whatever the server put in it. */
+export const photoListPage = <T,>(data: unknown, key: 'clusters' | 'groups'): PhotoListPage<T> => {
+  const body = (data ?? {}) as Record<string, unknown>;
+  const items = body[key];
+  const nextOffset = Number(body.next_offset);
+  return {
+    items: Array.isArray(items) ? (items as T[]) : [],
+    nextOffset: Number.isFinite(nextOffset) ? nextOffset : 0,
+    hasMore: body.has_more === true,
+  };
+};

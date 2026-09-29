@@ -367,6 +367,68 @@ pub struct SplitFacesRequest {
 pub struct SimilarityQuery {
     pub status: Option<String>,
     pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+/// A page of face clusters. `next_offset` counts rows read, not clusters
+/// returned: the ones the caller cannot see are skipped (PA-59).
+#[derive(Debug, Serialize)]
+pub struct FaceClusterPage<T> {
+    pub clusters: Vec<T>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+/// A page of similarity groups, like [`FaceClusterPage`].
+#[derive(Debug, Serialize)]
+pub struct SimilarityGroupPage<T> {
+    pub groups: Vec<T>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+/// One page of a list whose rows are kept or dropped only after the query
+/// (they are checked for visibility): read `page_size` rows at a time from
+/// `start` until `page_size` are kept or the rows run out, and report where
+/// the next page starts, in rows read. The scheme `search_assets` uses. The
+/// clusters and similarity groups used to cut the page in SQL and filter it
+/// afterwards, so a short page read as the end and there was no next one
+/// (PA-59). `fetch(offset, limit)` must return `limit` rows while that many
+/// remain; `keep` answers for a whole batch, in order, so it can decide it in
+/// one query.
+pub(crate) fn fill_page<T, U>(
+    start: i64,
+    page_size: i64,
+    mut fetch: impl FnMut(i64, i64) -> Result<Vec<T>, Box<dyn std::error::Error + Send + Sync>>,
+    mut keep: impl FnMut(Vec<T>) -> Vec<Option<U>>,
+) -> Result<(Vec<U>, i64, bool), Box<dyn std::error::Error + Send + Sync>> {
+    const MAX_SCAN_ROWS: i64 = 5_000;
+    let page_size = page_size.max(1);
+    let mut next_offset = start.max(0);
+    let mut scanned = 0;
+    let mut kept = Vec::new();
+    loop {
+        let batch = fetch(next_offset, page_size)?;
+        let batch_len = batch.len() as i64;
+        for (index, item) in keep(batch).into_iter().enumerate() {
+            let Some(item) = item else { continue };
+            kept.push(item);
+            if kept.len() as i64 >= page_size {
+                let consumed = index as i64 + 1;
+                let has_more = consumed < batch_len || batch_len >= page_size;
+                return Ok((kept, next_offset + consumed, has_more));
+            }
+        }
+        next_offset += batch_len;
+        scanned += batch_len;
+        if batch_len < page_size {
+            return Ok((kept, next_offset, false));
+        }
+        if scanned >= MAX_SCAN_ROWS {
+            // Bound one request; the caller resumes from `next_offset`.
+            return Ok((kept, next_offset, true));
+        }
+    }
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct PhotoEventsQuery {
@@ -555,6 +617,7 @@ mod tests {
         taro: i64,
         hanako: i64,
         mixed: i64,
+        mixed_mine: i64,
         mixed_theirs: i64,
         their_similarity: i64,
         their_group: i64,
@@ -592,6 +655,7 @@ mod tests {
             taro,
             hanako,
             mixed,
+            mixed_mine,
             mixed_theirs,
             their_similarity,
             their_group,
@@ -760,6 +824,53 @@ mod tests {
         assert_eq!(status_of(reindex(1000).await).await, StatusCode::FORBIDDEN);
         assert_eq!(status_of(regenerate(3000).await).await, StatusCode::NOT_FOUND);
         assert_eq!(status_of(regenerate(2000).await).await, StatusCode::ACCEPTED);
+    }
+
+    /// PA-59: a page is filled past the rows the viewer cannot see, and says
+    /// where the next one starts.
+    #[test]
+    fn a_filtered_page_is_filled_and_says_where_to_go_on() {
+        let rows = (0..10).collect::<Vec<i64>>();
+        let fetch = |offset: i64, limit: i64| {
+            Ok(rows.iter().copied().skip(offset as usize).take(limit as usize).collect())
+        };
+        let evens = |batch: Vec<i64>| batch.into_iter().map(|n| (n % 2 == 0).then_some(n)).collect();
+        let (page, next, more) = super::fill_page(0, 3, fetch, evens).unwrap();
+        assert_eq!((page, next, more), (vec![0, 2, 4], 5, true));
+        let (page, next, more) = super::fill_page(next, 3, fetch, evens).unwrap();
+        assert_eq!((page, next, more), (vec![6, 8], 10, false));
+        let none = |batch: Vec<i64>| batch.into_iter().map(|_| None::<i64>).collect();
+        assert_eq!(super::fill_page(0, 4, fetch, none).unwrap(), (Vec::new(), 10, false));
+    }
+
+    /// PA-59: following `next_offset` walks every cluster 1000 can see, one
+    /// per page, and nothing else.
+    #[tokio::test]
+    async fn the_cluster_list_pages_through_what_the_user_sees() {
+        use axum::extract::{Query, State};
+        let fx = photo_people_fixture();
+        let mut seen = Vec::new();
+        let mut offset = 0;
+        for _ in 0..10 {
+            let query: super::ListAssetsQuery =
+                serde_json::from_value(serde_json::json!({"limit": 1, "offset": offset})).unwrap();
+            let response = axum::response::IntoResponse::into_response(
+                super::list_face_clusters(as_uid(1000), State(fx.state.clone()), Query(query)).await,
+            );
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            for cluster in page["clusters"].as_array().unwrap() {
+                seen.push(cluster["id"].as_i64().unwrap());
+            }
+            offset = page["next_offset"].as_i64().unwrap();
+            if !page["has_more"].as_bool().unwrap() {
+                break;
+            }
+        }
+        seen.sort_unstable();
+        let mut expected = vec![fx.mine, fx.mixed_mine];
+        expected.sort_unstable();
+        assert_eq!(seen, expected);
     }
 
     #[test]

@@ -87,3 +87,18 @@ PA-18: AI チャットの photo_search の people 引数 (`resolve_photo_people`
 
 - `cargo test --lib` 614 件 (足したもの 1 件: 一覧は何も消さず、1 枚だけになったグループを出さない・グループにならない写真は 1 回目の手入れで `tried` に入り、2 回目は何も変えない)。一覧が冗長なグループを消すことを見ていた既存のテストは、手入れを呼んでから一覧を見るようにした。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): `GET /photos/similarity/groups?status=pending&limit=80` は 51 件で 24〜55 ms、`?limit=50` は 49 件で 11〜22 ms。起動時の手入れはエラー無しで、変えたものは無かった (ログが出ない)。直す前の GET は、共有の dev に書き込む (backfill) ので測っていない。
+
+## PA-59 (medium): 顔クラスタの一覧が LIMIT の後で可視性を絞り、次のページを読む手段も無い
+
+`list_face_clusters` は SQL で face_count の順に LIMIT / OFFSET を切ってから、見えないクラスタを落としていた。返すのは配列だけで、has_more も next_offset も無い。フロントの人物の画面は limit=300 で 1 回読むだけだったので、先頭 300 件に他人のクラスタが多いと、自分のクラスタがその先にあっても出なかった。類似グループの一覧 (本人用と公開共有用) と、公開共有の顔クラスタの一覧も同じ形だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `fill_page(start, page_size, fetch, keep)`: 見えるものが page_size に届くか行が尽きるまで次の行を読み、次のページの始まりを読んだ行数で返す (`search_assets` と同じやり方。1 回に読むのは 5,000 行まで)。`keep` はバッチをまとめて判定するので、顔クラスタはバッチごとに `visible_cluster_ids` の SQL 1 本で済む。SQL の LIMIT の前で絞るのではなくこの形にしたのは、別のバックエンドの写真 (SQL で決められない) も同じ判定で扱えるから | `api/photos/mod.rs` |
+| 応答を `{clusters, next_offset, has_more}` / `{groups, next_offset, has_more}` にした: 顔クラスタと類似グループの一覧、本人用と公開共有用の 4 つ。類似グループの store に offset を足した | `api/photos/faces.rs`、`api/shares.rs`、`stores/photo_store/similarity.rs`、`stores/photo_store/faces.rs` |
+| フロントは顔クラスタを最後のページまで読む (`readAllPages`、20 ページまで)。類似グループは画面に出す最初のページだけ読む | `components/Photos/photoShared.ts`、`components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- `cargo test --lib` 616 件 (足したもの 2 件: `fill_page` は見えない行を飛ばして埋め、次の始まりを返す・何も残らなければ最後まで読んで終わる / 顔クラスタの一覧を 1 件ずつ next_offset でたどると、1000 に見えるクラスタが全部、それだけ出る)。clippy 0 件。vitest 989 件 (足したもの 3 件: next_offset をたどる・進まない offset と maxPages で止まる・応答の形が違っても空で読む)。tsc 0 件、eslint はエラー 0。
+- dev の実機 (release ビルドを入れて再起動): 顔クラスタの一覧は limit=300 で 168 件 (has_more false)、limit=100 で 100 件 → next_offset=100 から 68 件で合わせて 168 件。類似グループ (pending、limit=80) は 51 件。実画面は他人の写真が出るので開いていない (応答の読み方は vitest で見ている)。

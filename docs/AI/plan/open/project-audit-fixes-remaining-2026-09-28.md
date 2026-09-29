@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 244 件 (critical 0 / high 34 / medium 110 / low 100)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 243 件 (critical 0 / high 34 / medium 109 / low 100)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -57,7 +57,7 @@
 | 4 | 信頼できない内容をアプリのオリジンで動かさない | 2 (+ 番号なし 2) | 🔶 PA-38 済み |
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
-| 7 | 写真の人物・グループの認可 | 11 | 🔶 PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25 済み |
+| 7 | 写真の人物・グループの認可 | 11 | 🔶 PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59 済み |
 | 8 | 上書きと削除でデータを失わない | 14 | ⬜ |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
@@ -151,7 +151,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-56** (medium・S) assign_cluster_to_person で、payload.person_id に `require_person_visible`。 **→ 2026-09-29**: そのとおり ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [x] ✅ **PA-57** (medium・S) patch_similarity_group は、更新の前に `require_similarity_group_visible` (1 件だけ読む関数を新設)。 **→ 2026-09-29**: `get_similarity_group` (1 件だけ読む) を足し、更新の前に確かめる。更新のあとの読み直しもこれにした (PA-25 の後半) ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [x] ✅ **PA-60** (medium・S) patch_person_group とメンバーの移動の先頭で `require_person_group_visible`。list_person_groups も、見える人物のいないグループを返さない (調査の補足)。 **→ 2026-09-29**: 変更 (改名・メンバーの移動・削除) は、メンバー全員が見えるグループだけ。一覧は、見えるメンバーが 1 人でもいるか、メンバーのいないグループだけを出す ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
-- [ ] **PA-59** (medium・M) list_face_clusters は LIMIT の前に SQL で可視性を絞り、has_more / next_offset を返す。list_similarity_groups も同じ形にする (調査の補足)。フロントは続きを読む。
+- [x] ✅ **PA-59** (medium・M) list_face_clusters は LIMIT の前に SQL で可視性を絞り、has_more / next_offset を返す。list_similarity_groups も同じ形にする (調査の補足)。フロントは続きを読む。 **→ 2026-09-29**: SQL で先に絞るかわりに、`search_assets` と同じ「足りるまで次の行を読み、読んだ行数で next_offset を返す」`fill_page` にした (可視性はバッチごとに SQL 1 本、別のバックエンドの写真も同じ判定で扱える)。顔クラスタと類似グループの一覧を、本人用も公開共有用も `{clusters|groups, next_offset, has_more}` にした。フロントは顔クラスタを最後のページまで読む ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [x] ✅ **PA-204** (medium・S) プレビューの再生成と再索引は `require_asset_writable` (書き込み権か所有者か管理者)。 **→ 2026-09-29**: そのとおり (見えなければ 404、書けなければ 403)。フロントは 403 のとき写真のプレビューを「失敗」にせず元のまま理由だけ出す ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [x] ✅ **PA-25** (high・M) 類似グループの一覧 (GET) から prune / backfill を外して photo_similarity_worker に移し、GET は reader で SELECT だけにする。PATCH の後の読み直しも 1 件だけ読む関数にする。 **→ 2026-09-29**: `maintain_similarity_groups` を photo_similarity_worker が起動時と 10 分ごとに呼ぶ (写真 1 枚ごとに writer を取り直し、グループにならなかった写真は覚えて次から飛ばす)。GET は reader で読むだけで、写真が 1 枚しか残っていないグループは出さない。PATCH の後の読み直しは PA-57 と同じコミットで 1 件読みにした ([project-audit-photo-authz-2026-09-29.md](../../prs/project-audit-photo-authz-2026-09-29.md))
 - [ ] **PA-122** (low・S) 空の人物グループの削除は、今回の操作でメンバーが減ったグループだけにする。

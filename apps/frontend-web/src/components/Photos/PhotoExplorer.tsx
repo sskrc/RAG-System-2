@@ -9,7 +9,7 @@ import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import type { Inode } from '../../types';
-import { galleryThumbnailUrl, readError } from './photoShared';
+import { galleryThumbnailUrl, photoListPage, readAllPages, readError } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { PhotoAsset } from './photoShared';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
@@ -245,12 +245,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
   const loadPeopleAndClusters = useCallback(async () => {
     try {
-      const [peopleRes, clustersRes] = await Promise.all([
+      const [peopleRes, clusterList] = await Promise.all([
         apiClient.get(`${apiBasePath}/people`),
-        apiClient.get(`${apiBasePath}/face-clusters`, { params: { limit: 300 } }),
+        readAllPages<FaceCluster>(async (offset) => {
+          const { data } = await apiClient.get(`${apiBasePath}/face-clusters`, { params: { limit: 300, offset } });
+          return photoListPage<FaceCluster>(data, 'clusters');
+        }),
       ]);
       setPeople(Array.isArray(peopleRes.data) ? peopleRes.data : []);
-      setClusters(Array.isArray(clustersRes.data) ? clustersRes.data : []);
+      setClusters(clusterList);
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.loadPeople', 'Failed to load people')));
     }
@@ -258,8 +261,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
   const loadSimilarity = useCallback(async () => {
     try {
+      // The first page is what the view shows.
       const { data } = await apiClient.get(`${apiBasePath}/similarity/groups`, { params: { status: 'pending', limit: 80 } });
-      setSimilarGroups(Array.isArray(data) ? data : []);
+      setSimilarGroups(photoListPage<SimilarityGroup>(data, 'groups').items);
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.loadSimilarGroups', 'Failed to load similar photos')));
     }

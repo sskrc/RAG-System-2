@@ -3002,14 +3002,32 @@ pub async fn list_public_photo_face_clusters(
     Query(query): Query<crate::api::photos::ListAssetsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let clusters = state
-        .photo_store
-        .list_face_clusters(query.limit.unwrap_or(200), query.offset.unwrap_or(0))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .into_iter()
-        .filter(|cluster| cluster_visible_for_share(&state, &root, cluster.id, share.created_by))
-        .collect::<Vec<PhotoFaceCluster>>();
-    Ok(Json(clusters))
+    // Paged like the owner's list (PA-59): filtering a SQL page made short
+    // pages and gave no way on.
+    let page_size = query
+        .limit
+        .unwrap_or(200)
+        .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
+    let (clusters, next_offset, has_more) = crate::api::photos::fill_page(
+        query.offset.unwrap_or(0),
+        page_size,
+        |offset, limit| state.photo_store.list_face_clusters(limit, offset),
+        |clusters: Vec<PhotoFaceCluster>| {
+            clusters
+                .into_iter()
+                .map(|cluster| {
+                    cluster_visible_for_share(&state, &root, cluster.id, share.created_by)
+                        .then_some(cluster)
+                })
+                .collect()
+        },
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(crate::api::photos::FaceClusterPage {
+        clusters,
+        next_offset,
+        has_more,
+    }))
 }
 
 pub async fn list_public_photo_cluster_faces(
@@ -3056,16 +3074,33 @@ pub async fn list_public_photo_similarity_groups(
     Query(query): Query<crate::api::photos::SimilarityQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let groups = state
-        .photo_store
-        .list_similarity_groups(query.status, query.limit.unwrap_or(50))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .into_iter()
-        .filter_map(|group| {
-            public_similarity_group_response(&token, &root, group, &state, share.created_by)
-        })
-        .collect::<Vec<_>>();
-    Ok(Json(groups))
+    let page_size = query
+        .limit
+        .unwrap_or(50)
+        .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
+    let (groups, next_offset, has_more) = crate::api::photos::fill_page(
+        query.offset.unwrap_or(0),
+        page_size,
+        |offset, limit| {
+            state
+                .photo_store
+                .list_similarity_groups(query.status.clone(), limit, offset)
+        },
+        |groups| {
+            groups
+                .into_iter()
+                .map(|group| {
+                    public_similarity_group_response(&token, &root, group, &state, share.created_by)
+                })
+                .collect()
+        },
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(crate::api::photos::SimilarityGroupPage {
+        groups,
+        next_offset,
+        has_more,
+    }))
 }
 
 pub async fn create_public_photo_person(

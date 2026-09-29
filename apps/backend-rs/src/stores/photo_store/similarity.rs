@@ -35,6 +35,7 @@ impl PhotoStore {
         &self,
         status: Option<String>,
         limit: i64,
+        offset: i64,
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let status = clean_optional(status);
@@ -44,8 +45,9 @@ impl PhotoStore {
             sql.push_str(" AND status = ?");
             params_vec.push(Box::new(status));
         }
-        sql.push_str(" ORDER BY updated_at DESC, score DESC LIMIT ?");
-        params_vec.push(Box::new(limit.clamp(1, 200)));
+        sql.push_str(" ORDER BY updated_at DESC, score DESC, id DESC LIMIT ? OFFSET ?");
+        params_vec.push(Box::new(limit.clamp(1, SIMILARITY_GROUPS_PAGE_MAX)));
+        params_vec.push(Box::new(offset.max(0)));
         let params_ref = params_vec.iter().map(|p| &**p);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
@@ -177,6 +179,9 @@ impl PhotoStore {
         Ok(Some(group))
     }
 }
+
+/// The most groups [`PhotoStore::list_similarity_groups`] returns at once.
+pub const SIMILARITY_GROUPS_PAGE_MAX: i64 = 200;
 
 /// What one [`PhotoStore::maintain_similarity_groups`] run changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
