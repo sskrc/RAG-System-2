@@ -1133,6 +1133,15 @@ mod tests {
         assert!(!pre.image.as_ref().unwrap().caption_reused);
     }
 
+    /// PA-257: every summary event the worker pushes has to parse as the
+    /// backend's `SummaryEvent`, or the push is a 422.
+    #[test]
+    fn the_empty_file_event_is_a_valid_summary_event() {
+        let event = super::ingestion::empty_file_completed_event("chunk");
+        let parsed: crate::common::event::SummaryEvent = serde_json::from_value(event).unwrap();
+        assert!(matches!(parsed, crate::common::event::SummaryEvent::Completed { .. }));
+    }
+
     /// PA-93: a child that replayed the stored captions says so, and phase 2
     /// keeps that so it does not write them back.
     #[test]

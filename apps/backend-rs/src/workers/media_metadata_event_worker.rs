@@ -10,6 +10,12 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, Duration, Instant};
 
 const MEDIA_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
+/// A batch is processed this long after its first event at the latest. The
+/// debounce is one timer for the whole filesystem, so without a cap any
+/// steady stream of writes anywhere (a bulk copy, an SMB sync, a growing
+/// log) postponed every file's metadata — and the dropping of an
+/// overwritten file's stale derivatives — indefinitely (PA-143).
+const MEDIA_EVENT_MAX_WAIT: Duration = Duration::from_secs(10);
 const MEDIA_EVENT_QUEUE_CAPACITY: usize = 4096;
 
 #[derive(Debug, Clone, Copy)]
@@ -65,27 +71,8 @@ pub async fn start_media_metadata_event_worker(
     });
 
     while let Some(first) = queue_rx.recv().await {
-        let mut pending = HashMap::from([(first.ino(), first)]);
-        let debounce = sleep(MEDIA_EVENT_DEBOUNCE);
-        tokio::pin!(debounce);
-
-        loop {
-            tokio::select! {
-                next = queue_rx.recv() => {
-                    match next {
-                        Some(item) => {
-                            // Keep only the latest operation for each inode so a
-                            // burst of writes does not invoke exiftool repeatedly.
-                            pending.insert(item.ino(), item);
-                            debounce.as_mut().reset(Instant::now() + MEDIA_EVENT_DEBOUNCE);
-                        }
-                        None => break,
-                    }
-                }
-                _ = &mut debounce => break,
-            }
-        }
-
+        let pending =
+            collect_batch(first, &mut queue_rx, MEDIA_EVENT_DEBOUNCE, MEDIA_EVENT_MAX_WAIT).await;
         for item in pending.into_values() {
             if let Err(error) = process_media_event(
                 metadata.as_ref(),
@@ -103,6 +90,37 @@ pub async fn start_media_metadata_event_worker(
             }
         }
     }
+}
+
+/// Gather the events that follow `first` until `debounce` passes with none,
+/// or `max_wait` after `first`, whichever comes sooner.
+async fn collect_batch(
+    first: MediaWorkItem,
+    queue_rx: &mut mpsc::Receiver<MediaWorkItem>,
+    debounce: Duration,
+    max_wait: Duration,
+) -> HashMap<u64, MediaWorkItem> {
+    let mut pending = HashMap::from([(first.ino(), first)]);
+    let deadline = Instant::now() + max_wait;
+    let timer = sleep(debounce.min(max_wait));
+    tokio::pin!(timer);
+    loop {
+        tokio::select! {
+            next = queue_rx.recv() => {
+                match next {
+                    Some(item) => {
+                        // Keep only the latest operation for each inode so a
+                        // burst of writes does not invoke exiftool repeatedly.
+                        pending.insert(item.ino(), item);
+                        timer.as_mut().reset((Instant::now() + debounce).min(deadline));
+                    }
+                    None => break,
+                }
+            }
+            _ = &mut timer => break,
+        }
+    }
+    pending
 }
 
 async fn process_media_event(
@@ -173,4 +191,52 @@ async fn process_media_event(
     // whether their own work should run.
     ensure_media_metadata(media_metadata_store, metadata, storage, &inode).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-143: events that keep arriving inside the debounce no longer hold
+    /// the batch back past its cap.
+    #[tokio::test]
+    async fn a_steady_stream_of_events_cannot_postpone_a_batch_past_the_cap() {
+        let (tx, mut rx) = mpsc::channel(1024);
+        tokio::spawn(async move {
+            for ino in 2..200u64 {
+                if tx.send(MediaWorkItem::Upsert(ino)).await.is_err() {
+                    return;
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let started = Instant::now();
+        let batch = collect_batch(
+            MediaWorkItem::Upsert(1),
+            &mut rx,
+            Duration::from_millis(100),
+            Duration::from_millis(400),
+        )
+        .await;
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(400), "{waited:?}");
+        assert!(waited < Duration::from_millis(1500), "{waited:?}");
+        assert!(batch.contains_key(&1) && batch.len() > 5, "{}", batch.len());
+    }
+
+    /// A quiet stretch still ends the batch at the debounce, as before.
+    #[tokio::test]
+    async fn a_quiet_stretch_ends_the_batch_at_the_debounce() {
+        let (_tx, mut rx) = mpsc::channel::<MediaWorkItem>(4);
+        let started = Instant::now();
+        let batch = collect_batch(
+            MediaWorkItem::Delete(7),
+            &mut rx,
+            Duration::from_millis(50),
+            Duration::from_secs(10),
+        )
+        .await;
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(batch.len(), 1);
+    }
 }

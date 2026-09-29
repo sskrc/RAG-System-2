@@ -200,3 +200,26 @@ subtitles.rs と前の prs には「字幕があれば whisper を回さず、wh
 
 - `cargo test --lib` 654 件 (足したもの 1 件: 字幕トラックのある保存済みの動画は字幕の言葉で 200、無いものとディスクに無いものは 204。テスト用の mkv は ffmpeg で作る)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動、FUSE で `/_pa92/clip.mkv` に 2 キューの SRT 字幕を持つ 4 秒の動画を置いた): whisper の子は `provider=subtitles; text_chars=50; chunks=2` で終わり、whisper は走らず、`media_transcript`・`video_frame_caption`・`metadata` の 3 点で `ok`。確かめたあとフォルダは消した。whisper が off のときの動きは、共有の dev の設定を変えていないので実機では見ていない。
+
+## PA-257 (low)・PA-143 (medium)・PA-169 (medium)・PA-317 (low): 段 9 の残り
+
+- PA-257: 空ファイルの索引完了イベントに `summary` が無く、バックエンドの `SummaryEvent` (Completed は summary 必須) として読めずに 422 で捨てられた。画面は「索引中」のままになった。`push_summary_event` は失敗を黙って捨てていた。
+- PA-143: メディアメタデータのワーカーのデバウンスは FS 全体で 1 本のタイマーで、イベントのたびに 2 秒延び、上限が無かった。どこかで 2 秒未満の間隔の書き込みが続く限り、全メディアの EXIF 抽出と、上書きされたメディアの古い文字起こし・キャプションの破棄が進まなかった。
+- PA-169: 写真の埋め込みモデルは、fp16 の推論が失敗すると `_load_embedding_model(force_fp32=True)` で読み直すはずが、先頭の「設定が同じなら何もしない」で return し、同じ fp16 のモデルでもう一度失敗した。
+- PA-317 (PA-91 の実機確認で見つけた): 索引完了のイベントは全ユニットの要約をつないだ文字列をそのまま運んでいた (957 ユニットのファイルで 47 万字、チャンクの上限いっぱいなら 1MB ほど)。イベントバスの受け手の数だけ複製されるのに、唯一の読み手 (サイドバー) は status しか見ず、要約は別に取り直している。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 空ファイルの完了イベントを `empty_file_completed_event` にまとめ、`summary: ""` を入れる。`push_summary_event` は届かなかったら warn を出す | `workers/rag_index_worker/ingestion.rs`、`backend.rs` |
+| デバウンスは `collect_batch` に切り出し、最初のイベントから 10 秒 (`MEDIA_EVENT_MAX_WAIT`) で必ず区切る | `workers/media_metadata_event_worker.rs` |
+| `embedding_force_fp32` を覚え、以後の読み込み (アイドルでのアンロード後や設定の変更後も) は最初から fp32 にする。常駐しているモデルが fp32 の規則で読んだものでなければ、設定が同じでも読み直す。覚えるのはプロセスの間だけ | `apps/ai-worker/face_worker.py` |
+| 完了イベントの summary は 1000 字で切る (ログの `summary_chars` は切る前の長さのまま) | `workers/rag_index_worker/ingestion.rs` |
+
+### 確認
+
+- `cargo test --lib` 657 件 (足したもの 3 件: 空ファイルの完了イベントは `SummaryEvent` として読める / 2 秒未満で続くイベントでもバッチは上限で区切られる / 静かになればデバウンスで区切られる)。clippy 0 件。
+- ai-worker の unittest 105 件 (足したもの 1 件: fp32 の再試行は fp16 のモデルを捨てて fp32 で読み直し、アンロード後の読み込みも fp32)。rag-face・rag-clip を再起動した。
+- dev の実機 (release ビルドを入れて再起動):
+  - FUSE の `/_pa257/e.txt` (1 バイト) を索引させてから summary の SSE を開き、`truncate -s 0` すると `{"status":"completed","summary":""}` が届いた。worker のログに「届かなかった」の warn は 0 件。
+  - `/_pa317/m.txt` を 4000 行に書き換えると、75 ユニット・要約 37,084 字 (ログ) に対して、SSE の completed の summary は 1015 字 (1000 字 + 切った印) だった。
+  - どちらのフォルダも消した。PA-143 と PA-169 は実機では起こしていない (fp16 の推論が失敗する GPU が dev に無い)。

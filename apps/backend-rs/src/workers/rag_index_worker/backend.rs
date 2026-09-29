@@ -558,13 +558,18 @@ impl BackendClient {
     }
 
     pub(super) async fn push_summary_event(&self, file_uuid: &str, event: Value) {
-        let _ = self
+        // Best effort, but not silent: a rejected event (PA-257 was a 422)
+        // leaves the file's sidebar stuck on its previous state.
+        if let Err(error) = self
             .post_json(
                 &format!("files/{file_uuid}/summary/push"),
                 &json!({ "event": event }),
                 Duration::from_secs(2),
             )
-            .await;
+            .await
+        {
+            tracing::warn!(file_uuid, %error, "summary event was not delivered");
+        }
     }
 
     pub(super) async fn post_log(&self, uid: u32, action: &str, path: &str, status: i32, detail: &str) {

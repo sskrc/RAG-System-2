@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,8 +31,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 24 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 89 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 95 | 小さな不具合 |
+| medium | 87 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 94 | 小さな不具合 |
 
 severity の基準:
 
@@ -364,7 +364,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (89 件)
+## medium (87 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -577,12 +577,6 @@ configure_lxd_data_mount は RAG_DATA_DIR が空だと、既存の rag-data デ�
 unpack_repo は `rm -rf /opt/rag-system` のあと tar を展開する (1710-1712)。アーカイブからは dist と target が除外されている (1064-1065)。
 
 **補足 (再検証)**: target (cargo のビルド成果物) も消えるので、バックエンドも毎回 release のフルビルドになる。
-
-### PA-169. fp16 推論失敗時の fp32 再試行がモデルを読み直さず、同じ fp16 モデルでもう一度失敗する (フォールバックが機能しない)
-
-場所: [face_worker.py:656](../../../../apps/ai-worker/face_worker.py#L656)
-
-encode_images / encode_texts は推論中の例外が is_cuda_fp16_fallback_error に当たると self._load_embedding_model(force_fp32=True) を呼んでから precision_retry_done = True で再試行する。しかし _load_embedding_model の先頭は `if self.embedding_model is not None and signature == self.embedding_signature: return` で、force_fp32 を見ていない。
 
 ### PA-171. ギャラリータブがセッション Cookie を HttpOnly / Secure なしで WebView に注入し直すため、Web UI 上の JS から rag_session が読める
 
@@ -930,15 +924,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **再検証 (2026-09-26)**: 重くなるのは、多数のモデルのそれぞれに CONECT が付く珍しいファイルか細工したファイルだけ。CONECT が末尾に 1 回なら 1 万モデルでも 0.8 秒で開く (30 原子 × 1000 モデル・CONECT 3 万行で 3.4 秒)。普通のファイルで固まるものではないので medium に下げた。あわせて正しさの問題もある: 全モデルが他のモデルの CONECT 行も数えるので、serial が重なると同じ結合が M 回数えられ、結合次数が上限の 3 に張り付く。
 
-### PA-143. メディアメタデータのデバウンスに上限が無く、イベントが 2 秒未満の間隔で続く限り 1 件も処理されない (再検証で low → medium)
-
-場所: [media_metadata_event_worker.rs:80](../../../../apps/backend-rs/src/workers/media_metadata_event_worker.rs#L80)
-
-ループはイベントを受けるたびにデバウンスの期限を now+2s に延ばし、上限時間を持たない。デバウンスは inode ごとではなく全体で 1 本で、ファイル種別で絞る前のイベント (FileCreated / Modified / Renamed の全部) で延びる。そのため FS 全体のどこかで 2 秒未満の間隔の書き込みが続く限り (大量コピー、SMB クライアントの同期、追記され続けるファイル)、全メディアの EXIF 抽出と「上書きされたメディアの古い文字起こし・キャプションの破棄」(125-160 行) が 1 件も進まない。後者が遅れると、PA-35 型の古い派生物が新しいものとして再利用される窓が広がる。
-
-**再検証 (2026-09-26)**: 無関係な書き込みで無期限に止まり、上書きを検知したときの掃除も止まるので medium に上げた。
-
-
 ### PA-314. セットアップは既にある Rust を上げないので、依存が求める rustc (今は 1.93) より古いホストでは、再セットアップでバックエンドのビルドが失敗する
 
 場所: [async-setup.sh:1677](../../../../async-setup.sh#L1677)
@@ -947,7 +932,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (95 件)
+## low (94 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -996,7 +981,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-254 | [photo_index_worker.rs:917](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L917) | 写真索引の顔検出用の動画フレーム抽出 (ffprobe + ffmpeg × 最大 N 枚) が media_jobs の優先度ゲートを通らず、タイムアウトも無い |
 | PA-255 | [PeopleWorkspace.tsx:130](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx#L130) | 共有ギャラリーの写真モードが公開ルートの無い API (person-groups / preview/regenerate) を呼び、『Request failed with status code 404』を出す |
 | PA-256 | [shares.rs:2816](../../../../apps/backend-rs/src/api/shares.rs#L2816) | 共有ギャラリーの写真検索は match_frame_ms を落とすため、動画のヒット時刻バッジとその位置からの再生が効かない |
-| PA-257 | [ingestion.rs:245](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L245) | 空ファイルの索引完了イベントは summary を持たず、/summary/push の SummaryEvent デシリアライズで 422 になって画面に届かない |
 | PA-258 | [SharedView.tsx:357](../../../../apps/frontend-web/src/pages/SharedView.tsx#L357) | 共有リンクのアップロードは失敗を catch しないため、同名ファイル (409) や書き込み拒否で何も表示されずに止まる |
 | PA-259 | [PublishSection.tsx:115](../../../../apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L115) | 公開ページの slug は # ? % などを許すのに、フロントはエンコードせずに URL と DELETE パスへ埋め込むため、そのページは開けず取り消しもできない — **再検証**: slug に # や ? があると、DELETE が別の slug (`a#b` → `a`) に届き、そのページを消せてしまう。 |
 | PA-260 | [Dashboard.tsx:315](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L315) | 公開ページ・共有リンクの「コピー」ボタンが navigator.clipboard を直接呼び、平文 HTTP では何もコピーせずにチェックマークだけ出す |

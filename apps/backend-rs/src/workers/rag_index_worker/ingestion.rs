@@ -229,14 +229,7 @@ pub(super) async fn finalize_units(
         )
         .await;
         backend
-            .push_summary_event(
-                file_uuid,
-                json!({
-                    "status": "completed",
-                    "stage": stage,
-                    "message": "No indexable content (empty file)",
-                }),
-            )
+            .push_summary_event(file_uuid, empty_file_completed_event(stage))
             .await;
         return true;
     }
@@ -510,12 +503,16 @@ pub(super) async fn finalize_units(
         final_summary = "Indexed.".to_string();
     }
 
+    // Trimmed for the event: it is every unit's summary joined, which for a
+    // file at the chunk limit is about a megabyte, cloned to every receiver
+    // of the event bus. The only reader, the sidebar, uses the status and
+    // fetches the summary itself (PA-317).
     backend
         .push_summary_event(
             file_uuid,
             json!({
                 "status": "completed",
-                "summary": final_summary,
+                "summary": trim_for_payload(&final_summary, 1000),
                 "units": units.len(),
             }),
         )
@@ -1346,4 +1343,16 @@ pub(super) async fn build_media_modality(
         }
     };
     Some(ModalityOutcome { units, stage })
+}
+
+/// The `completed` event for a file with nothing to index. `summary` is
+/// required by the event's schema: without it the push was rejected (422)
+/// and the sidebar never left "indexing" (PA-257).
+pub(super) fn empty_file_completed_event(stage: &str) -> Value {
+    json!({
+        "status": "completed",
+        "stage": stage,
+        "message": "No indexable content (empty file)",
+        "summary": "",
+    })
 }
