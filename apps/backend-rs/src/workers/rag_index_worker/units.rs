@@ -951,6 +951,30 @@ pub(super) async fn reusable_transcription(
     crate::common::transcription::transcription_from_stored(&payload)
 }
 
+/// The file's text subtitle track as a transcript, read by the backend from
+/// the stored blob (PA-92). `None` when it has none, when the blob is not on
+/// the backend's disk, or on any error: whisper (if on) does the work then.
+///
+/// Asked of the backend so that finding out costs a probe there instead of
+/// downloading the whole video here. The timeout covers the media-job gate
+/// the backend waits on before its ffmpeg runs, plus the remux itself.
+pub(super) async fn stored_subtitles(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Option<TranscriptionResult> {
+    let payload = match backend
+        .get_json_with_timeout(&format!("files/{file_uuid}/subtitles"), Duration::from_secs(300))
+        .await
+    {
+        Ok(payload) => payload?,
+        Err(error) => {
+            tracing::debug!(file_uuid, %error, "could not read the subtitle track");
+            return None;
+        }
+    };
+    serde_json::from_value(payload).ok()
+}
+
 /// The frame captions already in the RDB, when they still describe this
 /// file's current content (remaining.md 5).
 ///

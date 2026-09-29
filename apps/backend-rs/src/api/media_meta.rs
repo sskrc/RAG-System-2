@@ -373,6 +373,33 @@ pub async fn get_fresh_image_caption(
     }
 }
 
+/// GET .../subtitles — the file's text subtitle track as a transcript, read
+/// from the stored blob (PA-92). 204 when it has none, or when the blob is
+/// not on this node's disk (the index worker then transcribes, or goes
+/// without while whisper is off).
+///
+/// Answered here rather than in the index worker so that a video is not
+/// downloaded just to find out that it carries no subtitles.
+pub async fn get_subtitles(
+    visible: VisibleInode,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let Some(local_path) = state
+        .storage
+        .get_read_path(&uuid)
+        .or_else(|| state.metadata.get_local_path(visible.inode.id))
+    else {
+        return (StatusCode::NO_CONTENT, "").into_response();
+    };
+    // Its ffmpeg runs are index work, behind conversions and previews.
+    let _permit = crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index).await;
+    match crate::common::subtitles::transcription_from_subtitles(&local_path, &visible.inode.name).await {
+        Some(transcription) => (StatusCode::OK, Json(transcription)).into_response(),
+        None => (StatusCode::NO_CONTENT, "").into_response(),
+    }
+}
+
 /// POST .../metadata/image-caption — store the caption the vision model
 /// produced for a still image, stamped with the content it describes.
 pub async fn post_image_caption(
@@ -613,6 +640,51 @@ pub async fn search_media_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-92: the index asks the backend for a video's subtitle track, read
+    /// from the stored blob; a file without one answers 204.
+    #[tokio::test]
+    async fn a_stored_video_with_a_subtitle_track_answers_with_its_words() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let scratch = pool.join("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let srt = scratch.join("cues.srt");
+        std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:01,500\nhello from the subtitle track\n\n").unwrap();
+        let make = |uuid: &str, with_subtitles: bool| {
+            let target = state.storage.allocate_write_paths(uuid).remove(0);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            let mut command = std::process::Command::new("ffmpeg");
+            command.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=d=2"]);
+            if with_subtitles {
+                command.arg("-i").arg(&srt).args(["-c:s", "srt"]);
+            }
+            command.args(["-c:a", "pcm_s16le", "-f", "matroska"]).arg(&target);
+            assert!(command.status().unwrap().success());
+        };
+        make("with-subs", true);
+        make("no-subs", false);
+
+        let ask = |uuid: &'static str| {
+            let state = state.clone();
+            async move {
+                let mut inode = crate::api::test_support::make_inode(10, 1, "clip.mkv", crate::common::inode::FileKind::File, 1000);
+                inode.file_uuid = Some(uuid.to_string());
+                let visible = VisibleInode { uid: 0, inode: Arc::new(inode) };
+                get_subtitles(visible, Path(uuid.to_string()), State(state)).await.into_response()
+            }
+        };
+        let response = ask("with-subs").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let transcription: crate::common::transcription::TranscriptionResult =
+            serde_json::from_slice(&body).unwrap();
+        assert_eq!(transcription.provider, "subtitles");
+        assert!(transcription.text.contains("hello from the subtitle track"), "{}", transcription.text);
+        assert_eq!(ask("no-subs").await.status(), StatusCode::NO_CONTENT);
+        // Not on this node's disk: nothing to read, and no error either.
+        assert_eq!(ask("elsewhere").await.status(), StatusCode::NO_CONTENT);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 
     #[test]
     fn post_merges_rich_metadata_without_clobbering_existing_keys() {

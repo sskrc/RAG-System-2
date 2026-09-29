@@ -426,6 +426,10 @@ pub async fn start_api_server(
             get(media_meta::get_fresh_image_caption),
         )
         .route(
+            "/api/v1/internal/files/:uuid/subtitles",
+            get(media_meta::get_subtitles),
+        )
+        .route(
             "/api/v1/internal/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )

@@ -97,9 +97,17 @@ impl BackendClient {
     }
 
     pub(super) async fn get_json(&self, path: &str) -> Result<Option<Value>, String> {
+        self.get_json_with_timeout(path, Duration::from_secs(30)).await
+    }
+
+    pub(super) async fn get_json_with_timeout(
+        &self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<Value>, String> {
         let response = self
             .request(reqwest::Method::GET, path)
-            .timeout(Duration::from_secs(30))
+            .timeout(timeout)
             .send()
             .await
             .map_err(|error| error.to_string())?;

@@ -183,3 +183,20 @@ OCR は再利用していない。OCR の結果は指紋つきで保存する場
   - `truncated: indexed the first 4194303 bytes of the file` (4 MiB から切れた 1 バイトを落とした) で 957 ユニットになり、957 点が Qdrant に入った (256 点ずつ 4 回)。
   - 2 行に書き換えると 2 ユニットになり、Qdrant のそのファイルの点も 2 点になった (古い 955 点は消えた)。
   - フォルダを消すと点は 0 点。チャンクの上限 (2000) は、実機では埋め込みが 5 分かかるので単体テストだけで見ている。
+
+## PA-92 (medium): 字幕トラックからの文字起こしが、ふつうの経路では一度も動かなかった
+
+subtitles.rs と前の prs には「字幕があれば whisper を回さず、whisper が off でも字幕は読む」とあった。しかし字幕を読むのは Phase 2 (子なしの inline) で、子の文字起こしが無く、動画をダウンロードしてあるときだけだった。子を出すふつうの経路では、whisper の子が必ず whisper を回し、whisper が off なら子も出ず、字幕はどちらでも読まれなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `GET /api/v1/internal/files/:uuid/subtitles`: 保存されている blob から最初のテキスト字幕を文字起こしの形で返す (無い・このノードのディスクに無いときは 204)。ffmpeg はメディアジョブのゲートの Index の枠で走る | `api/media_meta.rs`、`api/mod.rs` |
+| whisper の子は、保存済みの文字起こしの次に、動画ならこれを聞く (`stored_subtitles`、ゲート待ちも含めて 300 秒まで)。あれば `provider=subtitles` の文字起こしを返し、ダウンロードも whisper もしない | `workers/rag_index_worker/whisper.rs`、`units.rs`、`backend.rs` (`get_json_with_timeout`) |
+| Phase 1 は whisper が off でも動画には whisper の子を出す。子は字幕が無ければ今までどおり `{"disabled": true}` で終わる。字幕があるかを確かめるために動画を tmpfs にダウンロードしないよう、バックエンドに聞く形にした | `workers/rag_index_worker/mod.rs` |
+
+音声ファイル (字幕トラックを持つことはまず無い) は今までどおり、whisper が off なら子を出さない。子なしの inline の経路は、ダウンロード済みの一時ファイルから字幕を読むまま。
+
+### 確認
+
+- `cargo test --lib` 654 件 (足したもの 1 件: 字幕トラックのある保存済みの動画は字幕の言葉で 200、無いものとディスクに無いものは 204。テスト用の mkv は ffmpeg で作る)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動、FUSE で `/_pa92/clip.mkv` に 2 キューの SRT 字幕を持つ 4 秒の動画を置いた): whisper の子は `provider=subtitles; text_chars=50; chunks=2` で終わり、whisper は走らず、`media_transcript`・`video_frame_caption`・`metadata` の 3 点で `ok`。確かめたあとフォルダは消した。whisper が off のときの動きは、共有の dev の設定を変えていないので実機では見ていない。

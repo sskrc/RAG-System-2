@@ -381,11 +381,11 @@ async fn coordinate_or_finalize(
                             frame_extra["media"] = json!("video");
                             children.push(child_task(task, "ollama", frame_extra));
                         }
-                        if remote_flags.whisper_transcription_enabled {
-                            let mut whisper_extra = extra.clone();
-                            whisper_extra["media"] = json!("video");
-                            children.push(child_task(task, "whisper", whisper_extra));
-                        }
+                        // Even with whisper off: the child still reads a
+                        // subtitle track, which needs no model (PA-92).
+                        let mut whisper_extra = extra.clone();
+                        whisper_extra["media"] = json!("video");
+                        children.push(child_task(task, "whisper", whisper_extra));
                     }
                     Some("audio") if remote_flags.whisper_transcription_enabled => {
                         let mut whisper_extra = extra.clone();

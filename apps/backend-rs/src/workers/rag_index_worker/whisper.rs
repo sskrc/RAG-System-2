@@ -907,9 +907,39 @@ pub(super) async fn process_whisper_batch(
             }
             continue;
         }
+        // A video that already carries its words needs no model: its
+        // subtitle track is read where the blob is stored, with no download
+        // — even with whisper off, since a remux is not ASR (PA-92).
+        let whisper_off = !remote_flags.whisper_transcription_enabled;
+        if task.payload.get("media").and_then(Value::as_str) == Some("video") {
+            if let Some(found) = stored_subtitles(backend, &file_uuid).await {
+                log_index_event(
+                    backend,
+                    "TRANSCRIBE",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    path.as_deref(),
+                    Some(&task.id),
+                    Some("transcribe"),
+                    0,
+                    Some(&format!(
+                        "provider=subtitles; language={}; text_chars={}; chunks={}",
+                        found.language,
+                        found.text.chars().count(),
+                        found.chunks.len()
+                    )),
+                )
+                .await;
+                let result = json!({"transcription": found});
+                if let Err(error) = complete_child_for(backend, task, &result).await {
+                    tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
+                }
+                continue;
+            }
+        }
         // Switched off after this child was queued: no download, no whisper
         // (PA-140). Not a failure, so the file is not `partial`.
-        if !remote_flags.whisper_transcription_enabled {
+        if whisper_off {
             if let Err(error) = complete_child_for(backend, task, &json!({"disabled": true})).await {
                 tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
             }
