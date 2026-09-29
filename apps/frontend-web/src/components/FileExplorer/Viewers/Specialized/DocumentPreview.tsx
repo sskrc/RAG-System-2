@@ -29,7 +29,12 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
 
         const buildIframeUrl = async () => {
             const collaboraUrl = window.location.origin;
-            const wopiIdentifier = shareToken ? `share_${shareToken}` : fileUuid;
+            // On a share, the identifier names the file as well (PA-81): the
+            // share alone resolved to its folder, so no Office file inside a
+            // shared folder opened. A file share names its own file the same way.
+            const wopiIdentifier = shareToken
+                ? (fileUuid ? `share_${shareToken}_${fileUuid}` : `share_${shareToken}`)
+                : fileUuid;
             // Prefer the backend-provided WOPISrc (a fixed internal callback
             // URL) so Collabora never depends on the public host name; fall
             // back to our own origin when none is configured.
@@ -53,7 +58,9 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 // without the endpoint accept the bare share token for
                 // password-less shares.
                 try {
-                    const response = await apiFetch(api.public(`shares/${encodeURIComponent(shareToken)}/wopi-token`), {
+                    const tokenPath = `shares/${encodeURIComponent(shareToken)}/wopi-token`
+                        + (fileUuid ? `?uuid=${encodeURIComponent(fileUuid)}` : '');
+                    const response = await apiFetch(api.public(tokenPath), {
                         credentials: 'include',
                     });
                     const data = await response.json();

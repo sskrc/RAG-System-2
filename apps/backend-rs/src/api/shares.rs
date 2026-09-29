@@ -1200,7 +1200,7 @@ fn ensure_under_share_root(
     Err(missing())
 }
 
-fn resolve_shared_inode_by_uuid(
+pub(crate) fn resolve_shared_inode_by_uuid(
     state: &Arc<ApiState>,
     root_inode: Arc<crate::common::inode::Inode>,
     query_uuid: &str,

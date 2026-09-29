@@ -14,8 +14,26 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_util::io::ReaderStream;
 
-/// WOPI file identifiers for public shares are `share_<share token>`.
+/// WOPI file identifiers for public shares: `share_<share token>` for a file
+/// share, `share_<share token>_<file uuid>` for a file inside a folder share.
 const SHARE_IDENTIFIER_PREFIX: &str = "share_";
+
+/// The share token and, for a file inside a folder share, the file's uuid
+/// (PA-81). Tokens are hex (`Uuid::simple`), so the first `_` ends the token.
+fn parse_share_identifier(identifier: &str) -> Option<(&str, Option<&str>)> {
+    let rest = identifier.strip_prefix(SHARE_IDENTIFIER_PREFIX)?;
+    Some(match rest.split_once('_') {
+        Some((token, file_uuid)) => (token, Some(file_uuid)),
+        None => (rest, None),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct ShareWopiTokenQuery {
+    /// The file inside a folder share to open. Without it the token is for
+    /// the share itself (a file share).
+    pub uuid: Option<String>,
+}
 /// `sub` claim used in tokens issued for shares (which have no host uid).
 const SHARE_TOKEN_SUBJECT: &str = "share";
 const DEFAULT_WOPI_TOKEN_TTL_SECS: usize = 8 * 60 * 60;
@@ -197,14 +215,27 @@ pub async fn issue_wopi_token(
 pub async fn issue_share_wopi_token(
     headers: HeaderMap,
     Path(token): Path<String>,
+    Query(query): Query<ShareWopiTokenQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if let Err((status, message)) =
-        crate::api::shares::load_public_share(&state, &token, Some(&headers))
-    {
-        return (status, message).into_response();
-    }
-    let identifier = format!("{SHARE_IDENTIFIER_PREFIX}{token}");
+    let (share, root) = match crate::api::shares::load_public_share(&state, &token, Some(&headers)) {
+        Ok(loaded) => loaded,
+        Err((status, message)) => return (status, message).into_response(),
+    };
+    // A file inside a folder share (PA-81): the identifier used to be the
+    // share alone, which always resolved to the folder, so no Office file in a
+    // shared folder opened. It names the file now, checked to be in the share.
+    let identifier = match query.uuid.as_deref().map(str::trim).filter(|uuid| !uuid.is_empty()) {
+        Some(file_uuid) => {
+            if let Err((status, message)) =
+                crate::api::shares::resolve_shared_inode_by_uuid(&state, root, file_uuid, share.created_by)
+            {
+                return (status, message).into_response();
+            }
+            format!("{SHARE_IDENTIFIER_PREFIX}{token}_{file_uuid}")
+        }
+        None => format!("{SHARE_IDENTIFIER_PREFIX}{token}"),
+    };
     match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier) {
         Ok(response) => AxumJson(response).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
@@ -231,7 +262,7 @@ async fn resolve_target(
     identifier: &str,
     access_token: Option<&str>,
 ) -> Result<ResolvedTarget, (StatusCode, String)> {
-    if let Some(share_token) = identifier.strip_prefix(SHARE_IDENTIFIER_PREFIX) {
+    if let Some((share_token, file_uuid)) = parse_share_identifier(identifier) {
         let authorised_by_jwt = decode_wopi_claims(state, access_token, identifier)
             .is_ok_and(|claims| claims.sub == SHARE_TOKEN_SUBJECT);
         if !authorised_by_jwt {
@@ -250,8 +281,22 @@ async fn resolve_target(
                 return Err((StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()));
             }
         }
-        let (file_uuid, inode) =
-            crate::api::shares::verify_and_get_inode_uuid(state, share_token, None, None).await?;
+        let (file_uuid, inode) = match file_uuid {
+            Some(file_uuid) => {
+                let (share, root) = crate::api::shares::load_public_share(state, share_token, None)?;
+                let inode = crate::api::shares::resolve_shared_inode_by_uuid(
+                    state,
+                    root,
+                    file_uuid,
+                    share.created_by,
+                )?;
+                if inode.kind == crate::common::inode::FileKind::Directory {
+                    return Err((StatusCode::BAD_REQUEST, "Item is a directory".to_string()));
+                }
+                (file_uuid.to_string(), (*inode).clone())
+            }
+            None => crate::api::shares::verify_and_get_inode_uuid(state, share_token, None, None).await?,
+        };
         return Ok(ResolvedTarget {
             file_uuid,
             inode,
@@ -415,5 +460,71 @@ pub async fn put_file(
         }
         Ok(None) => (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    #[test]
+    fn a_share_identifier_names_the_file_inside_it() {
+        assert_eq!(parse_share_identifier("share_abc123"), Some(("abc123", None)));
+        assert_eq!(parse_share_identifier("share_abc123_uuid-3"), Some(("abc123", Some("uuid-3"))));
+        assert_eq!(parse_share_identifier("uuid-3"), None);
+    }
+
+    /// PA-81: a document in a shared folder opens in Collabora; one outside
+    /// the folder does not, whatever the identifier says.
+    #[tokio::test]
+    async fn an_office_file_in_a_folder_share_resolves_and_one_outside_does_not() {
+        let state = test_state();
+        for (id, parent, name, kind) in [
+            (2u64, ROOT_INODE, "shared", FileKind::Directory),
+            (3, 2, "report.docx", FileKind::File),
+            (4, ROOT_INODE, "private.docx", FileKind::File),
+        ] {
+            state.metadata.save_inode(Arc::new(make_inode(id, parent, name, kind, 1000))).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        let token = "0123456789abcdef0123456789abcdef";
+        state
+            .metadata
+            .create_share(crate::common::metadata::Share {
+                token: token.to_string(),
+                inode_id: Some(2),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+        let jwt_for = |identifier: &str| {
+            issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.to_string())
+                .unwrap()
+                .access_token
+        };
+
+        let inside = format!("share_{token}_uuid-3");
+        let target = resolve_target(&state, &inside, Some(&jwt_for(&inside))).await.unwrap();
+        assert_eq!((target.file_uuid.as_str(), target.inode.id, target.uid), ("uuid-3", 3, None));
+
+        let outside = format!("share_{token}_uuid-4");
+        assert!(resolve_target(&state, &outside, Some(&jwt_for(&outside))).await.is_err());
+
+        // A token issued for one file does not open another.
+        assert_eq!(
+            resolve_target(&state, &inside, Some(&jwt_for(&outside))).await.err().unwrap().0,
+            StatusCode::UNAUTHORIZED
+        );
+        // The folder itself is not a document.
+        let root = format!("share_{token}");
+        assert!(resolve_target(&state, &root, Some(&jwt_for(&root))).await.is_err());
     }
 }
