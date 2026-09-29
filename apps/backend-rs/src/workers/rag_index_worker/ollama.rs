@@ -749,7 +749,7 @@ pub(super) async fn process_ollama_batch(
                 "selection_warnings": caption_selection.warnings,
             })
         };
-        if let Err(error) = backend.complete_child(&task.id, &result).await {
+        if let Err(error) = complete_child_for(backend, task, &result).await {
             tracing::error!(task_id = task.id, %error, "RAG index worker failed to report an ollama result");
         }
     }

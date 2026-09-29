@@ -142,6 +142,11 @@ impl TaskQueueStore {
                 EnqueueOutcome::RerunRequested
             }
             Some(_) => {
+                // Revived: it starts from phase 1 (PA-97).
+                tx.execute(
+                    "DELETE FROM task_results WHERE parent_id = ?1",
+                    params![task.id],
+                )?;
                 tx.execute(
                     "UPDATE task_queue SET queue = ?2, task_type = ?3, payload = ?4,
                             status = 'pending', attempts = 0, claimed_by = NULL,
@@ -554,6 +559,15 @@ impl TaskQueueStore {
                 params![task_id, now, error_message],
             )?;
         }
+        // A parent parked as failed drops its children's results: revived or
+        // enqueued again, it would otherwise finalize with them, results of
+        // content that may since have changed (PA-97). A retry keeps them
+        // (the same run goes on).
+        conn.execute(
+            "DELETE FROM task_results WHERE parent_id = ?1
+               AND EXISTS (SELECT 1 FROM task_queue WHERE id = ?1 AND status = 'failed')",
+            params![task_id],
+        )?;
         Ok(())
     }
 
@@ -997,6 +1011,13 @@ impl TaskQueueStore {
     fn prune_failed(&self) -> Result<(), rusqlite::Error> {
         let cutoff = now_epoch() - FAILED_TASK_TTL_SECONDS;
         let conn = self.writer();
+        // Their children's results go too: nothing will finalize them.
+        conn.execute(
+            "DELETE FROM task_results WHERE parent_id IN (
+                 SELECT id FROM task_queue WHERE status = 'failed' AND updated_at < ?1
+             )",
+            params![cutoff],
+        )?;
         conn.execute(
             "DELETE FROM task_queue WHERE status = 'failed' AND updated_at < ?1",
             params![cutoff],
@@ -1309,6 +1330,30 @@ mod tests {
         // Completing the parent cleans up its results.
         store.complete(&reactivated.id).unwrap();
         assert!(store.child_results("parent").unwrap().is_empty());
+    }
+
+    /// PA-97: a parent that ends as failed keeps none of its children's
+    /// results, so reviving it starts over from phase 1.
+    #[test]
+    fn a_failed_parent_keeps_no_child_results() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let parents = ["tasks:rag_index".to_string()];
+        store.enqueue("tasks:rag_index", &make_task("rag:a", "rag_index")).unwrap();
+        let parent = store.claim(&parents, "w", 60).unwrap().unwrap();
+        store
+            .spawn_children(&parent.id, &[("tasks:ollama".to_string(), make_task("rag:a-ollama", "ollama"))])
+            .unwrap();
+        store.complete_child("rag:a-ollama", r#"{"caption_text":"old"}"#).unwrap();
+        let again = store.claim(&parents, "w", 60).unwrap().unwrap();
+        assert_eq!(store.child_results(&again.id).unwrap().len(), 1);
+
+        store.fail(&again.id, "embedding server down", false).unwrap();
+        assert!(store.child_results("rag:a").unwrap().is_empty());
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:rag_index", &make_task("rag:a", "rag_index")).unwrap(),
+            EnqueueOutcome::Revived
+        );
+        assert!(store.child_results("rag:a").unwrap().is_empty());
     }
 
     /// PA-62: a parent waiting for its phase 2 that is enqueued again drops

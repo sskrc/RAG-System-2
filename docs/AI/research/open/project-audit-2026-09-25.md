@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 26 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 94 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 25 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 93 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 95 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (26 件)
+## high (25 件)
 
 ### PA-12. SQLite プレビューで再帰 CTE のビューを読ませると tokio ワーカーが永久に止まる (共有リンクからも可)
 
@@ -237,14 +237,6 @@ GoogleDriveBackend::from_config は、起動時にトークンを更新して ro
 **起きること**: gdrive バックエンドを設定済みで、OAuth クライアントが Google 側で『テスト』公開ステータスのまま (refresh token が 7 日で失効する)、あるいは起動時にネットワークや DNS がまだ上がっていない → access_token() の更新が失敗 → from_config が Err → exit(1)。systemd が再起動しても毎回落ち、NAS 全体が使えなくなる。
 
 **補足**: gdrive バックエンドを設定した構成だけ。原因が永続的だと Restart=always と組み合わさって 5 秒ごとの再起動ループになる。
-
-### PA-35. 子タスク経由の索引で指紋を Phase 2 開始時に取るため、書き込み途中の内容が「最新」と刻まれ、rerun で作り直した正しい結果を SKIP が捨てる
-
-場所: [ingestion.rs:89](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L89)
-
-画像・音声・動画は、Phase 1 で子タスク (ollama / yomitoku / whisper) が先にファイルを読みます。ところが complete_task に添える (size, mtime_ns) は、Phase 2 の process_ingestion 冒頭で resolve_virtual_metadata を呼んだ時点の値です。つまり「バイトを読んだ時刻」と「指紋を取った時刻」がずれています。そのずれの間に書き込みが終わると、古い (または途中までの) 内容から作った文字起こし・キャプション・フレームキャプションが、新しい内容の指紋で rag_index_state=ok と刻まれます。RDB 側も post_transcription / post_frame_captions / post_image_caption がその時点の inode 指紋で保存します。書き込みの FileModified で rerun=1 が立つので、complete() は行を pending に戻し、Phase 1 が子タスクを出し直して正しい内容で GPU 段をもう一度回します。しかし Phase 2 の `already_current && !force` が真になって SKIP し、正しい結果を捨てます。
-
-**起きること**: SMB/FUSE で 100MB の MP3 (または MKV/WebM) をコピーする。create 時の FileCreated で待機中のワーカーがすぐ claim し、whisper 子タスクが途中までのファイルを文字起こしする (数十秒〜数分)。その間にコピーが終わり、release の FileModified で rerun=1 が立つ。子タスク完了後の Phase 2 は完成後の size/mtime を読むので、途中までの文字起こしが完成版の指紋付きで Qdrant と media_transcriptions に入り ok と記録される。rerun で whisper がファイル全体を文字起こしし直しても Phase 2 で SKIP され、索引は冒頭の一部だけのまま固定される。RDB の文字起こしも fresh 扱いなので、以後の再索引でも再利用され直らない。
 
 ### PA-37. Qdrant への upsert を全ポイント 1 リクエストで送り、しかも先に全削除するため、1,000〜1,700 ユニットを超えるファイルは恒常的に失敗し既存ベクトルも失う
 
@@ -380,7 +372,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (94 件)
+## medium (93 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -521,12 +513,6 @@ subtitles.rs と prs の記録では「字幕があれば whisper を回さず�
 download_to_temp は temp_dir に rag-index-<uuid>.<ext> を作ってから、ボディをストリームで書き込みます。途中でチャンクの受信エラーや write_all の失敗 (ENOSPC など) が起きると、`?` で早期 return するだけでファイルを消しません。
 
 **再検証 (2026-09-26)**: 「大きな動画では毎回」は前提が強い。ループバックなら 300 秒で数十 GB 読めるので、毎回漏れるのは遅いストレージや別ノード越しの場合。現実的な引き金は ENOSPC: /tmp が tmpfs (PA-103) なので、tmpfs より大きい動画で書き込みが失敗し、書きかけのファイルが tmpfs を埋めたまま残る。rag-index-worker.service は PrivateTmp=yes (async-setup.sh:3265) なので、サービスを再起動すれば消える。それまでは RAM を占有する。
-
-### PA-97. failed になった親タスクの task_results が残り、復活や同じ id での再投入のときに古い子タスク結果で finalize する
-
-場所: [mod.rs:203](../../../../apps/backend-rs/src/workers/rag_index_worker/mod.rs#L203)
-
-coordinate_or_finalize は task_results に行があるかどうかだけで Phase 2 と判断します。ところが task_results を消すのは complete() と spawn_children() だけです。
 
 ### PA-98. ミラー同期が、マウントされていないプールへ全 blob をコピーしてルート FS を埋める (検証で high → medium)
 

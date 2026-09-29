@@ -122,3 +122,19 @@ Phase 2 は常駐の埋め込みサーバーだけで済むはずだが、whispe
 
 - `cargo test --lib` 645 件 (足したもの 2 件: skipped の ack は何も記録せず、partial は partial、ほかは ok で記録する / `ai_processing_enabled()` は保存した値にすぐ追いつき、何も無ければ無効)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 起動のログで、RAG のイベントワーカーは `indexing="enabled"`、reconcile は `started first_pass_secs=120 interval_secs=1800` (今までどおり)。共有の dev の設定は切り替えていないので、無効にしたときの動きは単体テストだけで見ている。
+
+## PA-35 (high)・PA-97 (medium): 子タスクが読んだ内容と指紋がずれ、古い子の結果で仕上げる
+
+- PA-35: 画像・音声・動画は、Phase 1 の子 (ollama / yomitoku / whisper) が先にファイルを読むのに、ack に添える指紋は Phase 2 の始めに取っていた。子が読んでいる間に書き込みが終わると、途中までの内容から作った文字起こし・キャプションが、完成後の指紋で `ok` と刻まれた。書き込みの rerun で子が正しい内容を読み直しても、Phase 2 は「今のものとして索引済み」で SKIP して捨てた。
+- PA-97: `task_results` を消すのは `complete()` と `spawn_children()` だけで、failed になった親の子の結果は残った。復活や同じ id での再投入で、古い子の結果のまま仕上げた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| Phase 1 は、子の payload に子が読む内容の指紋 (`analyzed_fingerprint`: size・mtime_ns) を載せる。子は結果にそれを写して返す (`complete_child_for`、5 か所) | `workers/rag_index_worker/mod.rs`、`ollama.rs`、`ocr.rs`、`whisper.rs` |
+| Phase 2 は子の結果の指紋 (`PrecomputedMedia.analyzed_fingerprint`) を今のファイルと比べ、違えば何も保存も ack もせず、Phase 1 として子を出し直す (出し直しで古い結果は消える)。合っていれば今までどおり仕上げる。子が読んだ内容と今の内容が同じなので、その時点の指紋での保存と ack は正しい | `workers/rag_index_worker/mod.rs` |
+| 親が failed になったら、その子の結果を消す (`fail()` の requeue で使い切ったときと requeue なしのとき)。復活 (failed などの行への enqueue) と、古い failed の掃除 (`prune_failed`) でも消す。再試行 (まだ pending に戻るとき) は同じ実行の続きなので残す | `stores/task_queue_store.rs` |
+
+### 確認
+
+- `cargo test --lib` 646 件 (足したもの 1 件: failed になった親の子の結果は消え、復活しても空から始まる。ほかに、Phase 2 の組み立てが子の結果の指紋を拾うことを PA-95 のテストに足した)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa35/note.jpg` (benchmarks/OCR.jpg の写し) を置くと、子 (キャプション・OCR) を経て `rag_index_state` が `ok`・指紋はファイルと一致・残るタスクは 0。確かめたあとフォルダは消した。子が読んでいる間に書き換わる場合は実機では起こしていない。

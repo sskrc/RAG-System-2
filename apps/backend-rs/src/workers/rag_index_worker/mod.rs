@@ -98,6 +98,13 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
         }
     };
     for (kind, result) in results {
+        if let Some(fingerprint) = result.get("analyzed_fingerprint") {
+            let size = fingerprint.get("size").and_then(Value::as_u64);
+            let mtime_ns = fingerprint.get("mtime_ns").and_then(Value::as_i64);
+            if let (Some(size), Some(mtime_ns)) = (size, mtime_ns) {
+                pre.analyzed_fingerprint = Some((size, mtime_ns));
+            }
+        }
         // A child that gave up (out of attempts) reports `error`; a caption
         // whose model call failed says so itself (PA-95).
         if let Some(error) = result.get("error").and_then(Value::as_str) {
@@ -258,8 +265,25 @@ async fn coordinate_or_finalize(
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
-    if !results.is_empty() {
-        let pre = precomputed_from_results(results);
+    let mut pre = (!results.is_empty()).then(|| precomputed_from_results(results));
+    // The children read bytes the file no longer has (it was written while
+    // they ran): nothing of theirs is persisted or acked as current; phase 1
+    // below spawns them again for the new content (PA-35).
+    if let (Some(analyzed), Some(file_uuid)) = (
+        pre.as_ref().and_then(|pre| pre.analyzed_fingerprint),
+        task.payload.get("uuid").and_then(Value::as_str),
+    ) {
+        if let Ok(Some(live)) = backend.resolve_virtual_metadata(file_uuid).await {
+            if analyzed.1 != 0 && (live.size, live.mtime_ns) != analyzed {
+                tracing::info!(
+                    task_id = task.id,
+                    "RAG index worker: the file changed while its children ran; analysing it again"
+                );
+                pre = None;
+            }
+        }
+    }
+    if let Some(pre) = pre {
         let partial = !pre.failures.is_empty();
         if partial {
             tracing::warn!(
@@ -311,9 +335,12 @@ async fn coordinate_or_finalize(
                 } else {
                     media_kind.as_deref()
                 };
+                // The bytes the children will read are the ones this
+                // fingerprint describes; phase 2 checks it (PA-35).
                 let extra = json!({
                     "filename": resolved.filename,
                     "path": resolved.path,
+                    "analyzed_fingerprint": {"size": resolved.size, "mtime_ns": resolved.mtime_ns},
                 });
                 match kind {
                     Some("image") => {
@@ -398,6 +425,16 @@ async fn coordinate_or_finalize(
             }
         }
     }
+}
+
+/// Report a child's result with the file fingerprint its task was spawned
+/// for, so phase 2 can tell a result of since-overwritten bytes (PA-35).
+async fn complete_child_for(backend: &BackendClient, task: &Task, result: &Value) -> Result<(), String> {
+    let mut result = result.clone();
+    if let (Some(object), Some(fingerprint)) = (result.as_object_mut(), task.payload.get("analyzed_fingerprint")) {
+        object.insert("analyzed_fingerprint".to_string(), fingerprint.clone());
+    }
+    backend.complete_child(&task.id, &result).await
 }
 
 fn child_payload_fields(task: &Task) -> (String, String, Option<String>) {
@@ -1045,6 +1082,13 @@ mod tests {
         // again inline when theirs gave up.
         assert!(pre.from_children);
         assert!(!super::PrecomputedMedia::default().from_children);
+        // PA-35: the fingerprint the children were spawned for comes back
+        // with their results, for phase 2 to compare with the live file.
+        let pre = super::precomputed_from_results(vec![(
+            "whisper".to_string(),
+            json!({"disabled": true, "analyzed_fingerprint": {"size": 42, "mtime_ns": 7}}),
+        )]);
+        assert_eq!(pre.analyzed_fingerprint, Some((42, 7)));
         let pre = super::precomputed_from_results(vec![
             ("ollama".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
             ("yomitoku".to_string(), json!({"text": "hello", "provider": "yomitoku"})),

@@ -902,7 +902,7 @@ pub(super) async fn process_whisper_batch(
             )
             .await;
             let result = json!({"transcription": stored});
-            if let Err(error) = backend.complete_child(&task.id, &result).await {
+            if let Err(error) = complete_child_for(backend, task, &result).await {
                 tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
             }
             continue;
@@ -910,7 +910,7 @@ pub(super) async fn process_whisper_batch(
         // Switched off after this child was queued: no download, no whisper
         // (PA-140). Not a failure, so the file is not `partial`.
         if !remote_flags.whisper_transcription_enabled {
-            if let Err(error) = backend.complete_child(&task.id, &json!({"disabled": true})).await {
+            if let Err(error) = complete_child_for(backend, task, &json!({"disabled": true})).await {
                 tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
             }
             continue;
@@ -986,7 +986,7 @@ pub(super) async fn process_whisper_batch(
             }
             _ => json!({"error": "failed to download media for transcription"}),
         };
-        if let Err(error) = backend.complete_child(&task.id, &result).await {
+        if let Err(error) = complete_child_for(backend, task, &result).await {
             tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
         }
     }
