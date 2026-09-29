@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 203 件 (critical 0 / high 23 / medium 87 / low 93)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 202 件 (critical 0 / high 22 / medium 87 / low 93)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -60,7 +60,7 @@
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
-| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131 済み |
+| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12 済み |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
@@ -233,7 +233,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 
 - [x] ✅ **PA-28** (high・M) create / mknod の unwrap を EIO に替える (VirtualFS 全体の unwrap も洗う)。LocalFS に作成の経路を持たせる本対応は後でよい。 **→ 2026-09-29**: 読み直しは `read_back_created` (無い・読めないは EIO)。VirtualFS の本番コードの unwrap はこの 2 つだけだった。LocalFS の `next_inode` は 0 ではなくエラーを返すので、fs バックエンドの下の FUSE の create / mknod / symlink / mkdir は何も保存する前に EIO になる (作成の経路を持たせる本対応はまだ) ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [x] ✅ **PA-131** (low・S) mknod の通常ファイルにも inline_pattern を入れる。 **→ 2026-09-29**: そのとおり ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
-- [ ] **PA-12** (high・S) SQLite のプレビューを helper に通す (2 秒で中断)。テーブル名は sqlite_master の type='table' と照合する。
+- [x] ✅ **PA-12** (high・S) SQLite のプレビューを helper に通す (2 秒で中断)。テーブル名は sqlite_master の type='table' と照合する。 **→ 2026-09-29**: helper は `with_user_database` (spawn_blocking + 2 秒後に InterruptHandle で中断、中断は 422)。rusqlite に hooks の feature が無いので progress_handler ではなく interrupt にした。表に無い名前 (ビュー) は 404 ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [ ] **PA-13** (high・M) 全体の本文の上限を小さく (1〜16 MiB) し、大きい本文が要るルートだけ上げる。公開ルーターは小さい上限にする。Caddy にも request_body max_size を入れる。
 - [ ] **PA-46** (medium・M) WebDAV の PUT を別のハンドラにし、本文をストリームで一時ファイルへ書く。同じ FS なら rename で取り込む。
 - [ ] **PA-32** (high・M) gdrive の初期化に失敗しても exit せず、同じ位置にオフラインのスタブを入れる (位置を詰めると、他のバックエンドの大域 ino がずれる)。

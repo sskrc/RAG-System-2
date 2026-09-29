@@ -22,3 +22,20 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 658 件 (足したもの 1 件: LocalFS は ino での作成を最初に断る)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa131/node` を `os.mknod(…, S_IFREG)` で作ると、stat は 0 バイト、読むと空、書いて読み直すと `hello`。確かめたあとフォルダは消した。dev には fs バックエンドが無いので、PA-28 の EIO は単体テストだけで見ている。
+
+## PA-12 (high): SQLite のプレビューで止まらないビューを読ませると、tokio のワーカーが永久に止まる
+
+プレビューの 2 つのハンドラは、async の中で rusqlite を同期のまま走らせ、時間の上限も中断も無かった。テーブル名は自由に指定でき、ビューの名前も通った。止まらない再帰 CTE のビューを入れたファイルを読ませると、`SELECT * FROM "v" LIMIT 100` が 1 行も返さずに回り続け、ワーカーを 1 本占有した。共有リンクがあれば未認証でも何度でも叩け、コア数ぶんで API 全体が止まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `with_user_database`: 利用者のファイルを開いて問い合わせるのは spawn_blocking の中で、2 秒 (`USER_DATABASE_BUDGET`) で `InterruptHandle::interrupt` をかける。中断は 422 (「時間がかかりすぎたので止めた」)。rusqlite に hooks の feature を入れていないので、progress_handler ではなく interrupt にした | `api/db.rs` |
+| 読むのは `sqlite_master` の `type='table'` の名前 (`table_names`) だけで、それ以外 (ビュー) は 404。一覧も同じ関数 | `api/db.rs` |
+| 行の読み取りは、途中の行のエラー (中断を含む) を捨てずに返す。前は `filter_map(ok)` で、途中までの行を表の全部のように返していた | `api/db.rs` |
+
+共有リンクの経路 (shares.rs) は同じハンドラを呼ぶので、そのまま効く。
+
+### 確認
+
+- `cargo test --lib` 659 件 (足したもの 1 件: 一覧は表だけ、表は読める、ビューは 404、止まらない CTE は 2 秒で 422)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa12/v.sqlite` (表 t と、監査に書かれた止まらないビュー v) に対して、一覧は `{"tables":["t"]}` (0.03 秒)、t は 2 行 (0.00 秒)、v は 404 (0.00 秒)。確かめたあとフォルダは消した。
