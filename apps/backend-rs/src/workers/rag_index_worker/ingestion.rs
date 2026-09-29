@@ -448,32 +448,10 @@ pub(super) async fn finalize_units(
         )),
     )
     .await;
-    if let Err(error) = qdrant.delete_by_uuid(file_uuid).await {
-        log_index_event(
-            backend,
-            "ERROR",
-            Some(file_uuid),
-            Some(filename),
-            Some(path),
-            Some(task_id),
-            Some("delete"),
-            1,
-            Some(&error),
-        )
-        .await;
-        backend
-            .push_summary_event(
-                file_uuid,
-                json!({
-                    "status": "error",
-                    "stage": "delete",
-                    "message": error,
-                }),
-            )
-            .await;
-        return false;
-    }
-    if let Err(error) = qdrant.upsert_points(&points).await {
+    // Upsert first and drop only what the new units no longer cover: deleting
+    // everything first lost the file's vectors whenever the upsert failed
+    // (PA-37).
+    if let Err(error) = qdrant.replace_points_for_uuid(file_uuid, &points).await {
         log_index_event(
             backend,
             "ERROR",
@@ -779,18 +757,46 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
         )
         .await;
         match backend
-            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(120))
+            .get_bytes_prefix(
+                &format!("files/{file_uuid}"),
+                Duration::from_secs(120),
+                MAX_TEXT_INDEX_BYTES,
+            )
             .await
         {
             // No extension only means "unknown", not "text": a WebM that
             // yt-dlp saved under a bare name decoded to 9,525 chunks of noise
             // and wedged the embedding server. Index such a file by name.
-            Ok(Some((bytes, _)))
+            Ok(Some((bytes, _, _)))
                 if ext.is_empty() && !crate::common::util::is_text_content(&bytes) =>
             {
                 vec![build_path_only_unit(filename, Some(path), "file")]
             }
-            Ok(Some((bytes, content_type))) => {
+            Ok(Some((bytes, content_type, truncated))) => {
+                let mut warnings = Vec::new();
+                let bytes = if truncated {
+                    let bytes = trim_partial_utf8_tail(bytes);
+                    let warning = format!(
+                        "truncated: indexed the first {} bytes of the file",
+                        bytes.len()
+                    );
+                    log_index_event(
+                        backend,
+                        "CHUNK",
+                        Some(file_uuid),
+                        Some(filename),
+                        Some(path),
+                        Some(task_id),
+                        Some(stage),
+                        0,
+                        Some(&warning),
+                    )
+                    .await;
+                    warnings.push(warning);
+                    bytes
+                } else {
+                    bytes
+                };
                 let text = decode_text_bytes(&bytes, &content_type, None);
                 build_text_units_from_text(
                     filename,
@@ -799,7 +805,7 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
                     "text",
                     "text",
                     "native",
-                    &[],
+                    &warnings,
                 )
             }
             Ok(None) => {

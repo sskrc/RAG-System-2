@@ -370,6 +370,40 @@ pub(super) fn build_path_only_unit(filename: &str, _path: Option<&str>, modality
     }
 }
 
+/// Chunks one file contributes to the index (PA-91). Embedding runs about
+/// 0.15 s a chunk on the one embedding slot that search also waits on, so
+/// this bounds a single file to a few minutes of it; the rest of the text
+/// is left out and the units say so.
+pub(super) const MAX_TEXT_UNITS: usize = 2000;
+
+/// How much of a plain-text file is read for indexing (PA-91). Past
+/// [`MAX_TEXT_UNITS`] chunks for ASCII anyway; the cap is what keeps a
+/// multi-gigabyte log from being read into memory whole.
+pub(super) const MAX_TEXT_INDEX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Drop an incomplete UTF-8 sequence that cutting at a byte count left at
+/// the end. Otherwise the whole prefix fails UTF-8 validation and
+/// [`decode_text_bytes`] goes on to guess another encoding.
+pub(super) fn trim_partial_utf8_tail(mut bytes: Vec<u8>) -> Vec<u8> {
+    if let Err(error) = std::str::from_utf8(&bytes) {
+        if error.error_len().is_none() {
+            bytes.truncate(error.valid_up_to());
+        }
+    }
+    bytes
+}
+
+/// Keep the first `limit` chunks; the warning the units carry when some
+/// were dropped.
+fn cap_text_chunks(chunks: &mut Vec<String>, limit: usize) -> Option<String> {
+    if chunks.len() <= limit {
+        return None;
+    }
+    let warning = format!("truncated: indexed the first {limit} of {} chunks", chunks.len());
+    chunks.truncate(limit);
+    Some(warning)
+}
+
 pub(super) fn build_text_units_from_text(
     filename: &str,
     _path: Option<&str>,
@@ -379,7 +413,13 @@ pub(super) fn build_text_units_from_text(
     extraction_method: &str,
     extraction_warnings: &[String],
 ) -> Vec<IndexUnit> {
-    chunk_text(text, Some(filename), 1800, 3)
+    let mut chunks = chunk_text(text, Some(filename), 1800, 3);
+    let mut extraction_warnings = extraction_warnings.to_vec();
+    if let Some(warning) = cap_text_chunks(&mut chunks, MAX_TEXT_UNITS) {
+        tracing::warn!(filename, %warning, "text index truncated to the chunk limit");
+        extraction_warnings.push(warning);
+    }
+    chunks
         .into_iter()
         .map(|chunk| {
             let mut metadata = Map::new();
@@ -1200,5 +1240,30 @@ mod tests {
         );
         // Prose that merely talks about a cat yields nothing.
         assert!(extract_caption_keywords("白い猫がソファに座っている。").is_empty());
+    }
+
+    /// PA-91: a file gives at most the chunk limit, and the dropped rest is
+    /// written into the units' warnings.
+    #[test]
+    fn text_past_the_chunk_limit_is_cut_and_says_so() {
+        let mut chunks: Vec<String> = (0..5).map(|index| index.to_string()).collect();
+        let warning = cap_text_chunks(&mut chunks, 3).unwrap();
+        assert_eq!(chunks, ["0", "1", "2"]);
+        assert_eq!(warning, "truncated: indexed the first 3 of 5 chunks");
+        assert!(cap_text_chunks(&mut chunks, 3).is_none());
+    }
+
+    /// PA-91: a byte cap that lands inside a multibyte character drops the
+    /// partial character, so the prefix still decodes as UTF-8 rather than
+    /// sending the decoder off to guess Shift_JIS.
+    #[test]
+    fn a_cut_multibyte_character_is_dropped() {
+        let text = "日本語".as_bytes();
+        assert_eq!(trim_partial_utf8_tail(text[..7].to_vec()), "日本".as_bytes());
+        assert_eq!(trim_partial_utf8_tail(text.to_vec()), text);
+        // Not a cut: invalid bytes mid-text are some other encoding's, and
+        // are left for the decoder.
+        let sjis = vec![0x93, 0xfa, 0x96, 0x7b];
+        assert_eq!(trim_partial_utf8_tail(sjis.clone()), sjis);
     }
 }

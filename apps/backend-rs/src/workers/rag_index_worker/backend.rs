@@ -150,6 +150,51 @@ impl BackendClient {
         Ok(Some((bytes.to_vec(), content_type)))
     }
 
+    /// Like [`Self::get_bytes`], but stops reading after `max_bytes`. The
+    /// flag says whether the body was cut short (PA-91): a multi-gigabyte
+    /// log was read into memory whole before any of it was indexed.
+    pub(super) async fn get_bytes_prefix(
+        &self,
+        path: &str,
+        timeout: Duration,
+        max_bytes: usize,
+    ) -> Result<Option<(Vec<u8>, String, bool)>, String> {
+        let mut response = self
+            .request(reqwest::Method::GET, path)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let mut bytes = Vec::new();
+        let mut truncated = false;
+        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+            let room = max_bytes - bytes.len();
+            if chunk.len() > room {
+                bytes.extend_from_slice(&chunk[..room]);
+                truncated = true;
+                break;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            return Err(format!(
+                "GET {path} failed: HTTP {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            ));
+        }
+        Ok(Some((bytes, content_type, truncated)))
+    }
+
     pub(super) async fn download_to_temp(
         &self,
         path: &str,
@@ -712,6 +757,35 @@ pub(super) async fn log_index_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-91: the text index reads at most `max_bytes` of the body, and says
+    /// when it stopped early.
+    #[tokio::test]
+    async fn a_body_past_the_cap_is_cut_and_flagged() {
+        let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            let size = if uri.path().ends_with("big") { 100_000 } else { 10 };
+            vec![b'a'; size]
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let backend = BackendClient::new(format!("http://{addr}"), None).unwrap();
+
+        let (bytes, _, truncated) = backend
+            .get_bytes_prefix("files/big", Duration::from_secs(5), 4096)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes.len(), 4096);
+        assert!(truncated);
+        let (bytes, _, truncated) = backend
+            .get_bytes_prefix("files/small", Duration::from_secs(5), 4096)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes.len(), 10);
+        assert!(!truncated);
+    }
 
     #[test]
     fn read_principals_covers_owner_and_acl_readers() {

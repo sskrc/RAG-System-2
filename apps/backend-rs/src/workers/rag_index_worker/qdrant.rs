@@ -55,9 +55,23 @@ pub(super) fn unit_embedding_text(unit: &IndexUnit, filename: &str, path: Option
         .join("\n")
 }
 
+/// Points per upsert request. A point is up to about 30KB (a 1024-dim
+/// vector plus three trimmed text fields), so a batch stays well under
+/// Qdrant's 32MB default request limit.
+const UPSERT_BATCH: usize = 256;
+
 /// Qdrant filter selecting every point stored for one file uuid.
 fn uuid_filter(file_uuid: &str) -> Value {
     json!({ "must": [{ "key": "uuid", "match": { "value": file_uuid } }] })
+}
+
+/// The file's points other than `keep` (by point id).
+fn stale_points_filter(file_uuid: &str, keep: Vec<Value>) -> Value {
+    let mut filter = uuid_filter(file_uuid);
+    if !keep.is_empty() {
+        filter["must_not"] = json!([{ "has_id": keep }]);
+    }
+    filter
 }
 
 pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str) -> String {
@@ -238,7 +252,16 @@ impl QdrantClient {
         Ok(())
     }
 
+    /// Upsert in batches of [`UPSERT_BATCH`]: one request holding every
+    /// point of a large file ran past Qdrant's 32MB request limit (PA-37).
     pub(super) async fn upsert_points(&self, points: &[Value]) -> Result<(), String> {
+        for batch in points.chunks(UPSERT_BATCH) {
+            self.upsert_batch(batch).await?;
+        }
+        Ok(())
+    }
+
+    async fn upsert_batch(&self, points: &[Value]) -> Result<(), String> {
         let payload = json!({ "points": points });
         let response = self
             .request(
@@ -341,8 +364,34 @@ impl QdrantClient {
         Ok(points)
     }
 
+    /// Make `points` the whole set stored for `file_uuid`: upsert them, then
+    /// delete the file's points that are not among them (PA-37).
+    ///
+    /// The old order — delete everything, then upsert — left the file with
+    /// no vectors at all whenever the upsert failed, and a retry failed the
+    /// same way. Point ids are derived from (uuid, unit index, unit type),
+    /// so the upsert overwrites the units that still exist in place; the
+    /// delete only drops the ones the new content no longer has. A failure
+    /// part-way leaves old and new points side by side until the retry.
+    pub(super) async fn replace_points_for_uuid(
+        &self,
+        file_uuid: &str,
+        points: &[Value],
+    ) -> Result<(), String> {
+        self.upsert_points(points).await?;
+        let keep: Vec<Value> = points
+            .iter()
+            .filter_map(|point| point.get("id").cloned())
+            .collect();
+        self.delete_where(stale_points_filter(file_uuid, keep)).await
+    }
+
     pub(super) async fn delete_by_uuid(&self, file_uuid: &str) -> Result<(), String> {
-        let payload = json!({ "filter": uuid_filter(file_uuid) });
+        self.delete_where(uuid_filter(file_uuid)).await
+    }
+
+    async fn delete_where(&self, filter: Value) -> Result<(), String> {
+        let payload = json!({ "filter": filter });
         let response = self
             .request(
                 reqwest::Method::POST,
@@ -397,6 +446,55 @@ mod tests {
             embedded.contains("quarterly-report.txt"),
             "the metadata unit is the one that carries the name: {embedded}"
         );
+    }
+
+    /// PA-37: a file's points go up in batches, and only then are the
+    /// file's other points deleted — never everything first.
+    #[tokio::test]
+    async fn replacing_a_files_points_upserts_in_batches_before_deleting_the_rest() {
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let recorder = seen.clone();
+        let app = axum::Router::new().fallback(
+            move |uri: axum::http::Uri, axum::Json(body): axum::Json<Value>| {
+                let recorder = recorder.clone();
+                async move {
+                    recorder.lock().unwrap().push((uri.path().to_string(), body));
+                    axum::Json(json!({"status": "ok", "result": {}}))
+                }
+            },
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let qdrant =
+            QdrantClient::new(format!("http://{addr}"), None, "units".to_string(), 4).unwrap();
+
+        let points: Vec<Value> = (0..UPSERT_BATCH + 10)
+            .map(|index| json!({"id": make_point_id("f1", index, "text"), "vector": [0.0], "payload": {}}))
+            .collect();
+        qdrant.replace_points_for_uuid("f1", &points).await.unwrap();
+
+        let seen = seen.lock().unwrap();
+        let paths: Vec<&str> = seen.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["/collections/units/points", "/collections/units/points", "/collections/units/points/delete"]
+        );
+        assert_eq!(seen[0].1["points"].as_array().unwrap().len(), UPSERT_BATCH);
+        assert_eq!(seen[1].1["points"].as_array().unwrap().len(), 10);
+        let filter = &seen[2].1["filter"];
+        assert_eq!(filter["must"][0]["match"]["value"], "f1");
+        let kept = filter["must_not"][0]["has_id"].as_array().unwrap();
+        assert_eq!(kept.len(), points.len());
+        assert_eq!(kept[0], points[0]["id"]);
+    }
+
+    #[test]
+    fn a_file_with_no_points_left_loses_all_of_them() {
+        let filter = stale_points_filter("f1", Vec::new());
+        assert!(filter.get("must_not").is_none());
+        assert_eq!(filter, uuid_filter("f1"));
     }
 
     #[test]

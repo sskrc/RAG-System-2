@@ -161,3 +161,25 @@ OCR は再利用していない。OCR の結果は指紋つきで保存する場
   - 内容を変えずに書き込みで開いて閉じる (FileModified) と、`PATH_RESOLVE` → `SKIP` だけで、キャプション・OCR のイベントは出ない (子を出していない)。
   - `shot.jpg` に rename すると、force で索引し直され、ollama の子は `reused the stored image caption (content unchanged); caption_chars=1058` でモデルを呼ばず、OCR は走り、`image_caption`・`image_ocr`・`metadata` の 4 点が新しい名前で upsert された。
   - 確かめたあとフォルダは消した。動画のフレームキャプションの再利用は単体テストだけで見ている。
+
+## PA-37 (high)・PA-91 (medium): 大きなファイルの点を 1 リクエストで送り、先に全部消していた。テキストの索引に上限が無かった
+
+- PA-37: finalize は `delete_by_uuid` でそのファイルの点を全部消してから、全部の点を 1 本の JSON で upsert した。Qdrant の既定のリクエスト上限 32MB を超える大きさ (日本語でおよそ 1,000 ユニット) だと必ず拒否され、その時点で旧ベクトルは消えていた。再試行も同じ所で落ち、failed で止まった。
+- PA-91: テキストの索引はファイルを丸ごとメモリに読み、全文をチャンクにした。巨大なログや CSV では、埋め込み (1 チャンク 0.15 秒ほど、検索と同じ 1 スロット) がコーディネータのループを何時間も止めた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `upsert_points` は 256 点ずつ送る (1 点 30KB ほどなので 8MB 弱) | `workers/rag_index_worker/qdrant.rs` |
+| `replace_points_for_uuid`: 先に upsert し、そのあと uuid が同じで今回の id に無い点だけを消す (`must_not: has_id`)。点の id は (uuid, 何番目, 種類) から決まるので、残るユニットは上書きになる。途中で失敗しても旧ベクトルは残り、新旧が混ざるのは再試行までの間だけ。finalize はこれを使う | `workers/rag_index_worker/qdrant.rs`、`ingestion.rs` |
+| テキストは `get_bytes_prefix` で先頭 4 MiB (`MAX_TEXT_INDEX_BYTES`) までしか読まない。切ったときは、途中で切れた UTF-8 の文字を落とし (`trim_partial_utf8_tail`。残すと UTF-8 と判定されず別の文字コードを当てにいく)、CHUNK のイベントとユニットの `extraction_warnings` に `truncated: …` を残す | `workers/rag_index_worker/backend.rs`、`units.rs`、`ingestion.rs` |
+| 1 ファイルのチャンクは 2000 (`MAX_TEXT_UNITS`) まで。文書 (PDF など) の抽出テキストにも効く。超えた分は捨て、警告を残す | `workers/rag_index_worker/units.rs` |
+
+上限は定数で、設定にはしていない。切った索引は `ok` で記録する (失敗ではないので `partial` にはしない。`partial` にすると 6 時間ごとに同じ所で切り直し続ける)。
+
+### 確認
+
+- `cargo test --lib` 652 件 (足したもの 4 件: 1 ファイルの点は 256 点ずつ upsert してから、今回の id 以外を消す (Qdrant のモックで順番と中身を見る) / 点が 0 件ならそのファイルの点を全部消す / 上限を超えた本文は切れて印が付く (バックエンドのモック) / 切れた多バイト文字を落とし、途中の他の文字コードのバイトは触らない / チャンクの上限)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動、FUSE で `/_pa91/big.txt` に 5MB の日本語テキストを書いた):
+  - `truncated: indexed the first 4194303 bytes of the file` (4 MiB から切れた 1 バイトを落とした) で 957 ユニットになり、957 点が Qdrant に入った (256 点ずつ 4 回)。
+  - 2 行に書き換えると 2 ユニットになり、Qdrant のそのファイルの点も 2 点になった (古い 955 点は消えた)。
+  - フォルダを消すと点は 0 点。チャンクの上限 (2000) は、実機では埋め込みが 5 分かかるので単体テストだけで見ている。
