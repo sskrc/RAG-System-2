@@ -642,130 +642,119 @@ pub struct StoragePool {
 }
 
 impl Config {
+    /// The environment in two parts: what the operator set, and what
+    /// async-setup.sh filled in with its own defaults (listed by name in
+    /// `FS_ENV_DEFAULTED`). backend.env carries every setting with its
+    /// default written out, so overlaying all of it onto the settings DB put
+    /// the defaults back over whatever the admin had saved in the UI on every
+    /// restart (PA-16). The defaults still fill what the DB does not have.
+    pub fn load_from_env_split() -> Result<(Self, Self), Box<dyn std::error::Error>> {
+        let defaulted: std::collections::HashSet<String> = crate::common::env::env_optional_string("FS_ENV_DEFAULTED")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        let explicit = with_env_view(EnvView::Explicit(defaulted.clone()), Self::load_from_env)?;
+        let defaults = with_env_view(EnvView::Defaults(defaulted), Self::load_from_env)?;
+        Ok((explicit, defaults))
+    }
+
+    /// Every setting the environment gives, defaults and all. Read through
+    /// [`config_env`], so [`Self::load_from_env_split`] can hide either half.
     pub fn load_from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        let mount_point = std::env::var("FS_MOUNT_POINT").unwrap_or_else(|_| "".to_string());
-        let rag_data_dir = std::env::var("RAG_DATA_DIR")
+        let mount_point = config_env("FS_MOUNT_POINT").unwrap_or_else(|_| "".to_string());
+        let rag_data_dir = config_env("RAG_DATA_DIR")
             .ok()
             .map(|v| v.trim().trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
 
-        let auth_enabled = std::env::var("FS_AUTH_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let allow_sharing = std::env::var("FS_ALLOW_SHARING")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let allow_publishing = std::env::var("FS_ALLOW_PUBLISHING")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let photo_explorer_enabled = std::env::var("FS_PHOTO_EXPLORER_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let photo_face_detection_enabled = std::env::var("PHOTO_FACE_DETECTION_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
+        // The one switch where a typo opens everything: unset means no-auth
+        // mode, where every request is the admin. `1` / `yes` / `True` read
+        // as unset and silently turned authentication off (PA-15).
+        let auth_enabled = match config_env("FS_AUTH_ENABLED") {
+            Ok(value) if !value.trim().is_empty() => Some(crate::common::env::parse_bool(&value).ok_or_else(|| {
+                format!("FS_AUTH_ENABLED={value:?} is not a boolean (use true or false)")
+            })?),
+            _ => None,
+        };
+        let allow_sharing = env_bool("FS_ALLOW_SHARING");
+        let allow_publishing = env_bool("FS_ALLOW_PUBLISHING");
+        let photo_explorer_enabled = env_bool("FS_PHOTO_EXPLORER_ENABLED");
+        let photo_face_detection_enabled = env_bool("PHOTO_FACE_DETECTION_ENABLED");
         let photo_derivative_generation_enabled =
-            std::env::var("PHOTO_DERIVATIVE_GENERATION_ENABLED")
-                .ok()
-                .and_then(|s| s.parse().ok());
-        let photo_heic_high_quality_enabled = std::env::var("PHOTO_HEIC_HIGH_QUALITY_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
+            env_bool("PHOTO_DERIVATIVE_GENERATION_ENABLED");
+        let photo_heic_high_quality_enabled = env_bool("PHOTO_HEIC_HIGH_QUALITY_ENABLED");
         let photo_similarity_detection_enabled =
-            std::env::var("PHOTO_SIMILARITY_DETECTION_ENABLED")
-                .ok()
-                .and_then(|s| s.parse().ok());
-        let photo_semantic_search_enabled = std::env::var("PHOTO_SEMANTIC_SEARCH_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let photo_video_analysis_enabled = std::env::var("PHOTO_VIDEO_ANALYSIS_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let media_conversion_enabled = std::env::var("FS_MEDIA_CONVERSION_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let image_upscale_enabled = std::env::var("FS_IMAGE_UPSCALE_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let ai_chat_full_access_enabled = std::env::var("FS_AI_CHAT_FULL_ACCESS_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let code_sandbox_enabled = std::env::var("FS_CODE_SANDBOX_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let ai_processing_enabled = std::env::var("FS_AI_PROCESSING_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let image_ai_processing_enabled = std::env::var("FS_IMAGE_AI_PROCESSING_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let yomitoku_ocr_enabled = std::env::var("FS_YOMITOKU_OCR_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let whisper_transcription_enabled = std::env::var("FS_WHISPER_TRANSCRIPTION_ENABLED")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let audit_level = std::env::var("FS_AUDIT_LEVEL")
+            env_bool("PHOTO_SIMILARITY_DETECTION_ENABLED");
+        let photo_semantic_search_enabled = env_bool("PHOTO_SEMANTIC_SEARCH_ENABLED");
+        let photo_video_analysis_enabled = env_bool("PHOTO_VIDEO_ANALYSIS_ENABLED");
+        let media_conversion_enabled = env_bool("FS_MEDIA_CONVERSION_ENABLED");
+        let image_upscale_enabled = env_bool("FS_IMAGE_UPSCALE_ENABLED");
+        let ai_chat_full_access_enabled = env_bool("FS_AI_CHAT_FULL_ACCESS_ENABLED");
+        let code_sandbox_enabled = env_bool("FS_CODE_SANDBOX_ENABLED");
+        let ai_processing_enabled = env_bool("FS_AI_PROCESSING_ENABLED");
+        let image_ai_processing_enabled = env_bool("FS_IMAGE_AI_PROCESSING_ENABLED");
+        let yomitoku_ocr_enabled = env_bool("FS_YOMITOKU_OCR_ENABLED");
+        let whisper_transcription_enabled = env_bool("FS_WHISPER_TRANSCRIPTION_ENABLED");
+        let audit_level = config_env("FS_AUDIT_LEVEL")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let ai_chat_provider = std::env::var("AI_CHAT_PROVIDER").ok();
-        let ai_caption_provider = std::env::var("AI_CAPTION_PROVIDER").ok();
-        let ai_embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER").ok();
-        let ai_embedding_model = std::env::var("AI_EMBEDDING_MODEL").ok();
-        let ai_embedding_device = std::env::var("AI_EMBEDDING_DEVICE").ok();
-        let ai_index_device_policy = std::env::var("AI_INDEX_DEVICE_POLICY").ok();
-        let ai_index_require_idle = std::env::var("AI_INDEX_REQUIRE_IDLE")
+        let ai_chat_provider = config_env("AI_CHAT_PROVIDER").ok();
+        let ai_caption_provider = config_env("AI_CAPTION_PROVIDER").ok();
+        let ai_embedding_provider = config_env("AI_EMBEDDING_PROVIDER").ok();
+        let ai_embedding_model = config_env("AI_EMBEDDING_MODEL").ok();
+        let ai_embedding_device = config_env("AI_EMBEDDING_DEVICE").ok();
+        let ai_index_device_policy = config_env("AI_INDEX_DEVICE_POLICY").ok();
+        let ai_index_require_idle = env_bool("AI_INDEX_REQUIRE_IDLE");
+        let ai_index_idle_grace_seconds = config_env("AI_INDEX_IDLE_GRACE_SECONDS")
             .ok()
             .and_then(|s| s.parse().ok());
-        let ai_index_idle_grace_seconds = std::env::var("AI_INDEX_IDLE_GRACE_SECONDS")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let ai_index_max_image_pixels = std::env::var("AI_INDEX_MAX_IMAGE_PIXELS")
+        let ai_index_max_image_pixels = config_env("AI_INDEX_MAX_IMAGE_PIXELS")
             .ok()
             .and_then(|s| s.parse().ok());
         let ai_index_video_frame_interval_seconds =
-            std::env::var("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS")
+            config_env("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS")
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())
                 .filter(|value| *value > 0);
-        let ai_index_batch_size = std::env::var("AI_INDEX_BATCH_SIZE")
+        let ai_index_batch_size = config_env("AI_INDEX_BATCH_SIZE")
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .filter(|value| *value > 0);
-        let external_services = std::env::var("FS_EXTERNAL_SERVICES").ok();
-        let ai_endpoints = std::env::var("AI_ENDPOINTS")
+        let external_services = config_env("FS_EXTERNAL_SERVICES").ok();
+        let ai_endpoints = config_env("AI_ENDPOINTS")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let ollama_chat_model = std::env::var("OLLAMA_CHAT_MODEL").ok();
-        let ollama_vision_model = std::env::var("OLLAMA_VISION_MODEL").ok();
-        let openai_chat_model = std::env::var("OPENAI_CHAT_MODEL").ok();
-        let openai_vision_model = std::env::var("OPENAI_VISION_MODEL").ok();
-        let openai_temperature = std::env::var("OPENAI_TEMPERATURE").ok();
-        let photo_preview_max_edge = std::env::var("PHOTO_PREVIEW_MAX_EDGE")
+        let ollama_chat_model = config_env("OLLAMA_CHAT_MODEL").ok();
+        let ollama_vision_model = config_env("OLLAMA_VISION_MODEL").ok();
+        let openai_chat_model = config_env("OPENAI_CHAT_MODEL").ok();
+        let openai_vision_model = config_env("OPENAI_VISION_MODEL").ok();
+        let openai_temperature = config_env("OPENAI_TEMPERATURE").ok();
+        let photo_preview_max_edge = config_env("PHOTO_PREVIEW_MAX_EDGE")
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok());
-        let photo_preview_webp_quality = std::env::var("PHOTO_PREVIEW_WEBP_QUALITY")
+        let photo_preview_webp_quality = config_env("PHOTO_PREVIEW_WEBP_QUALITY")
             .ok()
             .and_then(|s| s.trim().parse::<u8>().ok())
             .map(|value| value.clamp(1, 100));
-        let photo_preview_video_crf = std::env::var("PHOTO_PREVIEW_VIDEO_CRF")
+        let photo_preview_video_crf = config_env("PHOTO_PREVIEW_VIDEO_CRF")
             .ok()
             .and_then(|s| s.trim().parse::<u8>().ok())
             .map(clamp_photo_preview_video_crf);
-        let default_language = std::env::var("FS_DEFAULT_LANGUAGE").ok();
-        let instance_name = std::env::var("FS_INSTANCE_NAME").ok();
-        let api_port = std::env::var("FS_API_PORT")
+        let default_language = config_env("FS_DEFAULT_LANGUAGE").ok();
+        let instance_name = config_env("FS_INSTANCE_NAME").ok();
+        let api_port = config_env("FS_API_PORT")
             .ok()
             .and_then(|s| s.parse().ok());
 
-        let oidc_issuer_url = std::env::var("FS_OIDC_ISSUER_URL").ok();
-        let oidc_client_id = std::env::var("FS_OIDC_CLIENT_ID").ok();
-        let oidc_client_secret = std::env::var("FS_OIDC_CLIENT_SECRET").ok();
-        let oidc_redirect_url = std::env::var("FS_OIDC_REDIRECT_URL").ok();
+        let oidc_issuer_url = config_env("FS_OIDC_ISSUER_URL").ok();
+        let oidc_client_id = config_env("FS_OIDC_CLIENT_ID").ok();
+        let oidc_client_secret = config_env("FS_OIDC_CLIENT_SECRET").ok();
+        let oidc_redirect_url = config_env("FS_OIDC_REDIRECT_URL").ok();
 
-        let backends = std::env::var("FS_BACKENDS")
+        let backends = config_env("FS_BACKENDS")
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .or_else(|| {
@@ -843,11 +832,80 @@ impl Config {
     }
 }
 
+
+/// Which part of the environment [`config_env`] shows: all of it, or one
+/// side of the split between what the operator set and setup's defaults.
+enum EnvView {
+    Explicit(std::collections::HashSet<String>),
+    Defaults(std::collections::HashSet<String>),
+    #[cfg(test)]
+    Values(std::collections::HashMap<String, String>),
+}
+
+thread_local! {
+    static ENV_VIEW: std::cell::RefCell<Option<EnvView>> = const { std::cell::RefCell::new(None) };
+}
+
+fn with_env_view<T>(view: EnvView, read: impl FnOnce() -> T) -> T {
+    ENV_VIEW.with(|current| *current.borrow_mut() = Some(view));
+    let value = read();
+    ENV_VIEW.with(|current| *current.borrow_mut() = None);
+    value
+}
+
+/// `std::env::var`, through the view [`with_env_view`] set, if any.
+fn config_env(name: &str) -> Result<String, std::env::VarError> {
+    use std::env::VarError::NotPresent;
+    ENV_VIEW.with(|view| match &*view.borrow() {
+        Some(EnvView::Explicit(defaulted)) if defaulted.contains(name) => Err(NotPresent),
+        Some(EnvView::Defaults(defaulted)) if !defaulted.contains(name) => Err(NotPresent),
+        #[cfg(test)]
+        Some(EnvView::Values(values)) => values.get(name).cloned().ok_or(NotPresent),
+        _ => std::env::var(name),
+    })
+}
+
+/// A boolean setting from the environment, read strictly: `true` / `false`
+/// and the `1` / `0`, `yes` / `no`, `on` / `off` pairs, any case. Anything
+/// else is ignored with a warning, as if unset — Rust's `bool::from_str` took
+/// only lowercase `true` / `false`, and turned every other spelling into
+/// "unset" without a word (PA-15).
+fn env_bool(name: &str) -> Option<bool> {
+    let value = config_env(name).ok()?;
+    if value.trim().is_empty() {
+        return None;
+    }
+    let parsed = crate::common::env::parse_bool(&value);
+    if parsed.is_none() {
+        tracing::warn!(name, value, "not a boolean; the setting is ignored (use true or false)");
+    }
+    parsed
+}
+
 impl Config {
     /// `overlay` wins wherever it has a value; everything else comes from
     /// `base`. Used at boot so an environment that is "complete" adds to the
     /// settings DB instead of replacing it: settings only the admin UI knows
     /// (model rows, api keys) used to vanish on every restart (W-25).
+    /// Settings `overlay` sets to something other than what `base` holds —
+    /// for a warning that the environment replaced a saved value (PA-16).
+    /// Names only: values can be secrets.
+    pub fn overridden_keys(base: &Config, overlay: &Config) -> Vec<String> {
+        let base = serde_json::to_value(base).unwrap_or(serde_json::Value::Null);
+        let top = serde_json::to_value(overlay).unwrap_or(serde_json::Value::Null);
+        let (Some(base), Some(top)) = (base.as_object(), top.as_object()) else {
+            return Vec::new();
+        };
+        top.iter()
+            .filter(|(key, value)| {
+                !value.is_null()
+                    && !(key.as_str() == "mount_point" && value.as_str().is_some_and(|s| s.trim().is_empty()))
+                    && base.get(key.as_str()).is_some_and(|saved| !saved.is_null() && saved != *value)
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
     pub fn overlay(base: Config, overlay: Config) -> Config {
         let mut merged = serde_json::to_value(&base).unwrap_or(serde_json::Value::Null);
         let top = serde_json::to_value(&overlay).unwrap_or(serde_json::Value::Null);
@@ -1131,5 +1189,57 @@ mod ai_endpoint_tests {
         assert_eq!(ollama.bearer_token(), None);
         crate::common::env::set_for_test("OPENAI_API_KEY", None);
         assert_eq!(without_key.bearer_token(), None);
+    }
+}
+
+#[cfg(test)]
+mod env_layering_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn from(values: &[(&str, &str)]) -> Result<Config, Box<dyn std::error::Error>> {
+        let values: HashMap<String, String> =
+            values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        with_env_view(EnvView::Values(values), Config::load_from_env)
+    }
+
+    /// PA-15: the usual spellings of a boolean are read as one; a typo in
+    /// FS_AUTH_ENABLED is an error, not no-auth mode; a typo elsewhere is
+    /// ignored rather than read as false.
+    #[test]
+    fn booleans_are_read_strictly() {
+        for (value, expected) in [("1", true), ("yes", true), ("True", true), (" on ", true), ("0", false), ("No", false), ("OFF", false)] {
+            assert_eq!(crate::common::env::parse_bool(value), Some(expected), "{value}");
+        }
+        assert_eq!(crate::common::env::parse_bool("enabled"), None);
+        assert_eq!(from(&[("FS_AUTH_ENABLED", "1")]).unwrap().auth_enabled, Some(true));
+        assert_eq!(from(&[("FS_AUTH_ENABLED", "")]).unwrap().auth_enabled, None);
+        assert!(from(&[("FS_AUTH_ENABLED", "ture")]).is_err());
+        let config = from(&[("FS_ALLOW_SHARING", "nope"), ("FS_ALLOW_PUBLISHING", "FALSE")]).unwrap();
+        assert_eq!((config.allow_sharing, config.allow_publishing), (None, Some(false)));
+    }
+
+    /// PA-16: setup's defaults fill what the settings DB lacks, but no longer
+    /// replace what the admin saved; a value the operator set still wins,
+    /// and is reported.
+    #[test]
+    fn defaults_fill_and_explicit_values_win() {
+        let stored = Config {
+            external_services: Some(r#"{"enabled":false}"#.to_string()),
+            allow_sharing: Some(false),
+            ..Config::default()
+        };
+        let defaults = from(&[
+            ("FS_EXTERNAL_SERVICES", ""),
+            ("FS_ALLOW_SHARING", "true"),
+            ("FS_ALLOW_PUBLISHING", "true"),
+        ])
+        .unwrap();
+        let explicit = from(&[("FS_ALLOW_SHARING", "true")]).unwrap();
+        let merged = Config::overlay(Config::overlay(defaults, stored.clone()), explicit.clone());
+        assert_eq!(merged.external_services.as_deref(), Some(r#"{"enabled":false}"#));
+        assert_eq!(merged.allow_publishing, Some(true), "a default fills a gap");
+        assert_eq!(merged.allow_sharing, Some(true), "the operator's value wins");
+        assert_eq!(Config::overridden_keys(&stored, &explicit), ["allow_sharing"]);
     }
 }

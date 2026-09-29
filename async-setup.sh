@@ -442,6 +442,7 @@ SEARXNG_SECRET|ca|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
 FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
 MALLOC_ARENA_MAX|x|2|ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加)
+FS_ENV_DEFAULTED|x|!code|backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない
 FS_OIDC_ISSUER_URL|x|!code|backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成
 FS_OIDC_CLIENT_ID|x|!code|backend.env 導出値: OIDC_CLIENT_ID の別名
 FS_OIDC_CLIENT_SECRET|x|!code|backend.env 導出値: OIDC_CLIENT_SECRET の別名
@@ -694,6 +695,17 @@ load_config_file() {
 source_config() {
   load_config_file
 
+  # backend.env に書く設定のうち、運用者が値を書かなかったもの。以降の既定値の
+  # 適用で埋まるが、バックエンドはこれを「既定値」として扱い、管理画面で
+  # 保存した値の上には重ねない (PA-16。書くと再起動のたびに既定値へ戻った)。
+  RAG_DEFAULTED_SETTINGS=""
+  local defaulted_name
+  for defaulted_name in $(settings_for_dest b); do
+    if [[ -z "${!defaulted_name:-}" ]]; then
+      RAG_DEFAULTED_SETTINGS+="${RAG_DEFAULTED_SETTINGS:+ }$defaulted_name"
+    fi
+  done
+
   # --- 設定レジストリ表で !code の特殊デフォルト ---
   if [[ "$DEV_MODE" == "true" ]]; then
     : "${LXD_CONTAINER_NAME:=rag-system-dev}"
@@ -719,6 +731,13 @@ source_config() {
 
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
+
+  # 認証のスイッチは書き間違いで開く側に倒れる (バックエンドは読めない値で起動を
+  # 止めるが、ここで先に止める。PA-15)。
+  case "${FS_AUTH_ENABLED,,}" in
+    true|false|1|0|yes|no|on|off) ;;
+    *) die "FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q} は真偽値ではありません (true か false)" ;;
+  esac
 
   # --- 表では表現できない導出値 ---
   RAG_DATA_DIR_HOST_MOUNT=false
@@ -1034,6 +1053,7 @@ push_payload_support_files() {
     done
     # コンテナ側の write_backend_env / write_ai_env が使う書き込みリスト
     printf 'RAG_BACKEND_ENV_VARS=%q\n' "$(settings_for_dest b | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+    printf 'RAG_DEFAULTED_SETTINGS=%q\n' "${RAG_DEFAULTED_SETTINGS:-}"
     printf 'RAG_AI_ENV_VARS=%q\n' "$(settings_for_dest a | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
   } >"$envfile"
 
@@ -1931,6 +1951,10 @@ write_backend_env() {
     for setting_name in ${RAG_BACKEND_ENV_VARS:?}; do
       printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
     done
+    # 上の値のうち既定値で埋めたもの (運用者は書いていない)。バックエンドは
+    # 設定 DB に無いところだけをこれで埋める (PA-16)。
+    local defaulted_settings="${RAG_DEFAULTED_SETTINGS:-}"
+    printf 'FS_ENV_DEFAULTED=%s\n' "${defaulted_settings@Q}"
     cat <<EOF
 MALLOC_ARENA_MAX=2
 AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR=/run/rag-system/native-backends/llama

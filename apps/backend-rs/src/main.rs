@@ -14,7 +14,6 @@ use std::sync::Arc;
 enum ConfigSource {
     Db,
     Env,
-    Fallback,
 }
 
 fn is_config_complete(config: &Config) -> bool {
@@ -164,30 +163,40 @@ fn main() {
 
     // 2. Load config from explicit env first, then DB, then safe fallback
     let env_config_complete = is_env_config_explicitly_complete();
+    // An environment that cannot be read stops the start: the fallback was
+    // an empty config, i.e. no-auth mode with every request an admin (PA-15).
+    let fail = |e: Box<dyn std::error::Error>| -> ! {
+        tracing::error!(error = %e, "failed to load the config from the environment; not starting");
+        std::process::exit(1);
+    };
     let (mut config, config_source) = if env_config_complete {
-        match Config::load_from_env() {
-            // The environment adds to the settings DB rather than replacing
-            // it: whatever the admin saved in the UI and the environment does
-            // not mention (model rows, api keys, endpoint table) survives a
-            // restart. Where both speak, the environment wins (W-25).
-            Ok(cfg) => match config_store.load().unwrap_or(None) {
-                Some(stored) => (Config::overlay(stored, cfg), ConfigSource::Env),
-                None => (cfg, ConfigSource::Env),
-            },
-            Err(e) => {
-                tracing::error!(error = %e, "failed to load the config from the environment");
-                (Config::default(), ConfigSource::Env)
+        let (explicit, defaults) = Config::load_from_env_split().unwrap_or_else(|e| fail(e));
+        // The environment adds to the settings DB rather than replacing it:
+        // whatever the admin saved in the UI and the environment does not
+        // mention (model rows, api keys, endpoint table) survives a restart
+        // (W-25). Of what it does say, only what the operator set wins;
+        // setup's defaults fill what the DB lacks and nothing else (PA-16).
+        match config_store.load().unwrap_or(None) {
+            Some(stored) => {
+                for key in Config::overridden_keys(&stored, &explicit) {
+                    tracing::warn!(
+                        setting = key,
+                        "the environment overrides the value saved in the settings; the saved value is replaced"
+                    );
+                }
+                (
+                    Config::overlay(Config::overlay(defaults, stored), explicit),
+                    ConfigSource::Env,
+                )
             }
+            None => (Config::overlay(defaults, explicit), ConfigSource::Env),
         }
     } else if let Some(cfg) = config_store.load().unwrap_or(None) {
         (cfg, ConfigSource::Db)
     } else {
         match Config::load_from_env() {
             Ok(cfg) => (cfg, ConfigSource::Env),
-            Err(e) => {
-                tracing::error!(error = %e, "failed to load the config from the environment");
-                (Config::default(), ConfigSource::Fallback)
-            }
+            Err(e) => fail(e),
         }
     };
 

@@ -94,6 +94,18 @@ pub fn env_path(name: &str) -> Option<PathBuf> {
     env_optional_string(name).map(PathBuf::from)
 }
 
+/// A boolean as the settings write it: `true` / `false`, `1` / `0`,
+/// `yes` / `no`, `on` / `off`, trimmed, any case. `None` for anything else,
+/// so the caller decides what a typo means instead of it silently reading as
+/// false (PA-15).
+pub fn parse_bool(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
 /// Opt **in**: true only for `1` / `true` / `yes` / `on`. Any other value —
 /// including a typo — is false. Use for switches that are off by default and
 /// must be turned on deliberately.

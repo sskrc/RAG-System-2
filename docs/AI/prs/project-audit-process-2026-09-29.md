@@ -79,3 +79,21 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 663 件 (足したもの 1 件: 使えない gdrive バックエンドは root も uuid の検索も None、一覧は空、作成のエラーに理由が出て、どれもネットワークに出ずに 1 秒未満で返る)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 起動のログに `core API server listening`。dev には gdrive バックエンドが無く、API の起動失敗も共有の dev では起こしていない (2 つ目のインスタンスを立てると FUSE をマウントしにいく) ので、どちらも単体テストとコードの読み合わせだけ。
+
+## PA-16 (high)・PA-15 (high): 生成された backend.env の既定値が管理画面の設定を上書きし、FS_AUTH_ENABLED の書き間違いで認証が外れる
+
+- PA-16: async-setup.sh の write_backend_env は、表に `b` が付いた設定を既定値込みで全部 backend.env に書く。起動時の `Config::overlay` は env の null 以外を全部「env が勝つ」値として設定 DB に重ねて保存するので、管理画面で外部サービスを無効にしても (`FS_EXTERNAL_SERVICES=''`)、公開リンクを無効にしても (`FS_ALLOW_PUBLISHING=true`)、再起動のたびに既定値へ戻った。
+- PA-15: FS_AUTH_ENABLED は `s.parse::<bool>()` で読まれ、小文字の true / false 以外 (`1` / `yes` / `True`) は None になり、None は無認証モード (全リクエストが管理者) と同じ扱いだった。env が読めないときの逃げ道も空の設定 = 無認証だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| setup は、設定ファイルを読んだ直後に「backend.env に書く設定のうち値が空のもの」を `RAG_DEFAULTED_SETTINGS` に控え (以降の既定値の適用で埋まる)、コンテナに渡し、write_backend_env が `FS_ENV_DEFAULTED='<名前 …>'` として backend.env に書く。既定値そのものは今までどおり書く (env を直接読むコードがあるため) | `async-setup.sh`、settings_table に `FS_ENV_DEFAULTED` の x 行、`docs/settings-reference.toml` |
+| `Config::load_from_env_split`: 環境を「運用者が書いたもの」と「既定値」に分ける (読み口を `config_env` 1 つにして、スレッドローカルの見え方で片方を隠す。設定レジストリの検査が env 名を拾えるよう、名前付きの関数にした)。起動時は `overlay(overlay(既定値, 保存値), 明示)`: 既定値は保存値が無いところだけを埋め、明示した値は今までどおり勝つ。明示した値が保存値と違うときは設定の名前だけを WARN に出す (値は秘密のことがある)。`FS_ENV_DEFAULTED` の無い古い backend.env は、全部を明示として扱うので今までと同じ | `common/config.rs`、`main.rs` |
+| 真偽値は `env::parse_bool` (true/false・1/0・yes/no・on/off、前後の空白と大文字小文字を問わない)。FS_AUTH_ENABLED が読めなければ load_from_env がエラーを返し、起動を止める。環境が読めないときに空の設定 (= 無認証) で起動していた分岐も、起動を止めるようにした。ほかの真偽値は、読めなければ WARN を出して未設定扱い (false にはしない) | `common/env.rs`、`common/config.rs`、`main.rs` |
+| setup も FS_AUTH_ENABLED が真偽値でなければ止める | `async-setup.sh` |
+
+### 確認
+
+- `cargo test --lib` 665 件 (足したもの 2 件: 真偽値のいろいろな書き方、FS_AUTH_ENABLED の書き間違いはエラー、ほかの書き間違いは未設定 / 既定値は保存値を上書きせず空きを埋め、明示は勝って WARN の対象になる)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
+- setup の控えのループを表だけ読み込んで単体で回した: 値を書いた FS_ALLOW_SHARING・FS_AUTH_ENABLED は明示、書いていない FS_EXTERNAL_SERVICES・FS_ALLOW_PUBLISHING は既定値の側に入る。FS_AUTH_ENABLED の検証は `True`・`1` を通し、`ture` で止まる。
+- dev の実機 (release ビルドを入れて再起動): 今の dev の backend.env は前の setup が書いたもの (`FS_ENV_DEFAULTED` 無し) なので、全部が明示として扱われ、動きは前と同じ。起動のログに上書きの WARN は出ていない (env と保存値が同じ)。dev の setup は回していない。

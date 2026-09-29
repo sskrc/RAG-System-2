@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 20 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 18 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 86 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 92 | 小さな不具合 |
 
@@ -150,25 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (20 件)
-
-### PA-15. FS_AUTH_ENABLED が "true"/"false" 以外 ("1"/"yes"/"True") だと無言で認証が外れ、全リクエストが管理者になる
-
-場所: [config.rs:635](../../../../apps/backend-rs/src/common/config.rs#L635)
-
-Config::load_from_env は FS_AUTH_ENABLED を `s.parse::<bool>()` で読む。Rust の bool の FromStr は小文字の "true"/"false" しか受け付けないので、それ以外の値は None になる。一方 auth_middleware (api/mod.rs:1186) と main (main.rs:357) は `auth_enabled.unwrap_or(false)` なので、None は「無認証モード」と同じ扱いになる。無認証モードでは全リクエストが FS_NO_AUTH_UID に割り当てられ、その uid は管理者扱い。よくある書き間違いで、認証が開く側に倒れる。env.rs が env_opt_in / env_opt_out を用意したのは、まさにこの「タイプミスがスイッチを黙って反転させる」問題を防ぐためだが、一番重いスイッチがその仕組みを通っていない。async-setup.sh の設定表 (214 行) にも、TOML ローダーにも値の検証はない。TOML の真偽値リテラルは "true" に正規化されるが、文字列はそのまま通る。
-
-**起きること**: 新規デプロイで運用者が rag-deploy.env に `FS_AUTH_ENABLED=1`、または TOML に `FS_AUTH_ENABLED = "yes"` と書く。auth_enabled は None になり、is_config_complete も OIDC の確認を飛ばして通る。config_store には auth_enabled キーが保存されない。auth_middleware は毎リクエスト no-auth 分岐に入り、X-User-ID=1000 / 管理者として全 API と WebDAV を未認証で開放する。起動時に WARN が 1 回出るだけ。
-
-**補足**: 既存 DB に true が入っていれば再デプロイでは保たれる。効くのは新規インストールか、DB に false が入っている場合。
-
-### PA-16. 生成された backend.env の空値・既定値が、起動のたびに管理画面の設定を上書きする (外部サービス無効化が戻る)
-
-場所: [config.rs:837](../../../../apps/backend-rs/src/common/config.rs#L837)
-
-`Config::load_from_env` は文字列設定の多くを `std::env::var(..).ok()` のまま読むので、空文字の環境変数も `Some("")` になる (例: 717 行 `external_services`)。`Config::overlay` は null 以外をすべて「env が勝つ」値として DB に重ね (837-841 行、空文字の例外は mount_point だけ)、main.rs:350 がその結果を設定 DB に保存する。一方 async-setup.sh の `write_backend_env` は、表に `b` が付いた設定を既定値込みで全部 backend.env に書く。`FS_EXTERNAL_SERVICES|cb||` は `FS_EXTERNAL_SERVICES=''` として出力される。このため、管理画面で保存した `external_services` は再起動のたびに空文字で消える。空文字をフロントは既定値 (enabled: true) として扱う。同じ理由で `FS_ALLOW_PUBLISHING=true` / `FS_ALLOW_SHARING=true` / `FS_AI_CHAT_FULL_ACCESS_ENABLED=true` など既定値が書かれる真偽値も、管理画面で false にしても再起動で true に戻る。W-25 の修正は「env を書いた人の意図だけを重ねる」前提だったが、env は既定値付きで自動生成されるので、この前提が成り立っていない。
-
-**起きること**: 閉域網やプライバシーのために、管理者が管理画面で外部サービスを {"enabled":false} にする (または公開リンクを無効にする)。その後バックエンドを再起動 (デプロイやホスト再起動) する → `FS_EXTERNAL_SERVICES=''` が overlay で DB 値を上書きして保存され、`/public/config/shell` が "" を返す → normalizeExternalServices が DEFAULT (enabled: true) にする → PlantUML のソース・draw.io の XML・写真の座標が再び plantuml.com / embed.diagrams.net / OSM へ送られる。管理者には何も通知されない。公開リンクの許可も同じ経路で黙って有効に戻る。
+## high (18 件)
 
 ### PA-19. 検索語なしの photo_search (人物・場所・カメラ・日付だけ) が常に 0 件になる
 
