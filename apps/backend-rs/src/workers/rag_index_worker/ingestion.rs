@@ -1144,6 +1144,24 @@ pub(super) async fn build_media_modality(
                 Some(found)
             } else if !remote_flags.whisper_transcription_enabled {
                 None
+            } else if precomputed.from_children {
+                // The whisper child ran and gave up (its error is already a
+                // `partial` failure, PA-95). Running whisper-cli here, in the
+                // coordinator, had neither a GPU slot nor a timeout (PA-94):
+                // finalize without a transcription instead.
+                log_index_event(
+                    backend,
+                    "TRANSCRIBE",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("no transcription: the whisper child did not produce one"),
+                )
+                .await;
+                None
             } else if let Some(temp_path) = downloaded_path.as_ref() {
                 let transcription_started_at = Instant::now();
                 let result = config

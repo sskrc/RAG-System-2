@@ -90,3 +90,17 @@
 
 - `cargo test --lib` 643 件 (足したもの 2 件: キャプションの失敗と OCR の子のエラーが集まり、成功した段は集まらない / `partial` は休んでいる間は古いものの一覧に出ず、休んだあとに出る。ok で今のものは出ない)。スキーマの版のテストの定数を 3 にした。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 起動で `0003` が走り、`user_version` 2 → 3、`rag_index_state` の 893 行 (ok 892・failed 1) はそのまま、CHECK に `partial` が入った。
+
+## PA-94 (medium): whisper の子が失敗すると、Phase 2 がスロットもタイムアウトも無しに whisper-cli をコーディネータの中で実行する
+
+Phase 2 は常駐の埋め込みサーバーだけで済むはずだが、whisper の子がエラーの結果を返すと precomputed の文字起こしが空になり、字幕も無ければ「whisper が有効ならその場で走らせる」分岐に落ちていた。GPU のグループのスロットを取らず、タイムアウトも無く、コーディネータ (索引の親を回す 1 本) を長いあいだ塞いだ。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `PrecomputedMedia.from_children` (子の結果から組み立てたときに立つ) | `workers/rag_index_worker/units.rs`、`workers/rag_index_worker/mod.rs` |
+| Phase 2 で文字起こしが無いときは whisper を走らせず、`TRANSCRIBE` の警告のイベントを出して文字起こし無しで仕上げる。子の失敗は PA-95 のとおり `partial` として記録され、しばらくして索引し直される | `workers/rag_index_worker/ingestion.rs` |
+
+### 確認
+
+- `cargo test --lib` 643 件 (Phase 2 の組み立てで `from_children` が立ち、既定では立たないことを、PA-95 のテストに足した)。clippy 0 件。
+- dev の実機: release ビルドを入れて再起動した。whisper の子の失敗は実機では起こしていない。

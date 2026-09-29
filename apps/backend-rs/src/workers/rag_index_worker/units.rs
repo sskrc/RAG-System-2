@@ -519,6 +519,9 @@ pub(super) struct PrecomputedMedia {
     /// as `partial` so the reconcile pass runs it again, instead of `ok` with
     /// the gap fixed in until the file changes (PA-95).
     pub(super) failures: Vec<String>,
+    /// Phase 2: the child tasks ran the models (or gave up on them), so
+    /// nothing runs them again inline (PA-94).
+    pub(super) from_children: bool,
 }
 
 #[allow(clippy::too_many_arguments)]

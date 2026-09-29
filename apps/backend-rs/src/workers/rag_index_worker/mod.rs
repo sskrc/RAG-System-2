@@ -68,7 +68,10 @@ fn worker_identity() -> &'static str {
 
 /// Rebuild the finalize-stage inputs from the per-model child results.
 fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
-    let mut pre = PrecomputedMedia::default();
+    let mut pre = PrecomputedMedia {
+        from_children: true,
+        ..PrecomputedMedia::default()
+    };
     let string_list = |value: Option<&Value>| -> Vec<String> {
         value
             .and_then(Value::as_array)
@@ -1002,6 +1005,10 @@ mod tests {
             ("yomitoku".to_string(), json!({"text": "", "error": "OCR worker returned 500"})),
         ]);
         assert_eq!(pre.failures.len(), 2, "{:?}", pre.failures);
+        // PA-94: phase 2 knows the children ran, so whisper is not run
+        // again inline when theirs gave up.
+        assert!(pre.from_children);
+        assert!(!super::PrecomputedMedia::default().from_children);
         let pre = super::precomputed_from_results(vec![
             ("ollama".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
             ("yomitoku".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
