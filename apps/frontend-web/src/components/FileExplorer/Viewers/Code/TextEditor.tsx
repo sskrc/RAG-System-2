@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Editor, { type OnMount } from '@monaco-editor/react';
+// Before any <Editor> (this one and CollaborativeMonacoEditor): Monaco from this build, not a CDN.
+import '../../../../lib/monacoLoader';
 import LatexPreview from './LatexPreview';
 import DiffPreview from './DiffPreview';
 import CollaborativeMonacoEditor, { type TextChangeMeta } from './CollaborativeMonacoEditor';

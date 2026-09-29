@@ -117,6 +117,11 @@ p50・p90・p99) で見える。**残りはその数字を見てから決める�
 重要度: 低。Rust 側は `cargo audit` を導入して修正版のある脆弱性を 0 件にしてあり、
 CI のジョブは失敗扱い (新規混入を止める)。
 
+2026-09-29: Monaco は `@monaco-editor/loader` の既定で `cdn.jsdelivr.net` から読まれていた (エディタを開くたびに十数本の要求。
+開いたファイルの種類が第三者に届き、インターネットの無い環境では開けず、y-monaco が import するこのビルドの Monaco と 2 つ動いていた)。
+`lib/monacoLoader.ts` で `loader.config({ monaco })` とワーカーを Vite の `?worker` にして、このビルドから読むようにした。
+これで monaco-editor の版はこのリポジトリが決めるので、下の dompurify は monaco-editor を上げれば追える。
+
 **残り**: `pnpm audit --prod` が critical 1 / high 50 / moderate 42 / low 7 (2026-09-13 実測)。
 実行時依存の直接更新 (axios / js-yaml / mermaid) は済んでいて、残りは
 monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移依存**なので、

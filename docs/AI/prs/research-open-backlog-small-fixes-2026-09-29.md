@@ -108,3 +108,22 @@ Cargo.lock から 15 パッケージが消え、足されたものは無い (aes
 ### 気づいたこと
 
 - 暗号化されたエントリが 1 つでもある ZIP は、一覧 (`archive/list`) も ROM の判定も全体が失敗する (`by_index(i)?`)。上の確認で、AES でも ZipCrypto でも起きることが分かった。remaining.md に W-27 として足した。
+
+## 17 の途中: Monaco を CDN ではなくこのビルドから読む
+
+調査: remaining.md 17 (同じ節に追記した)。別のセッションが書きかけで残したもの (`lib/monacoLoader.ts` と import 2 行) を、確かめてから入れた。
+
+`@monaco-editor/react` はエディタを `@monaco-editor/loader` で読み、その既定は `https://cdn.jsdelivr.net/npm/monaco-editor@<版>/min/vs` だった。
+どこも `loader.config` を呼んでいなかったので、エディタを開くたびに jsdelivr へ十数本の要求が出ていた。開いたファイルの種類が第三者に届き、
+インターネットの無い環境ではエディタが開かず、第三者のスクリプトがこのオリジンで動く。y-monaco はこのビルドの Monaco を import するので、2 つが同時に動いていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `loader.config({ monaco })` で、このビルドの `monaco-editor` を渡す。ワーカー (editor / ts / json / css / html) は Vite の `?worker` の chunk にし、`MonacoEnvironment.getWorker` で言語ごとに選ぶ | `lib/monacoLoader.ts` |
+| 最初の `<Editor>` より前に import する (TextEditor・IpynbPreview。CollaborativeMonacoEditor は TextEditor の中でしか描かれない) | `Viewers/Code/TextEditor.tsx`、`IpynbPreview.tsx` |
+
+### 確認
+
+- dev の実画面 (/api/* を CDP で模擬): `.js` と `.json` を開いて、要求の宛先はこのアプリのオリジンだけ (jsdelivr は 0 本)。ワーカーは `.js` で ts.worker と editor.worker、`.json` で json.worker と editor.worker がこのビルドから起動し、構文の色分けと JSON の構文エラーの波線が出る。
+- `vite build` が通り、ワーカーは別の chunk として出る (ts.worker 7.0 MB、css 1.0 MB、html 0.7 MB、json 0.4 MB、editor 0.25 MB。Monaco 本体の chunk は 3.8 MB)。どれもエディタを開いたときにだけ読まれる。chunk に残る `cdn.jsdelivr.net` の文字列は loader の既定値で、`loader.config` が上書きするので読まれない。
+- vitest 67 ファイル / 975 件、tsc・eslint のエラー 0。
