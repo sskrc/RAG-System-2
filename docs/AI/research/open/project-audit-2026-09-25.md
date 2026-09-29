@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 34 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 109 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 33 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 107 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 99 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (34 件)
+## high (33 件)
 
 ### PA-7. Web からの削除がハードリンクを考慮せず、別名のファイル本体と dir_entry まで消える
 
@@ -263,14 +263,6 @@ create() と mknod() は、保存と link の直後に `self.metadata.get_inode(
 (同じ問題を [local_fs_backend.rs:374](../../../../apps/backend-rs/src/storage/local_fs_backend.rs#L374) の側からも確認した: fs (LocalFS) バックエンド配下に FUSE/SMB でファイルを作ると unwrap で panic してプロセスごと落ちる)
 
 **補足**: fs (LocalFS) バックエンドを使う構成だけ。fs は設定画面でバックエンドを追加するときの既定の種類。mknod も同じ。
-
-### PA-30. replace_file_contents が既存 blob をその場で切り詰めて書き直す (tmp→rename も fsync も無し)
-
-場所: [object_storage_backend.rs:511](../../../../apps/backend-rs/src/storage/object_storage_backend.rs#L511)
-
-WebDAV PUT での上書き・エディタ保存 (PUT /files/{uuid}/content)・WOPI PutFile (Collabora の保存)・editor_collab・AI 編集は、どれも ObjectStorageBackend::replace_file_contents を通る。この関数は既存の blob パスに対して fs::write (O_TRUNC で開いてから write_all) を直接呼び、一時ファイル + rename もしていないし、fsync もしない。書き込みの途中で失敗すると元の内容はもう切り詰め済みで、壊れた blob が残る。メタデータ (size) は古いまま。trait の既定実装 (backend.rs:34-40、fs / gdrive が使う) も O_TRUNC で開いてその場に書く同じ作り。
-
-**起きること**: ディスク残量が少ない状態で、大きい文書を WebDAV/Office から上書き保存する → fs::write が途中で ENOSPC になる → 元ファイルは切り詰められて途中まで書かれた状態になり、500 が返るだけで元データは失われる。プロセスの kill や停電で書き込みが止まったときも同じ。ミラー構成では、壊れた paths[0] の mtime が健全なミラーより新しくなるので、rebuild_worker の定期スイープ (len が違い mtime 差が 2 秒超) がそれを正として健全なミラーの上にコピーし、両方とも壊れる。書き込み中に並行して読んだ人には、切り詰め途中の内容が見える。
 
 ### PA-31. ミラー構成で FUSE の書き込み→ftruncate をすると、書いた内容が古いミラーで上書きされる
 
@@ -453,7 +445,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (109 件)
+## medium (107 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -466,12 +458,6 @@ batch_copy_files は async fn だが、copy_inode_recursive を spawn_blocking �
 場所: [upload.rs:557](../../../../apps/backend-rs/src/api/upload.rs#L557)
 
 upload_finish は delete_existing_if_needed (delete_recursive で物理 blob まで削除) を combine_chunks と import_file より先に呼ぶ。結合か取り込みが失敗すると元のファイルはもう存在せず、一時ディレクトリも cleanup_temp_dir で消えるので、新旧どちらも残らない。
-
-### PA-45. WebDAV PUT での既存ファイル上書きがその場で切り詰めて書く (非原子的)
-
-場所: [webdav.rs:1338](../../../../apps/backend-rs/src/api/webdav.rs#L1338)
-
-既存ファイルへの PUT は replace_file_contents を呼ぶ。ObjectStorageBackend 版は既存 blob のパス (ミラー全部) に fs::write をそのまま行い、中身を切り詰めてから書く。
 
 ### PA-46. WebDAV はリクエスト本文を全部メモリに載せ、1 GiB を超える PUT は受け付けられない
 
@@ -586,12 +572,6 @@ get_local_path は呼ばれるたびに download_to_cache を実行し、ダウ�
 場所: [google_drive_backend.rs:692](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L692)
 
 GoogleDriveBackend::truncate は、キャッシュが無ければ空ファイルを create してから set_len(size) し、それをそのまま Drive にアップロードする。元の内容をダウンロードしないので、size > 0 の truncate では Drive 上の内容が NUL バイト列に置き換わる。
-
-### PA-77. import_file が blob を fsync しないままメタデータをコミットする (呼び出し側の temp の fsync が無駄になる)
-
-場所: [object_storage_backend.rs:443](../../../../apps/backend-rs/src/storage/object_storage_backend.rs#L443)
-
-アップロードハンドラは受信した temp ファイルに sync_all してから import_file を呼ぶ。しかし import_file は fs::copy でプール上に新しい blob を作ったあと、fsync もディレクトリの fsync もせずに save_inode / link_child で SQLite にコミットし、ハンドラは直後に temp を消す。
 
 ### PA-78. import_file で同名の並行インポートが競合すると inode 行と blob が孤児として残る
 

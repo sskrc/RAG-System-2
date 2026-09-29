@@ -1,0 +1,206 @@
+//! Writing blobs so that what the metadata store records is on disk, and a
+//! replacement never leaves a half-written file where a whole one was
+//! (PA-30, PA-77).
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// fsync the directory holding `path`, so a create or a rename in it survives
+/// a crash (the file's own fsync does not cover its directory entry).
+pub fn sync_parent_dir(path: &Path) -> io::Result<()> {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => File::open(dir)?.sync_all(),
+        _ => Ok(()),
+    }
+}
+
+/// `fs::copy` that returns only once the copy and its directory entry are on
+/// disk. `import_file` used to commit the inode right after a plain copy, and
+/// the upload handler then deleted its (synced) temp file, so a crash could
+/// leave an inode pointing at a blob that never reached the disk.
+pub fn durable_copy(from: &Path, to: &Path) -> io::Result<u64> {
+    let copied = fs::copy(from, to)?;
+    OpenOptions::new().write(true).open(to)?.sync_all()?;
+    sync_parent_dir(to)?;
+    Ok(copied)
+}
+
+/// The sibling a replacement is written to before it is renamed into place.
+/// Nothing lists blob directories (blobs are found through the metadata
+/// store), so a leftover from a crash is only wasted space.
+fn staging_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    path.with_file_name(format!(".{name}.replace-{}", uuid::Uuid::new_v4()))
+}
+
+/// Replace every file in `paths` (the mirrors of one blob) with `content`.
+/// Each gets a synced sibling first; only when all of them are written are
+/// they renamed over the originals, and then the directories are synced. So a
+/// full disk or a failed write leaves every original as it was, and a reader
+/// sees the old bytes or the new ones, never a truncated mix. The in-place
+/// `fs::write` this replaced truncated first: an ENOSPC half way lost the old
+/// document, and the rebuild sweep then copied the broken mirror, the newest,
+/// over the healthy ones.
+pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<()> {
+    let mut staged: Vec<PathBuf> = Vec::with_capacity(paths.len());
+    let mut write_all = || -> io::Result<()> {
+        for path in paths {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let temp = staging_path(path);
+            staged.push(temp.clone());
+            let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+            file.write_all(content)?;
+            file.sync_all()?;
+        }
+        Ok(())
+    };
+    let written = write_all();
+    if let Err(error) = written {
+        for temp in &staged {
+            let _ = fs::remove_file(temp);
+        }
+        return Err(error);
+    }
+    for (index, (temp, path)) in staged.iter().zip(paths).enumerate() {
+        if let Err(error) = fs::rename(temp, path) {
+            for temp in &staged[index..] {
+                let _ = fs::remove_file(temp);
+            }
+            return Err(error);
+        }
+    }
+    for path in paths {
+        sync_parent_dir(path)?;
+    }
+    Ok(())
+}
+
+/// [`replace_all`] for one file that is a user's own (the local-directory
+/// backend): the replacement keeps the file's mode and, when the process may
+/// set it, its owner. A file with other hard links is written in place and
+/// synced instead, since a rename would leave the other names on the old
+/// bytes.
+pub fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let original = fs::metadata(path)?;
+    if original.nlink() > 1 {
+        let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
+        file.write_all(content)?;
+        return file.sync_all();
+    }
+    let temp = staging_path(path);
+    let staged = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(content)?;
+        file.set_permissions(original.permissions())?;
+        // Only root may give a file away; otherwise it stays the writer's.
+        let _ = std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()));
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    })();
+    if let Err(error) = staged {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    sync_parent_dir(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rag-durable-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn every_mirror_gets_the_new_bytes_and_no_staging_file_stays() {
+        let (a, b) = (temp_dir(), temp_dir());
+        let paths = vec![a.join("blob"), b.join("blob")];
+        for path in &paths {
+            fs::write(path, b"old contents").unwrap();
+        }
+        replace_all(&paths, b"new").unwrap();
+        for path in &paths {
+            assert_eq!(fs::read(path).unwrap(), b"new");
+        }
+        assert_eq!(entries(&a), vec!["blob".to_string()]);
+        let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b));
+    }
+
+    /// A write that fails part way (here: the second mirror's directory is
+    /// a file, so its staging file cannot be made) leaves every original
+    /// whole and removes what was staged.
+    #[test]
+    fn a_failed_write_leaves_every_original_as_it_was() {
+        let a = temp_dir();
+        let blocked = temp_dir().join("not-a-dir");
+        fs::write(&blocked, b"").unwrap();
+        let paths = vec![a.join("blob"), blocked.join("blob")];
+        fs::write(&paths[0], b"old contents").unwrap();
+        assert!(replace_all(&paths, b"new").is_err());
+        assert_eq!(fs::read(&paths[0]).unwrap(), b"old contents");
+        assert_eq!(entries(&a), vec!["blob".to_string()]);
+        let _ = fs::remove_dir_all(&a);
+    }
+
+    /// A reader that opened the blob before the replace keeps reading the old
+    /// bytes whole, instead of a file truncated under it.
+    #[test]
+    fn an_open_reader_keeps_the_old_bytes() {
+        use std::io::Read;
+        let a = temp_dir();
+        let path = a.join("blob");
+        fs::write(&path, b"old contents").unwrap();
+        let mut reader = File::open(&path).unwrap();
+        replace_all(std::slice::from_ref(&path), b"new").unwrap();
+        let mut seen = String::new();
+        reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "old contents");
+        let _ = fs::remove_dir_all(&a);
+    }
+
+    #[test]
+    fn a_users_file_keeps_its_mode_and_its_hard_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let a = temp_dir();
+        let path = a.join("note.txt");
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        replace_user_file(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(entries(&a), vec!["note.txt".to_string()]);
+
+        fs::hard_link(&path, a.join("other-name.txt")).unwrap();
+        replace_user_file(&path, b"newer").unwrap();
+        assert_eq!(fs::read(a.join("other-name.txt")).unwrap(), b"newer");
+        let _ = fs::remove_dir_all(&a);
+    }
+
+    #[test]
+    fn a_durable_copy_is_a_copy() {
+        let a = temp_dir();
+        fs::write(a.join("source"), b"bytes").unwrap();
+        assert_eq!(durable_copy(&a.join("source"), &a.join("copy")).unwrap(), 5);
+        assert_eq!(fs::read(a.join("copy")).unwrap(), b"bytes");
+        let _ = fs::remove_dir_all(&a);
+    }
+}

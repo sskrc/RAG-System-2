@@ -615,7 +615,7 @@ impl StorageBackend for LocalFSBackend {
         if let Some(dir) = dest_path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::copy(source_path, &dest_path)?;
+        super::durable::durable_copy(source_path, &dest_path)?;
 
         #[cfg(unix)]
         {
@@ -626,6 +626,17 @@ impl StorageBackend for LocalFSBackend {
         let ino = self.register_path(dest_path);
         self.get_inode(ino)?
             .ok_or_else(|| format!("Failed to read imported inode {}", ino).into())
+    }
+
+    /// Staged and renamed into place, keeping the file's mode and owner,
+    /// instead of the trait default's in-place O_TRUNC write (PA-30).
+    fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
+        let path = self
+            .get_path(ino)
+            .ok_or_else(|| format!("Inode {} is not mapped", ino))?;
+        super::durable::replace_user_file(&path, content)?;
+        self.get_inode(ino)?
+            .ok_or_else(|| format!("Inode {} not found", ino).into())
     }
 
     fn create_directory(

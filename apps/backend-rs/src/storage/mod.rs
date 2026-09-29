@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod durable;
 pub mod google_drive_backend;
 pub mod local_fs_backend;
 pub mod object_storage_backend;

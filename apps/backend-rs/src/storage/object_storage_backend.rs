@@ -440,9 +440,10 @@ impl StorageBackend for ObjectStorageBackend {
                     fs::create_dir_all(dir)?;
                 }
             }
-            fs::copy(source_path, &paths[0])?;
+            // On disk before the inode is committed (PA-77).
+            super::durable::durable_copy(source_path, &paths[0])?;
             for mirror_path in paths.iter().skip(1) {
-                fs::copy(&paths[0], mirror_path)?;
+                super::durable::durable_copy(&paths[0], mirror_path)?;
             }
             Ok(())
         })();
@@ -504,12 +505,10 @@ impl StorageBackend for ObjectStorageBackend {
             return Err("Failed to allocate object storage paths".into());
         }
 
-        for path in &paths {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(path, content)?;
-        }
+        // Staged beside each mirror, synced, then renamed into place: a
+        // failure leaves the old contents whole (PA-30). The uuid stays, so
+        // links, shares and everything derived from it keep pointing here.
+        super::durable::replace_all(&paths, content)?;
 
         let mut inode = (*inode_arc).clone();
         let now = SystemTime::now();
@@ -626,5 +625,67 @@ impl StorageBackend for ObjectStorageBackend {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// A backend over one mirrored pair of pools in a temp directory.
+    fn mirrored_backend() -> (ObjectStorageBackend, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("rag-objstore-{}", uuid::Uuid::new_v4()));
+        let pools = ["a", "b"]
+            .iter()
+            .map(|name| {
+                let path = root.join(name);
+                fs::create_dir_all(&path).unwrap();
+                crate::common::config::StoragePool {
+                    path: path.to_string_lossy().into_owned(),
+                    group: "g".to_string(),
+                }
+            })
+            .collect();
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
+        (ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools)), root)
+    }
+
+    /// PA-30 / PA-45 (every save path - WebDAV PUT, the editor, WOPI - goes
+    /// through here): the new bytes land on both mirrors, the uuid (the
+    /// file's identity in links, shares and the indexes) stays, the size
+    /// follows, and no staging file is left in either pool.
+    #[test]
+    fn replacing_contents_rewrites_every_mirror_and_keeps_the_uuid() {
+        let (backend, root) = mirrored_backend();
+        let source = root.join("upload");
+        fs::write(&source, b"first version").unwrap();
+        let imported = StorageBackend::import_file(
+            &backend,
+            ROOT_INODE,
+            "doc.txt",
+            &source,
+            1000,
+            1000,
+            0o644,
+            Acl::default(),
+            None,
+        )
+        .unwrap();
+        let uuid = imported.file_uuid.clone().unwrap();
+
+        let replaced = StorageBackend::replace_file_contents(&backend, imported.id, b"v2").unwrap();
+        assert_eq!(replaced.file_uuid.as_deref(), Some(uuid.as_str()));
+        assert_eq!(replaced.size, 2);
+        for pool in ["a", "b"] {
+            assert_eq!(fs::read(root.join(pool).join(&uuid)).unwrap(), b"v2", "{pool}");
+            let names = fs::read_dir(root.join(pool))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            assert_eq!(names, vec![uuid.clone()], "{pool}");
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 }

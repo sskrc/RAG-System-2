@@ -232,7 +232,8 @@ fn sync_mirrors(
         // Copy to a sibling temp file and rename, so a reader on this pool
         // never observes a half-written mirror.
         let temp = path.with_extension("mirror-tmp");
-        fs::copy(&source_path, &temp)?;
+        // Synced before the rename, like every other blob write (PA-30).
+        crate::storage::durable::durable_copy(&source_path, &temp)?;
         // Carry the source's mtime over. `fs::copy` stamps the destination
         // with "now", which would make the fresh mirror *newer* than what it
         // was copied from — so the next pass would pick the mirror as the
@@ -243,6 +244,7 @@ fn sync_mirrors(
             let _ = handle.set_times(fs::FileTimes::new().set_modified(source_state.mtime));
         }
         fs::rename(&temp, path)?;
+        crate::storage::durable::sync_parent_dir(path)?;
         copied += 1;
     }
     Ok(copied)
