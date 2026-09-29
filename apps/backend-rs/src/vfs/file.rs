@@ -108,7 +108,7 @@ impl VirtualFS {
         };
 
         // Create new inode
-        let new_inode = Self::new_inode(
+        let mut new_inode = Self::new_inode(
             ino,
             name_str.clone(),
             None,
@@ -123,6 +123,11 @@ impl VirtualFS {
             Some(&parent_inode.acl),
             self.metadata.get_storage_mode(),
         );
+        // A regular file starts empty, like one from create(): with neither a
+        // blob nor an inline pattern, every open of it was ENOENT (PA-131).
+        if kind == FileKind::File {
+            new_inode.inline_pattern = Some(0);
+        }
 
         // Inode and name in one transaction; a name taken in a race is EEXIST
         // and leaves no unreachable inode (PA-78).
@@ -134,7 +139,10 @@ impl VirtualFS {
 
         self.refresh_visibility_from(parent);
 
-        let inode = self.metadata.get_inode(ino).unwrap().unwrap();
+        let Some(inode) = self.read_back_created(parent, ino, "mknod") else {
+            reply.error(libc::EIO);
+            return;
+        };
 
         self.send_event(FsEvent::FileCreated {
             ino,
@@ -144,6 +152,29 @@ impl VirtualFS {
 
         let attr = Self::file_attr(ino, &inode);
         reply.entry(&ttl_for(&inode), &attr, 0);
+    }
+
+    /// The inode create / mknod just stored, read back for the reply. A
+    /// backend that did not really create it (or a lookup error) is logged
+    /// and answered EIO: this ran `unwrap().unwrap()`, and a panic here is
+    /// on the FUSE session thread, which takes the whole process down (PA-28).
+    fn read_back_created(&self, parent: u64, ino: u64, op: &str) -> Option<Arc<Inode>> {
+        match self.metadata.get_inode(ino) {
+            Ok(Some(inode)) => Some(inode),
+            Ok(None) => {
+                self.log_error(
+                    parent,
+                    None,
+                    None,
+                    &format!("{op}: inode {ino} was not there after it was created"),
+                );
+                None
+            }
+            Err(e) => {
+                self.log_error(parent, None, None, &format!("{op}: failed to read inode {ino} back: {e}"));
+                None
+            }
+        }
     }
 
     pub fn create(
@@ -251,7 +282,10 @@ impl VirtualFS {
 
         self.refresh_visibility_from(parent);
 
-        let inode = self.metadata.get_inode(ino).unwrap().unwrap();
+        let Some(inode) = self.read_back_created(parent, ino, "create") else {
+            reply.error(libc::EIO);
+            return;
+        };
         let attr = Self::file_attr(ino, &inode);
 
         // Broadcast Event

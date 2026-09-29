@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,9 +30,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 24 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 23 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 87 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 94 | 小さな不具合 |
+| low | 93 | 小さな不具合 |
 
 severity の基準:
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (24 件)
+## high (23 件)
 
 ### PA-12. SQLite プレビューで再帰 CTE のビューを読ませると tokio ワーカーが永久に止まる (共有リンクからも可)
 
@@ -205,18 +205,6 @@ unified_photo_records は query_terms が空のとき ranked_assets(state, &scop
 resolve_photo_people は match_all のとき person_id_groups にグループを積み、person_ids を clear() する。ところが unified_photo_records は SearchPhotosRequest に person_ids (空) を渡すだけで person_id_groups を渡さない。search_unified::base_query も person_id_groups を Vec::new() に固定する。その結果、人物の AND 条件を指定すると人物条件が丸ごと無視される。プロンプトの模範例 (people=[佐藤,鈴木], people_match=all) や「佐藤and鈴木」から推定される AND 指定がこれに当たる。
 
 **起きること**: 「佐藤と鈴木が船の前でピースしている写真」でモデルが photo_search(people=[佐藤,鈴木], people_match=all, queries=[船の前]) を呼ぶと、人物で絞られずに「船の前」に近い写真全般が返る。AI はそれを佐藤と鈴木の写真として提示する (検索語も無ければ前項のとおり 0 件)。
-
-### PA-28. create / mknod が get_inode(...).unwrap().unwrap() を呼ぶため、fs バックエンドでは FUSE/SMB でファイルを作るたびにプロセス全体が panic で落ちる
-
-場所: [file.rs:277](../../../../apps/backend-rs/src/vfs/file.rs#L277) / [local_fs_backend.rs:374](../../../../apps/backend-rs/src/storage/local_fs_backend.rs#L374)
-
-create() と mknod() は、保存と link の直後に `self.metadata.get_inode(ino).unwrap().unwrap()` で inode を読み直す。LocalFSBackend (backend_type "fs") では next_inode() が常に 0 を返し、save_inode / link_child は実ファイルを作らない。そのため get_inode は Ok(None) を返し、2 つ目の unwrap で panic する。fuser の Session::run には catch_unwind が無く、mount2 はメインスレッドで動いているので、panic はそのままプロセスを終了させる (API サーバーのスレッドも道連れ)。設定画面の「バックエンド追加」の既定値は `backend_type: 'fs'` である (UnifiedConfigForm.tsx:204)。gdrive バックエンドでも、ここで get_inode がネットワークエラーを返すと同じ panic になる。
-
-**起きること**: 設定 UI で既定の fs バックエンド (/mnt/data を /data にマウント) を追加して再起動する。SMB かローカルで `touch /mnt/rag/data/a.txt` を実行 → FUSE create → LocalFS の get_inode(0) が None → `called Option::unwrap() on a None value` で main スレッドが panic → バックエンド全体 (Web API、SMB 経由の全セッション、進行中のアップロード) が落ちる。systemd の Restart=always で再起動しても、次に誰かがファイルを作れば再び落ちる。
-
-(同じ問題を [local_fs_backend.rs:374](../../../../apps/backend-rs/src/storage/local_fs_backend.rs#L374) の側からも確認した: fs (LocalFS) バックエンド配下に FUSE/SMB でファイルを作ると unwrap で panic してプロセスごと落ちる)
-
-**補足**: fs (LocalFS) バックエンドを使う構成だけ。fs は設定画面でバックエンドを追加するときの既定の種類。mknod も同じ。
 
 ### PA-31. ミラー構成で FUSE の書き込み→ftruncate をすると、書いた内容が古いミラーで上書きされる
 
@@ -932,7 +920,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (94 件)
+## low (93 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -950,7 +938,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-127 | [photo_search_index_worker.rs:217](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L217) | AssetChanged のたびに Qdrant の全点を消して入れ直し、失敗しても公開済みフラグを戻さない |
 | PA-128 | [file.rs:431](../../../../apps/backend-rs/src/vfs/file.rs#L431) | インライン状態で開いた読み取りハンドルは、別ハンドルが実体化して書き込んだ後もゼロを返し続ける |
 | PA-129 | [file.rs:542](../../../../apps/backend-rs/src/vfs/file.rs#L542) | 書き込み後にハンドルを開いたまま止まると、サイズは close まで inode 行に反映されない (記録の「最大 1 秒遅れ」は不正確) — remaining.md の「仕様として確定した制限」は最大 1 秒遅れと書いているが、ハンドルを開いたまま止まると close まで反映されない。 — **再検証**: FUSE の stat・lookup が来れば行に反映される。反映されないのは、DB を直接読む Web の一覧。 |
-| PA-131 | [file.rs:111](../../../../apps/backend-rs/src/vfs/file.rs#L111) | mknod で作った通常ファイルは blob もインラインパターンも持たず、どう open しても ENOENT |
 | PA-134 | [media_metadata.rs:164](../../../../apps/backend-rs/src/stores/media_metadata.rs#L164) | メディア派生物の upsert が削除済みファイルの blob 行を作り直し、孤児の EXIF・文字起こし・キャプションが永久に残る |
 | PA-135 | [startup_benchmarks.rs:369](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L369) | OCR / 顔ベンチの接続先を DB のエンドポイント表ではなく環境変数から実行時に解決している。署名にも URL が入らない — 実害 (接続先が管理画面の表ではなく env から決まる) は本当。ただし「std::env::var の規約違反」は言い過ぎで、common/env.rs の検査テストは config.rs を許可リストに入れている。 |
 | PA-136 | [startup_benchmarks.rs:1765](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1765) | 一時的に失敗したベンチ結果が「complete」として保存され、再起動をまたいで 7 日間再利用される |

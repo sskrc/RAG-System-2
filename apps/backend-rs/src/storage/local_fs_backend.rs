@@ -369,9 +369,13 @@ impl MetadataStore for LocalFSBackend {
         Ok(())
     }
 
+    /// There is no allocator: an ino here is a hash of the path, known only
+    /// once the file exists, and entries are created by path (`import_file`,
+    /// `create_directory`). This answered `Ok(0)`, so FUSE create / mknod
+    /// stored an inode that never appeared and then panicked reading it back
+    /// (PA-28). The error makes those fail at the start, with EIO.
     fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        // Dynamically generated
-        Ok(0)
+        Err("the fs backend creates entries by path; creating one by inode is not supported".into())
     }
 
     fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -687,5 +691,22 @@ impl StorageBackend for LocalFSBackend {
 
     fn materialize(&self, _ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-28: FUSE create / mknod ask for an ino before anything is stored;
+    /// this backend has none to give, and says so instead of answering 0.
+    #[test]
+    fn creating_by_inode_is_refused_up_front() {
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let backend = LocalFSBackend::new(root.clone());
+        assert!(backend.next_inode().is_err());
+        assert!(backend.next_inode_for_parent(ROOT_INODE).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
