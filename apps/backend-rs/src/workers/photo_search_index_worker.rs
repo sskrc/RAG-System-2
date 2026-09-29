@@ -360,10 +360,8 @@ fn visibility_payload(state: &Arc<ApiState>, ino: i64) -> (u64, Vec<String>) {
     let Ok(Some(inode)) = state.metadata.get_inode(ino as u64) else {
         return (0, Vec::new());
     };
-    let mut principals = Vec::new();
-    if inode.mode & 0o400 != 0 {
-        principals.push(inode.owner_uid.to_string());
-    }
+    // The owner always sees its own file, whatever the mode (PA-130).
+    let mut principals = vec![inode.owner_uid.to_string()];
     for (principal, permissions) in &inode.acl.entries {
         if permissions.contains(&crate::common::inode::Permission::Read) {
             principals.push(principal.clone());

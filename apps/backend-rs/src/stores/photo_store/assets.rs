@@ -1001,7 +1001,7 @@ pub(super) fn append_asset_visibility_filter(
             FROM inodes i
             WHERE i.ino = photo_asset_view.ino
               AND (
-                (i.uid = ? AND (i.mode & 256) != 0)
+                i.uid = ?
                 OR EXISTS (
                     SELECT 1 FROM acls ac
                     WHERE ac.ino = i.ino

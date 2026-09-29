@@ -653,13 +653,10 @@ pub(super) fn inode_object(value: &Value) -> &Value {
 /// not represented here at all — the search simply skips the filter for
 /// callers those apply to.
 pub(super) fn read_principals(inode: &Value) -> Vec<String> {
+    // The owner always sees its own file, whatever the mode (PA-130).
     let mut principals = Vec::new();
-    let owner_uid = inode.get("owner_uid").and_then(Value::as_u64);
-    let mode = inode.get("mode").and_then(Value::as_u64).unwrap_or(0);
-    if let Some(owner) = owner_uid {
-        if mode & 0o400 != 0 {
-            principals.push(owner.to_string());
-        }
+    if let Some(owner) = inode.get("owner_uid").and_then(Value::as_u64) {
+        principals.push(owner.to_string());
     }
     if let Some(entries) = inode
         .get("acl")
@@ -726,14 +723,16 @@ mod tests {
         assert_eq!(principals, vec!["*", "1001", "1002"]);
     }
 
+    /// The owner sees its own file whatever the mode (`check_visible`,
+    /// PA-130), so it stays listed after `chmod u-r`.
     #[test]
-    fn an_owner_without_the_read_bit_is_not_listed() {
+    fn an_owner_without_the_read_bit_is_still_listed() {
         let inode = json!({
             "owner_uid": 1001,
             "mode": 0o200,
             "acl": { "entries": {} },
         });
-        assert!(read_principals(&inode).is_empty());
+        assert_eq!(read_principals(&inode), vec!["1001".to_string()]);
     }
 
     /// The live response is flat (the inode is `#[serde(flatten)]`ed next to

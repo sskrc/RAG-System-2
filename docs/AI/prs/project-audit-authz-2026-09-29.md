@@ -94,12 +94,12 @@ FUSE の unlink / rmdir / rename / mkdir は親に Write と Execute を求め�
 
 - FUSE の open (中身を読む) は今までどおり `check_acl` で mode を見て断る。
 - Web には「見える」と別の中身の確認が無いので、Web では所有者は中身も読める。mode は所有者しか縛らず、所有者はいつでも変えられるので、ここは分けなかった。
-- 写真と検索の索引 (誰の検索に出すか) は mode のまま。u-r にしたファイルは、所有者の検索と写真の一覧から外れる。
+- 写真の一覧の SQL (`append_asset_visibility_filter`、`check_visible` の SQL 版) と、検索の索引に載せる「読める人」(`read_principals`・`visibility_payload`) も、所有者を mode に関係なく入れる。最初のコミット (3fd033f) ではここを mode のままにしていて `check_visible` と食い違い、u-r のファイルが所有者の検索と写真の一覧から外れていたので、同日に直した (`read_principals` は「狭すぎるとファイルが隠れる」側に倒さない決まり)。索引に載っている分は、次に索引し直すときに入る。
 - FUSE のフォルダの一覧は、今までどおり「見えるものを並べる」(ghost traversal)。
 
 ### 確認
 
-- `cargo test --lib` 603 件 (足したもの 2 件: FUSE で所有者は 000 のファイルが見え、open の確認 (Read) は通らず、他人には見えない / Web で所有者は 000 のファイルが見え、消せて、他人には見えない)。clippy 0 件。
+- `cargo test --lib` 603 件 (足したもの 2 件: FUSE で所有者は 000 のファイルが見え、open の確認 (Read) は通らず、他人には見えない / Web で所有者は 000 のファイルが見え、消せて、他人には見えない)。clippy 0 件。同日の追記で、写真の一覧の件数のテスト (SQL が `check_visible` と同じ規則か) と `read_principals` のテストを新しい規則に合わせた (605 件)。
 - dev の実機 (release ビルドを入れて再起動): root が FUSE で `/_pa130` を作って `1001: [Read, Write]` を付け、uid 1001 で `locked.txt` を作って `chmod 000`。stat と一覧に出る・読むための open は EACCES・`chmod 600` で戻せて読める・もう一度 000 にしても unlink できる。確かめたあとフォルダは消した。
 
 ## PA-132 (low): カーネルの dentry / 属性キャッシュは全ユーザー共有なので、lookup・getattr の可視性の確認が TTL の間迂回される

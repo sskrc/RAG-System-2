@@ -206,10 +206,11 @@ impl Inode {
     /// The owner, or an ACL Read for `uid` or `*`. The owner sees its own
     /// entries and attributes whatever the mode: after `chmod 000` it could
     /// otherwise neither see the file nor chmod or delete it again, over FUSE
-    /// or the Web (PA-130). FUSE's open still follows the mode (`check_acl`),
-    /// and so do the photo and search indexes. The Web has no content check
-    /// apart from visibility, so there the owner also reads it: the mode only
-    /// ever held back the owner, who can change it anyway.
+    /// or the Web (PA-130). FUSE's open still follows the mode (`check_acl`).
+    /// The Web has no content check apart from visibility, so there the owner
+    /// also reads it: the mode only ever held back the owner, who can change
+    /// it anyway. The SQL twin (`append_asset_visibility_filter`) and the
+    /// search indexes' read principals follow the same rule.
     pub fn is_visible_by_owner_or_acl(&self, uid: u32) -> bool {
         let reads = |principal: &str| {
             self.acl

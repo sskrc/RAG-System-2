@@ -1620,8 +1620,8 @@ mod tests {
     #[test]
     fn catalog_count_applies_the_same_acl_rules_as_check_visible() {
         let fx = fixture();
-        // (ino, owner, mode, acl principal) as the four branches of
-        // `check_visible` plus one that must fail: owner without the read bit.
+        // (ino, owner, mode, acl principal): the branches of `check_visible`
+        // (the owner whatever the mode since PA-130) and one that must fail.
         let cases: [(u64, &str, u32, u32, Option<&str>); 5] = [
             (11, "own.jpg", 1000, 0o644, None),
             (12, "other.jpg", 2000, 0o600, None),
@@ -1653,8 +1653,9 @@ mod tests {
             .store
             .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
             .unwrap();
-        // own.jpg (owner + read bit), acl.jpg (uid entry), world.jpg ("*").
-        assert_eq!(counted.visible, 3);
+        // own.jpg and write-only.jpg (the owner), acl.jpg (uid entry),
+        // world.jpg ("*"); not other.jpg.
+        assert_eq!(counted.visible, 4);
         assert!(counted.foreign.is_empty());
 
         // Admin: no predicate at all, so every row counts.
@@ -1681,7 +1682,7 @@ mod tests {
             .store
             .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
             .unwrap();
-        assert_eq!(counted.visible, 3);
+        assert_eq!(counted.visible, 4);
         assert_eq!(
             counted
                 .foreign
