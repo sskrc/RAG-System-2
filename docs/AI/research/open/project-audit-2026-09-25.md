@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 125 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
 severity の基準:
@@ -511,7 +511,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (126 件)
+## medium (125 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -980,16 +980,6 @@ TSX プレビューは sandbox="allow-scripts allow-popups"(allow-same-origin �
 場所: [useSidebarFileDetails.ts:235](../../../../apps/frontend-web/src/components/FileExplorer/utils/useSidebarFileDetails.ts#L235)
 
 fetchAiSummary は、要約もインデックスも無いファイル (要約文がプレースホルダで units が空) の場合に `tasks/pending` を GET する。このエンドポイントはバックエンドで管理者専用 (非管理者には 403) で、その例外が try 全体の catch に落ちる。
-
-### PA-107. 共同編集のエディタが、接続前にプログラムから入れた本文を下書きと見なし、接続したときに Y.Text を丸ごと置き換える (他の参加者の未保存の編集が消える)
-
-場所: [CollaborativeMonacoEditor.tsx:505](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx#L505)
-
-接続前は、value の変化を反映する effect が model.setValue(value) を呼ぶ (CollaborativeMonacoEditor.tsx:498-507)。エディタには defaultValue しか渡していないが、@monaco-editor/react 4.7.0 は自分の value 同期のとき以外のモデルの変更でも onChange を呼ぶ。そのため handleEditorChange が typedBeforeReadyRef=true を立てる (516-520)。接続が済むと、tryBindEditor がモデルの内容で Y.Text を丸ごと置き換える (390-399)。プログラムから入れた本文と、利用者が打った下書きを区別していない。
-
-**起きること**: プレビューは本文を Range で非同期に読む (FullPreviewOverlay。e6f06a8 から)。本文がセッションのスナップショットより先に届くと、ディスクの内容が「接続前に打った下書き」になる。他の参加者が保存していない編集がセッションにあると、接続した瞬間にディスクの内容で置き換わって消える。
-
-**経緯**: 監査のときは、この仕組みに他のファイルの本文を運ぶ経路があった (前後送りで、古いファイルの本文の取得結果が新しいファイルの editContent を上書きする。FileExplorer.openFullPreviewWithContent)。2026-09-29 の e6f06a8 で、本文を読むのは FullPreviewOverlay の 1 か所 (ファイルごとの key と AbortController 付き) になり、その経路は消えた。
 
 ### PA-108. サイドバーの共有リンク一覧が、ファイル切替時に前のファイルの一覧 (古い応答) のまま表示される
 

@@ -179,6 +179,11 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     const editorDisposablesRef = useRef<{ dispose: () => void }[]>([]);
     const remoteStylesRef = useRef<HTMLStyleElement | null>(null);
     const typedBeforeReadyRef = useRef(false);
+    // True only while the value-sync effect below calls model.setValue.
+    // @monaco-editor/react reports that change through onChange like a
+    // keystroke, and a "draft" made of it replaced the Y.Text on connect,
+    // wiping what other participants had not saved yet (PA-107).
+    const applyingValueRef = useRef(false);
     const onChangeRef = useRef(onChange);
     const onPeerCountChangeRef = useRef(onPeerCountChange);
     const onMountRef = useRef(onMount);
@@ -521,7 +526,12 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         if (typedBeforeReadyRef.current) return;
         const model = editorRef.current?.getModel?.();
         if (model && model.getValue() !== value) {
-            model.setValue(value);
+            applyingValueRef.current = true;
+            try {
+                model.setValue(value);
+            } finally {
+                applyingValueRef.current = false;
+            }
         }
     }, [value]);
 
@@ -534,6 +544,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
 
     const handleEditorChange = useCallback((val: string | undefined) => {
         if (bindingRef.current || sessionRef.current?.isReady()) return;
+        if (applyingValueRef.current) return;
         typedBeforeReadyRef.current = true;
         emitChange(val || '', 'local');
     }, [emitChange]);
