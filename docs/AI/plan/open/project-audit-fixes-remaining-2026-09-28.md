@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 268 件 (critical 0 / high 40 / medium 125 / low 103)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 267 件 (critical 0 / high 40 / medium 124 / low 103)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -55,7 +55,7 @@
 | 段 | 内容 | 件数 | 状態 |
 | --- | --- | --- | --- |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない | 2 (+ 番号なし 2) | 🔶 PA-38 済み |
-| 5 | 共同編集・保存で文書を壊さない | 12 | 🔶 PA-33・PA-186・PA-34・PA-217・PA-40・PA-190・PA-107 済み |
+| 5 | 共同編集・保存で文書を壊さない | 12 | 🔶 PA-33・PA-186・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212 済み |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ⬜ |
 | 7 | 写真の人物・グループの認可 | 11 | ⬜ |
 | 8 | 上書きと削除でデータを失わない | 14 | ⬜ |
@@ -106,7 +106,7 @@
 - [x] ✅ **PA-190** (high・M) .xml を拡張子だけで MusicXML に回さない (中身で score-partwise / score-timewise を見る)。MusicXmlViewer の CODE タブに、readOnly (共有) と dirty・保存の配線を足す。 **→ 2026-09-29**: 登録表に `acceptsText` (本文を見て自分の形式かを答える) を足し、MusicXML は `.xml` のとき `<score-partwise` / `<score-timewise` の要素があるものだけを取る。ほかの `.xml` はテキストエディタ (保存・共同編集つき) に行く。楽譜の CODE タブは、共有では読み取り専用、`.mxl` (zip) も読み取り専用、それ以外は dirty と保存 (共同編集 → PUT) をオーバーレイに繋いだ ([project-audit-collab-2026-09-29.md](../../prs/project-audit-collab-2026-09-29.md))
 - [ ] **PA-79** (medium・M) 外部の書き込みの取り込みを、saved_text を共通の祖先にした 3-way マージにする。重なる部分は disk 側を採って通知する。
 - [x] ✅ **PA-107** (medium・S) CollaborativeMonacoEditor は、接続前の value の反映 (model.setValue) の間の onChange を無視し、プログラムからの反映を下書きとして扱わない。前後送りの古い応答 (監査のときの前半) は e6f06a8 で消えた。 **→ 2026-09-29**: value の反映で model.setValue を呼ぶ間だけ印を立て、その間の onChange を下書きにしない。今の流れ (本文を読み終えてからエディタを載せ、defaultValue で渡す) ではこの経路を通るものは見つかっていないので、守りとして入れた。接続前に打った文字が接続後にサーバーへ入ることは dev の実機で確かめた ([project-audit-collab-2026-09-29.md](../../prs/project-audit-collab-2026-09-29.md))
-- [ ] **PA-212** (medium・S) MIDI の引き継ぎに fileId を持たせ、今のファイルと一致するときだけ渡す。
+- [x] ✅ **PA-212** (medium・S) MIDI の引き継ぎに fileId を持たせ、今のファイルと一致するときだけ渡す。 **→ 2026-09-29**: 引き継ぎ (`MidiHandoff`) に `fileUuid` を持たせ、書くときは今のファイルの uuid を付け、読むとき (MIDI・MusicXML の `initialTick` / `initialPlaying`) は今のファイルと同じときだけ渡す (`midiHandoffFor`) ([project-audit-collab-2026-09-29.md](../../prs/project-audit-collab-2026-09-29.md))
 - [ ] **PA-82** (medium・S) 共同編集は大きさの上限 (設定表に 1 行) を超えたら断り、フロントは従来の保存に落とす。snapshot の直列化の clone を減らす。
 - [ ] **PA-133** (low・S) 接続数の加算を WebSocket のアップグレードの後に移す (PA-82 と同じ関数)。
 - [ ] **PA-81** (medium・M) 共有の WOPI トークンに対象の file_uuid をクレームで持たせ、識別子を `share_<token>_<file_uuid>` にする。

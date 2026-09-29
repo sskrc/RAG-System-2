@@ -13,7 +13,7 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { findViewer, resolveViewerProps } from './Viewers/Registry';
+import { findViewer, resolveViewerProps, type MidiHandoff } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import {
     toFiniteNumber,
@@ -130,8 +130,8 @@ interface FullPreviewOverlayProps {
     onPhotoFacesChanged?: () => void | Promise<void>;
     forceEmulatorActive?: boolean;
     setForceEmulatorActive?: (active: boolean) => void;
-    midiHandoff?: { tick: number, isPlaying: boolean };
-    setMidiHandoff?: (state: { tick: number, isPlaying: boolean }) => void;
+    midiHandoff?: MidiHandoff;
+    setMidiHandoff?: (state: MidiHandoff) => void;
     richMetadata?: PreviewRichMetadata | null;
     shareToken?: string;
     shareSubPath?: string;

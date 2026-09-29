@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     VIEWER_REGISTRY,
     findViewer,
+    resolveViewerProps,
     viewerExtensionCoverage,
 } from '../Registry';
 
@@ -131,5 +132,33 @@ describe('a viewer that also reads the text', () => {
         expect(musicxml?.acceptsText?.(pom, 'pom.xml')).toBe(false);
         // Only an element counts, not the word in a comment or attribute.
         expect(musicxml?.acceptsText?.('<config note="score-partwise"/>', 'config.xml')).toBe(false);
+    });
+});
+
+// PA-212: the MIDI handoff is one file's position. Stepping to the next MIDI
+// used to start it from the previous one's tick, already playing.
+describe('the MIDI handoff', () => {
+    const midi = findViewer('a.mid')!;
+    const score = findViewer('a.musicxml')!;
+    const props = (viewer: typeof midi, fileUuid: string, handoff: object) =>
+        resolveViewerProps(viewer, { actualFileUuid: fileUuid, actualFilename: 'x', midiHandoff: handoff, setMidiHandoff: () => {} });
+
+    it('reaches the file it came from', () => {
+        const handoff = { tick: 960, isPlaying: true, fileUuid: 'a' };
+        expect(props(midi, 'a', handoff)).toMatchObject({ initialTick: 960, initialPlaying: true });
+        expect(props(score, 'a', handoff)).toMatchObject({ initialTick: 960 });
+    });
+
+    it('does not reach the next file, nor one it does not name', () => {
+        expect(props(midi, 'b', { tick: 960, isPlaying: true, fileUuid: 'a' })).toMatchObject({ initialTick: 0, initialPlaying: false });
+        expect(props(midi, 'a', { tick: 960, isPlaying: true })).toMatchObject({ initialTick: 0, initialPlaying: false });
+        expect(props(score, 'b', { tick: 960, isPlaying: false, fileUuid: 'a' })).toMatchObject({ initialTick: 0 });
+    });
+
+    it('is written with the file it belongs to', () => {
+        let written: unknown = null;
+        const mapped = resolveViewerProps(midi, { actualFileUuid: 'a', setMidiHandoff: (state: unknown) => { written = state; } });
+        (mapped as { onStateChange: (state: object) => void }).onStateChange({ tick: 5, isPlaying: false });
+        expect(written).toEqual({ tick: 5, isPlaying: false, fileUuid: 'a' });
     });
 });

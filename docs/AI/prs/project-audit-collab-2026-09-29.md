@@ -110,3 +110,14 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 
 - vitest 67 ファイル / 977 件、tsc・eslint のエラー 0。
 - dev の実機: FUSE で `/_pa107/doc.txt` (`base\n`) を置き、ページの WebSocket を 4 秒遅れて開くようにして開いた。「接続中…」の間に行頭へ `B` を打つと、接続の後、画面もサーバーの文書 (別の Yjs クライアントで読んだ) も `Bbase\n` になった。保存はしていない。確かめたあとフォルダは消した。
+
+## PA-212 (medium): MIDI を前後送りすると、前のファイルの再生位置と再生状態が次の MIDI / MusicXML に引き継がれ、途中から勝手に鳴る
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 引き継ぎの型 `MidiHandoff` に `fileUuid` を足した。プレイヤーが位置を書くときは今のファイルの uuid を付け (`onStateChange` を包む)、読むとき (MIDI の `initialTick` / `initialPlaying`、MusicXML の `initialTick`) は今のファイルと同じ uuid のときだけ渡す (`midiHandoffFor`)。サイドバーから全画面へ同じファイルの位置を引き継ぐ本来の使い方は変わらない | `Viewers/Registry.tsx`、`FullPreviewOverlay.tsx`、`FileExplorer.tsx` |
+
+### 確認
+
+- vitest 67 ファイル / 980 件 (足したもの: 同じファイルには位置と再生状態が渡る・次のファイルと uuid の無い引き継ぎには渡らない・書くときに uuid が付く。どれも登録表の propsMapper が返すものを見る)。tsc・eslint のエラー 0。
+- 直したのは引き継ぎの受け渡し (propsMapper) だけなので、確かめたのもその出力まで。実画面の前後送りは見ていない。

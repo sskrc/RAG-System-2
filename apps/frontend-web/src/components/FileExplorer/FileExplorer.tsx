@@ -38,6 +38,8 @@ import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
 
 import { isArchiveFile } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
+// Type only: the registry itself loads with the lazy preview overlay.
+import type { MidiHandoff } from './Viewers/Registry';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { BREAKPOINT } from '../../theme/breakpoints';
 
@@ -404,7 +406,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
     const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
     const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
-    const [midiHandoff, setMidiHandoff] = useState<{ tick: number, isPlaying: boolean }>({ tick: 0, isPlaying: false });
+    const [midiHandoff, setMidiHandoff] = useState<MidiHandoff>({ tick: 0, isPlaying: false });
     const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
     const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
     const [archiveEntries, setArchiveEntries] = useState<any[]>([]);

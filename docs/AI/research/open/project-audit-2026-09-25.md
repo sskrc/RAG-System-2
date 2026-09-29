@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 125 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 124 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
 severity の基準:
@@ -511,7 +511,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (125 件)
+## medium (124 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1084,14 +1084,6 @@ QualityChart は `Math.max(41, ...profile.map(p => p.p90), ...(read ? Array.from
 場所: [PcapPreview.tsx:45](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/PcapPreview.tsx#L45)
 
 各ビューアは『大きいファイルは頭だけ見せる』ための上限を持っている (Touchstone MAX_BYTES 64MB『a larger file shows its head』、分子 LIMITS.maxBytes 96MB、pcap MAX_PACKETS 50 万『truncated: limit』、配列 maxStatRecords 2,000 万『stoppedEarly』、NIfTI MAX_VOXEL_BYTES 1GB)。しかしどれも `await res.arrayBuffer()` でファイル全体を受け取った後に当てているので、通信量もメモリも上限の効果がない。
-
-### PA-212. プレビューで MIDI を前後送りすると、前のファイルの再生位置と再生状態が次の MIDI / MusicXML に引き継がれ、途中から勝手に鳴り出す
-
-場所: [Registry.tsx:694](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Registry.tsx#L694)
-
-MidiDAWPlayer の initialTick / initialPlaying は FileExplorer の midiHandoff から来る。これはサイドバーから全画面へ位置を引き継ぐためのもので、onStateChange (再生・一時停止・クリックでのシークのたび) で書き換わる。
-
-**再検証 (2026-09-26)**: 勝手に鳴り出すのは MIDI → MIDI の送りだけ。MusicXML のエントリ (Registry.tsx:702-713) は initialTick しか渡さず initialPlaying を渡さないので、MusicXML に引き継がれるのは位置だけで、勝手には鳴らない。
 
 ### PA-213. MIDI プレイヤーはノート数がおよそ 13 万を超えるファイルを『Maximum call stack size exceeded』で開けない
 

@@ -57,6 +57,21 @@ const fromKinds = (...kinds: FileKind[]): readonly string[] => [
     ...new Set(kinds.flatMap((kind) => FILE_KIND_EXTENSIONS[kind] as readonly string[])),
 ];
 
+/** Where a MIDI / MusicXML player was, carried from the sidebar into the full view. */
+export interface MidiHandoff {
+    tick: number;
+    isPlaying: boolean;
+    /** The file it belongs to; handed to no other (PA-212). */
+    fileUuid?: string | null;
+}
+
+/**
+ * The handoff for the file on screen, if it is that file's. Stepping to the
+ * next MIDI used to start it from the previous one's position, playing (PA-212).
+ */
+export const midiHandoffFor = (handoff: MidiHandoff | undefined, fileUuid: string | undefined): MidiHandoff | undefined =>
+    handoff && fileUuid && handoff.fileUuid === fileUuid ? handoff : undefined;
+
 /**
  * Share props every viewer receives, whatever its propsMapper returns.
  *
@@ -698,9 +713,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({ 
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
-            initialTick: c.midiHandoff?.tick || 0,
-            initialPlaying: c.midiHandoff?.isPlaying || false,
-            onStateChange: c.setMidiHandoff,
+            initialTick: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.tick || 0,
+            initialPlaying: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.isPlaying || false,
+            onStateChange: (state: { tick: number; isPlaying: boolean }) =>
+                c.setMidiHandoff?.({ ...state, fileUuid: c.actualFileUuid }),
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath
         })
@@ -717,7 +733,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({ 
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
-            initialTick: c.midiHandoff?.tick || 0,
+            initialTick: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.tick || 0,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath,
             readOnly: c.isShareMode,
