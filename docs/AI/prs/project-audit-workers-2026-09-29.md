@@ -54,3 +54,20 @@
 
 - `cargo test --lib` 641 件 (足したもの 6 件: 回転で順番が入れ替わった 2 つの顔に「確認」と「顔ではない」がそれぞれ付いて行き、新しい顔は手動修正なし / Phase 2 待ちの親への enqueue で子の結果が消える / 別の内容を解析した結果は Phase 2 で使わず、印の無いエラーの結果は通す / 削除でクラスタが数え直され代表顔が残った顔になる / 顔を入れ直しても id が再び使われない / 切り抜きが全プールから消え、無いときに消しても失敗しない)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa63/group.jpg` (benchmarks/Face.jpg の写し) を置くと、索引は ready・顔 8 行・切り抜き 8 枚。消すと資産・顔の行・切り抜きがどれも 0 になった。確かめたあとフォルダは消した。
+
+## PA-170 (medium): OCR の例外 (推論中の CUDA OOM・モデルの読み込みの失敗) を、200 と provider="yomitoku" と空のテキストで返す
+
+`YomitokuOcrProvider.analyze` は、読み込みの失敗も解析の例外も `except Exception` で握りつぶして空の結果を返し、エンドポイントはそれを 200 で返していた。provider は yomitoku のままなので、バックエンドは「文字が無かった」と「OCR が失敗した」を区別できず、保存済みの OCR の結果とレイアウトを空で上書きし、索引も文字の無い画像として ok で固まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 解析の例外は握らずに上げる (エンドポイントが 500 を返す)。読めない画像 (cv2 が開けない) は今までどおり警告の付いた空の結果 (入力の問題で、やり直しても変わらない) | `apps/ai-worker/ocr_worker.py` |
+| `OcrOutcome.failure`: OCR のワーカーがエラーを返したか、応答が読めなかったとき。成功したときだけ transcription (レイアウト) を保存するのは今までどおり | `workers/rag_index_worker/ocr.rs` |
+| yomitoku の子は、失敗なら結果を報告せず `fail_task(requeue)` (キューの後退で再試行し、使い切ったら PA-85 のとおりエラーの結果として親へ)。子の結果のエラーは precomputed の `failure` に入れる | `workers/rag_index_worker/ocr.rs`、`workers/rag_index_worker/mod.rs` |
+
+子を使わずに画像の単位を作る経路 (`build_image_units` の中の OCR) の失敗は、「一時的な失敗を ok で固めない」PA-95 と一緒に扱う。
+
+### 確認
+
+- `cargo test --lib` 641 件・clippy 0 件。ai-worker の unittest (OCR) 13 件 (足したもの 2 件: 解析の例外は上がり、空の結果にならない / 読めない画像は警告の付いた空の結果で、解析器は呼ばれない)。
+- dev の実機: release ビルドを入れ、backend・index worker・yomitoku を再起動した。yomitoku に benchmarks/OCR.jpg を送ると 200・provider yomitoku・252 文字・警告なし (成功する OCR は今までどおり)。失敗する OCR は実機では起こしていない。

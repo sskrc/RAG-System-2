@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 221 件 (critical 0 / high 27 / medium 98 / low 96)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 220 件 (critical 0 / high 27 / medium 97 / low 96)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -59,7 +59,7 @@
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
-| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24・PA-61・PA-62・PA-63・PA-121 済み |
+| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170 済み |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
@@ -204,7 +204,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-62** (medium・S) Phase 2 待ちの親に再投入が来たら、task_results を消して Phase 1 からやり直す。子の結果に、解析した時点の size / mtime / file_uuid を入れる。 **→ 2026-09-29**: pending の行への enqueue は task_results を消す。子の結果に `analyzed` (file_uuid・size・modified_at) を刻み、Phase 2 は今の payload と違えば適用せずに Phase 1 へ戻る ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [x] ✅ **PA-63** (medium・S) 再索引のたびに、その資産の顔の切り抜きのディレクトリを消してから作り直す。photo_asset_faces を AUTOINCREMENT にする (0001_init.sql)。 **→ 2026-09-29**: そのとおり (顔を置き換えたときだけ消す。0001_init.sql の変更は新しい DB から効き、今の dev の DB は消してから作り直す方で守る) ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [x] ✅ **PA-121** (low・S) 資産の削除をトランザクションにし、関係するクラスタを再計算する。切り抜きも消す。 **→ 2026-09-29**: そのとおり (切り抜きは blob が消えた後でも全プールから消す) ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
-- [ ] **PA-170** (medium・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。
+- [x] ✅ **PA-170** (medium・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。 **→ 2026-09-29**: Python は例外を握らず上げる (エンドポイントが 500)。読めない画像 (cv2) は今までどおり警告。Rust の yomitoku の子は、失敗なら transcription を POST せず `fail_task(requeue)` (使い切ったら PA-85 のとおりエラーの結果で親へ)。子を使わない単体の経路 (`build_image_units`) の失敗は PA-95 で扱う ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [ ] **PA-95** (medium・M) 子の結果に「一時的な失敗」の印を持たせ、1 つでもあれば finalize を fail(requeue) か status=partial にする。
 - [ ] **PA-94** (medium・S) Phase 2 から whisper を実行する分岐を消し、whisper の子の失敗は「文字起こし無し + 警告」で finalize する。
 - [ ] **PA-36** (high・S) AI 処理が無効のときの SKIP は complete せず、遅延を付けて release する (または status=skipped で記録し、reconcile が拾う)。

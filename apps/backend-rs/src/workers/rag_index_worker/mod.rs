@@ -149,6 +149,9 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                         .get("duration_ms")
                         .and_then(Value::as_u64)
                         .unwrap_or(0),
+                    // The child only reports once OCR worked; a failure is
+                    // retried there and arrives as `error` when it gives up.
+                    failure: result.get("error").and_then(Value::as_str).map(str::to_string),
                 };
                 if let Some(error) = result.get("error").and_then(Value::as_str) {
                     image.ocr.warnings.push(error.to_string());

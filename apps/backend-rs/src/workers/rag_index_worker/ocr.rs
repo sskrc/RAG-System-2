@@ -29,6 +29,10 @@ pub(super) struct OcrOutcome {
     /// Round trip to the OCR worker, including persisting the layout. Zero
     /// when OCR did not run.
     pub(super) duration_ms: u64,
+    /// The OCR worker failed (an error answer, or one that did not parse):
+    /// not "no text". The caller retries rather than recording empty text
+    /// (PA-170).
+    pub(super) failure: Option<String>,
 }
 
 impl Default for OcrOutcome {
@@ -39,6 +43,7 @@ impl Default for OcrOutcome {
             device: "disabled".to_string(),
             warnings: Vec::new(),
             duration_ms: 0,
+            failure: None,
         }
     }
 }
@@ -107,12 +112,17 @@ pub(super) async fn ocr_image_payload(
                         .map(|warning| warning.trim().to_string()),
                 );
             }
-            Err(error) => outcome
-                .warnings
-                .push(format!("failed to parse OCR response: {error}")),
+            Err(error) => {
+                let message = format!("failed to parse OCR response: {error}");
+                outcome.warnings.push(message.clone());
+                outcome.failure = Some(message);
+            }
         },
         Ok(None) => {}
-        Err(error) => outcome.warnings.push(error),
+        Err(error) => {
+            outcome.warnings.push(error.clone());
+            outcome.failure = Some(error);
+        }
     }
     outcome.duration_ms = elapsed_ms(&started).min(u64::MAX as u128) as u64;
     // Per image, like CAPTION: a slow OCR used to be visible only in the
@@ -185,6 +195,15 @@ pub(super) async fn process_yomitoku_batch(
                     )
                     .await;
                     ocr_ran = true;
+                    // A failed OCR is retried (the queue's backoff; once out
+                    // of attempts it reaches the parent as an error), instead
+                    // of completing as an image without text (PA-170).
+                    if let Some(failure) = ocr.failure.take() {
+                        if let Err(error) = backend.fail_task(&task.id, &failure, true).await {
+                            tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a yomitoku task");
+                        }
+                        continue;
+                    }
                     if let Some(warning) = payload.warning {
                         ocr.warnings.push(warning);
                     }
