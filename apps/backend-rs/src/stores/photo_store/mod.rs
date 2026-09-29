@@ -30,6 +30,7 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
+pub use faces::VisibleIds;
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
@@ -1612,6 +1613,102 @@ mod tests {
             Some(3000),
             Some(4000)
         ));
+    }
+
+    /// PA-58: the people / cluster gate used to look at the newest 24 photos
+    /// only. Here 1000's one photo of the cluster is older than 29 private
+    /// photos of someone else, and it still counts.
+    #[test]
+    fn a_cluster_is_visible_through_any_photo_not_only_the_newest() {
+        let fx = fixture();
+        let store = &fx.store;
+        let now = unix_now();
+        let insert_cluster = |key: &str| {
+            let conn = store.writer();
+            conn.execute(
+                "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES (?1, ?2, ?2)",
+                params![key, now],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+        let add_face = |asset_id: i64, cluster_id: i64| {
+            store
+                .writer()
+                .execute(
+                    "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at) VALUES (?1, ?2, 0.1, 0.1, 0.2, 0.2, ?3, ?3)",
+                    params![asset_id, cluster_id, now],
+                )
+                .unwrap();
+        };
+        let seed_owned = |ino: u64, owner: u32| {
+            let asset = fx
+                .seed(test_asset_upsert(&format!("uuid-{ino}"), ino, &format!("p{ino}.jpg")))
+                .unwrap();
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            inode.mode = 0o600;
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+            asset
+        };
+
+        let shared = insert_cluster("shared");
+        let theirs = insert_cluster("theirs");
+        // Same capture time for all, so the newest are the highest ids.
+        add_face(seed_owned(100, 1000).id, shared);
+        for ino in 101..130 {
+            add_face(seed_owned(ino, 2000).id, shared);
+        }
+        add_face(seed_owned(130, 2000).id, theirs);
+        let person = store
+            .create_person("Alice".to_string(), Vec::new(), vec![shared])
+            .unwrap();
+        let other = store
+            .create_person("Bob".to_string(), Vec::new(), vec![theirs])
+            .unwrap();
+
+        let as_1000 = AssetVisibilityFilter {
+            unrestricted: false,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+        let clusters = store
+            .clusters_with_visible_assets(&[shared, theirs, 9999], Some(1000), as_1000)
+            .unwrap();
+        assert_eq!(clusters.visible, HashSet::from([shared]));
+        assert!(clusters.foreign.is_empty());
+        let people = store
+            .people_with_visible_assets(&[person.id, other.id], Some(1000), as_1000)
+            .unwrap();
+        assert_eq!(people.visible, HashSet::from([person.id]));
+
+        let admin = AssetVisibilityFilter {
+            unrestricted: true,
+            ..as_1000
+        };
+        let clusters = store
+            .clusters_with_visible_assets(&[shared, theirs], Some(1000), admin)
+            .unwrap();
+        assert_eq!(clusters.visible, HashSet::from([shared, theirs]));
+
+        // A photo on another backend has no inode row here: SQL cannot say,
+        // so it comes back for the caller to judge.
+        let foreign = store
+            .upsert_asset(test_asset_upsert("uuid-foreign", 131, "foreign.jpg"))
+            .unwrap();
+        add_face(foreign.id, theirs);
+        let clusters = store
+            .clusters_with_visible_assets(&[shared, theirs], Some(1000), as_1000)
+            .unwrap();
+        assert_eq!(clusters.visible, HashSet::from([shared]));
+        assert_eq!(
+            clusters
+                .foreign
+                .iter()
+                .map(|(id, asset)| (*id, asset.file_uuid.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(theirs, "uuid-foreign")]
+        );
     }
 
     /// `count_assets_for_index_catalog` replaced a Rust-side

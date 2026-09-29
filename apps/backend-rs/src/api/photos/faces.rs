@@ -18,9 +18,11 @@ pub async fn list_face_clusters(
         .list_face_clusters(query.limit.unwrap_or(200), query.offset.unwrap_or(0))
     {
         Ok(clusters) => {
+            let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
+            let visible_ids = visible_cluster_ids(&state, &ids, uid);
             let visible = clusters
                 .into_iter()
-                .filter(|cluster| cluster_has_visible_assets(&state, cluster.id, uid))
+                .filter(|cluster| visible_ids.contains(&cluster.id))
                 .collect::<Vec<_>>();
             (StatusCode::OK, Json(visible)).into_response()
         }

@@ -1407,9 +1407,9 @@ fn expand_photo_people_query(
     let mut face_lines = Vec::new();
     for person in people {
         // Cheap test first: only a person whose name actually appears in the
-        // query pays for the visibility lookup (a `list_assets` query plus up
-        // to 24 inode reads). It used to run for every person on every query
-        // (efficiency-fixes-2026-09-19.md 段 6).
+        // query pays for the visibility lookup (one query, the same one the
+        // Web's people list uses: PA-58). It used to run for every person on
+        // every query (efficiency-fixes-2026-09-19.md 段 6).
         let names = std::iter::once(person.display_name.clone())
             .chain(person.aliases.clone())
             .filter(|name| !name.trim().is_empty())
@@ -1420,7 +1420,7 @@ fn expand_photo_people_query(
         {
             continue;
         }
-        if !photo_person_has_visible_assets(state, &person, uid) {
+        if !crate::api::photos::person_has_visible_assets(state, &person, uid) {
             continue;
         }
         let cluster_keys = person
@@ -1473,69 +1473,6 @@ fn photo_explorer_enabled(state: &Arc<ApiState>) -> bool {
         .flatten()
         .and_then(|cfg| cfg.photo_explorer_enabled)
         .unwrap_or(true)
-}
-
-fn photo_person_has_visible_assets(
-    state: &Arc<ApiState>,
-    person: &crate::stores::photo_store::PhotoPerson,
-    uid: u32,
-) -> bool {
-    if person.cluster_ids.is_empty() {
-        return true;
-    }
-    let assets = state
-        .photo_store
-        .list_assets(crate::stores::photo_store::PhotoAssetQuery {
-            media_type: None,
-            q: None,
-            file_uuids: Vec::new(),
-            inos: Vec::new(),
-                camera: None,
-            cameras: Vec::new(),
-            camera_match_all: false,
-            place: None,
-            places: Vec::new(),
-            place_match_all: false,
-            gps_bounds: None,
-            date_from: None,
-            date_to: None,
-            dir_prefixes: Vec::new(),
-            person_ids: vec![person.id],
-            person_match_all: false,
-            person_id_groups: Vec::new(),
-            cluster_ids: Vec::new(),
-            cluster_keys: Vec::new(),
-            album_id: None,
-            album_owner_uid: None,
-            index_uid: Some(uid),
-            limit: 24,
-            offset: 0,
-        });
-    match assets {
-        Ok(assets) => assets
-            .iter()
-            .any(|asset| photo_asset_visible_in_index(state, asset, uid)),
-        Err(_) => false,
-    }
-}
-
-fn photo_asset_visible_in_index(
-    state: &Arc<ApiState>,
-    asset: &crate::stores::photo_store::PhotoAsset,
-    uid: u32,
-) -> bool {
-    let visible = state
-        .metadata
-        .get_inode(asset.ino)
-        .ok()
-        .flatten()
-        .map(|inode| check_visible(state, &inode, uid))
-        .unwrap_or(false);
-    visible
-        && state
-            .photo_store
-            .asset_index_visible_for_user(uid, asset)
-            .unwrap_or(true)
 }
 
 /// One search variant, tokenized once: its normalized lower-cased text and

@@ -46,89 +46,85 @@ pub(crate) fn face_visible(state: &crate::api::ApiState, face_id: i64, uid: u32)
 }
 
 pub(crate) fn clusters_visible(state: &crate::api::ApiState, cluster_ids: &[i64], uid: u32) -> bool {
-    for cluster_id in cluster_ids {
-        let cluster = match state.photo_store.get_face_cluster(*cluster_id) {
-            Ok(Some(cluster)) => cluster,
-            _ => return false,
-        };
-        if !cluster_has_visible_assets(state, cluster.id, uid) {
-            return false;
+    let visible = visible_cluster_ids(state, cluster_ids, uid);
+    cluster_ids.iter().all(|cluster_id| visible.contains(cluster_id))
+}
+
+/// The ids of `cluster_ids` with a face on a photo `uid` can see (in its
+/// photo index and by `check_visible`). One query for the whole list: this
+/// used to list the newest 24 photos of each cluster and check those, which
+/// hid a cluster whose visible photos were all older (PA-58).
+pub(crate) fn visible_cluster_ids(
+    state: &crate::api::ApiState,
+    cluster_ids: &[i64],
+    uid: u32,
+) -> HashSet<i64> {
+    let found = state.photo_store.clusters_with_visible_assets(
+        cluster_ids,
+        Some(uid),
+        asset_visibility_filter(state, uid),
+    );
+    judge_foreign(state, uid, found)
+}
+
+/// [`visible_cluster_ids`] for people.
+pub(crate) fn visible_person_ids(
+    state: &crate::api::ApiState,
+    person_ids: &[i64],
+    uid: u32,
+) -> HashSet<i64> {
+    let found = state.photo_store.people_with_visible_assets(
+        person_ids,
+        Some(uid),
+        asset_visibility_filter(state, uid),
+    );
+    judge_foreign(state, uid, found)
+}
+
+/// Add the ids SQL could not decide: those with a photo on another backend
+/// that `check_visible` lets `uid` see (the index rules were applied in SQL).
+/// A failed query hides everything rather than showing it.
+fn judge_foreign(
+    state: &crate::api::ApiState,
+    uid: u32,
+    found: Result<crate::stores::photo_store::VisibleIds, Box<dyn std::error::Error + Send + Sync>>,
+) -> HashSet<i64> {
+    let Ok(found) = found else {
+        return HashSet::new();
+    };
+    let mut visible = found.visible;
+    for (id, asset) in found.foreign {
+        if !visible.contains(&id) && asset_visible(state, &asset, uid) {
+            visible.insert(id);
         }
     }
-    true
+    visible
 }
 
-pub(crate) fn cluster_has_visible_assets(state: &crate::api::ApiState, cluster_id: i64, uid: u32) -> bool {
-    let assets = state.photo_store.list_assets(PhotoAssetQuery {
-        media_type: None,
-        q: None,
-        file_uuids: Vec::new(),
-        inos: Vec::new(),
-        camera: None,
-        cameras: Vec::new(),
-        camera_match_all: false,
-        place: None,
-        places: Vec::new(),
-        place_match_all: false,
-        gps_bounds: None,
-        date_from: None,
-        date_to: None,
-        dir_prefixes: Vec::new(),
-        person_ids: Vec::new(),
-        person_match_all: false,
-        person_id_groups: Vec::new(),
-        cluster_ids: vec![cluster_id],
-        cluster_keys: Vec::new(),
-        album_id: None,
-        album_owner_uid: None,
-        index_uid: Some(uid),
-        limit: 24,
-        offset: 0,
-    });
-    match assets {
-        Ok(assets) => assets
-            .iter()
-            .any(|asset| asset_visible_in_photo_index(state, asset, uid)),
-        Err(_) => false,
-    }
-}
-
+/// A person with no cluster yet has no photo to hide behind, so everyone who
+/// can use the people view sees it (it is the empty shell a name is typed
+/// into before faces are assigned).
 pub(crate) fn person_has_visible_assets(state: &crate::api::ApiState, person: &PhotoPerson, uid: u32) -> bool {
-    if person.cluster_ids.is_empty() {
-        return true;
-    }
-    let assets = state.photo_store.list_assets(PhotoAssetQuery {
-        media_type: None,
-        q: None,
-        file_uuids: Vec::new(),
-        inos: Vec::new(),
-        camera: None,
-        cameras: Vec::new(),
-        camera_match_all: false,
-        place: None,
-        places: Vec::new(),
-        place_match_all: false,
-        gps_bounds: None,
-        date_from: None,
-        date_to: None,
-        dir_prefixes: Vec::new(),
-        person_ids: vec![person.id],
-        person_match_all: false,
-        person_id_groups: Vec::new(),
-        cluster_ids: Vec::new(),
-        cluster_keys: Vec::new(),
-        album_id: None,
-        album_owner_uid: None,
-        index_uid: Some(uid),
-        limit: 24,
-        offset: 0,
-    });
-    match assets {
-        Ok(assets) => assets
-            .iter()
-            .any(|asset| asset_visible_in_photo_index(state, asset, uid)),
-        Err(_) => false,
-    }
+    person.cluster_ids.is_empty() || visible_person_ids(state, &[person.id], uid).contains(&person.id)
+}
+
+/// `people` without those `uid` cannot see ([`person_has_visible_assets`]
+/// for the whole list in one query).
+pub(crate) fn visible_people(
+    state: &crate::api::ApiState,
+    people: Vec<PhotoPerson>,
+    uid: u32,
+) -> Vec<PhotoPerson> {
+    let with_clusters = people
+        .iter()
+        .filter(|person| !person.cluster_ids.is_empty())
+        .map(|person| person.id)
+        .collect::<Vec<_>>();
+    let visible = visible_person_ids(state, &with_clusters, uid);
+    people
+        .into_iter()
+        .filter(|person| person.cluster_ids.is_empty() || visible.contains(&person.id))
+        .collect()
 }
 
 pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64], uid: u32) -> bool {
@@ -138,11 +134,12 @@ pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64
     }
     match state.photo_store.list_people() {
         Ok(people) => {
-            let visible = people
-                .iter()
-                .filter(|person| {
-                    requested.contains(&person.id) && person_has_visible_assets(state, person, uid)
-                })
+            let requested_people = people
+                .into_iter()
+                .filter(|person| requested.contains(&person.id))
+                .collect::<Vec<_>>();
+            let visible = visible_people(state, requested_people, uid)
+                .into_iter()
                 .map(|person| person.id)
                 .collect::<HashSet<_>>();
             requested == visible

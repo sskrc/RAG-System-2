@@ -13,13 +13,7 @@ pub async fn list_people(
     }
     let uid = extract_uid(&headers);
     match state.photo_store.list_people() {
-        Ok(people) => {
-            let visible = people
-                .into_iter()
-                .filter(|person| person_has_visible_assets(&state, person, uid))
-                .collect::<Vec<_>>();
-            (StatusCode::OK, Json(visible)).into_response()
-        }
+        Ok(people) => (StatusCode::OK, Json(visible_people(&state, people, uid))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -36,9 +30,8 @@ pub async fn list_person_groups(
         Ok(people) => people,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let visible_person_ids = people
-        .iter()
-        .filter(|person| person_has_visible_assets(&state, person, uid))
+    let visible_person_ids = visible_people(&state, people, uid)
+        .into_iter()
         .map(|person| person.id)
         .collect::<HashSet<_>>();
     match state.photo_store.list_person_groups() {
