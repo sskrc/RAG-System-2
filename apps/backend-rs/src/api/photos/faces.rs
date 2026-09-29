@@ -90,6 +90,11 @@ pub async fn assign_cluster_to_person(
     if !clusters_visible(&state, &[cluster_id], uid) {
         return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
     }
+    // The person it goes to as well: one visible cluster let anyone attach
+    // it to any person and read that person back (PA-56).
+    if let Err(response) = require_person_visible(&state, payload.person_id, uid) {
+        return response;
+    }
     match state.photo_store.assign_cluster_to_person(
         payload.person_id,
         cluster_id,
@@ -324,6 +329,11 @@ pub async fn patch_similarity_group(
         return response;
     }
     let uid = extract_uid(&headers);
+    // Before the write: this used to change the status and only then find
+    // that the caller could see none of the photos (PA-57).
+    if let Err(response) = require_similarity_group_visible(&state, group_id, uid) {
+        return response;
+    }
     match state
         .photo_store
         .update_similarity_group_status(group_id, payload.status)

@@ -35,3 +35,25 @@ PA-18: AI チャットの photo_search の people 引数 (`resolve_photo_people`
 
 - `cargo test --lib` 608 件 (足したもの 2 件: 1000 の写真の田中太郎と、2000 の非公開の写真の田中花子。Web の解決は、名前を全部書いても他人の人物は出ず、部分一致のフォールバックでも自分に見える人物だけ・2000 には田中花子だけ / AI の `resolve_photo_people` は「田」で田中太郎だけ、「田中花子」は解決できない語になる、photo_people の一覧にも田中花子は出ない)。clippy 0 件。
 - dev の実機: release ビルドを入れて再起動した。dev には人物が 0 件なので、名前の解決は実機では比べられなかった。
+
+## PA-22 (high)・PA-56・PA-57・PA-60 (medium): 人物・クラスタの割り当て・類似グループ・人物グループの変更が、対象が見えるかを確かめない
+
+- PA-22: `PATCH /photos/people/:id` は対象の人物が見えるかを見ておらず、id を順に送れば他人の人物の名前・別名が読め、改名もできた。`primary_cluster_id` は確かめずに渡り、見えないクラスタを他の人物から奪えた。
+- PA-56: `POST /photos/face-clusters/:id/person` は、割り当て先の人物が見えるかを見ていなかった。
+- PA-57: `PATCH /photos/similarity/groups/:id` は状態を書き換えて配信したあとで、見える写真が無ければ 404 を返していた。
+- PA-60: 人物グループの改名とメンバーの移動は、対象のグループを確かめていなかった (削除だけは確かめていた)。一覧は、見える人物のいないグループの名前も返していた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 共通部品 `require_person_visible` / `require_person_group_visible` / `require_similarity_group_visible` (見えなければ、無いときと同じ 404 の `Response`)。グループを変えられるのは、メンバー全員が見えるとき (削除の規則をそのまま)。一覧の `group_listed_for` は、見えるメンバーが 1 人でもいるか、メンバーがいないとき | `api/photos/visibility.rs` |
+| 1 件を読む `get_person` / `get_person_group` / `get_similarity_group`。類似グループの状態の更新のあとの読み直しは、新しい 500 件 (と、その前の prune と backfill) の中から探すのをやめて 1 件だけ読む (PA-25 の後半) | `stores/photo_store/people.rs`、`stores/photo_store/similarity.rs` |
+| patch_person と merge_person は先頭で人物を確かめる。触るクラスタ (`cluster_ids` と `primary_cluster_id`) は全部見えること。見える人物でも、他人の写真にあるクラスタは `cluster_ids` の置き換えで外さずに残す | `api/photos/people.rs` |
+| assign_cluster_to_person は割り当て先の人物も確かめる | `api/photos/faces.rs` |
+| patch_similarity_group は書く前に確かめる | `api/photos/faces.rs` |
+| patch_person_group・move_people_to_person_group・delete_person_group は先頭でグループを確かめる。list_person_groups は見える人物のいないグループを出さない | `api/photos/people.rs` |
+| テスト用の `seed_similarity_group_for_tests` | `stores/photo_store/mod.rs` |
+
+### 確認
+
+- `cargo test --lib` 612 件 (足したもの 4 件。写真 2 枚 (1000 のものと、2000 の非公開のもの) で: 2000 の人物は、空の PATCH も改名も 404 で名前は変わらない・他人のクラスタを主クラスタにする PATCH は 404・両方の写真に写る人物は `cluster_ids: []` でも 2000 の写真のクラスタが残る・2000 の人物への統合は 404 / 自分のクラスタを 2000 の人物に割り当てるのは 404 で、両方に写る人物にはできる / 2000 の写真だけの類似グループは 1000 からは 404 で状態は pending のまま、2000 からは変えられる / 2000 の人物だけのグループは 1000 から改名もメンバーの移動もできず、一覧にはメンバーのいないグループだけが出る)。clippy 0 件。
+- dev の実機: release ビルドを入れて再起動し、人物・人物グループ・顔クラスタの一覧が今までどおり返ることを見た (件数 0 / 0 / 168)。

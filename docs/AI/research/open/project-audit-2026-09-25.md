@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 36 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 114 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 35 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 111 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 100 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (36 件)
+## high (35 件)
 
 ### PA-7. Web からの削除がハードリンクを考慮せず、別名のファイル本体と dir_entry まで消える
 
@@ -231,14 +231,6 @@ unified_photo_records は query_terms が空のとき ranked_assets(state, &scop
 resolve_photo_people は match_all のとき person_id_groups にグループを積み、person_ids を clear() する。ところが unified_photo_records は SearchPhotosRequest に person_ids (空) を渡すだけで person_id_groups を渡さない。search_unified::base_query も person_id_groups を Vec::new() に固定する。その結果、人物の AND 条件を指定すると人物条件が丸ごと無視される。プロンプトの模範例 (people=[佐藤,鈴木], people_match=all) や「佐藤and鈴木」から推定される AND 指定がこれに当たる。
 
 **起きること**: 「佐藤と鈴木が船の前でピースしている写真」でモデルが photo_search(people=[佐藤,鈴木], people_match=all, queries=[船の前]) を呼ぶと、人物で絞られずに「船の前」に近い写真全般が返る。AI はそれを佐藤と鈴木の写真として提示する (検索語も無ければ前項のとおり 0 件)。
-
-### PA-22. patch_person が対象人物の可視性を確認せず、他人の人物の閲覧・改名・クラスタ剥奪ができる
-
-場所: [people.rs:317](../../../../apps/backend-rs/src/api/photos/people.rs#L317)
-
-PATCH /photos/people/:id は、payload.cluster_ids に clusters_visible をかけるだけで、path の person_id がこのユーザーに見えるかを一切確認しない。merge_person は person_has_visible_assets で source と target の両方を確認しているのに、ここは呼び忘れている。さらに primary_cluster_id は検査なしで replace_person_clusters に渡る。そこで `DELETE FROM photo_person_clusters WHERE cluster_id = ? AND person_id != ?` が走るので、見えないクラスタでも他人物から奪える。レスポンスは対象人物の PhotoPerson 全体 (display_name / aliases / cluster_ids / cluster_keys / asset_count) を返す。
-
-**起きること**: 認証済みユーザー A が PATCH /api/v1/internal/photos/people/1..N に `{}` を送ると、B の非公開写真にしか写っていない人物の名前と別名を ID 総当たりで全件取得できる (updated_at も書き換わる)。`{"display_name":"x"}` で B の人物を改名できる。`{"cluster_ids":[]}` なら clusters_visible が空配列で true になり、主クラスタ以外の紐付けを全部外せる。自分の人物に `{"primary_cluster_id":X,"cluster_ids":[]}` を送ると、B の人物からクラスタ X を奪える。
 
 ### PA-24. 索引結果の適用が、その段の結果が無いときも顔 (手動修正ごと) と画像ベクトル・pHash を消す
 
@@ -471,7 +463,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (114 件)
+## medium (111 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -523,18 +515,6 @@ sanitize_return_to は `//`、`/\`、CR/LF を弾くが、タブ (U+0009) を弾
 
 execute_yt_dlp_operation は temp_dir()/rag_ytdlp/<uuid>/ にダウンロードし、import_file でストレージへ取り込む。しかし import_file はコピー (fs::copy) で元を残す実装で、output_root を削除する処理が成功時にも失敗時にも無い。
 
-### PA-56. assign_cluster_to_person が割当先人物の可視性を確認せず、任意の人物情報を返す
-
-場所: [faces.rs:91](../../../../apps/backend-rs/src/api/photos/faces.rs#L91)
-
-POST /photos/face-clusters/:id/person は path のクラスタに clusters_visible をかけるが、payload.person_id がこのユーザーに見えるかは確認しない。自分に見えるクラスタが 1 つあれば、任意の person_id にそれを付け替えられる。
-
-### PA-57. patch_similarity_group が更新してから可視性を確認するので、見えない類似グループの状態を誰でも変えられる
-
-場所: [faces.rs:327](../../../../apps/backend-rs/src/api/photos/faces.rs#L327)
-
-PATCH /photos/similarity/groups/:id は update_similarity_group_status で DB を書き換え、SimilarityChanged を配信した後に、はじめて items を可視性で絞って空なら 404 を返す。書き込みの前に認可を確認していない。
-
 ### PA-59. 顔クラスタ一覧が LIMIT の後で ACL を絞り、次ページの手段も無い
 
 場所: [faces.rs:18](../../../../apps/backend-rs/src/api/photos/faces.rs#L18)
@@ -544,14 +524,6 @@ list_face_clusters は SQL で face_count 降順に LIMIT/OFFSET を切ってか
 **補足**: フロントの人物画面 (PhotoExplorer.tsx:248) も顔クラスタ一覧を limit=300 で 1 回取るだけなので、この打ち切りがそのまま見える。
 
 **補足 (再検証)**: 類似グループの一覧 (list_similarity_groups) も LIMIT の後で ACL を絞る同じ形をしている。
-
-### PA-60. 人物グループの更新・メンバー移動が対象グループの可視性を確認しない (検証で low → medium)
-
-場所: [people.rs:180](../../../../apps/backend-rs/src/api/photos/people.rs#L180)
-
-delete_person_group は「グループ内の人物が見えなければ、そのグループは存在しない扱い」という規則で group_members_visible を確認している。一方 patch_person_group は payload.members がある場合に新メンバーだけを確認し、members が無ければ何も確認しない。
-
-**補足 (再検証)**: list_person_groups は、見える人物が 1 人もいないグループの名前も返す。
 
 ### PA-61. 手動の顔修正を検出器の出力順 (配列の添字) で付け直すため、回転などの再索引後に別の顔へ付いてしまう
 

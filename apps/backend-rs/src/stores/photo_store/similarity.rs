@@ -38,14 +38,7 @@ impl PhotoStore {
             prune_invalid_pending_similarity_groups(&conn)?;
             backfill_missing_pending_similarity_groups(&conn, limit.clamp(1, 200) as usize)?;
         }
-        let mut sql = String::from(
-            r#"
-            SELECT id, group_key, reason, time_window_seconds,
-                   representative_asset_id, score, status, created_at, updated_at
-            FROM photo_similarity_groups
-            WHERE 1 = 1
-            "#,
-        );
+        let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE 1 = 1");
         let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
         if let Some(status) = status {
             sql.push_str(" AND status = ?");
@@ -56,45 +49,12 @@ impl PhotoStore {
         let params_ref = params_vec.iter().map(|p| &**p);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
-            .query_map(params_from_iter(params_ref), |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<i64>>(3)?,
-                    row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, Option<f64>>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, i64>(7)?,
-                    row.get::<_, i64>(8)?,
-                ))
-            })?
+            .query_map(params_from_iter(params_ref), map_similarity_group_row)?
             .collect::<Result<Vec<_>, _>>()?;
         let mut groups = Vec::with_capacity(rows.len());
-        for row in rows {
-            let (
-                id,
-                group_key,
-                reason,
-                time_window_seconds,
-                representative_asset_id,
-                score,
-                status,
-                created_at,
-                updated_at,
-            ) = row;
-            groups.push(PhotoSimilarityGroup {
-                id,
-                group_key,
-                reason,
-                time_window_seconds,
-                representative_asset_id,
-                score,
-                status,
-                created_at,
-                updated_at,
-                items: load_similarity_items(&conn, id)?,
-            });
+        for mut group in rows {
+            group.items = load_similarity_items(&conn, group.id)?;
+            groups.push(group);
         }
         Ok(groups)
     }
@@ -117,12 +77,50 @@ impl PhotoStore {
             return Ok(None);
         }
         drop(conn);
-        let group = self
-            .list_similarity_groups(None, 500)?
-            .into_iter()
-            .find(|group| group.id == group_id);
-        Ok(group)
+        // One row, not the newest 500 groups (with their prune and backfill)
+        // searched for this one (PA-25).
+        self.get_similarity_group(group_id)
     }
+
+    /// One similarity group with its items, from a reader.
+    pub fn get_similarity_group(
+        &self,
+        group_id: i64,
+    ) -> Result<Option<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let group = conn
+            .query_row(
+                &format!("{SIMILARITY_GROUP_SELECT} WHERE id = ?1"),
+                params![group_id],
+                map_similarity_group_row,
+            )
+            .optional()?;
+        let Some(mut group) = group else {
+            return Ok(None);
+        };
+        group.items = load_similarity_items(&conn, group.id)?;
+        Ok(Some(group))
+    }
+}
+
+const SIMILARITY_GROUP_SELECT: &str = "SELECT id, group_key, reason, time_window_seconds,
+       representative_asset_id, score, status, created_at, updated_at
+FROM photo_similarity_groups";
+
+/// A `SIMILARITY_GROUP_SELECT` row, without its items.
+fn map_similarity_group_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoSimilarityGroup> {
+    Ok(PhotoSimilarityGroup {
+        id: row.get(0)?,
+        group_key: row.get(1)?,
+        reason: row.get(2)?,
+        time_window_seconds: row.get(3)?,
+        representative_asset_id: row.get(4)?,
+        score: row.get(5)?,
+        status: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+        items: Vec::new(),
+    })
 }
 
 pub(super) const FACE_CLUSTER_COSINE_THRESHOLD: f32 = 0.55;

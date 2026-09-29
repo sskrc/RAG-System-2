@@ -390,6 +390,27 @@ impl PhotoStore {
         .unwrap();
         cluster_id
     }
+
+    /// A pending similarity group of `asset_ids` (by ino), for tests above
+    /// the store. Returns the group id.
+    pub(crate) fn seed_similarity_group_for_tests(&self, group_key: &str, asset_ids: &[i64]) -> i64 {
+        let conn = self.writer();
+        let now = unix_now();
+        conn.execute(
+            "INSERT INTO photo_similarity_groups (group_key, reason, representative_asset_id, score, created_at, updated_at) VALUES (?1, 'test', ?2, 1.0, ?3, ?3)",
+            params![group_key, asset_ids.first().copied(), now],
+        )
+        .unwrap();
+        let group_id = conn.last_insert_rowid();
+        for (rank, asset_id) in asset_ids.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at) VALUES (?1, ?2, 1.0, ?3, ?4)",
+                params![group_id, asset_id, rank as i64, now],
+            )
+            .unwrap();
+        }
+        group_id
+    }
 }
 
 impl PhotoStore {

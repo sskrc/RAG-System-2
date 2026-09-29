@@ -35,12 +35,17 @@ pub async fn list_person_groups(
         .map(|person| person.id)
         .collect::<HashSet<_>>();
     match state.photo_store.list_person_groups() {
-        Ok(mut groups) => {
-            for group in &mut groups {
-                group
-                    .members
-                    .retain(|person_id| visible_person_ids.contains(person_id));
-            }
+        Ok(groups) => {
+            let groups = groups
+                .into_iter()
+                .filter(|group| group_listed_for(group, &visible_person_ids))
+                .map(|mut group| {
+                    group
+                        .members
+                        .retain(|person_id| visible_person_ids.contains(person_id));
+                    group
+                })
+                .collect::<Vec<_>>();
             (StatusCode::OK, Json(groups)).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -104,6 +109,9 @@ pub async fn move_people_to_person_group(
         return response;
     }
     let uid = extract_uid(&headers);
+    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
+        return response;
+    }
     if !group_members_visible(&state, &payload.person_ids, uid) {
         return (StatusCode::NOT_FOUND, "Person not found").into_response();
     }
@@ -170,6 +178,10 @@ pub async fn patch_person_group(
         return response;
     }
     let uid = extract_uid(&headers);
+    // The group, not only the new members: a rename asked nothing (PA-60).
+    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
+        return response;
+    }
     if let Some(members) = payload.members.as_ref() {
         if !group_members_visible(&state, members, uid) {
             return (StatusCode::NOT_FOUND, "Person not found").into_response();
@@ -224,15 +236,8 @@ pub async fn delete_person_group(
     // Same rule as patch_person_group: the caller must be able to see the
     // people in the group, otherwise the group does not exist for them.
     let uid = extract_uid(&headers);
-    let group = match state.photo_store.list_person_groups() {
-        Ok(groups) => groups.into_iter().find(|group| group.id == group_id),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    let Some(group) = group else {
-        return (StatusCode::NOT_FOUND, "Person group not found").into_response();
-    };
-    if !group_members_visible(&state, &group.members, uid) {
-        return (StatusCode::NOT_FOUND, "Person group not found").into_response();
+    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
+        return response;
     }
     match state.photo_store.delete_person_group(group_id) {
         Ok(true) => {
@@ -302,17 +307,45 @@ pub async fn patch_person(
         return response;
     }
     let uid = extract_uid(&headers);
-    if let Some(cluster_ids) = payload.cluster_ids.as_ref() {
-        if !clusters_visible(&state, cluster_ids, uid) {
-            return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
-        }
+    // The person itself first: this answered with, and changed, anyone's
+    // person by id (PA-22).
+    let person = match require_person_visible(&state, person_id, uid) {
+        Ok(person) => person,
+        Err(response) => return response,
+    };
+    // Every cluster the update touches, the primary one too: making a
+    // cluster primary takes it away from whichever person had it.
+    let touched_clusters = payload
+        .cluster_ids
+        .iter()
+        .flatten()
+        .copied()
+        .chain(payload.primary_cluster_id)
+        .collect::<Vec<_>>();
+    if !clusters_visible(&state, &touched_clusters, uid) {
+        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
     }
+    // A new cluster list replaces only what the caller can see: the person's
+    // clusters on other users' photos stay, instead of being cut off by
+    // `cluster_ids: []`.
+    let cluster_ids = payload.cluster_ids.map(|mut requested| {
+        let visible = visible_cluster_ids(&state, &person.cluster_ids, uid);
+        requested.extend(
+            person
+                .cluster_ids
+                .iter()
+                .filter(|id| !visible.contains(id) && !requested.contains(id))
+                .copied()
+                .collect::<Vec<_>>(),
+        );
+        requested
+    });
     match state.photo_store.update_person(
         person_id,
         payload.display_name,
         payload.aliases,
         payload.primary_cluster_id,
-        payload.cluster_ids,
+        cluster_ids,
     ) {
         Ok(Some(person)) => {
             emit_photo_event(
@@ -341,28 +374,10 @@ pub async fn merge_person(
         return response;
     }
     let uid = extract_uid(&headers);
-    let people = match state.photo_store.list_people() {
-        Ok(people) => people,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    let Some(source_person) = people
-        .iter()
-        .find(|person| person.id == source_person_id)
-        .cloned()
-    else {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
-    };
-    let Some(target_person) = people
-        .iter()
-        .find(|person| person.id == payload.target_person_id)
-        .cloned()
-    else {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
-    };
-    if !person_has_visible_assets(&state, &source_person, uid)
-        || !person_has_visible_assets(&state, &target_person, uid)
-    {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+    for person_id in [source_person_id, payload.target_person_id] {
+        if let Err(response) = require_person_visible(&state, person_id, uid) {
+            return response;
+        }
     }
 
     match state

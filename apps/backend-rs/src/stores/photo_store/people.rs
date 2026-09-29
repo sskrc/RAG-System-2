@@ -23,6 +23,20 @@ impl PhotoStore {
         Ok(people)
     }
 
+    pub fn get_person(
+        &self,
+        person_id: i64,
+    ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(load_person(&self.reader(), person_id)?)
+    }
+
+    pub fn get_person_group(
+        &self,
+        group_id: i64,
+    ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(load_person_group(&self.reader(), group_id)?)
+    }
+
     pub fn list_person_groups(
         &self,
     ) -> Result<Vec<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {

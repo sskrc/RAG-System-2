@@ -3,6 +3,8 @@
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
 use super::*;
+use axum::response::Response;
+use crate::stores::photo_store::PhotoPersonGroup;
 
 pub(crate) fn asset_visible(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
     match state.metadata.get_inode(asset.ino) {
@@ -145,5 +147,75 @@ pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64
             requested == visible
         }
         Err(_) => false,
+    }
+}
+
+fn not_found(what: &'static str) -> Response {
+    (StatusCode::NOT_FOUND, what).into_response()
+}
+
+fn store_error(error: Box<dyn std::error::Error + Send + Sync>) -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+}
+
+/// The person `person_id` if `uid` can see it ([`person_has_visible_assets`]),
+/// else the same 404 as a missing one. Handlers that take a person id call
+/// this first, before reading or changing anything (PA-22, PA-56).
+pub(crate) fn require_person_visible(
+    state: &crate::api::ApiState,
+    person_id: i64,
+    uid: u32,
+) -> Result<PhotoPerson, Response> {
+    match state.photo_store.get_person(person_id) {
+        Ok(Some(person)) if person_has_visible_assets(state, &person, uid) => Ok(person),
+        Ok(_) => Err(not_found("Person not found")),
+        Err(e) => Err(store_error(e)),
+    }
+}
+
+/// The person group `group_id` if `uid` may change it: every member is a
+/// person `uid` can see (an empty group is anyone's). The rule
+/// delete_person_group already had; renaming or moving people into a group
+/// asked nothing (PA-60). Listing is looser: see [`group_listed_for`].
+pub(crate) fn require_person_group_visible(
+    state: &crate::api::ApiState,
+    group_id: i64,
+    uid: u32,
+) -> Result<PhotoPersonGroup, Response> {
+    match state.photo_store.get_person_group(group_id) {
+        Ok(Some(group)) if group_members_visible(state, &group.members, uid) => Ok(group),
+        Ok(_) => Err(not_found("Person group not found")),
+        Err(e) => Err(store_error(e)),
+    }
+}
+
+/// Whether the group list shows `group` to someone who sees `visible_people`:
+/// when one of its members is among them, or it has none. A group of only
+/// other users' people is left out, name and all (PA-60).
+pub(crate) fn group_listed_for(group: &PhotoPersonGroup, visible_people: &HashSet<i64>) -> bool {
+    group.members.is_empty() || group.members.iter().any(|id| visible_people.contains(id))
+}
+
+/// The similarity group `group_id` with only the photos `uid` can see, or a
+/// 404 if that leaves none. Checked before the status is changed: the
+/// PATCH used to write first and look afterwards (PA-57).
+pub(crate) fn require_similarity_group_visible(
+    state: &crate::api::ApiState,
+    group_id: i64,
+    uid: u32,
+) -> Result<PhotoSimilarityGroup, Response> {
+    match state.photo_store.get_similarity_group(group_id) {
+        Ok(Some(mut group)) => {
+            group
+                .items
+                .retain(|item| asset_visible_in_photo_index(state, &item.asset, uid));
+            if group.items.is_empty() {
+                Err(not_found("Similarity group not found"))
+            } else {
+                Ok(group)
+            }
+        }
+        Ok(None) => Err(not_found("Similarity group not found")),
+        Err(e) => Err(store_error(e)),
     }
 }

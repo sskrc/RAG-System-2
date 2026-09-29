@@ -545,6 +545,200 @@ mod tests {
         assert_eq!(visible.iter().map(|person| person.id).collect::<Vec<_>>(), vec![taro.id]);
     }
 
+    /// Two photos: 10 is 1000's, 11 is 2000's and private. 田中太郎 is on
+    /// 10, 田中花子 on 11, 混在 on both; one similarity group of 11 alone and
+    /// a person group of 田中花子 alone.
+    struct PhotoPeopleFixture {
+        state: std::sync::Arc<crate::api::ApiState>,
+        mine: i64,
+        theirs: i64,
+        taro: i64,
+        hanako: i64,
+        mixed: i64,
+        mixed_theirs: i64,
+        their_similarity: i64,
+        their_group: i64,
+    }
+
+    fn photo_people_fixture() -> PhotoPeopleFixture {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        let state = test_state();
+        seed_photo_asset(&state, 10, "mine.jpg", "image", None);
+        seed_photo_asset(&state, 11, "theirs.jpg", "image", None);
+        let mut theirs = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        theirs.owner_uid = 2000;
+        theirs.mode = 0o600;
+        state.metadata.save_inode(std::sync::Arc::new(theirs)).unwrap();
+        let store = &state.photo_store;
+        let mine = store.seed_face_for_tests(10, "face_mine");
+        let theirs = store.seed_face_for_tests(11, "face_theirs");
+        let mixed_mine = store.seed_face_for_tests(10, "face_mixed_mine");
+        let mixed_theirs = store.seed_face_for_tests(11, "face_mixed_theirs");
+        let taro = store.create_person("田中太郎".into(), Vec::new(), vec![mine]).unwrap().id;
+        let hanako = store.create_person("田中花子".into(), Vec::new(), vec![theirs]).unwrap().id;
+        let mixed = store
+            .create_person("混在".into(), Vec::new(), vec![mixed_mine, mixed_theirs])
+            .unwrap()
+            .id;
+        let their_similarity = store.seed_similarity_group_for_tests("theirs", &[11]);
+        let their_group = store
+            .create_person_group("2000 の家族".into(), None, Vec::new(), vec![hanako])
+            .unwrap()
+            .id;
+        PhotoPeopleFixture {
+            state,
+            mine,
+            theirs,
+            taro,
+            hanako,
+            mixed,
+            mixed_theirs,
+            their_similarity,
+            their_group,
+        }
+    }
+
+    fn as_uid(uid: u32) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", HeaderValue::from_str(&uid.to_string()).unwrap());
+        headers
+    }
+
+    fn json_body<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> axum::Json<T> {
+        axum::Json(serde_json::from_value(value).unwrap())
+    }
+
+    async fn status_of(response: impl axum::response::IntoResponse) -> StatusCode {
+        axum::response::IntoResponse::into_response(response).status()
+    }
+
+    /// PA-22: a person another user's photos alone show is not there for
+    /// 1000: not readable, not renamable, its cluster not takeable.
+    #[tokio::test]
+    async fn another_users_person_cannot_be_read_or_changed() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let patch = |person: i64, body: serde_json::Value| {
+            super::patch_person(as_uid(1000), Path(person), State(fx.state.clone()), json_body(body))
+        };
+
+        assert_eq!(status_of(patch(fx.hanako, serde_json::json!({})).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(
+            status_of(patch(fx.hanako, serde_json::json!({"display_name": "x"})).await).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(fx.state.photo_store.get_person(fx.hanako).unwrap().unwrap().display_name, "田中花子");
+        assert_eq!(
+            status_of(patch(fx.taro, serde_json::json!({"primary_cluster_id": fx.theirs, "cluster_ids": []})).await).await,
+            StatusCode::NOT_FOUND,
+            "taking someone else's cluster as primary"
+        );
+        assert_eq!(fx.state.photo_store.get_person(fx.hanako).unwrap().unwrap().cluster_ids, vec![fx.theirs]);
+
+        // A shared person: 1000 rewrites the clusters it sees, the one on
+        // 2000's photo stays (the primary one always stays, by the store).
+        assert_eq!(
+            status_of(patch(fx.mixed, serde_json::json!({"cluster_ids": []})).await).await,
+            StatusCode::OK
+        );
+        let mixed = fx.state.photo_store.get_person(fx.mixed).unwrap().unwrap();
+        assert!(mixed.cluster_ids.contains(&fx.mixed_theirs), "{:?}", mixed.cluster_ids);
+
+        let merged = super::merge_person(
+            as_uid(1000),
+            Path(fx.taro),
+            State(fx.state.clone()),
+            json_body(serde_json::json!({"target_person_id": fx.hanako})),
+        )
+        .await;
+        assert_eq!(status_of(merged).await, StatusCode::NOT_FOUND);
+    }
+
+    /// PA-56: 1000's own cluster cannot be attached to 2000's person.
+    #[tokio::test]
+    async fn a_cluster_goes_only_to_a_person_the_user_can_see() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let assign = |person: i64| {
+            super::assign_cluster_to_person(
+                as_uid(1000),
+                Path(fx.mine),
+                State(fx.state.clone()),
+                json_body(serde_json::json!({"person_id": person})),
+            )
+        };
+        assert_eq!(status_of(assign(fx.hanako).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(fx.state.photo_store.get_person(fx.hanako).unwrap().unwrap().cluster_ids, vec![fx.theirs]);
+        assert_eq!(status_of(assign(fx.mixed).await).await, StatusCode::OK);
+    }
+
+    /// PA-57: the status of a group of 2000's photos stays as it was.
+    #[tokio::test]
+    async fn a_hidden_similarity_group_is_not_changed() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let response = super::patch_similarity_group(
+            as_uid(1000),
+            Path(fx.their_similarity),
+            State(fx.state.clone()),
+            json_body(serde_json::json!({"status": "dismissed"})),
+        )
+        .await;
+        assert_eq!(status_of(response).await, StatusCode::NOT_FOUND);
+        let group = fx.state.photo_store.get_similarity_group(fx.their_similarity).unwrap().unwrap();
+        assert_eq!(group.status, "pending");
+
+        let response = super::patch_similarity_group(
+            as_uid(2000),
+            Path(fx.their_similarity),
+            State(fx.state.clone()),
+            json_body(serde_json::json!({"status": "dismissed"})),
+        )
+        .await;
+        assert_eq!(status_of(response).await, StatusCode::OK);
+    }
+
+    /// PA-60: a person group of 2000's people alone is neither listed to
+    /// 1000 nor renamable, and 1000 cannot move its people into it.
+    #[tokio::test]
+    async fn a_person_group_of_hidden_people_is_not_anyone_elses() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let renamed = super::patch_person_group(
+            as_uid(1000),
+            Path(fx.their_group),
+            State(fx.state.clone()),
+            json_body(serde_json::json!({"name": "x"})),
+        )
+        .await;
+        assert_eq!(status_of(renamed).await, StatusCode::NOT_FOUND);
+        let moved = super::move_people_to_person_group(
+            as_uid(1000),
+            Path(fx.their_group),
+            State(fx.state.clone()),
+            json_body(serde_json::json!({"person_ids": [fx.taro]})),
+        )
+        .await;
+        assert_eq!(status_of(moved).await, StatusCode::NOT_FOUND);
+        let group = fx.state.photo_store.get_person_group(fx.their_group).unwrap().unwrap();
+        assert_eq!((group.name.as_str(), group.members.clone()), ("2000 の家族", vec![fx.hanako]));
+
+        fx.state
+            .photo_store
+            .create_person_group("空".into(), None, Vec::new(), Vec::new())
+            .unwrap();
+        let listed = axum::response::IntoResponse::into_response(
+            super::list_person_groups(as_uid(1000), State(fx.state.clone())).await,
+        );
+        let body = axum::body::to_bytes(listed.into_body(), usize::MAX).await.unwrap();
+        let names = serde_json::from_slice::<Vec<serde_json::Value>>(&body)
+            .unwrap()
+            .into_iter()
+            .map(|group| group["name"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["空".to_string()]);
+    }
+
     #[test]
     fn video_previews_use_webm() {
         assert_eq!(photo_preview_extension("video"), Some("webm"));
