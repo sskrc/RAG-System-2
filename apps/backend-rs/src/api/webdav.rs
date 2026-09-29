@@ -1606,36 +1606,14 @@ async fn handle_delete(
         return (status, message).into_response();
     }
 
-    if let Err(e) = super::files::delete_name(&state, inode.parent_id, inode.name.clone()).await {
+    let gid = super::upload::resolve_user_default_gid(uid);
+    if let Err(e) = super::files::delete_and_announce(&state, &inode, uid, gid, "WebDAV DELETE").await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to delete: {}", e),
         )
             .into_response();
     }
-
-    // File targets: delete_name already emitted FileDeleted (with uuid)
-    // for every deleted file.
-    if inode.kind == FileKind::Directory {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::DirectoryDeleted {
-                ino: inode.id,
-                parent_ino: inode.parent_id,
-                name: inode.name.clone(),
-            });
-    }
-
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: SystemTime::now(),
-        uid,
-        gid: super::upload::resolve_user_default_gid(uid),
-        action: "WebDAV DELETE".to_string(),
-        path: inode.name.clone(),
-        status: 0,
-        detail: Some(format!("Deleted item, ino={}", inode.id)),
-    });
 
     empty_response(StatusCode::NO_CONTENT)
 }
@@ -1745,6 +1723,15 @@ async fn handle_copy_move(
             )
                 .into_response();
         }
+        // Replacing a collection that holds the source (MOVE a/Photos/Photos
+        // onto a/Photos) would delete the source with it (PA-10).
+        if is_descendant_or_same(&state, existing_ino, source.id) {
+            return (
+                StatusCode::CONFLICT,
+                "The destination contains the source",
+            )
+                .into_response();
+        }
         // Overwriting deletes the destination: the same checks as a DELETE (PA-8).
         match state.metadata.get_inode(existing_ino) {
             Ok(Some(existing)) => {
@@ -1757,14 +1744,38 @@ async fn handle_copy_move(
             Ok(None) => {}
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         }
-        if let Err(e) = super::files::delete_name(&state, dest_parent.id, dest_name.clone()).await {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to overwrite destination: {}", e),
-            )
-                .into_response();
-        }
     }
+
+    // Across storage backends there is no move (RFC 4918's "another
+    // repository"): answer before anything is replaced (PA-66).
+    if is_move && !state.metadata.can_rename_between(source.parent_id, dest_parent.id) {
+        return (
+            StatusCode::BAD_GATEWAY,
+            "Moving between storage backends is not supported",
+        )
+            .into_response();
+    }
+
+    // The old destination steps aside under a hidden name and goes only once
+    // the move or copy has worked; on failure it comes back. It used to be
+    // deleted first, so a failed move or copy lost both (PA-10).
+    let set_aside = match existing_dest {
+        Some(_) => {
+            let staging = format!(".dav-replaced-{}", uuid::Uuid::new_v4());
+            if let Err(e) = state
+                .metadata
+                .rename_entry(dest_parent.id, &dest_name, dest_parent.id, &staging)
+            {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to overwrite destination: {}", e),
+                )
+                    .into_response();
+            }
+            Some(staging)
+        }
+        None => None,
+    };
 
     let created_status = if existing_dest.is_some() {
         StatusCode::NO_CONTENT
@@ -1772,27 +1783,52 @@ async fn handle_copy_move(
         StatusCode::CREATED
     };
 
-    if is_move {
-        match move_inode_to_destination(&state, &source, dest_parent.id, &dest_name, uid) {
-            Ok(()) => empty_response(created_status),
-            Err(err) => err.response(),
-        }
+    let result = if is_move {
+        move_inode_to_destination(&state, &source, dest_parent.id, &dest_name, uid)
     } else {
         let copy_children = match depth {
             None | Some(DavDepth::Infinity) => true,
             Some(DavDepth::Zero) => false,
             Some(DavDepth::One) => false,
         };
-        match copy_inode_to_destination(
+        let copied = copy_inode_to_destination(
             &state,
             source.id,
             dest_parent.id,
             &dest_name,
             uid,
             copy_children,
-        ) {
-            Ok(_) => empty_response(created_status),
-            Err(err) => err.response(),
+        );
+        // A copy that failed part way is removed rather than left half done
+        // (PA-111).
+        if copied.is_err() {
+            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone()).await;
+        }
+        copied.map(|_| ())
+    };
+
+    match (result, set_aside) {
+        (Ok(()), None) => empty_response(created_status),
+        (Ok(()), Some(staging)) => {
+            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone()).await {
+                tracing::warn!(error = %e, staging, "WebDAV: the replaced destination could not be removed");
+            }
+            crate::vfs::def::propagate_visibility_and_notify(
+                state.metadata.as_ref(),
+                &state.event_tx,
+                dest_parent.id,
+            );
+            empty_response(created_status)
+        }
+        (Err(err), None) => err.response(),
+        (Err(err), Some(staging)) => {
+            if let Err(e) = state
+                .metadata
+                .rename_entry(dest_parent.id, &staging, dest_parent.id, &dest_name)
+            {
+                tracing::error!(error = %e, staging, "WebDAV: the old destination could not be put back");
+            }
+            err.response()
         }
     }
 }
@@ -2078,6 +2114,15 @@ fn copy_inode_to_destination(
                     .readdir(source.id)
                     .map_err(|e| DavError::internal(e.to_string()))?;
                 for entry in entries {
+                    // What the caller cannot see is not copied, instead of
+                    // failing the copy half way on it (PA-111).
+                    let visible = matches!(
+                        state.metadata.get_inode(entry.ino),
+                        Ok(Some(child)) if check_visible(state, &child, uid)
+                    );
+                    if !visible {
+                        continue;
+                    }
                     let _ = copy_inode_to_destination(
                         state,
                         entry.ino,
@@ -2163,6 +2208,104 @@ mod tests {
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         }
+    }
+
+    fn dav_request(destination: &str, overwrite: bool) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "0".parse().unwrap());
+        headers.insert("destination", format!("http://localhost/dav{destination}").parse().unwrap());
+        headers.insert("overwrite", if overwrite { "T" } else { "F" }.parse().unwrap());
+        headers
+    }
+
+    fn names(state: &Arc<super::super::ApiState>, parent: u64) -> Vec<String> {
+        let mut names = state
+            .metadata
+            .readdir(parent)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    /// PA-10: moving a/Photos/Photos onto a/Photos (it holds the source) is
+    /// refused and leaves both trees; a copy that fails part way leaves the
+    /// destination it would have replaced, and no staging entry.
+    #[tokio::test]
+    async fn an_overwrite_neither_eats_its_source_nor_loses_the_old_destination() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let dir = |parent: u64, name: &str| {
+            state
+                .metadata
+                .create_directory(parent, name, 0, 0, 0o755, Acl::default())
+                .unwrap()
+                .id
+        };
+        let outer = dir(ROOT_INODE, "Photos");
+        let inner = dir(outer, "Photos");
+        let source = pool.join("upload");
+        std::fs::write(&source, b"photo").unwrap();
+        state
+            .metadata
+            .import_file(inner, "a.jpg", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+
+        let response = handle_copy_move(
+            &dav_request("/Photos", true),
+            state.clone(),
+            vec!["Photos".to_string(), "Photos".to_string()],
+            true,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(names(&state, inner), vec!["a.jpg".to_string()]);
+
+        // A file whose content is gone cannot be copied: the copy fails,
+        // and the file it would have replaced is still there.
+        std::fs::write(&source, b"keep me").unwrap();
+        let kept = state
+            .metadata
+            .import_file(ROOT_INODE, "kept.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        let broken = state
+            .metadata
+            .import_file(ROOT_INODE, "broken.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        std::fs::remove_file(pool.join(broken.file_uuid.as_deref().unwrap())).unwrap();
+        let response = handle_copy_move(
+            &dav_request("/kept.txt", true),
+            state.clone(),
+            vec!["broken.txt".to_string()],
+            false,
+        )
+        .await;
+        assert!(response.status().is_client_error(), "{}", response.status());
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "kept.txt").unwrap(), Some(kept.id));
+        assert_eq!(names(&state, ROOT_INODE), vec!["Photos", "broken.txt", "kept.txt"]);
+
+        // A copy that works replaces it, and leaves no staging entry.
+        let response = handle_copy_move(
+            &dav_request("/copy.txt", true),
+            state.clone(),
+            vec!["kept.txt".to_string()],
+            false,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let response = handle_copy_move(
+            &dav_request("/kept.txt", true),
+            state.clone(),
+            vec!["copy.txt".to_string()],
+            false,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_ne!(state.metadata.lookup(ROOT_INODE, "kept.txt").unwrap(), Some(kept.id));
+        assert_eq!(names(&state, ROOT_INODE), vec!["Photos", "broken.txt", "copy.txt", "kept.txt"]);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// PA-48: a name WebDAV creates is held to the same rule as an upload.

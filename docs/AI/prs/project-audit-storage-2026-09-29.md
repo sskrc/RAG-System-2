@@ -124,3 +124,25 @@ dev の DB で、名前の無い inode は今 0 件だった (955 件中)。
 
 - `cargo test --lib` 630 件 (足したもの 2 件と、1 件を広げた: 開いたまま名前を消したファイルは閉じるまで残り、閉じると消え、誰も開いていないものはすぐ消える / 起動時の掃除は名前の無い inode だけを blob ごと消し、名前のあるものと root は残す / 写真の削除は、開いていて行が残っていても名前が無ければ資産を消す)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa69/scratch.log` を O_RDWR で開いて書き、unlink してからさらに書いた。名前は消え、fstat は 27 バイト、先頭から読むと両方の行が読め、開いている間は inode の行が残り、close のあとは消えた。起動時の掃除は消すものが無く、ログは出なかった。確かめたあとフォルダは消した。
+
+## PA-66 (medium)・PA-10 (high)・PA-111 (low)・PA-112 (low): 上書きの移動・複製が先に宛先を消し、削除の後処理が入口ごとに違う
+
+- PA-66: FUSE の rename は、宛先の名前があると先にそれを消してから `rename_entry` を呼んでいた。複数バックエンドの構成で別のバックエンドへ上書きで動かすと、`rename_entry` が必ず断るので、宛先だけが消えて元は動かず、EIO になった。
+- PA-10: WebDAV の MOVE / COPY は、上書き対象が Source を含むか (例: `a/Photos/Photos` を `a/Photos` へ) を見ず、上書き対象を先に消していた。Source ごとツリーが消え、続く移動も失敗して 500 になった。
+- PA-111: WebDAV の COPY は、見えない子に当たるとそこで失敗し、作りかけのコピーを残した。
+- PA-112: WebDAV の DELETE は、REST の削除がする親のゴースト可視性の再計算をしていなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `MetadataStore::can_rename_between(old_parent, new_parent)` (既定は true、ルーティングは同じバックエンドか)。FUSE の rename は宛先を扱う前にこれを見て EXDEV (`mv` はコピーと削除に切り替える)。WebDAV の MOVE は 502 (RFC 4918 の「別のリポジトリ」) | `common/metadata.rs`、`storage/routing_metadata_store.rs`、`vfs/file.rs`、`api/webdav.rs` |
+| WebDAV の MOVE / COPY: 上書き対象が Source かその祖先なら 409。古い宛先は同じフォルダの隠れた仮の名前 (`.dav-replaced-<uuid>`) へ退け、移動・複製が成功してから消す。失敗したら (COPY なら作りかけを消してから) 元の名前に戻す | `api/webdav.rs` |
+| WebDAV の COPY は見えない子を飛ばす | `api/webdav.rs` |
+| 削除の後処理を `files::delete_and_announce` 1 つにした: 名前を外す (`delete_name`。親の無い inode はそのまま消す)・親のゴースト可視性の再計算・ディレクトリの DirectoryDeleted・監査。REST の削除・WebDAV の DELETE・AI チャットの削除が使う (AI チャットの削除にも監査が付いた) | `api/files.rs`、`api/webdav.rs`、`ai_chat/operations.rs`、`ai_chat/mod.rs` |
+| テスト用の `test_state_with_pool` は、ApiState の `storage` にも同じプールを入れる (WebDAV の COPY が中身を読めるように) | `api/test_support.rs` |
+
+Web の移動 (`batch_move_files`) は上書きをしない (宛先の名前があれば飛ばす) ので、別のバックエンドへは `rename_entry` が断るだけで失うものが無く、変えていない。
+
+### 確認
+
+- `cargo test --lib` 632 件 (足したもの 2 件: 2 つのバックエンドの間は rename できないと先に分かり、仮想のルートにも入れない / `Photos/Photos` を `Photos` へ上書きの MOVE は 409 で中身は残る・中身の無いファイルの上書きの COPY は失敗し、上書きされるはずのファイルがそのまま残り仮の名前も残らない・成功する上書きの COPY は置き換えて仮の名前を残さない)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で作った `/_pa10` に対して WebDAV で、`Photos/Photos` を `Photos` へ上書きの MOVE は 409 で `a.jpg` は残る・`source.txt` を `target.txt` へ上書きの COPY は 204 で中身は new、一覧に仮の名前は無い・`Photos` の DELETE は 204。確かめたあとフォルダは消した。複数バックエンドの構成は dev に無いので、EXDEV / 502 は単体テストだけで見ている。

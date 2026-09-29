@@ -101,6 +101,14 @@ pub trait MetadataStore: Send + Sync {
         child: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
+    /// Whether `rename_entry` can move an entry from `old_parent` into
+    /// `new_parent` (the routing store says no across backends). Asked before
+    /// anything is deleted: a rename that replaced its target first and only
+    /// then found it could not move lost the target (PA-66).
+    fn can_rename_between(&self, _old_parent: u64, _new_parent: u64) -> bool {
+        true
+    }
+
     /// Inodes other than the root that no directory entry names: what a
     /// crash leaves of a file that was open when its last name went (PA-69),
     /// or of a create cut off between its two steps (before PA-78). The

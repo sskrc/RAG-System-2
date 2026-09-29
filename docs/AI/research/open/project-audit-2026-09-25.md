@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,9 +30,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 31 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 103 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 99 | 小さな不具合 |
+| high | 30 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 102 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 97 | 小さな不具合 |
 
 severity の基準:
 
@@ -150,15 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (31 件)
-
-### PA-10. MOVE/COPY で Destination が Source の祖先だと、上書き削除で Source ごとツリー全体が消える
-
-場所: [webdav.rs:1708](../../../../apps/backend-rs/src/api/webdav.rs#L1708)
-
-handle_copy_move の重なり判定は「ディレクトリの Source の配下に Destination の親がある」ケース (is_descendant_or_same(source, dest_parent)) しか見ていない。逆向き、つまり上書き対象が Source を含むケースを見ていない。Overwrite の既定は T で、既存の宛先を delete_recursive (物理 blob まで消すハード削除) してから rename_entry / copy_inode_to_destination を呼ぶ。上書き対象が Source の祖先だと Source も一緒に消え、続く移動は必ず失敗する。上書き削除を移動の成否より先にやる非原子的な順序も、同じ箇所の問題。
-
-**起きること**: /home/alice/Photos/Photos (zip 展開でできた入れ子) を平らにしようとして、クライアントから `MOVE /dav/home/alice/Photos/Photos` を `Destination: /dav/home/alice/Photos` で送る (Overwrite ヘッダなし = T、またはクライアントの「置き換える」)。dest_parent=/home/alice、existing=外側の Photos。重なりチェックは通り、delete_recursive(外側の Photos) が内側の Photos を含む全ファイルを消す。そのあと rename_entry が `'Photos' not found in directory ...` で 500 を返し、両方のツリーが無言で消える。COPY でも同じで、copy_inode_to_destination が Source not found で 404 になる。
+## high (30 件)
 
 ### PA-11. Web の通常アップロードは overwrite を file の後ろに送るため、「上書き」が常に効かない
 
@@ -429,7 +421,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (103 件)
+## medium (102 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -498,14 +490,6 @@ apply_index_result は再索引のたびに資産の顔行を全部 DELETE し�
 場所: [photo_search_index_worker.rs:359](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L359)
 
 publish_vector は公開した時点の inode から owner_uid / acl_principals を計算して Qdrant の payload に書く。clip_candidates は非管理者に対し、この payload で acl_prefilter をかけてから検索する。
-
-### PA-66. rename が既存の宛先を先に消してから rename_entry を呼ぶため、別バックエンドへの上書き移動で宛先が消え、元は移動されない (EXDEV ではなく EIO) (検証で high → medium)
-
-場所: [file.rs:997](../../../../apps/backend-rs/src/vfs/file.rs#L997)
-
-VirtualFS::rename は、宛先名が既にあると unlink_child + remove_inode_data (実体の blob を物理削除) + remove_inode で宛先を消し、その後で rename_entry を呼ぶ。RoutingMetadataStore::rename_entry は、移動元と移動先のバックエンドが違うと必ず Err ("Moving between storage backends is not supported") を返す。
-
-**補足**: 複数バックエンド構成だけ。失われるのは上書きしようとしていた宛先で、元のファイルは残る。
 
 ### PA-70. close(2) のたびに flush が fsync (sync_all) を実行し、小さなファイルの大量コピーや読み取りが遅くなる
 
@@ -1102,13 +1086,11 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (99 件)
+## low (97 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
 | PA-110 | [files.rs:976](../../../../apps/backend-rs/src/api/files.rs#L976) | Range 解析が suffix 指定と逆順の範囲を誤って扱う |
-| PA-111 | [webdav.rs:1974](../../../../apps/backend-rs/src/api/webdav.rs#L1974) | COPY が途中で失敗すると部分コピーが残る (検証で medium → low) — 指摘のうち「FUSE/SMB で作った空ファイルは GET も 404」はほぼ誤り (書き込みフラグで作ると blob がすぐ実体化する)。部分コピーの問題は本当で、ゴースト可視でしか見えないフォルダをコピーすると隠れた子で失敗する。 |
-| PA-112 | [webdav.rs:1570](../../../../apps/backend-rs/src/api/webdav.rs#L1570) | WebDAV の DELETE がゴースト可視性を再計算しない (REST の削除は再計算する) |
 | PA-115 | [config.rs:166](../../../../apps/backend-rs/src/common/config.rs#L166) | AI エンドポイント表は 1 行でも型が違うと全行が黙って捨てられ、既定の表に置き換わる |
 | PA-116 | [native_binaries.rs:530](../../../../apps/backend-rs/src/common/native_binaries.rs#L530) | ネイティブバイナリの解決が、リクエストのたびに async 文脈でサブプロセスと初回プローブを同期実行する |
 | PA-117 | [edit_match.rs:281](../../../../apps/backend-rs/src/ai_chat/edit_match.rs#L281) | 編集の曖昧一致で、SEARCH/REPLACE がどちらも改行で終わると空行が 1 行増える (検証で medium → low) |

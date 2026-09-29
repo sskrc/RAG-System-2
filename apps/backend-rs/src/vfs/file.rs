@@ -884,6 +884,13 @@ impl VirtualFS {
             return;
         }
 
+        // Across storage backends there is no rename: say so (EXDEV, so `mv`
+        // falls back to copy + unlink) before anything is replaced (PA-66).
+        if !self.metadata.can_rename_between(parent, newparent) {
+            reply.error(libc::EXDEV);
+            return;
+        }
+
         if let Ok(Some(existing_ino)) = self.metadata.lookup(newparent, &newname_str) {
             if existing_ino == ino {
                 // Renaming a hard link onto itself is a successful no-op.

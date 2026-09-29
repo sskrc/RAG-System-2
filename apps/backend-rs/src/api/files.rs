@@ -2855,14 +2855,7 @@ pub async fn delete_file(
         }
     }
 
-    // 2. Take the name out (its contents first). An inode without a parent
-    // has no name to take out: remove it outright.
-    let deleted = if inode.parent_id != 0 {
-        delete_name(&state, inode.parent_id, inode.name.clone()).await
-    } else {
-        state.metadata.remove_inode_data(ino).map_err(|e| e.to_string())
-    };
-    if let Err(e) = deleted {
+    if let Err(e) = delete_and_announce(&state, &inode, uid, gid, "Delete").await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to delete: {}", e),
@@ -2870,36 +2863,47 @@ pub async fn delete_file(
             .into_response();
     }
 
-    // 3. Update Parent
-    if inode.parent_id != 0 {
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
-    }
+    (StatusCode::OK, "Deleted").into_response()
+}
 
-    // 4. Broadcast Event (file targets already emitted their FileDeleted —
-    // with uuid — inside delete_name)
+/// A delete and everything that follows it, for the Web, WebDAV and the AI
+/// chat alike: take the name out ([`delete_name`]; an inode without a parent
+/// is removed outright), recompute the ghost visibility of the parent,
+/// announce a directory (each file announced itself), and audit it. WebDAV's
+/// DELETE had its own copy, which skipped the visibility (PA-112).
+pub(crate) async fn delete_and_announce(
+    state: &Arc<super::ApiState>,
+    inode: &Inode,
+    uid: u32,
+    gid: u32,
+    action: &str,
+) -> Result<(), String> {
+    if inode.parent_id != 0 {
+        delete_name(state, inode.parent_id, inode.name.clone()).await?;
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
+    } else {
+        state.metadata.remove_inode_data(inode.id).map_err(|e| e.to_string())?;
+    }
     if inode.kind == crate::common::inode::FileKind::Directory {
         let _ = state
             .event_tx
             .send(crate::common::event::FsEvent::DirectoryDeleted {
-                ino,
+                ino: inode.id,
                 parent_ino: inode.parent_id,
                 name: inode.name.clone(),
             });
     }
-
-    // Log Audit
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
         id: None,
         timestamp: std::time::SystemTime::now(),
         uid,
         gid,
-        action: "Delete".to_string(),
-        path: inode.name,
+        action: action.to_string(),
+        path: inode.name.clone(),
         status: 0,
-        detail: Some(format!("Deleted item, ino={}", ino)),
+        detail: Some(format!("Deleted item, ino={}", inode.id)),
     });
-
-    (StatusCode::OK, "Deleted").into_response()
+    Ok(())
 }
 
 /// Take the name `parent/name` out of the tree, and a directory's entries

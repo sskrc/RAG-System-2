@@ -381,6 +381,15 @@ impl MetadataStore for RoutingMetadataStore {
             .map(|local| self.to_global_ino(idx, local)))
     }
 
+    fn can_rename_between(&self, old_parent: u64, new_parent: u64) -> bool {
+        !self.is_pure_virtual(old_parent)
+            && !self.is_pure_virtual(new_parent)
+            && matches!(
+                (self.backend_for(old_parent), self.backend_for(new_parent)),
+                (Ok(old), Ok(new)) if old == new
+            )
+    }
+
     fn rename_entry(
         &self,
         old_parent: u64,
@@ -1126,5 +1135,30 @@ impl RoutingMetadataStore {
             _ => return Err(Box::new(std::io::Error::from(std::io::ErrorKind::NotFound))),
         };
         self.backends[idx].materialize(self.to_local_ino(ino))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn backend() -> Arc<dyn StorageBackend> {
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let sqlite = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
+        Arc::new(crate::storage::object_storage_backend::ObjectStorageBackend::new(
+            sqlite,
+            crate::storage::Storage::empty(),
+        ))
+    }
+
+    /// PA-66: across two backends there is no rename, and that is known
+    /// before anything is replaced.
+    #[test]
+    fn a_rename_between_backends_is_known_to_be_impossible() {
+        let store = RoutingMetadataStore::new(vec![("a".to_string(), backend()), ("b".to_string(), backend())]);
+        let (a, b) = (MOUNT_START_INO, MOUNT_START_INO + 1);
+        assert!(store.can_rename_between(a, a));
+        assert!(!store.can_rename_between(a, b));
+        assert!(!store.can_rename_between(ROOT_INODE, a), "the virtual root holds no entries");
     }
 }

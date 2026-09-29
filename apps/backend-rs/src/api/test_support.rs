@@ -67,7 +67,7 @@ pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
     let sqlite =
         Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
     let backend: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
-        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, storage),
+        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, storage.clone()),
     );
     let metadata: Arc<dyn MetadataStore> = Arc::new(
         crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![(
@@ -75,10 +75,18 @@ pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
             backend,
         )]),
     );
-    (state_over(db, metadata), pool)
+    (state_over_with_storage(db, metadata, storage), pool)
 }
 
 fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
+    state_over_with_storage(db, metadata, Storage::empty())
+}
+
+fn state_over_with_storage(
+    db: Arc<crate::stores::db::Database>,
+    metadata: Arc<dyn MetadataStore>,
+    storage: Storage,
+) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
     let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
     let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
@@ -94,7 +102,7 @@ fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataSt
         config_store: Arc::new(
             crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
         ),
-        storage: Storage::empty(),
+        storage,
         media_metadata_store: Arc::new(
             crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),
         ),

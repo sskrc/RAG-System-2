@@ -425,24 +425,8 @@ pub(super) async fn execute_delete_file(
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);
-    let inode = inode_arc.as_ref().clone();
-    delete_name(state, inode.parent_id, inode.name.clone())
-        .await
-        .map_err(|e| e.to_string())?;
-    if inode.parent_id != 0 {
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
-    }
-    // File targets already emitted FileDeleted (with uuid) inside
-    // delete_name; only announce directory deletions here.
-    if inode.kind == FileKind::Directory {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::DirectoryDeleted {
-                ino: inode.id,
-                parent_ino: inode.parent_id,
-                name: inode.name.clone(),
-            });
-    }
+    let gid = crate::api::upload::resolve_user_default_gid(uid);
+    delete_and_announce(state, inode_arc.as_ref(), uid, gid, "AI Chat Delete").await?;
     Ok(json!({
         "status": "executed",
         "action": "delete_file",
