@@ -140,6 +140,11 @@ pub async fn upload_file(
                 );
             }
             drop(out);
+            drop(field);
+            if let Err(response) = reject_trailing_control_field(&mut multipart).await {
+                cleanup_temp_dir(&temp_dir).await;
+                return response.into_response();
+            }
 
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
@@ -776,6 +781,29 @@ pub(crate) fn load_writable_parent(
     }
 
     Ok(parent)
+}
+
+/// The multipart fields that steer an upload (`parent_uuid` is the public
+/// share's). The handler acts on `file` as it streams in, so they only count
+/// when they come before it.
+const UPLOAD_CONTROL_FIELDS: [&str; 4] = ["parent_id", "parent_uuid", "path", "overwrite"];
+
+/// After `file`: refuse a steering field that came too late, instead of
+/// ignoring it. The Web sent `overwrite` after the file, so choosing
+/// "overwrite" in the conflict dialog never took effect (PA-11).
+pub(crate) async fn reject_trailing_control_field(
+    multipart: &mut Multipart,
+) -> Result<(), (StatusCode, String)> {
+    if let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        if UPLOAD_CONTROL_FIELDS.contains(&name.as_str()) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("'{name}' must be sent before 'file'"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// What an upload into `parent/filename` does about a name already taken.

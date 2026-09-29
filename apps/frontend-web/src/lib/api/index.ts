@@ -1,6 +1,10 @@
 export { api, fsPath, publicPath, setupPath } from './paths';
+export { buildUploadForm } from './uploadForm';
+export type { UploadFormFields } from './uploadForm';
 export {
     ApiError,
+    errorStatus,
+    isAbortLike,
     isApiError,
     classifyStatus,
     extractCode,

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, type ReactNode } from 'react';
-import { api, apiClient } from '../lib/api';
+import { api, apiClient, buildUploadForm, errorStatus, isAbortLike } from '../lib/api';
 import type { Inode } from '../types';
 import { randomUUID } from '../utils/randomId';
 import {
@@ -50,13 +50,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     }, []);
 
     const uploadNormal = useCallback(async (file: File, parentIno: number, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
-        const formData = new FormData();
-        formData.append('parent_id', parentIno.toString());
-        if (path) {
-            formData.append('path', path);
-        }
-        formData.append('file', file);
-        formData.append('overwrite', overwrite.toString());
+        const formData = buildUploadForm({ parentId: parentIno, path, overwrite, file });
 
         const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
@@ -183,7 +177,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
                 try {
                     uploadedFile = await attemptUpload(false);
                 } catch (err: any) {
-                    if (err.response?.status === 409) {
+                    if (errorStatus(err) === 409) {
                         const resolution = await new Promise<'overwrite' | 'skip' | 'cancel'>((resolve) => {
                             setConflictInfo({
                                 name: jobInfo.name,
@@ -208,7 +202,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
                 updateJob(id, { status: 'completed', progress: 100 });
                 if (uploadedFile && onFileComplete) onFileComplete(id, uploadedFile);
             } catch (err: any) {
-                if (err.name === 'AbortError') {
+                if (isAbortLike(err)) {
                     // Stay in cancelled state
                 } else {
                     updateJob(id, { status: 'error', error: err.message });
@@ -252,7 +246,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
                 });
                 updateJob(job.id, { status: 'completed', progress: 100 });
             } catch (err: any) {
-                if (err.name === 'AbortError') {
+                if (isAbortLike(err)) {
                     // Stay in cancelled state
                 } else {
                     updateJob(job.id, { status: 'error', error: err.message });

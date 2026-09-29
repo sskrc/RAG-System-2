@@ -66,6 +66,24 @@ export class ApiError extends Error {
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
 
+/**
+ * The HTTP status of a failed request, whatever threw it. `apiClient` throws
+ * an `ApiError`, which has `status` and no axios `response`: code that read
+ * `err.response?.status` never saw a 409, so the upload conflict dialog
+ * never opened (PA-242).
+ */
+export const errorStatus = (error: unknown): number | undefined =>
+    isApiError(error) ? error.status : undefined;
+
+/**
+ * Whether a failure was the caller cancelling (its AbortSignal fired), not an
+ * error to report. `apiClient` reports that as `kind: 'canceled'`; a bare
+ * `fetch` throws an `AbortError`.
+ */
+export const isAbortLike = (error: unknown): boolean =>
+    (isApiError(error) && error.kind === 'canceled') ||
+    (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError');
+
 /** Classify a status code. Callers with no status pass `undefined`. */
 export const classifyStatus = (status: number | undefined): ApiFailureKind => {
     if (status === undefined) return 'network';

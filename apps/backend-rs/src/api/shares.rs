@@ -2091,6 +2091,11 @@ pub async fn upload_public_share_file(
         }
         let _ = tokio::io::AsyncWriteExt::flush(&mut out).await;
         drop(out);
+        drop(field);
+        if let Err(error) = crate::api::upload::reject_trailing_control_field(&mut multipart).await {
+            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+            return Err(error);
+        }
 
         let user_default_gid = crate::api::upload::resolve_user_default_gid(owner);
         let acl = crate::api::upload::inherited_acl(&parent);

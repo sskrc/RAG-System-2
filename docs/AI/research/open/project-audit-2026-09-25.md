@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 30 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 28 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 102 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 97 | 小さな不具合 |
 
@@ -150,17 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (30 件)
-
-### PA-11. Web の通常アップロードは overwrite を file の後ろに送るため、「上書き」が常に効かない
-
-場所: [upload.rs:34](../../../../apps/backend-rs/src/api/upload.rs#L34)
-
-upload_file は multipart を先頭から 1 つずつ読み、`file` フィールドに来た時点でその場で delete_existing_if_needed と取り込みを行って return する。`overwrite` は file より前に来た場合しか反映されない。一方 Web フロントの 2 つの呼び出し元は、どちらも `file` を append したあとに `overwrite` を append している。そのためサーバーから見ると overwrite は常に false になる。mobile-app は順序を意識して先に送っている (「サーバー仕様: parent_id フィールドは file より前に必要」) が、Web 側は直っていない。
-
-**起きること**: Web で 100 MB 以下の同名ファイルをアップロードすると 409 になり、競合ダイアログで「上書き」を選ぶ。attemptUpload(true) は overwrite=true を file の後ろに付けて再送するが、サーバーは overwrite=false のまま delete_existing_if_needed を呼んで再び 409 を返し、ジョブは error で終わる。「新規ファイル作成」で既存名を選んだ場合 (useFileOperations の confirmCreateItem(true)) も同じ 409 で、競合ダイアログが何度でも出直して先に進めない。
-
-**補足**: 100 MB 以下のアップロードと新規作成で、「上書き」を選んでも必ず 409 になる。
+## high (28 件)
 
 ### PA-12. SQLite プレビューで再帰 CTE のビューを読ませると tokio ワーカーが永久に止まる (共有リンクからも可)
 
@@ -409,19 +399,6 @@ print_summary (3767-3787) は本番構成で「Deployment files were pushed into
 ag-psd の psd.children は下から上の順 (psdReader.js は上から読んで unshift する)。クリッピングレイヤーは直下の非クリッピングレイヤーにクリップされる。
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
-
-### PA-242. アップロードの同名衝突 (409) を err.response で判定しているため、apiClient が投げる ApiError では一度も一致せず、上書き/スキップのダイアログが出ないままジョブが「File already exists」のエラーで終わる (取り消しもエラー表示になる) (再検証で medium → high)
-
-場所: [FileUploadProvider.tsx:186](../../../../apps/frontend-web/src/contexts/FileUploadProvider.tsx#L186)
-
-apiClient のレスポンスインターセプタはすべての失敗を ApiError に変換して投げる (client.ts:89-116)。ApiError は status / kind / code を持つが response プロパティは無い (errors.ts:39-54)。
-
-**補足**: 同じ `err.response` の読み違いが PA-286 (初回セットアップ) と PA-288 (共有ページの 401) にもある。apiClient が投げる ApiError には response が無い。
-
-**再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
-
-
-## medium (102 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 

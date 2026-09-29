@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { api, apiClient, isApiError } from '../lib/api';
+import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
@@ -147,10 +147,11 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         try {
             let createdInode: Inode;
             if (createItemKind === 'file') {
-                const formData = new FormData();
-                formData.append('parent_id', currentIno.toString());
-                formData.append('file', new File([''], name, { type: 'text/plain' }));
-                formData.append('overwrite', overwrite.toString());
+                const formData = buildUploadForm({
+                    parentId: currentIno,
+                    overwrite,
+                    file: new File([''], name, { type: 'text/plain' }),
+                });
                 const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
                     headers: { 'Content-Type': 'multipart/form-data' }
                 });

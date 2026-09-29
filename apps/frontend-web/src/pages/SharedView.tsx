@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient, isApiError } from '../lib/api';
+import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, File as FileIcon, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
@@ -359,10 +359,7 @@ const SharedView: React.FC = () => {
         setWriteBusy(true);
         try {
             for (const file of Array.from(files)) {
-                const formData = new FormData();
-                formData.append('parent_uuid', currentDirectoryUuid);
-                formData.append('overwrite', 'false');
-                formData.append('file', file);
+                const formData = buildUploadForm({ parentUuid: currentDirectoryUuid, overwrite: false, file });
                 await apiClient.post(api.public(`shares/${token}/upload`), formData);
             }
             refreshCurrentDirectory();

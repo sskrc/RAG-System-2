@@ -146,3 +146,24 @@ Web の移動 (`batch_move_files`) は上書きをしない (宛先の名前が�
 
 - `cargo test --lib` 632 件 (足したもの 2 件: 2 つのバックエンドの間は rename できないと先に分かり、仮想のルートにも入れない / `Photos/Photos` を `Photos` へ上書きの MOVE は 409 で中身は残る・中身の無いファイルの上書きの COPY は失敗し、上書きされるはずのファイルがそのまま残り仮の名前も残らない・成功する上書きの COPY は置き換えて仮の名前を残さない)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で作った `/_pa10` に対して WebDAV で、`Photos/Photos` を `Photos` へ上書きの MOVE は 409 で `a.jpg` は残る・`source.txt` を `target.txt` へ上書きの COPY は 204 で中身は new、一覧に仮の名前は無い・`Photos` の DELETE は 204。確かめたあとフォルダは消した。複数バックエンドの構成は dev に無いので、EXDEV / 502 は単体テストだけで見ている。
+
+## PA-11 (high)・PA-242 (high、段 15): 同名のアップロードで「上書き」を選んでも効かず、その選択のダイアログもそもそも出ない
+
+- PA-11: サーバーは multipart を先頭から読み、`file` が来た時点で取り込むので、`overwrite` は file より前に来たときしか効かない。Web の通常のアップロードと「新規ファイル」は `overwrite` を file の後ろに付けていたので、上書きを選んでも必ず 409 になり、競合のダイアログが何度でも出た。
+- PA-242: その 409 の判定が `err.response?.status` で、apiClient が投げる `ApiError` には `response` が無いので一度も一致せず、上書き / スキップのダイアログは出ないまま「File already exists」のエラーで終わっていた。取り消しの判定も `err.name === 'AbortError'` で、`ApiError` (name は 'ApiError'、kind が 'canceled') と一致せず、取り消したジョブがエラー表示に上書きされた。この 2 つは片方だけ直しても上書きが通らないので、同じコミットにした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `buildUploadForm({ parentId / parentUuid, path, overwrite, file, filename })`: 操作を決めるフィールドを必ず file より前に並べる。通常のアップロード・「新規ファイル」・公開共有のアップロードがこれで組み立てる | `lib/api/uploadForm.ts` (新設)、`contexts/FileUploadProvider.tsx`、`hooks/useFileOperations.ts`、`pages/SharedView.tsx` |
+| `errorStatus(err)` (ApiError の status) と `isAbortLike(err)` (ApiError の canceled か AbortError)。アップロードの 409 と、アップロードと削除の取り消しの判定に使う | `lib/api/errors.ts`、`lib/api/index.ts`、`contexts/FileUploadProvider.tsx` |
+| サーバー: file の次に parent_id / parent_uuid / path / overwrite が来たら、取り込まずに 400 (`'overwrite' must be sent before 'file'`)。黙って無視していたのをやめた。通常のアップロードと公開共有のアップロード | `api/upload.rs` (`reject_trailing_control_field`)、`api/shares.rs` |
+
+名前が取られているかの確認 (409) は受信の前に行うので、順番を間違えたクライアントが既にある名前に送ると、400 ではなく今までどおり 409 になる (受信前にはまだ後ろのフィールドが見えない)。
+
+### 確認
+
+- `cargo test --lib` 632 件・clippy 0 件。vitest 992 件 (足したもの 3 件: フィールドの順番・与えなかったフィールドは入らない / `errorStatus` は ApiError の status を読み、axios 形の `response` は読まない / `isAbortLike` は canceled の ApiError と AbortError)。tsc 0 件、eslint はエラー 0。
+- dev の実機 (release ビルドを入れて再起動、curl): 既にある名前に file の後ろの overwrite で送ると 409 で中身はそのまま・新しい名前に file の後ろの overwrite で送ると 400 で何もできない・overwrite を先に送ると 201 で上書き。
+- 実画面 (無認証の dev の Vite を開き、API は CDP で模擬): 同名の `doc.txt` をファイル選択で送ると、1 回目の本体は `parent_id, overwrite(false), file` の順で 409 → 「名前の衝突」のダイアログ (置換する / スキップ / 中止) が出る → 置換する で 2 回目は `parent_id, overwrite(true), file` の順で 201 → 「すべてのタスクが完了しました」。
+
+段 8 はこれで全部済んだ。
