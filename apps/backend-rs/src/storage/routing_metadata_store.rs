@@ -712,6 +712,43 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
     }
 
+    fn import_temp_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> Result<Arc<Inode>, Box<dyn std::error::Error + Send + Sync>> {
+        if self.backends.len() > 1
+            && self.virtual_dirs.contains_key(&parent)
+            && !(parent == ROOT_INODE && self.root_backend_idx.is_some())
+        {
+            return Err("Cannot create file in virtual routing directory".into());
+        }
+
+        let idx = match self.get_backend_index(parent) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Err("Cannot create file in virtual root".into()),
+        };
+        let local_parent = self.to_local_ino(parent);
+        let inode = StorageBackend::import_temp_file(
+            self.backends[idx].as_ref(),
+            local_parent,
+            name,
+            source_path,
+            owner_uid,
+            owner_gid,
+            mode,
+            acl,
+            rich_metadata,
+        )?;
+        Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
+    }
+
     fn replace_file_contents(
         &self,
         ino: u64,

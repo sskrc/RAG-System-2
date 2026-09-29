@@ -31,6 +31,21 @@ pub trait StorageBackend: MetadataStore + Send + Sync {
     ) -> BackendResult<Arc<Inode>> {
         Err("Backend does not support direct file import".into())
     }
+    /// See [`crate::common::metadata::MetadataStore::import_temp_file`]. The
+    /// default copies, like `import_file`.
+    fn import_temp_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> BackendResult<Arc<Inode>> {
+        StorageBackend::import_file(self, parent, name, source_path, owner_uid, owner_gid, mode, acl, rich_metadata)
+    }
     fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
         let mut file = self
             .open(ino, libc::O_WRONLY | libc::O_TRUNC)

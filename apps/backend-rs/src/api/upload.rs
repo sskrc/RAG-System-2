@@ -151,7 +151,8 @@ pub async fn upload_file(
             let rich_metadata =
                 crate::common::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
 
-            let new_inode = match state.metadata.import_file(
+            let new_inode = match import_uploaded_file(
+                &state,
                 final_parent_id,
                 target.import_name(&filename),
                 &temp_file,
@@ -160,7 +161,9 @@ pub async fn upload_file(
                 0o644,
                 acl,
                 rich_metadata,
-            ) {
+            )
+            .await
+            {
                 Ok(inode) => inode,
                 Err(e) => {
                     cleanup_temp_dir(&temp_dir).await;
@@ -595,7 +598,8 @@ pub async fn upload_finish(
     let rich_metadata =
         crate::common::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
 
-    let new_inode = match state.metadata.import_file(
+    let new_inode = match import_uploaded_file(
+        &state,
         final_parent_id,
         target.import_name(&filename),
         &payload_path,
@@ -604,7 +608,9 @@ pub async fn upload_finish(
         0o644,
         acl,
         rich_metadata,
-    ) {
+    )
+    .await
+    {
         Ok(inode) => inode,
         Err(e) => {
             cleanup_temp_dir(&temp_dir).await;
@@ -804,6 +810,34 @@ pub(crate) async fn reject_trailing_control_field(
         }
     }
     Ok(())
+}
+
+/// Bring a finished upload's temp file into the store, off the async
+/// threads: the store copies the whole body — or moves it, when the temp
+/// directory is on the pool's filesystem (PA-201). Every upload entrance
+/// goes through here: single and chunked uploads, WebDAV PUT, share
+/// uploads, the AI chat's own writes. The caller still removes the temp
+/// directory afterwards.
+pub(crate) async fn import_uploaded_file(
+    state: &Arc<super::ApiState>,
+    parent: u64,
+    name: &str,
+    source: &FsPath,
+    owner_uid: u32,
+    owner_gid: u32,
+    mode: u32,
+    acl: Acl,
+    rich_metadata: Option<String>,
+) -> Result<Arc<Inode>, String> {
+    let metadata = state.metadata.clone();
+    let (name, source) = (name.to_string(), source.to_path_buf());
+    tokio::task::spawn_blocking(move || {
+        metadata
+            .import_temp_file(parent, &name, &source, owner_uid, owner_gid, mode, acl, rich_metadata)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// What an upload into `parent/filename` does about a name already taken.
@@ -1080,6 +1114,31 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
 mod overwrite_tests {
     use super::*;
     use crate::api::test_support::test_state_with_pool;
+
+    /// PA-201: an upload's temp file is moved into the pool when it can be
+    /// (same filesystem), and a plain import still copies.
+    #[tokio::test]
+    async fn an_upload_is_moved_in_and_a_copy_keeps_its_source() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = test_state_with_pool();
+        let temp = pool.join("upload-temp");
+        std::fs::write(&temp, b"uploaded").unwrap();
+        let moved = import_uploaded_file(&state, ROOT_INODE, "moved.txt", &temp, 0, 0, 0o644, Acl::default(), None)
+            .await
+            .unwrap();
+        assert!(!temp.exists(), "the temp file was moved, not copied");
+        assert_eq!(moved.size, 8);
+        let blob = state.storage.get_read_path(moved.file_uuid.as_deref().unwrap()).unwrap();
+        assert_eq!(std::fs::read(&blob).unwrap(), b"uploaded");
+
+        std::fs::write(&temp, b"kept").unwrap();
+        state
+            .metadata
+            .import_file(ROOT_INODE, "copied.txt", &temp, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        assert!(temp.exists(), "import_file copies");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
     use crate::common::metadata::ROOT_INODE;
 
     fn root(state: &Arc<super::super::ApiState>) -> Inode {

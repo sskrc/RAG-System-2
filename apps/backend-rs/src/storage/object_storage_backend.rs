@@ -435,81 +435,23 @@ impl StorageBackend for ObjectStorageBackend {
         acl: Acl,
         rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
-        let parent_inode = self
-            .metadata
-            .get_inode(parent)?
-            .ok_or_else(|| format!("Parent inode {} not found", parent))?;
-        if parent_inode.kind != FileKind::Directory {
-            return Err("Parent is not a directory".into());
-        }
-        if self.metadata.lookup(parent, name)?.is_some() {
-            return Err(format!("'{}' already exists", name).into());
-        }
+        self.import_into(parent, name, source_path, false, owner_uid, owner_gid, mode, acl, rich_metadata)
+    }
 
-        let new_ino = self.metadata.next_inode()?;
-        let uuid = uuid::Uuid::new_v4().to_string();
-        let paths = self.storage.allocate_write_paths(&uuid);
-        if paths.is_empty() {
-            return Err("Failed to allocate object storage paths".into());
-        }
-
-        let write_result: Result<(), Box<dyn std::error::Error + Send + Sync>> = (|| {
-            for path in &paths {
-                if let Some(dir) = path.parent() {
-                    fs::create_dir_all(dir)?;
-                }
-            }
-            // On disk before the inode is committed (PA-77).
-            super::durable::durable_copy(source_path, &paths[0])?;
-            for mirror_path in paths.iter().skip(1) {
-                super::durable::durable_copy(&paths[0], mirror_path)?;
-            }
-            Ok(())
-        })();
-        if let Err(err) = write_result {
-            self.storage.delete_physical_file(&uuid);
-            return Err(err);
-        }
-
-        let now = SystemTime::now();
-        let size = fs::metadata(source_path)?.len();
-        let inode = Arc::new(Inode {
-            id: new_ino,
-            parent_id: parent,
-            name: name.to_string(),
-            kind: FileKind::File,
-            owner_uid,
-            owner_gid,
-            mode,
-            acl,
-            file_uuid: Some(uuid),
-            size,
-            atime: now,
-            mtime: now,
-            ctime: now,
-            crtime: now,
-            nlink: 1,
-            rdev: 0,
-            xattrs: Default::default(),
-            flags: 0,
-            inline_pattern: None,
-            symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
-        });
-
-        // Inode and name together: a same-named import that won the race
-        // leaves no unreachable inode, and its blob goes too (PA-78).
-        if let Err(error) = self.metadata.create_linked_inode(inode.clone(), parent, name) {
-            if let Some(uuid) = &inode.file_uuid {
-                self.storage.delete_physical_file(uuid);
-            }
-            return Err(error);
-        }
-        if rich_metadata.is_some() {
-            self.metadata.set_rich_metadata(new_ino, rich_metadata)?;
-        }
-
-        Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
+    /// The temp file is renamed into the first pool when it is on the same
+    /// filesystem, instead of copied (PA-201).
+    fn import_temp_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> BackendResult<Arc<Inode>> {
+        self.import_into(parent, name, source_path, true, owner_uid, owner_gid, mode, acl, rich_metadata)
     }
 
     fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
@@ -625,6 +567,102 @@ impl StorageBackend for ObjectStorageBackend {
             }
         }
         Ok(())
+    }
+}
+
+impl ObjectStorageBackend {
+    fn import_into(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        consume: bool,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> BackendResult<Arc<Inode>> {
+        let parent_inode = self
+            .metadata
+            .get_inode(parent)?
+            .ok_or_else(|| format!("Parent inode {} not found", parent))?;
+        if parent_inode.kind != FileKind::Directory {
+            return Err("Parent is not a directory".into());
+        }
+        if self.metadata.lookup(parent, name)?.is_some() {
+            return Err(format!("'{}' already exists", name).into());
+        }
+
+        let new_ino = self.metadata.next_inode()?;
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let paths = self.storage.allocate_write_paths(&uuid);
+        if paths.is_empty() {
+            return Err("Failed to allocate object storage paths".into());
+        }
+
+        let write_result: Result<(), Box<dyn std::error::Error + Send + Sync>> = (|| {
+            for path in &paths {
+                if let Some(dir) = path.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+            }
+            // On disk before the inode is committed (PA-77).
+            if consume {
+                super::durable::durable_move(source_path, &paths[0])?;
+            } else {
+                super::durable::durable_copy(source_path, &paths[0])?;
+            }
+            for mirror_path in paths.iter().skip(1) {
+                super::durable::durable_copy(&paths[0], mirror_path)?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = write_result {
+            self.storage.delete_physical_file(&uuid);
+            return Err(err);
+        }
+
+        let now = SystemTime::now();
+        // From the blob: a moved source is gone.
+        let size = fs::metadata(&paths[0])?.len();
+        let inode = Arc::new(Inode {
+            id: new_ino,
+            parent_id: parent,
+            name: name.to_string(),
+            kind: FileKind::File,
+            owner_uid,
+            owner_gid,
+            mode,
+            acl,
+            file_uuid: Some(uuid),
+            size,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        });
+
+        // Inode and name together: a same-named import that won the race
+        // leaves no unreachable inode, and its blob goes too (PA-78).
+        if let Err(error) = self.metadata.create_linked_inode(inode.clone(), parent, name) {
+            if let Some(uuid) = &inode.file_uuid {
+                self.storage.delete_physical_file(uuid);
+            }
+            return Err(error);
+        }
+        if rich_metadata.is_some() {
+            self.metadata.set_rich_metadata(new_ino, rich_metadata)?;
+        }
+
+        Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }
 }
 

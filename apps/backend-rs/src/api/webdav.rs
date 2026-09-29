@@ -1562,7 +1562,8 @@ async fn create_put_file(
     let rich_metadata =
         crate::common::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
 
-    let new_inode = match state.metadata.import_file(
+    let new_inode = match super::upload::import_uploaded_file(
+        &state,
         parent.id,
         &filename,
         &payload_path,
@@ -1571,7 +1572,9 @@ async fn create_put_file(
         0o644,
         acl,
         rich_metadata,
-    ) {
+    )
+    .await
+    {
         Ok(inode) => inode,
         Err(e) => {
             staged.discard().await;
@@ -1902,14 +1905,16 @@ async fn handle_copy_move(
             Some(DavDepth::Zero) => false,
             Some(DavDepth::One) => false,
         };
-        let copied = copy_inode_to_destination(
-            &state,
-            source.id,
-            dest_parent.id,
-            &dest_name,
-            uid,
-            copy_children,
-        );
+        // Every file's bytes are copied: off the async threads (PA-201).
+        let copied = {
+            let state = state.clone();
+            let (source_ino, dest_parent_ino, dest_name) = (source.id, dest_parent.id, dest_name.clone());
+            tokio::task::spawn_blocking(move || {
+                copy_inode_to_destination(&state, source_ino, dest_parent_ino, &dest_name, uid, copy_children)
+            })
+            .await
+            .unwrap_or_else(|e| Err(DavError::internal(e.to_string())))
+        };
         // A copy that failed part way is removed rather than left half done
         // (PA-111).
         if copied.is_err() {

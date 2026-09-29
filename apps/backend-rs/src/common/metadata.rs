@@ -270,6 +270,25 @@ pub trait MetadataStore: Send + Sync {
         Err("Metadata store does not support backend-aware file import".into())
     }
 
+    /// [`Self::import_file`] for a file the caller is done with — an upload's
+    /// temp file. A backend on the same filesystem may move it in rather than
+    /// copy it (PA-201); either way the caller removes whatever is left at
+    /// `source_path` afterwards. Never for a file that must stay (another
+    /// blob, an attachment, a sandbox's output).
+    fn import_temp_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &std::path::Path,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> Result<Arc<Inode>, Box<dyn std::error::Error + Send + Sync>> {
+        self.import_file(parent, name, source_path, owner_uid, owner_gid, mode, acl, rich_metadata)
+    }
+
     fn replace_file_contents(
         &self,
         _ino: u64,

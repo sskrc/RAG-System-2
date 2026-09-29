@@ -2106,19 +2106,19 @@ pub async fn upload_public_share_file(
             crate::api::upload::resolve_owner(&parent, owner, user_default_gid);
         let rich_metadata =
             crate::common::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
-        let new_inode = state
-            .metadata
-            .import_file(
-                parent.id,
-                target.import_name(&filename),
-                &temp_file,
-                owner_uid,
-                owner_gid,
-                0o644,
-                acl,
-                rich_metadata,
-            )
-            .map_err(|e| {
+        let new_inode = crate::api::upload::import_uploaded_file(
+            &state,
+            parent.id,
+            target.import_name(&filename),
+            &temp_file,
+            owner_uid,
+            owner_gid,
+            0o644,
+            acl,
+            rich_metadata,
+        )
+        .await
+        .map_err(|e| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!("Failed to import uploaded file: {}", e),

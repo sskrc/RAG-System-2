@@ -26,6 +26,22 @@ pub fn durable_copy(from: &Path, to: &Path) -> io::Result<u64> {
     Ok(copied)
 }
 
+/// Move `from` to `to` durably: a rename when both are on one filesystem
+/// (an upload's temp file into the pool, PA-201), otherwise
+/// [`durable_copy`], leaving `from` for the caller to remove.
+pub fn durable_move(from: &Path, to: &Path) -> io::Result<u64> {
+    match fs::rename(from, to) {
+        Ok(()) => {
+            let file = OpenOptions::new().write(true).open(to)?;
+            file.sync_all()?;
+            sync_parent_dir(to)?;
+            Ok(file.metadata()?.len())
+        }
+        Err(error) if error.raw_os_error() == Some(libc::EXDEV) => durable_copy(from, to),
+        Err(error) => Err(error),
+    }
+}
+
 /// The sibling a replacement is written to before it is renamed into place.
 /// Nothing lists blob directories (blobs are found through the metadata
 /// store), so a leftover from a crash is only wasted space.
@@ -151,6 +167,31 @@ mod tests {
             .collect::<Vec<_>>();
         names.sort();
         names
+    }
+
+    /// PA-201: a move within one filesystem is a rename; across two it is
+    /// a copy, and the source stays for the caller to remove.
+    #[test]
+    fn a_move_renames_where_it_can_and_copies_where_it_cannot() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = temp_dir();
+        let from = dir.join("upload");
+        fs::write(&from, b"body").unwrap();
+        assert_eq!(durable_move(&from, &dir.join("blob")).unwrap(), 4);
+        assert!(!from.exists());
+        assert_eq!(fs::read(dir.join("blob")).unwrap(), b"body");
+
+        // Only where a second filesystem is at hand (/dev/shm is its own
+        // tmpfs on Linux).
+        let other = Path::new("/dev/shm");
+        if other.is_dir() && fs::metadata(other).unwrap().dev() != fs::metadata(&dir).unwrap().dev() {
+            let across = other.join(format!("rag-durable-move-{}", uuid::Uuid::new_v4()));
+            fs::write(&across, b"far").unwrap();
+            assert_eq!(durable_move(&across, &dir.join("far")).unwrap(), 3);
+            assert!(across.exists(), "a copy leaves the source");
+            let _ = fs::remove_file(&across);
+        }
+        let _ = fs::remove_dir_all(dir);
     }
 
     /// PA-46: the same replacement, with the bytes coming from a file.

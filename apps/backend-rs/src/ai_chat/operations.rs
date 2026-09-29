@@ -1118,10 +1118,12 @@ pub(super) async fn execute_edit_operation(
                 } else {
                     get_user_default_gid(uid)
                 };
-                let inode = state
-                    .metadata
-                    .import_file(parent.id, &name, &tmp, uid, owner_gid, 0o644, acl, None)
-                    .map_err(|e| e.to_string())?;
+                let imported = crate::api::upload::import_uploaded_file(
+                    state, parent.id, &name, &tmp, uid, owner_gid, 0o644, acl, None,
+                )
+                .await;
+                let _ = fs::remove_file(&tmp).await;
+                let inode = imported?;
                 let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                     .unwrap_or_else(|_| normalized.clone());
                 let _ = state

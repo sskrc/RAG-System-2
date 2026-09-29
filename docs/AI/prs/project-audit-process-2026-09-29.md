@@ -162,3 +162,21 @@ vite の ssr キャッシュらしいもの (143 個・280MB) も残っていた
 
 - `cargo test --lib` を 1 回回したとき、`/tmp/rag-db-*` は 15,115 → 15,116 (1 つは drop されないまま終わるテストがある)。前は 1 回で数百増えていた。
 - 消したあと dev の `/tmp` は 12GB → 365MB。
+
+## PA-201 (medium): アップロードの取り込みがファイル本体の全量コピーを async のハンドラの上で同期に走らせる
+
+通常のアップロード・分割アップロードの確定・WebDAV の新規 PUT・共有へのアップロードは、一時ファイルを書き終えた後に `state.metadata.import_file(...)` を spawn_blocking 無しで呼んでいた。オブジェクトストレージの import_file は本体を丸ごと `fs::copy` し、ミラーがあればもう一度コピーする。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `upload::import_uploaded_file`: spawn_blocking の中で `import_temp_file` を呼ぶ。4 つの入口と AI チャットの write_file がこれを通る | `api/upload.rs`、`api/webdav.rs`、`api/shares.rs`、`ai_chat/operations.rs` |
+| `import_temp_file` (MetadataStore・StorageBackend・振り分けの層): 呼び手が手放す一時ファイル用。既定は import_file と同じコピー。オブジェクトストレージは `durable::durable_move` で最初のプールへ移す (同じ FS なら rename して fsync、違えば EXDEV を見てコピー)。大きさは移した先の blob から取る。別の blob・添付・サンドボックスの出力など、残すべきものには使わない (batch-copy・WebDAV の COPY・添付の保存・run_code は import_file のまま) | `common/metadata.rs`、`storage/backend.rs`、`storage/routing_metadata_store.rs`、`storage/object_storage_backend.rs`、`storage/durable.rs` |
+| WebDAV の COPY は、複製の再帰 (copy_inode_to_destination) ごと spawn_blocking に出す | `api/webdav.rs` |
+| AI チャットの write_file は、`/tmp/ai-chat-write-<uuid>.txt` を取り込んだあと消していなかった。消すようにし、dev に残っていた 11 個も消した | `ai_chat/operations.rs` |
+
+dev の `FS_UPLOAD_TEMP_DIR` の既定は `/tmp/rag-system-uploads` で、`/tmp` は tmpfs なので、rename は効かずにコピーに落ちる。置き場をプールと同じ FS に移すのは PA-103 (段 11) に書き足した。
+
+### 確認
+
+- `cargo test --lib` 675 件 (足したもの 2 件: アップロードの一時ファイルは移され、ふつうの import はコピーして元を残す / durable_move は同じ FS では rename、`/dev/shm` から (別の FS) はコピーして元を残す)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): 起動と既存の画面の読み込みは変わらない。アップロードは共有 dev に書くことになるので、実機では呼んでいない。
