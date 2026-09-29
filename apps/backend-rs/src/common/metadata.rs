@@ -278,6 +278,15 @@ pub trait MetadataStore: Send + Sync {
         Err("Metadata store does not support backend-aware file content replacement".into())
     }
 
+    /// [`Self::replace_file_contents`] from a file on disk (PA-46).
+    fn replace_file_contents_from_file(
+        &self,
+        _ino: u64,
+        _source: &std::path::Path,
+    ) -> Result<Arc<Inode>, Box<dyn std::error::Error + Send + Sync>> {
+        Err("Metadata store does not support backend-aware file content replacement".into())
+    }
+
     fn create_directory(
         &self,
         _parent: u64,

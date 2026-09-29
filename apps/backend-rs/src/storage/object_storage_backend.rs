@@ -513,38 +513,14 @@ impl StorageBackend for ObjectStorageBackend {
     }
 
     fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
-        let inode_arc = self
-            .metadata
-            .get_inode(ino)?
-            .ok_or_else(|| format!("Inode {} not found", ino))?;
-        let uuid = inode_arc
-            .file_uuid
-            .clone()
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        self.replace_blob(ino, content.len() as u64, &|paths| super::durable::replace_all(paths, content))
+    }
 
-        let mut paths = self.storage.get_existing_paths(&uuid);
-        if paths.is_empty() {
-            paths = self.storage.allocate_write_paths(&uuid);
-        }
-        if paths.is_empty() {
-            return Err("Failed to allocate object storage paths".into());
-        }
-
-        // Staged beside each mirror, synced, then renamed into place: a
-        // failure leaves the old contents whole (PA-30). The uuid stays, so
-        // links, shares and everything derived from it keep pointing here.
-        super::durable::replace_all(&paths, content)?;
-
-        let mut inode = (*inode_arc).clone();
-        let now = SystemTime::now();
-        inode.size = content.len() as u64;
-        inode.mtime = now;
-        inode.ctime = now;
-        inode.file_uuid = Some(uuid);
-        inode.inline_pattern = None;
-        let updated = Arc::new(inode);
-        self.metadata.save_inode(updated.clone())?;
-        Ok(updated)
+    /// Copied from the file into each mirror's staging sibling, never read
+    /// into memory whole (PA-46).
+    fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
+        let size = std::fs::metadata(source)?.len();
+        self.replace_blob(ino, size, &|paths| super::durable::replace_all_from_file(paths, source))
     }
 
     fn create_directory(
@@ -649,6 +625,50 @@ impl StorageBackend for ObjectStorageBackend {
             }
         }
         Ok(())
+    }
+}
+
+impl ObjectStorageBackend {
+    /// Replace the blob of `ino` in place (the uuid stays) through `write`,
+    /// which stages and renames every mirror, then record the new size.
+    fn replace_blob(
+        &self,
+        ino: u64,
+        size: u64,
+        write: &dyn Fn(&[std::path::PathBuf]) -> std::io::Result<()>,
+    ) -> BackendResult<Arc<Inode>> {
+        let inode_arc = self
+            .metadata
+            .get_inode(ino)?
+            .ok_or_else(|| format!("Inode {} not found", ino))?;
+        let uuid = inode_arc
+            .file_uuid
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+        let mut paths = self.storage.get_existing_paths(&uuid);
+        if paths.is_empty() {
+            paths = self.storage.allocate_write_paths(&uuid);
+        }
+        if paths.is_empty() {
+            return Err("Failed to allocate object storage paths".into());
+        }
+
+        // Staged beside each mirror, synced, then renamed into place: a
+        // failure leaves the old contents whole (PA-30). The uuid stays, so
+        // links, shares and everything derived from it keep pointing here.
+        write(&paths)?;
+
+        let mut inode = (*inode_arc).clone();
+        let now = SystemTime::now();
+        inode.size = size;
+        inode.mtime = now;
+        inode.ctime = now;
+        inode.file_uuid = Some(uuid);
+        inode.inline_pattern = None;
+        let updated = Arc::new(inode);
+        self.metadata.save_inode(updated.clone())?;
+        Ok(updated)
     }
 }
 

@@ -39,3 +39,27 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 659 件 (足したもの 1 件: 一覧は表だけ、表は読める、ビューは 404、止まらない CTE は 2 秒で 422)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa12/v.sqlite` (表 t と、監査に書かれた止まらないビュー v) に対して、一覧は `{"tables":["t"]}` (0.03 秒)、t は 2 行 (0.00 秒)、v は 404 (0.00 秒)。確かめたあとフォルダは消した。
+
+## PA-13 (high)・PA-46 (medium): 全ルートで 1 GiB まで本文をメモリに溜め、WebDAV の PUT はファイル全体をメモリに載せた
+
+- PA-13: `DefaultBodyLimit::max(1 GiB)` が、公開ルーター (共有・公開ページ・公開設定・cool.html のプロキシ) を merge した後に掛かっていた。axum の Json / Bytes はハンドラより前に本文を全部読むので、未認証で `POST /api/v1/public/shares/xxx/verify` に 1 GiB 近い本文を送るだけで、トークンを確かめる前にそれだけ確保した (数本で OOM、FUSE も同じプロセス)。Caddy にも上限が無かった。
+- PA-46: webdav::handle は全メソッドで `body: Bytes` を取り、PUT は最大 1 GiB まで丸ごとヒープに載せ、さらに一時ファイルと import_file で複製していた。1 GiB を超える PUT は受け付けられなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 上限をルートごとに決める: 全体 16 MiB (`BODY_LIMIT_DEFAULT`)、未認証の 4 つのルーターと cool.html は 1 MiB (`BODY_LIMIT_PUBLIC`)、チャット (データ URL の添付) とアップロードのチャンクは 64 MiB、ファイルの中身 (アップロード・`PUT files/:uuid`・エディタの保存・WOPI の保存・共有へのアップロード) は 1 GiB (`BODY_LIMIT_FILE`)。ルート・ルーターに付けた層は外側の全体の層より内側なので、そちらが効く | `api/mod.rs`、`api/shares.rs` |
+| ルーターの組み立てを `build_router` に切り出した (テストから本物のルートで上限を確かめるため) | `api/mod.rs` |
+| WebDAV はルートの上限を外し、自分で読む。PUT は本文をストリームで一時ファイルへ書き (`StagedBody`、先頭 8KB だけ手元に置いて text / binary を判定)、ほかのメソッドの XML は 1 MiB まで (`XML_BODY_LIMIT`、超えたら 413)。書き込み権の確認は本文を読む前 | `api/webdav.rs` |
+| 既存のファイルへの PUT は `replace_file_contents_from_file`: オブジェクトストレージはファイルから各ミラーの隣へコピーして rename (`durable::replace_all_from_file`、uuid はそのまま)、ローカルのバックエンドは `replace_user_file_from_file`、それ以外 (gdrive) は既定の実装で読み込んでから今までどおり。spawn_blocking で走らせる | `storage/durable.rs`、`storage/backend.rs`、`common/metadata.rs`、`storage/object_storage_backend.rs`、`storage/local_fs_backend.rs`、`storage/routing_metadata_store.rs` |
+| Caddy は未認証の入口 (`/api/v1/public*` の共有へのアップロード以外、`/pages*`、`/api/auth*`、`/browser/dist/cool.html*`) に `request_body max_size 1MB`。`/api/fs*` と `/dav*` は Caddy では絞らない (チャットの動画は 2 GiB まで受け、WebDAV には上限が無い。どちらもバックエンドがルートごとに持つ) | `async-setup.sh` の `write_caddyfile` |
+
+新しく作る PUT は、今までどおり一時ファイルから import_file でコピーして取り込む (同じ FS なら rename で取り込むのは PA-201 で、アップロードの入口とまとめて)。
+
+### 確認
+
+- `cargo test --lib` 662 件 (足したもの 3 件: 本物のルーターで、公開のルートは 1 MiB を超えると 413・小さければ通る、cool.html も 413、ふつうの API は 16 MiB を超えると 413・1 MiB 超は通る、チャットは 16 MiB 超でも通る / WebDAV の PUT はストリームで作り、上書きは inode と uuid をそのままに中身だけ替え、PROPFIND の 1 MiB 超は 413 / ファイルからの置き換え)。clippy 0 件。
+  - 最初、上限のテストを無認証の状態で書いたら、ミドルウェアがプロセス全体の「無認証」フラグを立て、uid 1000 が管理者になって他の 7 件が落ちた。テストは認証ありにしてセッションの Cookie を付けた。
+- dev の実機 (release ビルドを入れて再起動):
+  - バックエンドに直接 `POST /api/v1/public/shares/nope/verify` を 2MB で送ると 413、小さい本文は 404 (今までどおり)。
+  - Caddy は dev の設定を書き換えず、同じ変更を入れた写しを別のポートで一時的に動かして見た。`caddy validate` は通った。公開のルートと cool.html に 2MB を送ると Caddy が止める (Caddy 2.6.2 は reverse_proxy が本文の読み取りエラーを 502 で返す。413 ではない)。共有へのアップロードは Caddy を通ってバックエンドの 404、`/api/fs` の 2MB は Caddy を通ってバックエンドの 400。写しと一時ファイルは消した。dev の本物の Caddy には次の setup で入る。
+  - WebDAV で 300MB のファイルを `/_pa46/big.bin` に PUT (新規 201 で 0.56 秒、上書き 204 で 0.60 秒)。バックエンドの VmRSS は 55.9MB → 最大 56.8MB (前は本文ぶん以上に増えていた)。中身は元のファイルと一致。フォルダは消した。

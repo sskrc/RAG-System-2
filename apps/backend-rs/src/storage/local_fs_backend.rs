@@ -643,6 +643,16 @@ impl StorageBackend for LocalFSBackend {
             .ok_or_else(|| format!("Inode {} not found", ino).into())
     }
 
+    /// Same, copied from a file rather than held in memory (PA-46).
+    fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
+        let path = self
+            .get_path(ino)
+            .ok_or_else(|| format!("Inode {} is not mapped", ino))?;
+        super::durable::replace_user_file_from_file(&path, source)?;
+        self.get_inode(ino)?
+            .ok_or_else(|| format!("Inode {} not found", ino).into())
+    }
+
     fn create_directory(
         &self,
         parent: u64,

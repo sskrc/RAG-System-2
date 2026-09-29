@@ -51,6 +51,13 @@ pub trait StorageBackend: MetadataStore + Send + Sync {
         self.save_inode(updated.clone())?;
         Ok(self.get_inode(ino)?.unwrap_or(updated))
     }
+    /// [`Self::replace_file_contents`] with the new bytes in the file at
+    /// `source` (a body streamed to disk, PA-46). The default reads it into
+    /// memory; backends that store files on disk copy it instead.
+    fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
+        let content = std::fs::read(source)?;
+        StorageBackend::replace_file_contents(self, ino, &content)
+    }
     fn create_directory(
         &self,
         _parent: u64,

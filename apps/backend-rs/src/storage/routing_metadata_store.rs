@@ -736,6 +736,30 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
     }
 
+    fn replace_file_contents_from_file(
+        &self,
+        ino: u64,
+        source: &Path,
+    ) -> Result<Arc<Inode>, Box<dyn std::error::Error + Send + Sync>> {
+        if self.backends.len() > 1
+            && self.virtual_dirs.contains_key(&ino)
+            && !(ino == ROOT_INODE && self.root_backend_idx.is_some())
+        {
+            return Err("Cannot replace file contents for virtual routing directory".into());
+        }
+
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Err("Cannot replace file contents for virtual root".into()),
+        };
+        let inode = StorageBackend::replace_file_contents_from_file(
+            self.backends[idx].as_ref(),
+            self.to_local_ino(ino),
+            source,
+        )?;
+        Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
+    }
+
     fn create_directory(
         &self,
         parent: u64,

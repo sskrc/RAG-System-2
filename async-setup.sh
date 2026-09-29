@@ -3067,6 +3067,9 @@ ${strip_client_auth_headers}
     }
 
     handle /api/auth* {
+        request_body {
+            max_size 1MB
+        }
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
@@ -3083,6 +3086,12 @@ ${strip_client_auth_headers}
     }
 
     handle /api/v1/public* {
+        # 未認証の入口なので本文は小さく (PA-13)。共有へのアップロードだけは
+        # ファイルの中身なので外す (バックエンドがルートごとに上限を持つ)。
+        @public_small not path /api/v1/public/shares/*/upload
+        request_body @public_small {
+            max_size 1MB
+        }
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
@@ -3107,6 +3116,9 @@ ${strip_client_auth_headers}
     }
 
     handle /pages* {
+        request_body {
+            max_size 1MB
+        }
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
@@ -3124,6 +3136,9 @@ ${strip_client_auth_headers}
     # shared per-host across ports) exceed coolwsd's header size limit, which
     # makes it hang without replying.
     handle /browser/dist/cool.html* {
+        request_body {
+            max_size 1MB
+        }
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
 ${strip_client_auth_headers}
         }

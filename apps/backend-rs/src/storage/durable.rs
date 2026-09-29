@@ -46,6 +46,20 @@ fn staging_path(path: &Path) -> PathBuf {
 /// document, and the rebuild sweep then copied the broken mirror, the newest,
 /// over the healthy ones.
 pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<()> {
+    replace_all_with(paths, &|file| file.write_all(content))
+}
+
+/// [`replace_all`] with the new bytes read from `source`, for a body that was
+/// streamed to disk rather than held in memory (WebDAV PUT, PA-46).
+pub fn replace_all_from_file(paths: &[PathBuf], source: &Path) -> io::Result<()> {
+    replace_all_with(paths, &|file| copy_from(source, file))
+}
+
+fn copy_from(source: &Path, file: &mut File) -> io::Result<()> {
+    io::copy(&mut File::open(source)?, file).map(|_| ())
+}
+
+fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
     let mut staged: Vec<PathBuf> = Vec::with_capacity(paths.len());
     let mut write_all = || -> io::Result<()> {
         for path in paths {
@@ -55,7 +69,7 @@ pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<()> {
             let temp = staging_path(path);
             staged.push(temp.clone());
             let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
-            file.write_all(content)?;
+            fill(&mut file)?;
             file.sync_all()?;
         }
         Ok(())
@@ -87,17 +101,26 @@ pub fn replace_all(paths: &[PathBuf], content: &[u8]) -> io::Result<()> {
 /// synced instead, since a rename would leave the other names on the old
 /// bytes.
 pub fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    replace_user_file_with(path, &|file| file.write_all(content))
+}
+
+/// [`replace_user_file`] with the new bytes read from `source` (PA-46).
+pub fn replace_user_file_from_file(path: &Path, source: &Path) -> io::Result<()> {
+    replace_user_file_with(path, &|file| copy_from(source, file))
+}
+
+fn replace_user_file_with(path: &Path, fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let original = fs::metadata(path)?;
     if original.nlink() > 1 {
         let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
-        file.write_all(content)?;
+        fill(&mut file)?;
         return file.sync_all();
     }
     let temp = staging_path(path);
     let staged = (|| -> io::Result<()> {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        file.write_all(content)?;
+        fill(&mut file)?;
         file.set_permissions(original.permissions())?;
         // Only root may give a file away; otherwise it stays the writer's.
         let _ = std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()));
@@ -128,6 +151,30 @@ mod tests {
             .collect::<Vec<_>>();
         names.sort();
         names
+    }
+
+    /// PA-46: the same replacement, with the bytes coming from a file.
+    #[test]
+    fn a_replacement_can_come_from_a_file() {
+        let (a, b, src) = (temp_dir(), temp_dir(), temp_dir());
+        let paths = vec![a.join("blob"), b.join("blob")];
+        for path in &paths {
+            fs::write(path, b"old contents").unwrap();
+        }
+        let source = src.join("payload");
+        fs::write(&source, b"streamed").unwrap();
+        replace_all_from_file(&paths, &source).unwrap();
+        for path in &paths {
+            assert_eq!(fs::read(path).unwrap(), b"streamed");
+        }
+        assert_eq!(entries(&a), ["blob"]);
+        let user = a.join("mine.txt");
+        fs::write(&user, b"old").unwrap();
+        replace_user_file_from_file(&user, &source).unwrap();
+        assert_eq!(fs::read(&user).unwrap(), b"streamed");
+        for dir in [a, b, src] {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

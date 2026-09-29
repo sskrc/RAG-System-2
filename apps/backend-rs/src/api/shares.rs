@@ -1672,7 +1672,10 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         )
         .route(
             "/api/v1/public/shares/:token/upload",
-            post(upload_public_share_file),
+            // A file's content, streamed; the router's small public limit is
+            // for everything else under it (PA-13).
+            post(upload_public_share_file)
+                .layer(axum::extract::DefaultBodyLimit::max(super::BODY_LIMIT_FILE)),
         )
         .route(
             "/api/v1/public/shares/:token/directories",

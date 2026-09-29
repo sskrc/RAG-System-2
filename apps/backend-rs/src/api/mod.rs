@@ -190,6 +190,19 @@ pub struct ServerDeps {
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
 }
 
+// Request body limits (PA-13). Axum's extractors read the whole body before
+// the handler runs, so a limit is memory the server commits to per request —
+// before it knows whether the token, share or session is any good. One
+// 1 GiB limit on every route let an unauthenticated POST allocate that much.
+/// Everything not listed below: JSON commands, worker results.
+pub(crate) const BODY_LIMIT_DEFAULT: usize = 16 * 1024 * 1024;
+/// Unauthenticated routes (shares, pages, public config, cool.html).
+pub(crate) const BODY_LIMIT_PUBLIC: usize = 1024 * 1024;
+/// A chat message with inline attachments; an upload chunk.
+pub(crate) const BODY_LIMIT_LARGE_JSON: usize = 64 * 1024 * 1024;
+/// A file's content: uploads, saves from the editors and Collabora.
+pub(crate) const BODY_LIMIT_FILE: usize = 1024 * 1024 * 1024;
+
 pub async fn start_api_server(
     deps: ServerDeps,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -320,11 +333,31 @@ pub async fn start_api_server(
     // Abandoned chunked-upload sessions would otherwise accumulate forever.
     tokio::spawn(upload::run_upload_temp_cleanup());
 
+    let app = build_router(state);
+
+    let bind_host =
+        env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
+    let addr = format!("{}:{}", bind_host, port);
+    let listener = TcpListener::bind(&addr).await?;
+    tracing::info!(addr, "core API server listening");
+
+    // `ConnectInfo` gives `auth_middleware` the TCP peer for the internal
+    // token's source check.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Every route of the API server, with its layers.
+pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
     let auth_state = auth::AuthState {
         api_state: state.clone(),
     };
 
-    let app = Router::new()
+    Router::new()
         .route("/api/v1/internal/metadata/:ino", get(files::get_metadata))
         .route(
             "/api/v1/internal/metadata/uuid/:uuid",
@@ -343,7 +376,9 @@ pub async fn start_api_server(
         .route("/api/v1/internal/files", get(files::list_files))
         .route(
             "/api/v1/internal/files/:uuid",
-            get(files::get_file_content).put(files::update_file_content),
+            get(files::get_file_content)
+                .put(files::update_file_content)
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
         )
         .route(
             "/api/v1/internal/files/:uuid/editor/ws",
@@ -351,7 +386,7 @@ pub async fn start_api_server(
         )
         .route(
             "/api/v1/internal/files/:uuid/editor/save",
-            post(editor_collab::save_document),
+            post(editor_collab::save_document).layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
         )
         .route(
             "/api/v1/internal/files/:uuid/relative",
@@ -612,7 +647,10 @@ pub async fn start_api_server(
             "/api/v1/internal/fs/directories",
             post(files::create_directory),
         )
-        .route("/api/v1/internal/fs/upload", post(upload::upload_file))
+        .route(
+            "/api/v1/internal/fs/upload",
+            post(upload::upload_file).layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
+        )
         .route(
             "/api/v1/internal/fs/upload/dirs",
             post(upload::create_upload_dirs),
@@ -621,7 +659,8 @@ pub async fn start_api_server(
         .route("/api/v1/internal/fs/upload/init", post(upload::upload_init))
         .route(
             "/api/v1/internal/fs/upload/chunk/:upload_id",
-            post(upload::upload_chunk),
+            // Chunks are 10 MB (web) and 4 MB (mobile), held in memory.
+            post(upload::upload_chunk).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
         )
         .route(
             "/api/v1/internal/fs/upload/finish/:upload_id",
@@ -769,7 +808,12 @@ pub async fn start_api_server(
             post(upload_branding_favicon),
         )
         .merge(crate::bootstrap::google_oauth::runtime_start_router())
-        .route("/api/v1/internal/ai/chat", post(ai_chat::chat))
+        // Images and documents ride in the message as data URLs (24 MiB of
+        // binaries at most, 4/3 of that once encoded).
+        .route(
+            "/api/v1/internal/ai/chat",
+            post(ai_chat::chat).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
+        )
         .route(
             "/api/v1/internal/ai/chat/activity",
             post(ai_chat::chat_activity),
@@ -806,7 +850,7 @@ pub async fn start_api_server(
         )
         // Audio / video for the next message. The upload enforces its own
         // size cap while streaming (AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES), so
-        // the router-wide 1 GiB body limit is lifted for this route only.
+        // the router-wide body limit is lifted for this route only.
         .route(
             "/api/v1/internal/ai/chat/uploads",
             post(ai_chat::upload_media).layer(DefaultBodyLimit::disable()),
@@ -854,9 +898,12 @@ pub async fn start_api_server(
             get(wopi::issue_wopi_token),
         )
         .merge(pages::internal_router().with_state(state.clone()))
-        .route("/dav", any(webdav::handle))
-        .route("/dav/", any(webdav::handle))
-        .route("/dav/*path", any(webdav::handle))
+        // WebDAV reads its own bodies: PUT streams to disk with no cap (a
+        // filesystem has none), everything else is XML read up to
+        // `webdav::XML_BODY_LIMIT` (PA-46).
+        .route("/dav", any(webdav::handle).layer(DefaultBodyLimit::disable()))
+        .route("/dav/", any(webdav::handle).layer(DefaultBodyLimit::disable()))
+        .route("/dav/*path", any(webdav::handle).layer(DefaultBodyLimit::disable()))
         // WOPI routes for Collabora Online
         // We do not have wopi::router or auth::router as sub-routers correctly merging with state in Axum 0.7 without WithState wrappers
         // For auth routes, since they require ApiState anyway, we map them directly here:
@@ -879,7 +926,9 @@ pub async fn start_api_server(
         // The file routes are still mostly under auth middleware, except auth/login, etc.
         .route(
             "/api/wopi/files/:uuid/contents",
-            get(wopi::get_file).post(wopi::put_file),
+            get(wopi::get_file)
+                .post(wopi::put_file)
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
         )
         .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
         .layer(axum::middleware::from_fn_with_state(
@@ -888,7 +937,7 @@ pub async fn start_api_server(
         ))
         .route(
             "/browser/dist/cool.html",
-            any(system::proxy_collabora_cool_html),
+            any(system::proxy_collabora_cool_html).layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC)),
         )
         // Public: tells the frontend which WOPISrc to hand to Collabora
         // (an internal callback URL independent of the public host name).
@@ -904,29 +953,33 @@ pub async fn start_api_server(
         )
         // Shares (Public) - These bypass auth_middleware completely
         .merge(crate::bootstrap::google_oauth::callback_router())
-        .merge(config::public_router().with_state(state.clone()))
-        .merge(public_branding_router().with_state(state.clone()))
-        .merge(shares::public_router().with_state(state.clone()))
-        .merge(pages::public_router().with_state(state.clone()))
-        .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
+        // Unauthenticated: small bodies only (the share upload route sets its
+        // own). The layer on each router is inside the app-wide one, so it
+        // is the one that applies (PA-13).
+        .merge(
+            config::public_router()
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
+                .with_state(state.clone()),
+        )
+        .merge(
+            public_branding_router()
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
+                .with_state(state.clone()),
+        )
+        .merge(
+            shares::public_router()
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
+                .with_state(state.clone()),
+        )
+        .merge(
+            pages::public_router()
+                .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
+                .with_state(state.clone()),
+        )
+        .layer(DefaultBodyLimit::max(BODY_LIMIT_DEFAULT))
         .layer(build_cors_layer())
         .layer(axum::middleware::from_fn(webdav_options_middleware))
-        .with_state(state);
-
-    let bind_host =
-        env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
-    let addr = format!("{}:{}", bind_host, port);
-    let listener = TcpListener::bind(&addr).await?;
-    tracing::info!(addr, "core API server listening");
-
-    // `ConnectInfo` gives `auth_middleware` the TCP peer for the internal
-    // token's source check.
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .await?;
-    Ok(())
+        .with_state(state)
 }
 
 async fn webdav_options_middleware(
@@ -1424,6 +1477,45 @@ mod auth_middleware_tests {
             .route("/dav/*path", axum::routing::any(|| async { "reached" }))
             .route("/api/v1/internal/ping", axum::routing::get(|| async { "reached" }))
             .layer(axum::middleware::from_fn_with_state(state, auth_middleware))
+    }
+
+    /// PA-13: body limits by route, on the real router. Unauthenticated
+    /// routes stop at 1 MiB; ordinary API routes at 16 MiB; the chat keeps
+    /// room for inline attachments.
+    #[tokio::test]
+    async fn request_bodies_are_limited_by_route() {
+        // Auth on: in no-auth mode the middleware flips the process-wide
+        // no-auth flag, which makes uid 1000 an admin in every other test.
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let cookie = session_cookie(&state);
+        let status = |method: &str, uri: &str, size: usize| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &cookie)
+                .body(Body::from(vec![b' '; size]))
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        let too_large = StatusCode::PAYLOAD_TOO_LARGE;
+        let public = "/api/v1/public/shares/nope/verify";
+        assert_eq!(status("POST", public, BODY_LIMIT_PUBLIC + 1).await, too_large);
+        assert_ne!(status("POST", public, 1024).await, too_large);
+        assert_eq!(status("POST", "/browser/dist/cool.html", BODY_LIMIT_PUBLIC + 1).await, too_large);
+        let command = "/api/v1/internal/fs/directories";
+        assert_eq!(status("POST", command, BODY_LIMIT_DEFAULT + 1).await, too_large);
+        assert_ne!(status("POST", command, BODY_LIMIT_PUBLIC + 1).await, too_large);
+        let chat = "/api/v1/internal/ai/chat";
+        assert_ne!(status("POST", chat, BODY_LIMIT_DEFAULT + 1).await, too_large);
     }
 
     #[tokio::test]

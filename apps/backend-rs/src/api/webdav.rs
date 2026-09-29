@@ -578,16 +578,34 @@ fn percent_encode(input: &str) -> String {
     out
 }
 
+/// Bodies other than PUT's are XML (PROPFIND, PROPPATCH, LOCK): read whole,
+/// up to this much.
+pub(crate) const XML_BODY_LIMIT: usize = 1024 * 1024;
+
 pub async fn handle(
     method: Method,
     uri: Uri,
     headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     let segments = match dav_segments_from_uri(uri.path()) {
         Ok(segments) => segments,
         Err(err) => return err.response(),
+    };
+
+    // PUT streams its body to disk; the rest are small XML documents. The
+    // router lifts its body limit for WebDAV, so this is where the limit
+    // is: holding a PUT whole in memory capped files at 1 GiB and cost
+    // more than twice their size (PA-46).
+    if method.as_str() == "PUT" {
+        return handle_put(&headers, state, segments, body).await;
+    }
+    let body = match axum::body::to_bytes(body, XML_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
+        }
     };
 
     match method.as_str() {
@@ -595,7 +613,6 @@ pub async fn handle(
         "PROPFIND" => handle_propfind(&headers, state, segments, body).await,
         "GET" => handle_get(&headers, state, segments, false).await,
         "HEAD" => handle_get(&headers, state, segments, true).await,
-        "PUT" => handle_put(&headers, state, segments, body).await,
         "MKCOL" => handle_mkcol(&headers, state, segments, body).await,
         "PROPPATCH" => handle_proppatch(&headers, state, segments, body).await,
         "DELETE" => handle_delete(&headers, state, segments).await,
@@ -1360,7 +1377,7 @@ async fn handle_put(
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     if headers.contains_key(header::CONTENT_RANGE) {
         return (
@@ -1379,7 +1396,25 @@ async fn handle_put(
             if !check_writable(&state, &existing, uid) {
                 return (StatusCode::FORBIDDEN, "Write access denied").into_response();
             }
-            let updated = match state.metadata.replace_file_contents(existing.id, &body) {
+            // Checked before the body is read, like every refusal above.
+            let staged = match StagedBody::receive(body).await {
+                Ok(staged) => staged,
+                Err(response) => return response,
+            };
+            // Copied into the blob's mirrors in place (the uuid stays, so
+            // shares and links keep working), off the async threads.
+            let metadata = state.metadata.clone();
+            let ino = existing.id;
+            let payload = staged.payload.clone();
+            let replaced = tokio::task::spawn_blocking(move || {
+                metadata
+                    .replace_file_contents_from_file(ino, &payload)
+                    .map_err(|e| e.to_string())
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+            staged.discard().await;
+            let updated = match replaced {
                 Ok(updated) => updated,
                 Err(e) => {
                     return (
@@ -1402,11 +1437,74 @@ async fn handle_put(
     }
 }
 
+/// A PUT body written to a private temp directory as it arrives (PA-46).
+struct StagedBody {
+    dir: std::path::PathBuf,
+    payload: std::path::PathBuf,
+    /// The first bytes, to tell text from binary without reading the file.
+    head: Vec<u8>,
+}
+
+impl StagedBody {
+    async fn receive(body: Body) -> Result<Self, Response> {
+        use tokio::io::AsyncWriteExt;
+        use tokio_stream::StreamExt;
+        let internal = |what: &str, e: &dyn std::fmt::Display| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to {what}: {e}")).into_response()
+        };
+        let dir = super::upload::upload_temp_dir(&uuid::Uuid::new_v4().to_string());
+        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+            return Err(internal("create WebDAV temp dir", &e));
+        }
+        let staged = Self {
+            payload: dir.join("payload"),
+            dir,
+            head: Vec::new(),
+        };
+        let mut staged = staged;
+        let written = async {
+            let mut file = File::create(&staged.payload)
+                .await
+                .map_err(|e| internal("write WebDAV payload", &e))?;
+            let mut stream = body.into_data_stream();
+            while let Some(chunk) = stream.next().await {
+                // A client that stops half way is not a server error.
+                let chunk = chunk.map_err(|e| {
+                    (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}"))
+                        .into_response()
+                })?;
+                if staged.head.len() < 8192 {
+                    let take = (8192 - staged.head.len()).min(chunk.len());
+                    staged.head.extend_from_slice(&chunk[..take]);
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|e| internal("write WebDAV payload", &e))?;
+            }
+            file.sync_all()
+                .await
+                .map_err(|e| internal("write WebDAV payload", &e))
+        }
+        .await;
+        match written {
+            Ok(()) => Ok(staged),
+            Err(response) => {
+                staged.discard().await;
+                Err(response)
+            }
+        }
+    }
+
+    async fn discard(&self) {
+        super::upload::cleanup_temp_dir(&self.dir).await;
+    }
+}
+
 async fn create_put_file(
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     let uid = extract_uid(headers);
     let user_default_gid = super::upload::resolve_user_default_gid(uid);
@@ -1425,27 +1523,13 @@ async fn create_put_file(
         return (StatusCode::CONFLICT, "Target already exists").into_response();
     }
 
-    let upload_id = uuid::Uuid::new_v4().to_string();
-    let temp_dir = super::upload::upload_temp_dir(&upload_id);
-    if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to create WebDAV temp dir: {}", e),
-        )
-            .into_response();
-    }
-    let payload_path = temp_dir.join("payload");
-    if let Err(e) = tokio::fs::write(&payload_path, &body).await {
-        super::upload::cleanup_temp_dir(&temp_dir).await;
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to write WebDAV payload: {}", e),
-        )
-            .into_response();
-    }
+    let staged = match StagedBody::receive(body).await {
+        Ok(staged) => staged,
+        Err(response) => return response,
+    };
+    let payload_path = staged.payload.clone();
 
-    let sample_len = body.len().min(8192);
-    let is_binary = !crate::common::util::is_text_content(&body[..sample_len]);
+    let is_binary = !crate::common::util::is_text_content(&staged.head);
     let acl = super::upload::inherited_acl(&parent);
     let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
@@ -1463,7 +1547,7 @@ async fn create_put_file(
     ) {
         Ok(inode) => inode,
         Err(e) => {
-            super::upload::cleanup_temp_dir(&temp_dir).await;
+            staged.discard().await;
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to import WebDAV file: {}", e),
@@ -1472,7 +1556,7 @@ async fn create_put_file(
         }
     };
 
-    super::upload::cleanup_temp_dir(&temp_dir).await;
+    staged.discard().await;
     super::upload::finalize_uploaded_file(
         &state,
         uid,
@@ -2305,6 +2389,60 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         assert_ne!(state.metadata.lookup(ROOT_INODE, "kept.txt").unwrap(), Some(kept.id));
         assert_eq!(names(&state, ROOT_INODE), vec!["Photos", "broken.txt", "copy.txt", "kept.txt"]);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// PA-46: a PUT body arrives as a stream and is staged on disk; an
+    /// overwrite keeps the file (its inode and uuid); other bodies are XML
+    /// and capped.
+    #[tokio::test]
+    async fn a_put_streams_its_body_and_an_overwrite_keeps_the_file() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "0".parse().unwrap());
+        let put = |chunks: Vec<&'static [u8]>| {
+            let state = state.clone();
+            let headers = headers.clone();
+            async move {
+                let stream = tokio_stream::iter(
+                    chunks.into_iter().map(|chunk| Ok::<_, std::io::Error>(Bytes::from_static(chunk))),
+                );
+                handle(
+                    Method::PUT,
+                    "/dav/note.txt".parse().unwrap(),
+                    headers,
+                    State(state),
+                    Body::from_stream(stream),
+                )
+                .await
+            }
+        };
+        let content = |state: &Arc<super::super::ApiState>| {
+            let ino = state.metadata.lookup(ROOT_INODE, "note.txt").unwrap().unwrap();
+            let inode = state.metadata.get_inode(ino).unwrap().unwrap();
+            let bytes = std::fs::read(state.storage.get_read_path(inode.file_uuid.as_deref().unwrap()).unwrap()).unwrap();
+            (inode.id, inode.file_uuid.clone(), inode.size, bytes)
+        };
+
+        assert_eq!(put(vec![b"first ", b"version"]).await.status(), StatusCode::CREATED);
+        let (ino, uuid, size, bytes) = content(&state);
+        assert_eq!((size, bytes.as_slice()), (13, b"first version".as_slice()));
+
+        assert_eq!(put(vec![b"second"]).await.status(), StatusCode::NO_CONTENT);
+        let after = content(&state);
+        assert_eq!((after.0, after.1.clone()), (ino, uuid), "an overwrite keeps the file");
+        assert_eq!((after.2, after.3.as_slice()), (6, b"second".as_slice()));
+
+        let response = handle(
+            Method::from_bytes(b"PROPFIND").unwrap(),
+            "/dav/".parse().unwrap(),
+            headers.clone(),
+            State(state.clone()),
+            Body::from(vec![b' '; XML_BODY_LIMIT + 1]),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let _ = std::fs::remove_dir_all(&pool);
     }
 
