@@ -171,21 +171,29 @@ impl Inode {
             }
         }
 
-        // 4. ACL Check
-        if let Some(perms) = self.acl.entries.get(&uid.to_string()) {
-            if perms.contains(&required) {
-                return true;
-            }
+        // 4. ACL Check, then 5. Wildcard Check
+        let grants = |perms: &Vec<Permission>| {
+            perms.contains(&required) || self.acl_read_searches(&required, perms)
+        };
+        if self.acl.entries.get(&uid.to_string()).is_some_and(grants) {
+            return true;
         }
-
-        // 5. Wildcard Check
-        if let Some(perms) = self.acl.entries.get("*") {
-            if perms.contains(&required) {
-                return true;
-            }
+        if self.acl.entries.get("*").is_some_and(grants) {
+            return true;
         }
 
         false
+    }
+
+    /// On a directory, an ACL's Read also lets the holder search it (Execute).
+    /// The Web shares folders as Read (+ Write) and never checks Execute, so
+    /// without this a user given Read+Write could create a file over FUSE /
+    /// SMB but not delete, rename or make a folder there (PA-67). The owner
+    /// still follows the mode bits.
+    fn acl_read_searches(&self, required: &Permission, perms: &[Permission]) -> bool {
+        *required == Permission::Execute
+            && self.kind == FileKind::Directory
+            && perms.contains(&Permission::Read)
     }
 
     /// Whether `uid` can see this inode from its own owner/ACL alone.

@@ -426,6 +426,40 @@ impl VirtualFS {
             || self.check_acl(inode, uid, crate::common::inode::Permission::Admin)
     }
 
+    /// Whether `uid` may take `target`'s name out of `parent`: unlink, rmdir,
+    /// both ends of a rename and the name a rename replaces. The rule of the
+    /// Web's `authorize_unlink` (PA-8) plus the POSIX search bit: `target` is
+    /// visible (the kernel's dentry cache is shared between users, so a name
+    /// another user looked up can reach here), `parent` grants Write and
+    /// Execute, and a sticky `parent` (1777) lets only its owner, `target`'s
+    /// owner or an admin do it (PA-67).
+    pub fn authorize_unlink(
+        &self,
+        uid: u32,
+        gid: u32,
+        parent: &Inode,
+        target: &Inode,
+    ) -> Result<(), libc::c_int> {
+        use crate::common::inode::Permission;
+        if !self.is_visible(target, uid, gid) {
+            return Err(libc::ENOENT);
+        }
+        if !self.check_acl(parent, uid, Permission::Write)
+            || !self.check_acl(parent, uid, Permission::Execute)
+        {
+            return Err(libc::EACCES);
+        }
+        if parent.mode & 0o1000 != 0
+            && uid != 0
+            && uid != parent.owner_uid
+            && uid != target.owner_uid
+            && !self.is_admin_uid(uid)
+        {
+            return Err(libc::EPERM);
+        }
+        Ok(())
+    }
+
     /// Who may set or remove an attribute other than the ACL: root, an admin,
     /// the owner, or someone with Write (PA-27).
     pub fn can_change_xattrs(&self, inode: &Inode, uid: u32) -> bool {
@@ -674,6 +708,58 @@ mod tests {
         assert!(!inode.can_change_owner(1001, false, None, Some(3000), member_of), "to a group it is not in");
         assert!(!inode.can_change_owner(1002, false, None, Some(2000), |_| true), "not the owner");
         assert!(inode.can_change_owner(1002, true, Some(1002), Some(3000), |_| false), "admin");
+    }
+
+    fn directory(uid: u32, mode: u32, acl_map: HashMap<String, Vec<Permission>>) -> Inode {
+        let mut inode = create_test_inode(uid, Some(acl_map));
+        inode.kind = crate::common::inode::FileKind::Directory;
+        inode.mode = mode;
+        inode
+    }
+
+    /// PA-67: the Web shares a folder as Read (+ Write) and FUSE asked for
+    /// Execute too, so such a user could create a file over SMB but not
+    /// delete or rename one. On a directory, ACL Read now also searches it.
+    #[test]
+    fn a_folder_shared_read_write_lets_the_user_take_names_out() {
+        let (vfs, _root) = create_test_vfs();
+        let mut acl = HashMap::new();
+        acl.insert("1002".to_string(), vec![Permission::Read, Permission::Write]);
+        acl.insert("1003".to_string(), vec![Permission::Read]);
+        acl.insert("1004".to_string(), vec![Permission::Write]);
+        let folder = directory(1001, 0o755, acl.clone());
+        let file = create_test_inode(1001, Some(acl));
+
+        assert!(vfs.check_acl(&folder, 1002, Permission::Execute), "Read searches a folder");
+        assert!(!vfs.check_acl(&file, 1002, Permission::Execute), "Read does not run a file");
+        assert_eq!(vfs.authorize_unlink(1002, 1002, &folder, &file), Ok(()));
+        assert_eq!(vfs.authorize_unlink(1003, 1003, &folder, &file), Err(libc::EACCES), "Read only");
+        assert_eq!(
+            vfs.authorize_unlink(1004, 1004, &folder, &file),
+            Err(libc::ENOENT),
+            "cannot see the file",
+        );
+
+        // The owner still follows the mode bits.
+        let unsearchable = directory(1001, 0o600, HashMap::new());
+        assert!(!vfs.check_acl(&unsearchable, 1001, Permission::Execute));
+    }
+
+    /// In a sticky folder (1777) only the folder's owner, the item's owner or
+    /// an admin takes the item out: unlink, rmdir and rename share this.
+    #[test]
+    fn a_sticky_folder_keeps_other_users_names() {
+        let (vfs, _root) = create_test_vfs();
+        let mut acl = HashMap::new();
+        acl.insert("*".to_string(), vec![Permission::Read, Permission::Write]);
+        let shared = directory(1001, 0o1777, acl.clone());
+        let mut theirs = create_test_inode(1003, Some(acl));
+        theirs.id = 2;
+
+        assert_eq!(vfs.authorize_unlink(1002, 1002, &shared, &theirs), Err(libc::EPERM));
+        assert_eq!(vfs.authorize_unlink(1003, 1003, &shared, &theirs), Ok(()), "its owner");
+        assert_eq!(vfs.authorize_unlink(1001, 1001, &shared, &theirs), Ok(()), "the folder's owner");
+        assert_eq!(vfs.authorize_unlink(0, 0, &shared, &theirs), Ok(()), "root");
     }
 
     #[test]

@@ -746,24 +746,6 @@ impl VirtualFS {
         };
         let parent_inode = (*parent_inode_arc).clone();
 
-        // Parent directory Write permission check (for deletion)
-        if !self.check_acl(
-            &parent_inode,
-            req.uid(),
-            crate::common::inode::Permission::Write,
-        ) {
-            reply.error(libc::EACCES);
-            return;
-        }
-        if !self.check_acl(
-            &parent_inode,
-            req.uid(),
-            crate::common::inode::Permission::Execute,
-        ) {
-            reply.error(libc::EACCES);
-            return;
-        }
-
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
             _ => {
@@ -771,21 +753,6 @@ impl VirtualFS {
                 return;
             }
         };
-
-        // Sticky bit check
-        if (parent_inode.mode & 0o1000) != 0 {
-            if let Ok(Some(child_inode)) = self.metadata.get_inode(ino) {
-                let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
-                if !is_admin
-                    && req.uid() != parent_inode.owner_uid
-                    && req.uid() != child_inode.owner_uid
-                {
-                    reply.error(libc::EPERM); // or EACCES
-                    return;
-                }
-            }
-        }
-
         let inode_arc = match self.metadata.get_inode(ino) {
             Ok(Some(i)) => i,
             _ => {
@@ -793,6 +760,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Err(errno) = self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &inode_arc) {
+            reply.error(errno);
+            return;
+        }
         let inode = (*inode_arc).clone(); // Clone for ownership to use in refcount logic
 
         // A hard-linked file survives as long as another name points at it.
@@ -884,23 +855,6 @@ impl VirtualFS {
             return;
         }
 
-        if !self.check_acl(
-            &old_parent,
-            req.uid(),
-            crate::common::inode::Permission::Write,
-        ) {
-            reply.error(libc::EACCES);
-            return;
-        }
-        if !self.check_acl(
-            &old_parent,
-            req.uid(),
-            crate::common::inode::Permission::Execute,
-        ) {
-            reply.error(libc::EACCES);
-            return;
-        }
-
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
             _ => {
@@ -908,19 +862,16 @@ impl VirtualFS {
                 return;
             }
         };
-
-        // Sticky bit check for source
-        if (old_parent.mode & 0o1000) != 0 {
-            if let Ok(Some(child_inode)) = self.metadata.get_inode(ino) {
-                if req.uid() != 0
-                    && req.uid() != old_parent.owner_uid
-                    && req.uid() != child_inode.owner_uid
-                    && !self.is_admin_uid(req.uid())
-                {
-                    reply.error(libc::EPERM);
-                    return;
-                }
+        let source = match self.metadata.get_inode(ino) {
+            Ok(Some(i)) => i,
+            _ => {
+                reply.error(ENOENT);
+                return;
             }
+        };
+        if let Err(errno) = self.authorize_unlink(req.uid(), req.gid(), &old_parent, &source) {
+            reply.error(errno);
+            return;
         }
 
         let new_parent = if parent == newparent {
@@ -977,14 +928,13 @@ impl VirtualFS {
                     }
                 }
 
-                // Sticky bit check for destination parent
-                if (new_parent.mode & 0o1000) != 0
-                    && req.uid() != 0
-                    && req.uid() != new_parent.owner_uid
-                    && req.uid() != existing_inode.owner_uid
-                    && !self.is_admin_uid(req.uid())
+                // The replaced name goes out of `newparent` just as an unlink
+                // would. A name the caller cannot see is refused rather than
+                // silently destroyed.
+                if let Err(errno) =
+                    self.authorize_unlink(req.uid(), req.gid(), &new_parent, &existing_inode)
                 {
-                    reply.error(libc::EPERM);
+                    reply.error(if errno == ENOENT { libc::EACCES } else { errno });
                     return;
                 }
 

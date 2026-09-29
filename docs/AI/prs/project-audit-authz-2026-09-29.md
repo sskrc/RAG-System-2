@@ -68,3 +68,18 @@ PA-27: FUSE の `removexattr` は呼び出し元を見ておらず (引数が `_
 - 実画面 (API は CDP で模擬し、PUT の中身を記録した): 管理者でフォルダの ACL を開き、再帰だけを入れて保存すると owner_uid は送られない・所有者 UID を 1003 にすると切り替えが出て、入れなければ `recursive_owner: false`、入れれば `true`。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa6` (root の所有) の中に 1001 と 1002 のファイルとフォルダを作り、`PUT /api/fs/files/<ino>/acl` を 3 回送って DB の uid / gid を読んだ。今の所有者を付けた再帰では配下の所有者はそのまま (直す前は全部 0 になった)・owner_uid 1004 だけならフォルダだけが 1004・`recursive_owner: true` なら配下も全部 1005 (gid は送っていないのでそのまま)。確かめたあとフォルダは消した。
   - FUSE の stat は API で変えた所有者をすぐには返さなかった (カーネルの属性キャッシュ。PA-132 と同じ話) ので、DB を読み取り専用で見た。
+
+## PA-67 (medium): FUSE だけが親の Execute を求め、Read+Write で共有されたユーザーが SMB / FUSE で削除・改名・mkdir できない
+
+FUSE の unlink / rmdir / rename / mkdir は親に Write と Execute を求めたが、Web はフォルダを Read (+ Write) で共有し、Execute は見ない。ACL に Execute を入れる人はほとんどいないので、Read+Write で共有されたユーザーは SMB でファイルを作れても (create は Write だけを見る)、消すことも改名することもフォルダを作ることもできなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ディレクトリでは、ACL (本人と `*`) の Read で Execute (中を探す) も満たす。ファイルの Execute と、所有者 (mode のまま) は変えない | `common/inode.rs` の `check_acl` |
+| FUSE で名前を外す操作の確認を `VirtualFS::authorize_unlink` 1 か所にした。対象が見える (カーネルの dentry キャッシュは全ユーザーで共有なので、他人が lookup した名前がここに届きうる)・親の Write と Execute・sticky な親では親か対象の所有者か管理者。Web の `authorize_unlink` (PA-8) と同じ規則 | `vfs/def.rs` |
+| 入口: unlink・rmdir・rename の元と、rename で置き換えられる名前 (見えない名前は黙って消さずに EACCES)。3 か所に同じ sticky の確認が別々に書いてあり、rmdir だけ EACCES を返していた (POSIX は EPERM) | `vfs/file.rs`、`vfs/dir.rs` |
+
+### 確認
+
+- `cargo test --lib` 601 件 (足したもの 2 件: Read+Write のフォルダでは中の名前を外せ、Read だけでは EACCES・見えないファイルは ENOENT・ファイルの Read は Execute にならず、所有者は mode のまま / sticky なフォルダでは他人の名前を外せず (EPERM)、持ち主・フォルダの所有者・root は外せる)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): root が FUSE で `/_pa67` を作って `1002: [Read, Write]` の ACL を付け、uid 1002 (setuid した python) で create・mkdir・rename・unlink・rmdir が全部通った。直す前のコードでは、create 以外は親の Execute が無いので EACCES になる (コードを読んで確かめた。直す前の実機は試していない)。確かめたあとフォルダは消した。

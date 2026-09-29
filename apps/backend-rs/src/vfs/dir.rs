@@ -254,24 +254,6 @@ impl VirtualFS {
                 reply.error(ENOTDIR);
                 return;
             }
-            // 親ディレクトリの書き込み権限チェック (ACL-based)
-            if !self.check_acl(
-                &parent_inode,
-                req.uid(),
-                crate::common::inode::Permission::Write,
-            ) {
-                reply.error(libc::EACCES);
-                return;
-            }
-            if !self.check_acl(
-                &parent_inode,
-                req.uid(),
-                crate::common::inode::Permission::Execute,
-            ) {
-                reply.error(libc::EACCES);
-                return;
-            }
-
             let ino = match self.metadata.lookup(parent, &name_str) {
                 Ok(Some(ino)) => ino,
                 _ => {
@@ -279,19 +261,15 @@ impl VirtualFS {
                     return;
                 }
             };
-
-            // Sticky bit チェック
-            if (parent_inode.mode & 0o1000) != 0 {
-                if let Ok(Some(child_inode)) = self.metadata.get_inode(ino) {
-                    if req.uid() != 0
-                        && req.uid() != parent_inode.owner_uid
-                        && req.uid() != child_inode.owner_uid
-                        && !self.is_admin_uid(req.uid())
-                    {
-                        reply.error(libc::EACCES);
-                        return;
-                    }
-                }
+            let Ok(Some(child_inode)) = self.metadata.get_inode(ino) else {
+                reply.error(ENOENT);
+                return;
+            };
+            if let Err(errno) =
+                self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &child_inode)
+            {
+                reply.error(errno);
+                return;
             }
             ino
         } else {
