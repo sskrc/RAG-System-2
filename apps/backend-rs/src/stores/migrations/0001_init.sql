@@ -588,7 +588,9 @@ CREATE TABLE rag_index_state (
     blob_id          TEXT    PRIMARY KEY,
     -- 'ok' = vectors are current for the recorded content.
     -- 'failed' = the task exhausted its retries for this content.
-    status           TEXT    NOT NULL CHECK (status IN ('ok', 'failed')),
+    -- 'partial' = indexed, but a stage failed (caption / OCR / transcription);
+    --             the reconcile pass runs it again after a while (PA-95).
+    status           TEXT    NOT NULL CHECK (status IN ('ok', 'failed', 'partial')),
     indexed_at       INTEGER NOT NULL,
     -- The inode's size / mtime when the task finished. A later write changes
     -- one of them, which is what makes the file stale again.

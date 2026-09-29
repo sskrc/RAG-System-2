@@ -458,11 +458,12 @@ pub(super) async fn caption_image_payload(
     media_metadata: Option<&Value>,
     model: &str,
     payload: &[u8],
-) -> (String, Vec<String>) {
+) -> (String, Vec<String>, bool) {
     let analysis_context = build_image_analysis_context(filename, media_metadata);
     let mut caption_text = String::new();
     let mut caption_warnings = Vec::new();
     let caption_started_at = Instant::now();
+    let mut failed = false;
     match analyze_image(
         ollama_client,
         remote_flags,
@@ -499,6 +500,7 @@ pub(super) async fn caption_image_payload(
             .await;
         }
         Err(error) => {
+            failed = true;
             let duration_ms = elapsed_ms(&caption_started_at);
             caption_warnings.push(error.clone());
             log_index_event(
@@ -515,7 +517,8 @@ pub(super) async fn caption_image_payload(
             .await;
         }
     }
-    (caption_text, caption_warnings)
+    // The third value: the model call failed, which is not "no caption".
+    (caption_text, caption_warnings, failed)
 }
 
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
@@ -703,7 +706,7 @@ pub(super) async fn process_ollama_batch(
                 .await
                 {
                     Ok(payload) => {
-                        let (caption_text, mut caption_warnings) = caption_image_payload(
+                        let (caption_text, mut caption_warnings, caption_failed) = caption_image_payload(
                             backend,
                             ollama_client,
                             &file_uuid,
@@ -723,6 +726,7 @@ pub(super) async fn process_ollama_batch(
                             "caption_model": model,
                             "caption_text": caption_text,
                             "caption_warnings": caption_warnings,
+                            "caption_failed": caption_failed,
                             "selection_warnings": caption_selection.warnings,
                         })
                     }
@@ -730,6 +734,7 @@ pub(super) async fn process_ollama_batch(
                         "caption_model": model,
                         "caption_text": "",
                         "caption_warnings": ["failed to fetch image payload"],
+                        "caption_failed": true,
                         "selection_warnings": caption_selection.warnings,
                     }),
                 }

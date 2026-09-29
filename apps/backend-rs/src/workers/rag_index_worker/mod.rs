@@ -95,6 +95,13 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
         }
     };
     for (kind, result) in results {
+        // A child that gave up (out of attempts) reports `error`; a caption
+        // whose model call failed says so itself (PA-95).
+        if let Some(error) = result.get("error").and_then(Value::as_str) {
+            pre.failures.push(format!("{kind}: {error}"));
+        } else if result.get("caption_failed").and_then(Value::as_bool) == Some(true) {
+            pre.failures.push(format!("{kind}: caption failed"));
+        }
         match kind.as_str() {
             "ollama" => {
                 if let Some(units) = result.get("frame_units") {
@@ -169,9 +176,14 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
 }
 
 enum CoordinationOutcome {
-    /// Done (success flag) plus the (size, mtime_ns) the file had when read,
-    /// for the ack to stamp into `rag_index_state`.
-    Finalized(bool, Option<(u64, i64)>),
+    /// Done: whether it worked, the (size, mtime_ns) the file had when read
+    /// (for the ack to stamp into `rag_index_state`), and whether a stage
+    /// failed along the way (recorded as `partial`, PA-95).
+    Finalized {
+        success: bool,
+        indexed: Option<(u64, i64)>,
+        partial: bool,
+    },
     SpawnedChildren,
 }
 
@@ -209,6 +221,14 @@ async fn coordinate_or_finalize(
     let results = backend.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() {
         let pre = precomputed_from_results(results);
+        let partial = !pre.failures.is_empty();
+        if partial {
+            tracing::warn!(
+                task_id = task.id,
+                failures = %pre.failures.join("; "),
+                "RAG index worker finalizing with failed stages; recorded as partial"
+            );
+        }
         let mut indexed_fingerprint = None;
         let success = process_ingestion(
             config,
@@ -222,7 +242,11 @@ async fn coordinate_or_finalize(
             &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized(success, indexed_fingerprint);
+        return CoordinationOutcome::Finalized {
+            success,
+            indexed: indexed_fingerprint,
+            partial,
+        };
     }
 
     // Phase 1: decide which models this file needs.
@@ -300,7 +324,11 @@ async fn coordinate_or_finalize(
             &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized(success, indexed_fingerprint);
+        return CoordinationOutcome::Finalized {
+            success,
+            indexed: indexed_fingerprint,
+            partial: false,
+        };
     }
 
     match backend.spawn_children(&task.id, &children).await {
@@ -324,7 +352,11 @@ async fn coordinate_or_finalize(
                 &mut indexed_fingerprint,
             )
             .await;
-            CoordinationOutcome::Finalized(success, indexed_fingerprint)
+            CoordinationOutcome::Finalized {
+                success,
+                indexed: indexed_fingerprint,
+                partial: false,
+            }
         }
     }
 }
@@ -748,7 +780,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_deletion(&backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id, None).await
+                        backend.complete_task(&task.id, None, false).await
                     } else {
                         backend.fail_task(&task.id, "rag_delete failed", true).await
                     };
@@ -775,7 +807,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     let success = process_repath(&config, &backend, &qdrant, &task).await;
                     let ack = if success {
-                        backend.complete_task(&task.id, None).await
+                        backend.complete_task(&task.id, None, false).await
                     } else {
                         backend.fail_task(&task.id, "rag_repath failed", true).await
                     };
@@ -829,9 +861,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     )
                     .await
                     {
-                        CoordinationOutcome::Finalized(success, indexed) => {
+                        CoordinationOutcome::Finalized {
+                            success,
+                            indexed,
+                            partial,
+                        } => {
                             let ack = if success {
-                                backend.complete_task(&task.id, indexed).await
+                                backend.complete_task(&task.id, indexed, partial).await
                             } else {
                                 backend.fail_task(&task.id, "rag_index failed", true).await
                             };
@@ -956,6 +992,23 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
+    /// PA-95: a stage that failed is remembered, so the ack says `partial`;
+    /// stages that worked are not.
+    #[test]
+    fn failed_stages_are_collected_for_a_partial_ack() {
+        use serde_json::json;
+        let pre = super::precomputed_from_results(vec![
+            ("ollama".to_string(), json!({"caption_text": "", "caption_failed": true})),
+            ("yomitoku".to_string(), json!({"text": "", "error": "OCR worker returned 500"})),
+        ]);
+        assert_eq!(pre.failures.len(), 2, "{:?}", pre.failures);
+        let pre = super::precomputed_from_results(vec![
+            ("ollama".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
+            ("yomitoku".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
+        ]);
+        assert!(pre.failures.is_empty());
+    }
+
     /// This worker holds two credentials that are *not* interchangeable: the
     /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which
     /// lets its bearer pick any uid, and `FS_AI_INTERNAL_API_TOKEN`, which is

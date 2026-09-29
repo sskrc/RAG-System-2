@@ -572,6 +572,9 @@ impl SqliteMetadataStore {
     }
 }
 
+/// How long a `partial` index rests before the reconcile pass runs it again.
+const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
+
 impl MetadataStore for SqliteMetadataStore {
     fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
         let conn = self.reader();
@@ -1083,7 +1086,10 @@ impl MetadataStore for SqliteMetadataStore {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int). A row whose recorded size
         // and mtime still match is current, whether it succeeded or failed for
-        // good; anything else needs the index task run again.
+        // good; anything else needs the index task run again. So does a
+        // 'partial' one once it has rested `PARTIAL_RETRY_AFTER_SECS`: a stage
+        // of it failed, and the service may be back (PA-95).
+        let retry_partial_before = now_secs() - PARTIAL_RETRY_AFTER_SECS;
         let mut stmt = conn.prepare_cached(
             "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
                FROM inodes i
@@ -1093,11 +1099,12 @@ impl MetadataStore for SqliteMetadataStore {
                 AND i.mtime_ns < ?1
                 AND (r.blob_id IS NULL
                      OR r.indexed_size <> i.size
-                     OR r.indexed_mtime_ns <> i.mtime_ns)
+                     OR r.indexed_mtime_ns <> i.mtime_ns
+                     OR (r.status = 'partial' AND r.indexed_at < ?3))
               ORDER BY i.ino
               LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![modified_before_ns, limit as i64], |row| {
+        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
         })?;
         Ok(rows
@@ -1516,6 +1523,34 @@ mod tests {
         d.kind = FileKind::Directory;
         d.mode = 0o755;
         d
+    }
+
+    /// PA-95: a file indexed with a failed stage is recorded as `partial`;
+    /// the reconcile pass leaves it while it rests, then asks for it again.
+    #[test]
+    fn a_partial_index_is_retried_after_it_rests() {
+        let store = store();
+        let mut file = create_test_inode(10);
+        file.file_uuid = Some("blob-10".to_string());
+        file.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        store.create_linked_inode(Arc::new(file.clone()), ROOT_INODE, "a.jpg").unwrap();
+        let mtime_ns = SqliteMetadataStore::time_to_int(file.mtime);
+        let stale = |store: &SqliteMetadataStore| {
+            store.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+        };
+
+        store.record_rag_index_state("blob-10", "ok", 0, mtime_ns).unwrap();
+        assert!(stale(&store).is_empty(), "ok and current");
+        store.record_rag_index_state("blob-10", "partial", 0, mtime_ns).unwrap();
+        assert!(stale(&store).is_empty(), "partial, but resting");
+        store
+            .writer()
+            .execute(
+                "UPDATE rag_index_state SET indexed_at = indexed_at - ?1 - 1 WHERE blob_id = 'blob-10'",
+                params![PARTIAL_RETRY_AFTER_SECS],
+            )
+            .unwrap();
+        assert_eq!(stale(&store), vec![10], "partial and rested");
     }
 
     /// PA-78: the inode and its name go in together. When the name is taken,

@@ -114,6 +114,12 @@ pub struct CompleteRequest {
     pub indexed_size: Option<u64>,
     #[serde(default)]
     pub indexed_mtime_ns: Option<i64>,
+    /// `partial`: indexed with a stage that failed (a caption, OCR or
+    /// transcription that errored). Recorded as such, so the reconcile pass
+    /// runs it again later rather than calling the gap current (PA-95).
+    /// Anything else, or nothing, is `ok`.
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 pub async fn complete_task(
@@ -133,7 +139,7 @@ pub async fn complete_task(
                 Some((RagTaskKind::Index, uuid)) => record_rag_index_state(
                     &state,
                     &uuid,
-                    "ok",
+                    if request.status.as_deref() == Some("partial") { "partial" } else { "ok" },
                     request.indexed_size.zip(request.indexed_mtime_ns),
                 ),
                 Some((RagTaskKind::Delete, uuid)) => {

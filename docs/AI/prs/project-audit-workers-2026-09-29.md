@@ -71,3 +71,22 @@
 
 - `cargo test --lib` 641 件・clippy 0 件。ai-worker の unittest (OCR) 13 件 (足したもの 2 件: 解析の例外は上がり、空の結果にならない / 読めない画像は警告の付いた空の結果で、解析器は呼ばれない)。
 - dev の実機: release ビルドを入れ、backend・index worker・yomitoku を再起動した。yomitoku に benchmarks/OCR.jpg を送ると 200・provider yomitoku・252 文字・警告なし (成功する OCR は今までどおり)。失敗する OCR は実機では起こしていない。
+
+## PA-95 (medium): 項目ごとの一時的な失敗を空の結果のまま成功にし、rag_index_state=ok で固めるので再試行されない
+
+サービスに届かないときは release して「空の結果で完了させない」のに、項目ごとの失敗 (キャプションのモデル呼び出しの失敗、試行を使い切った子) は空の結果のまま成功として Phase 2 に入り、`rag_index_state` に `ok` と今の指紋が刻まれた。そのファイルが書き換わるまで、欠けた部分は二度と埋まらなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `caption_image_payload` はモデル呼び出しの失敗を 3 つ目の値で返し、ollama の子の結果に `caption_failed` を入れる | `workers/rag_index_worker/ollama.rs`、`workers/rag_index_worker/units.rs` |
+| Phase 2 (`precomputed_from_results`) は、子の結果の `error` (試行を使い切った子。OCR の失敗は PA-170 からここに来る) と `caption_failed` を `PrecomputedMedia.failures` に集める。1 つでもあれば、索引はできた分で作り、ack に `status: "partial"` を付ける | `workers/rag_index_worker/mod.rs`、`workers/rag_index_worker/backend.rs` |
+| `/tasks/complete` は `status: "partial"` を `rag_index_state` に `partial` で記録する (ほかは今までどおり `ok`) | `api/tasks.rs` |
+| `rag_index_state.status` の CHECK に `partial` を足した。0001 を書き換えるだけでは今の dev の DB に届かないので、採番の `0003_rag_index_state_partial.sql` で表を作り直す (行はそのまま写す) | `stores/migrations/0001_init.sql`、`stores/migrations/0003_rag_index_state_partial.sql`、`stores/db.rs` |
+| reconcile の古いものの一覧 (`list_rag_stale_inos`) は、`partial` で 6 時間休んだものも拾う (直らない項目が毎回まわり続けないように間を置く)。`partial` は「今のものとして索引済み」(`is_indexed_and_current`) にならないので、投入されれば走り直す | `stores/metadata_store_sqlite.rs` |
+
+残るもの: 子を使わずに Phase 1 のその場で索引する経路 (子を作れなかったとき、画像の AI が無効で OCR だけのときなど、`build_image_units` の中の失敗) は、まだ `ok` で記録する。
+
+### 確認
+
+- `cargo test --lib` 643 件 (足したもの 2 件: キャプションの失敗と OCR の子のエラーが集まり、成功した段は集まらない / `partial` は休んでいる間は古いものの一覧に出ず、休んだあとに出る。ok で今のものは出ない)。スキーマの版のテストの定数を 3 にした。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): 起動で `0003` が走り、`user_version` 2 → 3、`rag_index_state` の 893 行 (ok 892・failed 1) はそのまま、CHECK に `partial` が入った。

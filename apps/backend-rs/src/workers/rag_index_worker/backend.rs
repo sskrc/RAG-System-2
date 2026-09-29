@@ -333,8 +333,12 @@ impl BackendClient {
         &self,
         task_id: &str,
         indexed: Option<(u64, i64)>,
+        partial: bool,
     ) -> Result<(), String> {
         let mut body = json!({"id": task_id});
+        if partial {
+            body["status"] = json!("partial");
+        }
         if let Some((size, mtime_ns)) = indexed {
             body["indexed_size"] = json!(size);
             body["indexed_mtime_ns"] = json!(mtime_ns);

@@ -514,6 +514,11 @@ pub(super) struct PrecomputedMedia {
     pub(super) image: Option<PrecomputedImage>,
     pub(super) video: Option<PrecomputedVideo>,
     pub(super) transcription: Option<TranscriptionResult>,
+    /// Stages whose model call failed (a caption that errored, a child that
+    /// gave up). The file is still indexed with what did work, but recorded
+    /// as `partial` so the reconcile pass runs it again, instead of `ok` with
+    /// the gap fixed in until the file changes (PA-95).
+    pub(super) failures: Vec<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -569,7 +574,7 @@ pub(super) async fn build_image_units(
         if let Some(stored) = reused_caption {
             caption_text = stored.caption_text;
         } else if let Some(model) = caption_selection.model.as_ref() {
-            let (text, warnings) = caption_image_payload(
+            let (text, warnings, _failed) = caption_image_payload(
                 backend,
                 ollama_client,
                 file_uuid,
