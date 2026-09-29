@@ -501,12 +501,17 @@ pub(super) struct PrecomputedImage {
     pub(super) caption_selection: CaptionModelSelection,
     pub(super) caption_text: String,
     pub(super) caption_warnings: Vec<String>,
+    /// The child replayed the caption already in the RDB instead of running
+    /// the model (PA-93): it is not written back.
+    pub(super) caption_reused: bool,
     pub(super) ocr: OcrOutcome,
 }
 
 pub(super) struct PrecomputedVideo {
     pub(super) temp_path: Option<PathBuf>,
     pub(super) frame_units: Vec<IndexUnit>,
+    /// Same as [`PrecomputedImage::caption_reused`], for frame captions.
+    pub(super) reused: bool,
 }
 
 #[derive(Default)]
@@ -560,7 +565,8 @@ pub(super) async fn build_image_units(
     // A reused caption must not be written back: it is already in the RDB
     // under this same fingerprint, and re-posting it would only churn the
     // lexical index.
-    let reused = reused_caption.is_some();
+    let reused = reused_caption.is_some()
+        || precomputed.as_ref().is_some_and(|pre| pre.caption_reused);
     let (caption_text, caption_warnings, ocr) = if let Some(pre) = precomputed {
         (pre.caption_text, pre.caption_warnings, pre.ocr)
     } else if let (Some(stored), false) = (reused_caption.as_ref(), use_ocr) {

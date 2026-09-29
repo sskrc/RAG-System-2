@@ -93,6 +93,7 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                 },
                 caption_text: String::new(),
                 caption_warnings: Vec::new(),
+                caption_reused: false,
                 ocr: OcrOutcome::default(),
             });
         }
@@ -120,6 +121,8 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                     pre.video = Some(PrecomputedVideo {
                         temp_path: None,
                         frame_units,
+                        reused: result.get("caption_reused").and_then(Value::as_bool)
+                            == Some(true),
                     });
                 } else {
                     ensure_image(&mut pre);
@@ -137,6 +140,8 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                         .unwrap_or("")
                         .to_string();
                     image.caption_warnings = string_list(result.get("caption_warnings"));
+                    image.caption_reused =
+                        result.get("caption_reused").and_then(Value::as_bool) == Some(true);
                     if let Some(error) = result.get("error").and_then(Value::as_str) {
                         image.caption_warnings.push(error.to_string());
                     }
@@ -314,9 +319,26 @@ async fn coordinate_or_finalize(
 
     // Phase 1: decide which models this file needs.
     let mut children: Vec<(String, Task)> = Vec::new();
+    let force = task.payload.get("force").and_then(Value::as_bool).unwrap_or(false);
     if remote_flags.ai_processing_enabled {
         if let Some(file_uuid) = task.payload.get("uuid").and_then(Value::as_str) {
             if let Ok(Some(resolved)) = backend.resolve_virtual_metadata(file_uuid).await {
+                // The bytes are the ones the last successful run indexed:
+                // spawn nothing, and let process_ingestion's own freshness
+                // check SKIP it (PA-93). Spawning here ran the vision model
+                // and OCR only for phase 2 to throw the result away.
+                if resolved.is_indexed_and_current() && !force {
+                    return finalize_inline(
+                        config,
+                        backend,
+                        ocr_client,
+                        qdrant,
+                        embedding_client,
+                        task,
+                        remote_flags,
+                    )
+                    .await;
+                }
                 // Classification must mirror process_ingestion: images by
                 // extension, audio/video via media metadata + the wider
                 // conversion extension lists (plain extension mapping does
@@ -377,8 +399,7 @@ async fn coordinate_or_finalize(
     }
 
     if children.is_empty() {
-        let mut indexed_fingerprint = None;
-        let success = process_ingestion(
+        return finalize_inline(
             config,
             backend,
             ocr_client,
@@ -386,15 +407,8 @@ async fn coordinate_or_finalize(
             embedding_client,
             task,
             remote_flags,
-            None,
-            &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized {
-            success,
-            indexed: indexed_fingerprint,
-            status: IndexAckStatus::Ok,
-        };
     }
 
     match backend.spawn_children(&task.id, &children).await {
@@ -405,8 +419,7 @@ async fn coordinate_or_finalize(
                 %error,
                 "RAG index worker failed to spawn children; processing inline"
             );
-            let mut indexed_fingerprint = None;
-            let success = process_ingestion(
+            finalize_inline(
                 config,
                 backend,
                 ocr_client,
@@ -414,16 +427,39 @@ async fn coordinate_or_finalize(
                 embedding_client,
                 task,
                 remote_flags,
-                None,
-                &mut indexed_fingerprint,
             )
-            .await;
-            CoordinationOutcome::Finalized {
-                success,
-                indexed: indexed_fingerprint,
-                status: IndexAckStatus::Ok,
-            }
+            .await
         }
+    }
+}
+
+/// Index the file in this task, with no child results to draw on.
+async fn finalize_inline(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    qdrant: &QdrantClient,
+    embedding_client: &reqwest::Client,
+    task: &Task,
+    remote_flags: &RemoteFlags,
+) -> CoordinationOutcome {
+    let mut indexed_fingerprint = None;
+    let success = process_ingestion(
+        config,
+        backend,
+        ocr_client,
+        qdrant,
+        embedding_client,
+        task,
+        remote_flags,
+        None,
+        &mut indexed_fingerprint,
+    )
+    .await;
+    CoordinationOutcome::Finalized {
+        success,
+        indexed: indexed_fingerprint,
+        status: IndexAckStatus::Ok,
     }
 }
 
@@ -1094,6 +1130,31 @@ mod tests {
             ("yomitoku".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
         ]);
         assert!(pre.failures.is_empty());
+        assert!(!pre.image.as_ref().unwrap().caption_reused);
+    }
+
+    /// PA-93: a child that replayed the stored captions says so, and phase 2
+    /// keeps that so it does not write them back.
+    #[test]
+    fn replayed_captions_are_marked_as_reused() {
+        use serde_json::json;
+        let pre = super::precomputed_from_results(vec![(
+            "ollama".to_string(),
+            json!({"caption_model": "m", "caption_text": "a cat", "caption_reused": true}),
+        )]);
+        let image = pre.image.unwrap();
+        assert!(image.caption_reused);
+        assert_eq!(image.caption_text, "a cat");
+        let pre = super::precomputed_from_results(vec![(
+            "ollama".to_string(),
+            json!({"frame_units": [], "caption_reused": true}),
+        )]);
+        assert!(pre.video.unwrap().reused);
+        let pre = super::precomputed_from_results(vec![(
+            "ollama".to_string(),
+            json!({"frame_units": []}),
+        )]);
+        assert!(!pre.video.unwrap().reused);
     }
 
     /// This worker holds two credentials that are *not* interchangeable: the

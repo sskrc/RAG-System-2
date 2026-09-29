@@ -138,3 +138,26 @@ Phase 2 は常駐の埋め込みサーバーだけで済むはずだが、whispe
 
 - `cargo test --lib` 646 件 (足したもの 1 件: failed になった親の子の結果は消え、復活しても空から始まる。ほかに、Phase 2 の組み立てが子の結果の指紋を拾うことを PA-95 のテストに足した)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa35/note.jpg` (benchmarks/OCR.jpg の写し) を置くと、子 (キャプション・OCR) を経て `rag_index_state` が `ok`・指紋はファイルと一致・残るタスクは 0。確かめたあとフォルダは消した。子が読んでいる間に書き換わる場合は実機では起こしていない。
+
+## PA-93 (medium)・PA-138 (medium): 内容が同じファイルでも子がキャプション・OCR を回し、拡張子が変わる rename は SKIP される
+
+- PA-93: 「索引済みで size・mtime が同じなら SKIP」と保存済みキャプションの再利用は Phase 2 と inline の経路にしか無く、Phase 1 は拡張子とメディア種別だけで ollama / yomitoku の子を必ず出していた。内容が変わっていないファイルでもキャプション (静止画・動画フレーム) と OCR を回し、結果は Phase 2 の SKIP で捨てた。
+- PA-138: 拡張子が変わる rename は rag_index に回すが、rename は size も mtime も変えないので、SKIP されて名前・パス・パイプラインが古いまま残った。force を立てる経路が無かった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| Phase 1 は、`is_indexed_and_current` で force でなければ子を出さず、そのまま process_ingestion に渡す (中の SKIP で終わる)。子なしで仕上げる 3 か所は `finalize_inline` 1 つにした | `workers/rag_index_worker/mod.rs` |
+| ollama の子は、モデルを呼ぶ前 (到達確認の前) に保存済みの静止画キャプション / フレームキャプションを見て、今の指紋のものがあればそれを `caption_reused: true` 付きで返す (`reused_caption_result`)。whisper の子の `reusable_transcription` と同じ形 | `workers/rag_index_worker/ollama.rs` |
+| Phase 2 は `caption_reused` を `PrecomputedImage.caption_reused` / `PrecomputedVideo.reused` に拾い、保存済みのものを書き戻さない | `workers/rag_index_worker/mod.rs`、`units.rs`、`ingestion.rs` |
+| rag_event_worker は rag_index の payload に `force` を必ず入れ、拡張子が変わる rename だけ true にする。書き込みの後の索引は false (キューが pending の行の payload を差し替えるので、前の force を残さないため明示する) | `workers/rag_event_worker.rs` |
+
+OCR は再利用していない。OCR の結果は指紋つきで保存する場所が無いので、使い回すには保存先から作ることになる。Phase 1 の SKIP で、内容が同じ `ok` のファイルでは OCR も走らなくなるので、残るのは force・`partial`・状態の行が無いときだけ。
+
+### 確認
+
+- `cargo test --lib` 648 件 (足したもの 2 件: 子の結果の `caption_reused` を静止画・動画とも拾い、無ければ立たない / 拡張子が変わる rename の rag_index は force が true、書き込みのものは false)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動、FUSE で `/_pa93/shot.png` に docs/assets/MD.png の写しを置いた):
+  - 初回は ollama の子のキャプション 27 秒・OCR を経て `ok`。
+  - 内容を変えずに書き込みで開いて閉じる (FileModified) と、`PATH_RESOLVE` → `SKIP` だけで、キャプション・OCR のイベントは出ない (子を出していない)。
+  - `shot.jpg` に rename すると、force で索引し直され、ollama の子は `reused the stored image caption (content unchanged); caption_chars=1058` でモデルを呼ばず、OCR は走り、`image_caption`・`image_ocr`・`metadata` の 4 点が新しい名前で upsert された。
+  - 確かめたあとフォルダは消した。動画のフレームキャプションの再利用は単体テストだけで見ている。

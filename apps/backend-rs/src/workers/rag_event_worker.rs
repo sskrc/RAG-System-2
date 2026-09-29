@@ -109,7 +109,7 @@ pub async fn start_rag_event_worker(
     while let Some(item) = queue_rx.recv().await {
         match item {
             RagWorkItem::Upsert(ino) => {
-                enqueue_rag_index_for_ino(metadata.as_ref(), &task_queue, ino).await;
+                enqueue_rag_index_for_ino(metadata.as_ref(), &task_queue, ino, false).await;
             }
             RagWorkItem::Renamed {
                 ino,
@@ -183,10 +183,12 @@ async fn handle_rename(
     }
 
     // A new extension means a different pipeline, so this one really does
-    // have to be re-ingested rather than re-labelled.
+    // have to be re-ingested rather than re-labelled. Forced: a rename leaves
+    // size and mtime alone, so the freshness check would SKIP it and neither
+    // the pipeline nor the indexed name would ever change (PA-138).
     if extension_of(old_name) != extension_of(new_name) {
         if ai_processing_enabled {
-            enqueue_rag_index_for_ino(metadata, task_queue, ino).await;
+            enqueue_rag_index_for_ino(metadata, task_queue, ino, true).await;
         }
         return;
     }
@@ -403,10 +405,12 @@ async fn enqueue_rag_delete(
     }
 }
 
+/// `force` re-indexes even when the bytes are the ones last indexed.
 async fn enqueue_rag_index_for_ino(
     metadata: &(dyn MetadataStore + Send + Sync),
     task_queue: &TaskQueue,
     ino: u64,
+    force: bool,
 ) {
     let inode = match metadata.get_inode(ino) {
         Ok(Some(inode)) => inode,
@@ -437,7 +441,8 @@ async fn enqueue_rag_index_for_ino(
         payload: serde_json::json!({
             "uuid": file_uuid,
             "filename": inode.name,
-            "path": full_path
+            "path": full_path,
+            "force": force,
         }),
     };
     if let Err(e) = task_queue.enqueue(&task).await {
@@ -478,5 +483,30 @@ mod tests {
         assert_ne!(extension_of("notes"), extension_of("notes.md"));
         // Dotfiles have no extension, they are not "gitignore".
         assert_eq!(extension_of(".gitignore"), "");
+    }
+
+    /// PA-138: the re-index a new extension asks for is forced, since the
+    /// rename left size and mtime as the last run recorded them; a write's
+    /// re-index is not.
+    #[tokio::test]
+    async fn a_rename_to_a_new_extension_forces_the_reindex() {
+        let (state, metadata) = crate::api::test_support::test_state_for_workers();
+        let inode = crate::api::test_support::make_inode(10, 1, "clip.mp4", FileKind::File, 1000);
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        state.metadata.link_child(1, "clip.mp4", 10).unwrap();
+        let queued = |tasks: Vec<Task>| {
+            tasks
+                .into_iter()
+                .find(|task| task.task_type == "rag_index")
+                .map(|task| task.payload["force"].clone())
+        };
+
+        enqueue_rag_index_for_ino(metadata.as_ref(), &state.task_queue, 10, false).await;
+        let tasks = state.task_queue.list_pending_tasks().await.unwrap();
+        assert_eq!(queued(tasks), Some(serde_json::json!(false)));
+
+        handle_rename(metadata.as_ref(), &state.task_queue, 10, "clip.bin", "clip.mp4", true).await;
+        let tasks = state.task_queue.list_pending_tasks().await.unwrap();
+        assert_eq!(queued(tasks), Some(serde_json::json!(true)));
     }
 }

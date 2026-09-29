@@ -1247,11 +1247,14 @@ pub(super) async fn build_media_modality(
 
             if let Some(pre) = precomputed.video.take() {
                 // Frame captions were produced during the batch caption pass
-                // while the Ollama model was resident.
-                if let Err(error) =
-                    persist_frame_captions(backend, file_uuid, &pre.frame_units).await
-                {
-                    tracing::error!(filename, %error, "failed to persist video frame captions");
+                // while the Ollama model was resident — or replayed from the
+                // RDB by that pass, and so already stored (PA-93).
+                if !pre.reused {
+                    if let Err(error) =
+                        persist_frame_captions(backend, file_uuid, &pre.frame_units).await
+                    {
+                        tracing::error!(filename, %error, "failed to persist video frame captions");
+                    }
                 }
                 let mut frame_units = pre.frame_units;
                 media_units.append(&mut frame_units);

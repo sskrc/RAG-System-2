@@ -586,6 +586,65 @@ pub(super) async fn unload_ai_worker_models(ocr_client: &BackendClient) {
         .await;
 }
 
+/// The result this caption child would report, rebuilt from the captions
+/// the RDB already holds for the file's current bytes (PA-93). `None` means
+/// there is nothing fresh to replay and the model has to run.
+///
+/// `caption_reused` tells phase 2 not to write the captions back: they are
+/// already stored under this same fingerprint.
+async fn reused_caption_result(
+    backend: &BackendClient,
+    file_uuid: &str,
+    filename: &str,
+    path: Option<&str>,
+    task_id: &str,
+    is_video: bool,
+) -> Option<Value> {
+    let (result, stage, detail) = if is_video {
+        let units = reusable_frame_captions(backend, file_uuid).await?;
+        let detail = format!("reused {} stored frame caption(s) (content unchanged)", units.len());
+        (
+            json!({
+                "frame_units": units,
+                "caption_reused": true,
+                "selection_warnings": [],
+            }),
+            "VIDEO_FRAME",
+            detail,
+        )
+    } else {
+        let stored = reusable_image_caption(backend, file_uuid).await?;
+        let detail = format!(
+            "reused the stored image caption (content unchanged); caption_chars={}",
+            stored.caption_text.chars().count()
+        );
+        (
+            json!({
+                "caption_model": stored.caption_model,
+                "caption_text": stored.caption_text,
+                "caption_warnings": [],
+                "caption_reused": true,
+                "selection_warnings": [],
+            }),
+            "ANALYZE",
+            detail,
+        )
+    };
+    log_index_event(
+        backend,
+        stage,
+        Some(file_uuid),
+        Some(filename),
+        path,
+        Some(task_id),
+        Some("analyze"),
+        0,
+        Some(&detail),
+    )
+    .await;
+    Some(result)
+}
+
 /// Caption every claimed ollama task while the vision model is resident,
 /// then unload Ollama entirely (verified).
 pub(super) async fn process_ollama_batch(
@@ -633,6 +692,23 @@ pub(super) async fn process_ollama_batch(
     }
 
     for (index, task) in tasks.iter().enumerate() {
+        let (file_uuid, filename, path) = child_payload_fields(task);
+        let is_video = task.payload.get("media").and_then(Value::as_str) == Some("video");
+        // The captions already in the RDB describe these bytes: replay them
+        // instead of running the model, the way the whisper child replays a
+        // stored transcription (PA-93). Checked before the reachability probe
+        // so a stored caption still completes while the model is down.
+        if remote_flags.image_ai_processing_enabled {
+            if let Some(result) =
+                reused_caption_result(backend, &file_uuid, &filename, path.as_deref(), &task.id, is_video)
+                    .await
+            {
+                if let Err(error) = complete_child_for(backend, task, &result).await {
+                    tracing::error!(task_id = task.id, %error, "RAG index worker failed to report an ollama result");
+                }
+                continue;
+            }
+        }
         // キャプション先がバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if caption_selection.model.is_some()
             && !service_reachable(
@@ -651,8 +727,6 @@ pub(super) async fn process_ollama_batch(
             .await;
             return;
         }
-        let (file_uuid, filename, path) = child_payload_fields(task);
-        let is_video = task.payload.get("media").and_then(Value::as_str) == Some("video");
         let result = if let Some(model) = caption_selection.model.as_ref() {
             pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
             let media_metadata = backend.get_media_metadata(&file_uuid).await.unwrap_or(None);

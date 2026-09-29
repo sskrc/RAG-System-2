@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 25 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 93 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 91 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 95 | 小さな不具合 |
 
 severity の基準:
@@ -372,7 +372,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (93 件)
+## medium (91 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -497,14 +497,6 @@ build_text_modality は `files/{uuid}` を丸ごとメモリに読み、全文�
 場所: [ingestion.rs:1070](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L1070)
 
 subtitles.rs と prs の記録では「字幕があれば whisper を回さず、whisper が off でも字幕は読む」ことになっています。しかし transcription_from_subtitles が呼ばれるのは、precomputed_transcription が None で、かつ downloaded_path がある場合だけです。
-
-### PA-93. Phase 1 が鮮度判定と再利用判定をせずに子タスクを出すため、内容が変わっていないファイルでもキャプション・OCR を回し、結果は Phase 2 で捨てる
-
-場所: [mod.rs:222](../../../../apps/backend-rs/src/workers/rag_index_worker/mod.rs#L222)
-
-「索引済みで size/mtime が一致するなら SKIP」という判定 (efficiency-fixes 段 1) と、RDB に保存済みの文字起こし・キャプション・フレームキャプションの再利用 (remaining.md 5) は、Phase 2 か inline 経路にしかありません。coordinate_or_finalize の Phase 1 は、拡張子・メディア種別だけで ollama / yomitoku / whisper の子タスクを必ず出します。
-
-**再検証 (2026-09-26)**: whisper の部分は 67ef6f1 (1 回目の監査の後) で直っている。process_whisper_batch が冒頭で reusable_transcription を見るようになり (whisper.rs:888)、内容が変わっていなければダウンロードも whisper も走らない。残っているのは、キャプション (静止画・動画フレーム) と OCR を毎回回し直すことと、Phase 1 が鮮度を見ずに子タスクを出すこと。
 
 ### PA-96. download_to_temp が失敗時に書きかけの一時ファイルを消さず、300 秒の全体タイムアウトのせいで大きな動画では毎回漏れる
 
@@ -957,14 +949,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 **補足**: GROMACS の `trjconv -conect` や Open Babel の複数分子 PDB がモデルごとに CONECT を書く、という点はツールで確かめていない。CONECT が末尾に 1 回だけなら 1 万モデルでも 0.8 秒。
 
 **再検証 (2026-09-26)**: 重くなるのは、多数のモデルのそれぞれに CONECT が付く珍しいファイルか細工したファイルだけ。CONECT が末尾に 1 回なら 1 万モデルでも 0.8 秒で開く (30 原子 × 1000 モデル・CONECT 3 万行で 3.4 秒)。普通のファイルで固まるものではないので medium に下げた。あわせて正しさの問題もある: 全モデルが他のモデルの CONECT 行も数えるので、serial が重なると同じ結合が M 回数えられ、結合次数が上限の 3 に張り付く。
-
-### PA-138. 拡張子が変わる rename を再索引に回しても、内容が同じなので SKIP され、Qdrant の名前・パス・名前入りユニットが更新されない (再検証で low → medium)
-
-場所: [ingestion.rs:113](../../../../apps/backend-rs/src/workers/rag_index_worker/ingestion.rs#L113)
-
-rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回す (.bin → .mp4 を文字起こしし直すため、とコメントにある)。ところが rename は size も mtime も変えないので、process_ingestion の is_indexed_and_current (backend.rs:623) が真になり、ingestion.rs:113 で SKIP される。repath (set_payload_by_uuid と metadata ユニットの再埋め込み) も走らないので、Qdrant の filename・path・名前入りのユニットが古いまま残り、パイプラインも古い拡張子のまま。force を立てる経路は無い。
-
-**再検証 (2026-09-26)**: 設計で明示した「拡張子が変わる rename は再索引する」が一度も効かず、名前と経路が内容の変更まで直らないので medium に上げた。
 
 ### PA-143. メディアメタデータのデバウンスに上限が無く、イベントが 2 秒未満の間隔で続く限り 1 件も処理されない (再検証で low → medium)
 
