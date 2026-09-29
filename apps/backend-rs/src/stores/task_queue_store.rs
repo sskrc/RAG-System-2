@@ -793,10 +793,13 @@ impl TaskQueueStore {
     }
 
     /// Aggregated queue snapshot for the dashboard queue monitor.
+    /// Read-only, on the reader pool: the dashboard asks every 2 seconds,
+    /// and on the writer this full-table scan held up every other write —
+    /// FUSE's included — while it ran (PA-84).
     pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
         use serde_json::json;
         let now = now_epoch();
-        let conn = self.writer();
+        let conn = self.reader();
 
         let mut queues = Vec::new();
         {
@@ -937,19 +940,18 @@ impl TaskQueueStore {
             }
         }
 
-        conn.execute(
-            "DELETE FROM queue_slots WHERE expires_at < ?1",
-            params![now],
-        )?;
+        // Expired slots are left for the writers that already clear them
+        // (acquire / heartbeat); here they are only skipped.
         let mut slots = Vec::new();
         let mut yielded_holders: Vec<String> = Vec::new();
         let mut chat_priority_active = false;
         {
             let mut statement = conn.prepare(
                 "SELECT group_name, holder, slot_index, expires_at FROM queue_slots
+                 WHERE expires_at >= ?1
                  ORDER BY group_name, slot_index",
             )?;
-            let rows = statement.query_map([], |row| {
+            let rows = statement.query_map(params![now], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -1037,6 +1039,26 @@ mod tests {
             task_type: task_type.to_string(),
             payload: json!({"uuid": id}),
         }
+    }
+
+    /// PA-84: the dashboard's snapshot reads without the writer, so a long
+    /// write elsewhere does not stall it — and it does not stall writes.
+    #[test]
+    fn queue_status_answers_while_the_writer_is_held() {
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        store.enqueue("tasks:rag_index", &make_task("a", "rag_index")).unwrap();
+        let writer = store.writer();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reading = store.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(reading.queue_status().map(|status| status["queues"].clone()));
+        });
+        let queues = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("queue_status waited for the writer")
+            .unwrap();
+        drop(writer);
+        assert_eq!(queues[0]["pending"], 1);
     }
 
     #[test]

@@ -183,9 +183,27 @@ impl AiEndpoint {
 }
 
 pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
-    serde_json::from_str::<Vec<AiEndpoint>>(spec)
-        .unwrap_or_default()
-        .into_iter()
+    // Row by row: one row with a wrong type (a number where a string goes)
+    // failed the whole array, and the table silently fell back to the
+    // defaults (PA-115). Now only that row goes, with a warning.
+    let rows = match serde_json::from_str::<Vec<serde_json::Value>>(spec) {
+        Ok(rows) => rows,
+        Err(error) => {
+            if !spec.trim().is_empty() {
+                tracing::warn!(%error, "the AI endpoint table is not a JSON array; ignored");
+            }
+            Vec::new()
+        }
+    };
+    rows.into_iter()
+        .enumerate()
+        .filter_map(|(index, row)| match serde_json::from_value::<AiEndpoint>(row) {
+            Ok(endpoint) => Some(endpoint),
+            Err(error) => {
+                tracing::warn!(row = index, %error, "an AI endpoint row is malformed; that row is ignored");
+                None
+            }
+        })
         .filter_map(|mut endpoint| {
             endpoint.service = endpoint.service.trim().to_lowercase();
             endpoint.url = endpoint.url.trim().trim_end_matches('/').to_string();
@@ -951,6 +969,21 @@ mod ai_endpoint_tests {
         let json = serde_json::to_string(&rows).unwrap();
         assert!(json.contains("\"api_key\":\"sk-test\""));
         assert_eq!(json.matches("api_key").count(), 1);
+    }
+
+    /// PA-115: a malformed row costs that row, not the table.
+    #[test]
+    fn one_malformed_row_does_not_drop_the_others() {
+        let rows = parse_ai_endpoints(
+            r#"[
+                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1"},
+                {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","caption":"yes"},
+                {"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"}
+            ]"#,
+        );
+        let services: Vec<&str> = rows.iter().map(|row| row.service.as_str()).collect();
+        assert_eq!(services, ["ollama", "yomitoku"]);
+        assert!(parse_ai_endpoints("not json").is_empty());
     }
 
     #[test]

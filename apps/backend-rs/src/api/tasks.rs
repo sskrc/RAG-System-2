@@ -610,6 +610,32 @@ fn enrich_queue_status(
     status
 }
 
+/// The queue snapshot the dashboard shows, computed at most once per
+/// [`QUEUE_STATUS_MAX_AGE`] however many viewers are polling, and off the
+/// async threads (PA-84).
+async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<serde_json::Value, String> {
+    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>> =
+        std::sync::OnceLock::new();
+    let mut cached = CACHE.get_or_init(Default::default).lock().await;
+    if let Some((at, status)) = cached.as_ref() {
+        if at.elapsed() < QUEUE_STATUS_MAX_AGE {
+            return Ok(status.clone());
+        }
+    }
+    let queue = state.task_queue.clone();
+    let status = tokio::task::spawn_blocking(move || queue.queue_status())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let status = enrich_queue_status(state, status);
+    *cached = Some((std::time::Instant::now(), status.clone()));
+    Ok(status)
+}
+
+/// Shorter than the SSE's 2-second tick, so each tick of one viewer still
+/// sees a fresh snapshot.
+const QUEUE_STATUS_MAX_AGE: Duration = Duration::from_millis(1500);
+
 /// Aggregated queue snapshot (per-queue counts, running/failed tasks, GPU
 /// slots, chat priority) for the dashboard queue monitor.
 pub async fn get_queue_status(
@@ -626,11 +652,11 @@ pub async fn get_queue_status(
         )
             .into_response();
     }
-    match state.task_queue.queue_status() {
-        Ok(status) => Json(enrich_queue_status(&state, status)).into_response(),
+    match queue_status_snapshot(&state).await {
+        Ok(status) => Json(status).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": e.to_string()})),
+            Json(serde_json::json!({"error": e})),
         )
             .into_response(),
     }
@@ -683,10 +709,9 @@ pub async fn task_events(
             .map(move |_| {
                 let state = Arc::clone(&state);
                 async move {
-                    match state.task_queue.queue_status() {
+                    match queue_status_snapshot(&state).await {
                         Ok(status) => {
-                            let data = enrich_queue_status(&state, status).to_string();
-                            Ok::<Event, Infallible>(Event::default().data(data))
+                            Ok::<Event, Infallible>(Event::default().data(status.to_string()))
                         }
                         Err(e) => Ok::<Event, Infallible>(
                             Event::default().data(format!("{{\"error\": \"{}\"}}", e)),

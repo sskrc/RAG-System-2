@@ -97,3 +97,19 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 - `cargo test --lib` 665 件 (足したもの 2 件: 真偽値のいろいろな書き方、FS_AUTH_ENABLED の書き間違いはエラー、ほかの書き間違いは未設定 / 既定値は保存値を上書きせず空きを埋め、明示は勝って WARN の対象になる)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
 - setup の控えのループを表だけ読み込んで単体で回した: 値を書いた FS_ALLOW_SHARING・FS_AUTH_ENABLED は明示、書いていない FS_EXTERNAL_SERVICES・FS_ALLOW_PUBLISHING は既定値の側に入る。FS_AUTH_ENABLED の検証は `True`・`1` を通し、`ture` で止まる。
 - dev の実機 (release ビルドを入れて再起動): 今の dev の backend.env は前の setup が書いたもの (`FS_ENV_DEFAULTED` 無し) なので、全部が明示として扱われ、動きは前と同じ。起動のログに上書きの WARN は出ていない (env と保存値が同じ)。dev の setup は回していない。
+
+## PA-115 (low)・PA-84 (medium): AI エンドポイントの表が 1 行の誤りで全部消え、キューの状態の表示が 2 秒ごとに共有の writer を止める
+
+- PA-115: `parse_ai_endpoints` は表を丸ごと `Vec<AiEndpoint>` として読み、1 行でも型が違うと (真偽値の欄に文字列など) 全体が失敗して、黙って既定の表に置き換わっていた。
+- PA-84: `queue_status` は冒頭で writer を取り、キュー全表の集計・pending 全行のウィンドウ関数などを writer の上で走らせていた。ダッシュボードの SSE は見ている人ごとに 2 秒おきにこれを呼ぶので、その間 FUSE を含む全部の書き込みが待った。writer が要るのは期限切れのスロットの DELETE だけだった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 表は JSON の配列として読んでから 1 行ずつ `AiEndpoint` にし、読めない行だけを行番号付きの WARN で捨てる。配列でなければ WARN を出して空 | `common/config.rs` |
+| `queue_status` は reader で読む。期限切れのスロットは消さず、`expires_at >= now` で読み飛ばす (消すのは取得・延長のときに writer 側がしている) | `stores/task_queue_store.rs` |
+| `GET tasks/status` と SSE の `tasks/events` は `queue_status_snapshot` を通す: 1.5 秒以内に作った結果があればそれを返し、無ければ spawn_blocking で作る。見ている人が何人でも 2 秒に 1 回ほど (watch チャンネルの代わり) | `api/tasks.rs` |
+
+### 確認
+
+- `cargo test --lib` 667 件 (足したもの 2 件: 型の違う行だけが落ち、ほかの行は残る / writer を握ったままでも queue_status が返る)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): `GET /api/fs/tasks/status` を続けて 3 回呼ぶと、1 回目 3.2 ms、2・3 回目は 0.7・0.5 ms で同じ内容 (キャッシュ)。SSE は 2 秒おきに届く。
