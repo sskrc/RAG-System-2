@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,8 +31,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 124 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 103 | 小さな不具合 |
+| medium | 123 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 102 | 小さな不具合 |
 
 severity の基準:
 
@@ -511,7 +511,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (124 件)
+## medium (123 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -742,12 +742,6 @@ CheckFileInfo は LastModifiedTime を返さない。PutFile は X-COOL-WOPI-Tim
 場所: [wopi.rs:254](../../../../apps/backend-rs/src/api/wopi.rs#L254)
 
 共有に対する WOPI の識別子は share_<token> だけで、共有の中のどのファイルかを表せない。resolve_target は verify_and_get_inode_uuid(state, share_token, None, None) を query_path=None で呼ぶので、常に共有のルートに解決される。
-
-### PA-82. 共同編集セッションはファイル全体をサイズ上限なしでメモリに載せ、スナップショットのたびに数倍に膨らむ
-
-場所: [editor_collab.rs:149](../../../../apps/backend-rs/src/api/editor_collab.rs#L149)
-
-load_text_content は tokio::fs::read でファイル全体を読み、Vec・String・yrs の doc・saved_text に複製する。build_snapshot は接続ごとに全状態をエンコードし、base64 にし、snapshot_json で serde_json::Value に clone し、さらに to_string する。
 
 ### PA-84. queue_status が writer 接続でキュー全表を走査し、ダッシュボードの SSE が 2 秒ごとに共有 writer (FUSE 書き込み) を止める
 
@@ -1320,7 +1314,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (103 件)
+## low (102 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1345,7 +1339,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-130 | [inode.rs:166](../../../../apps/backend-rs/src/common/inode.rs#L166) | 所有者が chmod u-r (例: chmod 000) すると自分のファイルが FUSE でも Web でも見えなくなり、戻すことも消すこともできない |
 | PA-131 | [file.rs:111](../../../../apps/backend-rs/src/vfs/file.rs#L111) | mknod で作った通常ファイルは blob もインラインパターンも持たず、どう open しても ENOENT |
 | PA-132 | [attr.rs:69](../../../../apps/backend-rs/src/vfs/attr.rs#L69) | カーネルの dentry / 属性キャッシュは全ユーザー共有なので、lookup・getattr の可視性チェックは TTL の間迂回される |
-| PA-133 | [editor_collab.rs:754](../../../../apps/backend-rs/src/api/editor_collab.rs#L754) | WebSocket のアップグレード前に接続を数えるので、ハンドシェイクの途中で切れるとセッションが解放されずに残る |
 | PA-134 | [media_metadata.rs:164](../../../../apps/backend-rs/src/stores/media_metadata.rs#L164) | メディア派生物の upsert が削除済みファイルの blob 行を作り直し、孤児の EXIF・文字起こし・キャプションが永久に残る |
 | PA-135 | [startup_benchmarks.rs:369](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L369) | OCR / 顔ベンチの接続先を DB のエンドポイント表ではなく環境変数から実行時に解決している。署名にも URL が入らない — 実害 (接続先が管理画面の表ではなく env から決まる) は本当。ただし「std::env::var の規約違反」は言い過ぎで、common/env.rs の検査テストは config.rs を許可リストに入れている。 |
 | PA-136 | [startup_benchmarks.rs:1765](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1765) | 一時的に失敗したベンチ結果が「complete」として保存され、再起動をまたいで 7 日間再利用される |

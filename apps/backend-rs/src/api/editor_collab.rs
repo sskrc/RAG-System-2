@@ -234,9 +234,30 @@ pub struct CollabSession {
     inner: Mutex<CollabSessionInner>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CollabManager {
     sessions: RwLock<HashMap<String, Arc<CollabSession>>>,
+    /// How long a session with nobody in it is kept ([`SESSION_GRACE`]; a
+    /// field so the tests do not wait two minutes).
+    grace: Duration,
+}
+
+impl Default for CollabManager {
+    fn default() -> Self {
+        Self {
+            sessions: RwLock::default(),
+            grace: SESSION_GRACE,
+        }
+    }
+}
+
+/// The largest file a collaborative session is opened for (PA-82). The whole
+/// text lives in the Y.Doc, in `saved_text`, and in every snapshot (base64,
+/// then JSON), so a big file costs several times its size per connection. The
+/// preview only opens text up to 8 MiB for editing (previewText.ts), which is
+/// the default here too.
+fn collab_max_bytes() -> u64 {
+    crate::common::env::env_positive_u64("FS_EDITOR_COLLAB_MAX_BYTES", 8 * 1024 * 1024)
 }
 
 impl CollabManager {
@@ -260,6 +281,14 @@ impl CollabManager {
             return Err("File not found in any storage pool".to_string());
         };
 
+        let max_bytes = collab_max_bytes();
+        if inode.size > max_bytes {
+            return Err(format!(
+                "File is too large for collaborative editing ({} bytes, limit {max_bytes})",
+                inode.size
+            ));
+        }
+
         let bytes = tokio::fs::read(&read_path)
             .await
             .map_err(|err| format!("Failed to read file contents: {}", err))?;
@@ -267,7 +296,10 @@ impl CollabManager {
         editor_text_from_bytes(&bytes)
     }
 
-    async fn ensure_session(
+    /// The file's session, made from the file when there is none. Nobody is
+    /// counted in it yet: a client joins with `connect_and_snapshot` once its
+    /// socket is up (PA-133).
+    pub async fn open_session(
         self: &Arc<Self>,
         state: &Arc<ApiState>,
         file_uuid: &str,
@@ -284,25 +316,32 @@ impl CollabManager {
             return Ok(existing);
         }
         sessions.insert(file_uuid.to_string(), session.clone());
+        drop(sessions);
+        // A session nobody ends up joining (the upgrade failed, the tab was
+        // closed mid-handshake) goes the way an abandoned one does.
+        self.schedule_idle_cleanup(file_uuid.to_string(), session.clone(), 0);
         Ok(session)
     }
 
-    pub async fn connect(
-        self: &Arc<Self>,
-        state: &Arc<ApiState>,
-        file_uuid: &str,
-        client_id: &str,
-    ) -> Result<
-        (
-            Arc<CollabSession>,
-            CollabSnapshot,
-            broadcast::Receiver<CollabBroadcastEvent>,
-        ),
-        String,
-    > {
-        let session = self.ensure_session(state, file_uuid).await?;
-        let (snapshot, receiver) = session.connect_and_snapshot(client_id).await;
-        Ok((session, snapshot, receiver))
+    /// Drops `session` after the grace period if it is still the file's
+    /// session, still empty, and nobody came or went since `generation`.
+    fn schedule_idle_cleanup(self: &Arc<Self>, file_uuid: String, session: Arc<CollabSession>, generation: u64) {
+        let manager = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(manager.grace).await;
+            let mut sessions = manager.sessions.write().await;
+            let Some(current) = sessions.get(&file_uuid) else {
+                return;
+            };
+            if !Arc::ptr_eq(current, &session) {
+                return;
+            }
+            let inner = session.inner.lock().await;
+            if inner.active_clients.is_empty() && inner.generation == generation {
+                drop(inner);
+                sessions.remove(&file_uuid);
+            }
+        });
     }
 
     pub async fn existing_session(&self, file_uuid: &str) -> Option<Arc<CollabSession>> {
@@ -355,23 +394,7 @@ impl CollabManager {
 
         // Last client left: keep the session around for a grace period so a
         // reload or brief disconnect does not lose unsaved edits.
-        let manager = self.clone();
-        let file_uuid = file_uuid.to_string();
-        tokio::spawn(async move {
-            tokio::time::sleep(SESSION_GRACE).await;
-            let mut sessions = manager.sessions.write().await;
-            let Some(current) = sessions.get(&file_uuid) else {
-                return;
-            };
-            if !Arc::ptr_eq(current, &session) {
-                return;
-            }
-            let inner = session.inner.lock().await;
-            if inner.active_clients.is_empty() && inner.generation == generation {
-                drop(inner);
-                sessions.remove(&file_uuid);
-            }
-        });
+        self.schedule_idle_cleanup(file_uuid.to_string(), session, generation);
     }
 }
 
@@ -748,15 +771,22 @@ fn craft_awareness_removal(update_b64: &str) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(out))
 }
 
-fn snapshot_json(snapshot: &CollabSnapshot) -> serde_json::Value {
-    serde_json::json!({
-        "type": "snapshot",
-        "session_id": snapshot.session_id,
-        "update": snapshot.update,
-        "state_vector": snapshot.state_vector,
-        "awareness": snapshot.awareness,
-        "dirty": snapshot.dirty,
-    })
+/// `{"type": "snapshot", ...snapshot}`, serialized straight from the snapshot.
+/// Building a `serde_json::Value` first copied the whole base64 document once
+/// more per connection (PA-82).
+#[derive(Serialize)]
+struct SnapshotMessage<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(flatten)]
+    snapshot: &'a CollabSnapshot,
+}
+
+fn snapshot_json(snapshot: &CollabSnapshot) -> SnapshotMessage<'_> {
+    SnapshotMessage {
+        kind: "snapshot",
+        snapshot,
+    }
 }
 
 fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
@@ -880,6 +910,10 @@ async fn handle_editor_socket(
         .await;
 }
 
+/// Close code for "this file cannot have a collaborative session" (too large,
+/// not UTF-8, not text). The client stops reconnecting on it (collabSession.ts).
+const COLLAB_REFUSED_CLOSE_CODE: u16 = 4400;
+
 /// Upper bound for a single collab WebSocket message / frame (16 MiB).
 const EDITOR_WS_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -905,13 +939,38 @@ pub async fn websocket_events(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
-    let (session, snapshot, receiver) = match state
-        .editor_collab
-        .connect(&state, &file_uuid, client_id)
-        .await
-    {
-        Ok(v) => v,
-        Err(err) => return (StatusCode::BAD_REQUEST, err).into_response(),
+    // Opened before the upgrade, so a file that cannot have a session (too
+    // large, not UTF-8) is refused with a status. The client is counted only
+    // once the socket is up: counted here, a handshake that never completed
+    // left a client that never disconnected, and the session never went
+    // (PA-133).
+    let session = match state.editor_collab.open_session(&state, &file_uuid).await {
+        Ok(session) => session,
+        Err(err) => {
+            // A browser cannot read the status of a refused upgrade, so a 400
+            // here meant a reconnect every 15 s for as long as the file was
+            // open. Upgrading to say why, with a close code of our own, lets
+            // the client stop and edit without a session (PA-82).
+            return ws
+                .on_upgrade(move |mut socket| async move {
+                    let _ = socket.send(Message::Text(error_json(err.clone()))).await;
+                    let mut reason = String::new();
+                    for ch in err.chars() {
+                        // A close reason is at most 123 bytes.
+                        if reason.len() + ch.len_utf8() > 120 {
+                            break;
+                        }
+                        reason.push(ch);
+                    }
+                    let _ = socket
+                        .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                            code: COLLAB_REFUSED_CLOSE_CODE,
+                            reason: reason.into(),
+                        })))
+                        .await;
+                })
+                .into_response();
+        }
     };
 
     let client_id = client_id.to_string();
@@ -919,10 +978,10 @@ pub async fn websocket_events(
     // client from forcing a multi-hundred-MB frame into memory.
     ws.max_message_size(EDITOR_WS_MAX_MESSAGE_BYTES)
         .max_frame_size(EDITOR_WS_MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| {
-            handle_editor_socket(
-                socket, state, session, file_uuid, client_id, snapshot, receiver,
-            )
+        .on_upgrade(move |socket| async move {
+            let (snapshot, receiver) = session.connect_and_snapshot(&client_id).await;
+            handle_editor_socket(socket, state, session, file_uuid, client_id, snapshot, receiver)
+                .await
         })
         .into_response()
 }
@@ -1187,6 +1246,27 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
+    /// PA-133: a session made for a handshake that never completed is dropped
+    /// after the grace, like an abandoned one; one somebody joined is kept.
+    #[tokio::test]
+    async fn a_session_nobody_joins_is_dropped_after_the_grace() {
+        let manager = Arc::new(CollabManager {
+            grace: Duration::from_millis(30),
+            ..CollabManager::default()
+        });
+        for uuid in ["never-joined", "joined"] {
+            let session = Arc::new(CollabSession::new(EditorText::from_file("x")));
+            manager.sessions.write().await.insert(uuid.to_string(), session.clone());
+            manager.schedule_idle_cleanup(uuid.to_string(), session, 0);
+        }
+        let joined = manager.existing_session("joined").await.unwrap();
+        let (_snapshot, _rx) = joined.connect_and_snapshot("c1").await;
+
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(manager.existing_session("never-joined").await.is_none());
+        assert!(manager.existing_session("joined").await.is_some());
+    }
+
     /// A returning client tells a reconnect (same session, merge) from a new
     /// session built from the file (different items, must not merge) by this.
     #[tokio::test]
@@ -1199,7 +1279,10 @@ mod tests {
         let rebuilt = CollabSession::new(EditorText::from_file("hello"));
         let (c, _rx3) = rebuilt.connect_and_snapshot("c1").await;
         assert_ne!(c.session_id, a.session_id);
-        assert_eq!(snapshot_json(&c)["session_id"], c.session_id);
+        let message = serde_json::to_value(snapshot_json(&c)).unwrap();
+        assert_eq!(message["type"], "snapshot");
+        assert_eq!(message["session_id"], c.session_id);
+        assert_eq!(message["update"], c.update);
     }
 
     #[tokio::test]

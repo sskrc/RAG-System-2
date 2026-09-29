@@ -287,6 +287,7 @@
         "classicView": "従来",
         "collabConnecting": "接続中…",
         "collabReconnecting": "再接続中…",
+        "collabUnavailable": "このファイルは共同編集できないため、ひとりで編集しています (保存はふつうにできます)",
         "collabBindRefused": "この文書は共同編集で正しく扱えないため、読み取り専用で開いています",
         "media": {
             "previewBadge": "プレビュー",

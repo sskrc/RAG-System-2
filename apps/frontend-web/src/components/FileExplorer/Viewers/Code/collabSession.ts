@@ -79,7 +79,15 @@ export const adoptServerDocument = (doc: Y.Doc, text: Y.Text, serverUpdate: Uint
     }, RESET_ORIGIN);
 };
 
-export type CollabStatus = 'connecting' | 'connected' | 'offline';
+/**
+ * `refused`: the server will not open a session for this file (too large,
+ * not UTF-8, not text - close code 4400). No reconnecting; the editor edits
+ * on its own and saves through the plain PUT (PA-82).
+ */
+export type CollabStatus = 'connecting' | 'connected' | 'offline' | 'refused';
+
+/** editor_collab.rs `COLLAB_REFUSED_CLOSE_CODE`. */
+const COLLAB_REFUSED_CLOSE_CODE = 4400;
 export type CollabContentSource = 'initial' | 'local' | 'remote';
 
 export interface EditorCursorSnapshot {
@@ -376,9 +384,13 @@ export class CollabSession {
             }
         };
 
-        socket.onclose = () => {
+        socket.onclose = (event) => {
             if (this.socket !== socket || this.destroyed) return;
             this.socket = null;
+            if (event.code === COLLAB_REFUSED_CLOSE_CODE) {
+                this.setStatus('refused');
+                return;
+            }
             this.setStatus('offline');
             this.scheduleReconnect();
         };
@@ -578,6 +590,7 @@ export const acquireCollabSession = (fileUuid: string): CollabSession => {
  */
 export const saveCollabDocument = async (fileUuid: string): Promise<boolean> => {
     const session = sessions.get(fileUuid);
-    if (!session) return false;
+    // A refused file has no server session to save; the caller's PUT does it.
+    if (!session || session.getStatus() === 'refused') return false;
     return session.save();
 };

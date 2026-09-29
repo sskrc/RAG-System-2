@@ -121,3 +121,21 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 
 - vitest 67 ファイル / 980 件 (足したもの: 同じファイルには位置と再生状態が渡る・次のファイルと uuid の無い引き継ぎには渡らない・書くときに uuid が付く。どれも登録表の propsMapper が返すものを見る)。tsc・eslint のエラー 0。
 - 直したのは引き継ぎの受け渡し (propsMapper) だけなので、確かめたのもその出力まで。実画面の前後送りは見ていない。
+
+## PA-82 (medium)・PA-133 (low): 共同編集のセッションに大きさの上限が無く、接続を upgrade の前に数えていた
+
+PA-82: セッションはファイル全体を Y.Doc・`saved_text`・スナップショット (base64 → JSON) に持つので、大きいファイルは接続ごとに何倍にも膨らむ。PA-133: 接続を WebSocket の upgrade の前に数えていたので、ハンドシェイクの途中で切れると、抜けない接続とセッションが残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 設定表に `FS_EDITOR_COLLAB_MAX_BYTES` (既定 8,388,608 = プレビューで編集できる上限と同じ) を足し、inode の大きさがそれを超えるファイルにはセッションを作らない | `api/editor_collab.rs`、`async-setup.sh`、`docs/settings-reference.toml` |
+| セッションを断るときは、upgrade してから理由を error で送り、close コード 4400 で閉じる。ブラウザは断られた upgrade の HTTP の状態を読めないので、400 のままだと 15 秒ごとに繋ぎ直し続けていた | `api/editor_collab.rs` |
+| クライアントは 4400 で `refused` になって繋ぎ直しをやめ、「共同編集できないため、ひとりで編集しています」を出す。`saveCollabDocument` は `refused` のとき false を返し、呼び出し側の PUT で保存する | `Viewers/Code/collabSession.ts`、`CollaborativeMonacoEditor.tsx`、`locales/*/translation.json` |
+| スナップショットの送信は、`serde_json::Value` を組み立てずに借用の型 (`SnapshotMessage`、`#[serde(flatten)]`) から直接直列化する。base64 の文書の複製が 1 回減る | `api/editor_collab.rs` |
+| upgrade の前はセッションを開くだけ (`open_session`) にして、接続として数える (`connect_and_snapshot`) のは socket ができてから。新しく作ったセッションには、誰も入らなければ猶予の後に消す後片付けを付ける (`schedule_idle_cleanup`。最後の接続が抜けたときと同じ処理) | `api/editor_collab.rs` |
+
+### 確認
+
+- `cargo test --lib` 578 件 (足したもの: 誰も入らないセッションは猶予の後に消え、入ったものは残る。スナップショットの JSON が `type` 付きで同じ形)。clippy 0 件。設定表の検査 (`scripts/check-settings-registry.sh`) も通る。
+- vitest 68 ファイル / 982 件 (足したもの: 4400 で `refused` になり、60 秒待っても繋ぎ直さず、保存は PUT に回る・ふつうの close では繋ぎ直す)。tsc・eslint のエラー 0。
+- dev の実機 (release ビルドを入れて再起動): FUSE で 9 MiB と 6 バイトのファイルを置き、node の WebSocket で繋いだ。9 MiB は「File is too large for collaborative editing (9437184 bytes, limit 8388608)」の error と close 4400、6 バイトはふつうのスナップショット。確かめたあとフォルダは消した。既定の上限はプレビューで編集できる上限と同じなので、画面から開く分では断りに当たらない (設定で下げたときと、エディタ以外の送り手のため)。

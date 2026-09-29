@@ -284,6 +284,7 @@
         "classicView": "Classic",
         "collabConnecting": "Connecting…",
         "collabReconnecting": "Reconnecting…",
+        "collabUnavailable": "This file cannot be edited collaboratively, so you are editing it on your own (saving works as usual)",
         "collabBindRefused": "This document cannot be edited collaboratively without corrupting it, so it is open read-only",
         "media": {
             "previewBadge": "Preview",

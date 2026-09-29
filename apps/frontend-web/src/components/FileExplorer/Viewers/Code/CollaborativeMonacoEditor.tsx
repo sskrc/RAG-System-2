@@ -549,11 +549,13 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         emitChange(val || '', 'local');
     }, [emitChange]);
 
-    const statusLabel = !readOnly && status !== 'connected'
-        ? (status === 'connecting' && !isReady
-            ? t('preview.collabConnecting', '接続中…')
-            : t('preview.collabReconnecting', '再接続中…'))
-        : null;
+    const statusLabel = readOnly || status === 'connected'
+        ? null
+        : status === 'refused'
+            ? t('preview.collabUnavailable')
+            : (status === 'connecting' && !isReady
+                ? t('preview.collabConnecting', '接続中…')
+                : t('preview.collabReconnecting', '再接続中…'));
 
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%' }}>

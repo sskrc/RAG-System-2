@@ -338,6 +338,9 @@
 ## Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
 #FS_COLLABORA_ACCEPT_INVALID_CERTS = "false"
 
+## テキストの共同編集で開けるファイルの上限バイト数 (超えるファイルには共同編集のセッションを作らない。プレビューで編集できるのも 8 MiB まで)
+#FS_EDITOR_COLLAB_MAX_BYTES = "8388608"
+
 ## Collabora からの WOPI コールバックURL
 #FS_WOPI_CALLBACK_URL = "http://host.docker.internal:${APP_SERVICE_PORT}"
 
