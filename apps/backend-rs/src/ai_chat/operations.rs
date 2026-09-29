@@ -358,9 +358,16 @@ pub(super) async fn execute_move_file(
     if inode_arc.id == ROOT_INODE {
         return Err("cannot move root".to_string());
     }
-    if !check_writable(state, &inode_arc, uid) {
-        return Err("forbidden".to_string());
-    }
+    // Moving takes the name out of the old parent: its Write and sticky bit,
+    // the same as the Web move (PA-307). This used to check the item's own
+    // Write and the destination only.
+    let source_parent = state
+        .metadata
+        .get_inode(inode_arc.parent_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "parent not found".to_string())?;
+    crate::api::util::authorize_unlink(state, &source_parent, &inode_arc, uid, false)
+        .map_err(|(_, message)| message)?;
     let inode = (*inode_arc).clone();
     let destination = resolve_move_destination(state, uid, &inode, args).await?;
     let dest_parent_ino = destination.parent.id;

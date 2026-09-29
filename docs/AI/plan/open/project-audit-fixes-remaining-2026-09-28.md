@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 262 件 (critical 0 / high 39 / medium 121 / low 102)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 260 件 (critical 0 / high 39 / medium 119 / low 102)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -56,7 +56,7 @@
 | --- | --- | --- | --- |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない | 2 (+ 番号なし 2) | 🔶 PA-38 済み |
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
-| 6 | ファイル操作の認可を 1 か所にまとめる | 10 | 🔶 PA-8 済み |
+| 6 | ファイル操作の認可を 1 か所にまとめる | 10 | 🔶 PA-8・PA-42・PA-307 済み |
 | 7 | 写真の人物・グループの認可 | 11 | ⬜ |
 | 8 | 上書きと削除でデータを失わない | 14 | ⬜ |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
@@ -124,8 +124,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 入口 (全部これを使う): delete_file、create_directory と upload の overwrite、WebDAV の DELETE と MOVE、rename_file、batch_move、AI チャットの削除と移動、FUSE の unlink / rmdir / rename。
 
 - [x] ✅ **PA-8** (high・M) `authorize_unlink` を作り、上の入口に入れる。AI チャットの execute_delete_file も親を確かめる (調査の補足)。 **→ 2026-09-29**: `api/util.rs` の `authorize_unlink(state, parent, target, uid, with_contents)` (対象が見える・親の Write・sticky は親か対象の所有者か管理者・with_contents なら配下の全部について同じことを消す前に確かめる)。Web の削除・mkdir の上書き・アップロードの上書き (通常・分割・公開共有)・WebDAV の DELETE と COPY / MOVE の上書き・AI チャットの削除に入れた。rename / batch_move / AI の移動は PA-42・PA-307、FUSE は PA-67 ([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
-- [ ] **PA-42** (medium・S) rename_file と batch_move_files (移動元の親) も `authorize_unlink` を通す。rename は対象ではなく親の Write を要求する。
-- [ ] **PA-307** (medium・S) AI チャットの execute_move_file も `authorize_unlink` を通す (移動元の親の Write と sticky)。PA-42 と同じ直し方で、同じ PR にする。
+- [x] ✅ **PA-42** (medium・S) rename_file と batch_move_files (移動元の親) も `authorize_unlink` を通す。rename は対象ではなく親の Write を要求する。 **→ 2026-09-29**: rename_file と batch_move_files は、対象自身の Write ではなく、元の親への `authorize_unlink(…, false)` (親の Write と sticky、対象が見えること) を求める。([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
+- [x] ✅ **PA-307** (medium・S) AI チャットの execute_move_file も `authorize_unlink` を通す (移動元の親の Write と sticky)。PA-42 と同じ直し方で、同じ PR にする。 **→ 2026-09-29**: AI チャットの execute_move_file も同じ (PA-42 と同じコミット)。([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
 - [ ] **PA-67** (medium・S) ディレクトリでは ACL の Read を Execute とみなす (Inode::check_acl に 1 条件)。FUSE の名前を外す系も `authorize_unlink` を使う。
 - [ ] **PA-132** (low・S) ユーザーによって可視性が分かれる inode は、entry / attr の TTL を 0 で返す。
 - [ ] **PA-6** (high・M) 再帰 ACL での所有者の書き換えは、値が実際に変わるときだけにし、配下へ広げるのは明示フラグがあるときだけにする。非管理者の再帰は、配下ごとに `can_change_acl` を確かめる。フロントは所有者欄が変わったときだけ owner を送る。

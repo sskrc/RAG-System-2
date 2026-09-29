@@ -18,3 +18,17 @@ Web の削除は「親に書き込めるか」しか見ず、対象が見える�
 
 - `cargo test --lib` 591 件 (足したもの 3 件: 共用フォルダの中の他人の非公開フォルダは消せず (404)、持ち主は消せる・sticky なディレクトリでは親か対象の所有者か root だけ・自分のフォルダでも見えない他人のファイルが入っていれば中身ごとは消せず、移動・改名 (中身を見ない) はできる)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa8/sub/a.txt` を作り、`DELETE /api/fs/fs/files/<ino>` で 200、中身ごと消えた (今までの削除が壊れていないこと)。無認証の dev は操作者が管理者なので、断る側は単体テストで見ている。
+
+## PA-42 (medium)・PA-307 (medium): 移動・改名が、元の親ディレクトリの書き込み権限と sticky bit を確認しない
+
+Web の rename と batch_move、AI チャットの移動は、対象自身の Write (と移動先) しか見ていなかった。元の親に書き込めないユーザーでも、ファイルに Write を渡されていれば、そのフォルダから持ち出せた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| rename は、対象ではなく親への `authorize_unlink(parent, target, uid, false)` (親の Write と sticky、対象が見えること) を求める。移動と同じく中身は見ない | `api/files.rs` の `rename_file` |
+| batch_move は項目ごとに、元の親への `authorize_unlink` を通らなければ飛ばす (今までどおり、飛ばした分は `moved_count` に入らない) | `api/files.rs` の `batch_move_files` |
+| AI チャットの移動も同じ | `ai_chat/operations.rs` の `execute_move_file` |
+
+### 確認
+
+- `cargo test --lib` 594 件 (足したもの 2 件: 1001 のフォルダ (1002 は読めるが書けない) の中の、1002 に Write を渡したファイルを、1002 は改名できず (403) 持ち出せない (moved_count 0)。持ち主の 1001 は改名できる)。clippy 0 件。
