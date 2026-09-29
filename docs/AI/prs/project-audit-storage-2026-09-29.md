@@ -90,3 +90,18 @@ CheckFileInfo は `LastModifiedTime` を返さず、PutFile は `X-COOL-WOPI-Tim
 
 - `cargo test --lib` 627 件 (足したもの 1 件: repo と clone に同じファイルのハードリンクがあるとき、repo を消しても clone の名前と blob は残り、最後の名前を消すと inode と blob も消える)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa7/repo/object` を作って `ln` で `/_pa7/clone/object` を足し (nlink 2)、`DELETE /api/fs/fs/files/<repo の ino>` で 200。repo は消え、clone/object は中身もそのままで nlink 1。確かめたあとフォルダは消した。
+
+## PA-26 (high): ハードリンクの片方を消すと、残っているファイルの写真資産 (アルバム・顔の手動の割り当て) が消える
+
+FUSE の unlink (と PA-7 からの Web の削除) は、ほかの名前が残るときは `FileDeleted { file_uuid: None }` を送る (中身はまだあるという合図)。rag_event_worker と thumbnail_worker は uuid が Some のときだけ掃除するのに、photo_event_worker は一律に Delete(ino) にしていた。photo_assets は ino が鍵なので、残っている名前と共有の資産行が消え、顔・アルバム・類似グループの行もカスケードで消えた。次の起動時のスキャンで新規として作り直されるので、アルバムと手動の顔の作業は戻らなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| uuid の無い FileDeleted は Upsert にする (残った名前へ virtual_path を付け直す) | `workers/photo_event_worker.rs` |
+| Delete を実行する前に inode がまだあるかを見て、あれば Upsert にする (デバウンスの間に名前が戻った場合も) | `workers/photo_event_worker.rs` |
+| テスト用に、同じ store をワーカーが取る `Send + Sync` の形でも返す `test_state_for_workers` | `api/test_support.rs` |
+
+### 確認
+
+- `cargo test --lib` 628 件 (足したもの 1 件: もう 1 つの名前が残るあいだの Delete では写真資産が残り、inode が無くなってからの Delete で消える)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa26/2024/a.jpg` (benchmarks/OCR.jpg の写し) を作ると資産 2845 ができ、`ln` で `/_pa26/album/a.jpg` を足して元の名前を消すと、資産は消えずにパスが `/_pa26/album/a.jpg` に変わった。最後の名前を消すと資産も消えた。確かめたあとフォルダは消した。

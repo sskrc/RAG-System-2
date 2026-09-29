@@ -96,10 +96,19 @@ pub async fn start_photo_event_worker(
                         break;
                     }
                 }
-                FsEvent::FileDeleted { ino, .. } => {
+                FsEvent::FileDeleted { ino, file_uuid, .. } => {
+                    // No uuid: another hard link keeps the inode and its
+                    // content, so the asset stays and only follows its
+                    // remaining name. Deleting it took its albums and manual
+                    // face work with it (PA-26).
+                    let item = if file_uuid.is_some() {
+                        PhotoWorkItem::Delete(ino)
+                    } else {
+                        PhotoWorkItem::Upsert(ino)
+                    };
                     // Not an `if` alone in the arm: clippy would fold it into a
                     // match guard, and a guard that sends is easy to misread.
-                    let sent = queue_tx.send(PhotoWorkItem::Delete(ino)).await;
+                    let sent = queue_tx.send(item).await;
                     if sent.is_err() {
                         break;
                     }
@@ -240,6 +249,15 @@ async fn run_photo_work_item(
     ino: u64,
     kind: PhotoWorkKind,
 ) {
+    // A delete whose inode is still there (a hard link survived, or the name
+    // came back before the debounce ran out) keeps the asset and follows the
+    // name that is left (PA-26).
+    let kind = match kind {
+        PhotoWorkKind::Delete if matches!(metadata.get_inode(ino), Ok(Some(_))) => {
+            PhotoWorkKind::Upsert
+        }
+        kind => kind,
+    };
     match kind {
         PhotoWorkKind::Upsert => {
             if let Err(e) = handle_photo_file_event(
@@ -484,5 +502,50 @@ fn photo_asset_deleted_event(asset: &PhotoAsset) -> PhotoEvent {
         file_uuid: asset.file_uuid.clone(),
         virtual_path: asset.virtual_path.clone(),
         media_type: asset.media_type.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::{seed_photo_asset, test_state_for_workers};
+
+    async fn run(
+        state: &crate::api::ApiState,
+        metadata: &Arc<dyn MetadataStore + Send + Sync>,
+        ino: u64,
+        kind: PhotoWorkKind,
+    ) {
+        run_photo_work_item(
+            metadata,
+            &state.storage,
+            &state.media_metadata_store,
+            &state.config_store,
+            &state.photo_store,
+            &state.task_queue,
+            &state.event_tx,
+            ino,
+            kind,
+        )
+        .await;
+    }
+
+    /// PA-26: a delete while another hard link keeps the inode leaves the
+    /// photo asset (its albums and face work) in place; once the inode is
+    /// gone, the asset goes.
+    #[tokio::test]
+    async fn a_surviving_hard_link_keeps_the_photo_asset() {
+        let (state, metadata) = test_state_for_workers();
+        seed_photo_asset(&state, 10, "a.jpg", "image", None);
+        state.metadata.link_child(1, "album-a.jpg", 10).unwrap();
+        state.metadata.unlink_child(1, "a.jpg").unwrap();
+
+        run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
+        assert_eq!(state.photo_store.list_assets_by_ino(10).unwrap().len(), 1);
+
+        state.metadata.unlink_child(1, "album-a.jpg").unwrap();
+        state.metadata.remove_inode(10).unwrap();
+        run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
+        assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty());
     }
 }

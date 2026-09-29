@@ -24,6 +24,16 @@ pub(crate) fn test_state() -> Arc<ApiState> {
     state_over(db, metadata)
 }
 
+/// `test_state`, plus the same store as the `Send + Sync` handle the
+/// background workers take.
+pub(crate) fn test_state_for_workers() -> (Arc<ApiState>, Arc<dyn MetadataStore + Send + Sync>) {
+    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+    let sqlite =
+        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+    let worker_metadata: Arc<dyn MetadataStore + Send + Sync> = sqlite.clone();
+    (state_over(db, sqlite), worker_metadata)
+}
+
 /// `test_state` with the SQLite store behind the production routing store
 /// and object backend. For tests that create directories: the bare SQLite
 /// store does not implement `create_directory` (the backend does).

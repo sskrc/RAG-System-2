@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 32 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 31 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 104 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 99 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (32 件)
+## high (31 件)
 
 ### PA-10. MOVE/COPY で Destination が Source の祖先だと、上書き削除で Source ごとツリー全体が消える
 
@@ -235,14 +235,6 @@ apply_index_result は、結果に顔データがあるかどうかを見ずに�
 (同じ問題を [photo_index_worker.rs:1323](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1323) の側からも確認した: 子タスクの最終失敗やスキップが、既存の顔・手動割り当て・埋め込み・pHash を空で上書きする)
 
 **補足 (再検証)**: 引き金は子タスクの失敗だけではない。顔検出を設定で切ると clip の子しか作られず (photo_index_worker.rs:1403)、結果の faces は空のまま適用される。そのため、顔検出を OFF にした後で回転や上書きによる再索引が走るたびに、それまでの顔行と手動の人物割り当てが消える。写真機能や AI 処理を OFF にしたときの skipped の結果 (build_skipped_result) も、同じ apply_index_result で空を適用する。
-
-### PA-26. ハードリンクの片方を消すと、残っているファイルの写真資産 (アルバム所属・顔の手動割り当て) が削除される
-
-場所: [photo_event_worker.rs:259](../../../../apps/backend-rs/src/workers/photo_event_worker.rs#L259)
-
-VFS は、他のリンクが残る unlink (および上書き rename) でも FileDeleted{ino, file_uuid: None} を送る。file_uuid=None は「中身はまだ存在する」という合図で、rag_event_worker と thumbnail_worker は file_uuid が Some のときだけ掃除する。ところが photo_event_worker はこの値を見ずに、FileDeleted を一律 Delete(ino) にする。photo_assets は ino がキーなので、残っているリンクと共有している資産行がそのまま DELETE され、photo_asset_faces・photo_album_items・photo_similarity_items がカスケードで消える。AssetDeleted を受けた photo_search_index_worker は FTS 行と Qdrant の点も消す。資産が再作成されるのは次回起動時のスキャンで、そのときには新規扱いになり、アルバム所属や手動の顔作業は戻らない。
-
-**起きること**: FUSE マウント上で `ln 2024/a.jpg album/a.jpg` → `rm 2024/a.jpg` とする。あるいは rsync --link-dest の世代バックアップで古い世代ディレクトリを消す。unlink は other_links_remain=true なので inode を残したまま FileDeleted(file_uuid=None) を送り、photo_event_worker が delete_assets_by_ino を実行する。album/a.jpg は存在しているのに Photo Explorer から消え、アルバムから外れ、人物の手動割り当ても失われる。
 
 ### PA-28. create / mknod が get_inode(...).unwrap().unwrap() を呼ぶため、fs バックエンドでは FUSE/SMB でファイルを作るたびにプロセス全体が panic で落ちる
 
