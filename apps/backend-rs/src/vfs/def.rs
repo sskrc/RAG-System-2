@@ -418,6 +418,23 @@ impl VirtualFS {
                 .unwrap_or(false)
     }
 
+    /// [`Inode::can_change_acl`] for a FUSE caller (root counts as admin).
+    pub fn can_change_acl(&self, inode: &Inode, uid: u32) -> bool {
+        let is_admin = uid == 0 || self.is_admin_uid(uid);
+        is_admin
+            || inode.owner_uid == uid
+            || self.check_acl(inode, uid, crate::common::inode::Permission::Admin)
+    }
+
+    /// Who may set or remove an attribute other than the ACL: root, an admin,
+    /// the owner, or someone with Write (PA-27).
+    pub fn can_change_xattrs(&self, inode: &Inode, uid: u32) -> bool {
+        uid == 0
+            || self.is_admin_uid(uid)
+            || inode.owner_uid == uid
+            || self.check_acl(inode, uid, crate::common::inode::Permission::Write)
+    }
+
     pub fn check_acl(
         &self,
         inode: &Inode,
@@ -611,6 +628,52 @@ mod tests {
 
         assert!(vfs.is_visible(&inode, 1001, 1001)); // Has Read
         assert!(!vfs.is_visible(&inode, 1002, 1002)); // No Read
+    }
+
+    /// PA-27: removexattr("system.acl") asked nothing, so anyone who could see
+    /// a directory could wipe its ACL. The FUSE side now asks the same three
+    /// as setxattr and the Web: admin, owner, or ACL Admin.
+    #[test]
+    fn only_an_admin_the_owner_or_acl_admin_may_change_an_acl() {
+        let (vfs, _root) = create_test_vfs();
+        let mut acl = HashMap::new();
+        acl.insert("1002".to_string(), vec![Permission::Read]);
+        acl.insert("1003".to_string(), vec![Permission::Read, Permission::Admin]);
+        let inode = create_test_inode(1001, Some(acl));
+
+        assert!(vfs.can_change_acl(&inode, 1001), "owner");
+        assert!(vfs.can_change_acl(&inode, 1003), "ACL Admin");
+        assert!(vfs.can_change_acl(&inode, 0), "root");
+        assert!(!vfs.can_change_acl(&inode, 1002), "someone who can only read");
+    }
+
+    /// user.* and WebDAV dead properties are the file's metadata: the owner or
+    /// someone with Write, not anyone who can read (PA-27).
+    #[test]
+    fn other_attributes_need_the_owner_or_write() {
+        let (vfs, _root) = create_test_vfs();
+        let mut acl = HashMap::new();
+        acl.insert("1002".to_string(), vec![Permission::Read]);
+        acl.insert("1003".to_string(), vec![Permission::Read, Permission::Write]);
+        let inode = create_test_inode(1001, Some(acl));
+
+        assert!(vfs.can_change_xattrs(&inode, 1001));
+        assert!(vfs.can_change_xattrs(&inode, 1003));
+        assert!(!vfs.can_change_xattrs(&inode, 1002));
+    }
+
+    /// PA-68: the owner may not give a file to another uid; it may move it to
+    /// one of its own groups. Root and admins may do either.
+    #[test]
+    fn the_owner_may_change_the_group_not_the_owner() {
+        let inode = create_test_inode(1001, None);
+        let member_of = |gid: u32| gid == 2000;
+        assert!(!inode.can_change_owner(1001, false, Some(1002), None, member_of), "give away");
+        assert!(inode.can_change_owner(1001, false, Some(1001), None, member_of), "chown to itself");
+        assert!(inode.can_change_owner(1001, false, None, Some(2000), member_of), "to its own group");
+        assert!(!inode.can_change_owner(1001, false, None, Some(3000), member_of), "to a group it is not in");
+        assert!(!inode.can_change_owner(1002, false, None, Some(2000), |_| true), "not the owner");
+        assert!(inode.can_change_owner(1002, true, Some(1002), Some(3000), |_| false), "admin");
     }
 
     #[test]

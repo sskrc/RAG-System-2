@@ -32,3 +32,20 @@ Web の rename と batch_move、AI チャットの移動は、対象自身の Wr
 ### 確認
 
 - `cargo test --lib` 594 件 (足したもの 2 件: 1001 のフォルダ (1002 は読めるが書けない) の中の、1002 に Write を渡したファイルを、1002 は改名できず (403) 持ち出せない (moved_count 0)。持ち主の 1001 は改名できる)。clippy 0 件。
+
+## PA-27 (high)・PA-68 (medium): FUSE の removexattr("system.acl") に権限の確認が無く、所有者が chown で任意の uid に譲れる
+
+PA-27: FUSE の `removexattr` は呼び出し元を見ておらず (引数が `_req` だった)、見えるだけのユーザーが他人の (ルートを含む) ACL を消せた。ACL 以外の属性 (user.* と WebDAV の dead property) の set / remove も確かめていなかった。PA-68: FUSE の chown は所有者なら通したので、所有者が任意の uid にファイルを譲れた (Web API は所有者の変更を管理者に限っている)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 共通の規則 `Inode::can_change_acl` (管理者・所有者・ACL の Admin) と `Inode::can_change_owner` (uid は root と管理者だけ、所有者は自分が属する group にだけ gid を変えられる) | `common/inode.rs` |
+| FUSE の `can_change_acl` (root を管理者として) と `can_change_xattrs` (root・管理者・所有者・Write)。setxattr / removexattr の ACL は前者、それ以外の属性は後者 | `vfs/def.rs`、`vfs/xattr.rs` |
+| FUSE の setattr の uid / gid は `can_change_owner`。group に属するかは `admin_groups::uid_is_member_of` (users の root を足すバグを避けて、group の項目で確かめる) | `vfs/attr.rs`、`common/admin_groups.rs` |
+| Web の update_acl の確認も `can_change_acl` にした (中身は同じ) | `api/files.rs` |
+
+### 確認
+
+- `cargo test --lib` 597 件 (足したもの 3 件: ACL を変えられるのは管理者・所有者・ACL の Admin だけ・ACL 以外の属性は所有者か Write・所有者は別の uid に譲れず、自分の group には移せる)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動) の FUSE で、root がフォルダに `1001: [Read, Execute]` の ACL を付け、uid 1001 で (アカウントの無い uid に setuid した python から) 試した: フォルダの `system.acl` の removexattr は EACCES で ACL は残る・フォルダの `user.x` は EACCES・自分のファイルを root に chown すると EPERM で所有者は 1001 のまま・自分のファイルの `user.x` はできる。直す前はどれも通った。確かめたあとフォルダは消した。
+  - dev は無認証の構成で、操作者の uid 1000 (`FS_NO_AUTH_UID`) は管理者扱いになるので、別の uid で試した。

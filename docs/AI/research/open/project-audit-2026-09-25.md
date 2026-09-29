@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 39 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 119 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 38 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 118 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (39 件)
+## high (38 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -287,16 +287,6 @@ list_similarity_groups は、status が pending (または未指定) のとき�
 VFS は、他のリンクが残る unlink (および上書き rename) でも FileDeleted{ino, file_uuid: None} を送る。file_uuid=None は「中身はまだ存在する」という合図で、rag_event_worker と thumbnail_worker は file_uuid が Some のときだけ掃除する。ところが photo_event_worker はこの値を見ずに、FileDeleted を一律 Delete(ino) にする。photo_assets は ino がキーなので、残っているリンクと共有している資産行がそのまま DELETE され、photo_asset_faces・photo_album_items・photo_similarity_items がカスケードで消える。AssetDeleted を受けた photo_search_index_worker は FTS 行と Qdrant の点も消す。資産が再作成されるのは次回起動時のスキャンで、そのときには新規扱いになり、アルバム所属や手動の顔作業は戻らない。
 
 **起きること**: FUSE マウント上で `ln 2024/a.jpg album/a.jpg` → `rm 2024/a.jpg` とする。あるいは rsync --link-dest の世代バックアップで古い世代ディレクトリを消す。unlink は other_links_remain=true なので inode を残したまま FileDeleted(file_uuid=None) を送り、photo_event_worker が delete_assets_by_ino を実行する。album/a.jpg は存在しているのに Photo Explorer から消え、アルバムから外れ、人物の手動割り当ても失われる。
-
-### PA-27. removexattr("system.acl") に権限チェックが無く、見えるだけのユーザーが他人の ACL (ルート含む) を消去できる
-
-場所: [xattr.rs:202](../../../../apps/backend-rs/src/vfs/xattr.rs#L202)
-
-setxattr("system.acl") は「管理者 / 所有者 / ACL の Admin 権限」を確認してから ACL を書き換えるが、removexattr("system.acl") は req.uid() を一切見ずに inode.acl を Acl::default() に置き換えて保存する。Web API の update_acl (api/files.rs) も同じ 3 条件を要求しており、FUSE の removexattr だけが認可を呼び忘れている。カーネルの xattr_permission は system.* 名前空間を制限せず、DefaultPermissions なしの FUSE では inode_permission も素通しなので、lookup できる (=見える) ユーザーなら誰でもこの経路に到達する。同様に非 ACL の setxattr / removexattr (user.* など、WebDAV の dead property を含む) も書き込み権限を確認していない。
-
-**起きること**: マウントにアクセスできるローカルユーザー bob (AllowOther なので全 uid が到達可能) が、alice から Read だけ共有されたディレクトリに対して `setfattr -x system.acl /mnt/rag/alice/shared` を実行 → alice の共有 ACL (全員分) と inherit フラグが消え、共有先全員がアクセスを失い、以後の新規ファイルも継承しなくなる。`setfattr -x system.acl /mnt/rag` ならルートの "*": [Read, Execute] が消え、自分のファイルを持たないユーザーはルートにすら入れなくなる。祖先ディレクトリのように子孫経由で見えているだけのディレクトリの ACL も同じように消せる。
-
-**補足**: Samba は user.* 属性しか通さないので SMB からは届かない。ホストのローカルアカウントが要る。マウントは DefaultPermissions なし・AllowOther ありなので、カーネル側でも止まらない。
 
 ### PA-28. create / mknod が get_inode(...).unwrap().unwrap() を呼ぶため、fs バックエンドでは FUSE/SMB でファイルを作るたびにプロセス全体が panic で落ちる
 
@@ -499,7 +489,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (119 件)
+## medium (118 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -644,12 +634,6 @@ VirtualFS::rename は、宛先名が既にあると unlink_child + remove_inode_
 場所: [file.rs:760](../../../../apps/backend-rs/src/vfs/file.rs#L760)
 
 unlink / rename / mkdir / rmdir は、親ディレクトリに Write と Execute の両方を要求する。一方 create / mknod / symlink / link は Write しか見ない。
-
-### PA-68. 所有者が FUSE の chown で任意の uid にファイルを譲渡できる (Web API は所有者変更を管理者に限定している)
-
-場所: [attr.rs:243](../../../../apps/backend-rs/src/vfs/attr.rs#L243)
-
-setattr の uid/gid 変更は「root・所有者・管理者」なら通る。そのため所有者は chown で任意の uid / gid に所有権を移せる。
 
 ### PA-69. 開いているファイルを unlink / rename で上書きすると、その後の write と fstat が ENOENT になる (POSIX の「unlink 済みでも開いていれば使える」が壊れる)
 

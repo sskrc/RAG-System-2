@@ -253,6 +253,18 @@ impl VirtualFS {
                 return;
             }
 
+            // The owner may not give the file to another uid, only move it to
+            // one of its own groups; that is for root and admins (PA-68).
+            let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
+            if (uid.is_some() || gid.is_some())
+                && !inode.can_change_owner(req.uid(), is_admin, uid, gid, |gid| {
+                    crate::common::admin_groups::uid_is_member_of(req.uid(), gid)
+                })
+            {
+                reply.error(EPERM);
+                return;
+            }
+
             // Truncate (size 変更) の場合は W 権限が必要
             if size.is_some() {
                 // Check ACL for Write

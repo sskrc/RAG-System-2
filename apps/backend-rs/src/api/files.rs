@@ -2674,15 +2674,10 @@ pub async fn update_acl(
     };
     let inode = (*inode_arc).clone();
 
-    // Check permission: Admin OR Owner OR ACL_admin
+    // Admin, owner or ACL Admin - the rule FUSE's setxattr / removexattr
+    // ask too (PA-27).
     let is_admin = state.is_admin_uid(uid);
-    let has_acl_admin = inode.check_acl(
-        uid,
-        crate::common::inode::Permission::Admin,
-        &state.admin_uids,
-    );
-
-    if !is_admin && inode.owner_uid != uid && !has_acl_admin {
+    if !inode.can_change_acl(uid, is_admin, &state.admin_uids) {
         return (StatusCode::FORBIDDEN, "Permission denied").into_response();
     }
 

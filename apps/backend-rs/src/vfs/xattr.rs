@@ -90,11 +90,7 @@ impl VirtualFS {
 
         // Special handling for ACL
         if name_str == "system.acl" {
-            // Check permission: Admin OR Owner OR ACL_admin
-            let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
-            let has_acl_admin =
-                self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Admin);
-            if !is_admin && inode.owner_uid != req.uid() && !has_acl_admin {
+            if !self.can_change_acl(&inode, req.uid()) {
                 reply.error(libc::EACCES);
                 return;
             }
@@ -159,6 +155,12 @@ impl VirtualFS {
             return;
         }
 
+        // The file's metadata: the owner or someone with Write (PA-27).
+        if !self.can_change_xattrs(&inode, req.uid()) {
+            reply.error(libc::EACCES);
+            return;
+        }
+
         let parent_ino = inode.parent_id;
         inode.xattrs.insert(name_string, value.to_vec());
         if self.metadata.save_inode(Arc::new(inode)).is_err() {
@@ -190,7 +192,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn removexattr(&mut self, _req: &Request, ino: u64, name: &OsStr, reply: ReplyEmpty) {
+    pub fn removexattr(&mut self, req: &Request, ino: u64, name: &OsStr, reply: ReplyEmpty) {
         let name_str = match name.to_str() {
             Some(s) => s,
             None => {
@@ -201,6 +203,12 @@ impl VirtualFS {
 
         if name_str == "system.acl" {
             if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
+                // The same three who may set it (PA-27). Clearing a shared
+                // directory's ACL cut everyone it was shared with off.
+                if !self.can_change_acl(&inode_arc, req.uid()) {
+                    reply.error(libc::EACCES);
+                    return;
+                }
                 let mut inode = (*inode_arc).clone();
                 let parent_id = inode.parent_id;
                 let old_visible = inode.direct_visible_principals();
@@ -239,6 +247,12 @@ impl VirtualFS {
                 return;
             }
         };
+        // Other attributes (user.*, WebDAV dead properties) are the file's
+        // metadata: the owner or someone with Write (PA-27).
+        if !self.can_change_xattrs(&inode_arc, req.uid()) {
+            reply.error(libc::EACCES);
+            return;
+        }
         let mut inode = (*inode_arc).clone();
 
         if inode.xattrs.remove(name_str).is_some() {

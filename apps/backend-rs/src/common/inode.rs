@@ -107,6 +107,43 @@ pub struct Inode {
 }
 
 impl Inode {
+/// Who may change an inode's ACL: an admin, its owner, or someone its ACL
+    /// gives Admin. The Web's `update_acl` and FUSE's `setxattr` /
+    /// `removexattr("system.acl")` all ask this; the FUSE remove did not ask
+    /// anything, so anyone who could see a directory could wipe its ACL (PA-27).
+    pub fn can_change_acl(
+        &self,
+        uid: u32,
+        is_admin: bool,
+        admin_uids: &std::collections::HashSet<u32>,
+    ) -> bool {
+        is_admin || self.owner_uid == uid || self.check_acl(uid, Permission::Admin, admin_uids)
+    }
+
+    /// Who may set `new_uid` / `new_gid` (PA-68): the owner uid changes only by
+    /// an admin; the owner may move the file to a group it belongs to
+    /// (`is_member_of`), as chown(2) allows. FUSE let the owner give a file
+    /// away to any uid, which the Web API never did.
+    pub fn can_change_owner(
+        &self,
+        uid: u32,
+        is_admin: bool,
+        new_uid: Option<u32>,
+        new_gid: Option<u32>,
+        is_member_of: impl Fn(u32) -> bool,
+    ) -> bool {
+        if is_admin {
+            return true;
+        }
+        if new_uid.is_some_and(|new_uid| new_uid != self.owner_uid) {
+            return false;
+        }
+        match new_gid {
+            Some(gid) if gid != self.owner_gid => self.owner_uid == uid && is_member_of(gid),
+            _ => true,
+        }
+    }
+
     pub fn check_acl(
         &self,
         uid: u32,

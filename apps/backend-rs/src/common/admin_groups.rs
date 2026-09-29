@@ -100,6 +100,16 @@ fn confirm_membership(gid: u32, primary_gid: u32, username: &std::ffi::OsStr) ->
         .any(|member: &std::ffi::OsString| member.as_os_str() == username)
 }
 
+/// Whether `uid` belongs to group `gid` (its primary group, or a member of
+/// the group's entry). Confirmed the same way as an admin group, because of
+/// the `users` bug above.
+pub fn uid_is_member_of(uid: u32, gid: u32) -> bool {
+    let Some(user) = users::get_user_by_uid(uid) else {
+        return false;
+    };
+    confirm_membership(gid, user.primary_group_id(), user.name())
+}
+
 /// Process-wide resolver instance (the group list is env-derived and static).
 pub fn resolver() -> &'static GroupAdminResolver {
     static RESOLVER: OnceLock<GroupAdminResolver> = OnceLock::new();
