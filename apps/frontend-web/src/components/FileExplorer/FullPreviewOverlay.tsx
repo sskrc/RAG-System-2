@@ -212,6 +212,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [collabPeerCount, setCollabPeerCount] = useState(1);
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
     const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
+    // "Save and close" (PA-40): closes only once the save went through. A
+    // failed save used to close the preview anyway and throw the edit away.
+    const [closeSave, setCloseSave] = useState<'idle' | 'saving' | 'failed'>('idle');
     const [zipRomSystem, setZipRomSystem] = useState<string | null>(null);
     const [direction, setDirection] = useState(0);
     const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
@@ -556,6 +559,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const handleClose = useCallback(() => {
         if (hideCloseButton) return;
         if (shouldWarnOnUnsaved) {
+            setCloseSave('idle');
             setIsCloseModalOpen(true);
             return;
         }
@@ -603,7 +607,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     useShortcuts(previewScope, {
         'preview.close': () => {
             if (isCloseModalOpen) {
-                setIsCloseModalOpen(false);
+                // Not while a save is running: its result decides whether to close.
+                if (closeSave !== 'saving') setIsCloseModalOpen(false);
                 return;
             }
             // Leaving a fullscreen player shouldn't also close the preview.
@@ -721,7 +726,16 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     const handleSaveAndClose = async () => {
-        if (onSave || customSaveRef.current) await saveCurrentContent();
+        if (closeSave === 'saving') return;
+        if (onSave || customSaveRef.current) {
+            setCloseSave('saving');
+            const saved = await saveCurrentContent().catch(() => false);
+            if (!saved) {
+                setCloseSave('failed');
+                return;
+            }
+        }
+        setCloseSave('idle');
         setIsCloseModalOpen(false);
         onClose();
     };
@@ -1420,9 +1434,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             }}>
             <CloseConfirmModal
                 isOpen={isCloseModalOpen}
-                onClose={() => setIsCloseModalOpen(false)}
+                onClose={() => { setCloseSave('idle'); setIsCloseModalOpen(false); }}
                 onDiscard={handleDiscardAndClose}
                 onSaveAndClose={handleSaveAndClose}
+                saving={closeSave === 'saving'}
+                saveFailed={closeSave === 'failed'}
             />
             {hasPrev ? (
                 <button

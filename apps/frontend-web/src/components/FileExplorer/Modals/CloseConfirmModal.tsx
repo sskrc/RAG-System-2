@@ -9,9 +9,13 @@ interface CloseConfirmModalProps {
     onClose: () => void;
     onDiscard: () => void;
     onSaveAndClose: () => void;
+    /** A save is running: every button waits for it (PA-40). */
+    saving?: boolean;
+    /** The last save failed; the preview stayed open. */
+    saveFailed?: boolean;
 }
 
-const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, onDiscard, onSaveAndClose }) => {
+const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, onDiscard, onSaveAndClose, saving = false, saveFailed = false }) => {
     const { t } = useTranslation();
     if (!isOpen) return null;
 
@@ -23,7 +27,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    onClick={onClose}
+                    onClick={saving ? undefined : onClose}
                     style={{ padding: 'var(--space-7)' }}
                 >
                     <motion.div
@@ -56,12 +60,18 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                 <p style={{ fontSize: 'var(--text-4)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
                                     {t('preview.unsavedChangesMessage') || 'You have unsaved changes. Would you like to save them before closing?'}
                                 </p>
+                                {saveFailed && (
+                                    <p role="alert" style={{ fontSize: 'var(--text-3)', color: 'var(--danger)', marginTop: 'var(--space-4)' }}>
+                                        {t('preview.saveAndCloseFailed')}
+                                    </p>
+                                )}
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', width: '100%', marginTop: 'var(--space-4)' }}>
                                 <button
                                     className="ui-brighten-hover"
                                     onClick={onSaveAndClose}
+                                    disabled={saving}
                                     style={{
                                         width: '100%',
                                         padding: 'var(--space-5)',
@@ -81,13 +91,14 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     }}
                                 >
                                     <Save size={18} />
-                                    {t('preview.saveAndClose') || 'Save and Close'}
+                                    {saving ? t('preview.saving') : (t('preview.saveAndClose') || 'Save and Close')}
                                 </button>
 
                                 <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
                                     <button
                                         className="ui-danger-soft"
                                         onClick={onDiscard}
+                                        disabled={saving}
                                         style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--danger-border)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all var(--duration-base)' }}
                                     >
                                         <LogOut size={16} />
@@ -97,6 +108,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     <button
                                         className="ui-neutral-action"
                                         onClick={onClose}
+                                        disabled={saving}
                                         style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all var(--duration-base)' }}
                                     >
                                         <X size={16} />

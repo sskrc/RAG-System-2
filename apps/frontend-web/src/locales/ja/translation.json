@@ -264,6 +264,7 @@
         "unsavedChangesTitle": "未保存の変更",
         "unsavedChangesMessage": "未保存の変更があります。閉じる前に保存しますか？",
         "saveAndClose": "保存して閉じる",
+        "saveAndCloseFailed": "保存できませんでした。編集は残したまま、閉じずにいます。",
         "discardAndClose": "変更を破棄",
         "unsavedChangesWarning": "未保存の変更があります。本当に閉じますか？",
         "layers": "レイヤー",

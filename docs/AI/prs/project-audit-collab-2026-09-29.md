@@ -65,3 +65,17 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 - `cargo test --lib` の `editor_collab` 11 件 (足したもの: ソケットで届かなかった編集が合流して書かれる本文に入り、配るのは足りなかった分だけ、2 回目は何も配らない)。clippy 0 件。
 - vitest の `collabLineage` 7 件 (足したもの: 保存の要求が手元の状態とセッションの id を持ち、それをサーバーの doc に当てると手元の本文になる・スナップショット前は状態を送らない)。tsc・eslint のエラー 0。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa217/doc.txt` (`hello\n`) を置いて開き、ページの `WebSocket.prototype.send` で doc_update だけを捨てるようにしてから ` world` と打った。捨てたのは 1 通で、サーバーの文書は `hello\n` のまま。保存を押すと、サーバーの文書もディスクのファイルも `hello world\n` になった (直す前は `hello\n` が書かれて「保存済み」になっていた)。GET 以外で通したのは、この一時ファイルの `editor/save` だけ。確かめたあとフォルダは消した。
+
+## PA-40 (high): 「保存して閉じる」は保存に失敗してもプレビューを閉じ、未保存の編集を捨てる
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `handleSaveAndClose` は保存の結果を待つ。失敗 (false か例外) ならプレビューを閉じず、ダイアログに「保存できませんでした。編集は残したまま、閉じずにいます」を出す。成功したときだけ閉じる | `FileExplorer/FullPreviewOverlay.tsx`、`locales/*/translation.json` |
+| 保存中はダイアログの 3 つのボタンを無効にし (保存のボタンは「保存中...」)、背景のクリックと Esc でも閉じない。2 回押して保存が 2 回走り、`onClose` が 2 回呼ばれることも無くなる | `FileExplorer/Modals/CloseConfirmModal.tsx`、`FullPreviewOverlay.tsx` |
+
+### 確認
+
+- vitest 67 ファイル / 975 件 (翻訳のキーの検査を含む)、tsc・eslint のエラー 0。
+- dev の実画面 (/api/* を CDP で模擬): テキストを開いて 1 行目に打ち、× から「保存して閉じる」を押した。
+  - 保存の要求 (`editor/save` と PUT) を失敗させると、エクスプローラの「保存に失敗しました」の alert の後、プレビューは開いたまま、ダイアログに失敗の文言が出て、打った本文も残る。
+  - PUT を成功させると、プレビューが閉じる。

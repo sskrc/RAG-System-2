@@ -264,6 +264,7 @@
         "unsavedChangesTitle": "Unsaved Changes",
         "unsavedChangesMessage": "You have unsaved changes. Would you like to save them before closing?",
         "saveAndClose": "Save and Close",
+        "saveAndCloseFailed": "Could not save. The preview stays open with your changes.",
         "discardAndClose": "Discard",
         "unsavedChangesWarning": "You have unsaved changes. Are you sure you want to close?",
         "layers": "Layers",

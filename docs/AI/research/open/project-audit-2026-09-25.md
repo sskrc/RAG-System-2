@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 42 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 41 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (42 件)
+## high (41 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -409,16 +409,6 @@ _syncOne は ApiException.isConflict (HTTP 409) を受けると、アップロ�
 ServerWebScreen は useOnDownloadStart: true で WebView のダウンロード要求を横取りし、request.url をそのまま api.downloadToDirectory(url: ...) に渡す。ApiClient の Dio にはすべてのリクエストへ無条件に `Cookie: rag_session=...` を付けるインターセプタがあり (api_client.dart 43-51 行)、downloadUri は絶対 URL をそのまま叩くので、ダウンロード先がサーバー以外のホストでもセッション Cookie が送られる。URL のホストをサーバー URL と比べる処理はどこにも無い。WebView には shouldOverrideUrlLoading などの遷移制限も無く、Web UI 内の外部リンク (AI チャットの引用リンク、Markdown プレビュー、共有文書内のリンク等) をタップすると同じ WebView で外部ページへ遷移する。遷移先が PDF (Android WebView は表示できずダウンロード扱い) や Content-Disposition: attachment の応答なら onDownloadStartRequest が発火する。サーバーが発行する rag_session は HttpOnly / Secure で JS からもサーバー外へも出ない前提だが、この経路では平文のまま第三者に渡る。セッションは既定 7 日有効。
 
 **起きること**: 攻撃者が共有フォルダの Markdown / HTML、ファイル名、あるいは AI チャットが拾う Web ページに https://attacker.example/report.pdf のようなリンクを置く。被害者がアプリのギャラリータブ (Web UI) でそれをタップすると、Android WebView は PDF を表示できないためダウンロード要求になり、アプリが Dio で attacker.example へ `Cookie: rag_session=<暗号化セッション>` 付きの GET を送る。攻撃者はその値をそのまま自分のブラウザに設定し、サーバーが到達可能であれば被害者として全ファイルを読み書きできる。攻撃者でなくても、ダウンロードリンクを踏んだだけで外部サイトのアクセスログにセッションが残る。
-
-### PA-40. 「保存して閉じる」は保存に失敗してもプレビューを閉じ、未保存の編集を捨てる
-
-場所: [FullPreviewOverlay.tsx:721](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L721)
-
-handleSaveAndClose は saveCurrentContent() の戻り値 (成否) を見ずに、必ず setIsCloseModalOpen(false) と onClose() を呼ぶ。saveCurrentContent は onSave が false を返したとき、またはカスタム保存 (Scratch の registerSaveHandler) が false を返したときに false を返す設計なのに、その結果が捨てられている。さらに CloseConfirmModal の「保存して閉じる」ボタンには保存中の disabled が無い。保存中に 2 回押すと保存が 2 回走り、onClose も 2 回呼ばれる。
-
-**起きること**: エクスプローラでテキストを編集し、× か Esc で閉じようとする → 確認ダイアログで「保存して閉じる」を押す → PUT files/{uuid} が失敗する (ネットワーク断・403 読み取り専用・5xx・容量不足)。FileExplorer.handleSave は alert('explorer.saveFailed') を出して false を返すが、直後にオーバーレイが閉じ、編集内容は画面から消える。テキストは共同編集セッションがサーバー側で 120 秒だけ残るので、その間に開き直せば戻せるが、過ぎれば失われる。Scratch (customSaveRef) はその猶予も無く、即座に失われる。
-
-**補足**: ネットワーク断では Y の更新もサーバーに届いていないので、120 秒の共同編集セッションからも戻せない。Scratch は alert も出さずに消える。
 
 ### PA-41. 移動先モーダルに出るのは全 inode のうち先頭 100 件の中のディレクトリだけ
 
