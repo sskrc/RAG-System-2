@@ -46,6 +46,6 @@ PA-27: FUSE の `removexattr` は呼び出し元を見ておらず (引数が `_
 
 ### 確認
 
-- `cargo test --lib` 597 件 (足したもの 3 件: ACL を変えられるのは管理者・所有者・ACL の Admin だけ・ACL 以外の属性は所有者か Write・所有者は別の uid に譲れず、自分の group には移せる)。clippy 0 件。
+- `cargo test --lib` 596 件 (足したもの 3 件: ACL を変えられるのは管理者・所有者・ACL の Admin だけ・ACL 以外の属性は所有者か Write・所有者は別の uid に譲れず、自分の group には移せる)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動) の FUSE で、root がフォルダに `1001: [Read, Execute]` の ACL を付け、uid 1001 で (アカウントの無い uid に setuid した python から) 試した: フォルダの `system.acl` の removexattr は EACCES で ACL は残る・フォルダの `user.x` は EACCES・自分のファイルを root に chown すると EPERM で所有者は 1001 のまま・自分のファイルの `user.x` はできる。直す前はどれも通った。確かめたあとフォルダは消した。
   - dev は無認証の構成で、操作者の uid 1000 (`FS_NO_AUTH_UID`) は管理者扱いになるので、別の uid で試した。
