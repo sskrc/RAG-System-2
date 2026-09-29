@@ -864,8 +864,9 @@ pub(crate) async fn commit_upload_target(
         if current != *existing {
             authorize_replacing(state, parent, current, uid)?;
         }
-        super::files::delete_recursive(state, current).await.map_err(internal)?;
-        remove_parent_child_link(state, parent.id, filename).map_err(internal)?;
+        super::files::delete_name(state, parent.id, filename.to_string())
+            .await
+            .map_err(internal)?;
     }
     state
         .metadata
@@ -879,18 +880,6 @@ pub(crate) async fn commit_upload_target(
         .ok()
         .flatten()
         .unwrap_or(imported))
-}
-
-fn remove_parent_child_link(
-    state: &Arc<super::ApiState>,
-    parent_id: u64,
-    filename: &str,
-) -> Result<(), String> {
-    state
-        .metadata
-        .unlink_child(parent_id, filename)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn inherited_acl(parent: &Inode) -> Acl {

@@ -35,7 +35,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
-use crate::api::files::delete_recursive;
+use crate::api::files::delete_name;
 
 // Non-zero default so a looping or injection-driven model cannot run the
 // tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set

@@ -2480,8 +2480,10 @@ pub async fn create_directory(
                 Ok(None) => {}
                 Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             }
-            let _ = delete_recursive(&state, existing_ino).await;
-            let _ = state.metadata.unlink_child(payload.parent_id, &payload.name);
+            if let Err(e) = delete_name(&state, payload.parent_id, payload.name.clone()).await {
+                return (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to overwrite: {e}"))
+                    .into_response();
+            }
         } else {
             return (StatusCode::CONFLICT, "Directory already exists").into_response();
         }
@@ -2853,8 +2855,14 @@ pub async fn delete_file(
         }
     }
 
-    // 2. Perform Recursive Delete
-    if let Err(e) = delete_recursive(&state, ino).await {
+    // 2. Take the name out (its contents first). An inode without a parent
+    // has no name to take out: remove it outright.
+    let deleted = if inode.parent_id != 0 {
+        delete_name(&state, inode.parent_id, inode.name.clone()).await
+    } else {
+        state.metadata.remove_inode_data(ino).map_err(|e| e.to_string())
+    };
+    if let Err(e) = deleted {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to delete: {}", e),
@@ -2864,12 +2872,11 @@ pub async fn delete_file(
 
     // 3. Update Parent
     if inode.parent_id != 0 {
-        let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
 
     // 4. Broadcast Event (file targets already emitted their FileDeleted —
-    // with uuid — inside delete_recursive)
+    // with uuid — inside delete_name)
     if inode.kind == crate::common::inode::FileKind::Directory {
         let _ = state
             .event_tx
@@ -2895,53 +2902,60 @@ pub async fn delete_file(
     (StatusCode::OK, "Deleted").into_response()
 }
 
-// Helper for recursive deletion using Box::pin for async recursion
-pub fn delete_recursive<'a>(
+/// Take the name `parent/name` out of the tree, and a directory's entries
+/// first (depth first): the Web's delete, and what an overwrite does to the
+/// name it replaces. The inode and its data go only when this was its last
+/// name. This used to remove each inode outright, so a hard link somewhere
+/// else (`ln`, or a local `git clone` over FUSE, which links its objects)
+/// lost its file too (PA-7). The rule is FUSE's `unlink`.
+pub fn delete_name<'a>(
     state: &'a Arc<super::ApiState>,
-    ino: u64,
+    parent: u64,
+    name: String,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        // Get inode again inside recursion
+        let Some(ino) = state.metadata.lookup(parent, &name).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
         let inode = state
             .metadata
             .get_inode(ino)
             .map_err(|e| e.to_string())?
             .ok_or("Inode not found")?;
 
-        match inode.kind {
-            crate::common::inode::FileKind::Directory => {
-                let children: Vec<u64> = state
-                    .metadata
-                    .readdir(ino)
-                    .map_err(|e| e.to_string())?
-                    .into_iter()
-                    .map(|entry| entry.ino)
-                    .collect();
-                for child_ino in children {
-                    delete_recursive(state, child_ino).await?;
-                }
+        if inode.kind == crate::common::inode::FileKind::Directory {
+            let children = state.metadata.readdir(ino).map_err(|e| e.to_string())?;
+            for entry in children {
+                delete_name(state, ino, entry.name).await?;
             }
-            crate::common::inode::FileKind::File => {}
-            _ => {}
         }
 
-        let _ = state.metadata.delete_pages_for_inode(ino);
+        // Read before the name goes: directories have one name only.
+        let last_name = inode.kind == crate::common::inode::FileKind::Directory || inode.nlink <= 1;
         state
             .metadata
-            .remove_inode_data(ino)
+            .unlink_child(parent, &name)
             .map_err(|e| e.to_string())?;
+        if last_name {
+            let _ = state.metadata.delete_pages_for_inode(ino);
+            state
+                .metadata
+                .remove_inode_data(ino)
+                .map_err(|e| e.to_string())?;
+        }
 
-        // Per-file FileDeleted (with uuid) is the single source of truth for
-        // deletions: the RAG event worker turns it into a rag_delete task.
-        // Emitting here also covers every nested file of a directory delete.
+        // Per-file FileDeleted is the single source of truth for deletions:
+        // with the uuid the RAG event worker queues rag_delete. While another
+        // name keeps the inode, the content still exists, so no uuid (as
+        // FUSE's unlink announces it).
         if inode.kind == crate::common::inode::FileKind::File {
             let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::FileDeleted {
                     ino,
-                    parent_ino: inode.parent_id,
-                    name: inode.name.clone(),
-                    file_uuid: inode.file_uuid.clone(),
+                    parent_ino: parent,
+                    name,
+                    file_uuid: if last_name { inode.file_uuid.clone() } else { None },
                 });
         }
         Ok(())
@@ -3962,5 +3976,47 @@ mod recursive_acl_owner_tests {
         let (status, _) = update(&state, 0, request(Some(1004), true)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!((owner_of(&state, 2), owner_of(&state, 3), owner_of(&state, 4)), (1004, 1004, 1004));
+    }
+}
+
+#[cfg(test)]
+mod delete_name_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::common::inode::Acl;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// PA-7: the Web delete takes out one name. A file hard-linked into
+    /// another folder (`ln`, or `git clone` over FUSE) keeps its bytes and
+    /// its other name; the inode and blob go with the last name.
+    #[tokio::test]
+    async fn a_hard_link_survives_deleting_the_folder_with_its_other_name() {
+        let (state, pool) = test_state_with_pool();
+        let dir = |name: &str| {
+            state
+                .metadata
+                .create_directory(ROOT_INODE, name, 1000, 1000, 0o755, Acl::default())
+                .unwrap()
+                .id
+        };
+        let (repo, clone) = (dir("repo"), dir("clone"));
+        let source = pool.join("object");
+        std::fs::write(&source, b"git object").unwrap();
+        let object = state
+            .metadata
+            .import_file(repo, "object", &source, 1000, 1000, 0o644, Acl::default(), None)
+            .unwrap();
+        state.metadata.link_child(clone, "object", object.id).unwrap();
+        let blob = pool.join(object.file_uuid.as_deref().unwrap());
+
+        delete_name(&state, ROOT_INODE, "repo".to_string()).await.unwrap();
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
+        assert_eq!(state.metadata.lookup(clone, "object").unwrap(), Some(object.id));
+        assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
+
+        delete_name(&state, clone, "object".to_string()).await.unwrap();
+        assert!(state.metadata.get_inode(object.id).unwrap().is_none());
+        assert!(!blob.exists(), "the last name took the bytes");
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

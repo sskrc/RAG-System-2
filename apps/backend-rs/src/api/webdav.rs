@@ -1606,18 +1606,15 @@ async fn handle_delete(
         return (status, message).into_response();
     }
 
-    if let Err(e) = super::files::delete_recursive(&state, inode.id).await {
+    if let Err(e) = super::files::delete_name(&state, inode.parent_id, inode.name.clone()).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to delete: {}", e),
         )
             .into_response();
     }
-    if let Err(e) = unlink_parent_child(&state, inode.parent_id, &inode.name) {
-        return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
-    }
 
-    // File targets: delete_recursive already emitted FileDeleted (with uuid)
+    // File targets: delete_name already emitted FileDeleted (with uuid)
     // for every deleted file.
     if inode.kind == FileKind::Directory {
         let _ = state
@@ -1760,15 +1757,12 @@ async fn handle_copy_move(
             Ok(None) => {}
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         }
-        if let Err(e) = super::files::delete_recursive(&state, existing_ino).await {
+        if let Err(e) = super::files::delete_name(&state, dest_parent.id, dest_name.clone()).await {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to overwrite destination: {}", e),
             )
                 .into_response();
-        }
-        if let Err(e) = unlink_parent_child(&state, dest_parent.id, &dest_name) {
-            return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
         }
     }
 
@@ -1943,18 +1937,6 @@ fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::
         .as_deref()
         .and_then(|uuid| state.storage.get_read_path(uuid))
         .or_else(|| state.metadata.get_local_path(inode.id))
-}
-
-fn unlink_parent_child(
-    state: &Arc<super::ApiState>,
-    parent_id: u64,
-    name: &str,
-) -> Result<(), String> {
-    state
-        .metadata
-        .unlink_child(parent_id, name)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 fn move_inode_to_destination(

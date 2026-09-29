@@ -425,16 +425,15 @@ pub(super) async fn execute_delete_file(
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);
-    delete_recursive(state, inode_arc.id)
+    let inode = inode_arc.as_ref().clone();
+    delete_name(state, inode.parent_id, inode.name.clone())
         .await
         .map_err(|e| e.to_string())?;
-    let inode = inode_arc.as_ref().clone();
     if inode.parent_id != 0 {
-        let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
     // File targets already emitted FileDeleted (with uuid) inside
-    // delete_recursive; only announce directory deletions here.
+    // delete_name; only announce directory deletions here.
     if inode.kind == FileKind::Directory {
         let _ = state
             .event_tx

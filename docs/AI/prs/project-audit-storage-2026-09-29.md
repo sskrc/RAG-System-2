@@ -75,19 +75,18 @@ CheckFileInfo は `LastModifiedTime` を返さず、PutFile は `X-COOL-WOPI-Tim
 - `cargo test --lib` 626 件 (足したもの 1 件: 新しい inode と名前が一緒に入る・名前が取られていれば失敗し、新しい inode は残らず、元の名前はそのまま)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa78` で create・mkdir・symlink・mkfifo が通り、同じ名前の create・mkdir・symlink は EEXIST。確かめたあとフォルダは消した。
 
-## PA-78 (medium): 同名の取り込みが並んで競合すると、inode の行と blob が孤児として残る
+## PA-7 (high): Web からの削除がハードリンクを考えず、別名のファイル本体と名前まで消える
 
-`import_file` は名前が空いているかを見てから、ファイル全体のコピーと `save_inode` をして、最後に `link_child` していた。そのあいだに同じ名前の取り込みが先に名前を取ると `link_child` が失敗し、どこからもたどれない inode と blob が残った。mkdir と FUSE の create / mknod / mkdir / symlink も「保存してから名前を付ける」2 段で、落ちたときに同じものが残りえた。
+`delete_recursive` は nlink を見ずに `remove_inode_data` (blob を消して inode の行を消す) を呼んでいた。dir_entries は child 側も ON DELETE CASCADE なので、FUSE の `ln` で作った別の場所の名前も本体ごと消えた。FUSE でローカルに `git clone` すると .git/objects がハードリンクされるので、元のリポジトリのフォルダを Web で消すと clone の側のオブジェクトも黙って消えた。削除のほか、mkdir の上書き・アップロードの上書き・WebDAV の DELETE と上書きも同じ関数を通っていた。
 
 | 何を変えたか | どこ |
 | --- | --- |
-| `MetadataStore::create_linked_inode(inode, parent, name)`。SQLite は、名前が空いているかの確認・inode の保存・名前の追加を 1 トランザクションで行う (`save_inode_in` / `link_child_in` に分けて `save_inode` / `link_child` と共有)。既定の実装は順に行い、名前で失敗したら inode を消す | `common/metadata.rs`、`stores/metadata_store_sqlite.rs` |
-| object storage のバックエンドとルーティングの store が、それぞれの下へ渡す | `storage/object_storage_backend.rs`、`storage/routing_metadata_store.rs` |
-| 入口: object storage の `import_file` (名前で負けたら書いた blob も消す) と `create_directory`、FUSE の create・mknod・mkdir・symlink (競合で名前を取られたら EIO ではなく EEXIST) | `storage/object_storage_backend.rs`、`vfs/file.rs`、`vfs/dir.rs`、`vfs/link.rs` |
+| `delete_name(state, parent, name)` (`delete_recursive` を置き換え): ディレクトリなら中の名前を深い方から先に外し、その名前を外してから、それが最後の名前だったとき (ディレクトリか、dir_entries から数えた nlink が 1) だけページと inode のデータを消す。FUSE の unlink と同じ規則。ほかの名前が残るファイルの FileDeleted には uuid を付けない (中身はまだあるので RAG から消させない) | `api/files.rs` |
+| 入口: Web の削除 (`delete_file`)・mkdir の上書き (失敗を黙って捨てず 500 にした)・アップロードの上書き (`commit_upload_target`)・WebDAV の DELETE と COPY / MOVE の上書き・AI チャットの削除。どれも「消してから親の名前を外す」の 2 段だったので、その後半 (`unlink_parent_child` / `remove_parent_child_link`) は要らなくなった | `api/files.rs`、`api/upload.rs`、`api/webdav.rs`、`ai_chat/operations.rs`、`ai_chat/mod.rs` |
 
-方針にあった「起動時に dir_entries を持たない inode を掃除する」は、開いたまま消されたファイル (PA-69) と同じ仕組みで扱うので、PA-69 に移した。
+この項目は、同じ会話の写しのセッションが書きかけで終わったもの (テスト込み) を引き取り、残りの行と空行を整えて仕上げた。
 
 ### 確認
 
-- `cargo test --lib` 626 件 (足したもの 1 件: 名前が取られていれば新しい inode は保存されず、先の inode がその名前のまま)。clippy 0 件。
-- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa78` で create・mkdir・symlink・mkfifo が通り、同じ名前の 2 回目はどれも EEXIST、symlink の先も正しい。確かめたあとフォルダは消した (競合そのものは実機では起こしていない)。
+- `cargo test --lib` 627 件 (足したもの 1 件: repo と clone に同じファイルのハードリンクがあるとき、repo を消しても clone の名前と blob は残り、最後の名前を消すと inode と blob も消える)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa7/repo/object` を作って `ln` で `/_pa7/clone/object` を足し (nlink 2)、`DELETE /api/fs/fs/files/<repo の ino>` で 200。repo は消え、clone/object は中身もそのままで nlink 1。確かめたあとフォルダは消した。
