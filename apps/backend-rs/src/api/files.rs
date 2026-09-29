@@ -937,19 +937,22 @@ pub struct RelativeAssetQuery {
 /// `..` is allowed on purpose: OBJ/MTL and PMX really do write `..\tex\body.png`.
 /// What keeps the walk inside the caller's world is the `check_visible` on every
 /// step - and, for a share, the containment check the caller runs on the result.
+/// Every uid in `viewers` has to see every step: the reader, and for a file the
+/// reader did not write, whoever did (see `get_file_relative_content`).
 /// Segments are split on `/` only; a backslash is a legal filename byte here, so
 /// normalizing `tex\body.png` is the client's job.
 pub(crate) fn resolve_relative_inode<F>(
     state: &Arc<super::ApiState>,
     start_ino: u64,
     relative: &str,
-    uid: u32,
+    viewers: &[u32],
     mut lookup: F,
 ) -> Result<Arc<Inode>, (StatusCode, String)>
 where
     F: FnMut(&Inode, &str) -> Result<Option<u64>, (StatusCode, String)>,
 {
     let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
+    let visible = |inode: &Inode| viewers.iter().all(|uid| check_visible(state, inode, *uid));
     let load = |ino: u64| -> Result<Arc<Inode>, (StatusCode, String)> {
         state
             .metadata
@@ -981,7 +984,7 @@ where
     }
 
     let mut current = load(start_ino)?;
-    if !check_visible(state, &current, uid) {
+    if !visible(&current) {
         return Err(missing());
     }
 
@@ -991,7 +994,7 @@ where
                 return Err(missing());
             }
             current = load(current.parent_id)?;
-            if !check_visible(state, &current, uid) {
+            if !visible(&current) {
                 return Err(missing());
             }
             continue;
@@ -1005,7 +1008,7 @@ where
         }
         let child_ino = lookup(&current, part)?.ok_or_else(missing)?;
         let child = load(child_ino)?;
-        if !check_visible(state, &child, uid) {
+        if !visible(&child) {
             return Err(missing());
         }
         current = child;
@@ -1051,7 +1054,18 @@ pub async fn get_file_relative_content(
         return (StatusCode::NOT_FOUND, "File not found").into_response();
     }
 
-    let target = match resolve_relative_inode(&state, start, &query.path, uid, |parent, name| {
+    // The reference was written by whoever owns the base file, and the reader
+    // fetches it with their own session. Checked against the reader alone, a
+    // `report.html` someone else put in a shared folder could name
+    // `../../private/secret.txt`, and the HTML preview would embed the reader's
+    // file into a frame where the author's script runs (PA-38). Asking the owner
+    // too keeps a reference to what its author could have read anyway.
+    let viewers = if base.owner_uid == uid {
+        vec![uid]
+    } else {
+        vec![uid, base.owner_uid]
+    };
+    let target = match resolve_relative_inode(&state, start, &query.path, &viewers, |parent, name| {
         state
             .metadata
             .lookup(parent.id, name)
@@ -3555,7 +3569,7 @@ mod relative_reference_tests {
         start: u64,
         relative: &str,
     ) -> Result<Arc<Inode>, (StatusCode, String)> {
-        resolve_relative_inode(state, start, relative, 1000, |parent, name| {
+        resolve_relative_inode(state, start, relative, &[1000], |parent, name| {
             state
                 .metadata
                 .lookup(parent.id, name)
@@ -3598,6 +3612,40 @@ mod relative_reference_tests {
         // Past the top there is nowhere to go.
         let err = resolve(&state, 2, "../../../../x.png").expect_err("no such file");
         assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    /// PA-38: `report.html` written by 2000 and shared with 1000. Resolved for
+    /// 1000 alone, `textures/body.png` (1000's own file, which 2000 cannot
+    /// read) would come back and be embedded where 2000's script runs. With
+    /// the author as a second viewer, only what the author could read resolves.
+    #[test]
+    fn a_reference_resolves_only_to_what_its_author_can_read_too() {
+        let state = test_state();
+        seed(&state);
+        for (id, name) in [(12u64, "report.html"), (13, "shared.png")] {
+            let mut inode = make_inode(id, 2, name, FileKind::File, 2000);
+            inode
+                .acl
+                .entries
+                .insert("1000".to_string(), vec![crate::common::inode::Permission::Read]);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(2, name, id).unwrap();
+            // What the upload path does: 2000 now sees `project` through them.
+            state.metadata.refresh_visibility(id).unwrap();
+        }
+        let resolve_as = |viewers: &[u32], relative: &str| {
+            resolve_relative_inode(&state, 2, relative, viewers, |parent, name| {
+                state
+                    .metadata
+                    .lookup(parent.id, name)
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+            })
+        };
+
+        assert_eq!(resolve_as(&[1000], "textures/body.png").unwrap().id, 5);
+        let err = resolve_as(&[1000, 2000], "textures/body.png").expect_err("the author cannot read it");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+        assert_eq!(resolve_as(&[1000, 2000], "shared.png").unwrap().id, 13);
     }
 
     #[test]

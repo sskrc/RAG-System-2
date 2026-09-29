@@ -5,6 +5,7 @@ import {
     collectHtmlReferences,
     inlineHtmlAssets,
     joinRelativeReference,
+    readBodyUpTo,
     rewriteHtmlReferences,
     type InlinedAsset,
 } from '../inlineHtmlAssets';
@@ -166,6 +167,22 @@ describe('inlineHtmlAssets', () => {
         expect(out).toContain('style="background:url(data:image/png;base64,DDDD)"');
     });
 
+    // PA-189: the fetcher is told what is left, so it can refuse a body from
+    // its headers instead of downloading it first.
+    it('tells the fetcher how many bytes are left', async () => {
+        const budgets: number[] = [];
+        await inlineHtmlAssets({
+            html: '<img src="a.png"><img src="b.png"><img src="c.png">',
+            resolveUrl,
+            fetchAsset: async (_url, _wantText, maxBytes) => {
+                budgets.push(maxBytes);
+                return asset('data:image/png;base64,AAAA', 400);
+            },
+            maxTotalBytes: 1000,
+        });
+        expect(budgets).toEqual([1000, 600, 200]);
+    });
+
     it('leaves a reference alone when the asset is not there', async () => {
         const out = await inlineHtmlAssets({
             html: '<img src="gone.png">',
@@ -187,5 +204,36 @@ describe('base64OfText', () => {
     it('survives non-Latin text', () => {
         expect(Buffer.from(base64OfText('body::after{content:"日本語"}'), 'base64').toString('utf8'))
             .toBe('body::after{content:"日本語"}');
+    });
+});
+
+describe('readBodyUpTo', () => {
+    const response = (bytes: number, headers: Record<string, string> = {}) =>
+        new Response(new Uint8Array(bytes), { headers });
+
+    it('refuses a declared length over the budget without reading it', async () => {
+        let reads = 0;
+        const body = new ReadableStream<Uint8Array>(
+            {
+                pull(controller) {
+                    reads += 1;
+                    controller.enqueue(new Uint8Array(1024));
+                },
+            },
+            { highWaterMark: 0 }
+        );
+        const res = new Response(body, { headers: { 'content-length': '5000000000', 'content-type': 'video/mp4' } });
+        expect(await readBodyUpTo(res, 1024)).toBeNull();
+        expect(reads).toBe(0);
+    });
+
+    it('stops reading an undeclared body once it passes the budget', async () => {
+        expect(await readBodyUpTo(response(2048), 1024)).toBeNull();
+    });
+
+    it('returns the body with its type when it fits', async () => {
+        const blob = await readBodyUpTo(response(16, { 'content-type': 'image/png' }), 1024);
+        expect(blob?.size).toBe(16);
+        expect(blob?.type).toBe('image/png');
     });
 });

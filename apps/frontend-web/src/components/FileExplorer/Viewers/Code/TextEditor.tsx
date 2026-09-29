@@ -37,7 +37,8 @@ import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
 import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
-import { inlineHtmlAssets, type InlinedAsset } from '../Common/inlineHtmlAssets';
+import { inlineHtmlAssets, readBodyUpTo, type InlinedAsset } from '../Common/inlineHtmlAssets';
+import { withPreviewCsp } from '../../../../utils/htmlPreviewSrcDoc';
 import { apiFetchOptional } from '../../../../lib/api';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
@@ -55,11 +56,20 @@ const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
     reader.readAsDataURL(blob);
 });
 
-/** Fetched out here, with the app's session, because the frame has none. */
-const fetchInlineAsset = async (url: string, wantText: boolean): Promise<InlinedAsset | null> => {
-    const res = await apiFetchOptional(url, { credentials: 'include' });
+/**
+ * Fetched out here, with the app's session, because the frame has none. A body
+ * over `maxBytes` is refused from its headers rather than downloaded (PA-189).
+ */
+const fetchInlineAsset = async (
+    url: string,
+    wantText: boolean,
+    maxBytes: number,
+    signal?: AbortSignal
+): Promise<InlinedAsset | null> => {
+    const res = await apiFetchOptional(url, { credentials: 'include', signal });
     if (!res) return null;
-    const blob = await res.blob();
+    const blob = await readBodyUpTo(res, maxBytes);
+    if (!blob) return null;
     const contentType = res.headers.get('content-type') || blob.type || undefined;
     const text = wantText || (contentType || '').includes('text/css') ? await blob.text() : undefined;
     return { dataUrl: await blobToDataUrl(blob), bytes: blob.size, text, contentType };
@@ -236,28 +246,51 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     // the pane shows the document as written, and it is keyed by source so a
     // half-typed document is never shown with a previous document's assets.
     const [inlinedHtml, setInlinedHtml] = useState<{ source: string; html: string } | null>(null);
+    // Only while the pane is on screen, only what the document newly names, and
+    // never two passes at once (PA-189). Every keystroke used to re-download
+    // every referenced file - editing view or not, typed here or by a
+    // collaborator - and a `<video src>` of a lecture meant a gigabyte each time.
+    // The cache is by resolved URL and lives as long as this file is open, so a
+    // file changed elsewhere shows its new bytes when the document is reopened.
+    const showsHtmlPane = viewMode !== 'edit';
+    const inlineCacheRef = useRef<{ fileUuid?: string; assets: Map<string, InlinedAsset> }>({ assets: new Map() });
     useEffect(() => {
-        if (!isHtml || !fileUuid || !value) return;
-        let cancelled = false;
+        if (!isHtml || !fileUuid || !value || !showsHtmlPane) return;
+        if (inlineCacheRef.current.fileUuid !== fileUuid) {
+            inlineCacheRef.current = { fileUuid, assets: new Map() };
+        }
+        const cache = inlineCacheRef.current.assets;
+        const controller = new AbortController();
         const timer = window.setTimeout(() => {
             void (async () => {
                 try {
                     const html = await inlineHtmlAssets({
                         html: value,
                         resolveUrl: resolveAssetUrl,
-                        fetchAsset: fetchInlineAsset,
+                        fetchAsset: async (url, wantText, maxBytes) => {
+                            const cached = cache.get(url);
+                            if (cached && (!wantText || cached.text !== undefined)) return cached;
+                            const asset = await fetchInlineAsset(url, wantText, maxBytes, controller.signal);
+                            if (asset) cache.set(url, asset);
+                            return asset;
+                        },
                     });
-                    if (!cancelled) setInlinedHtml({ source: value, html });
+                    if (!controller.signal.aborted) setInlinedHtml({ source: value, html });
                 } catch {
-                    // Show the document as written; the assets simply stay blank.
+                    // Aborted by the next pass, or failed: show the document as
+                    // written; the assets simply stay blank.
                 }
             })();
         }, HTML_INLINE_DEBOUNCE_MS);
         return () => {
-            cancelled = true;
+            controller.abort();
             window.clearTimeout(timer);
         };
-    }, [isHtml, value, fileUuid, resolveAssetUrl]);
+    }, [isHtml, value, fileUuid, resolveAssetUrl, showsHtmlPane]);
+    const htmlSrcDoc = useMemo(
+        () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
+        [isHtml, inlinedHtml, value]
+    );
     const isCsv = extension === 'csv' || (!isSubtitle && !isJsonl && !isDot && !isAdoc && value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
@@ -691,8 +724,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             // Preview untrusted HTML in an opaque-origin sandbox: scripts may run
             // for fidelity, but without `allow-same-origin` they cannot touch the
             // app's cookies/localStorage or make authenticated same-origin requests.
+            // The srcDoc also carries a CSP that shuts the network, because the
+            // embedded files are the reader's (htmlPreviewSrcDoc.ts, PA-38).
             sandbox="allow-scripts allow-popups"
-            srcDoc={inlinedHtml?.source === value ? inlinedHtml.html : value}
+            srcDoc={htmlSrcDoc}
             // The document in here draws its own page, so the frame around it
             // is PAPER: pinned to the light theme rather than following the
             // chrome. `data-theme` is matched at any depth, including on the

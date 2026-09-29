@@ -1252,7 +1252,9 @@ fn resolve_shared_relative(
     }
 
     let target =
-        crate::api::files::resolve_relative_inode(state, start, relative, uid, |parent, name| {
+        // `uid` is the share's creator, and the result is held to the share
+        // root, which the visitor can read in full anyway.
+        crate::api::files::resolve_relative_inode(state, start, relative, &[uid], |parent, name| {
             share_lookup(state, parent, name)
         })?;
     ensure_under_share_root(state, &root_inode, &target, uid)?;

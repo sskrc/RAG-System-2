@@ -19,6 +19,7 @@ PA-38・PA-39・PA-152・PA-153・PA-193 は、別エージェントの検証の
 PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、残っている後半だけに書き直した
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
+同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -28,9 +29,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
-| high | 45 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 43 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 127 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 102 | 小さな不具合 |
+| low | 103 | 小さな不具合 |
 
 severity の基準:
 
@@ -80,7 +81,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 個々の指摘より、同じ形の穴が複数の入口に繰り返し出ていることの方が重い。
 
-- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていなかった。** (2026-09-27 に直した。サーバー側は `guard_user_content` にまとめ、フロントの PA-153・PA-39・PA-193 も直した。残っているのは PA-38 と、本文 API がユーザーの .js を読める型で返す点)
+- **能動的コンテンツ (HTML / SVG / XML) の配信が 1 か所に集まっていなかった。** (2026-09-27 に直した。サーバー側は `guard_user_content` にまとめ、フロントの PA-153・PA-39・PA-193 も直した。PA-38 は 2026-09-29 に直した。残っているのは、本文 API がユーザーの .js を読める型で返す点と、PA-38 で塞げなかった PA-315)
   直す前は `inline_content_guard_headers` (files.rs、今は無い) を通る経路だけが `CSP: sandbox` で守られていて、
   アーカイブ内エントリの取り出し (PA-1)・公開ディレクトリの index.html (PA-3)・WebDAV の GET (PA-4) はそれを通らない。
   判定の関数そのものも `+xml` 系を見落とす (PA-2)。Caddy のグローバルヘッダに CSP は無いので、どれも素通りになる。
@@ -157,7 +158,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 **補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
 
 
-## high (45 件)
+## high (43 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -427,14 +428,6 @@ ServerWebScreen は useOnDownloadStart: true で WebView のダウンロード�
 
 **起きること**: 攻撃者が共有フォルダの Markdown / HTML、ファイル名、あるいは AI チャットが拾う Web ページに https://attacker.example/report.pdf のようなリンクを置く。被害者がアプリのギャラリータブ (Web UI) でそれをタップすると、Android WebView は PDF を表示できないためダウンロード要求になり、アプリが Dio で attacker.example へ `Cookie: rag_session=<暗号化セッション>` 付きの GET を送る。攻撃者はその値をそのまま自分のブラウザに設定し、サーバーが到達可能であれば被害者として全ファイルを読み書きできる。攻撃者でなくても、ダウンロードリンクを踏んだだけで外部サイトのアクセスログにセッションが残る。
 
-### PA-38. HTML プレビューのアセット埋め込みが、閲覧者の権限で .. を含む相対パスのファイルを取得し、スクリプトの動く sandbox に埋め込む
-
-場所: [TextEditor.tsx:239](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L239)
-
-TextEditor の HTML 面(.html/.htm/.mhtml)は、ファイル本文中の img/script/link/object/source/video/audio と <style>・style="" の url() 参照を inlineHtmlAssets が集め、fetchInlineAsset が閲覧者自身のセッション(apiFetchOptional(url,{credentials:'include'}))でその参照先を取得し、data: URL として srcDoc に埋め込む。参照の正規化 normalizeAssetReference は先頭の '..' を残す(siblings.ts のコメント『a leading .. is kept』)ので、参照は基準ファイルのフォルダから上位・別フォルダへ辿れる。認証時の解決先 buildRelativeAssetUrl→api.fileRelative→/api/fs/files/:uuid/relative?path=.. のバックエンド resolve_relative_inode(files.rs:801)も '..' を許し、段ごとに『閲覧者から見えるか(check_visible(uid=閲覧者))』だけを確認する。つまり HTML ファイルの作者は、閲覧者が VFS 内で読めるファイルなら何でも参照として書ける。埋め込み先の iframe は sandbox="allow-scripts allow-popups"(TextEditor.tsx:694)で、opaque origin でもスクリプトは動き、DOM 上の data: URL(=閲覧者のファイルの中身の base64)を読んで fetch(no-cors)/new Image()/window.open で外部へ送れる。アプリ全体に CSP は無い(async-setup.sh の Caddy header ブロックは nosniff/Referrer-Policy/X-Frame-Options/Permissions-Policy のみ)ので送信は止まらない。sandbox が守るのは Cookie と同一オリジン API だけで、親が代理で取得した中身はそのまま作者スクリプトに渡っている。埋め込み方式そのものは意図した設計(viewer-relative-asset-resolution-2026-09-21)だが、作者≠閲覧者(共有・アップロード)のとき『閲覧者の他フォルダのファイルを参照して持ち出せる』点は記録されていない。共有(SharedView)経由では ensure_under_share_root で共有ルートに封じ込められるため範囲は共有内に限られるが、認証済みユーザーがファイルエクスプローラで開く経路では VFS 全体の可視ファイルに及ぶ。
-
-**起きること**: 攻撃者が被害者も閲覧できる共有フォルダに report.html を置く。中で ../ を重ねた相対参照(例: link rel=stylesheet や img/script src)で被害者の別フォルダにある機密ファイルを指し、同じ HTML 内の <script> で document 内の img/link/script 要素の src/href(=埋め込まれた data: URL)を集めて攻撃者サーバへ POST する。被害者がこの .html をエクスプローラでプレビュー(プレート/分割)すると、親が被害者の権限で機密ファイルを取得し data: 化して埋め込み、iframe 内のスクリプトがそれを送信する。1回で最大200件・20MB(inlineHtmlAssets の既定上限)。共同編集中なら攻撃者が被害者が開いている文書に参照を書き足すと 400ms 後に再取得される。
-
 ### PA-40. 「保存して閉じる」は保存に失敗してもプレビューを閉じ、未保存の編集を捨てる
 
 場所: [FullPreviewOverlay.tsx:721](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L721)
@@ -460,14 +453,6 @@ MoveToModal は GET /files (files::list_files) の結果からディレクトリ
 冒頭のコメントは hyparquet が列チャンクをオンデマンドで読むと説明しているが、実装は apiFetch(content) → res.arrayBuffer() でファイル全体をメモリに載せ、その ArrayBuffer を state に保持してページ送りのたびに parquetReadObjects に渡している。fileSizeBytes は受け取っているが表示にしか使わず、大きさの上限もない。hyparquet は Range 要求で読む AsyncBuffer を渡せるので、100 行のページ表示に全体は要らない。
 
 **起きること**: 数 GB の Parquet (データ分析では普通の大きさ) をプレビューで開くと、先頭 100 行を出すためだけに全体をダウンロードし続け、メモリを使い切ってタブが落ちる (2GB を超えると ArrayBuffer 自体が確保できずエラー)。共有リンクの閲覧者も同じ。
-
-### PA-189. HTML を開くだけで、参照している動画・音声などをサイズ確認なしに全部ダウンロードして data: URL にし、編集で止まるたびにやり直す (検証で medium → high)
-
-場所: [TextEditor.tsx:239](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L239)
-
-TextEditor の HTML アセット埋め込み effect は viewMode を見ずに、value が変わるたび (400ms デバウンス) inlineHtmlAssets を最初から走らせる。inlineHtmlAssets は img/source/video/audio/embed/object/track/input などの参照を集め、fetchAsset で 1 件ずつ取得してから `asset.bytes <= remainingBytes` (既定 20MB) を判定する。fetchInlineAsset は res.blob() で本体を全部受け取り、FileReader.readAsDataURL で base64 文字列 (1.33 倍) にしてから返すので、上限の判定は巨大な確保の後になる。取得結果のキャッシュ (loaded) は 1 回の呼び出しの中だけなので、入力の区切りごとに全アセットを取り直す。プレビュー (Plate) タブを開いていなくても、共同編集で他の人が打った変更でも同じ。
-
-**起きること**: 同じフォルダの lecture.mp4 (1GB) を `<video src="lecture.mp4">` で参照している .html を開く。エディタ表示のままでも 400ms 後に 1GB を丸ごとダウンロードし、data: URL 化で V8 の文字列上限を超えて失敗する (その時点で全アセットが空扱い)。数百 MB なら data: URL の生成に成功してから 20MB 超で捨てられ、1 文字打って手を止めるたびに同じダウンロードと数百 MB の確保を繰り返す。回線とメモリを食い続け、タブが落ちることもある。
 
 ### PA-190. すべての .xml / .musicxml は MusicXML ビューアに回され、その CODE タブで編集すると共同編集セッションに入るだけで保存する手段が無く、閉じると消える (画面は「保存済み」のまま)
 
@@ -1397,7 +1382,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (102 件)
+## low (103 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1503,6 +1488,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-303 | [setup.md:66](../../../../docs/setup.md#L66) | setup.md / README が設定の雛形として示す sssd-config/sssd.conf と authentik-config/bootstrap.yaml はセットアップで使われず、sssd.conf の『証明書検証 demand』の強化も実際の設定 (never) に入っていない |
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
 | PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
+| PA-315 | [TextEditor.tsx:695](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L695) | HTML プレビューは、閲覧者が自分で置いた HTML (他人から受け取ったものをアップロードした場合など) なら、閲覧者のファイルを `../` の参照で埋め込み、作者のスクリプトがそれをフレーム自身の移動 (`location` / `meta refresh`) やクリックさせたポップアップの URL に載せて外へ出せる。PA-38 の修正 (作者からも見えるものだけを解決し、srcDoc の CSP でネットワークを閉じる) は、作者と閲覧者が同じときと、CSP では止められない移動を塞がない。2026-09-29 に PA-38 を直したときに残った分 |
 ---
 
 ## 既知だったもの (本文には載せていない)

@@ -136,8 +136,12 @@ export interface InlineHtmlAssetsOptions {
     html: string;
     /** A reference as written -> a URL this app can fetch, or the input when it cannot. */
     resolveUrl: (reference: string) => string;
-    /** Fetch one resolved URL. `null` when it is not there. */
-    fetchAsset: (url: string, wantText: boolean) => Promise<InlinedAsset | null>;
+    /**
+     * Fetch one resolved URL. `null` when it is not there, or when it is
+     * larger than `maxBytes` - which the fetcher should find out before it
+     * downloads the body (`readBodyUpTo`), not after (PA-189).
+     */
+    fetchAsset: (url: string, wantText: boolean, maxBytes: number) => Promise<InlinedAsset | null>;
     /** Cap on the embedded total; the document itself is not counted. */
     maxTotalBytes?: number;
     maxAssets?: number;
@@ -176,7 +180,7 @@ export const inlineHtmlAssets = async ({
         if (loaded.has(url)) return loaded.get(url) ?? null;
         if (remainingAssets <= 0) return null;
         remainingAssets -= 1;
-        const asset = await fetchAsset(url, wantText);
+        const asset = remainingBytes > 0 ? await fetchAsset(url, wantText, remainingBytes) : null;
         const usable = asset && asset.bytes <= remainingBytes ? asset : null;
         if (usable) remainingBytes -= usable.bytes;
         loaded.set(url, usable);
@@ -228,4 +232,38 @@ export const base64OfText = (text: string) => {
     let binary = '';
     for (const byte of bytes) binary += String.fromCharCode(byte);
     return btoa(binary);
+};
+
+/**
+ * The body of `response` as a Blob, or `null` as soon as it is known to exceed
+ * `maxBytes`: from `Content-Length` before anything is read, and while reading
+ * when the length is not declared (a compressed response). A 1 GB video named
+ * by an HTML file is refused after its headers, not after it has been
+ * downloaded and turned into a 1.3 GB `data:` URL (PA-189).
+ */
+export const readBodyUpTo = async (response: Response, maxBytes: number): Promise<Blob | null> => {
+    const type = response.headers.get('content-type') || '';
+    const declared = Number(response.headers.get('content-length'));
+    if (response.headers.has('content-length') && Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+    }
+    if (!response.body) {
+        const blob = await response.blob();
+        return blob.size > maxBytes ? null : blob;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+            await reader.cancel().catch(() => {});
+            return null;
+        }
+        chunks.push(value);
+    }
+    return new Blob(chunks as BlobPart[], { type });
 };
