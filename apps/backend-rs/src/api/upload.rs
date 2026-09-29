@@ -70,11 +70,11 @@ pub async fn upload_file(
             if let Err(message) = crate::common::names::validate_component_name(&filename) {
                 return (StatusCode::BAD_REQUEST, message).into_response();
             }
-            if let Err(response) =
-                delete_existing_if_needed(&state, &parent, &filename, overwrite, uid).await
-            {
-                return response.into_response();
-            }
+            let target =
+                match plan_upload_target(&state, &parent, &filename, overwrite, uid).await {
+                    Ok(target) => target,
+                    Err(response) => return response.into_response(),
+                };
 
             let upload_id = uuid::Uuid::new_v4().to_string();
             let temp_dir = upload_temp_dir(&upload_id);
@@ -148,7 +148,7 @@ pub async fn upload_file(
 
             let new_inode = match state.metadata.import_file(
                 final_parent_id,
-                &filename,
+                target.import_name(&filename),
                 &temp_file,
                 owner_uid,
                 owner_gid,
@@ -168,6 +168,11 @@ pub async fn upload_file(
             };
 
             cleanup_temp_dir(&temp_dir).await;
+            let new_inode =
+                match commit_upload_target(&state, &target, &parent, &filename, uid, new_inode).await {
+                    Ok(inode) => inode,
+                    Err(response) => return response.into_response(),
+                };
 
             finalize_uploaded_file(
                 &state,
@@ -554,7 +559,7 @@ pub async fn upload_finish(
         }
     };
 
-    if let Err(response) = delete_existing_if_needed(
+    let target = match plan_upload_target(
         &state,
         &parent,
         &filename,
@@ -563,9 +568,12 @@ pub async fn upload_finish(
     )
     .await
     {
-        cleanup_temp_dir(&temp_dir).await;
-        return response.into_response();
-    }
+        Ok(target) => target,
+        Err(response) => {
+            cleanup_temp_dir(&temp_dir).await;
+            return response.into_response();
+        }
+    };
 
     let payload_path = temp_dir.join("payload");
     let (total_size, is_binary) =
@@ -584,7 +592,7 @@ pub async fn upload_finish(
 
     let new_inode = match state.metadata.import_file(
         final_parent_id,
-        &filename,
+        target.import_name(&filename),
         &payload_path,
         owner_uid,
         owner_gid,
@@ -604,6 +612,11 @@ pub async fn upload_finish(
     };
 
     cleanup_temp_dir(&temp_dir).await;
+    let new_inode =
+        match commit_upload_target(&state, &target, &parent, &filename, uid, new_inode).await {
+            Ok(inode) => inode,
+            Err(response) => return response.into_response(),
+        };
 
     finalize_uploaded_file(
         &state,
@@ -765,22 +778,58 @@ pub(crate) fn load_writable_parent(
     Ok(parent)
 }
 
-pub(crate) async fn delete_existing_if_needed(
+/// What an upload into `parent/filename` does about a name already taken.
+/// Decided, and authorized like a delete (PA-8), before the upload is read;
+/// the old item goes only after the new one is fully in, so a failed upload
+/// or import leaves it as it was (PA-44). It used to be deleted first,
+/// contents and all.
+pub(crate) enum UploadTarget {
+    /// The name is free: import straight to it.
+    Free,
+    /// Import under `staging_name` (hidden, same folder), then
+    /// [`commit_upload_target`] removes the old item and renames the new one.
+    Replace { existing: u64, staging_name: String },
+}
+
+impl UploadTarget {
+    /// The name `import_file` writes to.
+    pub(crate) fn import_name<'a>(&'a self, filename: &'a str) -> &'a str {
+        match self {
+            Self::Free => filename,
+            Self::Replace { staging_name, .. } => staging_name,
+        }
+    }
+}
+
+pub(crate) async fn plan_upload_target(
     state: &Arc<super::ApiState>,
     parent: &Inode,
     filename: &str,
     overwrite: bool,
     uid: u32,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<UploadTarget, (StatusCode, String)> {
     let Ok(Some(existing_ino)) = state.metadata.lookup(parent.id, filename) else {
-        return Ok(());
+        return Ok(UploadTarget::Free);
     };
-
     if !overwrite {
         return Err((StatusCode::CONFLICT, "File already exists".to_string()));
     }
+    authorize_replacing(state, parent, existing_ino, uid)?;
+    // Not derived from `filename`: a long name plus a suffix could pass the
+    // 255-byte limit a local backend has.
+    Ok(UploadTarget::Replace {
+        existing: existing_ino,
+        staging_name: format!(".upload-{}", uuid::Uuid::new_v4()),
+    })
+}
 
-    // Overwriting deletes what was there: the same checks as a delete (PA-8).
+/// Overwriting deletes what was there: the same checks as a delete (PA-8).
+fn authorize_replacing(
+    state: &Arc<super::ApiState>,
+    parent: &Inode,
+    existing_ino: u64,
+    uid: u32,
+) -> Result<(), (StatusCode, String)> {
     if let Some(existing) = state
         .metadata
         .get_inode(existing_ino)
@@ -788,14 +837,48 @@ pub(crate) async fn delete_existing_if_needed(
     {
         crate::api::util::authorize_unlink(state, parent, &existing, uid, true)?;
     }
-
-    super::files::delete_recursive(state, existing_ino)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    remove_parent_child_link(state, parent.id, filename)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
     Ok(())
+}
+
+/// After a successful import, give the new item its name: delete whatever
+/// holds the name now (checked again if it is no longer what was planned),
+/// then rename the staged import. Returns the inode as it now reads. If the
+/// rename fails the upload is still there under its staging name.
+pub(crate) async fn commit_upload_target(
+    state: &Arc<super::ApiState>,
+    target: &UploadTarget,
+    parent: &Inode,
+    filename: &str,
+    uid: u32,
+    imported: Arc<Inode>,
+) -> Result<Arc<Inode>, (StatusCode, String)> {
+    let UploadTarget::Replace {
+        existing,
+        staging_name,
+    } = target
+    else {
+        return Ok(imported);
+    };
+    let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    if let Ok(Some(current)) = state.metadata.lookup(parent.id, filename) {
+        if current != *existing {
+            authorize_replacing(state, parent, current, uid)?;
+        }
+        super::files::delete_recursive(state, current).await.map_err(internal)?;
+        remove_parent_child_link(state, parent.id, filename).map_err(internal)?;
+    }
+    state
+        .metadata
+        .rename_entry(parent.id, staging_name, parent.id, filename)
+        .map_err(|e| {
+            internal(format!("The upload is kept as '{staging_name}' next to it: {e}"))
+        })?;
+    Ok(state
+        .metadata
+        .get_inode(imported.id)
+        .ok()
+        .flatten()
+        .unwrap_or(imported))
 }
 
 fn remove_parent_child_link(
@@ -974,4 +1057,65 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
     users::get_user_by_uid(uid)
         .map(|u| u.primary_group_id())
         .unwrap_or(uid)
+}
+
+#[cfg(test)]
+mod overwrite_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::common::metadata::ROOT_INODE;
+
+    fn root(state: &Arc<super::super::ApiState>) -> Inode {
+        (*state.metadata.get_inode(ROOT_INODE).unwrap().unwrap()).clone()
+    }
+
+    fn import(state: &Arc<super::super::ApiState>, name: &str, source: &FsPath) -> Result<Arc<Inode>, String> {
+        state
+            .metadata
+            .import_file(ROOT_INODE, name, source, 1000, 1000, 0o644, Acl::default(), None)
+            .map_err(|e| e.to_string())
+    }
+
+    /// PA-44: overwriting keeps the old file until the new one is in. A
+    /// failed import leaves it whole; a good one replaces it under the same
+    /// name and leaves no staging entry behind.
+    #[tokio::test]
+    async fn an_overwrite_removes_the_old_file_only_once_the_new_one_is_in() {
+        let (state, pool) = test_state_with_pool();
+        let source = pool.join("upload-old");
+        std::fs::write(&source, b"old contents").unwrap();
+        let old = import(&state, "doc.txt", &source).unwrap();
+        let parent = root(&state);
+
+        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
+        assert!(matches!(target, UploadTarget::Replace { .. }));
+        assert_ne!(target.import_name("doc.txt"), "doc.txt");
+        assert!(import(&state, target.import_name("doc.txt"), &pool.join("missing")).is_err());
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
+        let old_blob = pool.join(old.file_uuid.as_deref().unwrap());
+        assert_eq!(std::fs::read(&old_blob).unwrap(), b"old contents");
+
+        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
+        let staging = target.import_name("doc.txt").to_string();
+        let source = pool.join("upload-new");
+        std::fs::write(&source, b"new").unwrap();
+        let imported = import(&state, &staging, &source).unwrap();
+        let committed = commit_upload_target(&state, &target, &parent, "doc.txt", 0, imported.clone())
+            .await
+            .unwrap();
+        assert_eq!(committed.id, imported.id);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(imported.id));
+        assert_eq!(state.metadata.lookup(ROOT_INODE, &staging).unwrap(), None);
+        assert!(state.metadata.get_inode(old.id).unwrap().is_none(), "the old file is gone");
+        assert_eq!(
+            std::fs::read(pool.join(imported.file_uuid.as_deref().unwrap())).unwrap(),
+            b"new"
+        );
+
+        assert_eq!(
+            plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
+            Some(StatusCode::CONFLICT)
+        );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 }

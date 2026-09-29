@@ -2040,12 +2040,9 @@ pub async fn upload_public_share_file(
         )?;
         let owner = scope.owner_uid();
 
-        if let Err((status, message)) =
-            crate::api::upload::delete_existing_if_needed(&state, &parent, &filename, overwrite, owner)
-                .await
-        {
-            return Err((status, message));
-        }
+        let target =
+            crate::api::upload::plan_upload_target(&state, &parent, &filename, overwrite, owner)
+                .await?;
 
         let upload_id = Uuid::new_v4().to_string();
         let temp_dir = crate::api::upload::upload_temp_dir(&upload_id);
@@ -2105,7 +2102,7 @@ pub async fn upload_public_share_file(
             .metadata
             .import_file(
                 parent.id,
-                &filename,
+                target.import_name(&filename),
                 &temp_file,
                 owner_uid,
                 owner_gid,
@@ -2121,6 +2118,10 @@ pub async fn upload_public_share_file(
             })?;
 
         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+        let new_inode = crate::api::upload::commit_upload_target(
+            &state, &target, &parent, &filename, owner, new_inode,
+        )
+        .await?;
         crate::api::upload::finalize_uploaded_file(
             &state,
             owner,

@@ -43,6 +43,31 @@ pub(crate) fn test_state_routed() -> Arc<ApiState> {
     state_over(db, metadata)
 }
 
+/// `test_state_routed` whose object backend writes blobs to a real pool in
+/// a temp directory, for tests that import or replace file contents.
+/// Returns the pool directory (a blob is `<pool>/<file_uuid>`).
+pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
+    let pool = std::env::temp_dir().join(format!("rag-test-pool-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&pool).unwrap();
+    let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
+        path: pool.to_string_lossy().into_owned(),
+        group: "default".to_string(),
+    }]);
+    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+    let sqlite =
+        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+    let backend: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
+        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, storage),
+    );
+    let metadata: Arc<dyn MetadataStore> = Arc::new(
+        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![(
+            "Default".to_string(),
+            backend,
+        )]),
+    );
+    (state_over(db, metadata), pool)
+}
+
 fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
     let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
