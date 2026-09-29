@@ -219,11 +219,43 @@ impl TaskQueueStore {
             // (and park tasks that keep expiring), then look once more. Doing
             // this on every claim cost two UPDATE statements per call even when
             // the queue was busy.
+            // A child out of attempts reports the expiry as its result, like
+            // `fail()` does: parked as 'failed' it left its parent waiting
+            // forever, and the file was never indexed again (PA-85).
+            let expired_children = {
+                let mut stmt = tx.prepare(
+                    "SELECT id FROM task_queue
+                     WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2
+                       AND parent_id IS NOT NULL",
+                )?;
+                let ids = stmt
+                    .query_map(params![now, DEFAULT_MAX_ATTEMPTS], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                ids
+            };
+            let expired_result = serde_json::json!({"error": "lease expired repeatedly"}).to_string();
+            for child_id in &expired_children {
+                Self::complete_child_in_tx(&tx, child_id, &expired_result, now)?;
+            }
             tx.execute(
                 "UPDATE task_queue SET status = 'failed', updated_at = ?1,
                         last_error = COALESCE(last_error, 'lease expired repeatedly')
-                 WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2",
+                 WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2
+                   AND parent_id IS NULL",
                 params![now, DEFAULT_MAX_ATTEMPTS],
+            )?;
+            // A parent still waiting with no child left to report (the
+            // children the old path parked) runs again with what it has.
+            tx.execute(
+                "UPDATE task_queue SET status = 'pending', pending_children = 0, available_at = 0,
+                        claimed_by = NULL, lease_expires_at = NULL, updated_at = ?1
+                 WHERE status = 'waiting'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM task_queue child
+                       WHERE child.parent_id = task_queue.id
+                         AND child.status IN ('pending', 'running', 'waiting')
+                   )",
+                params![now],
             )?;
             let reclaimed = tx.execute(
                 "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
@@ -1269,6 +1301,52 @@ mod tests {
         // Completing the parent cleans up its results.
         store.complete(&reactivated.id).unwrap();
         assert!(store.child_results("parent").unwrap().is_empty());
+    }
+
+    /// PA-85: a child whose lease keeps expiring ends as an error result, so
+    /// its parent runs again; a parent already stranded by a parked child
+    /// (what the old reclaim did) is picked up by the same pass.
+    #[test]
+    fn an_expired_child_does_not_strand_its_parent() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let parents = ["tasks:rag_index".to_string()];
+        let children = ["tasks:ollama".to_string()];
+        for id in ["parent-a", "parent-b"] {
+            store.enqueue("tasks:rag_index", &make_task(id, "rag_index")).unwrap();
+            let claimed = store.claim(&parents, "w", 60).unwrap().unwrap();
+            store
+                .spawn_children(
+                    &claimed.id,
+                    &[("tasks:ollama".to_string(), make_task(&format!("{id}:caption"), "caption"))],
+                )
+                .unwrap();
+        }
+        // parent-a's child: claimed and its lease run out on the last attempt.
+        let child = store.claim(&children, "w", 60).unwrap().unwrap();
+        assert_eq!(child.id, "parent-a:caption");
+        // parent-b's child: parked the way the old reclaim parked it.
+        {
+            let conn = store.writer();
+            conn.execute(
+                "UPDATE task_queue SET attempts = ?1, lease_expires_at = 1 WHERE id = 'parent-a:caption'",
+                params![DEFAULT_MAX_ATTEMPTS],
+            )
+            .unwrap();
+            conn.execute("UPDATE task_queue SET status = 'failed' WHERE id = 'parent-b:caption'", [])
+                .unwrap();
+        }
+
+        // Nothing pending on the child queue: this claim runs the reclaim.
+        assert!(store.claim(&children, "w", 60).unwrap().is_none());
+        let results = store.child_results("parent-a").unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1.contains("lease expired"), "{results:?}");
+        let mut again = Vec::new();
+        while let Some(task) = store.claim(&parents, "w", 60).unwrap() {
+            again.push(task.id);
+        }
+        again.sort();
+        assert_eq!(again, vec!["parent-a", "parent-b"]);
     }
 
     #[test]
