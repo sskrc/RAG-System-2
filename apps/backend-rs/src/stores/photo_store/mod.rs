@@ -31,6 +31,7 @@ use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
 pub use faces::VisibleIds;
+pub use similarity::SimilarityUpkeep;
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
@@ -1208,6 +1209,10 @@ mod tests {
             }
         }
 
+        // The listing only reads; the worker's upkeep drops the redundant one.
+        store
+            .maintain_similarity_groups(10, &mut HashSet::new())
+            .unwrap();
         let groups = store.list_similarity_groups(None, 10).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].items.len(), 2);
@@ -1759,6 +1764,41 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(theirs, "uuid-foreign")]
         );
+    }
+
+    /// PA-25: the listing only reads. A group whose photo was deleted down
+    /// to one is left out; the worker's upkeep remembers a photo that formed
+    /// no group and does not scan for it again.
+    #[test]
+    fn similarity_upkeep_is_the_workers_and_converges() {
+        let fx = fixture();
+        let store = &fx.store;
+        let lonely = fx.seed(test_asset_upsert("lonely", 701, "lonely.jpg")).unwrap();
+        let other = fx.seed(test_asset_upsert("other", 702, "other.jpg")).unwrap();
+        // Hashed, in no group, and like nothing else.
+        let alone = fx.seed(test_asset_upsert("alone", 703, "alone.jpg")).unwrap();
+        store
+            .writer()
+            .execute(
+                "UPDATE photo_assets SET perceptual_hash = 'phash:ffffffffffffffff' WHERE ino = ?1",
+                params![alone.id],
+            )
+            .unwrap();
+        let group = store.seed_similarity_group_for_tests("pair", &[lonely.id, other.id]);
+        assert_eq!(store.list_similarity_groups(None, 10).unwrap().len(), 1);
+        store
+            .writer()
+            .execute("DELETE FROM photo_similarity_items WHERE asset_id = ?1", params![other.id])
+            .unwrap();
+        assert!(store.list_similarity_groups(None, 10).unwrap().is_empty(), "one photo is no group");
+        assert!(store.get_similarity_group(group).unwrap().is_some(), "listing deleted nothing");
+
+        let mut tried = HashSet::new();
+        let first = store.maintain_similarity_groups(10, &mut tried).unwrap();
+        assert_eq!(first.created, 0);
+        assert!(tried.contains(&alone.id), "{tried:?}");
+        let second = store.maintain_similarity_groups(10, &mut tried).unwrap();
+        assert_eq!(second, SimilarityUpkeep::default());
     }
 
     /// `count_assets_for_index_catalog` replaced a Rust-side

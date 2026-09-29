@@ -72,3 +72,18 @@ PA-18: AI チャットの photo_search の people 引数 (`resolve_photo_people`
 
 - `cargo test --lib` 613 件 (足したもの 1 件: 2000 が 1000 に Read だけで共有した写真は、1000 からは再生成も再索引も 403・共有されていない 3000 には 404・2000 は 202)。clippy 0 件。tsc 0 件、eslint はエラー 0 (警告 1 件は前からの 831 行目)。
 - dev の実機: release ビルドを入れて再起動した。無認証の dev では操作者が管理者なので、断る側は単体テストで見ている。
+
+## PA-25 (high): 類似グループの一覧 (GET) が writer を握ったまま、毎回数百回の全表走査を伴うバックフィルを実行する
+
+`list_similarity_groups` は pending (か未指定) のとき、共有の writer を握ったまま prune と backfill を走らせていた。backfill は pending が limit に届かない限り、直近の最大 1,000 枚について毎回候補を探し (1 回ごとに `photo_assets` の全表走査)、グループにならない写真を何度でも探し直すので収束しなかった。合成 DB の見積もりで 1 リクエスト約 25 秒 writer を塞ぎ、そのあいだ FUSE の書き込み (マウント全体) が止まった。公開共有の写真の画面からも、未認証で起こせた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `list_similarity_groups` は reader で読むだけ。写真の削除で 1 枚しか残っていないグループは出さない (次の手入れで消える) | `stores/photo_store/similarity.rs` |
+| `maintain_similarity_groups(target, tried)`: prune (1 トランザクション) → pending の数と候補を reader で読む → 写真 1 枚ごとに writer を取り直してグループを作る。グループにならなかった写真は `tried` に入れて、次の手入れからは探さない。prune は消した数を返す | `stores/photo_store/similarity.rs` |
+| photo_similarity_worker が、起動時と 10 分ごとに手入れをする (spawn_blocking)。何か変わったら SimilarityChanged を 1 回出す。ある写真のジョブが来たら (索引し直された)、その写真を `tried` から外す | `workers/photo_similarity_worker.rs` |
+
+### 確認
+
+- `cargo test --lib` 614 件 (足したもの 1 件: 一覧は何も消さず、1 枚だけになったグループを出さない・グループにならない写真は 1 回目の手入れで `tried` に入り、2 回目は何も変えない)。一覧が冗長なグループを消すことを見ていた既存のテストは、手入れを呼んでから一覧を見るようにした。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): `GET /photos/similarity/groups?status=pending&limit=80` は 51 件で 24〜55 ms、`?limit=50` は 49 件で 11〜22 ms。起動時の手入れはエラー無しで、変えたものは無かった (ログが出ない)。直す前の GET は、共有の dev に書き込む (backfill) ので測っていない。

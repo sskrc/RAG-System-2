@@ -27,17 +27,17 @@ impl PhotoStore {
         Ok(similarity_group_id)
     }
 
+    /// The newest groups, read-only. The upkeep this used to run on every
+    /// pending listing - pruning, then up to 1,000 full-table candidate scans
+    /// with the shared writer held - is photo_similarity_worker's now
+    /// ([`Self::maintain_similarity_groups`], PA-25).
     pub fn list_similarity_groups(
         &self,
         status: Option<String>,
         limit: i64,
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
+        let conn = self.reader();
         let status = clean_optional(status);
-        if status.as_deref().is_none_or(|status| status == "pending") {
-            prune_invalid_pending_similarity_groups(&conn)?;
-            backfill_missing_pending_similarity_groups(&conn, limit.clamp(1, 200) as usize)?;
-        }
         let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE 1 = 1");
         let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
         if let Some(status) = status {
@@ -54,9 +54,84 @@ impl PhotoStore {
         let mut groups = Vec::with_capacity(rows.len());
         for mut group in rows {
             group.items = load_similarity_items(&conn, group.id)?;
-            groups.push(group);
+            // A deleted photo takes its item with it; one left is no group,
+            // and the next upkeep removes it.
+            if group.items.len() >= 2 {
+                groups.push(group);
+            }
         }
         Ok(groups)
+    }
+
+    /// Upkeep of the pending groups, run by photo_similarity_worker: drop
+    /// the ones no longer valid, then try to form groups for recently
+    /// indexed photos that have none, until `target` are pending. Each photo
+    /// takes the writer on its own (FUSE writes the same database, and used
+    /// to wait for the whole run), and `tried` keeps the ones that formed no
+    /// group, so a later run does not scan for them again (PA-25).
+    pub fn maintain_similarity_groups(
+        &self,
+        target: usize,
+        tried: &mut HashSet<i64>,
+    ) -> Result<SimilarityUpkeep, Box<dyn std::error::Error + Send + Sync>> {
+        let pruned = {
+            let mut conn = self.writer();
+            let tx = crate::stores::db::begin_write(&mut conn)?;
+            let pruned = prune_invalid_pending_similarity_groups(&tx)?;
+            tx.commit()?;
+            pruned
+        };
+        let (pending, candidates) = {
+            let conn = self.reader();
+            let pending = conn.query_row(
+                "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )? as usize;
+            let candidates = if pending >= target {
+                Vec::new()
+            } else {
+                let mut stmt = conn.prepare(
+                    r#"
+                    SELECT id
+                    FROM photo_asset_view
+                    WHERE perceptual_hash IS NOT NULL
+                      AND COALESCE(captured_at, modified_at) IS NOT NULL
+                    ORDER BY COALESCE(last_indexed_at, updated_at, id) DESC
+                    LIMIT ?1
+                    "#,
+                )?;
+                let rows = stmt.query_map(
+                    params![(target as i64 * 12).clamp(50, 1000)],
+                    |row| row.get::<_, i64>(0),
+                )?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            (pending, candidates)
+        };
+        let mut created = 0usize;
+        for asset_id in candidates {
+            if pending + created >= target {
+                break;
+            }
+            if tried.contains(&asset_id) {
+                continue;
+            }
+            let mut conn = self.writer();
+            let tx = crate::stores::db::begin_write(&mut conn)?;
+            if asset_has_pending_similarity_group(&tx, asset_id)? {
+                continue;
+            }
+            let formed = refresh_similarity_for_asset(&tx, asset_id, unix_now())?;
+            tx.commit()?;
+            match formed {
+                Some(_) => created += 1,
+                None => {
+                    tried.insert(asset_id);
+                }
+            }
+        }
+        Ok(SimilarityUpkeep { pruned, created })
     }
 
     pub fn update_similarity_group_status(
@@ -101,6 +176,13 @@ impl PhotoStore {
         group.items = load_similarity_items(&conn, group.id)?;
         Ok(Some(group))
     }
+}
+
+/// What one [`PhotoStore::maintain_similarity_groups`] run changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SimilarityUpkeep {
+    pub pruned: usize,
+    pub created: usize,
 }
 
 const SIMILARITY_GROUP_SELECT: &str = "SELECT id, group_key, reason, time_window_seconds,
@@ -168,7 +250,8 @@ pub(super) struct SimilarityPruneItem {
     height: Option<i64>,
 }
 
-pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusqlite::Result<()> {
+/// Returns how many groups it deleted.
+pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusqlite::Result<usize> {
     let mut groups: HashMap<i64, Vec<SimilarityPruneItem>> = HashMap::new();
     {
         let mut stmt = conn.prepare(
@@ -298,64 +381,14 @@ pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusq
             params![score as f64, group_id],
         )?;
     }
+    let mut deleted = 0;
     for group_id in invalid_group_ids {
-        conn.execute(
+        deleted += conn.execute(
             "DELETE FROM photo_similarity_groups WHERE id = ?1",
             params![group_id],
         )?;
     }
-    Ok(())
-}
-
-pub(super) fn backfill_missing_pending_similarity_groups(
-    conn: &Connection,
-    target_group_count: usize,
-) -> rusqlite::Result<()> {
-    let pending_count = conn.query_row(
-        "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
-        [],
-        |row| row.get::<_, i64>(0),
-    )? as usize;
-    if pending_count >= target_group_count {
-        return Ok(());
-    }
-
-    let mut assets = Vec::new();
-    {
-        let mut stmt = conn.prepare(
-            r#"
-            SELECT id
-            FROM photo_asset_view
-            WHERE perceptual_hash IS NOT NULL
-              AND COALESCE(captured_at, modified_at) IS NOT NULL
-            ORDER BY COALESCE(last_indexed_at, updated_at, id) DESC
-            LIMIT ?1
-            "#,
-        )?;
-        let rows = stmt.query_map(
-            params![(target_group_count as i64 * 12).clamp(50, 1000)],
-            |row| row.get::<_, i64>(0),
-        )?;
-        for row in rows {
-            assets.push(row?);
-        }
-    }
-
-    let mut created = 0usize;
-    let now = unix_now();
-    for asset_id in assets {
-        if pending_count + created >= target_group_count {
-            break;
-        }
-        if asset_has_pending_similarity_group(conn, asset_id)? {
-            continue;
-        }
-        if refresh_similarity_for_asset(conn, asset_id, now)?.is_some() {
-            created += 1;
-        }
-    }
-
-    Ok(())
+    Ok(deleted)
 }
 
 pub(super) fn asset_has_pending_similarity_group(conn: &Connection, asset_id: i64) -> rusqlite::Result<bool> {

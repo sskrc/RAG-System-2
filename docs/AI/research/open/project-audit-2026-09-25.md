@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 35 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 34 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 110 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 100 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (35 件)
+## high (34 件)
 
 ### PA-7. Web からの削除がハードリンクを考慮せず、別名のファイル本体と dir_entry まで消える
 
@@ -243,16 +243,6 @@ apply_index_result は、結果に顔データがあるかどうかを見ずに�
 (同じ問題を [photo_index_worker.rs:1323](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1323) の側からも確認した: 子タスクの最終失敗やスキップが、既存の顔・手動割り当て・埋め込み・pHash を空で上書きする)
 
 **補足 (再検証)**: 引き金は子タスクの失敗だけではない。顔検出を設定で切ると clip の子しか作られず (photo_index_worker.rs:1403)、結果の faces は空のまま適用される。そのため、顔検出を OFF にした後で回転や上書きによる再索引が走るたびに、それまでの顔行と手動の人物割り当てが消える。写真機能や AI 処理を OFF にしたときの skipped の結果 (build_skipped_result) も、同じ apply_index_result で空を適用する。
-
-### PA-25. 類似グループ一覧 (GET) が writer を握ったまま、毎回数百回の全表走査を伴うバックフィルを実行する
-
-場所: [similarity.rs:39](../../../../apps/backend-rs/src/stores/photo_store/similarity.rs#L39)
-
-list_similarity_groups は、status が pending (または未指定) のとき、self.writer() を握ったまま prune_invalid_pending_similarity_groups と backfill_missing_pending_similarity_groups を実行する。トランザクションは張らない。バックフィルは、ライブラリ内の pending グループ数が limit に届かない限り (重複がそれほど多くないライブラリでは普通の状態)、直近の最大 limit*12 件 (上限 1000 件) の資産について毎回 refresh_similarity_for_asset を呼ぶ。refresh_similarity_for_asset の候補クエリは COALESCE(captured_at, modified_at) BETWEEN の条件で photo_asset_view を引くが、使える索引が無く、photo_assets を全表走査する (EXPLAIN QUERY PLAN は SCAN a)。しかも perceptual_hash 列は image_embedding BLOB より後ろにあるので、各行でオーバーフローページまで読む。グループが作れない資産は何度でも再試行され、結果が収束しないので、呼ぶたびに同じ量の仕事が繰り返される。API ハンドラ (api/photos/faces.rs:282、api/shares.rs:3013) は spawn_blocking を使わず、同期で呼んでいる。
-
-**起きること**: 写真 2 万枚で、pending グループが 80 件未満のライブラリを想定する。Photo Explorer を開くと GET /photos/similarity/groups?status=pending&limit=80 が飛ぶ。資産削除や similarity_changed のイベントでも再取得される。そのたびに最大 960 件分の全表走査が走る。合成 DB (2 万行、512 次元の埋め込み付き) で候補クエリ 1 回を測ると約 27ms だったので、1 リクエストあたり約 26 秒、共有 writer の Mutex を握り続ける計算になる。db.rs のコメントにあるとおり、FUSE のメタデータ書き込みも同じ writer を使うので、その間マウント全体の create / unlink / write が止まる。tokio のワーカースレッドも 1 本塞がる。写真モードが有効な公開共有リンクを持つ未認証の閲覧者も、同じ処理を繰り返し起動できる。なお remaining.md の着手順 1 には「読み取りハンドラが writer を取る問題は片付いた」とあるが、この経路は残っている。
-
-**補足**: 合成 DB では 1 回約 26 ms の全表走査が 960〜1,000 回で、1 リクエストあたり約 25 秒 writer を塞いだ。FUSE と同じ DB なので、その間マウント全体の書き込みが止まる。公開共有から匿名で起動できる。
 
 ### PA-26. ハードリンクの片方を消すと、残っているファイルの写真資産 (アルバム所属・顔の手動割り当て) が削除される
 
