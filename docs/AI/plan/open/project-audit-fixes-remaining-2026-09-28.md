@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 238 件 (critical 0 / high 33 / medium 106 / low 99)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 237 件 (critical 0 / high 33 / medium 105 / low 99)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -58,7 +58,7 @@
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
-| 8 | 上書きと削除でデータを失わない | 14 | 🔶 PA-77・PA-30・PA-45・PA-44 済み |
+| 8 | 上書きと削除でデータを失わない | 14 | 🔶 PA-77・PA-30・PA-45・PA-44・PA-80 済み |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
@@ -171,7 +171,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-30** (high・M) replace_file_contents を copy-on-write の置き換えにする。trait の既定 (fs・gdrive) は隣に一時ファイルを書いて rename する。 **→ 2026-09-29**: 新しい uuid の blob にするのはやめ、**uuid はそのまま**、mirror ごとに隣へ書いて fsync し、全部そろってから rename する (`durable::replace_all`)。uuid はリンク・共有・索引・共同編集が指すファイルの身元なので、保存のたびに変えられない。local FS は mode と所有者を保ったまま同じことをし、ほかにハードリンクがあればその場で書いて fsync する (`replace_user_file`)。gdrive は既定のまま (リモートは sync のあとの全体のアップロードでしか置き換わらない。手元のキャッシュが途中で切れることは残る) ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [x] ✅ **PA-45** (medium・M) WebDAV PUT の上書きは PA-30 で直る。回帰テストで確かめる。 **→ 2026-09-29**: PA-30 で直った。回帰テスト (object storage の replace_file_contents: 両方の mirror が新しい内容・uuid はそのまま・残りの一時ファイル無し) と、dev の WebDAV PUT で確かめた ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [x] ✅ **PA-44** (medium・M) upload_file・upload_finish・公開共有のアップロードの上書きを、「取り込み終えてから blob を差し替える」順にする (PA-30 の部品)。 **→ 2026-09-29**: 同じフォルダの隠れた仮の名前 (`.upload-<uuid>`) に取り込み、取り込めてから古いものを消して名前を付け替える (`plan_upload_target` → `import_name` → `commit_upload_target`)。上書きは今までどおり新しい inode になる ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
-- [ ] **PA-80** (medium・S) WOPI の CheckFileInfo に LastModifiedTime を返し、PutFile で X-COOL-WOPI-Timestamp が合わなければ 409 (COOLStatusCode 1010) を返す。成功時は新しい LastModifiedTime を返す (返さないと 2 回目からの保存が必ず 409 になる)。
+- [x] ✅ **PA-80** (medium・S) WOPI の CheckFileInfo に LastModifiedTime を返し、PutFile で X-COOL-WOPI-Timestamp が合わなければ 409 (COOLStatusCode 1010) を返す。成功時は新しい LastModifiedTime を返す (返さないと 2 回目からの保存が必ず 409 になる)。 **→ 2026-09-29**: そのとおり。時刻の比較はミリ秒 (返した値と同じ精度)。ヘッダが無い保存 (利用者が上書きを選んだとき) は通す ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [ ] **PA-78** (medium・S) import_file・create_directory・VFS の create / mknod / symlink を `create_linked_inode` にする。起動時に dir_entries を持たない inode を掃除する (PA-69 と共用)。
 - [ ] **PA-7** (high・M) delete_recursive を `remove_name_and_maybe_inode` の組み合わせに作り直す。
 - [ ] **PA-26** (high・S) photo_event_worker は FileDeleted{file_uuid: None} を削除ではなく Upsert にする。Delete の前に、inode がまだ生きていないかも確かめる。

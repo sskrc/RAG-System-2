@@ -52,6 +52,32 @@ pub struct CheckFileInfoResponse {
     pub supports_locks: bool,
     pub user_can_not_write_relative: bool,
     pub user_friendly_name: String,
+    /// What PutFile compares X-COOL-WOPI-Timestamp against (PA-80).
+    pub last_modified_time: String,
+}
+
+/// An inode's mtime as WOPI's `LastModifiedTime` (ISO 8601, UTC, ms).
+fn wopi_timestamp(mtime: std::time::SystemTime) -> String {
+    chrono::DateTime::<chrono::Utc>::from(mtime)
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
+}
+
+/// The `LastModifiedTime` Collabora last saw, if it sent one. Collabora
+/// leaves it out when the user chose to overwrite a conflicting change.
+fn wopi_timestamp_header(headers: &axum::http::HeaderMap) -> Option<&str> {
+    ["X-COOL-WOPI-Timestamp", "X-LOOL-WOPI-Timestamp"]
+        .iter()
+        .find_map(|name| headers.get(*name))
+        .and_then(|value| value.to_str().ok())
+}
+
+/// Whether a PutFile made against `seen` would overwrite a newer version.
+fn wopi_conflicts(seen: Option<&str>, current: std::time::SystemTime) -> bool {
+    let Some(seen) = seen else { return false };
+    let seen = chrono::DateTime::parse_from_rfc3339(seen).map(|t| t.timestamp_millis());
+    let current = chrono::DateTime::<chrono::Utc>::from(current).timestamp_millis();
+    seen.ok() != Some(current)
 }
 
 #[derive(Deserialize)]
@@ -373,6 +399,7 @@ pub async fn check_file_info(
         supports_locks: false,
         user_can_not_write_relative: true,
         user_friendly_name,
+        last_modified_time: wopi_timestamp(target.inode.mtime),
     };
 
     (StatusCode::OK, Json(response)).into_response()
@@ -417,6 +444,7 @@ pub async fn put_file(
     Path(identifier): Path<String>,
     Query(query): Query<WopiQuery>,
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> impl IntoResponse {
     if identifier.starts_with(SHARE_IDENTIFIER_PREFIX) {
@@ -432,6 +460,21 @@ pub async fn put_file(
         Ok(Some(inode)) => {
             if !check_writable(&state, &inode, uid) {
                 return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+            }
+            // Someone saved it another way (the editor, WebDAV, another
+            // Collabora) since this document was opened: say so, and
+            // Collabora offers to reload or overwrite, instead of losing
+            // that change without a word (PA-80).
+            if wopi_conflicts(wopi_timestamp_header(&headers), inode.mtime) {
+                log_wopi(
+                    "WARN",
+                    format!("PutFile for {identifier} (uid {uid}) refused: changed since it was opened"),
+                );
+                return (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({ "COOLStatusCode": 1010, "LOOLStatusCode": 1010 })),
+                )
+                    .into_response();
             }
 
             let updated = match state.metadata.replace_file_contents(inode.id, &body) {
@@ -456,7 +499,13 @@ pub async fn put_file(
                     parent_ino: updated.parent_id,
                 });
 
-            StatusCode::OK.into_response()
+            // The new timestamp, or Collabora's next save would conflict with
+            // this one.
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "LastModifiedTime": wopi_timestamp(updated.mtime) })),
+            )
+                .into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -469,6 +518,25 @@ mod tests {
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
+
+    /// PA-80: the timestamp CheckFileInfo hands out is the one PutFile
+    /// accepts; an older one (the file was saved since) conflicts, and no
+    /// timestamp (the user chose to overwrite) goes through.
+    #[test]
+    fn a_put_conflicts_only_when_the_file_changed_since_it_was_opened() {
+        let opened = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_790_000_000_123);
+        let seen = wopi_timestamp(opened);
+        assert_eq!(seen, "2026-09-21T14:13:20.123Z");
+        assert!(!wopi_conflicts(Some(&seen), opened));
+        let saved_since = opened + std::time::Duration::from_secs(5);
+        assert!(wopi_conflicts(Some(&seen), saved_since));
+        assert!(!wopi_conflicts(None, saved_since));
+        assert!(wopi_conflicts(Some("not a time"), opened));
+
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-LOOL-WOPI-Timestamp", seen.parse().unwrap());
+        assert_eq!(wopi_timestamp_header(&headers), Some(seen.as_str()));
+    }
 
     #[test]
     fn a_share_identifier_names_the_file_inside_it() {

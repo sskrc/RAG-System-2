@@ -42,3 +42,18 @@
 
 - `cargo test --lib` 624 件 (足したもの 1 件: 上書きで取り込みが失敗しても元のファイルはその名前のまま中身もそのまま・成功すると同じ名前が新しい inode になり、仮の名前は残らず、古い inode は消える・上書きでなければ 409)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で作った `/_pa44/doc.txt` に `POST /api/fs/fs/upload` (overwrite=true) で上書き: 201・フォルダには `doc.txt` だけ・中身は新しいもの・inode は新しい。overwrite なしでは 409。確かめたあとフォルダは消した。
+
+## PA-80 (medium): WOPI に更新の競合の検出が無く、Collabora の保存が他の経路からの変更を黙って上書きする
+
+CheckFileInfo は `LastModifiedTime` を返さず、PutFile は `X-COOL-WOPI-Timestamp` を見ずに必ず置き換えていた。Collabora で開いている間にエディタ・WebDAV・SMB・別の Collabora で保存された変更は、次の自動保存で黙って消えた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| CheckFileInfo に `LastModifiedTime` (inode の mtime、ISO 8601・UTC・ミリ秒) | `api/wopi.rs` |
+| PutFile は `X-COOL-WOPI-Timestamp` (旧名 `X-LOOL-WOPI-Timestamp`) をミリ秒で今の mtime と比べ、違えば 409 と `{"COOLStatusCode":1010}` (Collabora が「再読み込みか上書きか」を出す)。ヘッダが無いとき (利用者が上書きを選んだ再送) は通す | `api/wopi.rs` |
+| 成功した PutFile は新しい `LastModifiedTime` を返す。返さないと Collabora は古い時刻のまま次の保存を送り、2 回目から必ず 409 になる | `api/wopi.rs` |
+
+### 確認
+
+- `cargo test --lib` 625 件 (足したもの 1 件: CheckFileInfo の時刻なら通る・その後に保存されていれば 409・ヘッダ無しは通る・読めない時刻は競合として扱う・旧名のヘッダも読む)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で作った `/_pa80/doc.txt` に、Collabora と同じ順で WOPI を呼んだ。トークン → CheckFileInfo (LastModifiedTime あり) → その時刻で PutFile 200 → 返った時刻で PutFile 200 → FUSE で追記 → 前の時刻で PutFile 409 (`COOLStatusCode 1010`) で追記は残る → ヘッダ無しの PutFile 200。確かめたあとフォルダは消した。Collabora の画面は開いていない。
