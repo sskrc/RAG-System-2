@@ -249,11 +249,14 @@ async fn run_photo_work_item(
     ino: u64,
     kind: PhotoWorkKind,
 ) {
-    // A delete whose inode is still there (a hard link survived, or the name
-    // came back before the debounce ran out) keeps the asset and follows the
-    // name that is left (PA-26).
+    // A delete whose inode still has a name (a hard link survived, or the
+    // name came back before the debounce ran out) keeps the asset and follows
+    // the name that is left (PA-26). A file unlinked while open keeps its
+    // inode until it is closed, but no name: `parent_id` 0 (PA-69).
     let kind = match kind {
-        PhotoWorkKind::Delete if matches!(metadata.get_inode(ino), Ok(Some(_))) => {
+        PhotoWorkKind::Delete
+            if matches!(metadata.get_inode(ino), Ok(Some(inode)) if inode.parent_id != 0) =>
+        {
             PhotoWorkKind::Upsert
         }
         kind => kind,
@@ -543,8 +546,10 @@ mod tests {
         run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
         assert_eq!(state.photo_store.list_assets_by_ino(10).unwrap().len(), 1);
 
+        // The last name goes while FUSE still holds it open (PA-69): the
+        // inode row stays, nameless, and the asset still goes.
         state.metadata.unlink_child(1, "album-a.jpg").unwrap();
-        state.metadata.remove_inode(10).unwrap();
+        assert!(state.metadata.get_inode(10).unwrap().is_some());
         run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
         assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty());
     }

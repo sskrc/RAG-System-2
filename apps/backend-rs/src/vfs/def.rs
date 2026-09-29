@@ -88,6 +88,9 @@ pub struct VirtualFS {
     pub metadata_path: PathBuf,
     pub open_files: Mutex<HashMap<u64, OpenedFile>>, // Key: fh
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
+    /// Inodes whose last name is gone while a handle still holds them: kept
+    /// until that handle's `release` (see `remove_unnamed_inode`).
+    pub orphans: Mutex<std::collections::HashSet<u64>>,
     pub next_fh: u64,
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
@@ -121,6 +124,7 @@ impl VirtualFS {
             metadata_path,
             open_files: Mutex::new(HashMap::new()),
             open_dirs: Mutex::new(HashMap::new()),
+            orphans: Mutex::new(std::collections::HashSet::new()),
             next_fh: 1,
             admin_uids,
             event_tx,
@@ -265,6 +269,40 @@ impl VirtualFS {
         for fh in handles {
             let _ = self.flush_handle_size(fh, true);
         }
+    }
+
+    fn has_open_handle(&self, ino: u64) -> bool {
+        self.open_files.lock().values().any(|f| f.ino == ino)
+    }
+
+    /// Drop the inode whose last name just went: now, or, while a handle on
+    /// it is open, at that handle's last `release`. POSIX keeps an unlinked
+    /// file usable through the descriptors that had it open; removing the
+    /// blob and the row at once made the next write and fstat fail with
+    /// ENOENT (PA-69). A crash in between leaves a nameless inode, which the
+    /// next start removes (`remove_nameless_inodes`).
+    pub fn remove_unnamed_inode(&self, ino: u64) {
+        if self.has_open_handle(ino) {
+            self.orphans.lock().insert(ino);
+            return;
+        }
+        // Data first: remove_inode_data needs the row to find the blob.
+        let _ = self.metadata.remove_inode_data(ino);
+        let _ = self.metadata.remove_inode(ino);
+    }
+
+    /// After a handle on `ino` closed: whether `ino` is an orphan, removing it
+    /// once no handle holds it any more.
+    pub fn settle_orphan(&self, ino: u64) -> bool {
+        if !self.orphans.lock().contains(&ino) {
+            return false;
+        }
+        if !self.has_open_handle(ino) {
+            self.orphans.lock().remove(&ino);
+            let _ = self.metadata.remove_inode_data(ino);
+            let _ = self.metadata.remove_inode(ino);
+        }
+        true
     }
 
     /// Whether some handle on `ino` is open for writing (its `release` will
@@ -774,6 +812,51 @@ mod tests {
         assert!(vfs.is_visible(&locked, 1001, 1001));
         assert!(!vfs.check_acl(&locked, 1001, Permission::Read), "the content follows the mode");
         assert!(!vfs.is_visible(&locked, 1002, 1002));
+    }
+
+    /// PA-69: a file unlinked while open stays (nameless) until its last
+    /// handle closes; one nobody holds goes at once.
+    #[test]
+    fn an_open_file_outlives_its_last_name_until_it_is_closed() {
+        let (vfs, _root) = create_test_vfs();
+        let file = |ino: u64, name: &str| {
+            let inode = VirtualFS::new_inode(
+                ino,
+                name.to_string(),
+                None,
+                FileKind::File,
+                ROOT_INODE,
+                0,
+                0,
+                1000,
+                1000,
+                0o644,
+                0,
+                None,
+                crate::common::inode::StorageMode::Object,
+            );
+            vfs.metadata.create_linked_inode(Arc::new(inode), ROOT_INODE, name).unwrap();
+        };
+        file(10, "open.txt");
+        file(11, "closed.txt");
+        vfs.open_files.lock().insert(
+            1,
+            OpenedFile::new(10, Box::new(crate::storage::backend::NullFile), true, None),
+        );
+
+        for (ino, name) in [(10, "open.txt"), (11, "closed.txt")] {
+            vfs.metadata.unlink_child(ROOT_INODE, name).unwrap();
+            vfs.remove_unnamed_inode(ino);
+        }
+        assert!(vfs.metadata.get_inode(10).unwrap().is_some(), "held open");
+        assert!(vfs.metadata.get_inode(11).unwrap().is_none(), "nobody held it");
+
+        assert!(vfs.settle_orphan(10), "still an orphan while open");
+        assert!(vfs.metadata.get_inode(10).unwrap().is_some());
+        vfs.open_files.lock().remove(&1);
+        assert!(vfs.settle_orphan(10));
+        assert!(vfs.metadata.get_inode(10).unwrap().is_none(), "gone with the last handle");
+        assert!(!vfs.settle_orphan(10));
     }
 
     #[test]

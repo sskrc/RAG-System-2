@@ -105,3 +105,22 @@ FUSE の unlink (と PA-7 からの Web の削除) は、ほかの名前が残�
 
 - `cargo test --lib` 628 件 (足したもの 1 件: もう 1 つの名前が残るあいだの Delete では写真資産が残り、inode が無くなってからの Delete で消える)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa26/2024/a.jpg` (benchmarks/OCR.jpg の写し) を作ると資産 2845 ができ、`ln` で `/_pa26/album/a.jpg` を足して元の名前を消すと、資産は消えずにパスが `/_pa26/album/a.jpg` に変わった。最後の名前を消すと資産も消えた。確かめたあとフォルダは消した。
+
+## PA-69 (medium): 開いているファイルを unlink / rename で上書きすると、その後の write と fstat が ENOENT になる
+
+FUSE の unlink と rename の宛先の置き換えは、最後の名前が消えた時点で、開いているハンドルがあるかを見ずに blob と inode の行を消していた。POSIX では、名前を消しても開いている記述子からはファイルを使い続けられる (ログを開いたまま消す、エディタの一時ファイル、`tmpfile()` のやり方)。ここでは次の write と fstat が ENOENT になった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `remove_unnamed_inode(ino)`: そのファイルを開いているハンドルがあれば、inode と blob を消さずに `orphans` に入れる。無ければ今までどおり消す | `vfs/def.rs` |
+| `settle_orphan(ino)`: release のたびに呼び、orphan で最後のハンドルが閉じたら消す。orphan の release は FileModified を出さない (もう名前が無い) | `vfs/def.rs`、`vfs/file.rs` |
+| 入口: FUSE の unlink と、rename が置き換える宛先 | `vfs/file.rs` |
+| 起動時、API と FUSE を始める前に `remove_nameless_inodes`: どの dir_entries からも名前の無い inode (root 以外) を blob ごと消す。orphan のまま落ちたときの残りと、PA-78 の前に作りかけで残った inode の両方 (PA-78 から移した分)。SQLite が一覧を出し、object storage が blob と行を消し、ルーティングが足し合わせる | `common/metadata.rs`、`stores/metadata_store_sqlite.rs`、`storage/object_storage_backend.rs`、`storage/routing_metadata_store.rs`、`main.rs` |
+| 写真の削除 (PA-26) の「まだ生きているか」は、inode の行があるかではなく名前が残っているか (`parent_id`) で見る。開いたまま消されたファイルの写真資産は、閉じるのを待たずに消える | `workers/photo_event_worker.rs` |
+
+dev の DB で、名前の無い inode は今 0 件だった (955 件中)。
+
+### 確認
+
+- `cargo test --lib` 630 件 (足したもの 2 件と、1 件を広げた: 開いたまま名前を消したファイルは閉じるまで残り、閉じると消え、誰も開いていないものはすぐ消える / 起動時の掃除は名前の無い inode だけを blob ごと消し、名前のあるものと root は残す / 写真の削除は、開いていて行が残っていても名前が無ければ資産を消す)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa69/scratch.log` を O_RDWR で開いて書き、unlink してからさらに書いた。名前は消え、fstat は 27 バイト、先頭から読むと両方の行が読め、開いている間は inode の行が残り、close のあとは消えた。起動時の掃除は消すものが無く、ログは出なかった。確かめたあとフォルダは消した。

@@ -101,6 +101,21 @@ pub trait MetadataStore: Send + Sync {
         child: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
+    /// Inodes other than the root that no directory entry names: what a
+    /// crash leaves of a file that was open when its last name went (PA-69),
+    /// or of a create cut off between its two steps (before PA-78). The
+    /// default knows of none.
+    fn list_nameless_inodes(&self) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    /// Remove every nameless inode and its data, returning how many. Run once
+    /// at startup, before anything is served: nothing can have one open then,
+    /// and no create is half way.
+    fn remove_nameless_inodes(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(0)
+    }
+
     /// Save the new `inode` and link it as `parent/name` in one step: if the
     /// name was taken meanwhile, nothing is left behind. `import_file`,
     /// mkdir and FUSE's create saved the inode (and wrote its blob) first and

@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 234 件 (critical 0 / high 31 / medium 104 / low 99)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 233 件 (critical 0 / high 31 / medium 103 / low 99)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -58,7 +58,7 @@
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
-| 8 | 上書きと削除でデータを失わない | 14 | 🔶 PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26 済み |
+| 8 | 上書きと削除でデータを失わない | 14 | 🔶 PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69 済み |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
@@ -175,7 +175,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-78** (medium・S) import_file・create_directory・VFS の create / mknod / symlink を `create_linked_inode` にする。起動時に dir_entries を持たない inode を掃除する (PA-69 と共用)。 **→ 2026-09-29**: `MetadataStore::create_linked_inode` (SQLite は 1 トランザクション、既定は順に行って失敗なら保存を戻す)。import_file は失敗したら blob も消す。FUSE の 4 か所は競合を EEXIST で返す。起動時の掃除は、開いたまま消えたファイル (PA-69) と同じ仕組みで行うので PA-69 に回した ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [x] ✅ **PA-7** (high・M) delete_recursive を `remove_name_and_maybe_inode` の組み合わせに作り直す。 **→ 2026-09-29**: `delete_name(parent, name)`: ディレクトリなら中の名前を先に外し、名前を外してから、それが最後の名前 (nlink は dir_entries から数える) のときだけ inode と blob を消す。Web の削除・mkdir と アップロードの上書き・WebDAV の DELETE と COPY / MOVE の上書き・AI チャットの削除が使う。ほかの名前が残るなら FileDeleted に uuid を付けない ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [x] ✅ **PA-26** (high・S) photo_event_worker は FileDeleted{file_uuid: None} を削除ではなく Upsert にする。Delete の前に、inode がまだ生きていないかも確かめる。 **→ 2026-09-29**: そのとおり (Upsert は残った名前へパスを付け直す) ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
-- [ ] **PA-69** (medium・M) 最後の名前が消えても開いているハンドルがあれば、データの削除を最後の release まで遅らせる (VirtualFS に orphan の集合を持つ)。 起動時に dir_entries を持たない inode を掃除する (PA-78 から回した)。
+- [x] ✅ **PA-69** (medium・M) 最後の名前が消えても開いているハンドルがあれば、データの削除を最後の release まで遅らせる (VirtualFS に orphan の集合を持つ)。 起動時に dir_entries を持たない inode を掃除する (PA-78 から回した)。 **→ 2026-09-29**: `VirtualFS::remove_unnamed_inode` (開いているハンドルがあれば orphans に入れて残す) と `settle_orphan` (release で最後のハンドルが閉じたら消す)。FUSE の unlink と rename の置き換えが使う。起動時は、API と FUSE を始める前に `remove_nameless_inodes` (名前の無い inode を blob ごと消す)。写真の削除の確認 (PA-26) は、名前が残っているか (`parent_id`) で見るようにした ([project-audit-storage-2026-09-29.md](../../prs/project-audit-storage-2026-09-29.md))
 - [ ] **PA-66** (medium・S) rename の最初 (宛先を消す前) に、2 つの ino が同じバックエンドかを確かめ、違えば EXDEV を返す。Web の移動と WebDAV MOVE も同じ事前判定。
 - [ ] **PA-10** (high・M) WebDAV の MOVE / COPY で、上書き対象が Source の祖先か同じなら拒否する。上書きは「移動・複製を先に成功させてから古い宛先を消す」順にする。
 - [ ] **PA-111** (low・S) WebDAV の COPY は見えない子を飛ばし、失敗したら作った分を巻き戻す (PA-10 と同じ部品)。

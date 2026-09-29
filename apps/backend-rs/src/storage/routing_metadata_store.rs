@@ -481,6 +481,14 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(())
     }
 
+    fn remove_nameless_inodes(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let mut removed = 0;
+        for backend in &self.backends {
+            removed += backend.remove_nameless_inodes()?;
+        }
+        Ok(removed)
+    }
+
     fn get_rich_metadata(
         &self,
         ino: u64,

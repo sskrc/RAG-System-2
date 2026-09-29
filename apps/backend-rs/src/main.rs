@@ -548,6 +548,18 @@ fn main() {
     ));
     let metadata_store = routing_store.clone();
 
+    // Before anything is served: inodes no name reaches (a file that was open
+    // when its last name went, then a crash) take space forever otherwise
+    // (PA-69, PA-78).
+    {
+        use fs::common::metadata::MetadataStore;
+        match routing_store.remove_nameless_inodes() {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, "removed inodes that no directory entry names"),
+            Err(e) => tracing::warn!(error = %e, "failed to remove nameless inodes"),
+        }
+    }
+
     // Check ROOT Inode (Virtual Root always exists in RoutingMetadataStore, but we might need to initialize backends)
     // Actually, RoutingMetadataStore::get_inode(1) is hardcoded.
 

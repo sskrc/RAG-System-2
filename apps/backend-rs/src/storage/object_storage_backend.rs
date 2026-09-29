@@ -198,6 +198,17 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.create_linked_inode(inode, parent, name)
     }
+    fn list_nameless_inodes(&self) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_nameless_inodes()
+    }
+    /// Each with its blob (`remove_inode_data` takes both).
+    fn remove_nameless_inodes(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let inos = self.metadata.list_nameless_inodes()?;
+        for ino in &inos {
+            <Self as StorageBackend>::remove_inode_data(self, *ino)?;
+        }
+        Ok(inos.len())
+    }
     fn link_child(
         &self,
         parent: u64,
@@ -663,6 +674,33 @@ mod tests {
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
         let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
         (ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools)), root)
+    }
+
+    /// PA-69 / PA-78: at startup, an inode no directory entry names (a file
+    /// unlinked while open, then a crash) goes with its blob; the root and
+    /// named files stay.
+    #[test]
+    fn nameless_inodes_are_removed_with_their_blobs() {
+        let (backend, root) = mirrored_backend();
+        let source = root.join("upload");
+        fs::write(&source, b"bytes").unwrap();
+        let import = |name: &str| {
+            StorageBackend::import_file(&backend, ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
+                .unwrap()
+        };
+        let kept = import("kept.txt");
+        let lost = import("lost.txt");
+        MetadataStore::unlink_child(&backend, ROOT_INODE, "lost.txt").unwrap();
+        let lost_blob = root.join("a").join(lost.file_uuid.as_deref().unwrap());
+        assert!(lost_blob.exists());
+
+        assert_eq!(MetadataStore::list_nameless_inodes(&backend).unwrap(), vec![lost.id]);
+        assert_eq!(MetadataStore::remove_nameless_inodes(&backend).unwrap(), 1);
+        assert!(!lost_blob.exists());
+        assert!(MetadataStore::get_inode(&backend, lost.id).unwrap().is_none());
+        assert!(MetadataStore::get_inode(&backend, kept.id).unwrap().is_some());
+        assert!(MetadataStore::get_inode(&backend, ROOT_INODE).unwrap().is_some());
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// PA-30 / PA-45 (every save path - WebDAV PUT, the editor, WOPI - goes

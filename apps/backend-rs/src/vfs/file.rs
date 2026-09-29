@@ -575,6 +575,12 @@ impl VirtualFS {
                 }
             }
 
+            // An unlinked file is not "modified": nothing names it any more.
+            if self.settle_orphan(ino) {
+                reply.ok();
+                return;
+            }
+
             if writable || (access_mask & WRITE_MASK) != 0 {
                 if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
                     // Benchmark files opt out of every background task, but
@@ -752,9 +758,7 @@ impl VirtualFS {
             return;
         }
         if !other_links_remain {
-            // Data first: remove_inode_data needs the row to find the blob.
-            let _ = self.metadata.remove_inode_data(ino);
-            let _ = self.metadata.remove_inode(ino);
+            self.remove_unnamed_inode(ino);
         }
 
         self.refresh_visibility_from(parent);
@@ -921,8 +925,7 @@ impl VirtualFS {
                 let _ = self.metadata.unlink_child(newparent, &newname_str);
                 let last_link = existing_inode.nlink <= 1;
                 if last_link {
-                    let _ = self.metadata.remove_inode_data(existing_ino);
-                    let _ = self.metadata.remove_inode(existing_ino);
+                    self.remove_unnamed_inode(existing_ino);
                 }
                 if existing_inode.kind == FileKind::Directory {
                     self.send_event(FsEvent::DirectoryDeleted {

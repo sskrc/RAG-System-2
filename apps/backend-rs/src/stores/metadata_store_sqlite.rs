@@ -610,6 +610,21 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    fn list_nameless_inodes(&self) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT i.ino FROM inodes i
+             WHERE i.ino != ?1
+               AND NOT EXISTS (SELECT 1 FROM dir_entries d WHERE d.child_ino = i.ino)
+             ORDER BY i.ino",
+        )?;
+        let inos = stmt
+            .query_map(params![ROOT_INODE as i64], |row| row.get::<_, i64>(0))?
+            .map(|ino| ino.map(|ino| ino as u64))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(inos)
+    }
+
     fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
