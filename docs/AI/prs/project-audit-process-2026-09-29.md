@@ -128,3 +128,20 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 669 件 (足したもの 2 件: Depth 無しと infinity は 403 で propfind-finite-depth、Depth 1 は 207 / batch-copy は中身ごと複製して 200)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): `PROPFIND /dav/` は Depth 無しで 403 (本文に propfind-finite-depth)、`Depth: infinity` も 403、`Depth: 1` は 207 (2 ms)。batch-copy は共有 dev に書くことになるので、実機では呼んでいない。
+
+## PA-49 (medium)・PA-50 (medium)・PA-110 (low)・PA-120 (low): return_to の抜け、SSE の文字化け、Range の解析が 5 通り
+
+- PA-49: ログイン後の `return_to` は `//`・`/\`・CR/LF だけを弾き、タブを通した。ブラウザは URL のタブを取り除くので `/<TAB>/evil.example` は `//evil.example` (外部サイト) になった。CR/LF/TAB 以外の ASCII 制御文字は `Redirect::temporary` の中で panic した (接続のタスクだけ)。
+- PA-50: OpenAI 互換と Ollama のストリームは、受け取ったチャンクを 1 つずつ `from_utf8_lossy` で文字列にしていた。チャンクの境界が UTF-8 の文字の途中に来ると、その文字が置換文字 2 つになった。
+- PA-110・PA-120: Range の解析が files.rs・写真のプレビュー (AI チャットの添付も使う)・webdav.rs・system.rs の速度計測に別々にあり、files.rs とプレビューは `bytes=-N` (末尾 N バイト) を先頭の N+1 バイトと読み、逆順の範囲を末尾までと読んでいた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `sanitize_return_to`: 制御文字 (タブを含む) とバックスラッシュを含めば `/`。仮のオリジンに対して URL として解決し、オリジンが変わるなら `/`、同じなら path・query・fragment だけを残す。`//` と `/api/auth/` で始まるもの、HeaderValue にならないものも `/` | `api/auth.rs` |
+| `common::byte_lines::ByteLineBuffer`: バイト列のまま改行で切り、行ごとに UTF-8 にする (`\n` は多バイト文字の途中に現れない)。OpenAI 互換の `StreamAccumulator` と Ollama のチャットのストリームが使う。モデルの pull は元から行で切ってから読んでいた | `common/byte_lines.rs`、`common/openai_compat.rs`、`ai_chat/ollama.rs` |
+| `common::http::parse_byte_range` と `ByteRange` (Full / Partial / NotSatisfiable): webdav の実装を RFC 9110 に合わせて移したもの。`bytes=-N` は末尾 N バイト、別の単位・複数の範囲・読めない範囲・逆順の範囲は無視して全体 (200)、始まりが大きさ以上と `-0` は 416。5 か所ともこれを使い、プレビューの `resolve_preview_range` / `PreviewRange` はこの関数と型の別名にした | `common/http.rs`、`api/files.rs`、`api/webdav.rs`、`api/photos/preview.rs`、`api/system.rs` (AI チャットはプレビュー経由) |
+
+### 確認
+
+- `cargo test --lib` 673 件 (足したもの 4 件: 同じサイトに残る return_to と `/` に倒すもの (タブ・`//`・バックスラッシュ・外部 URL・制御文字・CR/LF・`/api/auth/`) / 文字の途中で切れた行 / 1 バイトずつ流した SSE の日本語と絵文字 / Range の形ごとの答え)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa110/r.txt` (`0123456789`) に、`/api/fs/files/<uuid>` と `/dav/_pa110/r.txt` の両方で Range を付けて GET した。`bytes=-3` は `789` (206)、`bytes=2-4` は `234` (206)、`bytes=5-2` は全体 (200)、`bytes=20-` は 416。どちらも同じ答え。フォルダは消した。

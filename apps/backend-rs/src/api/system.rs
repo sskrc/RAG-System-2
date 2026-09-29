@@ -144,24 +144,14 @@ pub async fn get_speed_test(headers: HeaderMap) -> impl IntoResponse {
     use rand::RngCore;
     rand::thread_rng().fill_bytes(&mut data);
 
-    // Parse Range: bytes=start-end
-    let mut start: usize = 0;
-    let mut end: usize = TOTAL_SIZE - 1;
-    if let Some(range_header) = headers.get(axum::http::header::RANGE) {
-        if let Ok(range_str) = range_header.to_str() {
-            if let Some(range_spec) = range_str.strip_prefix("bytes=") {
-                let mut parts = range_spec.split('-');
-                if let (Some(s), Some(e)) = (parts.next(), parts.next()) {
-                    if let (Ok(sv), Ok(ev)) = (s.parse::<usize>(), e.parse::<usize>()) {
-                        if sv <= ev && sv < TOTAL_SIZE {
-                            start = sv;
-                            end = ev.min(TOTAL_SIZE - 1);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // The shared parser (PA-120); a range it cannot use sends everything.
+    let range = headers
+        .get(axum::http::header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let (start, end) = match crate::common::http::parse_byte_range(range, TOTAL_SIZE as u64) {
+        crate::common::http::ByteRange::Partial { start, end } => (start as usize, end as usize),
+        _ => (0, TOTAL_SIZE - 1),
+    };
 
     let slice = &data[start..=end];
     let content_length = slice.len();

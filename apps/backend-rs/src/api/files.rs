@@ -1123,29 +1123,20 @@ pub async fn get_file_content_impl(
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         };
 
-        // Parse Range header
+        // The shared parser: this one read `bytes=-N` as the first N+1 bytes
+        // and a reversed range as far as the end (PA-110).
         let range_header = headers.get("range").and_then(|v| v.to_str().ok());
-        if let Some(range_str) = range_header {
-            // Parse "bytes=START-END" or "bytes=START-"
-            if let Some(range_val) = range_str.strip_prefix("bytes=") {
-                let parts: Vec<&str> = range_val.splitn(2, '-').collect();
-                let start: u64 = parts[0].parse().unwrap_or(0);
-                let end: u64 = if parts.len() > 1 && !parts[1].is_empty() {
-                    parts[1].parse().unwrap_or(file_size - 1)
-                } else {
-                    file_size - 1
-                };
-
-                if start >= file_size {
-                    return axum::response::Response::builder()
-                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                        .header("Content-Range", format!("bytes */{}", file_size))
-                        .body(Body::empty())
-                        .unwrap()
-                        .into_response();
-                }
-
-                let end = end.min(file_size - 1);
+        match crate::common::http::parse_byte_range(range_header, file_size) {
+            crate::common::http::ByteRange::NotSatisfiable => {
+                return axum::response::Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header("Content-Range", format!("bytes */{}", file_size))
+                    .body(Body::empty())
+                    .unwrap()
+                    .into_response();
+            }
+            crate::common::http::ByteRange::Full => {}
+            crate::common::http::ByteRange::Partial { start, end } => {
                 let content_length = end - start + 1;
 
                 match File::open(&path).await {

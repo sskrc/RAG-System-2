@@ -356,21 +356,19 @@ pub(super) async fn ollama_chat_once(
         }
 
         let mut stream = response.bytes_stream();
-        let mut buffer = String::new();
+        let mut buffer = crate::common::byte_lines::ByteLineBuffer::default();
         let mut content = String::new();
         let mut thinking = String::new();
         let mut tool_calls = Vec::new();
         let mut raw_chunks = Vec::new();
         while let Some(item) = stream.next().await {
             let bytes = item.map_err(|e| e.to_string())?;
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
-            while let Some(pos) = buffer.find('\n') {
-                let line = buffer[..pos].trim().to_string();
-                buffer = buffer[pos + 1..].to_string();
+            for line in buffer.push(&bytes) {
+                let line = line.trim();
                 if line.is_empty() {
                     continue;
                 }
-                let parsed: Value = match serde_json::from_str(&line) {
+                let parsed: Value = match serde_json::from_str(line) {
                     Ok(value) => value,
                     Err(_) => continue,
                 };

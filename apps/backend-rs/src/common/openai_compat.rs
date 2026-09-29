@@ -535,7 +535,7 @@ struct PartialToolCall {
 /// `index`) until [`finish`](Self::finish).
 #[derive(Debug, Default)]
 pub struct StreamAccumulator {
-    buffer: String,
+    buffer: crate::common::byte_lines::ByteLineBuffer,
     event_data: Vec<String>,
     reply: ChatReply,
     partial_tool_calls: BTreeMap<u64, PartialToolCall>,
@@ -554,10 +554,7 @@ impl StreamAccumulator {
 
     pub fn push(&mut self, bytes: &[u8]) -> Vec<StreamEvent> {
         let mut events = Vec::new();
-        self.buffer.push_str(&String::from_utf8_lossy(bytes));
-        while let Some(position) = self.buffer.find('\n') {
-            let line = self.buffer[..position].trim_end_matches('\r').to_string();
-            self.buffer = self.buffer[position + 1..].to_string();
+        for line in self.buffer.push(bytes) {
             self.push_line(&line, &mut events);
         }
         events
@@ -703,9 +700,8 @@ impl StreamAccumulator {
     /// Fold the buffered tail and the tool-call fragments into the reply.
     pub fn finish(mut self) -> ChatReply {
         let mut events = Vec::new();
-        if !self.buffer.trim().is_empty() {
-            let tail = std::mem::take(&mut self.buffer);
-            self.push_line(tail.trim_end_matches('\r'), &mut events);
+        if let Some(tail) = self.buffer.finish().filter(|tail| !tail.trim().is_empty()) {
+            self.push_line(&tail, &mut events);
         }
         self.flush_event(&mut events);
         let partials = std::mem::take(&mut self.partial_tool_calls);
@@ -1096,6 +1092,22 @@ mod tests {
 
     /// OpenAI: the tool call's arguments arrive in three fragments, the
     /// finish chunk has an empty delta, usage comes in its own chunk, then
+    /// PA-50: fed one byte at a time, every multibyte character is split
+    /// across chunks, and still comes out whole.
+    #[test]
+    fn a_stream_split_inside_characters_keeps_them() {
+        let stream = concat!(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"日本語の\"}}]}\n\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"応答 🙂\"}}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let mut acc = StreamAccumulator::new();
+        for chunk in stream.as_bytes().chunks(1) {
+            acc.push(chunk);
+        }
+        assert_eq!(acc.finish().content, "日本語の応答 🙂");
+    }
+
     /// `[DONE]`. Fed in awkward byte boundaries on purpose.
     #[test]
     fn openai_stream_reassembles_fragmented_tool_calls() {

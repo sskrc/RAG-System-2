@@ -429,47 +429,8 @@ pub(crate) fn load_photo_preview_settings(config_store: &ConfigStore) -> PhotoPr
     }
 }
 
-pub(crate) enum PreviewRange {
-    Full,
-    Partial { start: u64, end: u64 },
-    NotSatisfiable,
-}
-
-pub(crate) fn resolve_preview_range(range_header: Option<&str>, file_size: u64) -> PreviewRange {
-    let Some(range_header) = range_header else {
-        return PreviewRange::Full;
-    };
-    let Some(range_value) = range_header.strip_prefix("bytes=") else {
-        return PreviewRange::Full;
-    };
-
-    let parts: Vec<&str> = range_value.splitn(2, '-').collect();
-    let start = parts
-        .first()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    if file_size == 0 || start >= file_size {
-        return PreviewRange::NotSatisfiable;
-    }
-
-    let end = if parts.len() > 1 && !parts[1].is_empty() {
-        parts[1]
-            .parse::<u64>()
-            .unwrap_or(file_size.saturating_sub(1))
-    } else {
-        file_size.saturating_sub(1)
-    };
-
-    if end < start {
-        return PreviewRange::NotSatisfiable;
-    }
-
-    PreviewRange::Partial {
-        start,
-        end: end.min(file_size.saturating_sub(1)),
-    }
-}
+/// The shared parser (PA-120); the names stay for the callers here.
+pub(crate) use crate::common::http::{parse_byte_range as resolve_preview_range, ByteRange as PreviewRange};
 
 pub(crate) async fn serve_preview_file(
     headers: &axum::http::HeaderMap,

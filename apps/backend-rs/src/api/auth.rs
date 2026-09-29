@@ -233,23 +233,44 @@ fn decode_session_value_at(
 }
 
 fn sanitize_return_to(value: Option<&str>) -> String {
+    let fallback = || "/".to_string();
     let Some(value) = value else {
-        return "/".to_string();
+        return fallback();
     };
     let value = value.trim();
-
-    if value.is_empty()
-        || !value.starts_with('/')
-        || value.starts_with("//")
-        || value.starts_with("/\\")
-        || value.starts_with("/api/auth/")
-        || value.contains('\r')
-        || value.contains('\n')
-    {
-        return "/".to_string();
+    // Control characters and backslashes are refused outright: browsers drop
+    // tabs and newlines from a URL and read `\` as `/`, so `/<TAB>/evil.example`
+    // was `//evil.example` — another site (PA-49). Other control characters
+    // made the redirect's header value panic.
+    if !value.starts_with('/') || value.chars().any(|c| c.is_control() || c == '\\') {
+        return fallback();
     }
-
-    value.to_string()
+    // Resolved as a URL against a placeholder origin: whatever the browser
+    // would make of it has to stay on that origin, and only its path, query
+    // and fragment are kept.
+    let base = url::Url::parse("http://return-to.invalid/").expect("a fixed URL");
+    let Ok(target) = base.join(value) else {
+        return fallback();
+    };
+    if target.origin() != base.origin() {
+        return fallback();
+    }
+    let mut kept = target.path().to_string();
+    if let Some(query) = target.query() {
+        kept.push('?');
+        kept.push_str(query);
+    }
+    if let Some(fragment) = target.fragment() {
+        kept.push('#');
+        kept.push_str(fragment);
+    }
+    if kept.starts_with("//") || kept.starts_with("/api/auth/") {
+        return fallback();
+    }
+    if axum::http::HeaderValue::from_str(&kept).is_err() {
+        return fallback();
+    }
+    kept
 }
 
 /// Whether auth cookies carry the `Secure` attribute. Defaults to true so the
@@ -794,6 +815,33 @@ pub async fn frontchannel_logout_handler(jar: PrivateCookieJar) -> impl IntoResp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-49: only a path on this site survives; what a browser would turn
+    /// into another origin, and what would break the Location header, is "/".
+    #[test]
+    fn return_to_stays_on_this_site() {
+        for kept in ["/", "/files?dir=%2Fa#top", "/photos/albums/3", "/日本語"] {
+            let sanitized = sanitize_return_to(Some(kept));
+            assert!(sanitized.starts_with('/') && !sanitized.starts_with("//"), "{kept} -> {sanitized}");
+            assert!(axum::http::HeaderValue::from_str(&sanitized).is_ok());
+        }
+        assert_eq!(sanitize_return_to(Some("/files?dir=%2Fa#top")), "/files?dir=%2Fa#top");
+        for refused in [
+            "/\t/evil.example",
+            "//evil.example",
+            "/\\evil.example",
+            "https://evil.example/",
+            "/\u{0}x",
+            "/a\u{7f}",
+            "/a\r\nSet-Cookie: x",
+            "/api/auth/login",
+            "relative",
+            "",
+        ] {
+            assert_eq!(sanitize_return_to(Some(refused)), "/", "{refused:?}");
+        }
+        assert_eq!(sanitize_return_to(None), "/");
+    }
 
     const HOUR: SessionLifetimes = SessionLifetimes {
         max_age_secs: 3600,

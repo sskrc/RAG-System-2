@@ -61,6 +61,59 @@ pub fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder
         .default_headers(internal_token_headers(internal_token))
 }
 
+/// What a `Range` header asks of a body of `size` bytes: one byte range
+/// (RFC 9110 14.1.2). Every range handler goes through this; five copies
+/// disagreed on the suffix form and on reversed ranges (PA-110, PA-120).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ByteRange {
+    /// No usable range: send the whole body with 200. Also the answer to
+    /// what the RFC lets a server ignore — another unit, several ranges, a
+    /// malformed or reversed range.
+    Full,
+    /// Bytes `start..=end`, for 206.
+    Partial { start: u64, end: u64 },
+    /// A range that selects nothing in this body, for 416.
+    NotSatisfiable,
+}
+
+pub fn parse_byte_range(header: Option<&str>, size: u64) -> ByteRange {
+    let Some(spec) = header.and_then(|value| value.trim().strip_prefix("bytes=")) else {
+        return ByteRange::Full;
+    };
+    if spec.contains(',') {
+        return ByteRange::Full;
+    }
+    let Some((first, last)) = spec.trim().split_once('-') else {
+        return ByteRange::Full;
+    };
+    let (first, last) = (first.trim(), last.trim());
+    if first.is_empty() {
+        // `bytes=-N`: the last N bytes, all of them if N is larger.
+        let Ok(suffix) = last.parse::<u64>() else {
+            return ByteRange::Full;
+        };
+        if suffix == 0 || size == 0 {
+            return ByteRange::NotSatisfiable;
+        }
+        return ByteRange::Partial { start: size.saturating_sub(suffix), end: size - 1 };
+    }
+    let Ok(start) = first.parse::<u64>() else {
+        return ByteRange::Full;
+    };
+    let end = if last.is_empty() {
+        u64::MAX
+    } else {
+        match last.parse::<u64>() {
+            Ok(end) if end >= start => end,
+            _ => return ByteRange::Full,
+        }
+    };
+    if start >= size {
+        return ByteRange::NotSatisfiable;
+    }
+    ByteRange::Partial { start, end: end.min(size - 1) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +125,27 @@ mod tests {
             headers.get("x-internal-token").and_then(|v| v.to_str().ok()),
             Some("secret")
         );
+    }
+
+    /// PA-110 / PA-120: the forms RFC 9110 gives, including the suffix and
+    /// the cases a server answers with the whole body or 416.
+    #[test]
+    fn byte_ranges_follow_the_rfc() {
+        use ByteRange::*;
+        let range = |header: &str| parse_byte_range(Some(header), 10);
+        assert_eq!(parse_byte_range(None, 10), Full);
+        assert_eq!(range("bytes=2-5"), Partial { start: 2, end: 5 });
+        assert_eq!(range("bytes=2-"), Partial { start: 2, end: 9 });
+        assert_eq!(range("bytes=2-50"), Partial { start: 2, end: 9 });
+        assert_eq!(range("bytes=-3"), Partial { start: 7, end: 9 }, "the last 3 bytes");
+        assert_eq!(range("bytes=-30"), Partial { start: 0, end: 9 });
+        assert_eq!(range("bytes=5-2"), Full, "reversed is invalid, so ignored");
+        assert_eq!(range("bytes=0-1,4-5"), Full);
+        assert_eq!(range("items=0-1"), Full);
+        assert_eq!(range("bytes=x-1"), Full);
+        assert_eq!(range("bytes=10-"), NotSatisfiable);
+        assert_eq!(range("bytes=-0"), NotSatisfiable);
+        assert_eq!(parse_byte_range(Some("bytes=-3"), 0), NotSatisfiable);
     }
 
     #[test]

@@ -1342,8 +1342,9 @@ async fn handle_get(
     };
     let content_type = crate::common::media_types::content_type_for_name(&inode.name);
 
-    match parse_range(headers, file_size) {
-        Ok(Some((start, end))) => {
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    match crate::common::http::parse_byte_range(range, file_size) {
+        crate::common::http::ByteRange::Partial { start, end } => {
             let content_length = end - start + 1;
             if head_only {
                 return common_file_builder(&inode, StatusCode::PARTIAL_CONTENT, &content_type)
@@ -1375,7 +1376,7 @@ async fn handle_get(
                 .body(Body::from_stream(stream))
                 .unwrap()
         }
-        Ok(None) => {
+        crate::common::http::ByteRange::Full => {
             if head_only {
                 return common_file_builder(&inode, StatusCode::OK, &content_type)
                     .header(header::CONTENT_LENGTH, file_size.to_string())
@@ -1391,7 +1392,7 @@ async fn handle_get(
                 Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             }
         }
-        Err(()) => Response::builder()
+        crate::common::http::ByteRange::NotSatisfiable => Response::builder()
             .status(StatusCode::RANGE_NOT_SATISFIABLE)
             .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
             .body(Body::empty())
@@ -1968,45 +1969,6 @@ fn overwrite_enabled(headers: &HeaderMap) -> bool {
         .map(|v| !v.eq_ignore_ascii_case("F"))
         .unwrap_or(true)
 }
-fn parse_range(headers: &HeaderMap, file_size: u64) -> Result<Option<(u64, u64)>, ()> {
-    let Some(range_header) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
-        return Ok(None);
-    };
-    let Some(range_value) = range_header.strip_prefix("bytes=") else {
-        return Err(());
-    };
-    if range_value.contains(',') || file_size == 0 {
-        return Err(());
-    }
-
-    let Some((start_raw, end_raw)) = range_value.split_once('-') else {
-        return Err(());
-    };
-
-    if start_raw.is_empty() {
-        let suffix_len = end_raw.parse::<u64>().map_err(|_| ())?;
-        if suffix_len == 0 {
-            return Err(());
-        }
-        let start = file_size.saturating_sub(suffix_len);
-        return Ok(Some((start, file_size - 1)));
-    }
-
-    let start = start_raw.parse::<u64>().map_err(|_| ())?;
-    if start >= file_size {
-        return Err(());
-    }
-    let end = if end_raw.is_empty() {
-        file_size - 1
-    } else {
-        end_raw.parse::<u64>().map_err(|_| ())?.min(file_size - 1)
-    };
-    if end < start {
-        return Err(());
-    }
-    Ok(Some((start, end)))
-}
-
 /// Every GET/HEAD answer for a resource. The content guard lives here so no
 /// branch (Range, HEAD, full body) can hand a user's HTML or SVG to a browser
 /// on the app origin without the sandbox.
