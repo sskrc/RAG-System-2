@@ -150,6 +150,19 @@ pub struct Database {
     writer: Mutex<Connection>,
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
+    /// Set by [`Database::open_temp`]: the directory to remove on drop.
+    temp_dir: Option<PathBuf>,
+}
+
+impl Drop for Database {
+    /// A test database leaves nothing behind. They used to stay in the temp
+    /// directory — on the dev container a tmpfs, i.e. RAM — at a few
+    /// hundred per test run, until they held 11 GB of it.
+    fn drop(&mut self) {
+        if let Some(dir) = &self.temp_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
 }
 
 /// Process-wide writer-wait histogram.
@@ -288,6 +301,7 @@ impl Database {
             writer: Mutex::new(conn),
             readers,
             next_reader: AtomicUsize::new(0),
+            temp_dir: None,
         })
     }
 
@@ -300,7 +314,9 @@ impl Database {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir)?;
-        Self::open(dir.join("metadata.db"))
+        let mut db = Self::open(dir.join("metadata.db"))?;
+        db.temp_dir = Some(dir);
+        Ok(db)
     }
 
     pub fn path(&self) -> &Path {

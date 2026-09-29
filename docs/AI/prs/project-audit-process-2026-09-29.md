@@ -145,3 +145,20 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 673 件 (足したもの 4 件: 同じサイトに残る return_to と `/` に倒すもの (タブ・`//`・バックスラッシュ・外部 URL・制御文字・CR/LF・`/api/auth/`) / 文字の途中で切れた行 / 1 バイトずつ流した SSE の日本語と絵文字 / Range の形ごとの答え)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa110/r.txt` (`0123456789`) に、`/api/fs/files/<uuid>` と `/dav/_pa110/r.txt` の両方で Range を付けて GET した。`bytes=-3` は `789` (206)、`bytes=2-4` は `234` (206)、`bytes=5-2` は全体 (200)、`bytes=20-` は 416。どちらも同じ答え。フォルダは消した。
+
+## PA-318 (段 10 の途中で見つけた): テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた
+
+PA-201 の下調べで dev の `/tmp` を見たら、tmpfs (16GB、RAM) の 12GB が使われていた。中身の大半は `rag-db-<pid>-<uuid>` (15,115 個・11.4GB) と `rag-share-test-<pid>-<uuid>` (5,243 個): `Database::open_temp` とテスト用の ApiState が作る一時ディレクトリで、どちらも誰も消さないので、`cargo test --lib` を 1 回回すごとに数百個ずつ増えていた。`FS_UPLOAD_TEMP_DIR` も同じ `/tmp` なので、埋まればアップロードが失敗する。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `Database` は `open_temp` で作ったときだけ一時ディレクトリを覚え、drop で消す | `stores/db.rs` |
+| テスト用の ApiState の config.db は、同じテスト DB のディレクトリに置く (DB と一緒に消える) | `api/test_support.rs` |
+| dev の `/tmp` の `rag-db-*` と `rag-share-test-*` のうち 5 分より古いもの (20,357 個) を消した。走っている別のテストのものを消さないよう、新しいものは残した | 実機の作業 |
+
+vite の ssr キャッシュらしいもの (143 個・280MB) も残っていたが、作り手を確かめていないので remaining.md 37 に書いた。
+
+### 確認
+
+- `cargo test --lib` を 1 回回したとき、`/tmp/rag-db-*` は 15,115 → 15,116 (1 つは drop されないまま終わるテストがある)。前は 1 回で数百増えていた。
+- 消したあと dev の `/tmp` は 12GB → 365MB。

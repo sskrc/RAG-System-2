@@ -90,12 +90,8 @@ fn state_over_with_storage(
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
     let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
     let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
-    let config_dir = std::env::temp_dir().join(format!(
-        "rag-share-test-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&config_dir).unwrap();
+    // Beside the test database, so it goes when the database is dropped.
+    let config_dir = db.path().parent().expect("a temp database has a directory").to_path_buf();
 
     Arc::new(ApiState {
         metadata: metadata.clone(),
