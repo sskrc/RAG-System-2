@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 225 件 (critical 0 / high 27 / medium 101 / low 97)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 221 件 (critical 0 / high 27 / medium 98 / low 96)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -59,7 +59,7 @@
 | 6 | ファイル操作の認可を 1 か所にまとめる | 10 | ✅ 2026-09-29 |
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
-| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24 済み |
+| 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | 🔶 PA-85・PA-24・PA-61・PA-62・PA-63・PA-121 済み |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ⬜ |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
@@ -200,10 +200,10 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 
 - [x] ✅ **PA-85** (medium・S) リース切れの回収では、親のある子を complete_child にエラーの結果で流し、親の無いものだけ failed にする。子が 1 件も残っていない waiting の親を pending に戻す掃除を足す。 **→ 2026-09-29**: そのとおり (回収と同じ、キューが空のときの 1 トランザクション)。dev には取り残された親は 0 件だった ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [x] ✅ **PA-24** (high・M) PhotoIndexResult の faces と clip を Option にし、Some の段だけを適用する。skipped / error の結果は status と last_error だけを更新する。ai-worker の顔検出 OFF は、空の成功ではなく skip で返す。顔検出を OFF にして再索引しても顔が残る回帰テストを足す (調査の補足)。 **→ 2026-09-29**: `faces: Option<Vec<_>>` と `clip_analyzed: Option<bool>` (HTTP の呼び手が省いたときは出力があれば「走った」)。apply_index_result は走った段の列だけを書く (顔の置き換えは `replace_asset_faces` に分けた)。ai-worker は顔検出 OFF のとき `faces_skipped` を返し、Phase 2 はそれを SKIP として顔に触れない ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
-- [ ] **PA-61** (medium・M) 手動の顔修正の付け直しを、配列の添字ではなく、埋め込みのコサイン類似度での 1 対 1 の対応にする。
-- [ ] **PA-62** (medium・S) Phase 2 待ちの親に再投入が来たら、task_results を消して Phase 1 からやり直す。子の結果に、解析した時点の size / mtime / file_uuid を入れる。
-- [ ] **PA-63** (medium・S) 再索引のたびに、その資産の顔の切り抜きのディレクトリを消してから作り直す。photo_asset_faces を AUTOINCREMENT にする (0001_init.sql)。
-- [ ] **PA-121** (low・S) 資産の削除をトランザクションにし、関係するクラスタを再計算する。切り抜きも消す。
+- [x] ✅ **PA-61** (medium・M) 手動の顔修正の付け直しを、配列の添字ではなく、埋め込みのコサイン類似度での 1 対 1 の対応にする。 **→ 2026-09-29**: `match_manual_faces`: 同じフレームの中で、埋め込みが両方あればコサイン類似度 (0.6 以上)、無ければ箱の IoU (0.5 以上) の高い順に 1 対 1 ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
+- [x] ✅ **PA-62** (medium・S) Phase 2 待ちの親に再投入が来たら、task_results を消して Phase 1 からやり直す。子の結果に、解析した時点の size / mtime / file_uuid を入れる。 **→ 2026-09-29**: pending の行への enqueue は task_results を消す。子の結果に `analyzed` (file_uuid・size・modified_at) を刻み、Phase 2 は今の payload と違えば適用せずに Phase 1 へ戻る ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
+- [x] ✅ **PA-63** (medium・S) 再索引のたびに、その資産の顔の切り抜きのディレクトリを消してから作り直す。photo_asset_faces を AUTOINCREMENT にする (0001_init.sql)。 **→ 2026-09-29**: そのとおり (顔を置き換えたときだけ消す。0001_init.sql の変更は新しい DB から効き、今の dev の DB は消してから作り直す方で守る) ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
+- [x] ✅ **PA-121** (low・S) 資産の削除をトランザクションにし、関係するクラスタを再計算する。切り抜きも消す。 **→ 2026-09-29**: そのとおり (切り抜きは blob が消えた後でも全プールから消す) ([project-audit-workers-2026-09-29.md](../../prs/project-audit-workers-2026-09-29.md))
 - [ ] **PA-170** (medium・M) OCR の例外では、Python 側が 500 (か明示の error) を返し、Rust 側は transcription を POST せずに fail(requeue) する。
 - [ ] **PA-95** (medium・M) 子の結果に「一時的な失敗」の印を持たせ、1 つでもあれば finalize を fail(requeue) か status=partial にする。
 - [ ] **PA-94** (medium・S) Phase 2 から whisper を実行する分岐を消し、whisper の子の失敗は「文字起こし無し + 警告」で finalize する。
