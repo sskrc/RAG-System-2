@@ -2,7 +2,8 @@ use crate::common::inode::FileKind;
 use fuser::FileType;
 use std::time::Duration;
 
-/// How long the kernel may cache a dentry or an inode's attributes.
+/// How long the kernel may cache a dentry or an inode's attributes that every
+/// user sees ([`ttl_for`] decides per inode).
 ///
 /// The default of 1 second is deliberately short: FUSE is not the only writer
 /// of this metadata store. The Web API, WebDAV, SMB and the workers all edit
@@ -35,6 +36,40 @@ fn parse_ttl_seconds(raw: Option<&str>) -> u64 {
         .unwrap_or(DEFAULT_ATTR_TTL_SECONDS)
         // A day of stale dentries is never what anyone means.
         .min(3600)
+}
+
+/// The TTL for one inode's dentry and attributes. The kernel's caches are
+/// shared by every user of the mount (`allow_other`), and a lookup or getattr
+/// it answers from them never reaches `is_visible`: for [`ttl`] after one
+/// user looked a name up, another user who guesses the name would find it
+/// too, with its size and times, even if only the first may see it (PA-132).
+/// So only what everyone sees - ACL Read for `*` - is cached; everything else
+/// is asked again each time. Decided from the inode alone (no query): a
+/// directory everyone sees only through something below it is not cached.
+///
+/// Not caching costs: on dev, 500 lstat of private files went from ~26 ms to
+/// ~120 ms cold and from ~2 ms to ~115 ms warm. Without authentication every
+/// viewer is the admin and sees everything anyway, so the cache stays; and
+/// `FS_ATTR_CACHE_PRIVATE` keeps it where one user has the mount to itself.
+pub fn ttl_for(inode: &crate::common::inode::Inode) -> Duration {
+    if everyone_sees(inode) || crate::common::no_auth::auth_disabled() || cache_private() {
+        ttl()
+    } else {
+        Duration::ZERO
+    }
+}
+
+fn everyone_sees(inode: &crate::common::inode::Inode) -> bool {
+    inode
+        .acl
+        .entries
+        .get("*")
+        .is_some_and(|perms| perms.contains(&crate::common::inode::Permission::Read))
+}
+
+fn cache_private() -> bool {
+    static CACHE_PRIVATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHE_PRIVATE.get_or_init(|| crate::common::env::env_opt_in("FS_ATTR_CACHE_PRIVATE", false))
 }
 
 pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
@@ -164,5 +199,21 @@ mod tests {
         // Clamped, so a stray big number cannot pin stale dentries for a day.
         assert_eq!(parse_ttl_seconds(Some("3600")), 3600);
         assert_eq!(parse_ttl_seconds(Some("86400")), 3600);
+    }
+
+    /// PA-132: the kernel's caches are shared by all users, so only an inode
+    /// everyone may see is cached (`ttl_for` also reads the process-wide auth
+    /// state, which other tests flip, so the inode half is tested alone).
+    #[test]
+    fn only_what_everyone_sees_is_cached_by_the_kernel() {
+        use crate::common::inode::Permission;
+        let mut inode = crate::api::test_support::make_inode(2, 1, "a.txt", FileKind::File, 1001);
+        assert!(!everyone_sees(&inode), "the owner's alone");
+        inode.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        assert!(!everyone_sees(&inode), "shared with one user");
+        inode.acl.entries.insert("*".to_string(), vec![Permission::Write]);
+        assert!(!everyone_sees(&inode), "everyone writes but does not see");
+        inode.acl.entries.insert("*".to_string(), vec![Permission::Read]);
+        assert!(everyone_sees(&inode));
     }
 }

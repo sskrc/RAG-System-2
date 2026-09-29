@@ -2,7 +2,7 @@ use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
 use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::{FileKind, Inode};
-use crate::util::ttl;
+use crate::util::ttl_for;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
 use libc::{EEXIST, EISDIR, ENOENT, ENOTDIR};
 use std::ffi::OsStr;
@@ -152,7 +152,7 @@ impl VirtualFS {
         });
 
         let attr = Self::file_attr(ino, &inode);
-        reply.entry(&ttl(), &attr, 0);
+        reply.entry(&ttl_for(&inode), &attr, 0);
     }
 
     pub fn create(
@@ -305,7 +305,7 @@ impl VirtualFS {
                         ),
                     );
                 }
-                reply.created(&ttl(), &attr, 0, fh, flags as u32);
+                reply.created(&ttl_for(&inode), &attr, 0, fh, flags as u32);
             }
             Err(e) => {
                 reply.error(e);

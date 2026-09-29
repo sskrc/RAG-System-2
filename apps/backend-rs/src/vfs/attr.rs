@@ -2,7 +2,7 @@ use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
-use crate::util::ttl;
+use crate::util::ttl_for;
 use fuser::{ReplyAttr, ReplyEntry, Request, TimeOrNow};
 use libc::{EACCES, ENOENT, ENOTDIR, EPERM};
 use std::{sync::Arc, time::SystemTime};
@@ -45,7 +45,7 @@ impl VirtualFS {
 
             if name_str == "." {
                 let attr = Self::file_attr(parent, &parent_inode);
-                reply.entry(&ttl(), &attr, 0);
+                reply.entry(&ttl_for(&parent_inode), &attr, 0);
                 return;
             }
 
@@ -54,7 +54,7 @@ impl VirtualFS {
                     self.metadata.get_inode(parent_inode.parent_id)
                 {
                     let attr = Self::file_attr(parent_inode.parent_id, &parent_of_parent_inode);
-                    reply.entry(&ttl(), &attr, 0);
+                    reply.entry(&ttl_for(&parent_of_parent_inode), &attr, 0);
                     return;
                 } else {
                     reply.error(ENOENT);
@@ -68,7 +68,7 @@ impl VirtualFS {
                     // Visibility Check
                     if self.is_visible(&child_inode, req.uid(), req.gid()) {
                         let attr = Self::file_attr(child_ino, &child_inode);
-                        reply.entry(&ttl(), &attr, 0);
+                        reply.entry(&ttl_for(&child_inode), &attr, 0);
                         return;
                     }
                 }
@@ -83,7 +83,7 @@ impl VirtualFS {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if self.is_visible(&inode, req.uid(), req.gid()) {
                 let attr = Self::file_attr(ino, &inode);
-                reply.attr(&ttl(), &attr);
+                reply.attr(&ttl_for(&inode), &attr);
             } else {
                 reply.error(ENOENT);
             }
@@ -357,6 +357,6 @@ impl VirtualFS {
         }
 
         let attr = Self::file_attr(ino, &inode);
-        reply.attr(&ttl(), &attr);
+        reply.attr(&ttl_for(&inode), &attr);
     }
 }

@@ -101,3 +101,29 @@ FUSE の unlink / rmdir / rename / mkdir は親に Write と Execute を求め�
 
 - `cargo test --lib` 603 件 (足したもの 2 件: FUSE で所有者は 000 のファイルが見え、open の確認 (Read) は通らず、他人には見えない / Web で所有者は 000 のファイルが見え、消せて、他人には見えない)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): root が FUSE で `/_pa130` を作って `1001: [Read, Write]` を付け、uid 1001 で `locked.txt` を作って `chmod 000`。stat と一覧に出る・読むための open は EACCES・`chmod 600` で戻せて読める・もう一度 000 にしても unlink できる。確かめたあとフォルダは消した。
+
+## PA-132 (low): カーネルの dentry / 属性キャッシュは全ユーザー共有なので、lookup・getattr の可視性の確認が TTL の間迂回される
+
+マウントは `allow_other` で、カーネルは dentry と属性を全ユーザーで共有してキャッシュする。キャッシュから答えた lookup / getattr はこちらに届かないので、あるユーザーが名前を引いてから TTL (既定 1 秒) の間は、名前を当てた別のユーザーにも、見えないはずのファイルの存在・大きさ・時刻・所有者が見えた (中身は open で断るので読めない。一覧は opendir が絞るので出ない)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `util::ttl_for(inode)`: ACL で `*` に Read がある inode だけ `FS_ATTR_TTL_SECONDS` の間キャッシュさせ、ほかは TTL 0 (毎回問い合わせる)。inode だけで決め、問い合わせは足さない (下にあるもののおかげで全員に見えるフォルダもキャッシュしない側に倒れる) | `util.rs` |
+| FUSE の entry / attr の返事 10 か所 (lookup・getattr・setattr・create・mknod・mkdir・symlink・link) を `ttl_for` にした | `vfs/attr.rs`、`vfs/dir.rs`、`vfs/file.rs`、`vfs/link.rs` |
+| 例外 2 つ: 無認証の構成 (見る人は全員管理者で、何でも見えるので隠しても守るものが無い) と、新しい設定 `FS_ATTR_CACHE_PRIVATE=true` (マウントを使うユーザーが 1 人だけの構成向け) では、今までどおりキャッシュする | `util.rs`、`async-setup.sh`、`docs/settings-reference.toml` |
+
+TTL 0 は安くない。dev で uid 1001 の非公開のファイル 500 件 (5 段の深さ) を測った (各 3 回):
+
+| | TTL 1 (直す前) | TTL 0 (認証ありの構成で今こうなる) |
+| --- | --- | --- |
+| 500 件の lstat (1 回目) | 25〜28 ms | 120〜215 ms |
+| すぐにもう 1 回 ×3 | 2 ms | 112〜182 ms |
+| 同じパスの stat 2000 回 | 8 ms | 431〜470 ms |
+| os.walk + lstat | 7〜8 ms | 122〜140 ms |
+
+1 回の問い合わせは 40〜45 µs で、パスの段ごとに lookup が 1 回ずつ増える。SMB ではネットワークの往復がこれより大きいので差は縮むが、マウント上で git を使うような使い方では桁で遅くなる。漏れるのは名前を当てたときのメタデータだけなので、既定を安全側 (TTL 0) にしたうえで、1 人で使う構成が戻せる設定を付けた。remaining.md の W-1 (inode の LRU キャッシュ) が入れば、この分も安くなる。
+
+### 確認
+
+- `cargo test --lib` 604 件 (足したもの 1 件: 所有者だけ・特定のユーザーに Read・`*` に Write だけのときはキャッシュせず、`*` に Read のときだけキャッシュする)。clippy 0 件。`scripts/check-settings-registry.sh` OK。
+- dev の実機: 上の表。TTL 0 の列は、無認証の例外を入れる前のビルドで測った (dev は無認証なので、今のビルドでは TTL 1 の列と同じ 27〜51 ms / 2〜3 ms / 8〜12 ms に戻ることも確かめた)。測った木は消した。
