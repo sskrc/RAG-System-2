@@ -127,3 +127,18 @@ TTL 0 は安くない。dev で uid 1001 の非公開のファイル 500 件 (5 
 
 - `cargo test --lib` 604 件 (足したもの 1 件: 所有者だけ・特定のユーザーに Read・`*` に Write だけのときはキャッシュせず、`*` に Read のときだけキャッシュする)。clippy 0 件。`scripts/check-settings-registry.sh` OK。
 - dev の実機: 上の表。TTL 0 の列は、無認証の例外を入れる前のビルドで測った (dev は無認証なので、今のビルドでは TTL 1 の列と同じ 27〜51 ms / 2〜3 ms / 8〜12 ms に戻ることも確かめた)。測った木は消した。
+
+## PA-48 (medium): WebDAV が作る名前は validate_component_name を通っていない
+
+`common/names.rs` は「名前を作る入口 (アップロード・mkdir・rename・公開共有・AI・WebDAV) は必ず `validate_component_name` を通す」と決めているが、WebDAV の PUT / MKCOL / COPY / MOVE は `normalize_dav_path` の「.」「..」「/」「NUL」しか見ていなかった。バックスラッシュ・制御文字・255 バイトを超える名前を作れ、FUSE は 1,024 バイトを超える名前でフォルダ全体の readdir が EIO になる。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `resolve_parent` (呼ぶのは作る側の 3 か所だけ: 新しいファイルの PUT・MKCOL・COPY / MOVE の宛先) で `validate_component_name` を通し、違えば 400。既にある名前の読み書き・削除は `resolve_existing` なので、前に作られた名前も今までどおり扱える | `api/webdav.rs` |
+
+### 確認
+
+- `cargo test --lib` 605 件 (足したもの 1 件: バックスラッシュ・タブ・改行・256 バイトの名前は 400、普通の名前は親と名前が返る)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa48` を作り、`/dav/_pa48/` へのバックスラッシュ・タブ・256 バイトの名前の PUT と、バックスラッシュの名前の MKCOL がどれも 400 で、何もできていない (フォルダの PROPFIND は 207)。確かめたあとフォルダは消した。
+
+段 6 はこれで全部済んだ。

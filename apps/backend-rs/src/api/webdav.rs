@@ -752,6 +752,12 @@ fn resolve_parent(
             "Cannot modify WebDAV root",
         ));
     };
+    // Only the names WebDAV creates come through here (PUT of a new file,
+    // MKCOL, the COPY / MOVE destination), and they follow the rule every
+    // other entrance does (names.rs). `normalize_dav_path` alone let in
+    // backslashes, control characters and names FUSE cannot list (PA-48).
+    crate::common::names::validate_component_name(&name)
+        .map_err(|message| DavError::new(StatusCode::BAD_REQUEST, message))?;
     let parent = resolve_existing(state, &segments[..segments.len() - 1], uid)?;
     if parent.kind != FileKind::Directory {
         return Err(DavError::new(
@@ -2175,6 +2181,19 @@ mod tests {
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         }
+    }
+
+    /// PA-48: a name WebDAV creates is held to the same rule as an upload.
+    #[test]
+    fn a_name_webdav_creates_follows_the_shared_rule() {
+        let state = crate::api::test_support::test_state();
+        let long = "x".repeat(256);
+        for bad in ["back\\slash", "tab\there", "line\nbreak", long.as_str()] {
+            let err = resolve_parent(&state, &[bad.to_string()], 0).unwrap_err();
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "{bad:?}");
+        }
+        let (parent, name) = resolve_parent(&state, &["note.txt".to_string()], 0).unwrap();
+        assert_eq!((parent.id, name.as_str()), (crate::common::metadata::ROOT_INODE, "note.txt"));
     }
 
     #[test]
