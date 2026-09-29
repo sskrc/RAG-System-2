@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical) と PA-34 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 42 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 127 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
 severity の基準:
@@ -529,7 +529,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (127 件)
+## medium (126 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -1146,14 +1146,6 @@ renderNote は note の長さ (ファイルの tickOn/tickOff とテンポから
 MusicXmlPlaybackService は <duration> を divisions で割って PPQ 480 に掛けるだけで上限を見ない (0 以下だけを弾く)。buildMidi は各イベントの deltaTime をそのまま midi-file の writeMidi に渡すが、その writeVarInt は `i >>= 7` (符号付き 32 bit シフト) でループしており、2^31 以上の値を渡すと i が負になって -1 に収束し `while (i)` が終わらない。
 
 **再検証 (2026-09-26)**: 無限ループにはならない。writeVarInt は push を続け、V8 の配列長の上限で `RangeError: Invalid array length` を投げて止まる (node で deltaTime=2^31 を渡すと 1.9 秒・RSS 2.4GB で例外)。MidiDAWPlayer.tsx:840-857 がこの例外を catch して Utaformatix の変換に回すので、実害は数秒の停止と 1〜2GB のメモリの山。必要な値は 1 音で約 447 万拍分の <duration> なので、細工したファイルだけで起きる。
-
-### PA-217. 共同編集の WebSocket が切れている間に保存すると、サーバーに届いていない編集を含まない内容がディスクに書かれ、画面は「保存済み」になる
-
-場所: [collabSession.ts:452](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/collabSession.ts#L452)
-
-CollabSession.save() は未送信の更新 (pendingUpdates) の有無もソケットの状態も見ずに、HTTP の editor/save を client_id だけ付けて呼ぶ。サーバーの save_document は live_content (サーバー側 Y.Doc) をディスクに書くので、ソケットが閉じていて届いていない手元の編集は含まれない。
-
-**補足**: 成立する窓は狭い。バックエンドの再起動ならセッションが無いので PUT に落ち、正しく保存される。
 
 ### PA-218. バイナリ plist の解析が trailer の個数と参照グラフを信じるため、数十バイトのファイルでタブが固まってメモリ不足で落ちる
 

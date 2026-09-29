@@ -50,3 +50,18 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 - `cargo test --lib` 576 件 (足したもの: Shift_JIS のバイト列はセッションを作れず、UTF-8 の日本語は作れる)。clippy 0 件。
 - vitest 67 ファイル / 973 件 (足したもの: UTF-8 は印なし・切れ目も印なし、Shift_JIS は Shift_JIS として読めて印あり、EUC-JP も印あり、どれでもないものは置換文字で印あり)。tsc・eslint のエラー 0。
 - dev の実画面 (/api/* を CDP で模擬): Shift_JIS の `sjis.txt` を開くと、`1,日本語のコメント` と正しく表示され、注意が出て、保存のボタンは無効、打っても本文は変わらない。作られた WebSocket は Vite の HMR だけで、共同編集の接続は無い。
+
+## PA-217 (medium): WebSocket が切れている間の保存が、サーバーに届いていない編集を含まずに書かれ、画面は「保存済み」になる
+
+サーバーの `save_document` はサーバー側の Y.Doc を書く。手元の編集が WebSocket でまだ届いていなければ (切れている、または最後の doc_update が HTTP の保存の後ろを走っている)、その編集は書かれなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `save()` は溜まった更新を先に送り、そのうえで手元の状態全部 (`Y.encodeStateAsUpdate`) と、それが育ったセッションの id を保存の要求に付ける (`collabSaveRequest`)。最初のスナップショットの前は何も付けない | `Viewers/Code/collabSession.ts` |
+| サーバーは、id が今のセッションと同じときだけ合流してから書く。違えば 409 (系統の違う状態を混ぜると本文が 2 倍になる。PA-33)。呼び出し側は今までどおり画面の本文の PUT に落ちる。合流で増えた分だけを、ほかの参加者に doc_update で配る (`merge_client_state`) | `api/editor_collab.rs` |
+
+### 確認
+
+- `cargo test --lib` の `editor_collab` 11 件 (足したもの: ソケットで届かなかった編集が合流して書かれる本文に入り、配るのは足りなかった分だけ、2 回目は何も配らない)。clippy 0 件。
+- vitest の `collabLineage` 7 件 (足したもの: 保存の要求が手元の状態とセッションの id を持ち、それをサーバーの doc に当てると手元の本文になる・スナップショット前は状態を送らない)。tsc・eslint のエラー 0。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa217/doc.txt` (`hello\n`) を置いて開き、ページの `WebSocket.prototype.send` で doc_update だけを捨てるようにしてから ` world` と打った。捨てたのは 1 通で、サーバーの文書は `hello\n` のまま。保存を押すと、サーバーの文書もディスクのファイルも `hello world\n` になった (直す前は `hello\n` が書かれて「保存済み」になっていた)。GET 以外で通したのは、この一時ファイルの `editor/save` だけ。確かめたあとフォルダは消した。

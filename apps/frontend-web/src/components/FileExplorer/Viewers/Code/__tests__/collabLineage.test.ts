@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { adoptServerDocument, plainTextSplice } from '../collabSession';
+import { adoptServerDocument, collabSaveRequest, plainTextSplice } from '../collabSession';
 
 const NAME = 'monaco';
 
@@ -69,5 +69,23 @@ describe('plainTextSplice', () => {
         // 😀 and 😃 share their high surrogate.
         const splice = plainTextSplice('a😀b', 'a😃b');
         expect(splice).toEqual({ index: 1, remove: 2, insert: '😃' });
+    });
+});
+
+// PA-217: what `save()` sends, so an edit the socket never delivered is saved.
+describe('the save request', () => {
+    it('carries the whole local state and the session it grew in', () => {
+        const server = serverFromFile('hello');
+        const client = clientOf(server);
+        client.getText(NAME).insert(5, ' world'); // never sent over the socket
+        const body = collabSaveRequest(client, 'c1', 'session-a');
+        expect(body).toMatchObject({ client_id: 'c1', session_id: 'session-a' });
+        // What the server does with it: merge, then write its own document.
+        Y.applyUpdate(server, Uint8Array.from(atob((body as { update: string }).update), (c) => c.charCodeAt(0)));
+        expect(server.getText(NAME).toString()).toBe('hello world');
+    });
+
+    it('sends no state before the first snapshot named a session', () => {
+        expect(collabSaveRequest(new Y.Doc(), 'c1', null)).toEqual({ client_id: 'c1' });
     });
 });

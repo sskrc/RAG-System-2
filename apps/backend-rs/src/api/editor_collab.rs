@@ -75,6 +75,14 @@ pub struct CollabSaveRequest {
     pub client_id: String,
     /// Fallback for files without an active collaborative session.
     pub content: Option<String>,
+    /// The saving client's whole document state (a Yjs v1 update) and the
+    /// session it grew in. Merged before the write, so edits the socket has
+    /// not delivered - queued while it was down, or still in flight behind
+    /// this request - are saved too (PA-217).
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub update: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -504,6 +512,36 @@ impl CollabSession {
         Ok(())
     }
 
+    /// Merges a client's whole state and tells the other participants only
+    /// what the server did not have yet.
+    async fn merge_client_state(&self, client_id: &str, update_b64: &str) -> Result<(), String> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(update_b64.trim())
+            .map_err(|err| format!("Invalid doc update: {}", err))?;
+        let missing = {
+            // `Update` is !Send: decode, apply and encode without an await.
+            let inner = self.inner.lock().await;
+            let before = inner.doc.transact().state_vector();
+            {
+                let update = Update::decode_v1(&bytes)
+                    .map_err(|err| format!("Invalid doc update: {}", err))?;
+                let mut txn = inner.doc.transact_mut();
+                txn.apply_update(update)
+                    .map_err(|err| format!("Failed to apply doc update: {}", err))?;
+            }
+            let missing = inner.doc.transact().encode_state_as_update_v1(&before);
+            missing
+        };
+        // An empty v1 update is 2 bytes (no structs, no deletes).
+        if missing.len() > 2 {
+            let _ = self.event_tx.send(CollabBroadcastEvent::DocUpdate {
+                client_id: client_id.to_string(),
+                updates: vec![base64::engine::general_purpose::STANDARD.encode(missing)],
+            });
+        }
+        Ok(())
+    }
+
     async fn record_awareness_update(&self, client_id: &str, update: String) -> Result<(), String> {
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(update.trim())
@@ -909,6 +947,26 @@ pub async fn save_document(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
+    // The saver's own edits first: its socket may be down, or its last
+    // doc_update still behind this request (PA-217). Only into the session
+    // the state grew in - merged into a rebuilt one, two lineages of the same
+    // text would double it (PA-33) - so a changed session is refused and the
+    // client saves once it has reconnected and adopted the new one.
+    if let Some(update) = payload.update.as_deref() {
+        if let Some(session) = state.editor_collab.existing_session(&file_uuid).await {
+            if payload.session_id.as_deref() != Some(session.id.as_str()) {
+                return (
+                    StatusCode::CONFLICT,
+                    "The collaborative session changed; reconnect before saving",
+                )
+                    .into_response();
+            }
+            if let Err(err) = session.merge_client_state(&payload.client_id, update).await {
+                return (StatusCode::BAD_REQUEST, err).into_response();
+            }
+        }
+    }
+
     // Prefer the live collaborative document (the merged view of all
     // participants) over whatever content a single client believes it has.
     // It is held normalized, so the BOM goes back in front here (PA-186).
@@ -1093,6 +1151,40 @@ mod tests {
         session.sync_disk_content(EditorText::from_file("\u{feff}a\nb\nc\n")).await;
         assert_eq!(session.inner.lock().await.current_text(), "a\nb\nc\n");
         assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::DocUpdate { .. })));
+    }
+
+    /// PA-217: an edit that never reached the server over the socket is in the
+    /// state the client saves with, and ends up in the document that is
+    /// written. The other participants get only the part they were missing.
+    #[tokio::test]
+    async fn a_save_merges_the_edits_the_socket_did_not_deliver() {
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let (snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+
+        let client = Doc::new();
+        let text = client.get_or_insert_text(COLLAB_TEXT_NAME);
+        {
+            let update = base64::engine::general_purpose::STANDARD.decode(&snapshot.update).unwrap();
+            client.transact_mut().apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+        }
+        {
+            let mut txn = client.transact_mut();
+            text.insert(&mut txn, 5, " world");
+        }
+        let whole = client.transact().encode_state_as_update_v1(&StateVector::default());
+        let whole_b64 = base64::engine::general_purpose::STANDARD.encode(&whole);
+
+        session.merge_client_state("c1", &whole_b64).await.unwrap();
+        assert_eq!(session.inner.lock().await.current_text(), "hello world");
+        let Ok(CollabBroadcastEvent::DocUpdate { updates, .. }) = rx.try_recv() else {
+            panic!("the missing part is broadcast");
+        };
+        assert!(base64::engine::general_purpose::STANDARD.decode(&updates[0]).unwrap().len() < whole.len());
+
+        // Saving again with nothing new changes nothing and broadcasts nothing.
+        session.merge_client_state("c1", &whole_b64).await.unwrap();
+        assert_eq!(session.inner.lock().await.current_text(), "hello world");
+        assert!(rx.try_recv().is_err());
     }
 
     /// A returning client tells a reconnect (same session, merge) from a new

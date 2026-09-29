@@ -516,12 +516,13 @@ export class CollabSession {
 
     /** Saves the live server-side document to disk. */
     async save(): Promise<boolean> {
+        this.flushDocUpdates();
         // Same as the socket above: an authenticated-only write path.
         const response = await apiFetchOptional(api.fs(`files/${encodeURIComponent(this.fileUuid)}/editor/save`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify({ client_id: this.clientId }),
+            body: JSON.stringify(collabSaveRequest(this.doc, this.clientId, this.serverSessionId)),
         });
         if (!response) return false;
         try {
@@ -536,6 +537,24 @@ export class CollabSession {
         return true;
     }
 }
+
+/**
+ * The body of `editor/save`. The server writes its own document, so a save
+ * made while the socket is down - or while the last doc_update is still in
+ * flight behind the request - used to leave this client's newest edits out of
+ * the file and still show "saved" (PA-217). The whole local state goes along
+ * and is merged first; the server refuses it (409) when it is not for the
+ * session it has now, because merging two lineages doubles the text (PA-33).
+ * Before the first snapshot there is no session to name, and nothing to send.
+ */
+export const collabSaveRequest = (doc: Y.Doc, clientId: string, serverSessionId: string | null) =>
+    serverSessionId
+        ? {
+            client_id: clientId,
+            session_id: serverSessionId,
+            update: base64FromBytes(Y.encodeStateAsUpdate(doc)),
+        }
+        : { client_id: clientId };
 
 const sessions = new Map<string, CollabSession>();
 
