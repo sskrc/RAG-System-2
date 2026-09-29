@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 28 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 27 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 101 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 97 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (28 件)
+## high (27 件)
 
 ### PA-12. SQLite プレビューで再帰 CTE のビューを読ませると tokio ワーカーが永久に止まる (共有リンクからも可)
 
@@ -205,18 +205,6 @@ unified_photo_records は query_terms が空のとき ranked_assets(state, &scop
 resolve_photo_people は match_all のとき person_id_groups にグループを積み、person_ids を clear() する。ところが unified_photo_records は SearchPhotosRequest に person_ids (空) を渡すだけで person_id_groups を渡さない。search_unified::base_query も person_id_groups を Vec::new() に固定する。その結果、人物の AND 条件を指定すると人物条件が丸ごと無視される。プロンプトの模範例 (people=[佐藤,鈴木], people_match=all) や「佐藤and鈴木」から推定される AND 指定がこれに当たる。
 
 **起きること**: 「佐藤と鈴木が船の前でピースしている写真」でモデルが photo_search(people=[佐藤,鈴木], people_match=all, queries=[船の前]) を呼ぶと、人物で絞られずに「船の前」に近い写真全般が返る。AI はそれを佐藤と鈴木の写真として提示する (検索語も無ければ前項のとおり 0 件)。
-
-### PA-24. 索引結果の適用が、その段の結果が無いときも顔 (手動修正ごと) と画像ベクトル・pHash を消す
-
-場所: [assets.rs:342](../../../../apps/backend-rs/src/stores/photo_store/assets.rs#L342) / [photo_index_worker.rs:1323](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1323)
-
-apply_index_result は、結果に顔データがあるかどうかを見ずに、毎回 `DELETE FROM photo_asset_faces WHERE asset_id = ?1` を実行してから result.faces を入れ直す。手動修正 (moved / confirmed / not_a_face / ignored) は、消す直前の行から load_manual_face_overrides で読んでおき、新しい顔に付け直す仕組み。result.faces が空だと付け直す先が無いので、手動修正はここで二度と戻らない形で消える。画像ベクトルも同じで、image_embedding = ?2 と perceptual_hash = ?3 を無条件に上書きする (L444-472)。frame_embeddings だけは is_empty() で守られている。PhotoIndexResult.faces は #[serde(default)] Vec なので、「顔検出を走らせて 0 件だった」と「顔検出が失敗した・走っていない」を区別できない。
-
-**起きること**: 複数の顔が写った写真で、ユーザーが顔 B を人物「Bob」へ移し、背景のポスターを not_a_face にしてあるとする。この写真が再索引される (回転・編集・SMB 上書きで FileModified が出るたびに queue_photo_index が走る)。そこで face 子タスクが最大リトライまで失敗し (insightface / ORT のロード失敗、GPU OOM、タイムアウト、動画なら全フレーム失敗)、clip 子タスクは成功したとする。photo_index_worker.rs:1280-1330 では any_success=true になり、faces は空のまま、status は ready で apply される。結果として、この写真の顔行と手動修正はすべて削除され、Bob の写真数からも消える。status は ready なので再キューもされない。逆に clip だけが失敗すると、計算済みだった image_embedding と perceptual_hash が NULL で上書きされる。画像検索と類似判定から外れ、unpublished_clip_inos は embedding NOT NULL を条件にしているので自動では戻らない。
-
-(同じ問題を [photo_index_worker.rs:1323](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1323) の側からも確認した: 子タスクの最終失敗やスキップが、既存の顔・手動割り当て・埋め込み・pHash を空で上書きする)
-
-**補足 (再検証)**: 引き金は子タスクの失敗だけではない。顔検出を設定で切ると clip の子しか作られず (photo_index_worker.rs:1403)、結果の faces は空のまま適用される。そのため、顔検出を OFF にした後で回転や上書きによる再索引が走るたびに、それまでの顔行と手動の人物割り当てが消える。写真機能や AI 処理を OFF にしたときの skipped の結果 (build_skipped_result) も、同じ apply_index_result で空を適用する。
 
 ### PA-28. create / mknod が get_inode(...).unwrap().unwrap() を呼ぶため、fs バックエンドでは FUSE/SMB でファイルを作るたびにプロセス全体が panic で落ちる
 

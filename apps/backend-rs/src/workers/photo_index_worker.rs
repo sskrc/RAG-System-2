@@ -87,6 +87,10 @@ struct PhotoAnalyzeResponse {
     perceptual_hash: Option<String>,
     #[serde(default)]
     faces: Vec<PhotoIndexFaceInput>,
+    /// Why no faces were looked for (face detection is switched off): not
+    /// the same as looking and finding nobody (PA-24).
+    #[serde(default)]
+    faces_skipped: Option<String>,
     /// バッチ応答で、その 1 枚だけが失敗したときに入る。単体形式では常に None
     /// (失敗は HTTP エラーになる)。
     error: Option<String>,
@@ -520,7 +524,10 @@ fn build_base_result(context: &PhotoIndexTaskContext) -> PhotoIndexResult {
         image_embedding: None,
         frame_embeddings: Vec::new(),
         perceptual_hash: None,
-        faces: Vec::new(),
+        // Nothing has run yet: a result built on this touches neither the
+        // faces nor the vector on record (PA-24).
+        faces: None,
+        clip_analyzed: Some(false),
     }
 }
 
@@ -835,6 +842,10 @@ pub(crate) fn photo_index_work_for_media_type(
 /// retries are spent it is a fact about the file, and the parent records it
 /// as such instead of an error the boot scan would retry on every start.
 const INPUT_UNAVAILABLE: &str = "input unavailable: ";
+
+/// The face child's answer when the ai-worker did not look for faces (face
+/// detection is off there). Phase 2 leaves the faces on record alone.
+const FACES_SKIPPED: &str = "faces skipped: ";
 
 fn is_supported_photo_media(media_type: &str, filename: &str) -> bool {
     media_type.eq_ignore_ascii_case("image")
@@ -1319,6 +1330,9 @@ fn face_child_result(
         return Err("no analysis result".to_string());
     }
     let total = results.len();
+    if let Some(reason) = results.iter().find_map(|result| result.faces_skipped.clone()) {
+        return Err(format!("{FACES_SKIPPED}{reason}"));
+    }
     let mut faces: Vec<PhotoIndexFaceInput> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for result in results {
@@ -1468,31 +1482,37 @@ fn combine_child_results(
     let mut any_success = false;
     for (kind, raw) in results {
         let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        // A failed or skipped stage leaves what it produces as it was: its
+        // field stays unset (PA-24).
         if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-            match error.strip_prefix(INPUT_UNAVAILABLE) {
-                Some(reason) => {
-                    unavailable.push(format!("{kind}: {reason}"));
-                    // Analysed with today's model, and it has no vector to
-                    // give: not stale until the model changes.
-                    if kind == "clip" {
-                        result.image_embedding_model =
-                            Some(crate::common::photo_embedding::model_id());
-                    }
+            if let Some(reason) = error.strip_prefix(FACES_SKIPPED) {
+                unavailable.push(format!("{kind}: {reason}"));
+            } else if let Some(reason) = error.strip_prefix(INPUT_UNAVAILABLE) {
+                unavailable.push(format!("{kind}: {reason}"));
+                // Analysed with today's model, and it has no vector to
+                // give: not stale until the model changes.
+                if kind == "clip" {
+                    result.image_embedding_model = Some(crate::common::photo_embedding::model_id());
+                    result.clip_analyzed = Some(true);
                 }
-                None => errors.push(format!("{kind}: {error}")),
+            } else {
+                errors.push(format!("{kind}: {error}"));
             }
             continue;
         }
         match kind.as_str() {
             "face" => {
-                result.faces = value
-                    .get("faces")
-                    .cloned()
-                    .and_then(|faces| serde_json::from_value(faces).ok())
-                    .unwrap_or_default();
+                result.faces = Some(
+                    value
+                        .get("faces")
+                        .cloned()
+                        .and_then(|faces| serde_json::from_value(faces).ok())
+                        .unwrap_or_default(),
+                );
                 any_success = true;
             }
             "clip" => {
+                result.clip_analyzed = Some(true);
                 result.image_embedding_model = value
                     .get("image_embedding_model")
                     .and_then(serde_json::Value::as_str)
@@ -2195,7 +2215,7 @@ mod tests {
         analysis_timeout, clip_child_result, combine_child_results, even_interval_times_ms,
         face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
         showinfo_times_ms, PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
-        PhotoIndexWork, INPUT_UNAVAILABLE,
+        PhotoIndexWork, FACES_SKIPPED, INPUT_UNAVAILABLE,
         thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
@@ -2259,6 +2279,46 @@ mod tests {
 
     fn failed(kind: &str, message: &str) -> (String, String) {
         (kind.to_string(), serde_json::json!({ "error": message }).to_string())
+    }
+
+    /// PA-24: a face child that did not look (detection off on the worker)
+    /// or failed leaves `faces` unset, so the faces on record stay; a clip
+    /// child that worked still counts.
+    #[test]
+    fn a_stage_that_did_not_run_leaves_its_part_unset() {
+        let clip_ok = (
+            "clip".to_string(),
+            serde_json::json!({ "image_embedding_model": "m", "image_embedding": [0.5], "perceptual_hash": "phash64:0" }).to_string(),
+        );
+        for face in [
+            failed("face", &format!("{FACES_SKIPPED}face detection is disabled")),
+            failed("face", "worker returned 500"),
+        ] {
+            let result = combine_child_results(&context(), vec![face, clip_ok.clone()]);
+            assert_eq!(result.status.as_deref(), Some("ready"));
+            assert!(result.faces.is_none());
+            assert_eq!(result.clip_analyzed, Some(true));
+        }
+        let result = combine_child_results(
+            &context(),
+            vec![failed("face", &format!("{FACES_SKIPPED}face detection is disabled"))],
+        );
+        assert_eq!(result.status.as_deref(), Some("skipped"));
+        assert!(result.faces.is_none());
+        assert!(!result.clip_ran());
+
+        let skipped = face_child_result(
+            "a.jpg",
+            vec![PhotoAnalyzeResponse {
+                image_embedding_model: None,
+                image_embedding: None,
+                perceptual_hash: None,
+                faces: Vec::new(),
+                faces_skipped: Some("face detection is disabled".to_string()),
+                error: None,
+            }],
+        );
+        assert!(skipped.unwrap_err().starts_with(FACES_SKIPPED));
     }
 
     /// A file nothing can be read out of is skipped, which the boot scan

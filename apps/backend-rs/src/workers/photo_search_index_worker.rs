@@ -532,7 +532,8 @@ mod tests {
                         })
                         .collect(),
                     perceptual_hash: None,
-                    faces: Vec::new(),
+                    faces: None,
+                    clip_analyzed: Some(true),
                 },
             )
             .unwrap();

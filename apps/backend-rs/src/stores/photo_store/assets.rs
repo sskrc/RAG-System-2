@@ -337,76 +337,10 @@ impl PhotoStore {
             return Err("stale photo index result: modified time changed".into());
         }
 
-        let old_cluster_ids = distinct_effective_cluster_ids(&tx, asset_id)?;
-        let manual_overrides = load_manual_face_overrides(&tx, asset_id)?;
-        tx.execute(
-            "DELETE FROM photo_asset_faces WHERE asset_id = ?1",
-            params![asset_id],
-        )?;
-
-        let mut affected_cluster_ids = old_cluster_ids;
-        for face in &result.faces {
-            let embedding_blob = face.embedding.as_ref().map(|v| f32_vec_to_blob(v));
-            let cluster_id = if let Some(blob) = embedding_blob.as_ref() {
-                let cluster_id = find_or_create_face_cluster(
-                    &tx,
-                    face.embedding_model.as_deref(),
-                    blob,
-                    asset_id,
-                    now,
-                )?;
-                if !affected_cluster_ids.contains(&cluster_id) {
-                    affected_cluster_ids.push(cluster_id);
-                }
-                Some(cluster_id)
-            } else {
-                None
-            };
-            let detector_face_id = clean_string_ref(face.detector_face_id.as_deref());
-            let manual_override = detector_face_id
-                .as_ref()
-                .and_then(|id| manual_overrides.get(id));
-            let manual_cluster_id = manual_override.and_then(|(cluster_id, _)| *cluster_id);
-            let manual_status = manual_override
-                .map(|(_, status)| status.as_str())
-                .unwrap_or("none");
-            if let Some(cluster_id) = manual_cluster_id {
-                if !affected_cluster_ids.contains(&cluster_id) {
-                    affected_cluster_ids.push(cluster_id);
-                }
-            }
-
-            tx.execute(
-                r#"
-                INSERT INTO photo_asset_faces (
-                    asset_id, frame_ms, cluster_id, detector_face_id,
-                    bbox_x, bbox_y, bbox_w, bbox_h, confidence,
-                    embedding_model, embedding, manual_cluster_id, manual_status, created_at, updated_at
-                ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14
-                )
-                "#,
-                params![
-                    asset_id,
-                    face.frame_ms,
-                    cluster_id,
-                    detector_face_id,
-                    face.bbox_x,
-                    face.bbox_y,
-                    face.bbox_w,
-                    face.bbox_h,
-                    face.confidence,
-                    clean_string_ref(face.embedding_model.as_deref()),
-                    embedding_blob,
-                    manual_cluster_id,
-                    manual_status,
-                    now,
-                ],
-            )?;
-        }
-
-        for cluster_id in affected_cluster_ids {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
+        // Only the stages that ran touch what they produce (PA-24).
+        let clip_ran = result.clip_ran();
+        if let Some(faces) = result.faces.as_ref() {
+            replace_asset_faces(&tx, asset_id, faces, now)?;
         }
 
         let status = clean_string(result.status).unwrap_or_else(|| {
@@ -441,16 +375,19 @@ impl PhotoStore {
             }
         }
 
+        // Columns of a stage that did not run keep their values: a skipped
+        // or failed result only updates the status and the error.
+        let face_count = result.faces.as_ref().map(|faces| faces.len() as i64);
         tx.execute(
             r#"
             UPDATE photo_assets
-            SET image_embedding_model = ?1,
-                image_embedding = ?2,
-                clip_published_model = NULL,
-                perceptual_hash = ?3,
+            SET image_embedding_model = CASE WHEN ?11 THEN ?1 ELSE image_embedding_model END,
+                image_embedding = CASE WHEN ?11 THEN ?2 ELSE image_embedding END,
+                clip_published_model = CASE WHEN ?11 THEN NULL ELSE clip_published_model END,
+                perceptual_hash = CASE WHEN ?11 THEN ?3 ELSE perceptual_hash END,
                 photo_index_task_id = COALESCE(?4, photo_index_task_id),
-                has_faces = ?5,
-                face_count = ?6,
+                has_faces = COALESCE(?5, has_faces),
+                face_count = COALESCE(?6, face_count),
                 photo_index_status = ?7,
                 last_indexed_at = ?8,
                 last_error = ?9,
@@ -462,12 +399,13 @@ impl PhotoStore {
                 image_embedding_blob,
                 perceptual_hash,
                 clean_string(result.task_id),
-                bool_to_i64(!result.faces.is_empty()),
-                result.faces.len() as i64,
+                face_count.map(|count| bool_to_i64(count > 0)),
+                face_count,
                 status,
                 now,
                 clean_string(result.error),
                 asset_id,
+                clip_ran,
             ],
         )?;
 
@@ -479,8 +417,8 @@ impl PhotoStore {
             .get_asset(asset_id)?
             .ok_or_else(|| "photo asset disappeared after index apply".to_string())?;
         Ok(PhotoIndexApplySummary {
+            face_count: asset.face_count.max(0) as usize,
             asset,
-            face_count: result.faces.len(),
             cluster_keys,
             similarity_group_id: None,
         })
@@ -1056,6 +994,90 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
     "derivative_updated_at",
 ];
 
+
+/// The detector's faces for `asset_id` replace the ones on record; the
+/// manual work on the old ones (moves, confirmations, not-a-face) is carried
+/// over to the new ones, and every cluster that lost or gained a face is
+/// recounted. Only called when face detection actually ran (PA-24).
+fn replace_asset_faces(
+    tx: &rusqlite::Transaction<'_>,
+    asset_id: i64,
+    faces: &[PhotoIndexFaceInput],
+    now: i64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let old_cluster_ids = distinct_effective_cluster_ids(tx, asset_id)?;
+    let manual_overrides = load_manual_face_overrides(tx, asset_id)?;
+    tx.execute(
+        "DELETE FROM photo_asset_faces WHERE asset_id = ?1",
+        params![asset_id],
+    )?;
+
+    let mut affected_cluster_ids = old_cluster_ids;
+    for face in faces {
+            let embedding_blob = face.embedding.as_ref().map(|v| f32_vec_to_blob(v));
+            let cluster_id = if let Some(blob) = embedding_blob.as_ref() {
+                let cluster_id = find_or_create_face_cluster(
+                    tx,
+                    face.embedding_model.as_deref(),
+                    blob,
+                    asset_id,
+                    now,
+                )?;
+                if !affected_cluster_ids.contains(&cluster_id) {
+                    affected_cluster_ids.push(cluster_id);
+                }
+                Some(cluster_id)
+            } else {
+                None
+            };
+            let detector_face_id = clean_string_ref(face.detector_face_id.as_deref());
+            let manual_override = detector_face_id
+                .as_ref()
+                .and_then(|id| manual_overrides.get(id));
+            let manual_cluster_id = manual_override.and_then(|(cluster_id, _)| *cluster_id);
+            let manual_status = manual_override
+                .map(|(_, status)| status.as_str())
+                .unwrap_or("none");
+            if let Some(cluster_id) = manual_cluster_id {
+                if !affected_cluster_ids.contains(&cluster_id) {
+                    affected_cluster_ids.push(cluster_id);
+                }
+            }
+
+            tx.execute(
+                r#"
+                INSERT INTO photo_asset_faces (
+                    asset_id, frame_ms, cluster_id, detector_face_id,
+                    bbox_x, bbox_y, bbox_w, bbox_h, confidence,
+                    embedding_model, embedding, manual_cluster_id, manual_status, created_at, updated_at
+                ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14
+                )
+                "#,
+                params![
+                    asset_id,
+                    face.frame_ms,
+                    cluster_id,
+                    detector_face_id,
+                    face.bbox_x,
+                    face.bbox_y,
+                    face.bbox_w,
+                    face.bbox_h,
+                    face.confidence,
+                    clean_string_ref(face.embedding_model.as_deref()),
+                    embedding_blob,
+                    manual_cluster_id,
+                    manual_status,
+                    now,
+                ],
+            )?;
+        }
+
+        for cluster_id in affected_cluster_ids {
+            recalculate_face_cluster(tx, cluster_id, now)?;
+        }
+    Ok(())
+}
 
 pub(super) fn asset_dir_path(path: &str) -> String {
     let normalized = normalize_index_dir_path(path).unwrap_or_else(|| "/".to_string());

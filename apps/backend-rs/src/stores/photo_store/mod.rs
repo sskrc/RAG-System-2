@@ -187,8 +187,28 @@ pub struct PhotoIndexResult {
     #[serde(default)]
     pub frame_embeddings: Vec<FrameEmbedding>,
     pub perceptual_hash: Option<String>,
+    /// `None`: face detection did not run, failed, or is switched off, and
+    /// the faces on record (with the manual work on them) stay. `Some([])`:
+    /// it ran and found nobody. A plain `Vec` could not tell the two apart,
+    /// so a failed or skipped detector wiped them (PA-24).
     #[serde(default)]
-    pub faces: Vec<PhotoIndexFaceInput>,
+    pub faces: Option<Vec<PhotoIndexFaceInput>>,
+    /// Whether the CLIP stage (vector, perceptual hash) ran; when it did not,
+    /// the vector and hash on record stay. Left out, it reads as "ran" when
+    /// any of its outputs is present, which is what a caller of the HTTP
+    /// endpoint sends.
+    #[serde(default)]
+    pub clip_analyzed: Option<bool>,
+}
+
+impl PhotoIndexResult {
+    pub fn clip_ran(&self) -> bool {
+        self.clip_analyzed.unwrap_or(
+            self.image_embedding_model.is_some()
+                || self.image_embedding.is_some()
+                || self.perceptual_hash.is_some(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1826,6 +1846,77 @@ mod tests {
         assert!(tried.contains(&alone.id), "{tried:?}");
         let second = store.maintain_similarity_groups(10, &mut tried).unwrap();
         assert_eq!(second, SimilarityUpkeep::default());
+    }
+
+    /// PA-24: a result whose face stage did not run keeps the faces and the
+    /// manual work on them; one whose clip stage did not run keeps the vector
+    /// and the hash.
+    #[test]
+    fn a_stage_that_did_not_run_leaves_its_data_alone() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("keep", 801, "keep.jpg")).unwrap();
+        let base = PhotoIndexResult {
+            task_id: None,
+            file_uuid: None,
+            ino: None,
+            size: None,
+            modified_at: None,
+            status: Some("ready".to_string()),
+            error: None,
+            image_embedding_model: Some("clip-model".to_string()),
+            image_embedding: Some(vec![0.25, 0.5]),
+            frame_embeddings: Vec::new(),
+            perceptual_hash: Some("phash64:00ff".to_string()),
+            faces: Some(vec![PhotoIndexFaceInput {
+                frame_ms: None,
+                detector_face_id: Some("insightface:0:0".to_string()),
+                bbox_x: 0.1,
+                bbox_y: 0.1,
+                bbox_w: 0.2,
+                bbox_h: 0.2,
+                confidence: Some(0.9),
+                embedding_model: None,
+                embedding: None,
+            }]),
+            clip_analyzed: Some(true),
+        };
+        store.apply_index_result(asset.id, base.clone()).unwrap();
+        let face = store.list_asset_faces(asset.id).unwrap()[0].clone();
+        store.set_face_manual_status(face.id, "confirmed", 1000, None).unwrap();
+
+        // Face detection off, clip failed: a skipped result.
+        let skipped = PhotoIndexResult {
+            status: Some("skipped".to_string()),
+            error: Some("face: face detection is disabled".to_string()),
+            image_embedding_model: None,
+            image_embedding: None,
+            perceptual_hash: None,
+            faces: None,
+            clip_analyzed: Some(false),
+            ..base.clone()
+        };
+        store.apply_index_result(asset.id, skipped).unwrap();
+        let faces = store.list_asset_faces(asset.id).unwrap();
+        assert_eq!(faces.len(), 1, "the face stays");
+        assert_eq!(faces[0].manual_status, "confirmed", "and so does the manual work");
+        let kept = store.get_asset(asset.id).unwrap().unwrap();
+        assert_eq!(kept.face_count, 1);
+        assert_eq!(kept.photo_index_status, "skipped");
+        let (hash, has_vector): (Option<String>, bool) = store
+            .reader()
+            .query_row(
+                "SELECT perceptual_hash, image_embedding IS NOT NULL FROM photo_assets WHERE ino = ?1",
+                params![asset.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((hash.as_deref(), has_vector), (Some("phash64:00ff"), true));
+
+        // Clip ran again, faces did not: the faces still stay.
+        let clip_only = PhotoIndexResult { faces: None, perceptual_hash: Some("phash64:0f0f".to_string()), ..base };
+        store.apply_index_result(asset.id, clip_only).unwrap();
+        assert_eq!(store.list_asset_faces(asset.id).unwrap().len(), 1);
     }
 
     /// `count_assets_for_index_catalog` replaced a Rust-side
