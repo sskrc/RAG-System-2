@@ -425,42 +425,8 @@ impl SqliteMetadataStore {
         }
         Ok(())
     }
-}
-
-impl MetadataStore for SqliteMetadataStore {
-    fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
-        let conn = self.reader();
-        Ok(Self::load_inode(&conn, ino)?.map(Arc::new))
-    }
-
-    fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
-        let conn = self.reader();
-        let ino: Option<i64> = conn
-            .query_row(
-                "SELECT ino FROM inodes WHERE blob_id = ?1 ORDER BY ino LIMIT 1",
-                params![uuid],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match ino {
-            Some(ino) => Ok(Self::load_inode(&conn, ino as u64)?.map(Arc::new)),
-            None => Ok(None),
-        }
-    }
-
-    fn get_inodes(&self, inos: &[u64]) -> Result<Vec<Arc<Inode>>, BoxError> {
-        let ids: Vec<i64> = inos.iter().map(|i| *i as i64).collect();
-        let conn = self.reader();
-        Ok(Self::load_inodes(&conn, &ids)?
-            .into_iter()
-            .map(Arc::new)
-            .collect())
-    }
-
-    fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-
+    /// `save_inode`'s writes, inside the caller's transaction.
+    fn save_inode_in(tx: &rusqlite::Transaction<'_>, inode: &Inode) -> Result<(), BoxError> {
         let inline_data: Option<Vec<u8>> = inode.inline_pattern.map(|p| vec![p]);
         // The blob row must exist before the inode can reference it. Size is
         // kept in step with the inode.
@@ -583,9 +549,90 @@ impl MetadataStore for SqliteMetadataStore {
             }
         }
 
+        Ok(())
+    }
+
+    /// `link_child`'s writes, inside the caller's transaction (the name was
+    /// checked free by the caller).
+    fn link_child_in(
+        tx: &rusqlite::Transaction<'_>,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<(), BoxError> {
+        tx.execute(
+            "INSERT INTO dir_entries (parent_ino, name, child_ino) VALUES (?1, ?2, ?3)",
+            params![parent as i64, name, child as i64],
+        )?;
+        for parent_path in Self::paths_of(tx, parent)? {
+            Self::insert_subtree_paths(tx, child, &join_path(&parent_path, name))?;
+        }
+        Self::touch(tx, parent, Self::time_to_int(SystemTime::now()))?;
+        Ok(())
+    }
+}
+
+impl MetadataStore for SqliteMetadataStore {
+    fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
+        let conn = self.reader();
+        Ok(Self::load_inode(&conn, ino)?.map(Arc::new))
+    }
+
+    fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
+        let conn = self.reader();
+        let ino: Option<i64> = conn
+            .query_row(
+                "SELECT ino FROM inodes WHERE blob_id = ?1 ORDER BY ino LIMIT 1",
+                params![uuid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match ino {
+            Some(ino) => Ok(Self::load_inode(&conn, ino as u64)?.map(Arc::new)),
+            None => Ok(None),
+        }
+    }
+
+    fn get_inodes(&self, inos: &[u64]) -> Result<Vec<Arc<Inode>>, BoxError> {
+        let ids: Vec<i64> = inos.iter().map(|i| *i as i64).collect();
+        let conn = self.reader();
+        Ok(Self::load_inodes(&conn, &ids)?
+            .into_iter()
+            .map(Arc::new)
+            .collect())
+    }
+
+    fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        Self::save_inode_in(&tx, &inode)?;
         tx.commit()?;
         Ok(())
     }
+
+    fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)?.is_some() {
+            return Err(format!("'{name}' already exists in directory {parent}").into());
+        }
+        Self::save_inode_in(&tx, &inode)?;
+        Self::link_child_in(&tx, parent, name, inode.id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)?.is_some() {
+            return Err(format!("'{name}' already exists in directory {parent}").into());
+        }
+        Self::link_child_in(&tx, parent, name, child)?;
+        tx.commit()?;
+        Ok(())
+    }
+
 
     fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
         // dir_entries (both sides), inode_paths, acls, xattrs and the
@@ -634,23 +681,6 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        if Self::entry_child(&tx, parent, name)?.is_some() {
-            return Err(format!("'{name}' already exists in directory {parent}").into());
-        }
-        tx.execute(
-            "INSERT INTO dir_entries (parent_ino, name, child_ino) VALUES (?1, ?2, ?3)",
-            params![parent as i64, name, child as i64],
-        )?;
-        for parent_path in Self::paths_of(&tx, parent)? {
-            Self::insert_subtree_paths(&tx, child, &join_path(&parent_path, name))?;
-        }
-        Self::touch(&tx, parent, Self::time_to_int(SystemTime::now()))?;
-        tx.commit()?;
-        Ok(())
-    }
 
     fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
         let mut conn = self.writer();
@@ -1471,6 +1501,25 @@ mod tests {
         d.kind = FileKind::Directory;
         d.mode = 0o755;
         d
+    }
+
+    /// PA-78: the inode and its name go in together. When the name is taken,
+    /// the new inode is not left behind unreachable.
+    #[test]
+    fn a_new_inode_and_its_name_go_in_together() {
+        let store = store();
+        let mut first = create_test_inode(10);
+        first.file_uuid = Some("blob-10".to_string());
+        store.create_linked_inode(Arc::new(first), ROOT_INODE, "a.txt").unwrap();
+        assert_eq!(store.lookup(ROOT_INODE, "a.txt").unwrap(), Some(10));
+        assert_eq!(store.get_path(10).unwrap().as_deref(), Some("/a.txt"));
+
+        let mut second = create_test_inode(11);
+        second.file_uuid = Some("blob-11".to_string());
+        let error = store.create_linked_inode(Arc::new(second), ROOT_INODE, "a.txt").unwrap_err();
+        assert!(error.to_string().contains("already exists"), "{error}");
+        assert!(store.get_inode(11).unwrap().is_none(), "no unreachable inode");
+        assert_eq!(store.lookup(ROOT_INODE, "a.txt").unwrap(), Some(10));
     }
 
     /// Save `inode` and link it as `parent/name`.

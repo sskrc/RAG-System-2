@@ -57,3 +57,20 @@ CheckFileInfo は `LastModifiedTime` を返さず、PutFile は `X-COOL-WOPI-Tim
 
 - `cargo test --lib` 625 件 (足したもの 1 件: CheckFileInfo の時刻なら通る・その後に保存されていれば 409・ヘッダ無しは通る・読めない時刻は競合として扱う・旧名のヘッダも読む)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE で作った `/_pa80/doc.txt` に、Collabora と同じ順で WOPI を呼んだ。トークン → CheckFileInfo (LastModifiedTime あり) → その時刻で PutFile 200 → 返った時刻で PutFile 200 → FUSE で追記 → 前の時刻で PutFile 409 (`COOLStatusCode 1010`) で追記は残る → ヘッダ無しの PutFile 200。確かめたあとフォルダは消した。Collabora の画面は開いていない。
+
+## PA-78 (medium): 同じ名前の取り込みが競合すると、inode の行と blob が孤児で残る
+
+`import_file` は名前が空いているかを見てから、ファイル全体をコピーして inode を保存し、最後に名前を付けていた。その間に同じ名前の取り込みが先に名前を取ると、後の方の inode と blob はどこからも辿れずに残った。mkdir と FUSE の create / mknod / symlink も、保存してから名前を付ける 2 段だった (FUSE の側は失敗すると inode を消していたが、落ちればやはり残る)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `MetadataStore::create_linked_inode(inode, parent, name)`: 新しい inode の保存と名前付けを一度に。SQLite は 1 トランザクション (名前の確認もその中)。既定の実装は順に行い、名前付けに失敗したら保存を戻す。object storage と routing は下に渡す | `common/metadata.rs`、`stores/metadata_store_sqlite.rs` (`save_inode_in` / `link_child_in` に中身を分けた)、`storage/object_storage_backend.rs`、`storage/routing_metadata_store.rs` |
+| object storage の import_file と create_directory が使う。import_file は失敗したら書いた blob も消す | `storage/object_storage_backend.rs` |
+| FUSE の mkdir・symlink・mknod・create が使う。競合で名前が取られていたら EIO ではなく EEXIST | `vfs/dir.rs`、`vfs/link.rs`、`vfs/file.rs` |
+
+方針にあった「起動時に名前の無い inode を掃除する」は、開いたまま消えたファイル (PA-69) と同じ仕組みになるので、PA-69 と一緒にやる。
+
+### 確認
+
+- `cargo test --lib` 626 件 (足したもの 1 件: 新しい inode と名前が一緒に入る・名前が取られていれば失敗し、新しい inode は残らず、元の名前はそのまま)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_pa78` で create・mkdir・symlink・mkfifo が通り、同じ名前の create・mkdir・symlink は EEXIST。確かめたあとフォルダは消した。

@@ -97,15 +97,11 @@ impl VirtualFS {
         );
         new_inode.symlink_target = Some(link_str);
 
-        if let Err(e) = self.metadata.save_inode(Arc::new(new_inode)) {
-            self.log_error(ino, None, None, &format!("symlink: save_inode failed: {}", e));
-            reply.error(libc::EIO);
-            return;
-        }
-        if let Err(e) = self.metadata.link_child(parent, &name_str, ino) {
-            let _ = self.metadata.remove_inode(ino);
-            self.log_error(parent, None, None, &format!("symlink: link_child failed: {}", e));
-            reply.error(libc::EIO);
+        // Inode and name in one transaction; a name taken in a race is EEXIST
+        // and leaves no unreachable inode (PA-78).
+        if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str) {
+            self.log_error(parent, None, None, &format!("symlink: create_linked_inode failed: {}", e));
+            reply.error(if e.to_string().contains("already exists") { EEXIST } else { libc::EIO });
             return;
         }
         self.refresh_visibility_from(parent);

@@ -190,6 +190,14 @@ impl MetadataStore for ObjectStorageBackend {
     {
         self.metadata.readdir(parent)
     }
+    fn create_linked_inode(
+        &self,
+        inode: Arc<Inode>,
+        parent: u64,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.create_linked_inode(inode, parent, name)
+    }
     fn link_child(
         &self,
         parent: u64,
@@ -478,8 +486,14 @@ impl StorageBackend for ObjectStorageBackend {
             storage_mode: Some(StorageMode::Object),
         });
 
-        self.metadata.save_inode(inode.clone())?;
-        self.metadata.link_child(parent, name, new_ino)?;
+        // Inode and name together: a same-named import that won the race
+        // leaves no unreachable inode, and its blob goes too (PA-78).
+        if let Err(error) = self.metadata.create_linked_inode(inode.clone(), parent, name) {
+            if let Some(uuid) = &inode.file_uuid {
+                self.storage.delete_physical_file(uuid);
+            }
+            return Err(error);
+        }
         if rich_metadata.is_some() {
             self.metadata.set_rich_metadata(new_ino, rich_metadata)?;
         }
@@ -568,8 +582,7 @@ impl StorageBackend for ObjectStorageBackend {
             storage_mode: Some(StorageMode::Object),
         });
 
-        self.metadata.save_inode(inode.clone())?;
-        self.metadata.link_child(parent, name, new_ino)?;
+        self.metadata.create_linked_inode(inode.clone(), parent, name)?;
 
         Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }

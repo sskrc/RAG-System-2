@@ -332,6 +332,25 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(out)
     }
 
+    fn create_linked_inode(
+        &self,
+        inode: Arc<Inode>,
+        parent: u64,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot create entries in a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        if self.get_backend_index(inode.id) != Some(idx) {
+            return Err("Cannot link an inode into a different backend".into());
+        }
+        let mut local_inode = (*inode).clone();
+        local_inode.id = self.to_local_ino(inode.id);
+        local_inode.parent_id = self.to_local_ino(inode.parent_id);
+        self.backends[idx].create_linked_inode(Arc::new(local_inode), self.to_local_ino(parent), name)
+    }
+
     fn link_child(
         &self,
         parent: u64,

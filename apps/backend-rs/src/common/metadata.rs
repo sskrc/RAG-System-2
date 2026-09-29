@@ -101,6 +101,30 @@ pub trait MetadataStore: Send + Sync {
         child: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
+    /// Save the new `inode` and link it as `parent/name` in one step: if the
+    /// name was taken meanwhile, nothing is left behind. `import_file`,
+    /// mkdir and FUSE's create saved the inode (and wrote its blob) first and
+    /// linked it last, so losing that race left an unreachable inode (PA-78).
+    /// The default runs the two in turn and undoes the save on failure;
+    /// SQLite does both in one transaction.
+    fn create_linked_inode(
+        &self,
+        inode: Arc<Inode>,
+        parent: u64,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.lookup(parent, name)?.is_some() {
+            return Err(format!("'{name}' already exists in directory {parent}").into());
+        }
+        let ino = inode.id;
+        self.save_inode(inode)?;
+        if let Err(error) = self.link_child(parent, name, ino) {
+            let _ = self.remove_inode(ino);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Remove the entry `parent/name`, touch the parent, and return the child
     /// it pointed at. The child inode itself is left in place (see
     /// `remove_inode`).
