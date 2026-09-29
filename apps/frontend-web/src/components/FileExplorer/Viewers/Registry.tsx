@@ -37,6 +37,13 @@ export interface ViewerDefinition {
      */
     extensions?: readonly string[];
     test: (filename: string, richMetadata?: any) => boolean;
+    /**
+     * For a viewer whose extension also names plain text files: given the text
+     * the overlay has read (its head, up to the preview cap), whether this file
+     * really is its format. `false` hands the file on to the text editor. Only
+     * asked when the overlay reads the file as text at all (PA-190).
+     */
+    acceptsText?: (text: string, filename: string) => boolean;
     component: React.LazyExoticComponent<React.FC<any>>;
     propsMapper: (common: any) => any;
 }
@@ -702,13 +709,20 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'musicxml',
         extensions: fromKinds('musicXml'),
         test: (name) => utils.isMusicXmlFile(name),
+        // `.xml` is also pom.xml and every config file. Those used to land here,
+        // fail to render as a score, and leave a CODE tab that could not save
+        // (PA-190). `.musicxml` / `.mxl` are not read as text, so they always come.
+        acceptsText: (text) => /<score-(partwise|timewise)\b/.test(text.slice(0, 64 * 1024)),
         component: MusicXmlViewer,
         propsMapper: (c) => ({ 
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
             initialTick: c.midiHandoff?.tick || 0,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
+            shareSubPath: c.shareSubPath,
+            readOnly: c.isShareMode,
+            onDirtyStateChange: c.setIsDirty,
+            registerSaveHandler: c.registerSaveHandler
         })
     },
     {

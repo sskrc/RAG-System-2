@@ -829,7 +829,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const finalRichMetadata = richMetadata || localRichMetadata;
     // findViewer indexes by extension, but the memo still matters: it also
     // keeps the returned object identity stable across renders.
-    const registryViewer = React.useMemo(
+    const matchedViewer = React.useMemo(
         () => findViewer(actualFilename, finalRichMetadata),
         [actualFilename, finalRichMetadata]
     );
@@ -1028,6 +1028,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // opens no collaborative session (which would read the whole file on the
     // server and send it back).
     const textCut = rawTextResult?.kind === 'text' && rawTextResult.truncated ? rawTextResult : null;
+    // A viewer that also has to see the text (`acceptsText`, PA-190): a `.xml`
+    // that is not a score goes to the text editor instead of the MusicXML
+    // viewer. Until the text is in, the overlay shows its loading state anyway.
+    const registryViewer = matchedViewer?.acceptsText
+        && rawTextResult?.kind === 'text'
+        && !matchedViewer.acceptsText(rawTextResult.text, actualFilename)
+        ? null
+        : matchedViewer;
     // Not UTF-8 (PA-34): shown decoded for the screen and read-only. Saving
     // would write that decoding back as UTF-8 and lose the original bytes, and
     // the collaborative session refuses the file for the same reason.

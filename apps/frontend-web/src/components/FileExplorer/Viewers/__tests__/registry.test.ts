@@ -113,3 +113,23 @@ describe('viewer registry index', () => {
         `);
     });
 });
+
+// PA-190: `.xml` is claimed by the MusicXML viewer by extension, but only a
+// score should stay there; pom.xml and config files go to the text editor.
+describe('a viewer that also reads the text', () => {
+    const musicxml = findViewer('song.xml');
+
+    it('keeps a score in the MusicXML viewer', () => {
+        expect(musicxml?.id).toBe('musicxml');
+        const score = '<?xml version="1.0"?>\n<!DOCTYPE score-partwise>\n<score-partwise version="4.0"><part-list/></score-partwise>';
+        expect(musicxml?.acceptsText?.(score, 'song.xml')).toBe(true);
+        expect(musicxml?.acceptsText?.('<score-timewise version="3.1"/>', 'song.xml')).toBe(true);
+    });
+
+    it('hands any other XML on', () => {
+        const pom = '<?xml version="1.0"?>\n<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion></project>';
+        expect(musicxml?.acceptsText?.(pom, 'pom.xml')).toBe(false);
+        // Only an element counts, not the word in a comment or attribute.
+        expect(musicxml?.acceptsText?.('<config note="score-partwise"/>', 'config.xml')).toBe(false);
+    });
+});

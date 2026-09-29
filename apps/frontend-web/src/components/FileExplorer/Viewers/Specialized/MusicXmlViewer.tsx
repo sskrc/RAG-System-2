@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Music, Code, Play } from 'lucide-react';
 import JSZip from 'jszip';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import ScoreView from '../Audio/ScoreView';
 import TextEditor from '../Code/TextEditor';
+import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
+import { saveCollabDocument } from '../Code/collabSession';
 import type { ViewerProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
-import { apiFetch } from '../../../../lib/api';
+import { api, apiClient, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 
 const MidiDAWPlayer = React.lazy(() => import('../Audio/MidiDAWPlayer'));
@@ -71,13 +73,21 @@ const normalizeMusicXmlSource = async (filename: string, data: string | ArrayBuf
     };
 };
 
-const MusicXmlViewer: React.FC<ViewerProps> = ({
+interface MusicXmlViewerProps extends ViewerProps {
+    onDirtyStateChange?: (dirty: boolean) => void;
+    registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
+}
+
+const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     fileUuid,
     filename,
     shareToken,
     shareSubPath,
     initialTick = 0,
-    initialData
+    initialData,
+    readOnly = false,
+    onDirtyStateChange,
+    registerSaveHandler,
 }) => {
     const { t } = useTranslation();
     const [viewMode, setViewMode] = useState<'score' | 'daw' | 'code'>('score');
@@ -86,6 +96,14 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
     const [playbackFilename, setPlaybackFilename] = useState(filename);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    // The CODE tab saves like the text editor does (PA-190): its edits used to
+    // go into a collaborative session no button could save, and vanish on
+    // close with "saved" still showing. `.mxl` is a zip - the XML shown is the
+    // one inside it and cannot be written back as the file - so it stays
+    // read-only, as it does on a share link.
+    const codeEditable = !readOnly && !/\.mxl$/i.test(filename) && Boolean(fileUuid);
+    const contentRef = useRef<string | null>(null);
+    const savedContentRef = useRef<string | null>(null);
 
     useEffect(() => {
         let dead = false;
@@ -110,6 +128,8 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
 
                 setXmlData(normalized.xmlText);
                 setContent(normalized.xmlText);
+                contentRef.current = normalized.xmlText;
+                savedContentRef.current = normalized.xmlText;
                 setPlaybackFilename(normalized.playbackFilename);
             } catch (e) {
                 console.error('Failed to fetch MusicXML data:', e);
@@ -127,11 +147,37 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
         return () => { dead = true; };
     }, [fileUuid, filename, shareToken, initialData]);
 
-    const handleContentChange = (newVal: string) => {
+    const handleContentChange = (newVal: string, meta?: TextChangeMeta) => {
         setContent(newVal);
         setXmlData(newVal);
         setPlaybackFilename(filename.replace(/\.(mxl|xml|musicxml)$/i, '.musicxml'));
+        contentRef.current = newVal;
+        if (typeof meta?.savedContent === 'string') savedContentRef.current = meta.savedContent;
+        if (codeEditable) onDirtyStateChange?.(meta?.isDirty ?? newVal !== savedContentRef.current);
     };
+
+    const save = useCallback(async (): Promise<boolean> => {
+        const text = contentRef.current;
+        if (!fileUuid || text === null) return false;
+        try {
+            // Same order as the explorer's own save: the collaborative session
+            // holds everyone's edits; without one, the text as shown.
+            const viaCollab = await saveCollabDocument(fileUuid).catch(() => false);
+            if (!viaCollab) await apiClient.put(api.fs(`files/${fileUuid}`), { content: text });
+            savedContentRef.current = text;
+            onDirtyStateChange?.(false);
+            return true;
+        } catch (e) {
+            console.error('Failed to save MusicXML:', e);
+            return false;
+        }
+    }, [fileUuid, onDirtyStateChange]);
+
+    useEffect(() => {
+        if (!registerSaveHandler || !codeEditable) return;
+        registerSaveHandler(save);
+        return () => registerSaveHandler(null);
+    }, [registerSaveHandler, codeEditable, save]);
 
     if (loading) {
         return (
@@ -197,6 +243,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
                         onChange={handleContentChange}
                         filename={filename}
                         fileUuid={fileUuid}
+                        readOnly={!codeEditable}
                     />
                 )}
             </div>

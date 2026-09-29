@@ -79,3 +79,16 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 - dev の実画面 (/api/* を CDP で模擬): テキストを開いて 1 行目に打ち、× から「保存して閉じる」を押した。
   - 保存の要求 (`editor/save` と PUT) を失敗させると、エクスプローラの「保存に失敗しました」の alert の後、プレビューは開いたまま、ダイアログに失敗の文言が出て、打った本文も残る。
   - PUT を成功させると、プレビューが閉じる。
+
+## PA-190 (high): すべての .xml が MusicXML のビューアに回り、その CODE タブの編集は保存できずに消える
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 登録表の定義に `acceptsText(text, filename)` を足した。拡張子では決まらず、本文を見て自分の形式かを答えるビューア用。オーバーレイは本文をテキストとして読んだときだけ聞き、`false` ならそのビューアを飛ばしてテキストエディタに回す。本文を読み終えるまではオーバーレイの読み込み中の表示なので、ビューアが一瞬出て切り替わることはない | `Viewers/Registry.tsx`、`FileExplorer/FullPreviewOverlay.tsx` |
+| MusicXML は、先頭 64 KiB に `<score-partwise` / `<score-timewise` の要素があるときだけ取る。`pom.xml` や設定の `.xml` はテキストエディタ (保存・共同編集つき) で開く。`.musicxml` / `.mxl` はテキストとして読まれないので、今までどおり必ずこのビューアに来る | `Viewers/Registry.tsx` |
+| 楽譜の CODE タブに、共有での読み取り専用・`.mxl` (zip で、中の XML をファイルとして書き戻せない) の読み取り専用・それ以外の dirty と保存を足した。保存はエクスプローラと同じ順 (共同編集のセッション → 無ければ PUT)。オーバーレイの保存ボタン・Ctrl+S・閉じるときの確認がそのまま効く | `Viewers/Specialized/MusicXmlViewer.tsx` |
+
+### 確認
+
+- vitest 67 ファイル / 977 件 (足したもの: score-partwise・score-timewise は MusicXML、pom.xml と属性に語があるだけの XML は渡す)。tsc・eslint のエラー 0。
+- dev の実画面 (/api/* を CDP で模擬。PUT だけ成功で返す): `pom.xml` は編集・プレート・分割のタブのテキストエディタで開き、打つと「変更を保存」が押せて、PUT が本文を送る。楽譜の `song.xml` は楽譜・DAW・コードのタブで開き、コードのタブで打つと「変更を保存」が押せるようになり、押すと PUT が書き足した本文を送って「保存しました」に戻る。

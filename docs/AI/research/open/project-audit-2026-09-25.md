@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 41 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 126 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (41 件)
+## high (40 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -425,14 +425,6 @@ MoveToModal は GET /files (files::list_files) の結果からディレクトリ
 冒頭のコメントは hyparquet が列チャンクをオンデマンドで読むと説明しているが、実装は apiFetch(content) → res.arrayBuffer() でファイル全体をメモリに載せ、その ArrayBuffer を state に保持してページ送りのたびに parquetReadObjects に渡している。fileSizeBytes は受け取っているが表示にしか使わず、大きさの上限もない。hyparquet は Range 要求で読む AsyncBuffer を渡せるので、100 行のページ表示に全体は要らない。
 
 **起きること**: 数 GB の Parquet (データ分析では普通の大きさ) をプレビューで開くと、先頭 100 行を出すためだけに全体をダウンロードし続け、メモリを使い切ってタブが落ちる (2GB を超えると ArrayBuffer 自体が確保できずエラー)。共有リンクの閲覧者も同じ。
-
-### PA-190. すべての .xml / .musicxml は MusicXML ビューアに回され、その CODE タブで編集すると共同編集セッションに入るだけで保存する手段が無く、閉じると消える (画面は「保存済み」のまま)
-
-場所: [Registry.tsx:702](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Registry.tsx#L702)
-
-Registry の musicxml エントリは fromKinds('musicXml') = xml/musicxml/mxl を拡張子だけで取り、propsMapper は fileUuid/filename/initialTick と共有情報しか渡さない。scratch/office/drawio のエントリが渡している readOnly (isShareMode) や onDirtyStateChange / registerSaveHandler が無い。MusicXmlViewer の CODE タブは `<TextEditor value onChange={handleContentChange} filename fileUuid />` を readOnly なしで描き、TextEditor は `useCollaborativeEditor = Boolean(fileUuid && !readOnly)` で共同編集エディタを出す。打った内容はサーバーの共同編集セッションに入るが、onChange はビューア内部の state を書くだけでオーバーレイの isDirty は立たない。オーバーレイの保存ボタンは `disabled={saveLoading || !isDirty}`、Ctrl+S は `if (isDirty) void saveCurrentContent()` なので、どちらからも保存されない。閉じても未保存警告は出ず、セッションはクライアント 60 秒 + サーバー 120 秒の猶予の後に捨てられる。共有リンクでは readOnly が付かないので、未認証の閲覧者にも編集可能なエディタが出て、認証必須の editor/ws に接続を試み続ける (最大 15 秒間隔で永久に再接続)。.xml を MusicXML に回すこと自体は既存の判断 (楽譜表示は失敗して「楽譜を表示できませんでした」になる) だが、その結果 .xml を Web で編集できる唯一の経路がこの CODE タブになっている。
-
-**起きること**: pom.xml や設定用の .xml を開く → SCORE タブは楽譜エラー → CODE タブで数行直して Ctrl+S。何も起きず、ヘッダーのボタンは「保存済み」のまま無効。プレビューを閉じると警告なしで閉じ、数分後にはサーバーのセッションごと編集内容が消える。ディスクの .xml は元のまま。
 
 ### PA-191. G-code ビューアが Z の値が変わるたびに新しいレイヤーを作るため、Z ホップや螺旋 (vase) モードの普通の G-code でレイヤー数・メッシュ数が数十〜数千倍に膨れ、レイヤースライダーが意味をなさない (検証で medium → high)
 
