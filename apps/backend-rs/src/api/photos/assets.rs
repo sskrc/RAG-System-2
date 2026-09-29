@@ -399,6 +399,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         match state.photo_store.delete_asset(asset.id) {
             Ok(true) => {
                 deleted += 1;
+                state.storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
                 emit_photo_asset_deleted(&state, &asset);
             }
             Ok(false) => {}

@@ -662,6 +662,7 @@ async fn apply_index_result(
     asset_id: i64,
     result: PhotoIndexResult,
 ) -> Result<(), String> {
+    let faces_replaced = result.faces.is_some();
     let apply_store = photo_store.clone();
     let summary =
         tokio::task::spawn_blocking(move || apply_store.apply_index_result(asset_id, result))
@@ -670,7 +671,12 @@ async fn apply_index_result(
             .map_err(|error| error.to_string())?;
 
     // The face crops belong to this stage: the thumbnail endpoint only serves
-    // what is already on disk, so nothing else would ever cut them.
+    // what is already on disk, so nothing else would ever cut them. New faces
+    // are new rows: the old crops go first, or a crop of a face that is gone
+    // stays on disk, and one whose id came back served the wrong face (PA-63).
+    if faces_replaced {
+        storage.remove_photo_face_thumbnails(&summary.asset.file_uuid).await;
+    }
     generate_face_thumbnails(&photo_store, storage, &summary.asset).await;
 
     emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
@@ -1469,6 +1475,38 @@ async fn analyze_inputs_individually(
     results
 }
 
+/// A child's result with the file it analysed (as its task described it), so
+/// phase 2 can tell whether it still describes the parent's file.
+fn stamp_analyzed_file(mut result: serde_json::Value, context: &PhotoIndexTaskContext) -> serde_json::Value {
+    if let Some(object) = result.as_object_mut() {
+        object.insert(
+            "analyzed".to_string(),
+            serde_json::json!({
+                "file_uuid": context.file_uuid,
+                "size": context.size,
+                "modified_at": context.modified_at,
+            }),
+        );
+    }
+    result
+}
+
+/// Whether every stamped result analysed the file `context` describes now.
+/// Unstamped results (errors, and results from before the stamp) pass.
+fn results_describe(results: &[(String, String)], context: &PhotoIndexTaskContext) -> bool {
+    let current = serde_json::json!({
+        "file_uuid": context.file_uuid,
+        "size": context.size,
+        "modified_at": context.modified_at,
+    });
+    results.iter().all(|(_, raw)| {
+        serde_json::from_str::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|value| value.get("analyzed").cloned())
+            .is_none_or(|analyzed| analyzed == current)
+    })
+}
+
 /// Phase 2 of a photo task: fold the children's answers into the asset's
 /// index result.
 fn combine_child_results(
@@ -1576,9 +1614,11 @@ async fn coordinate_photo_task(
         Err(error) => return PhotoCoordinationOutcome::Completed(Err(error.to_string())),
     };
 
-    // Phase 2: all child results are in — combine and apply.
+    // Phase 2: all child results are in — combine and apply. Results of an
+    // analysis of other content than the task now describes (it was
+    // enqueued again meanwhile) are not applied: phase 1 runs again (PA-62).
     let results = task_queue.child_results(&task.id).unwrap_or_default();
-    if !results.is_empty() {
+    if !results.is_empty() && results_describe(&results, &context) {
         let result = combine_child_results(&context, results);
         let applied =
             apply_index_result(photo_store, storage, event_tx, context.asset_id, result).await;
@@ -2148,6 +2188,7 @@ pub async fn start_photo_index_worker(
                     };
                     match outcome {
                         Ok(result) => {
+                            let result = stamp_analyzed_file(result, &prepared_task.context);
                             if let Err(error) =
                                 task_queue.complete_child(&prepared_task.task_id, &result.to_string())
                             {
@@ -2279,6 +2320,20 @@ mod tests {
 
     fn failed(kind: &str, message: &str) -> (String, String) {
         (kind.to_string(), serde_json::json!({ "error": message }).to_string())
+    }
+
+    /// PA-62: a child's result names the file it analysed; phase 2 only
+    /// takes results that still describe the task's file.
+    #[test]
+    fn results_of_other_content_are_not_applied() {
+        let old = context();
+        let stamped = super::stamp_analyzed_file(serde_json::json!({ "faces": [] }), &old);
+        let results = vec![("face".to_string(), stamped.to_string())];
+        assert!(super::results_describe(&results, &old));
+        let mut changed = context();
+        changed.size = Some(4096);
+        assert!(!super::results_describe(&results, &changed));
+        assert!(super::results_describe(&[failed("clip", "worker returned 500")], &changed));
     }
 
     /// PA-24: a face child that did not look (detection off on the worker)

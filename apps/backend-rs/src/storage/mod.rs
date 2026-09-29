@@ -297,6 +297,28 @@ impl Storage {
             .collect()
     }
 
+    /// The directory of `uuid`'s face crops in every pool, whether or not the
+    /// file itself is still there: a deleted photo's crops are looked for
+    /// after its blob is gone (PA-121).
+    pub fn photo_face_thumbnail_dirs(&self, uuid: &str) -> Vec<PathBuf> {
+        self.pools
+            .read()
+            .iter()
+            .map(|pool| PathBuf::from(&pool.path).join("photo-face-thumbnails").join(uuid))
+            .collect()
+    }
+
+    /// Remove `uuid`'s face crops from every pool.
+    pub async fn remove_photo_face_thumbnails(&self, uuid: &str) {
+        for dir in self.photo_face_thumbnail_dirs(uuid) {
+            if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(dir = %dir.display(), %error, "failed to remove face crops");
+                }
+            }
+        }
+    }
+
     /// Returns all paths that SHOULD have the file based on where it currently exists.
     /// This keeps rebuilds within groups that already contain the file.
     /// Whether any pool group has two or more pools, i.e. whether there is
@@ -739,5 +761,34 @@ impl Storage {
         // Cleanup
         drop(file);
         let _ = std::fs::remove_file(&test_file);
+    }
+}
+
+#[cfg(test)]
+mod face_crop_tests {
+    use super::*;
+
+    /// PA-121: a deleted photo's face crops go from every pool, even once
+    /// the photo itself is gone.
+    #[tokio::test]
+    async fn face_crops_are_removed_from_every_pool() {
+        let root = std::env::temp_dir().join(format!("rag-crops-{}", uuid::Uuid::new_v4()));
+        let pools = ["a", "b"]
+            .iter()
+            .map(|name| crate::common::config::StoragePool {
+                path: root.join(name).to_string_lossy().into_owned(),
+                group: "g".to_string(),
+            })
+            .collect::<Vec<_>>();
+        let storage = Storage::new_with_pools(pools);
+        for dir in storage.photo_face_thumbnail_dirs("uuid-1") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("7.webp"), b"crop").unwrap();
+        }
+        storage.remove_photo_face_thumbnails("uuid-1").await;
+        assert!(storage.photo_face_thumbnail_dirs("uuid-1").iter().all(|dir| !dir.exists()));
+        // Nothing left to remove is not an error.
+        storage.remove_photo_face_thumbnails("uuid-1").await;
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

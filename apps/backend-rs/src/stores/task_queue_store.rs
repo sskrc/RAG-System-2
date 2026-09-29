@@ -124,6 +124,14 @@ impl TaskQueueStore {
                     "UPDATE task_queue SET payload = ?2, updated_at = ?3 WHERE id = ?1",
                     params![task.id, payload, now],
                 )?;
+                // A parent back to pending with its children's results waits
+                // for its phase 2; those results describe the file before
+                // this enqueue. Dropping them runs phase 1 again, instead of
+                // applying the old analysis under the new payload (PA-62).
+                tx.execute(
+                    "DELETE FROM task_results WHERE parent_id = ?1",
+                    params![task.id],
+                )?;
                 EnqueueOutcome::AlreadyPending
             }
             Some("running") | Some("waiting") => {
@@ -1301,6 +1309,27 @@ mod tests {
         // Completing the parent cleans up its results.
         store.complete(&reactivated.id).unwrap();
         assert!(store.child_results("parent").unwrap().is_empty());
+    }
+
+    /// PA-62: a parent waiting for its phase 2 that is enqueued again drops
+    /// its children's results, so it analyses the new content.
+    #[test]
+    fn a_new_enqueue_drops_the_results_phase_two_was_waiting_on() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let parents = ["tasks:photo_index".to_string()];
+        store.enqueue("tasks:photo_index", &make_task("photo:a", "photo_index")).unwrap();
+        let parent = store.claim(&parents, "w", 60).unwrap().unwrap();
+        store
+            .spawn_children(&parent.id, &[("tasks:clip".to_string(), make_task("photo:a-clip", "clip"))])
+            .unwrap();
+        store.complete_child("photo:a-clip", r#"{"image_embedding":[1.0]}"#).unwrap();
+        assert_eq!(store.child_results("photo:a").unwrap().len(), 1, "waiting for phase 2");
+
+        assert_eq!(
+            store.enqueue_with_outcome("tasks:photo_index", &make_task("photo:a", "photo_index")).unwrap(),
+            EnqueueOutcome::AlreadyPending
+        );
+        assert!(store.child_results("photo:a").unwrap().is_empty());
     }
 
     /// PA-85: a child whose lease keeps expiring ends as an error result, so

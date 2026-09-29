@@ -498,32 +498,95 @@ pub(super) fn map_asset_face(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoA
     })
 }
 
-pub(super) fn load_manual_face_overrides(
-    conn: &Connection,
-    asset_id: i64,
-) -> rusqlite::Result<HashMap<String, (Option<i64>, String)>> {
+/// A face on record that carries manual work (a move to a person, a
+/// confirmation, not-a-face), with what recognises it after the photo is
+/// analysed again.
+pub(super) struct ManualFace {
+    frame_ms: Option<i64>,
+    bbox: [f64; 4],
+    embedding: Option<Vec<f32>>,
+    pub(super) manual_cluster_id: Option<i64>,
+    pub(super) manual_status: String,
+}
+
+pub(super) fn load_manual_faces(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<ManualFace>> {
     let mut stmt = conn.prepare(
         r#"
-        SELECT detector_face_id, manual_cluster_id, manual_status
+        SELECT frame_ms, bbox_x, bbox_y, bbox_w, bbox_h, embedding, manual_cluster_id, manual_status
         FROM photo_asset_faces
         WHERE asset_id = ?1
-          AND detector_face_id IS NOT NULL
           AND manual_status != 'none'
         "#,
     )?;
-    let mut overrides = HashMap::new();
-    let rows = stmt.query_map(params![asset_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<i64>>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    for row in rows {
-        let (detector_face_id, manual_cluster_id, manual_status) = row?;
-        overrides.insert(detector_face_id, (manual_cluster_id, manual_status));
+    let faces = stmt
+        .query_map(params![asset_id], |row| {
+            Ok(ManualFace {
+                frame_ms: row.get(0)?,
+                bbox: [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
+                embedding: row
+                    .get::<_, Option<Vec<u8>>>(5)?
+                    .and_then(|blob| blob_to_f32_vec(&blob)),
+                manual_cluster_id: row.get(6)?,
+                manual_status: row.get(7)?,
+            })
+        })?
+        .collect();
+    faces
+}
+
+/// Least cosine similarity between two face embeddings to call them the
+/// same face. The same person re-detected scores well above; two people
+/// rarely reach it.
+const SAME_FACE_COSINE: f64 = 0.6;
+/// Least box overlap (IoU) when a detection has no embedding to compare.
+const SAME_FACE_IOU: f64 = 0.5;
+
+fn box_iou(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let x = (a[0] + a[2]).min(b[0] + b[2]) - a[0].max(b[0]);
+    let y = (a[1] + a[3]).min(b[1] + b[3]) - a[1].max(b[1]);
+    if x <= 0.0 || y <= 0.0 {
+        return 0.0;
     }
-    Ok(overrides)
+    let overlap = x * y;
+    let union = a[2] * a[3] + b[2] * b[3] - overlap;
+    if union <= 0.0 { 0.0 } else { overlap / union }
+}
+
+/// For each new face, the manual face it continues, one to one and best
+/// match first: the embeddings when both have one, the boxes otherwise, and
+/// only within the same video frame. The detector's `insightface:{ms}:{n}`
+/// id is its output order (by score), so after a rotation or an edit the
+/// order changes and a person, a confirmation or a not-a-face went to
+/// another face (PA-61).
+pub(super) fn match_manual_faces(old: &[ManualFace], new: &[PhotoIndexFaceInput]) -> Vec<Option<usize>> {
+    let mut pairs = Vec::new();
+    for (new_index, face) in new.iter().enumerate() {
+        for (old_index, manual) in old.iter().enumerate() {
+            if manual.frame_ms != face.frame_ms {
+                continue;
+            }
+            let score = match (&manual.embedding, &face.embedding) {
+                (Some(left), Some(right)) => cosine_similarity(left, right)
+                    .map(f64::from)
+                    .filter(|score| *score >= SAME_FACE_COSINE),
+                _ => Some(box_iou(manual.bbox, [face.bbox_x, face.bbox_y, face.bbox_w, face.bbox_h]))
+                    .filter(|score| *score >= SAME_FACE_IOU),
+            };
+            if let Some(score) = score {
+                pairs.push((score, new_index, old_index));
+            }
+        }
+    }
+    pairs.sort_by(|left, right| right.0.total_cmp(&left.0));
+    let mut matched = vec![None; new.len()];
+    let mut taken = vec![false; old.len()];
+    for (_, new_index, old_index) in pairs {
+        if matched[new_index].is_none() && !taken[old_index] {
+            matched[new_index] = Some(old_index);
+            taken[old_index] = true;
+        }
+    }
+    matched
 }
 
 pub(super) fn load_face_cluster_context(

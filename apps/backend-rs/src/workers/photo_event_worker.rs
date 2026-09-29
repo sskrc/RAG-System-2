@@ -283,6 +283,9 @@ async fn run_photo_work_item(
             if let Err(e) = photo_store.delete_assets_by_ino(ino) {
                 tracing::error!(ino, error = %e, "photo event worker failed to remove an ino");
             } else {
+                for asset in &deleted_assets {
+                    storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
+                }
                 for asset in deleted_assets {
                     emit_photo_event(event_tx, photo_asset_deleted_event(&asset));
                     emit_photo_event(

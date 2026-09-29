@@ -35,3 +35,22 @@
 - `cargo test --lib` 635 件 (足したもの 2 件: 顔検出 OFF で skipped の結果・clip だけの結果を当てても、顔と手動の「確認」・顔の数・ベクトル・pHash が残る / 顔の子が SKIP か失敗のとき Phase 2 の faces は None で clip は走った扱い、顔の子の SKIP だけなら skipped)。clippy 0 件。
 - ai-worker の unittest 23 件 (足したもの 1 件: 顔検出 OFF で 1 枚の形もバッチの形も `faces_skipped` を返し、検出器を呼ばない。1 枚の形の応答のキーの一覧も `faces_skipped` を入れて直した)。
 - dev の実機: release ビルドを入れ、backend・index worker と ai-worker の face / clip を再起動した。face のサービスに benchmarks/Face.jpg を 1 枚送ると、顔 8 個と `faces_skipped: null` が返った (検出が ON のときは今までどおり)。
+
+## PA-61・PA-62・PA-63 (medium)・PA-121 (low): 再索引で手動の顔修正が別の顔に付き、古い解析が適用され、切り抜きと代表顔が古いまま残る
+
+- PA-61: 再索引の前後で手動の顔修正 (人物への移動・確認・顔ではない) を引き継ぐとき、`detector_face_id` (`insightface:{ms}:{添字}`) だけで照合していた。添字は検出器の出力順 (スコア順) なので、回転や編集で順番が変わると、修正が別の顔に付いた。
+- PA-62: Phase 2 を待って pending に戻った親に同じファイルの再投入が来ると、payload だけ差し替えて AlreadyPending になり、古い内容を解析した子の結果が新しい payload で (鮮度の確認も通って) 適用され、再解析は失われた。
+- PA-63: 顔の切り抜きは face.id をキーに「あれば作らない」で、誰も消さなかった。再索引で顔の行を入れ直すと古い切り抜きが残り、`photo_asset_faces.id` は AUTOINCREMENT ではないので、消した最大の id が新しい顔に再び使われると別人の切り抜きが出た。
+- PA-121: 資産の削除は顔をカスケードで消すだけでクラスタを数え直さず、代表顔が消えた顔を指したまま残って人物のアイコンが 404 になった。切り抜きも残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 手動修正のある顔を、埋め込み・箱・フレームごと読む (`load_manual_faces`)。新しい顔との対応は `match_manual_faces`: 同じフレームの中で、両方に埋め込みがあればコサイン類似度 (0.6 以上)、無ければ箱の IoU (0.5 以上) の高い組から 1 対 1。どれとも合わない新しい顔は手動修正なしで始まる | `stores/photo_store/faces.rs`、`stores/photo_store/assets.rs` (`replace_asset_faces`) |
+| pending の行への enqueue は、その行の task_results を消す (Phase 1 からやり直す)。写真の子の結果に `analyzed` (解析したときの file_uuid・size・modified_at) を刻み、Phase 2 は今の payload と違う結果があれば適用せずに Phase 1 へ戻る (waiting 中の再投入で payload だけ変わった場合) | `stores/task_queue_store.rs`、`workers/photo_index_worker.rs` |
+| 顔を置き換えた索引の適用では、その資産の切り抜きのディレクトリを全プールから消してから作り直す。`photo_asset_faces.id` を AUTOINCREMENT にした (新しい DB から効く。今の dev の DB は、消してから作り直す方で守られる) | `workers/photo_index_worker.rs`、`storage/mod.rs`、`stores/migrations/0001_init.sql` |
+| 資産の削除は 1 トランザクションで、顔のあったクラスタを数え直す (`delete_asset_row`)。削除した写真の切り抜きを、blob が消えた後でも全プールから消す (`Storage::remove_photo_face_thumbnails`)。photo_event_worker の削除と、起動時のスキャンの削除の両方 | `stores/photo_store/assets.rs`、`storage/mod.rs`、`workers/photo_event_worker.rs`、`api/photos/assets.rs` |
+
+### 確認
+
+- `cargo test --lib` 641 件 (足したもの 6 件: 回転で順番が入れ替わった 2 つの顔に「確認」と「顔ではない」がそれぞれ付いて行き、新しい顔は手動修正なし / Phase 2 待ちの親への enqueue で子の結果が消える / 別の内容を解析した結果は Phase 2 で使わず、印の無いエラーの結果は通す / 削除でクラスタが数え直され代表顔が残った顔になる / 顔を入れ直しても id が再び使われない / 切り抜きが全プールから消え、無いときに消しても失敗しない)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa63/group.jpg` (benchmarks/Face.jpg の写し) を置くと、索引は ready・顔 8 行・切り抜き 8 枚。消すと資産・顔の行・切り抜きがどれも 0 になった。確かめたあとフォルダは消した。

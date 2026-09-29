@@ -1848,6 +1848,129 @@ mod tests {
         assert_eq!(second, SimilarityUpkeep::default());
     }
 
+    /// PA-121: deleting a photo recounts the clusters it had faces in, so a
+    /// person's representative face is never the deleted one.
+    #[test]
+    fn deleting_a_photo_recounts_its_clusters() {
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("first", 811, "first.jpg")).unwrap();
+        let second = fx.seed(test_asset_upsert("second", 812, "second.jpg")).unwrap();
+        let cluster = store.seed_face_for_tests(first.id, "face_shared");
+        store.seed_face_for_tests(second.id, "face_shared");
+        let deleted_face = store.list_asset_faces(first.id).unwrap()[0].id;
+        let kept_face = store.list_asset_faces(second.id).unwrap()[0].id;
+
+        assert!(store.delete_asset(first.id).unwrap());
+        let cluster = store.get_face_cluster(cluster).unwrap().unwrap();
+        assert_eq!(cluster.face_count, 1);
+        assert_eq!(cluster.representative_face_id, Some(kept_face));
+        assert_ne!(cluster.representative_face_id, Some(deleted_face));
+    }
+
+    /// PA-63: a re-detected face is a new id, never the one a deleted face
+    /// had (its crop would be served for the new face).
+    #[test]
+    fn a_face_id_is_never_handed_out_twice() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("again", 813, "again.jpg")).unwrap();
+        let face = PhotoIndexFaceInput {
+            frame_ms: None,
+            detector_face_id: Some("insightface:0:0".to_string()),
+            bbox_x: 0.1,
+            bbox_y: 0.1,
+            bbox_w: 0.2,
+            bbox_h: 0.2,
+            confidence: Some(0.9),
+            embedding_model: None,
+            embedding: None,
+        };
+        let result = PhotoIndexResult {
+            task_id: None,
+            file_uuid: None,
+            ino: None,
+            size: None,
+            modified_at: None,
+            status: Some("ready".to_string()),
+            error: None,
+            image_embedding_model: None,
+            image_embedding: None,
+            frame_embeddings: Vec::new(),
+            perceptual_hash: None,
+            faces: Some(vec![face]),
+            clip_analyzed: Some(false),
+        };
+        store.apply_index_result(asset.id, result.clone()).unwrap();
+        let before = store.list_asset_faces(asset.id).unwrap()[0].id;
+        store.apply_index_result(asset.id, result).unwrap();
+        let after = store.list_asset_faces(asset.id).unwrap()[0].id;
+        assert!(after > before, "{after} reused {before}");
+    }
+
+    /// PA-61: the detector's ids are its output order, which a rotation
+    /// changes. Manual work follows the face by embedding, not by that order;
+    /// a face that matches nothing on record starts clean.
+    #[test]
+    fn manual_face_work_follows_the_face_not_the_detector_order() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("faces", 802, "faces.jpg")).unwrap();
+        let face = |index: usize, embedding: Vec<f32>, x: f64| PhotoIndexFaceInput {
+            frame_ms: None,
+            detector_face_id: Some(format!("insightface:0:{index}")),
+            bbox_x: x,
+            bbox_y: 0.1,
+            bbox_w: 0.2,
+            bbox_h: 0.2,
+            confidence: Some(0.9),
+            embedding_model: Some("arcface".to_string()),
+            embedding: Some(embedding),
+        };
+        let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
+            task_id: None,
+            file_uuid: None,
+            ino: None,
+            size: None,
+            modified_at: None,
+            status: Some("ready".to_string()),
+            error: None,
+            image_embedding_model: None,
+            image_embedding: None,
+            frame_embeddings: Vec::new(),
+            perceptual_hash: None,
+            faces: Some(faces),
+            clip_analyzed: Some(false),
+        };
+        let alice = vec![1.0, 0.0, 0.0];
+        let poster = vec![0.0, 1.0, 0.0];
+        store
+            .apply_index_result(asset.id, result(vec![face(0, alice.clone(), 0.1), face(1, poster.clone(), 0.6)]))
+            .unwrap();
+        let before = store.list_asset_faces(asset.id).unwrap();
+        let id_of = |faces: &[PhotoAssetFace], x: f64| faces.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().id;
+        store.set_face_manual_status(id_of(&before, 0.1), "confirmed", 1000, None).unwrap();
+        store.set_face_manual_status(id_of(&before, 0.6), "not_a_face", 1000, None).unwrap();
+
+        // Rotated: the same two faces come back in the other order (and
+        // other boxes), plus one new face.
+        store
+            .apply_index_result(
+                asset.id,
+                result(vec![
+                    face(0, vec![0.05, 0.99, 0.0], 0.3),
+                    face(1, vec![0.99, 0.05, 0.0], 0.7),
+                    face(2, vec![0.0, 0.0, 1.0], 0.9),
+                ]),
+            )
+            .unwrap();
+        let after = store.list_asset_faces(asset.id).unwrap();
+        let status_at = |x: f64| after.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().manual_status.clone();
+        assert_eq!(status_at(0.7), "confirmed", "alice's confirmation followed alice");
+        assert_eq!(status_at(0.3), "not_a_face", "the poster stayed not-a-face");
+        assert_eq!(status_at(0.9), "none", "a new face starts clean");
+    }
+
     /// PA-24: a result whose face stage did not run keeps the faces and the
     /// manual work on them; one whose clip stage did not run keeps the vector
     /// and the hash.

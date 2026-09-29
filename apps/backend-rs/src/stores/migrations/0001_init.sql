@@ -355,7 +355,9 @@ CREATE TABLE photo_face_clusters (
 );
 
 CREATE TABLE photo_asset_faces (
-    id INTEGER PRIMARY KEY,
+    -- AUTOINCREMENT: a face id is never handed out again, so a crop cached
+    -- under a deleted face's id cannot come back as another face (PA-63).
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     asset_id INTEGER NOT NULL,
     frame_ms INTEGER,
     cluster_id INTEGER,
