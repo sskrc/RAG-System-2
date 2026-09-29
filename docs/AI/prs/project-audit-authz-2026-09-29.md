@@ -49,3 +49,22 @@ PA-27: FUSE の `removexattr` は呼び出し元を見ておらず (引数が `_
 - `cargo test --lib` 596 件 (足したもの 3 件: ACL を変えられるのは管理者・所有者・ACL の Admin だけ・ACL 以外の属性は所有者か Write・所有者は別の uid に譲れず、自分の group には移せる)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動) の FUSE で、root がフォルダに `1001: [Read, Execute]` の ACL を付け、uid 1001 で (アカウントの無い uid に setuid した python から) 試した: フォルダの `system.acl` の removexattr は EACCES で ACL は残る・フォルダの `user.x` は EACCES・自分のファイルを root に chown すると EPERM で所有者は 1001 のまま・自分のファイルの `user.x` はできる。直す前はどれも通った。確かめたあとフォルダは消した。
   - dev は無認証の構成で、操作者の uid 1000 (`FS_NO_AUTH_UID`) は管理者扱いになるので、別の uid で試した。
+
+## PA-6 (high): 再帰の ACL の更新が配下の所有者を全部書き換え、フォルダの所有者が配下の他人のファイルを奪える
+
+所有者の確認は、送られてきた owner_uid を対象のフォルダの所有者と比べるだけだった。再帰にすると、同じ owner_uid / owner_gid と ACL を配下の全部に書き込んでいた。AclEditor は、管理者なら所有者の欄を触っていなくても毎回今の所有者を送るので、管理者が再帰で ACL を変えるたびに、配下の他人のファイルが全部フォルダの所有者のものになっていた (元の所有者はどこにも残らない)。管理者でないフォルダの所有者も、自分の uid を送れば確認を通り、配下の他人のファイルを自分のものにできた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 今と同じ owner_uid / owner_gid は無視する。変わるときは `Inode::can_change_owner` (PA-68 と同じ規則) で確かめ、通らなければ 403 | `api/files.rs` の `update_acl` |
+| 配下の所有者を変えるのは、新しい `recursive_owner: true` のときだけ。そのときも配下ごとに `can_change_owner` を確かめる | `api/files.rs` の `apply_acl_update` (`OwnerChange`) |
+| 再帰の ACL は配下ごとに `can_change_acl` を確かめ、変えられないものは飛ばす (その下は続けて見る)。飛ばした数を `{"status":"updated","skipped":n}` で返す | 同上 |
+| AclEditor は所有者の欄が変わったときだけ owner_uid / owner_gid を送る。再帰で所有者を変えるときだけ「所有者も配下のすべてに変える」の切り替えを出し、`recursive_owner` を送る | `FileExplorer/Modals/AclEditor.tsx`、`locales/{ja,en}/translation.json` |
+| AclEditor の管理者の判定が `user.uid === 0` で、root 以外の管理者 (OIDC / NSS の管理者、無認証の dev の操作者) には所有者の欄が出ていなかった。サーバーと同じ `is_admin` にした | `FileExplorer/FileExplorer.tsx` |
+
+### 確認
+
+- `cargo test --lib` 599 件 (足したもの 3 件: 管理者が再帰で ACL を変えても配下の所有者は変わらない・フォルダの所有者は配下の他人のファイルの ACL を書き換えられず (skipped 1) 所有者も奪えない・管理者は `recursive_owner` を付ければ配下ごと譲れる)。clippy 0 件。vitest 986 件、tsc と eslint (エラー 0)。
+- 実画面 (API は CDP で模擬し、PUT の中身を記録した): 管理者でフォルダの ACL を開き、再帰だけを入れて保存すると owner_uid は送られない・所有者 UID を 1003 にすると切り替えが出て、入れなければ `recursive_owner: false`、入れれば `true`。
+- dev の実機 (release ビルドを入れて再起動): FUSE で `/_pa6` (root の所有) の中に 1001 と 1002 のファイルとフォルダを作り、`PUT /api/fs/files/<ino>/acl` を 3 回送って DB の uid / gid を読んだ。今の所有者を付けた再帰では配下の所有者はそのまま (直す前は全部 0 になった)・owner_uid 1004 だけならフォルダだけが 1004・`recursive_owner: true` なら配下も全部 1005 (gid は送っていないのでそのまま)。確かめたあとフォルダは消した。
+  - FUSE の stat は API で変えた所有者をすぐには返さなかった (カーネルの属性キャッシュ。PA-132 と同じ話) ので、DB を読み取り専用で見た。

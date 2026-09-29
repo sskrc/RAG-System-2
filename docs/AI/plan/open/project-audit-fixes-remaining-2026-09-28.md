@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 258 件 (critical 0 / high 38 / medium 118 / low 102)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 257 件 (critical 0 / high 37 / medium 118 / low 102)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -56,7 +56,7 @@
 | --- | --- | --- | --- |
 | 4 | 信頼できない内容をアプリのオリジンで動かさない | 2 (+ 番号なし 2) | 🔶 PA-38 済み |
 | 5 | 共同編集・保存で文書を壊さない | 13 | ✅ 2026-09-29 |
-| 6 | ファイル操作の認可を 1 か所にまとめる | 10 | 🔶 PA-8・PA-42・PA-307・PA-27・PA-68 済み |
+| 6 | ファイル操作の認可を 1 か所にまとめる | 10 | 🔶 PA-8・PA-42・PA-307・PA-27・PA-68・PA-6 済み |
 | 7 | 写真の人物・グループの認可 | 11 | ⬜ |
 | 8 | 上書きと削除でデータを失わない | 14 | ⬜ |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ⬜ |
@@ -128,7 +128,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-307** (medium・S) AI チャットの execute_move_file も `authorize_unlink` を通す (移動元の親の Write と sticky)。PA-42 と同じ直し方で、同じ PR にする。 **→ 2026-09-29**: AI チャットの execute_move_file も同じ (PA-42 と同じコミット)。([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
 - [ ] **PA-67** (medium・S) ディレクトリでは ACL の Read を Execute とみなす (Inode::check_acl に 1 条件)。FUSE の名前を外す系も `authorize_unlink` を使う。
 - [ ] **PA-132** (low・S) ユーザーによって可視性が分かれる inode は、entry / attr の TTL を 0 で返す。
-- [ ] **PA-6** (high・M) 再帰 ACL での所有者の書き換えは、値が実際に変わるときだけにし、配下へ広げるのは明示フラグがあるときだけにする。非管理者の再帰は、配下ごとに `can_change_acl` を確かめる。フロントは所有者欄が変わったときだけ owner を送る。
+- [x] ✅ **PA-6** (high・M) 再帰 ACL での所有者の書き換えは、値が実際に変わるときだけにし、配下へ広げるのは明示フラグがあるときだけにする。非管理者の再帰は、配下ごとに `can_change_acl` を確かめる。フロントは所有者欄が変わったときだけ owner を送る。 **→ 2026-09-29**: サーバーは今の値と同じ owner_uid / owner_gid を無視し、変わるときは `can_change_owner` で確かめる。配下の所有者を変えるのは `recursive_owner: true` のときだけ (配下ごとに `can_change_owner`)。再帰の ACL は配下ごとに `can_change_acl` を確かめ、変えられないものは飛ばして件数 (`skipped`) を返す。AclEditor は所有者欄が変わったときだけ送り、配下にも広げる切り替えを足した。AclEditor の管理者判定が `uid === 0` で、root 以外の管理者に所有者欄が出ていなかったのも `is_admin` に直した ([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
 - [x] ✅ **PA-27** (high・S) removexattr("system.acl") で `can_change_acl` を呼ぶ。user.* などの set / remove は所有者か Write を要求する。 **→ 2026-09-29**: `Inode::can_change_acl` (管理者・所有者・ACL の Admin) を FUSE の setxattr / removexattr と Web の update_acl で共有し、FUSE の removexattr("system.acl") にも入れた。user.* など ACL 以外の set / remove は所有者か Write (`can_change_xattrs`)。([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
 - [x] ✅ **PA-68** (medium・S) FUSE の chown で uid を変えられるのは root と管理者だけにし、所有者には gid の変更だけを (所属を確かめて) 許す。判定は `can_change_owner`。 **→ 2026-09-29**: `Inode::can_change_owner`: uid を変えられるのは root と管理者だけ。所有者は、自分が属する group にだけ gid を変えられる (属しているかは admin_groups と同じく group の項目で確かめる)。FUSE の chown に入れた。([project-audit-authz-2026-09-29.md](../../prs/project-audit-authz-2026-09-29.md))
 - [ ] **PA-130** (low・S) 所有者には mode に関係なくエントリと属性を見せ、中身の読み取りだけを mode / ACL で判定する。

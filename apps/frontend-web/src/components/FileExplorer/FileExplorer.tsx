@@ -2712,7 +2712,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 ownerUid={selectedFiles[0].owner_uid}
                                 ownerGid={selectedFiles[0].owner_gid}
                                 isDir={selectedFiles[0].kind === 'Directory'}
-                                isAdmin={user?.uid === 0}
+                                isAdmin={!!user?.is_admin}
                                 onClose={() => setAclDialogOpen(false)}
                                 onSave={async () => {
                                     setAclDialogOpen(false);

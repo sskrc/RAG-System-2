@@ -34,6 +34,14 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
     const [recursive, setRecursive] = useState(false);
     const [newOwnerUid, setNewOwnerUid] = useState(ownerUid.toString());
     const [newOwnerGid, setNewOwnerGid] = useState(ownerGid.toString());
+    const [recursiveOwner, setRecursiveOwner] = useState(false);
+    // Only a changed owner is sent. Sending the current one with every save
+    // made a recursive update give every file below to this folder's owner
+    // (PA-6); the server now also ignores an unchanged value.
+    const nextOwnerUid = parseInt(newOwnerUid);
+    const nextOwnerGid = parseInt(newOwnerGid);
+    const ownerUidChanged = isAdmin && Number.isFinite(nextOwnerUid) && nextOwnerUid !== ownerUid;
+    const ownerGidChanged = isAdmin && Number.isFinite(nextOwnerGid) && nextOwnerGid !== ownerGid;
     const [loading, setLoading] = useState(false);
     const [newUid, setNewUid] = useState('');
 
@@ -50,8 +58,9 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                 inherit,
                 inherit_owner: inheritOwner,
                 recursive,
-                owner_uid: isAdmin ? parseInt(newOwnerUid) : undefined,
-                owner_gid: isAdmin ? parseInt(newOwnerGid) : undefined
+                owner_uid: ownerUidChanged ? nextOwnerUid : undefined,
+                owner_gid: ownerGidChanged ? nextOwnerGid : undefined,
+                recursive_owner: recursive && recursiveOwner && (ownerUidChanged || ownerGidChanged),
             });
             onSave();
         } catch (error) {
@@ -174,6 +183,24 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                     style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-3)' }}
                                 />
                             </div>
+                        </div>
+                    )}
+
+                    {isAdmin && isDir && recursive && (ownerUidChanged || ownerGidChanged) && (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', fontSize: 'var(--text-3)' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                <label htmlFor="recursive-owner" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.recursiveOwner')}</label>
+                                <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{t('acl.recursiveOwnerHelp')}</span>
+                            </div>
+                            <label className="switch">
+                                <input
+                                    id="recursive-owner"
+                                    type="checkbox"
+                                    checked={recursiveOwner}
+                                    onChange={e => setRecursiveOwner(e.target.checked)}
+                                />
+                                <span className="slider round"></span>
+                            </label>
                         </div>
                     )}
                 </div>

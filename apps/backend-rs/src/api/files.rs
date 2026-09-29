@@ -771,7 +771,8 @@ mod acl_update_tests {
             .entries
             .insert("1001".to_string(), vec![Permission::Read]);
 
-        let outcome = apply_acl_update(&store, 2, &new_acl, None, None, true).unwrap();
+        let outcome =
+            apply_acl_update(&store, 2, &new_acl, OwnerChange::default(), true, &|_| true, &|_| true).unwrap();
 
         let child = store.get_inode(2).unwrap().unwrap();
         let grandchild = store.get_inode(3).unwrap().unwrap();
@@ -2566,6 +2567,10 @@ pub struct UpdateAclRequest {
     pub recursive: Option<bool>,
     pub owner_uid: Option<u32>,
     pub owner_gid: Option<u32>,
+    /// With `recursive`, also give everything below the new owner. Without
+    /// it, a new owner is set on the target alone (PA-6).
+    #[serde(default)]
+    pub recursive_owner: Option<bool>,
 }
 
 #[derive(serde::Deserialize)]
@@ -2596,15 +2601,30 @@ pub struct BatchCopyResponse {
 struct AclUpdateOutcome {
     modified: Vec<(u64, u64)>,
     visibility: Vec<(u64, u64)>,
+    /// Entries below the target the caller may not change, left as they were.
+    skipped: usize,
 }
 
+/// The owner an ACL update sets, if any, and whether it goes below the target.
+#[derive(Clone, Copy, Default)]
+struct OwnerChange {
+    uid: Option<u32>,
+    gid: Option<u32>,
+    below: bool,
+}
+
+/// Sets `acl` on `root_ino` (already authorized) and, with `recursive`, on
+/// everything below that `may_change_acl` allows; the rest is counted as
+/// skipped, as `setfacl -R` does (PA-6). The owner goes on the target, and
+/// below it only with `owner.below` and where `may_change_owner` allows.
 fn apply_acl_update(
     metadata: &dyn crate::common::metadata::MetadataStore,
     root_ino: u64,
     acl: &Acl,
-    owner_uid: Option<u32>,
-    owner_gid: Option<u32>,
+    owner: OwnerChange,
     recursive: bool,
+    may_change_acl: &dyn Fn(&crate::common::inode::Inode) -> bool,
+    may_change_owner: &dyn Fn(&crate::common::inode::Inode) -> bool,
 ) -> Result<AclUpdateOutcome, String> {
     let mut outcome = AclUpdateOutcome::default();
     let mut stack = vec![root_ino];
@@ -2620,15 +2640,38 @@ fn apply_acl_update(
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Inode {} not found", current_ino))?;
         let mut inode = (*inode_arc).clone();
+        let is_target = current_ino == root_ino;
+
+        let children_of = |inode: &crate::common::inode::Inode| -> Result<Vec<u64>, String> {
+            if !recursive || inode.kind != FileKind::Directory {
+                return Ok(Vec::new());
+            }
+            Ok(metadata
+                .get_children_metadata(inode.id)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|child| child.id)
+                .collect())
+        };
+
+        if !is_target && !may_change_acl(&inode) {
+            // Someone else's entry: left alone, but what is below it may
+            // still be the caller's.
+            outcome.skipped += 1;
+            stack.extend(children_of(&inode)?);
+            continue;
+        }
 
         let old_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
 
         inode.acl = acl.clone();
-        if let Some(new_uid) = owner_uid {
-            inode.owner_uid = new_uid;
-        }
-        if let Some(new_gid) = owner_gid {
-            inode.owner_gid = new_gid;
+        if is_target || (owner.below && may_change_owner(&inode)) {
+            if let Some(new_uid) = owner.uid {
+                inode.owner_uid = new_uid;
+            }
+            if let Some(new_gid) = owner.gid {
+                inode.owner_gid = new_gid;
+            }
         }
         inode.ctime = std::time::SystemTime::now();
 
@@ -2646,14 +2689,7 @@ fn apply_acl_update(
                 .extend(crate::vfs::def::VirtualFS::propagate_visibility(metadata, parent_ino));
         }
 
-        if recursive && inode.kind == FileKind::Directory {
-            let children = metadata
-                .get_children_metadata(inode.id)
-                .map_err(|e| e.to_string())?;
-            for child in children {
-                stack.push(child.id);
-            }
-        }
+        stack.extend(children_of(&inode)?);
     }
 
     Ok(outcome)
@@ -2681,11 +2717,14 @@ pub async fn update_acl(
         return (StatusCode::FORBIDDEN, "Permission denied").into_response();
     }
 
-    // Restriction: Owner changes (UID/GID) are ONLY allowed for system admins
-    if ((payload.owner_uid.is_some() && payload.owner_uid != Some(inode.owner_uid))
-        || (payload.owner_gid.is_some() && payload.owner_gid != Some(inode.owner_gid)))
-        && !is_admin
-    {
+    // The owner fields count only when they change: the ACL editor sends the
+    // current owner every time, and a recursive update used to write it over
+    // everything below - every other user's file became the target owner's
+    // (PA-6). The same rule as FUSE's chown decides who may (PA-68).
+    let new_owner_uid = payload.owner_uid.filter(|new_uid| *new_uid != inode.owner_uid);
+    let new_owner_gid = payload.owner_gid.filter(|new_gid| *new_gid != inode.owner_gid);
+    let member_of = |gid: u32| crate::common::admin_groups::uid_is_member_of(uid, gid);
+    if !inode.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of) {
         return (
             StatusCode::FORBIDDEN,
             "Only system administrators can change ownership",
@@ -2723,13 +2762,27 @@ pub async fn update_acl(
         inherit_owner: payload.inherit_owner.unwrap_or(inode.acl.inherit_owner),
     };
 
+    let owner = OwnerChange {
+        uid: new_owner_uid,
+        gid: new_owner_gid,
+        below: recursive && payload.recursive_owner.unwrap_or(false),
+    };
+    let admin_uids = &state.admin_uids;
+    // Below the target, each entry is the caller's to change or not, on its
+    // own terms: a directory owner could otherwise rewrite the ACL of every
+    // file other users keep in it.
+    let may_change_acl = |candidate: &crate::common::inode::Inode| candidate.can_change_acl(uid, is_admin, admin_uids);
+    let may_change_owner = |candidate: &crate::common::inode::Inode| {
+        candidate.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of)
+    };
     let outcome = match apply_acl_update(
         state.metadata.as_ref(),
         inode.id,
         &new_acl,
-        payload.owner_uid,
-        payload.owner_gid,
+        owner,
         recursive,
+        &may_change_acl,
+        &may_change_owner,
     ) {
         Ok(outcome) => outcome,
         Err(e) => {
@@ -2753,7 +2806,11 @@ pub async fn update_acl(
         }
     }
 
-    (StatusCode::OK, "ACL updated").into_response()
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "status": "updated", "skipped": outcome.skipped })),
+    )
+        .into_response()
 }
 
 pub async fn delete_file(
@@ -3812,5 +3869,98 @@ mod rename_move_authz_tests {
         };
         assert_eq!(moved(1002).await, Some(0), "1002 cannot take the file out of alice's folder");
         assert_eq!(state.metadata.lookup(2, "shared.txt").unwrap(), Some(3));
+    }
+}
+
+#[cfg(test)]
+mod recursive_acl_owner_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// dir(2, owned by `dir_owner`) -> a.txt(3, 1001), b.txt(4, 1002)
+    fn seed(dir_owner: u32) -> Arc<super::super::ApiState> {
+        let state = test_state();
+        for inode in [
+            make_inode(2, ROOT_INODE, "projects", FileKind::Directory, dir_owner),
+            make_inode(3, 2, "a.txt", FileKind::File, 1001),
+            make_inode(4, 2, "b.txt", FileKind::File, 1002),
+        ] {
+            state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+            state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
+            state.metadata.refresh_visibility(inode.id).unwrap();
+        }
+        state
+    }
+
+    fn request(owner_uid: Option<u32>, recursive_owner: bool) -> UpdateAclRequest {
+        let mut entries = std::collections::HashMap::new();
+        entries.insert("1005".to_string(), vec![Permission::Read]);
+        UpdateAclRequest {
+            entries,
+            inherit: false,
+            inherit_owner: None,
+            recursive: Some(true),
+            owner_uid,
+            owner_gid: None,
+            recursive_owner: Some(recursive_owner),
+        }
+    }
+
+    async fn update(state: &Arc<super::super::ApiState>, uid: u32, req: UpdateAclRequest) -> (StatusCode, serde_json::Value) {
+        let response = update_acl(as_user(uid), State(state.clone()), Path(2), Json(req)).await.into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+    }
+
+    fn owner_of(state: &Arc<super::super::ApiState>, ino: u64) -> u32 {
+        state.metadata.get_inode(ino).unwrap().unwrap().owner_uid
+    }
+
+    /// The audit's first case: the editor sends the current owner (0) with
+    /// every save, and a recursive "give 1005 Read" made every file root's.
+    #[tokio::test]
+    async fn an_admins_recursive_acl_keeps_everyones_ownership() {
+        let state = seed(0);
+        let (status, body) = update(&state, 0, request(Some(0), false)).await;
+        assert_eq!((status, body["skipped"].as_u64()), (StatusCode::OK, Some(0)));
+        assert_eq!((owner_of(&state, 3), owner_of(&state, 4)), (1001, 1002));
+        let b = state.metadata.get_inode(4).unwrap().unwrap();
+        assert_eq!(b.acl.entries.get("1005"), Some(&vec![Permission::Read]), "the ACL itself still goes down");
+    }
+
+    /// The audit's second case: 1001 owns the folder; 1002 keeps a file in
+    /// it. 1001 could take it over by "changing" the owner to itself.
+    #[tokio::test]
+    async fn a_folder_owner_cannot_take_over_or_rewrite_other_users_files() {
+        let state = seed(1001);
+        let before = state.metadata.get_inode(4).unwrap().unwrap().acl.clone();
+        let (status, body) = update(&state, 1001, request(Some(1001), true)).await;
+        assert_eq!((status, body["skipped"].as_u64()), (StatusCode::OK, Some(1)));
+        assert_eq!(owner_of(&state, 4), 1002);
+        assert_eq!(state.metadata.get_inode(4).unwrap().unwrap().acl.entries, before.entries);
+        // Its own file below did get the ACL.
+        let a = state.metadata.get_inode(3).unwrap().unwrap();
+        assert_eq!(a.acl.entries.get("1005"), Some(&vec![Permission::Read]));
+    }
+
+    /// Giving everything below a new owner is still possible, on purpose.
+    #[tokio::test]
+    async fn an_admin_can_still_hand_a_whole_tree_over_when_asked() {
+        let state = seed(0);
+        let (status, _) = update(&state, 0, request(Some(1003), false)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((owner_of(&state, 2), owner_of(&state, 3), owner_of(&state, 4)), (1003, 1001, 1002));
+        let (status, _) = update(&state, 0, request(Some(1004), true)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((owner_of(&state, 2), owner_of(&state, 3), owner_of(&state, 4)), (1004, 1004, 1004));
     }
 }
