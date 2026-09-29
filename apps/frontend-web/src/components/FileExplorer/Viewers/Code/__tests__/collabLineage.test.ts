@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { adoptServerDocument, collabSaveRequest, plainTextSplice } from '../collabSession';
+import { adoptServerDocument, collabSaveRequest, plainTextSplice, rebaseDraft } from '../collabSession';
 
 const NAME = 'monaco';
 
@@ -87,5 +87,36 @@ describe('the save request', () => {
 
     it('sends no state before the first snapshot named a session', () => {
         expect(collabSaveRequest(new Y.Doc(), 'c1', null)).toEqual({ client_id: 'c1' });
+    });
+});
+
+// PA-316: a draft typed before the session was ready is rebased onto what the
+// session holds, instead of replacing it.
+describe('a draft typed while connecting', () => {
+    const apply = (text: string, edit: { index: number; remove: number; insert: string }) =>
+        text.slice(0, edit.index) + edit.insert + text.slice(edit.index + edit.remove);
+
+    it('keeps another participant’s unsaved edit elsewhere in the file', () => {
+        const base = 'one\ntwo\nthree\n';
+        const draft = 'one\ntwo\nthree!\n';   // typed here, before the socket opened
+        const remote = 'ONE\ntwo\nthree\n';   // someone else, meanwhile, unsaved
+        expect(apply(remote, rebaseDraft(base, draft, remote))).toBe('ONE\ntwo\nthree!\n');
+        // And with their edit after mine, which does not move my position.
+        expect(apply('one\ntwo\nTHREE\n', rebaseDraft(base, 'one!\ntwo\nthree\n', 'one\ntwo\nTHREE\n')))
+            .toBe('one!\ntwo\nTHREE\n');
+    });
+
+    it('lets the draft win where the two overlap, as before', () => {
+        // Both changed the same characters of "two".
+        expect(apply('one\nTWO\n', rebaseDraft('one\ntwo\n', 'one\ntw0\n', 'one\nTWO\n'))).toBe('one\ntw0\n');
+    });
+
+    it('keeps both when the changes only touch', () => {
+        expect(apply('one\nTWO\n', rebaseDraft('one\ntwo\n', 'one\ntwo!\n', 'one\nTWO\n'))).toBe('one\nTWO!\n');
+    });
+
+    it('is the plain edit when nobody else changed anything', () => {
+        expect(rebaseDraft('abc', 'abXc', 'abc')).toEqual({ index: 2, remove: 0, insert: 'X' });
+        expect(rebaseDraft('abc', 'abc', 'aZbc')).toEqual({ index: 0, remove: 0, insert: '' });
     });
 });

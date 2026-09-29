@@ -51,6 +51,30 @@ export const plainTextSplice = (from: string, to: string): { index: number; remo
     return { index: start, remove: endFrom - start, insert: to.slice(start, endTo) };
 };
 
+/**
+ * A draft typed before the session was ready, as one edit to what the session
+ * holds now (PA-316). `base` is the text the editor opened with, `draft` what
+ * it shows, `remote` the session's text. The draft used to replace `remote`
+ * wholesale, so another participant's unsaved edit made meanwhile was lost.
+ * Where the two changes do not overlap, the draft's change is moved onto
+ * `remote`; where they do, the draft still wins, as before.
+ */
+export const rebaseDraft = (
+    base: string,
+    draft: string,
+    remote: string,
+): { index: number; remove: number; insert: string } => {
+    if (remote === base) return plainTextSplice(base, draft);
+    const mine = plainTextSplice(base, draft);
+    if (mine.remove === 0 && mine.insert === '') return { index: 0, remove: 0, insert: '' };
+    const theirs = plainTextSplice(base, remote);
+    if (mine.index + mine.remove <= theirs.index) return mine;
+    if (theirs.index + theirs.remove <= mine.index) {
+        return { ...mine, index: mine.index + theirs.insert.length - theirs.remove };
+    }
+    return plainTextSplice(remote, draft);
+};
+
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 

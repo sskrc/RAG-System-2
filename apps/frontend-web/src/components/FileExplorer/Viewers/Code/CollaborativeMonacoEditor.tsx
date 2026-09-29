@@ -9,6 +9,7 @@ import { EDITOR_FONT_SIZE_DEFAULT } from './editorShortcuts';
 import {
     acquireCollabSession,
     LOCAL_ORIGIN,
+    rebaseDraft,
     type CollabSession,
     type CollabStatus,
     type EditorCursorSnapshot,
@@ -184,6 +185,9 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     // keystroke, and a "draft" made of it replaced the Y.Text on connect,
     // wiping what other participants had not saved yet (PA-107).
     const applyingValueRef = useRef(false);
+    // What the editor held before anything was typed: the text at mount, or
+    // the last value applied from outside. The base a draft is rebased from.
+    const draftBaseRef = useRef<string | null>(null);
     const onChangeRef = useRef(onChange);
     const onPeerCountChangeRef = useRef(onPeerCountChange);
     const onMountRef = useRef(onMount);
@@ -405,13 +409,17 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         const model = editor?.getModel?.();
         if (!session || !session.isReady() || !editor || !monaco || !model) return;
 
-        // Preserve anything typed while the session was still connecting.
+        // Preserve anything typed while the session was still connecting, as
+        // an edit on top of what the session holds (PA-316): other people's
+        // unsaved edits made meanwhile stay where they do not overlap.
         if (typedBeforeReadyRef.current) {
             const draft = model.getValue();
-            if (draft !== session.text.toString()) {
+            const remote = session.text.toString();
+            if (draft !== remote) {
+                const edit = rebaseDraft(draftBaseRef.current ?? remote, draft, remote);
                 session.doc.transact(() => {
-                    session.text.delete(0, session.text.length);
-                    if (draft) session.text.insert(0, draft);
+                    if (edit.remove > 0) session.text.delete(edit.index, edit.remove);
+                    if (edit.insert) session.text.insert(edit.index, edit.insert);
                 }, LOCAL_ORIGIN);
             }
             typedBeforeReadyRef.current = false;
@@ -539,12 +547,14 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             } finally {
                 applyingValueRef.current = false;
             }
+            draftBaseRef.current = model.getValue();
         }
     }, [value]);
 
     const handleMount: OnMount = useCallback((editor, monaco) => {
         editorRef.current = editor as unknown as MonacoEditorInstance;
         monacoRef.current = monaco as unknown as MonacoApi;
+        draftBaseRef.current = editor.getModel()?.getValue() ?? null;
         tryBindEditor();
         onMountRef.current?.(editor, monaco);
     }, [tryBindEditor]);
