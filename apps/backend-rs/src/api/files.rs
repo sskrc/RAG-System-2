@@ -2467,6 +2467,18 @@ pub async fn create_directory(
 
     if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
         if payload.overwrite.unwrap_or(false) {
+            // Overwriting deletes what was there, contents and all (PA-8).
+            match state.metadata.get_inode(existing_ino) {
+                Ok(Some(existing)) => {
+                    if let Err((status, message)) =
+                        crate::api::util::authorize_unlink(&state, &parent, &existing, uid, true)
+                    {
+                        return (status, message).into_response();
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            }
             let _ = delete_recursive(&state, existing_ino).await;
             let _ = state.metadata.unlink_child(payload.parent_id, &payload.name);
         } else {
@@ -2765,16 +2777,15 @@ pub async fn delete_file(
     };
     let inode = (*inode_arc).clone();
 
-    // Check permissions
+    // Check permissions: the parent's Write and sticky bit, and everything
+    // below a directory, before anything is removed (PA-8).
     if inode.parent_id != 0 {
         match state.metadata.get_inode(inode.parent_id) {
             Ok(Some(parent)) => {
-                if !check_writable(&state, &parent, uid) {
-                    return (
-                        StatusCode::FORBIDDEN,
-                        "Write access denied on parent directory",
-                    )
-                        .into_response();
+                if let Err((status, message)) =
+                    crate::api::util::authorize_unlink(&state, &parent, &inode, uid, true)
+                {
+                    return (status, message).into_response();
                 }
             }
             _ => {

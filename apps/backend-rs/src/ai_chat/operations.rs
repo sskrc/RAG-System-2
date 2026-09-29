@@ -405,9 +405,16 @@ pub(super) async fn execute_delete_file(
     if inode_arc.id == ROOT_INODE {
         return Err("cannot delete root".to_string());
     }
-    if !check_writable(state, &inode_arc, uid) {
-        return Err("forbidden".to_string());
-    }
+    // The parent's Write and sticky bit, and everything below a folder - the
+    // same as the Web delete. This used to check only the target's own Write
+    // (PA-8).
+    let parent = state
+        .metadata
+        .get_inode(inode_arc.parent_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "parent not found".to_string())?;
+    crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, true)
+        .map_err(|(_, message)| message)?;
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);

@@ -1594,8 +1594,10 @@ async fn handle_delete(
         Ok(None) => return (StatusCode::NOT_FOUND, "Parent not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    if !check_writable(&state, &parent, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied on parent").into_response();
+    // The parent's Write and sticky bit, and everything below a collection
+    // (PA-8).
+    if let Err((status, message)) = super::util::authorize_unlink(&state, &parent, &inode, uid, true) {
+        return (status, message).into_response();
     }
 
     if let Err(e) = super::files::delete_recursive(&state, inode.id).await {
@@ -1739,6 +1741,18 @@ async fn handle_copy_move(
                 "Destination already exists",
             )
                 .into_response();
+        }
+        // Overwriting deletes the destination: the same checks as a DELETE (PA-8).
+        match state.metadata.get_inode(existing_ino) {
+            Ok(Some(existing)) => {
+                if let Err((status, message)) =
+                    super::util::authorize_unlink(&state, &dest_parent, &existing, uid, true)
+                {
+                    return (status, message).into_response();
+                }
+            }
+            Ok(None) => {}
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         }
         if let Err(e) = super::files::delete_recursive(&state, existing_ino).await {
             return (

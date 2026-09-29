@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 39 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 121 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 102 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (40 件)
+## high (39 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -169,18 +169,6 @@ update_acl の「所有者の変更は管理者だけ」というチェックは
 delete_recursive は nlink を見ずに remove_inode_data(ino) を呼ぶ。ObjectStorageBackend::remove_inode_data は、物理 blob を消したうえで inodes 行を DELETE する。dir_entries は child_ino 側も ON DELETE CASCADE なので、FUSE の link(2) で作った別名 (別ディレクトリにあってもよい) も本体ごと消える。FUSE の unlink は `other_links_remain = inode.nlink > 1` で名前だけを外しているのに、API 側にはこの分岐が無い。delete_file のほか、create_directory の overwrite、アップロードの上書き (upload.rs:781)、WebDAV の DELETE (webdav.rs:1563) も同じ関数を通る。
 
 **起きること**: FUSE 上で `git clone /mnt/rag/repo /mnt/rag/clone` を実行する (ローカル clone は .git/objects をハードリンクする)。その後 Web UI で repo フォルダを削除すると、共有されているオブジェクトの blob と inode が削除され、clone 側のオブジェクトも黙って消えて clone が壊れる。ファイル単体でも、`ln a/f b/f` のあと Web で a/f を消すと b/f が消える。
-
-### PA-8. ディレクトリの再帰削除で配下の権限を確認せず、他ユーザーの非公開フォルダを消せる
-
-場所: [files.rs:2661](../../../../apps/backend-rs/src/api/files.rs#L2661) / [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639)
-
-delete_file が確認するのは「親ディレクトリに書き込めるか」だけで、対象が見えるかどうか (check_visible) も確認しない。delete_recursive は、配下のサブディレクトリへの書き込み権限、sticky bit、配下のファイルの所有者をいずれも確認せずに全部を消す。FUSE では rmdir は空のディレクトリにしか効かず、中身を unlink するにはサブディレクトリごとに Write/Execute が要る。sticky bit も判定している。API はこれらを迂回できる。inode 番号は連番なので、見えないディレクトリも番号を順に試せば指定できる。create_directory の overwrite=true (files.rs:2334-2337) も同じ抜け道になる。
-
-**起きること**: 管理者が /shared に `*: [Read, Write]` を付けている (inherit=false)。ユーザー A が /shared/A-private を作ると ACL は空で A 専用になり、B からは見えない。B が `DELETE /api/fs/fs/files/<A-private の ino>` を送ると、親の /shared に書き込めるのでチェックを通り、A の非公開ファイルが全部完全に削除される (ゴミ箱は無い)。FUSE で同じ操作をすると EACCES で拒否される。
-
-(同じ問題を [files.rs:2639](../../../../apps/backend-rs/src/api/files.rs#L2639) の側からも確認した: Web / WebDAV の削除が親ディレクトリの sticky bit を見ず、共用置き場 (1777 相当) で他人のファイルを消せる (FUSE/SMB では EACCES))
-
-**補足 (再検証)**: AI チャットの削除 (ai_chat/operations.rs の execute_delete_file) も、親ではなく対象自体の書き込み権 (check_writable(inode)) しか見ておらず、同じ形の抜けがある。
 
 ### PA-10. MOVE/COPY で Destination が Source の祖先だと、上書き削除で Source ごとツリー全体が消える
 

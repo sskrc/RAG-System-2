@@ -247,6 +247,86 @@ pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid
     }
     false
 }
+/// Whether `uid` may take one name out of `parent`: Write on the directory, and
+/// for a sticky one (1777) being its owner, the item's owner or an admin. The
+/// rule FUSE applies to unlink / rmdir.
+fn may_take_name_out(
+    state: &ApiState,
+    parent: &crate::common::inode::Inode,
+    child: &crate::common::inode::Inode,
+    uid: u32,
+) -> Result<(), &'static str> {
+    if !check_writable(state, parent, uid) {
+        return Err("Write access denied on the parent directory");
+    }
+    if parent.mode & 0o1000 != 0
+        && !state.is_admin_uid(uid)
+        && uid != parent.owner_uid
+        && uid != child.owner_uid
+    {
+        return Err("Only the owner can remove this item from a sticky directory");
+    }
+    Ok(())
+}
+
+/// Whether `uid` may take `target` out of `parent` - delete it, move it away,
+/// rename it, overwrite it (PA-8). Every such entrance calls this, so the Web
+/// API, WebDAV and the AI chat cannot do what FUSE refuses:
+///
+/// - `target` is visible to `uid` (inode numbers are sequential, so a caller
+///   could otherwise name what it cannot see);
+/// - `parent` is writable, and if sticky, `uid` owns it or `target` or is an
+///   admin;
+/// - with `with_contents` (a delete or an overwrite of a directory), the same
+///   for every entry below it, checked before anything is removed. FUSE's
+///   `rm -rf` needs Write on each directory, passes each sticky check, and
+///   cannot remove what it cannot list.
+pub fn authorize_unlink(
+    state: &ApiState,
+    parent: &crate::common::inode::Inode,
+    target: &crate::common::inode::Inode,
+    uid: u32,
+    with_contents: bool,
+) -> Result<(), (axum::http::StatusCode, String)> {
+    use axum::http::StatusCode;
+    if !check_visible(state, target, uid) {
+        return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
+    }
+    may_take_name_out(state, parent, target, uid).map_err(|m| (StatusCode::FORBIDDEN, m.to_string()))?;
+    if !with_contents || target.kind != crate::common::inode::FileKind::Directory {
+        return Ok(());
+    }
+
+    let mut directories = vec![target.clone()];
+    while let Some(directory) = directories.pop() {
+        let entries = state
+            .metadata
+            .readdir(directory.id)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        for entry in entries {
+            let Some(child) = state
+                .metadata
+                .get_inode(entry.ino)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            else {
+                continue;
+            };
+            if !check_visible(state, &child, uid) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "The folder contains items you cannot see".to_string(),
+                ));
+            }
+            may_take_name_out(state, &directory, &child, uid)
+                .map_err(|m| (StatusCode::FORBIDDEN, format!("{m}: {}", directory.name)))?;
+            if child.kind == crate::common::inode::FileKind::Directory {
+                directories.push((*child).clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether the request carries the configured `X-Internal-Token`. Comparison is
 /// constant-time so the token cannot be recovered byte-by-byte via timing.
 pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState) -> bool {
@@ -511,6 +591,73 @@ pub(crate) fn percent_encode_component(value: &str) -> String {
         }
     }
     encoded
+}
+
+#[cfg(test)]
+mod authorize_unlink_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::{FileKind, Inode, Permission};
+    use crate::common::metadata::ROOT_INODE;
+    use std::sync::Arc;
+
+    fn put(state: &Arc<ApiState>, inode: Inode) -> Inode {
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
+        state.metadata.refresh_visibility(inode.id).unwrap();
+        inode
+    }
+
+    fn shared_dir(id: u64, name: &str, mode: u32) -> Inode {
+        let mut dir = make_inode(id, ROOT_INODE, name, FileKind::Directory, 0);
+        dir.mode = mode;
+        dir.acl.entries.insert("*".to_string(), vec![Permission::Read, Permission::Write, Permission::Execute]);
+        dir
+    }
+
+    /// The audit's case: /shared is writable by everyone; A's private folder
+    /// in it is A's alone. B used to delete it, contents and all.
+    #[test]
+    fn a_private_folder_in_a_shared_one_is_not_anyone_elses_to_delete() {
+        let state = test_state();
+        let shared = put(&state, shared_dir(2, "shared", 0o777));
+        let private = put(&state, make_inode(3, 2, "A-private", FileKind::Directory, 1001));
+        put(&state, make_inode(4, 3, "secret.txt", FileKind::File, 1001));
+
+        assert_eq!(authorize_unlink(&state, &shared, &private, 1002, true).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
+        assert!(authorize_unlink(&state, &shared, &private, 1001, true).is_ok());
+    }
+
+    #[test]
+    fn a_sticky_directory_lets_only_the_owners_remove() {
+        let state = test_state();
+        let tmp = put(&state, shared_dir(2, "tmp", 0o1777));
+        let mut theirs = make_inode(3, 2, "a.txt", FileKind::File, 1001);
+        theirs.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        let theirs = put(&state, theirs);
+
+        assert_eq!(authorize_unlink(&state, &tmp, &theirs, 1002, false).unwrap_err().0, axum::http::StatusCode::FORBIDDEN);
+        assert!(authorize_unlink(&state, &tmp, &theirs, 1001, false).is_ok(), "the item's owner");
+        assert!(authorize_unlink(&state, &tmp, &theirs, 0, false).is_ok(), "root");
+    }
+
+    /// Deleting a folder takes everything below it; FUSE could not remove
+    /// what B cannot see or what sits in a directory B cannot write.
+    #[test]
+    fn a_folder_is_deleted_only_if_everything_in_it_could_be() {
+        let state = test_state();
+        let shared = put(&state, shared_dir(2, "shared", 0o777));
+        let mine = put(&state, make_inode(3, 2, "mine", FileKind::Directory, 1002));
+        put(&state, make_inode(4, 3, "note.txt", FileKind::File, 1002));
+        assert!(authorize_unlink(&state, &shared, &mine, 1002, true).is_ok());
+
+        // Someone else's file, hidden from 1002, inside 1002's folder.
+        put(&state, make_inode(5, 3, "theirs.txt", FileKind::File, 1001));
+        let err = authorize_unlink(&state, &shared, &mine, 1002, true).unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN, "{}", err.1);
+        // Moving or renaming the folder does not touch what is inside.
+        assert!(authorize_unlink(&state, &shared, &mine, 1002, false).is_ok());
+    }
 }
 
 #[cfg(test)]

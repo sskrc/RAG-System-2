@@ -71,7 +71,7 @@ pub async fn upload_file(
                 return (StatusCode::BAD_REQUEST, message).into_response();
             }
             if let Err(response) =
-                delete_existing_if_needed(&state, &parent, &filename, overwrite).await
+                delete_existing_if_needed(&state, &parent, &filename, overwrite, uid).await
             {
                 return response.into_response();
             }
@@ -559,6 +559,7 @@ pub async fn upload_finish(
         &parent,
         &filename,
         payload.overwrite.unwrap_or(false),
+        uid,
     )
     .await
     {
@@ -769,6 +770,7 @@ pub(crate) async fn delete_existing_if_needed(
     parent: &Inode,
     filename: &str,
     overwrite: bool,
+    uid: u32,
 ) -> Result<(), (StatusCode, String)> {
     let Ok(Some(existing_ino)) = state.metadata.lookup(parent.id, filename) else {
         return Ok(());
@@ -776,6 +778,15 @@ pub(crate) async fn delete_existing_if_needed(
 
     if !overwrite {
         return Err((StatusCode::CONFLICT, "File already exists".to_string()));
+    }
+
+    // Overwriting deletes what was there: the same checks as a delete (PA-8).
+    if let Some(existing) = state
+        .metadata
+        .get_inode(existing_ino)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        crate::api::util::authorize_unlink(state, parent, &existing, uid, true)?;
     }
 
     super::files::delete_recursive(state, existing_ino)

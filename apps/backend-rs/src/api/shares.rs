@@ -2041,7 +2041,7 @@ pub async fn upload_public_share_file(
         let owner = scope.owner_uid();
 
         if let Err((status, message)) =
-            crate::api::upload::delete_existing_if_needed(&state, &parent, &filename, overwrite)
+            crate::api::upload::delete_existing_if_needed(&state, &parent, &filename, overwrite, owner)
                 .await
         {
             return Err((status, message));
