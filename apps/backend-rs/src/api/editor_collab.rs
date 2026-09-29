@@ -140,6 +140,21 @@ impl EditorText {
     }
 }
 
+/// The collaborative text of a file's bytes, or why it cannot have one.
+///
+/// UTF-8 only (PA-34). A Shift_JIS file decoded lossily turns every non-ASCII
+/// character into U+FFFD in the session, and the first save writes that back
+/// for good. The editor already opens such a file read-only (previewText.ts
+/// `notUtf8`); refusing here covers any other client of the socket.
+fn editor_text_from_bytes(bytes: &[u8]) -> Result<EditorText, String> {
+    if !is_text_content(bytes) {
+        return Err("Collaboration is only available for text files".to_string());
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| "Collaboration is only available for UTF-8 text".to_string())?;
+    Ok(EditorText::from_file(text))
+}
+
 /// Every line break as the majority kind, the way Monaco builds its buffer.
 fn normalize_line_endings(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -241,11 +256,7 @@ impl CollabManager {
             .await
             .map_err(|err| format!("Failed to read file contents: {}", err))?;
 
-        if !is_text_content(&bytes) {
-            return Err("Collaboration is only available for text files".to_string());
-        }
-
-        Ok(EditorText::from_file(&String::from_utf8_lossy(&bytes)))
+        editor_text_from_bytes(&bytes)
     }
 
     async fn ensure_session(
@@ -1044,6 +1055,20 @@ mod tests {
             assert_eq!(got.text, case["text"].as_str().unwrap(), "{name}");
             assert_eq!(got.bom, case["bom"].as_bool().unwrap(), "{name}");
         }
+    }
+
+    /// PA-34: `日本語` in Shift_JIS is not UTF-8. Decoded lossily it would be
+    /// saved back as U+FFFD; the session refuses it instead.
+    #[test]
+    fn a_file_that_is_not_utf8_gets_no_session() {
+        let shift_jis = b"id,name\r\n1,\x93\xfa\x96\x7b\x8c\xea\r\n";
+        let err = editor_text_from_bytes(shift_jis).expect_err("Shift_JIS must be refused");
+        assert!(err.contains("UTF-8"), "{err}");
+        assert_eq!(
+            editor_text_from_bytes("id,name\r\n1,日本語\r\n".as_bytes()).unwrap().text,
+            "id,name\r\n1,日本語\r\n"
+        );
+        assert!(editor_text_from_bytes(b"\x00\x01binary").is_err());
     }
 
     #[test]

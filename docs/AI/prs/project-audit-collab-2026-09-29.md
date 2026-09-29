@@ -29,3 +29,24 @@ y-monaco は Monaco のオフセットを Y.Text にそのまま当てる。Mona
 - vitest 67 ファイル / 969 件 (足したもの: Monaco の buffer builder で 13 件)。tsc・eslint のエラー 0。
 - dev の実機 (release ビルドを入れて再起動。GET 以外は CDP で止め、保存はしていない): FUSE で `/_pa186/bom-mixed.txt` に `EF BB BF L1 \r\n L2 \n L3 \r\n L4 \r\n` を置き、エクスプローラで開いた。bind は拒否されず、サーバーのライブの文書は `L1\r\nL2\r\nL3\r\nL4\r\n`。文書の先頭に `Y`、L4 の行末に `X` を打つと、別の Yjs クライアントで読んだサーバーの文書は `YL1\r\nL2\r\nL3\r\nL4X\r\n` (監査の再現では、`X` は `\r` と `\n` の間に、BOM があると 1 文字手前に入っていた)。確かめたあとフォルダは消した。
 - この確認のとき、作業ツリーには別のセッションの書きかけ (Monaco を CDN ではなくこのビルドから読む `lib/monacoLoader.ts` と、TextEditor / IpynbPreview の import 1 行) があり、dev の Vite はそれを配っていた。このコミットには入れていない。
+
+## PA-34 (high): Shift_JIS などの非 UTF-8 のテキストを保存すると、非 ASCII の文字が全部 U+FFFD になる
+
+方針の「決めること」の推奨どおり、まず断る。推定した符号化で書き戻すことはしない。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 本文を読むとき (`loadPreviewText`) に fatal の TextDecoder で UTF-8 かを見る。違えば `notUtf8` を付け、表示用には Shift_JIS → EUC-JP の順に fatal で読めた方を使う。どちらも駄目なら UTF-8 の置換文字のまま。途中で切った読み込みは `stream` で最後の欠けた文字を持ち越すので、UTF-8 の切れ目を誤って非 UTF-8 と判定しない | `FileExplorer/utils/previewText.ts` |
+| `notUtf8` のときは TextEditor を読み取り専用にし、「UTF-8 ではないので Shift_JIS として読み取り専用で表示している。保存すると元の文字が失われる」と出す。読み取り専用なので共同編集のセッションも PUT の保存も走らない | `FileExplorer/FullPreviewOverlay.tsx`、`locales/*/translation.json` |
+| 共同編集のセッションは UTF-8 でないファイルを断る (`editor_text_from_bytes`)。エディタ以外の送り手に対しても同じ | `api/editor_collab.rs` |
+
+### 決めたこと
+
+- **表示に使う符号化は Shift_JIS を先に試す。** 古い Windows の道具が書くのはほぼこれ。EUC-JP のバイト列は Shift_JIS としても読めてしまうことが多く、そのときは化けて見えるが、読み取り専用なので壊れはしない。
+- CSV は Office のプレビュー (Collabora) が開くので、この経路を通らない。Collabora は符号化を自分で扱う。
+
+### 確認
+
+- `cargo test --lib` 576 件 (足したもの: Shift_JIS のバイト列はセッションを作れず、UTF-8 の日本語は作れる)。clippy 0 件。
+- vitest 67 ファイル / 973 件 (足したもの: UTF-8 は印なし・切れ目も印なし、Shift_JIS は Shift_JIS として読めて印あり、EUC-JP も印あり、どれでもないものは置換文字で印あり)。tsc・eslint のエラー 0。
+- dev の実画面 (/api/* を CDP で模擬): Shift_JIS の `sjis.txt` を開くと、`1,日本語のコメント` と正しく表示され、注意が出て、保存のボタンは無効、打っても本文は変わらない。作られた WebSocket は Vite の HMR だけで、共同編集の接続は無い。

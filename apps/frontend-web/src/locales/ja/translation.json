@@ -412,6 +412,8 @@
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
         "textTruncated": "ファイルが大きいため、先頭 {{loaded}} だけを表示しています (全 {{total}})。この表示では編集できません。",
+        "textNotUtf8": "UTF-8 ではないファイルのため、{{encoding}} として読み取り専用で表示しています。保存すると元の文字が失われるので、編集はできません。",
+        "textNotUtf8Unknown": "UTF-8 ではないファイルのため、読み取り専用で表示しています (読めない文字は � になっています)。保存すると元の文字が失われるので、編集はできません。",
         "urlNotFound": "URL が見つかりません。",
         "zoomIn": "ズームイン",
         "zoomOut": "ズームアウト",

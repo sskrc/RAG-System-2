@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     PREVIEW_SNIFF_BYTES,
     PREVIEW_TEXT_MAX_BYTES,
+    decodePreviewBytes,
     decodePreviewText,
     headLooksBinary,
     loadPreviewText,
@@ -78,6 +79,33 @@ describe('decodePreviewText', () => {
 
     it('drops a UTF-8 BOM, as Response.text() did', () => {
         expect(decodePreviewText(new Uint8Array([0xef, 0xbb, 0xbf, 0x61]), false)).toBe('a');
+    });
+});
+
+// PA-34: a file that is not UTF-8 is shown decoded, and flagged so the overlay
+// opens it read-only.
+describe('decodePreviewBytes', () => {
+    // 日本語 in Shift_JIS and in EUC-JP.
+    const shiftJis = new Uint8Array([0x31, 0x2c, 0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x0d, 0x0a]);
+    const eucJp = new Uint8Array([0xc6, 0xfc, 0xcb, 0xdc, 0xb8, 0xec]);
+
+    it('leaves UTF-8 unflagged, including a character the cut went through', () => {
+        expect(decodePreviewBytes(ascii('1,日本語\r\n'), false)).toEqual({ text: '1,日本語\r\n' });
+        const cut = ascii('日本語').subarray(0, 7);
+        expect(decodePreviewBytes(cut, true)).toEqual({ text: '日本' });
+    });
+
+    it('reads Shift_JIS as Shift_JIS and says so', () => {
+        expect(decodePreviewBytes(shiftJis, false)).toEqual({ text: '1,日本語\r\n', notUtf8: { shownAs: 'shift_jis' } });
+    });
+
+    it('flags EUC-JP too, whatever it is shown as', () => {
+        expect(decodePreviewBytes(eucJp, false).notUtf8).toBeDefined();
+    });
+
+    it('falls back to UTF-8 with replacement characters when nothing fits', () => {
+        const result = decodePreviewBytes(new Uint8Array([0x61, 0xff, 0x62]), false);
+        expect(result).toEqual({ text: 'a\ufffdb', notUtf8: { shownAs: 'utf-8' } });
     });
 });
 

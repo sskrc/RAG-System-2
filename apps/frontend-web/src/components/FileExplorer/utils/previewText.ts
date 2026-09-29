@@ -44,7 +44,25 @@ export type PreviewText =
         loadedBytes: number;
         /** null when the server did not say (it ignored the Range header). */
         totalBytes: number | null;
+        /**
+         * Set when the bytes are not UTF-8 (PA-34): `text` is then only the
+         * best reading of them for the screen, in `shownAs`. Nothing may be
+         * saved from it - writing `text` back as UTF-8 replaces every
+         * character the decoding could not keep, for good.
+         */
+        notUtf8?: { shownAs: PreviewEncoding };
     };
+
+/** How a non-UTF-8 file was decoded for display. */
+export type PreviewEncoding = 'shift_jis' | 'euc-jp' | 'utf-8';
+
+/**
+ * Tried in order when a file is not UTF-8. Shift_JIS first: it is what old
+ * Windows tools here write (CSV exports, source comments). EUC-JP often also
+ * decodes as Shift_JIS, so a file in it can come out garbled - it is shown
+ * read-only either way.
+ */
+const LEGACY_ENCODINGS = ['shift_jis', 'euc-jp'] as const;
 
 /**
  * Whether the overlay shows this file through its body: the TextEditor, or
@@ -101,6 +119,31 @@ export const planPreviewText = (
  */
 export const decodePreviewText = (bytes: Uint8Array, truncated: boolean): string =>
     new TextDecoder().decode(bytes, { stream: truncated });
+
+/**
+ * The text for the screen, and whether it came from UTF-8. A fatal decoder
+ * tells invalid UTF-8 from a character the cut went through: `stream` holds
+ * the tail back instead of failing on it.
+ */
+export const decodePreviewBytes = (
+    bytes: Uint8Array,
+    truncated: boolean,
+): { text: string; notUtf8?: { shownAs: PreviewEncoding } } => {
+    try {
+        return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: truncated }) };
+    } catch {
+        // Not UTF-8: find a reading for the screen.
+    }
+    for (const encoding of LEGACY_ENCODINGS) {
+        try {
+            const text = new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: truncated });
+            return { text, notUtf8: { shownAs: encoding } };
+        } catch {
+            // Try the next one.
+        }
+    }
+    return { text: decodePreviewText(bytes, truncated), notUtf8: { shownAs: 'utf-8' } };
+};
 
 const concatBytes = (chunks: Uint8Array[], limit: number): Uint8Array => {
     const size = Math.min(limit, chunks.reduce((sum, chunk) => sum + chunk.length, 0));
@@ -201,11 +244,13 @@ export const loadPreviewText = async (
     }
 
     const truncated = totalBytes !== null ? totalBytes > bytes.length : !ended;
+    const { text, notUtf8 } = decodePreviewBytes(bytes, truncated);
     return {
         kind: 'text',
-        text: decodePreviewText(bytes, truncated),
+        text,
         truncated,
         loadedBytes: bytes.length,
         totalBytes,
+        ...(notUtf8 ? { notUtf8 } : {}),
     };
 };

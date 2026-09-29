@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical) を直して本文から消した。
+同日、共同編集の PA-186 (critical) と PA-34 を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,7 +30,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 43 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 42 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 127 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (43 件)
+## high (42 件)
 
 ### PA-6. 再帰 ACL 更新が owner_uid/gid を配下すべてに適用し、所有者の変更チェックはルートとしか比べない
 
@@ -349,16 +349,6 @@ GoogleDriveBackend::from_config は、起動時にトークンを更新して ro
 **起きること**: gdrive バックエンドを設定済みで、OAuth クライアントが Google 側で『テスト』公開ステータスのまま (refresh token が 7 日で失効する)、あるいは起動時にネットワークや DNS がまだ上がっていない → access_token() の更新が失敗 → from_config が Err → exit(1)。systemd が再起動しても毎回落ち、NAS 全体が使えなくなる。
 
 **補足**: gdrive バックエンドを設定した構成だけ。原因が永続的だと Restart=always と組み合わさって 5 秒ごとの再起動ループになる。
-
-### PA-34. Shift_JIS などの非 UTF-8 テキストを共同編集で保存すると、非 ASCII 文字がすべて U+FFFD になり元に戻せない
-
-場所: [editor_collab.rs:157](../../../../apps/backend-rs/src/api/editor_collab.rs#L157)
-
-load_text_content がテキストかどうかを判定するのは is_text_content だけで、これは先頭 1KB に NUL が無いかしか見ない。通ったものは String::from_utf8_lossy で変換される。Shift_JIS / EUC-JP / CP1252 のファイルは NUL を含まないので判定を通り、不正なバイト列を U+FFFD に置き換えた文字列が、セッションの内容と saved_text の両方になる。save_document はこのライブ内容を as_bytes() のまま replace_file_contents に渡すので、元のバイト列は失われる。書き込みできるテキストファイルは TextEditor が常に共同編集の経路を使う (useCollaborativeEditor = fileUuid && !readOnly)。さらに FileExplorer の handleSave は dirty を確認せずに saveCollabDocument を呼ぶ。
-
-**起きること**: Shift_JIS の CSV や、日本語コメント入りの古いソースを開く → 1 行直して (あるいは何も変えずに) Ctrl+S → 日本語の部分が EF BF BD の並んだ UTF-8 で上書きされ、復元できない (Python でも元のバイト列に戻らないことを確認した)。
-
-**再検証 (2026-09-26)**: 「何も変えずに Ctrl+S」では保存されない。保存ボタンは `disabled={!isDirty}`、Ctrl+S (preview.save) も `if (isDirty)` で止まり、置き換え後の文字列どうしを比べるので開いた直後は dirty=false になる。1 文字でも編集すれば (元に戻す操作を含む) 保存され、壊れる。
 
 ### PA-35. 子タスク経由の索引で指紋を Phase 2 開始時に取るため、書き込み途中の内容が「最新」と刻まれ、rerun で作り直した正しい結果を SKIP が捨てる
 

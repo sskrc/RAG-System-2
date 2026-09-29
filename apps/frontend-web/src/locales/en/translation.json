@@ -412,6 +412,8 @@
         "tsxPreview": "TSX Preview",
         "invalidDataStructure": "Invalid data structure",
         "textTruncated": "The file is large; only the first {{loaded}} of {{total}} is shown, read-only.",
+        "textNotUtf8": "This file is not UTF-8, so it is shown read-only as {{encoding}}. Saving it would lose the original characters, so it cannot be edited.",
+        "textNotUtf8Unknown": "This file is not UTF-8, so it is shown read-only (characters that could not be read appear as �). Saving it would lose the original characters, so it cannot be edited.",
         "urlNotFound": "URL not found.",
         "zoomIn": "Zoom in",
         "zoomOut": "Zoom out",

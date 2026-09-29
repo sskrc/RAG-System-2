@@ -1014,6 +1014,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // opens no collaborative session (which would read the whole file on the
     // server and send it back).
     const textCut = rawTextResult?.kind === 'text' && rawTextResult.truncated ? rawTextResult : null;
+    // Not UTF-8 (PA-34): shown decoded for the screen and read-only. Saving
+    // would write that decoding back as UTF-8 and lose the original bytes, and
+    // the collaborative session refuses the file for the same reason.
+    const textNotUtf8 = rawTextResult?.kind === 'text' ? rawTextResult.notUtf8 ?? null : null;
     const renderTextEditor = () => {
         const editor = (
             <TextEditor
@@ -1022,21 +1026,30 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 filename={actualFilename}
                 fileUuid={actualFileUuid}
                 fileSizeBytes={metadata.size}
-                readOnly={isShareMode || !onSave || Boolean(textCut)}
+                readOnly={isShareMode || !onSave || Boolean(textCut) || Boolean(textNotUtf8)}
                 shareToken={shareToken}
                 shareSubPath={shareSubPath}
                 onPeerCountChange={setCollabPeerCount}
             />
         );
-        if (!textCut) return editor;
+        if (!textCut && !textNotUtf8) return editor;
         return (
             <div className="vw-shell">
-                <div className="vw-note vw-note--ruled" role="status">
-                    {t('preview.textTruncated', {
-                        loaded: formatSize(textCut.loadedBytes),
-                        total: formatSize(textCut.totalBytes ?? metadata.size),
-                    })}
-                </div>
+                {textNotUtf8 && (
+                    <div className="vw-note vw-note--ruled" role="status">
+                        {t(textNotUtf8.shownAs === 'utf-8' ? 'preview.textNotUtf8Unknown' : 'preview.textNotUtf8', {
+                            encoding: textNotUtf8.shownAs === 'shift_jis' ? 'Shift_JIS' : 'EUC-JP',
+                        })}
+                    </div>
+                )}
+                {textCut && (
+                    <div className="vw-note vw-note--ruled" role="status">
+                        {t('preview.textTruncated', {
+                            loaded: formatSize(textCut.loadedBytes),
+                            total: formatSize(textCut.totalBytes ?? metadata.size),
+                        })}
+                    </div>
+                )}
                 {editor}
             </div>
         );
