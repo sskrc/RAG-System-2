@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 194 件 (critical 0 / high 18 / medium 85 / low 91)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 192 件 (critical 0 / high 18 / medium 83 / low 91)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -60,7 +60,7 @@
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
-| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84 済み |
+| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43 済み |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
@@ -243,8 +243,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-115** (low・S) AI エンドポイントの表は行ごとに読み、型の違う行だけを WARN 付きで捨てる。 **→ 2026-09-29**: そのとおり ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [x] ✅ **PA-84** (medium・S) queue_status の読み取りを reader に移し、2 秒ごとの結果は watch チャンネルで配る。 **→ 2026-09-29**: reader へ移し、期限切れのスロットは消さずに読み飛ばす (消すのは既に writer 側がしている)。配り方は watch ではなく、1.5 秒のキャッシュ (見ている人数に関係なく 1 回、spawn_blocking で) ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [ ] **PA-87** (medium・M) MediaMetadataStore::search の q と dir_prefix を SQL に寄せ、OFFSET をキーセットに替え、spawn_blocking に出す。
-- [ ] **PA-47** (medium・S) PROPFIND の Depth: infinity を 403 (propfind-finite-depth) で拒否し、走査は spawn_blocking に出す。
-- [ ] **PA-43** (medium・S) batch-copy を spawn_blocking に出す。
+- [x] ✅ **PA-47** (medium・S) PROPFIND の Depth: infinity を 403 (propfind-finite-depth) で拒否し、走査は spawn_blocking に出す。 **→ 2026-09-29**: そのとおり (Depth の無い要求も infinity なので同じく 403) ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
+- [x] ✅ **PA-43** (medium・S) batch-copy を spawn_blocking に出す。 **→ 2026-09-29**: そのとおり ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [ ] **PA-201** (medium・S) アップロード系の 4 入口 (と WebDAV の COPY・AI チャット) の import_file を同じ helper に通す。同じ FS なら rename で取り込む。
 - [ ] **PA-202** (medium・M) ZIP の収集を spawn_blocking に移し、list_descendant_files と一括の可視性照合にする。件数と総量の上限を付ける。
 - [ ] **PA-102** (medium・S) 画像アップスケールのデコード・リサイズ・保存を spawn_blocking に出す。magick は段 11 のランナーに。

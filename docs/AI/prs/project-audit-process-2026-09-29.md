@@ -113,3 +113,18 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
 
 - `cargo test --lib` 667 件 (足したもの 2 件: 型の違う行だけが落ち、ほかの行は残る / writer を握ったままでも queue_status が返る)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): `GET /api/fs/tasks/status` を続けて 3 回呼ぶと、1 回目 3.2 ms、2・3 回目は 0.7・0.5 ms で同じ内容 (キャッシュ)。SSE は 2 秒おきに届く。
+
+## PA-47 (medium)・PA-43 (medium): PROPFIND の無限の深さと batch-copy が async のスレッドを長くふさぐ
+
+- PA-47: Depth ヘッダが無いと infinity 扱いで、明示の infinity も拒まず、見える木の全体を async のハンドラの上で同期的に辿り (子ごとに可視性の確認)、応答全体を 1 つの文字列に組み立てていた。
+- PA-43: batch_copy_files は async fn なのに、ファイル本体の複製 (ミラーがあればもう一度) を含む copy_inode_recursive を直接呼んでいた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| PROPFIND の Depth が infinity (ヘッダ無しも RFC 4918 9.1 で infinity) なら、`403` と `<D:propfind-finite-depth/>` の本文を返す (RFC が用意している断り方。クライアントは 1 段ずつ聞き直す)。0 と 1 の走査と XML の組み立ては spawn_blocking の中 | `api/webdav.rs` |
+| batch-copy の複製のループを spawn_blocking に出す | `api/files.rs` |
+
+### 確認
+
+- `cargo test --lib` 669 件 (足したもの 2 件: Depth 無しと infinity は 403 で propfind-finite-depth、Depth 1 は 207 / batch-copy は中身ごと複製して 200)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): `PROPFIND /dav/` は Depth 無しで 403 (本文に propfind-finite-depth)、`Depth: infinity` も 403、`Depth: 1` は 207 (2 ms)。batch-copy は共有 dev に書くことになるので、実機では呼んでいない。

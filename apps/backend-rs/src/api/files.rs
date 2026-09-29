@@ -3365,24 +3365,37 @@ pub async fn batch_copy_files(
         return (StatusCode::FORBIDDEN, "Destination forbidden").into_response();
     }
 
-    let mut copied = Vec::new();
-    let mut skipped = Vec::new();
-
-    for ino in payload.inos.iter().copied() {
-        match copy_inode_recursive(&state, ino, dest_parent_ino, uid) {
-            Ok(Some(inode)) => copied.push(inode),
-            Ok(None) => skipped.push(ino),
-            Err(e) => {
-                crate::api::util::log_api_error(
-                    ino,
-                    None,
-                    None,
-                    &format!("Batch copy skipped inode {}: {}", ino, e),
-                );
-                skipped.push(ino);
+    // Every file's bytes are copied (and again per mirror): on the async
+    // threads that held a tokio worker for as long as the copy took (PA-43).
+    let copy_state = state.clone();
+    let inos = payload.inos.clone();
+    let copied_or_not = tokio::task::spawn_blocking(move || {
+        let mut copied = Vec::new();
+        let mut skipped = Vec::new();
+        for ino in inos {
+            match copy_inode_recursive(&copy_state, ino, dest_parent_ino, uid) {
+                Ok(Some(inode)) => copied.push(inode),
+                Ok(None) => skipped.push(ino),
+                Err(e) => {
+                    crate::api::util::log_api_error(
+                        ino,
+                        None,
+                        None,
+                        &format!("Batch copy skipped inode {}: {}", ino, e),
+                    );
+                    skipped.push(ino);
+                }
             }
         }
-    }
+        (copied, skipped)
+    })
+    .await;
+    let (copied, skipped) = match copied_or_not {
+        Ok(result) => result,
+        Err(e) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("Batch copy failed: {e}")).into_response()
+        }
+    };
 
     if !copied.is_empty() {
         let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
@@ -4021,6 +4034,46 @@ mod delete_name_tests {
         delete_name(&state, clone, "object".to_string()).await.unwrap();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod batch_copy_tests {
+    use super::*;
+    use crate::common::inode::Acl;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// PA-43: the copy runs off the async threads and still answers with
+    /// what it copied.
+    #[tokio::test]
+    async fn a_batch_copy_copies_the_bytes() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"copy me").unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        let dest = state
+            .metadata
+            .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
+            .unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "0".parse().unwrap());
+        let response = batch_copy_files(
+            headers,
+            State(state.clone()),
+            Json(BatchCopyRequest { inos: vec![file.id], destination_parent_ino: dest.id }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let copy = state.metadata.lookup(dest.id, "a.txt").unwrap().unwrap();
+        let copy = state.metadata.get_inode(copy).unwrap().unwrap();
+        assert_ne!(copy.file_uuid, file.file_uuid);
+        let path = state.storage.get_read_path(copy.file_uuid.as_deref().unwrap()).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"copy me");
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

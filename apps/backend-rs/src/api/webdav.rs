@@ -802,39 +802,65 @@ async fn handle_propfind(
         Err(err) => return err.response(),
     };
     let depth = match parse_depth_header(headers) {
+        // No Depth header means infinity (RFC 4918 9.1), and so does the
+        // explicit value: both walked the whole visible tree in one request
+        // and built the answer as one string (PA-47). Refused the way the
+        // RFC provides for; clients then ask one level at a time.
+        Ok(None) | Ok(Some(DavDepth::Infinity)) => return propfind_finite_depth_response(),
         Ok(Some(depth)) => depth,
-        Ok(None) => DavDepth::Infinity,
         Err(err) => return err.response(),
     };
     let prefer_applicable = matches!(depth, DavDepth::One | DavDepth::Infinity);
     let prefer_minimal = prefer_applicable && prefer_contains(headers, "return=minimal");
     let include_root = !prefer_applicable || !prefer_contains(headers, "depth-noroot");
 
-    let mut entries = Vec::new();
-    let mut seen = HashSet::new();
-    collect_propfind_entries(
-        &state,
-        uid,
-        inode.clone(),
-        segments,
-        depth,
-        include_root,
-        &mut entries,
-        &mut seen,
-    );
-
-    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-    xml.push_str("<D:multistatus xmlns:D=\"DAV:\">\n");
-    for (entry, entry_segments) in entries {
-        append_propfind_response(&mut xml, &entry, &entry_segments, &selector, prefer_minimal);
-    }
-    xml.push_str("</D:multistatus>\n");
+    // A folder's listing is still a visibility check per child and a response
+    // per entry: off the async threads.
+    let xml = tokio::task::spawn_blocking(move || {
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        collect_propfind_entries(
+            &state,
+            uid,
+            inode,
+            segments,
+            depth,
+            include_root,
+            &mut entries,
+            &mut seen,
+        );
+        let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+        xml.push_str("<D:multistatus xmlns:D=\"DAV:\">\n");
+        for (entry, entry_segments) in entries {
+            append_propfind_response(&mut xml, &entry, &entry_segments, &selector, prefer_minimal);
+        }
+        xml.push_str("</D:multistatus>\n");
+        xml
+    })
+    .await;
+    let xml = match xml {
+        Ok(xml) => xml,
+        Err(e) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("PROPFIND failed: {e}")).into_response()
+        }
+    };
 
     Response::builder()
         .status(StatusCode::from_u16(207).unwrap())
         .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
         .header("DAV", "1")
         .body(Body::from(xml))
+        .unwrap()
+}
+
+/// 403 with the `propfind-finite-depth` precondition (RFC 4918 9.1).
+fn propfind_finite_depth_response() -> Response {
+    Response::builder()
+        .status(StatusCode::FORBIDDEN)
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .body(Body::from(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:error xmlns:D=\"DAV:\"><D:propfind-finite-depth/></D:error>\n",
+        ))
         .unwrap()
 }
 
@@ -2443,6 +2469,39 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// PA-47: an infinite PROPFIND — asked for, or implied by a missing
+    /// Depth header — is refused the RFC 4918 way; one level still works.
+    #[tokio::test]
+    async fn an_infinite_propfind_is_refused_and_one_level_answers() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let propfind = |depth: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            headers.insert("X-User-ID", "0".parse().unwrap());
+            if let Some(depth) = depth {
+                headers.insert("depth", depth.parse().unwrap());
+            }
+            let state = state.clone();
+            async move {
+                handle(
+                    Method::from_bytes(b"PROPFIND").unwrap(),
+                    "/dav/".parse().unwrap(),
+                    headers,
+                    State(state),
+                    Body::empty(),
+                )
+                .await
+            }
+        };
+        for depth in [None, Some("infinity")] {
+            let response = propfind(depth).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{depth:?}");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert!(String::from_utf8_lossy(&body).contains("propfind-finite-depth"));
+        }
+        assert_eq!(propfind(Some("1")).await.status().as_u16(), 207);
         let _ = std::fs::remove_dir_all(&pool);
     }
 
