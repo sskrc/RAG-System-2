@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 35 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 111 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 110 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 100 | 小さな不具合 |
 
 severity の基準:
@@ -463,7 +463,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (111 件)
+## medium (110 件)
 
 ### PA-43. batch-copy がファイル本体の複製を async ハンドラ上で同期実行し、tokio ワーカーを長時間ふさぐ
 
@@ -908,14 +908,6 @@ ZIP 本体の書き出しは stream_zip_response で spawn_blocking に出して
 場所: [video.rs:107](../../../../apps/backend-rs/src/workers/rag_index_worker/video.rs#L107)
 
 media_jobs のゲートは `static GATE: OnceLock<MediaJobGate>` (media_jobs.rs:252) で、プロセスごとに 1 個しかない。ところが rag_index_worker は bin/rag_index_worker.rs から起動される独立したプロセス (systemd の rag-index-worker.service) で、バックエンドとは別のゲートを初期化する。
-
-### PA-204. 写真のプレビュー再生成・再インデックスが「見えるだけ」で通り、読み取り専用のユーザーが他人の派生物を捨てて全編トランスコードを何度でも起こせる
-
-場所: [preview.rs:49](../../../../apps/backend-rs/src/api/photos/preview.rs#L49)
-
-派生物はアップロード時に作るのが規約で、リクエストで発火してよい唯一の例外が「再生成ボタン相当 = キャッシュ破棄 + DERIVATIVE_REGENERATE_REASON + 202」。その入口 regenerate_asset_preview は権限確認が asset_visible_in_photo_index (= check_visible) だけで、書き込み権も所有者も見ない。
-
-**補足**: 再索引の入口を通して、PA-61 (手動の顔修正のずれ) を他人から起こせる。
 
 ### PA-205. FITS: NAXISn が巨大な (途中で切れた) 画像 HDU を開くと strideFor の 1 ずつ増やすループがタブを固める (検証で high → medium)
 

@@ -720,7 +720,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       replaceVisibleAsset(data);
     } catch (e: unknown) {
       const message = readError(e, t('photos.errors.regeneratePreview', 'Failed to regenerate preview'));
-      replaceVisibleAsset({ ...asset, derivative_status: 'error', derivative_error: message });
+      // 403: a photo shared read-only. Nothing was thrown away, so the
+      // preview is still what it was (PA-204); only say why.
+      const refused = isApiError(e) && e.status === 403;
+      replaceVisibleAsset(refused ? asset : { ...asset, derivative_status: 'error', derivative_error: message });
       setError(message);
     } finally {
       setRegeneratingPreviewIds((prev) => {

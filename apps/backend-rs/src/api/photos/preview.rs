@@ -46,8 +46,8 @@ pub async fn regenerate_asset_preview(
         Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    if let Err(response) = require_asset_writable(&state, &asset, uid) {
+        return response;
     }
 
     remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;

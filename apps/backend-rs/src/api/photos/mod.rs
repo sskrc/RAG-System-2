@@ -739,6 +739,29 @@ mod tests {
         assert_eq!(names, vec!["空".to_string()]);
     }
 
+    /// PA-204: someone 2000 shared a photo with read-only cannot make the
+    /// server rebuild its preview or index; 2000 can; a stranger gets 404.
+    #[tokio::test]
+    async fn rebuilding_what_a_photo_derives_needs_write() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let mut shared = (*fx.state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        shared
+            .acl
+            .entries
+            .insert("1000".to_string(), vec![crate::common::inode::Permission::Read]);
+        fx.state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
+
+        let regenerate = |uid: u32| {
+            super::regenerate_asset_preview(as_uid(uid), Path(11), State(fx.state.clone()))
+        };
+        let reindex = |uid: u32| super::reindex_asset(as_uid(uid), Path(11), State(fx.state.clone()));
+        assert_eq!(status_of(regenerate(1000).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(reindex(1000).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(regenerate(3000).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status_of(regenerate(2000).await).await, StatusCode::ACCEPTED);
+    }
+
     #[test]
     fn video_previews_use_webm() {
         assert_eq!(photo_preview_extension("video"), Some("webm"));

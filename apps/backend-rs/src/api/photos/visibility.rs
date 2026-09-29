@@ -219,3 +219,28 @@ pub(crate) fn require_similarity_group_visible(
         Err(e) => Err(store_error(e)),
     }
 }
+
+/// For a request that throws away or rebuilds what was derived from a photo
+/// (the preview, the index): `uid` sees it (else 404) and may change it:
+/// Write on the file, its owner or an admin (else 403). Seeing it was
+/// enough, so anyone a photo was shared with read-only could make the
+/// server re-transcode it and redo its faces as often as they liked
+/// (PA-204).
+pub(crate) fn require_asset_writable(
+    state: &crate::api::ApiState,
+    asset: &PhotoAsset,
+    uid: u32,
+) -> Result<(), Response> {
+    if !asset_visible_in_photo_index(state, asset, uid) {
+        return Err(not_found("Photo asset not found"));
+    }
+    match state.metadata.get_inode(asset.ino) {
+        Ok(Some(inode))
+            if inode.owner_uid == uid || crate::api::util::check_writable(state, &inode, uid) =>
+        {
+            Ok(())
+        }
+        Ok(_) => Err((StatusCode::FORBIDDEN, "Write access denied").into_response()),
+        Err(e) => Err(store_error(e)),
+    }
+}

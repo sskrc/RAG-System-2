@@ -18,8 +18,8 @@ pub async fn reindex_asset(
         Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    if let Err(response) = require_asset_writable(&state, &asset, uid) {
+        return response;
     }
     if queue_photo_index(&state, &asset).await {
         if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
