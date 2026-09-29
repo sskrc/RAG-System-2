@@ -63,3 +63,19 @@ fs バックエンドに FUSE からの作成の経路を持たせる本対応 (
   - バックエンドに直接 `POST /api/v1/public/shares/nope/verify` を 2MB で送ると 413、小さい本文は 404 (今までどおり)。
   - Caddy は dev の設定を書き換えず、同じ変更を入れた写しを別のポートで一時的に動かして見た。`caddy validate` は通った。公開のルートと cool.html に 2MB を送ると Caddy が止める (Caddy 2.6.2 は reverse_proxy が本文の読み取りエラーを 502 で返す。413 ではない)。共有へのアップロードは Caddy を通ってバックエンドの 404、`/api/fs` の 2MB は Caddy を通ってバックエンドの 400。写しと一時ファイルは消した。dev の本物の Caddy には次の setup で入る。
   - WebDAV で 300MB のファイルを `/_pa46/big.bin` に PUT (新規 201 で 0.56 秒、上書き 204 で 0.60 秒)。バックエンドの VmRSS は 55.9MB → 最大 56.8MB (前は本文ぶん以上に増えていた)。中身は元のファイルと一致。フォルダは消した。
+
+## PA-253 (low)・PA-32 (high): API サーバーが落ちてもプロセスが残り、gdrive に届かないとサービスごと起動しない
+
+- PA-253: API サーバーと全ワーカーは 1 本のスレッドのランタイムで動いている。起動に失敗しても (ポートが使用中・バインドアドレスの誤り) エラーを記録するだけで、プロセスは FUSE だけで生き続け、systemd の Restart=always が効かなかった。
+- PA-32: gdrive バックエンドの初期化 (トークンの更新と root フォルダの取得) に失敗すると、main が exit(1) した。起動時にネットワークがまだ上がっていない、refresh token が失効した (OAuth クライアントが「テスト」のままなら 7 日) だけで、NAS 全体が起動しなくなった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| API のスレッドは本体を catch_unwind で包み、start_api_server が返ったら (Ok でも Err でも panic でも) 理由を error で残して exit(1) する。ランタイムは drop せず shutdown_background (drop は blocking のタスクを待つ)。残ったマウントは unit の ExecStartPre の `fusermount3 -uz` が片付ける | `main.rs` |
+| gdrive バックエンドは root を `RootState` で持つ。起動時に届かなければオフラインで始まり (warn)、root の ino が求められたとき (ls・lookup など) に 30 秒おきに取り直す。届いたら info を出して root を登録する。オフラインの間、root の下は空で、作成などは「Google Drive is offline: <理由>」のエラー。uuid の検索 (他のバックエンドが答えなかったものが全部来る) はオフラインの間ネットワークに出ない | `storage/google_drive_backend.rs` |
+| 設定の誤り (資格情報が無い・キャッシュのディレクトリが作れない・root がフォルダでない) で from_config が Err のとき、main は exit せず `GoogleDriveBackend::unavailable` (ずっとオフライン) を同じ位置に入れる。位置を詰めると、後ろのバックエンドの大域 ino がずれる | `main.rs`、`storage/google_drive_backend.rs` |
+
+### 確認
+
+- `cargo test --lib` 663 件 (足したもの 1 件: 使えない gdrive バックエンドは root も uuid の検索も None、一覧は空、作成のエラーに理由が出て、どれもネットワークに出ずに 1 秒未満で返る)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): 起動のログに `core API server listening`。dev には gdrive バックエンドが無く、API の起動失敗も共有の dev では起こしていない (2 つ目のインスタンスを立てると FUSE をマウントしにいく) ので、どちらも単体テストとコードの読み合わせだけ。

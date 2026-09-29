@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 200 件 (critical 0 / high 21 / medium 86 / low 93)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 198 件 (critical 0 / high 20 / medium 86 / low 92)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -60,7 +60,7 @@
 | 7 | 写真の人物・グループの認可 | 11 | ✅ 2026-09-29 |
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
-| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12・PA-13・PA-46 済み |
+| 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32 済み |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ⬜ |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
@@ -236,8 +236,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-12** (high・S) SQLite のプレビューを helper に通す (2 秒で中断)。テーブル名は sqlite_master の type='table' と照合する。 **→ 2026-09-29**: helper は `with_user_database` (spawn_blocking + 2 秒後に InterruptHandle で中断、中断は 422)。rusqlite に hooks の feature が無いので progress_handler ではなく interrupt にした。表に無い名前 (ビュー) は 404 ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [x] ✅ **PA-13** (high・M) 全体の本文の上限を小さく (1〜16 MiB) し、大きい本文が要るルートだけ上げる。公開ルーターは小さい上限にする。Caddy にも request_body max_size を入れる。 **→ 2026-09-29**: 全体 16 MiB・公開 1 MiB・チャットとチャンク 64 MiB・ファイルの中身 1 GiB (`BODY_LIMIT_*`)。Caddy は未認証の入口 (/api/v1/public (共有へのアップロードを除く)・/pages・/api/auth・cool.html) に 1MB。/api/fs は Caddy では絞らない (チャットの動画は 2 GiB まで。バックエンドがルートごとに持つ)。dev の Caddy は次の setup で入る ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [x] ✅ **PA-46** (medium・M) WebDAV の PUT を別のハンドラにし、本文をストリームで一時ファイルへ書く。同じ FS なら rename で取り込む。 **→ 2026-09-29**: PUT は本文をストリームで一時ファイルへ (`StagedBody`)、ほかのメソッドは XML を 1 MiB まで。上書きは `replace_file_contents_from_file` (ファイルから各ミラーの隣へコピー → rename、uuid はそのまま)。rename での取り込みは PA-201 に回す ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
-- [ ] **PA-32** (high・M) gdrive の初期化に失敗しても exit せず、同じ位置にオフラインのスタブを入れる (位置を詰めると、他のバックエンドの大域 ino がずれる)。
-- [ ] **PA-253** (low・S) API サーバーが起動に失敗したら (スレッドの panic も) プロセスを終了し、systemd の再起動に任せる。
+- [x] ✅ **PA-32** (high・M) gdrive の初期化に失敗しても exit せず、同じ位置にオフラインのスタブを入れる (位置を詰めると、他のバックエンドの大域 ino がずれる)。 **→ 2026-09-29**: 届かないときは GoogleDriveBackend 自身がオフラインで始まり、使われたときに 30 秒おきに root を取り直す (`RootState`)。設定の誤り (資格情報が無い・root がフォルダでない) は `GoogleDriveBackend::unavailable` を同じ位置に入れる。別の型のスタブは作らなかった ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
+- [x] ✅ **PA-253** (low・S) API サーバーが起動に失敗したら (スレッドの panic も) プロセスを終了し、systemd の再起動に任せる。 **→ 2026-09-29**: そのとおり (catch_unwind で panic も拾い、ランタイムは shutdown_background で待たずに exit(1)) ([project-audit-process-2026-09-29.md](../../prs/project-audit-process-2026-09-29.md))
 - [ ] **PA-16** (high・M) env の重ね方を 1 つに決めて入れる (「決めること」)。UI の保存値を env が上書きしたときは WARN を出す。
 - [ ] **PA-15** (high・M) 真偽値をすべて common/env.rs の厳格な解析に通し、FS_AUTH_ENABLED が解釈できなければ起動を止める。async-setup.sh の cb の行にも検証を入れる。
 - [ ] **PA-115** (low・S) AI エンドポイントの表は行ごとに読み、型の違う行だけを WARN 付きで捨てる。

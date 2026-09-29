@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,9 +30,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 21 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| high | 20 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 86 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 93 | 小さな不具合 |
+| low | 92 | 小さな不具合 |
 
 severity の基準:
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (21 件)
+## high (20 件)
 
 ### PA-15. FS_AUTH_ENABLED が "true"/"false" 以外 ("1"/"yes"/"True") だと無言で認証が外れ、全リクエストが管理者になる
 
@@ -195,16 +195,6 @@ FUSE/SMB からの書き込みは open() が返す paths[0] の 1 プールに�
 **起きること**: 同じ group に 2 プールがあり、ミラー済みの 100 バイトのファイルがある。SMB/FUSE クライアントが Python の `f=open(p,'r+'); f.seek(0); f.write(new60); f.truncate()` (よくある in-place 書き換え) を実行する → A には new60 が書かれ、set_len(60) の時刻は t1。B は旧内容の先頭 60 バイトになり時刻は t2>t1 → close で FileModified → sync_mirrors(force) が B を source に選ぶ。長さが同じで A.mtime < B.mtime なので A を上書き → 書いた内容が無言で消える。タイムスタンプの粒度で t1==t2 になった場合は、内容が食い違ったまま修復されない。起動時のベンチマークでプール順が入れ替わると、次からは古い B が読まれる。
 
 **補足**: 2 プール以上のミラー構成だけ。
-
-### PA-32. gdrive バックエンドの初期化失敗 (Drive に届かない・refresh token 失効) でサービス全体が起動しない
-
-場所: [google_drive_backend.rs:133](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L133)
-
-GoogleDriveBackend::from_config は、起動時にトークンを更新して root フォルダを files.get で取得し、失敗すると Err を返す。main.rs はその Err を受けると std::process::exit(1) する。補助的なマウント 1 つのネットワーク障害や認可切れで、ファイルサーバー・写真・FUSE を含むシステム全体が起動しなくなる。
-
-**起きること**: gdrive バックエンドを設定済みで、OAuth クライアントが Google 側で『テスト』公開ステータスのまま (refresh token が 7 日で失効する)、あるいは起動時にネットワークや DNS がまだ上がっていない → access_token() の更新が失敗 → from_config が Err → exit(1)。systemd が再起動しても毎回落ち、NAS 全体が使えなくなる。
-
-**補足**: gdrive バックエンドを設定した構成だけ。原因が永続的だと Restart=always と組み合わさって 5 秒ごとの再起動ループになる。
 
 ### PA-154. サムネイル生成が利用者アップロードのバイトを ImageMagick に内容判定で渡し、コーダ無制限ポリシー + root 実行のため ImageTragick 系のローカルファイル読み出しが成立する
 
@@ -894,7 +884,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (93 件)
+## low (92 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -938,7 +928,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-250 | [media.rs:546](../../../../apps/backend-rs/src/ai_chat/media.rs#L546) | 長さが取れないファイル (ブラウザの MediaRecorder で録った WebM など) では AI_CHAT_TRANSCRIBE_MAX_SECONDS の上限が効かず、全編を Whisper に送る |
 | PA-251 | [runtime.rs:967](../../../../apps/backend-rs/src/ai_chat/runtime.rs#L967) | チャットの GPU 優先権ガード (ChatGpuPriorityGuard) に Drop が無く、finish() を通らずにターンが終わると更新タスクが永久に priority を張り続け、同じ GPU グループのバッチ処理が再起動まで止まる — **再検証**: finish() を通らなくなる実際の引き金は、ターンの中の panic だけ (呼び出し元に早期 return は無い)。 |
 | PA-252 | [util.rs:291](../../../../apps/backend-rs/src/ai_chat/util.rs#L291) | 確認待ち操作の実行 (POST /ai/operations/execute) は yt-dlp のダウンロードをハンドラ内で待ち、ページ再読み込みなどで要求が切れると yt-dlp が kill されずに走り続け、取り出し済みの確認待ち操作も失われる — /tmp の残骸は PA-53 で記録済み。ここで新しいのは、子プロセスを殺さない点と確認待ちの操作が消える点。 |
-| PA-253 | [main.rs:658](../../../../apps/backend-rs/src/main.rs#L658) | API サーバーが起動に失敗しても (ポート使用中・バインドアドレス誤りなど) プロセスは FUSE だけで生き続け、全ワーカーも道連れに止まったまま systemd の Restart=always が効かない |
 | PA-254 | [photo_index_worker.rs:917](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L917) | 写真索引の顔検出用の動画フレーム抽出 (ffprobe + ffmpeg × 最大 N 枚) が media_jobs の優先度ゲートを通らず、タイムアウトも無い |
 | PA-255 | [PeopleWorkspace.tsx:130](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx#L130) | 共有ギャラリーの写真モードが公開ルートの無い API (person-groups / preview/regenerate) を呼び、『Request failed with status code 404』を出す |
 | PA-256 | [shares.rs:2816](../../../../apps/backend-rs/src/api/shares.rs#L2816) | 共有ギャラリーの写真検索は match_frame_ms を落とすため、動画のヒット時刻バッジとその位置からの再生が効かない |

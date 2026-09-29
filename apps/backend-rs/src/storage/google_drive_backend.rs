@@ -80,9 +80,29 @@ struct StorageQuota {
     usage: Option<String>,
 }
 
+/// How long an unreachable Drive is left alone before the next attempt.
+const ROOT_RETRY: Duration = Duration::from_secs(30);
+
+/// Whether the Drive folder this backend mounts has been reached.
+///
+/// Resolved at startup, but a failure there no longer stops the service: the
+/// backend keeps its place in the list (the global inos of every backend after
+/// it depend on that position) and stays empty until the folder answers
+/// (PA-32).
+enum RootState {
+    Online(String),
+    Offline {
+        reason: String,
+        retry_at: Instant,
+        /// A configuration error: nothing to retry until the settings change.
+        permanent: bool,
+    },
+}
+
 pub struct GoogleDriveBackend {
     client: GoogleDriveClient,
-    root_folder_id: String,
+    requested_root: String,
+    root: Mutex<RootState>,
     cache_dir: PathBuf,
     ino_to_id: Mutex<HashMap<u64, String>>,
     id_to_ino: Mutex<HashMap<String, u64>>,
@@ -129,33 +149,111 @@ impl GoogleDriveBackend {
             .as_deref()
             .map(str::trim)
             .filter(|v| !v.is_empty())
-            .unwrap_or("root");
-        let root_file = client.get_file(requested_root)?;
-        if root_file.mime_type != GOOGLE_FOLDER_MIME {
-            return Err(format!(
-                "google_root_folder_id '{}' is not a Google Drive folder",
-                requested_root
-            )
-            .into());
-        }
-
-        let mut ino_to_id = HashMap::new();
-        ino_to_id.insert(ROOT_INODE, root_file.id.clone());
-        let mut id_to_ino = HashMap::new();
-        id_to_ino.insert(root_file.id.clone(), ROOT_INODE);
-
-        Ok(Self {
+            .unwrap_or("root")
+            .to_string();
+        let backend = Self {
             client,
-            root_folder_id: root_file.id,
+            requested_root,
+            root: Mutex::new(RootState::Offline {
+                reason: "not resolved yet".to_string(),
+                retry_at: Instant::now(),
+                permanent: false,
+            }),
             cache_dir,
-            ino_to_id: Mutex::new(ino_to_id),
-            id_to_ino: Mutex::new(id_to_ino),
+            ino_to_id: Mutex::new(HashMap::new()),
+            id_to_ino: Mutex::new(HashMap::new()),
             next_temp_ino: AtomicU64::new(2),
-        })
+        };
+        // Reached now if it can be; otherwise the backend starts offline and
+        // tries again on use — a network that is not up yet or an expired
+        // refresh token used to stop the whole service (PA-32).
+        if backend.root_id().is_none() {
+            tracing::warn!(
+                name = config.name,
+                "Google Drive backend is offline; it stays empty until Drive answers"
+            );
+        }
+        Ok(backend)
+    }
+
+    /// A Drive backend that cannot work with the settings it has (missing
+    /// credentials, an unusable cache directory). It keeps its place in the
+    /// backend list, empty, so one bad mount does not take the service down
+    /// (PA-32).
+    pub fn unavailable(config: &BackendConfig, reason: String) -> Self {
+        let client = GoogleDriveClient::new(String::new(), String::new(), String::new(), None)
+            .expect("building an HTTP client with fixed settings");
+        Self {
+            client,
+            requested_root: String::new(),
+            root: Mutex::new(RootState::Offline {
+                reason,
+                retry_at: Instant::now(),
+                permanent: true,
+            }),
+            cache_dir: std::env::temp_dir().join(format!(
+                "rag-system-gdrive-{}-unavailable",
+                sanitize_filename(&config.name)
+            )),
+            ino_to_id: Mutex::new(HashMap::new()),
+            id_to_ino: Mutex::new(HashMap::new()),
+            next_temp_ino: AtomicU64::new(2),
+        }
+    }
+
+    /// The Drive id of the mounted folder, reaching Drive for it when the
+    /// backend is offline and a retry is due. `None` while it is offline.
+    fn root_id(&self) -> Option<String> {
+        {
+            let mut root = self.root.lock();
+            match &mut *root {
+                RootState::Online(id) => return Some(id.clone()),
+                RootState::Offline { permanent: true, .. } => return None,
+                RootState::Offline { retry_at, .. } => {
+                    if Instant::now() < *retry_at {
+                        return None;
+                    }
+                    // Pushed back before the (slow) attempt, so the callers
+                    // that arrive meanwhile do not all try at once.
+                    *retry_at = Instant::now() + ROOT_RETRY;
+                }
+            }
+        }
+        let resolved = self.client.get_file(&self.requested_root).and_then(|file| {
+            if file.mime_type == GOOGLE_FOLDER_MIME {
+                Ok(file.id)
+            } else {
+                Err(format!(
+                    "google_root_folder_id '{}' is not a Google Drive folder",
+                    self.requested_root
+                )
+                .into())
+            }
+        });
+        let mut root = self.root.lock();
+        match resolved {
+            Ok(id) => {
+                self.ino_to_id.lock().insert(ROOT_INODE, id.clone());
+                self.id_to_ino.lock().insert(id.clone(), ROOT_INODE);
+                tracing::info!(root = id, "Google Drive backend is online");
+                *root = RootState::Online(id.clone());
+                Some(id)
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                tracing::warn!(error = reason, "Google Drive is unreachable; retrying later");
+                *root = RootState::Offline {
+                    reason,
+                    retry_at: Instant::now() + ROOT_RETRY,
+                    permanent: false,
+                };
+                None
+            }
+        }
     }
 
     fn register_drive_id(&self, drive_id: &str) -> u64 {
-        if drive_id == self.root_folder_id {
+        if self.root_id().as_deref() == Some(drive_id) {
             return ROOT_INODE;
         }
 
@@ -194,11 +292,19 @@ impl GoogleDriveBackend {
     }
 
     fn drive_id_for_ino(&self, ino: u64) -> Option<String> {
-        self.ino_to_id.lock().get(&ino).cloned()
+        if let Some(id) = self.ino_to_id.lock().get(&ino).cloned() {
+            return Some(id);
+        }
+        // The root is mapped once Drive has been reached: until then every
+        // path below it is unknown, and asking is the moment to retry.
+        (ino == ROOT_INODE).then(|| self.root_id()).flatten()
     }
 
     fn parent_drive_id(&self, parent_ino: u64) -> Result<String, BoxError> {
         self.drive_id_for_ino(parent_ino).ok_or_else(|| {
+            if let RootState::Offline { reason, .. } = &*self.root.lock() {
+                return format!("Google Drive is offline: {reason}").into();
+            }
             format!("Parent inode {} is not mapped to Google Drive", parent_ino).into()
         })
     }
@@ -213,13 +319,7 @@ impl GoogleDriveBackend {
             .parents
             .as_ref()
             .and_then(|parents| parents.first())
-            .map(|parent| {
-                if parent == &self.root_folder_id {
-                    ROOT_INODE
-                } else {
-                    self.register_drive_id(parent)
-                }
-            })
+            .map(|parent| self.register_drive_id(parent))
             .unwrap_or(0);
 
         let mut acl = Acl::default();
@@ -330,6 +430,11 @@ impl MetadataStore for GoogleDriveBackend {
     }
 
     fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
+        // Every uuid lookup the other backends do not answer reaches here;
+        // while Drive is offline, do not spend a network round trip on each.
+        if self.root_id().is_none() {
+            return Ok(None);
+        }
         let file = match self.client.get_file(uuid) {
             Ok(file) => file,
             Err(_) => return Ok(None),
@@ -1167,4 +1272,28 @@ fn sanitize_filename(value: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-32: a Drive backend that cannot start stays in the list, empty,
+    /// and answers at once — no network round trip per lookup.
+    #[test]
+    fn an_unusable_drive_backend_stays_empty_without_touching_the_network() {
+        let config: BackendConfig =
+            serde_json::from_value(json!({"name": "drive", "backend_type": "gdrive"})).unwrap();
+        // Missing credentials are a settings error; main puts this in its place.
+        assert!(GoogleDriveBackend::from_config(&config).is_err());
+        let backend = GoogleDriveBackend::unavailable(&config, "google_client_id is missing".into());
+        let started = Instant::now();
+        assert!(backend.get_inode(ROOT_INODE).unwrap().is_none());
+        assert!(backend.get_inode_by_uuid("some-file").unwrap().is_none());
+        let listing = backend.readdir(ROOT_INODE);
+        assert!(listing.as_ref().map(|entries| entries.is_empty()).unwrap_or(true));
+        let error = backend.parent_drive_id(ROOT_INODE).unwrap_err().to_string();
+        assert!(error.contains("offline") && error.contains("google_client_id"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    }
 }
