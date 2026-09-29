@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -32,7 +32,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 34 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 109 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 100 | 小さな不具合 |
+| low | 99 | 小さな不具合 |
 
 severity の基準:
 
@@ -1162,7 +1162,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (100 件)
+## low (99 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1176,7 +1176,6 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-119 | [tools.rs:525](../../../../apps/backend-rs/src/ai_chat/tools.rs#L525) | 末尾の改行が黙って消え、承認カードの差分にも出ない (write_file の trim と最終行の置換) — **再検証**: trim は末尾だけでなく先頭の空白 (1 行目のインデント・先頭の空行) も消す。 |
 | PA-120 | [preview.rs:449](../../../../apps/backend-rs/src/api/photos/preview.rs#L449) | プレビュー配信の Range 解析が suffix 形式 (bytes=-N) を先頭 N+1 バイトと取り違える |
 | PA-121 | [assets.rs:13](../../../../apps/backend-rs/src/stores/photo_store/assets.rs#L13) | 資産削除で顔クラスタを再計算しないため、代表顔 ID が削除済みの顔を指したまま残り、人物アイコンが 404 になる (検証で medium → low) |
-| PA-122 | [people.rs:811](../../../../apps/backend-rs/src/stores/photo_store/people.rs#L811) | 排他メンバー保存・割当解除のたびに、無関係の空の人物グループまで全部削除される (検証で medium → low) — **再検証**: 1 回目の補足「UI 経路は描画されていない、API を直接叩いた場合だけ」は半分誤り。引き金になる members/move・unassign・exclusive_members の作成は、描画されている PeopleOverview (PeopleWorkspace.tsx:163 で描画、696/718/751) のドラッグと「グループの外へ」から普通に呼ばれる。API を直接叩く必要があるのは、消される側の空グループを作る方 (members=[] での作成・更新、または統合で最後のメンバーが消えた残骸) だけ。 |
 | PA-123 | [sql.rs:95](../../../../apps/backend-rs/src/stores/photo_store/sql.rs#L95) | LIKE の特殊文字をバックスラッシュでエスケープしているのに ESCAPE 句が無く、'_' や '%' を含む検索語が一切当たらない |
 | PA-124 | [search.rs:419](../../../../apps/backend-rs/src/stores/photo_store/search.rs#L419) | 移動後の再索引対象を GLOB で探すため、'[' を含むフォルダ名では全件漏れ、語彙索引が古いパスのまま残る — **再検証**: 全件漏れるのは '[' を含むときだけ。'*' と '?' は GLOB でも自分自身に一致するので対象は漏れず、同じ形の別フォルダまで余分に拾う。 |
 | PA-125 | [photo_search_index_worker.rs:374](../../../../apps/backend-rs/src/workers/photo_search_index_worker.rs#L374) | 人物の命名・改名・統合が字句索引に反映されない (asset_id=None の PeopleChanged を無視) |

@@ -1381,6 +1381,33 @@ mod tests {
             .any(|person| person.id == alice.id));
     }
 
+    /// PA-122: moving or unassigning people deletes only the groups it
+    /// emptied (and a parent emptied with them), not every empty group.
+    #[test]
+    fn only_the_groups_an_operation_empties_are_deleted() {
+        let fx = fixture();
+        let store = &fx.store;
+        let alice = store.create_person("Alice".into(), Vec::new(), Vec::new()).unwrap();
+        let bob = store.create_person("Bob".into(), Vec::new(), Vec::new()).unwrap();
+        let untouched = store.create_person_group("Kept empty".into(), None, Vec::new(), Vec::new()).unwrap();
+        let parent = store.create_person_group("Parent".into(), None, Vec::new(), Vec::new()).unwrap();
+        let child = store
+            .create_person_group("Child".into(), None, vec![parent.id], vec![alice.id])
+            .unwrap();
+        let target = store.create_person_group("Target".into(), None, Vec::new(), vec![bob.id]).unwrap();
+
+        store.move_people_to_person_group(target.id, vec![alice.id]).unwrap().unwrap();
+        let ids = store.list_person_groups().unwrap().into_iter().map(|group| group.id).collect::<HashSet<_>>();
+        assert!(!ids.contains(&child.id), "emptied by the move");
+        assert!(!ids.contains(&parent.id), "its only child went");
+        assert!(ids.contains(&untouched.id), "empty, but not this move's");
+        assert!(ids.contains(&target.id));
+
+        store.unassign_people_from_person_groups(vec![alice.id, bob.id]).unwrap();
+        let ids = store.list_person_groups().unwrap().into_iter().map(|group| group.id).collect::<HashSet<_>>();
+        assert_eq!(ids, HashSet::from([untouched.id]));
+    }
+
     #[test]
     fn exclusive_person_group_actions_move_members_between_groups() {
         let fx = fixture();

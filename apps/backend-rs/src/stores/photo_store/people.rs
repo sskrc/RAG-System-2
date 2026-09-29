@@ -760,13 +760,13 @@ pub(super) fn move_people_to_person_group(
             params![group_id, person_id, now],
         )?;
     }
-    for affected_group_id in affected_group_ids {
+    for affected_group_id in &affected_group_ids {
         conn.execute(
             "UPDATE photo_person_groups SET updated_at = ?1 WHERE id = ?2",
             params![now, affected_group_id],
         )?;
     }
-    delete_empty_person_groups(conn, Some(group_id))?;
+    delete_emptied_person_groups(conn, affected_group_ids, Some(group_id))?;
     Ok(())
 }
 
@@ -805,25 +805,43 @@ pub(super) fn unassign_people_from_person_groups(
             params![person_id],
         )?;
     }
-    for group_id in affected_group_ids {
+    for group_id in &affected_group_ids {
         conn.execute(
             "UPDATE photo_person_groups SET updated_at = ?1 WHERE id = ?2",
             params![now, group_id],
         )?;
     }
-    delete_empty_person_groups(conn, None)?;
+    delete_emptied_person_groups(conn, affected_group_ids, None)?;
     Ok(())
 }
 
-pub(super) fn delete_empty_person_groups(
+/// Delete the groups among `candidates` (the ones this operation took people
+/// out of) that it left with no member and no child group, then the parents
+/// that deletion leaves the same way. `protected` (the group the people went
+/// into) stays. This used to delete every empty group in the library on
+/// each exclusive move or unassign, also ones created empty on purpose and
+/// groups the caller could not see (PA-122).
+pub(super) fn delete_emptied_person_groups(
     conn: &Connection,
-    protected_group_id: Option<i64>,
+    candidates: impl IntoIterator<Item = i64>,
+    protected: Option<i64>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    loop {
+    let mut queue = candidates.into_iter().collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    while let Some(group_id) = queue.pop() {
+        if Some(group_id) == protected || !seen.insert(group_id) {
+            continue;
+        }
+        // Read before the delete: the edges go with the group.
+        let mut stmt = conn
+            .prepare("SELECT parent_group_id FROM photo_person_group_edges WHERE child_group_id = ?1")?;
+        let parents = stmt
+            .query_map(params![group_id], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
         let deleted = conn.execute(
             r#"
             DELETE FROM photo_person_groups
-            WHERE (?1 IS NULL OR id != ?1)
+            WHERE id = ?1
               AND NOT EXISTS (
                   SELECT 1
                   FROM photo_person_group_memberships membership
@@ -835,10 +853,10 @@ pub(super) fn delete_empty_person_groups(
                   WHERE edge.parent_group_id = photo_person_groups.id
               )
             "#,
-            params![protected_group_id],
+            params![group_id],
         )?;
-        if deleted == 0 {
-            break;
+        if deleted > 0 {
+            queue.extend(parents);
         }
     }
     Ok(())
