@@ -196,19 +196,8 @@ pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid:
     if physical_storage_acl_bypass_enabled() && is_physical_storage(inode) {
         return true;
     }
-    // Simple owner/ACL check for read visibility
-    if inode.owner_uid == uid && (inode.mode & 0o400) != 0 {
+    if inode.is_visible_by_owner_or_acl(uid) {
         return true;
-    }
-    if let Some(perms) = inode.acl.entries.get(&uid.to_string()) {
-        if perms.contains(&Permission::Read) {
-            return true;
-        }
-    }
-    if let Some(perms) = inode.acl.entries.get("*") {
-        if perms.contains(&Permission::Read) {
-            return true;
-        }
     }
     // Ghost traversal: a directory is visible when something below it is.
     if inode.kind == crate::common::inode::FileKind::Directory
@@ -657,6 +646,20 @@ mod authorize_unlink_tests {
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN, "{}", err.1);
         // Moving or renaming the folder does not touch what is inside.
         assert!(authorize_unlink(&state, &shared, &mine, 1002, false).is_ok());
+    }
+    /// PA-130: after `chmod 000` the owner lost its own file on the Web too,
+    /// and could not delete it.
+    #[test]
+    fn the_owner_still_sees_and_deletes_a_file_it_made_unreadable() {
+        let state = test_state();
+        let shared = put(&state, shared_dir(2, "shared", 0o777));
+        let mut locked = make_inode(3, 2, "locked.txt", FileKind::File, 1001);
+        locked.mode = 0o000;
+        let locked = put(&state, locked);
+
+        assert!(check_visible(&state, &locked, 1001));
+        assert!(!check_visible(&state, &locked, 1002), "nobody else");
+        assert!(authorize_unlink(&state, &shared, &locked, 1001, false).is_ok());
     }
 }
 

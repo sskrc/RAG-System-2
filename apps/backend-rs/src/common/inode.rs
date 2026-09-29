@@ -200,31 +200,24 @@ impl Inode {
     /// Visibility inherited from visible descendants ("ghost traversal") lives
     /// in the metadata store: see `MetadataStore::is_visible_via_descendants`.
     pub fn is_visible(&self, uid: u32, admin_uids: &std::collections::HashSet<u32>) -> bool {
-        if uid == 0 {
-            return true;
-        }
-        if admin_uids.contains(&uid) {
-            return true;
-        }
+        uid == 0 || admin_uids.contains(&uid) || self.is_visible_by_owner_or_acl(uid)
+    }
 
-        // Owner Visibility
-        if self.owner_uid == uid && (self.mode & 0o400) != 0 {
-            return true;
-        }
-
-        if let Some(perms) = self.acl.entries.get(&uid.to_string()) {
-            if perms.contains(&Permission::Read) {
-                return true;
-            }
-        }
-
-        if let Some(perms) = self.acl.entries.get("*") {
-            if perms.contains(&Permission::Read) {
-                return true;
-            }
-        }
-
-        false
+    /// The owner, or an ACL Read for `uid` or `*`. The owner sees its own
+    /// entries and attributes whatever the mode: after `chmod 000` it could
+    /// otherwise neither see the file nor chmod or delete it again, over FUSE
+    /// or the Web (PA-130). FUSE's open still follows the mode (`check_acl`),
+    /// and so do the photo and search indexes. The Web has no content check
+    /// apart from visibility, so there the owner also reads it: the mode only
+    /// ever held back the owner, who can change it anyway.
+    pub fn is_visible_by_owner_or_acl(&self, uid: u32) -> bool {
+        let reads = |principal: &str| {
+            self.acl
+                .entries
+                .get(principal)
+                .is_some_and(|perms| perms.contains(&Permission::Read))
+        };
+        self.owner_uid == uid || reads(&uid.to_string()) || reads("*")
     }
 
     /// Principals (uid strings, or "*") that can see this inode directly:

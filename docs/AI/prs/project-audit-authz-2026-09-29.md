@@ -83,3 +83,21 @@ FUSE の unlink / rmdir / rename / mkdir は親に Write と Execute を求め�
 
 - `cargo test --lib` 601 件 (足したもの 2 件: Read+Write のフォルダでは中の名前を外せ、Read だけでは EACCES・見えないファイルは ENOENT・ファイルの Read は Execute にならず、所有者は mode のまま / sticky なフォルダでは他人の名前を外せず (EPERM)、持ち主・フォルダの所有者・root は外せる)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): root が FUSE で `/_pa67` を作って `1002: [Read, Write]` の ACL を付け、uid 1002 (setuid した python) で create・mkdir・rename・unlink・rmdir が全部通った。直す前のコードでは、create 以外は親の Execute が無いので EACCES になる (コードを読んで確かめた。直す前の実機は試していない)。確かめたあとフォルダは消した。
+
+## PA-130 (low): 所有者が chmod u-r すると、自分のファイルが FUSE でも Web でも見えなくなり、戻すことも消すこともできない
+
+所有者が見えるかどうかを mode の u+r で決めていた (FUSE の `Inode::is_visible` と、Web の `check_visible` に同じ判定が別々に書いてあった)。`chmod 000` のあと所有者は lookup で ENOENT になり、chmod で戻すことも、消すこともできなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 見えるかどうかは `Inode::is_visible_by_owner_or_acl` 1 つ: 所有者 (mode に関係なく)、または ACL の本人か `*` の Read。FUSE の `is_visible` と Web の `check_visible` がこれを呼ぶ | `common/inode.rs`、`api/util.rs` |
+
+- FUSE の open (中身を読む) は今までどおり `check_acl` で mode を見て断る。
+- Web には「見える」と別の中身の確認が無いので、Web では所有者は中身も読める。mode は所有者しか縛らず、所有者はいつでも変えられるので、ここは分けなかった。
+- 写真と検索の索引 (誰の検索に出すか) は mode のまま。u-r にしたファイルは、所有者の検索と写真の一覧から外れる。
+- FUSE のフォルダの一覧は、今までどおり「見えるものを並べる」(ghost traversal)。
+
+### 確認
+
+- `cargo test --lib` 603 件 (足したもの 2 件: FUSE で所有者は 000 のファイルが見え、open の確認 (Read) は通らず、他人には見えない / Web で所有者は 000 のファイルが見え、消せて、他人には見えない)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): root が FUSE で `/_pa130` を作って `1001: [Read, Write]` を付け、uid 1001 で `locked.txt` を作って `chmod 000`。stat と一覧に出る・読むための open は EACCES・`chmod 600` で戻せて読める・もう一度 000 にしても unlink できる。確かめたあとフォルダは消した。

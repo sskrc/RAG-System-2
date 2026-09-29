@@ -762,6 +762,20 @@ mod tests {
         assert_eq!(vfs.authorize_unlink(0, 0, &shared, &theirs), Ok(()), "root");
     }
 
+    /// PA-130: the owner of a `chmod 000` file still finds it (lookup,
+    /// getattr, chmod and unlink all start from visibility); opening it
+    /// still follows the mode.
+    #[test]
+    fn the_owner_still_sees_a_file_it_made_unreadable() {
+        let (vfs, _root) = create_test_vfs();
+        let mut locked = create_test_inode(1001, None);
+        locked.mode = 0o000;
+
+        assert!(vfs.is_visible(&locked, 1001, 1001));
+        assert!(!vfs.check_acl(&locked, 1001, Permission::Read), "the content follows the mode");
+        assert!(!vfs.is_visible(&locked, 1002, 1002));
+    }
+
     #[test]
     fn test_check_acl() {
         let (vfs, _temp) = create_test_vfs();
