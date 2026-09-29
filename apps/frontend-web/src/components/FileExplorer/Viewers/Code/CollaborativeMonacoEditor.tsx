@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 import { MONACO_THEME } from '../Common/viewerPalette';
@@ -194,6 +194,12 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     }, [onChange, onMount, onPeerCountChange]);
 
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    // The file changed on disk under unsaved edits, and where both touched the
+    // same lines the file's version was taken (PA-79). An effect event so the
+    // session effect does not re-run (and rejoin) when the language changes.
+    const showNotice = useEffectEvent((code: string) => {
+        if (code === 'external_conflict') setErrorMessage(t('preview.collabExternalConflict'));
+    });
 
     // `status` / `isReady` mirror flags owned by the CollabSession, so they are
     // read through useSyncExternalStore instead of being copied into state.
@@ -482,6 +488,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             }),
             session.on('status', notifySessionStateChange),
             session.on('error', (message) => setErrorMessage(message)),
+            session.on('notice', showNotice),
             session.on('peers', (count) => {
                 onPeerCountChangeRef.current?.(count);
                 updateRemoteCursorStyles();

@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133 を直して本文から消した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,8 +31,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 40 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 123 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 102 | 小さな不具合 |
+| medium | 122 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 103 | 小さな不具合 |
 
 severity の基準:
 
@@ -511,7 +511,7 @@ apiClient のレスポンスインターセプタはすべての失敗を ApiErr
 **再検証 (2026-09-26)**: 同名での再アップロードは普通の操作で、上書き/スキップの選択が一度も出ない。失敗も PA-196 で見えなくなるので、更新できたと思い込む経路になる。high に上げた。取り消しも `err.name === 'AbortError'` (211 行) で見ており、ApiError の name は 'ApiError'・kind は 'canceled' なので、cancelJob が立てた cancelled を error で上書きする。
 
 
-## medium (123 件)
+## medium (122 件)
 
 ### PA-42. 移動・リネームが元の親ディレクトリの書き込み権限と sticky bit を確認しない
 
@@ -724,12 +724,6 @@ GoogleDriveBackend::truncate は、キャッシュが無ければ空ファイル
 場所: [object_storage_backend.rs:481](../../../../apps/backend-rs/src/storage/object_storage_backend.rs#L481)
 
 import_file は lookup で重複を確認してから、ファイル全体のコピーと save_inode を経て最後に link_child する。この間に同名のインポートが先に link すると、link_child は 'already exists' で失敗する。
-
-### PA-79. 外部からの書き込みを取り込むとき、共同編集の未保存の変更が巻き戻る (マージされていない)
-
-場所: [editor_collab.rs:448](../../../../apps/backend-rs/src/api/editor_collab.rs#L448)
-
-sync_disk_content は共通祖先にあたる saved_text を持っているのに使わない。current から disk への 1 区間のスプライスで、ライブの doc をディスクの内容に置き換えているだけである。
 
 ### PA-80. WOPI に更新競合の検出が無く、Collabora の保存が他の経路からの変更を黙って上書きする
 
@@ -1314,7 +1308,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (102 件)
+## low (103 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -1420,6 +1414,7 @@ rag_event_worker.rs:188 は、拡張子が変わる rename を rag_index に回�
 | PA-304 | [architecture.md:45](../../../../docs/architecture.md#L45) | 利用者向け文書の細部の古い記述 (まとめ): 実在しない既定値・キュー名・ディレクトリ、実装と違うビューア説明、件数や状態のずれ |
 | PA-309 | [rag_search.rs:1373](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1373) | 人物名を含む写真検索のクエリは、`person=` / `face=<key>` の行を足した文字列だけで埋め込まれる (`rag_search_photo_files`、211 行)。索引側にその文字列を含むユニットは無いのでベクトルを揺らすだけで、元のクエリだけの検索も無くなる。以前は「既知だったもの」に置いていた (image-search-architecture-2026-09-20.md の 4-5) |
 | PA-315 | [TextEditor.tsx:695](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L695) | HTML プレビューは、閲覧者が自分で置いた HTML (他人から受け取ったものをアップロードした場合など) なら、閲覧者のファイルを `../` の参照で埋め込み、作者のスクリプトがそれをフレーム自身の移動 (`location` / `meta refresh`) やクリックさせたポップアップの URL に載せて外へ出せる。PA-38 の修正 (作者からも見えるものだけを解決し、srcDoc の CSP でネットワークを閉じる) は、作者と閲覧者が同じときと、CSP では止められない移動を塞がない。2026-09-29 に PA-38 を直したときに残った分 |
+| PA-316 | [CollaborativeMonacoEditor.tsx:390](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx#L390) | 共同編集のセッションに繋がる前に利用者が打った下書きは、接続したときに Y.Text を丸ごと置き換える (`tryBindEditor`)。その間に他の参加者が保存していない編集をしていれば、それが消える。下書きを「開いたときの本文との差」として当てる 3-way の合流 (PA-79 で入れたサーバーの `text_merge` と同じ考え方) が要る。2026-09-29 に PA-107 を直したときに残した分 |
 ---
 
 ## 既知だったもの (本文には載せていない)

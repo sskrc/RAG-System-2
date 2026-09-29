@@ -131,12 +131,19 @@ interface CollabServerError {
     message?: string;
 }
 
+/** Something to tell the user, by code; the wording is the client's (PA-79). */
+interface CollabServerNotice {
+    type: 'notice';
+    code: string;
+}
+
 type CollabServerMessage =
     | CollabServerSnapshot
     | CollabServerDocUpdate
     | CollabServerAwarenessUpdate
     | CollabServerSaved
-    | CollabServerError;
+    | CollabServerError
+    | CollabServerNotice;
 
 interface CollabSessionEventMap {
     content: { content: string; source: CollabContentSource };
@@ -145,6 +152,8 @@ interface CollabSessionEventMap {
     saved: string;
     peers: number;
     error: string;
+    /** `external_conflict`: see editor_collab.rs `CollabBroadcastEvent::Notice`. */
+    notice: string;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -441,6 +450,9 @@ export class CollabSession {
                 break;
             case 'error':
                 this.emit('error', message.message || 'Collaborative editor error');
+                break;
+            case 'notice':
+                this.emit('notice', message.code);
                 break;
             default:
                 break;

@@ -24,6 +24,8 @@ use yrs::{
     Transact, Update,
 };
 
+mod text_merge;
+
 const COLLAB_TEXT_NAME: &str = "monaco";
 const ACTIVE_AWARENESS_TTL_MS: u64 = 30_000;
 /// How long an empty session is kept alive so that page reloads, view-mode
@@ -45,6 +47,12 @@ pub enum CollabBroadcastEvent {
     /// write). Clients use this to refresh their dirty indicator.
     Saved {
         content: String,
+    },
+    /// Something the participants should be told, by code (the client has
+    /// the wording). `external_conflict`: an external write changed lines
+    /// someone had unsaved edits on, and the file's version was taken (PA-79).
+    Notice {
+        code: &'static str,
     },
 }
 
@@ -616,16 +624,25 @@ impl CollabSession {
             inner.bom = bom;
 
             let current = inner.current_text();
-            inner.saved_text = disk_content.clone();
+            let base = std::mem::replace(&mut inner.saved_text, disk_content.clone());
             if current == disk_content {
-                None
+                (None, false)
+            } else if current == base {
+                // Nothing unsaved: the document becomes the file. Spliced as a
+                // CRDT edit so that peers keep their cursors and undo history.
+                (Some(Self::splice_document(&inner, &current, &disk_content)), false)
             } else {
-                // Genuine external modification: splice the difference into
-                // the live document as a regular CRDT edit so that peers keep
-                // their cursors, undo history and any concurrent edits.
-                Some(Self::splice_document(&inner, &current, &disk_content))
+                // Unsaved edits and an external write (PA-79). Used to be the
+                // splice above, which rolled every unsaved edit back. The
+                // file's changes go in as edits of their own instead; only
+                // where both sides changed the same lines does the file win.
+                match text_merge::merge(&base, &current, &disk_content) {
+                    Some(merge) => (Self::apply_edits(&inner, &merge.edits), merge.conflicted),
+                    None => (Some(Self::splice_document(&inner, &current, &disk_content)), true),
+                }
             }
         };
+        let (update, conflicted) = update;
 
         if let Some(update) = update {
             let _ = self.event_tx.send(CollabBroadcastEvent::DocUpdate {
@@ -633,9 +650,40 @@ impl CollabSession {
                 updates: vec![update],
             });
         }
+        if conflicted {
+            let _ = self.event_tx.send(CollabBroadcastEvent::Notice {
+                code: "external_conflict",
+            });
+        }
         let _ = self.event_tx.send(CollabBroadcastEvent::Saved {
             content: disk_content,
         });
+    }
+
+    /// `edits` (ascending, in UTF-8 bytes of the current text) in one
+    /// transaction, back to front so earlier offsets stay valid.
+    fn apply_edits(inner: &CollabSessionInner, edits: &[text_merge::Edit]) -> Option<String> {
+        if edits.is_empty() {
+            return None;
+        }
+        let text = inner.doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        let state_before = inner.doc.transact().state_vector();
+        {
+            let mut txn = inner.doc.transact_mut();
+            for edit in edits.iter().rev() {
+                if edit.len > 0 {
+                    text.remove_range(&mut txn, edit.start as u32, edit.len as u32);
+                }
+                if !edit.insert.is_empty() {
+                    text.insert(&mut txn, edit.start as u32, &edit.insert);
+                }
+            }
+        }
+        let update = inner
+            .doc
+            .transact()
+            .encode_state_as_update_v1(&state_before);
+        Some(base64::engine::general_purpose::STANDARD.encode(update))
     }
 
     fn splice_document(inner: &CollabSessionInner, current: &str, target: &str) -> String {
@@ -799,6 +847,9 @@ fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
         }
         CollabBroadcastEvent::Saved { content } => {
             serde_json::json!({ "type": "saved", "content": content })
+        }
+        CollabBroadcastEvent::Notice { code } => {
+            serde_json::json!({ "type": "notice", "code": code })
         }
     }
 }
@@ -1265,6 +1316,39 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(120)).await;
         assert!(manager.existing_session("never-joined").await.is_none());
         assert!(manager.existing_session("joined").await.is_some());
+    }
+
+    /// PA-79: an external write while someone has unsaved edits keeps those
+    /// edits where the write did not touch them, and says so where it did.
+    #[tokio::test]
+    async fn an_external_write_merges_with_unsaved_edits() {
+        let session = CollabSession::new(EditorText::from_file("one\ntwo\nthree\nfour\nfive\n"));
+        let (_snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+        {
+            // An unsaved edit on the first line, as a participant would make it.
+            let inner = session.inner.lock().await;
+            let text = inner.doc.get_or_insert_text(COLLAB_TEXT_NAME);
+            let mut txn = inner.doc.transact_mut();
+            text.remove_range(&mut txn, 0, 3);
+            text.insert(&mut txn, 0, "ONE");
+        }
+        session
+            .sync_disk_content(EditorText::from_file("one\ntwo\nthree\nfour\nFIVE\n"))
+            .await;
+        assert_eq!(session.inner.lock().await.current_text(), "ONE\ntwo\nthree\nfour\nFIVE\n");
+        assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::DocUpdate { .. })));
+        assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::Saved { .. })));
+        assert!(rx.try_recv().is_err(), "no conflict to report");
+        assert!(session.inner.lock().await.is_dirty(), "the unsaved edit is still unsaved");
+
+        // The file now changes the line the edit is on: the file wins, and the
+        // participants hear about it.
+        session
+            .sync_disk_content(EditorText::from_file("uno\ntwo\nthree\nfour\nFIVE\n"))
+            .await;
+        assert_eq!(session.inner.lock().await.current_text(), "uno\ntwo\nthree\nfour\nFIVE\n");
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(events.iter().any(|e| matches!(e, CollabBroadcastEvent::Notice { code: "external_conflict" })));
     }
 
     /// A returning client tells a reconnect (same session, merge) from a new

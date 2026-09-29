@@ -285,6 +285,7 @@
         "collabConnecting": "Connecting…",
         "collabReconnecting": "Reconnecting…",
         "collabUnavailable": "This file cannot be edited collaboratively, so you are editing it on your own (saving works as usual)",
+        "collabExternalConflict": "The file was changed outside the editor. Where it overlapped your unsaved edits, the file’s version was kept",
         "collabBindRefused": "This document cannot be edited collaboratively without corrupting it, so it is open read-only",
         "media": {
             "previewBadge": "Preview",
