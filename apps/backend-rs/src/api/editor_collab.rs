@@ -96,11 +96,94 @@ struct StoredAwareness {
     last_seen_ms: u64,
 }
 
+/// A file's text the way Monaco's buffer holds it, and what that took away
+/// (PA-186).
+///
+/// y-monaco maps Monaco offsets onto the Y.Text one to one. Monaco strips a
+/// leading BOM and, when a file mixes line endings, rewrites all of them to the
+/// majority one. A Y.Text holding the raw file then differs from the model by
+/// one character per BOM and per odd line ending, and every edit lands that far
+/// off in the saved document while the screen shows it in the right place.
+/// Doing the same here, before the text becomes the Y.Doc, makes the two equal.
+///
+/// The rule is Monaco's (`PieceTreeTextBufferFactory._getEOL` / `create`):
+/// more than half of the breaks CR-based → CRLF, otherwise LF, a lone CR
+/// counting as a break. `editorTextNormalization.json` holds the cases, and a
+/// test on each side (here and against Monaco itself) reads it.
+#[derive(Debug, Clone, PartialEq)]
+struct EditorText {
+    text: String,
+    /// The file had a UTF-8 BOM; it goes back in front on save.
+    bom: bool,
+}
+
+impl EditorText {
+    fn from_file(raw: &str) -> Self {
+        let (body, bom) = match raw.strip_prefix('\u{feff}') {
+            Some(rest) => (rest, true),
+            None => (raw, false),
+        };
+        Self {
+            text: normalize_line_endings(body),
+            bom,
+        }
+    }
+
+    /// What goes back to disk.
+    fn file_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.text.len() + 3);
+        if self.bom {
+            out.extend_from_slice("\u{feff}".as_bytes());
+        }
+        out.extend_from_slice(self.text.as_bytes());
+        out
+    }
+}
+
+/// Every line break as the majority kind, the way Monaco builds its buffer.
+fn normalize_line_endings(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let (mut cr, mut lf, mut crlf) = (0usize, 0usize, 0usize);
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
+                crlf += 1;
+                i += 1;
+            }
+            b'\r' => cr += 1,
+            b'\n' => lf += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    let total = cr + lf + crlf;
+    let use_crlf = (cr + crlf) * 2 > total;
+    let already_uniform = if use_crlf { cr == 0 && lf == 0 } else { cr == 0 && crlf == 0 };
+    if total == 0 || already_uniform {
+        return text.to_string();
+    }
+    let eol = if use_crlf { "\r\n" } else { "\n" };
+    let mut out = String::with_capacity(text.len() + if use_crlf { lf + cr } else { 0 });
+    let mut rest = text;
+    while let Some(pos) = rest.find(['\r', '\n']) {
+        out.push_str(&rest[..pos]);
+        out.push_str(eol);
+        let skip = if rest[pos..].starts_with("\r\n") { 2 } else { 1 };
+        rest = &rest[pos + skip..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[derive(Debug)]
 struct CollabSessionInner {
     doc: Doc,
-    /// Content that matches what is currently stored on disk.
+    /// Content that matches what is currently stored on disk, normalized
+    /// (see [`EditorText`]).
     saved_text: String,
+    /// Whether the file on disk starts with a BOM.
+    bom: bool,
     awareness_updates: HashMap<String, StoredAwareness>,
     active_clients: HashMap<String, usize>,
     /// Bumped on every connect/disconnect; used to invalidate scheduled
@@ -138,7 +221,7 @@ impl CollabManager {
         Self::default()
     }
 
-    async fn load_text_content(state: &Arc<ApiState>, file_uuid: &str) -> Result<String, String> {
+    async fn load_text_content(state: &Arc<ApiState>, file_uuid: &str) -> Result<EditorText, String> {
         let inode = match state.metadata.get_inode_by_uuid(file_uuid) {
             Ok(Some(inode)) => inode,
             Ok(None) => return Err("File not found".to_string()),
@@ -162,7 +245,7 @@ impl CollabManager {
             return Err("Collaboration is only available for text files".to_string());
         }
 
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        Ok(EditorText::from_file(&String::from_utf8_lossy(&bytes)))
     }
 
     async fn ensure_session(
@@ -207,11 +290,15 @@ impl CollabManager {
         self.sessions.read().await.get(file_uuid).cloned()
     }
 
-    /// Returns the live collaborative content when a session exists.
-    pub async fn live_content(&self, file_uuid: &str) -> Option<String> {
+    /// The live collaborative content, as the editor holds it and as it goes
+    /// back to disk, when a session exists.
+    async fn live_document(&self, file_uuid: &str) -> Option<EditorText> {
         let session = self.existing_session(file_uuid).await?;
         let inner = session.inner.lock().await;
-        Some(inner.current_text())
+        Some(EditorText {
+            text: inner.current_text(),
+            bom: inner.bom,
+        })
     }
 
     /// Marks the current session content as persisted to disk.
@@ -270,12 +357,12 @@ impl CollabManager {
 }
 
 impl CollabSession {
-    fn new(base_content: String) -> Self {
+    fn new(base: EditorText) -> Self {
         let doc = Doc::new();
         {
             let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
             let mut txn = doc.transact_mut();
-            text.insert(&mut txn, 0, &base_content);
+            text.insert(&mut txn, 0, &base.text);
         }
         let (event_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         Self {
@@ -283,7 +370,8 @@ impl CollabSession {
             event_tx,
             inner: Mutex::new(CollabSessionInner {
                 doc,
-                saved_text: base_content,
+                saved_text: base.text,
+                bom: base.bom,
                 awareness_updates: HashMap::new(),
                 active_clients: HashMap::new(),
                 generation: 0,
@@ -439,13 +527,21 @@ impl CollabSession {
         let _ = self.event_tx.send(CollabBroadcastEvent::Saved { content });
     }
 
-    async fn sync_disk_content(&self, disk_content: String) {
+    async fn sync_disk_content(&self, disk: EditorText) {
+        let EditorText {
+            text: disk_content,
+            bom,
+        } = disk;
         let update = {
             let mut inner = self.inner.lock().await;
-            if inner.saved_text == disk_content {
+            // Compared normalized: the raw file of a mixed-line-ending or BOM
+            // file never equals the session, and treating every save's echo as
+            // an external write would splice the whole document.
+            if inner.saved_text == disk_content && inner.bom == bom {
                 // Echo of a save that originated from this session.
                 return;
             }
+            inner.bom = bom;
 
             let current = inner.current_text();
             inner.saved_text = disk_content.clone();
@@ -804,10 +900,14 @@ pub async fn save_document(
 
     // Prefer the live collaborative document (the merged view of all
     // participants) over whatever content a single client believes it has.
-    let content = match state.editor_collab.live_content(&file_uuid).await {
+    // It is held normalized, so the BOM goes back in front here (PA-186).
+    let document = match state.editor_collab.live_document(&file_uuid).await {
         Some(live) => live,
         None => match payload.content {
-            Some(content) => content,
+            Some(content) => EditorText {
+                text: content,
+                bom: false,
+            },
             None => {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -817,10 +917,11 @@ pub async fn save_document(
             }
         },
     };
+    let content = document.text.clone();
 
     let updated_inode = match state
         .metadata
-        .replace_file_contents(inode.id, content.as_bytes())
+        .replace_file_contents(inode.id, &document.file_bytes())
     {
         Ok(updated) => updated,
         Err(err) => {
@@ -925,16 +1026,60 @@ mod tests {
         assert_eq!(&bytes[pos..pos + 4], b"null");
     }
 
+    /// The cases both sides test: here against `EditorText`, and in
+    /// `editorTextNormalization.test.ts` against Monaco's own buffer builder.
+    const NORMALIZATION_CASES: &str = include_str!(
+        "../../../frontend-web/src/components/FileExplorer/Viewers/Code/__tests__/editorTextNormalization.json"
+    );
+
+    /// PA-186: the Y.Text has to equal what Monaco makes of the file, or every
+    /// edit lands in the saved document where the screen does not show it.
+    #[test]
+    fn a_file_is_normalized_the_way_monaco_builds_its_buffer() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(NORMALIZATION_CASES).unwrap();
+        assert!(cases.len() >= 10);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let got = EditorText::from_file(case["raw"].as_str().unwrap());
+            assert_eq!(got.text, case["text"].as_str().unwrap(), "{name}");
+            assert_eq!(got.bom, case["bom"].as_bool().unwrap(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_saved_document_gets_its_bom_back_and_keeps_one_kind_of_line_ending() {
+        let document = EditorText::from_file("\u{feff}L1\r\nL2\nL3\r\nL4\r\n");
+        assert_eq!(document.file_bytes(), "\u{feff}L1\r\nL2\r\nL3\r\nL4\r\n".as_bytes());
+        assert_eq!(EditorText::from_file("plain\n").file_bytes(), b"plain\n");
+    }
+
+    /// The echo of our own save reads the file back raw. Compared unnormalized
+    /// it never matches a BOM / mixed file, and the whole document would be
+    /// spliced as if someone else had written it.
+    #[tokio::test]
+    async fn the_echo_of_a_save_is_recognized_for_a_bom_file() {
+        let raw = "\u{feff}a\r\nb\n";
+        let session = CollabSession::new(EditorText::from_file(raw));
+        let (_snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+        session.sync_disk_content(EditorText::from_file(raw)).await;
+        assert!(rx.try_recv().is_err(), "an echo broadcasts nothing");
+
+        // A real external write is still taken in.
+        session.sync_disk_content(EditorText::from_file("\u{feff}a\nb\nc\n")).await;
+        assert_eq!(session.inner.lock().await.current_text(), "a\nb\nc\n");
+        assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::DocUpdate { .. })));
+    }
+
     /// A returning client tells a reconnect (same session, merge) from a new
     /// session built from the file (different items, must not merge) by this.
     #[tokio::test]
     async fn a_session_keeps_its_id_and_a_new_one_gets_another() {
-        let first = CollabSession::new("hello".to_string());
+        let first = CollabSession::new(EditorText::from_file("hello"));
         let (a, _rx) = first.connect_and_snapshot("c1").await;
         let (b, _rx2) = first.connect_and_snapshot("c2").await;
         assert_eq!(a.session_id, b.session_id);
         assert_eq!(first.resnapshot("c1").await.session_id, a.session_id);
-        let rebuilt = CollabSession::new("hello".to_string());
+        let rebuilt = CollabSession::new(EditorText::from_file("hello"));
         let (c, _rx3) = rebuilt.connect_and_snapshot("c1").await;
         assert_ne!(c.session_id, a.session_id);
         assert_eq!(snapshot_json(&c)["session_id"], c.session_id);
@@ -942,7 +1087,7 @@ mod tests {
 
     #[tokio::test]
     async fn session_roundtrip_and_dirty_tracking() {
-        let session = CollabSession::new("hello".to_string());
+        let session = CollabSession::new(EditorText::from_file("hello"));
         let (snapshot, _rx) = session.connect_and_snapshot("c1").await;
         assert!(!snapshot.dirty);
 
@@ -983,7 +1128,7 @@ mod tests {
 
         // External change merges as a splice instead of resetting the doc.
         session
-            .sync_disk_content("hello brave world".to_string())
+            .sync_disk_content(EditorText::from_file("hello brave world"))
             .await;
         {
             let inner = session.inner.lock().await;

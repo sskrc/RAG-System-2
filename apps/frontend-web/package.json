@@ -57,6 +57,7 @@
     "mediainfo.js": "^0.3.7",
     "mermaid": "^11.16.1",
     "midi-file": "^1.2.4",
+    "monaco-editor": "0.55.1",
     "mpegts.js": "^1.8.0",
     "occt-import-js": "^0.0.23",
     "opensheetmusicdisplay": "^1.9.7",

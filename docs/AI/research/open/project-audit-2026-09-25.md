@@ -20,6 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
+同日、共同編集の PA-186 (critical) を直して本文から消した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -28,7 +29,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 1 | 共同編集で BOM 付き・改行混在のテキストを保存すると打った文字が別の位置に入る (PA-186) |
+| critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 43 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 127 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 103 | 小さな不具合 |
@@ -145,18 +146,9 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 ---
 
-## critical (1 件)
+## critical (0 件)
 
-### PA-186. UTF-8 BOM 付き・改行コード混在のテキストを共同編集すると、打った文字が保存される文書の別の位置に入る (画面は正しく見えるので気づけない)
-
-場所: [CollaborativeMonacoEditor.tsx:389](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx#L389)
-
-共同編集は y-monaco の MonacoBinding で Y.Text と Monaco のモデルをオフセットで対応させている。サーバーの Y.Text はディスクの生テキスト (String::from_utf8_lossy) なので、先頭の U+FEFF (BOM) も CRLF/LF の混在もそのまま入っている。一方 Monaco のテキストバッファは作成時に先頭 BOM を剥がし (getValue は BOM を含めない)、改行を多数派の 1 種類に正規化する。y-monaco は model.onDidChangeContent の change.rangeOffset をそのまま ytext.delete/insert に使い、逆方向も ytext の index を model.getPositionAt に渡すので、BOM があれば全域で 1 文字、改行混在なら不一致の改行の数だけ位置がずれる。tryBindEditor は setEOL を呼ぶだけで、両者の文字列を揃える処理がない (MonacoBinding のコンストラクタが model.setValue(ytext) を呼んでも Monaco が同じ正規化をかけるので一致しない)。
-
-**起きること**: Windows のメモ帳 (2019 年以前の既定)・Visual Studio・PowerShell で作られた BOM 付きファイルを書き込み権のあるユーザーがプレビューで開き、単語の末尾に 1 文字足して保存する。画面上は正しく入っているが、保存されたファイルでは 1 文字手前に入る (Backspace なら 1 文字手前が消える)。改行混在のファイル (例: L1\r\nL2\nL3\r\nL4\r\n) で L4 の後ろに打つと、ディスクには L4\rX\n と \r と \n の間に文字が入る。ユーザーのエディタは Monaco のモデルを表示し続けるので、開き直すまで破損に気づけない。他の参加者に配られる更新も同じずれ方をする。
-
-**補足**: 本物の monaco 0.55.1・y-monaco 0.1.6・yjs 13.6.31 を node で動かして再現した。BOM 付きなら打った文字が保存内容では 1 文字前に入り、改行混在なら `\r` と `\n` の間に入る。CRLF だけのファイル (BOM なし) はずれない。手でも確かめた: y-monaco の setValue でモデルが BOM を外して改行を揃えたあと、モデル上の rangeOffset をそのまま Y.Text に当てている。
-
+(2026-09-29 に PA-186 を直したので、今は無い。)
 
 ## high (43 件)
 

@@ -1,0 +1,15 @@
+[
+  { "name": "plain LF", "raw": "a\nb\n", "text": "a\nb\n", "bom": false },
+  { "name": "UTF-8 BOM", "raw": "﻿hello\n", "text": "hello\n", "bom": true },
+  { "name": "CRLF only", "raw": "a\r\nb\r\n", "text": "a\r\nb\r\n", "bom": false },
+  { "name": "mixed, LF majority", "raw": "L1\r\nL2\nL3\nL4\n", "text": "L1\nL2\nL3\nL4\n", "bom": false },
+  { "name": "mixed, CRLF majority (the audit's example)", "raw": "L1\r\nL2\nL3\r\nL4\r\n", "text": "L1\r\nL2\r\nL3\r\nL4\r\n", "bom": false },
+  { "name": "a tie goes to LF", "raw": "a\r\nb\n", "text": "a\nb\n", "bom": false },
+  { "name": "a lone CR is a line break", "raw": "a\rb\rc\n", "text": "a\r\nb\r\nc\r\n", "bom": false },
+  { "name": "BOM and mixed", "raw": "﻿x\r\ny\nz\n", "text": "x\ny\nz\n", "bom": true },
+  { "name": "one line, no break", "raw": "single", "text": "single", "bom": false },
+  { "name": "non-ASCII, a tie", "raw": "日本語\r\nテキスト\n", "text": "日本語\nテキスト\n", "bom": false },
+  { "name": "empty", "raw": "", "text": "", "bom": false },
+  { "name": "only a BOM", "raw": "﻿", "text": "", "bom": true },
+  { "name": "a BOM that is not at the start stays", "raw": "a﻿b\n", "text": "a﻿b\n", "bom": false }
+]

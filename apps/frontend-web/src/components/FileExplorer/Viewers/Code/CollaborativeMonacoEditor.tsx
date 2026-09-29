@@ -166,26 +166,11 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         () => colorFromId(`${fileUuid}:${user?.uid ?? 'guest'}`),
         [fileUuid, user?.uid]
     );
-    const editorOptions = useMemo(() => ({
-        readOnly,
-        fontSize,
-        minimap: { enabled: true },
-        scrollBeyondLastLine: false,
-        smoothScrolling: false,
-        automaticLayout: true,
-        fontFamily: 'var(--font-mono)',
-        padding: { top: 16, bottom: 16 },
-        fixedOverflowWidgets: true,
-        scrollbar: {
-            vertical: 'hidden' as const,
-            horizontal: 'hidden' as const,
-            useShadows: false,
-            alwaysConsumeMouseWheel: true,
-            verticalScrollbarSize: 0,
-            horizontalScrollbarSize: 0,
-            ignoreHorizontalScrollbarInContentHeight: true,
-        },
-    }), [readOnly, fontSize]);
+    // The file whose binding was refused (PA-186, tryBindEditor). Keyed by file
+    // so that opening another one starts clean. Read through the session-state
+    // store below, like `status` / `isReady`, because tryBindEditor also runs
+    // from the session effect.
+    const bindRefusedRef = useRef<string | null>(null);
 
     const sessionRef = useRef<CollabSession | null>(null);
     const editorRef = useRef<MonacoEditorInstance | null>(null);
@@ -228,6 +213,28 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     const getReadySnapshot = useCallback(() => sessionRef.current?.isReady() ?? false, []);
     const status = useSyncExternalStore(subscribeToSessionState, getStatusSnapshot);
     const isReady = useSyncExternalStore(subscribeToSessionState, getReadySnapshot);
+    const getBindRefusedSnapshot = useCallback(() => bindRefusedRef.current === fileUuid, [fileUuid]);
+    const bindRefused = useSyncExternalStore(subscribeToSessionState, getBindRefusedSnapshot);
+    const editorOptions = useMemo(() => ({
+        readOnly: readOnly || bindRefused,
+        fontSize,
+        minimap: { enabled: true },
+        scrollBeyondLastLine: false,
+        smoothScrolling: false,
+        automaticLayout: true,
+        fontFamily: 'var(--font-mono)',
+        padding: { top: 16, bottom: 16 },
+        fixedOverflowWidgets: true,
+        scrollbar: {
+            vertical: 'hidden' as const,
+            horizontal: 'hidden' as const,
+            useShadows: false,
+            alwaysConsumeMouseWheel: true,
+            verticalScrollbarSize: 0,
+            horizontalScrollbarSize: 0,
+            ignoreHorizontalScrollbarInContentHeight: true,
+        },
+    }), [readOnly, bindRefused, fontSize]);
 
     const emitChange = useCallback((content: string, source: TextChangeSource) => {
         const session = sessionRef.current;
@@ -380,7 +387,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     }, [captureEditorCursor]);
 
     const tryBindEditor = useCallback(() => {
-        if (bindingRef.current) return;
+        if (bindingRef.current || bindRefusedRef.current === fileUuid) return;
         const session = sessionRef.current;
         const editor = editorRef.current;
         const monaco = monacoRef.current;
@@ -412,6 +419,18 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             new Set([editor]) as unknown as MonacoBindingEditors,
             session.awareness
         );
+        // PA-186: y-monaco maps offsets one to one, so the model and the Y.Text
+        // must hold the same string. Monaco strips a BOM and unifies line
+        // endings; the server does the same before the text becomes the Y.Doc
+        // (editor_collab.rs `EditorText`). If they still differ, every keystroke
+        // would land somewhere else in the saved document than on screen, so
+        // the binding is refused and the editor stays read-only.
+        if (model.getValue() !== session.text.toString()) {
+            binding.destroy();
+            bindRefusedRef.current = fileUuid;
+            notifySessionStateChange();
+            return;
+        }
         bindingRef.current = binding;
         session.undoManager.addTrackedOrigin(binding);
 
@@ -439,7 +458,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         if (cursor) restoreEditorCursor(cursor);
 
         updateRemoteCursorStyles();
-    }, [restoreEditorCursor, setLocalUserState, updateRemoteCursorStyles]);
+    }, [fileUuid, notifySessionStateChange, restoreEditorCursor, setLocalUserState, updateRemoteCursorStyles]);
 
     useEffect(() => {
         if (readOnly) return undefined;
@@ -536,7 +555,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 onChange={handleEditorChange}
                 options={editorOptions}
             />
-            {(statusLabel || errorMessage) && (
+            {(statusLabel || errorMessage || bindRefused) && (
                 <div style={{
                     position: 'absolute',
                     right: 14,
@@ -557,6 +576,18 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                         that family has no warning or danger member, and
                         inventing the two reds by hand is what this pass is
                         removing. */}
+                    {bindRefused && (
+                        <div style={{
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-1)',
+                            background: 'var(--panel-strong)',
+                            border: '1px solid var(--warning-border)',
+                            color: 'var(--warning)',
+                            fontSize: 'var(--text-2)',
+                        }}>
+                            {t('preview.collabBindRefused')}
+                        </div>
+                    )}
                     {statusLabel && (
                         <div style={{
                             padding: 'var(--space-3) var(--space-4)',

@@ -286,6 +286,7 @@
         "classicView": "従来",
         "collabConnecting": "接続中…",
         "collabReconnecting": "再接続中…",
+        "collabBindRefused": "この文書は共同編集で正しく扱えないため、読み取り専用で開いています",
         "media": {
             "previewBadge": "プレビュー",
             "previewBadgeTooltip": "画質を落としたプレビューです",
