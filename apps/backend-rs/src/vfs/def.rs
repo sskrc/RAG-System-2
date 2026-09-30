@@ -163,21 +163,15 @@ impl VirtualFS {
     }
 
     pub fn update_content_metadata(&self, ino: u64, size: Option<u64>) -> Result<(), i32> {
-        let inode_arc = self
-            .metadata
-            .get_inode(ino)
-            .map_err(|_| libc::EIO)?
-            .ok_or(libc::ENOENT)?;
-        let mut inode = (*inode_arc).clone();
-        if let Some(size) = size {
-            inode.size = size;
+        // Size, mtime and ctime only: this runs for every write, and the
+        // whole row written back from a copy read just before undid a chmod
+        // or an ACL change made in between (PA-86).
+        let update = crate::common::metadata::InodeUpdate::content_written(size, SystemTime::now());
+        match self.metadata.update_inode(ino, &update) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(libc::ENOENT),
+            Err(_) => Err(libc::EIO),
         }
-        let now = SystemTime::now();
-        inode.mtime = now;
-        inode.ctime = now;
-        self.metadata
-            .save_inode(Arc::new(inode))
-            .map_err(|_| libc::EIO)
     }
 
     /// Audit a state-changing operation (create / unlink / rename / write /
@@ -1240,6 +1234,34 @@ mod tests {
         assert_eq!(vfs.handle_inline_pattern(99, 11), None);
         // ... including for an inode that does not exist at all.
         assert_eq!(vfs.handle_inline_pattern(99, 4242), None);
+    }
+
+    /// PA-86: the attribute writes change their own columns and leave the
+    /// rest — here an ACL and an xattr another writer set — as it is.
+    #[test]
+    fn attribute_writes_keep_the_other_columns() {
+        let (mut vfs, _temp) = create_test_vfs();
+        let mut file = VirtualFS::new_inode(
+            14, "kept.txt".to_string(), None, FileKind::File, ROOT_INODE,
+            0, 0, 1000, 1000, 0o644, 0, None,
+            crate::common::inode::StorageMode::Object,
+        );
+        file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
+        file.xattrs.insert("user.tag".to_string(), b"x".to_vec());
+        vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, "kept.txt").unwrap();
+
+        vfs.chmod(14, 0o600);
+        vfs.chown(14, None, Some(7));
+        let when = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        vfs.utimens(14, None, Some(fuser::TimeOrNow::SpecificTime(when)));
+        vfs.update_content_metadata(14, Some(9)).unwrap();
+
+        let inode = vfs.metadata.get_inode(14).unwrap().unwrap();
+        assert_eq!((inode.mode, inode.owner_uid, inode.owner_gid, inode.size), (0o600, 1000, 7, 9));
+        assert!(inode.mtime > when, "the content write moved mtime on");
+        assert_eq!(inode.acl.entries["1001"], vec![Permission::Read]);
+        assert_eq!(inode.xattrs["user.tag"], b"x");
+        assert_eq!(vfs.update_content_metadata(999, Some(1)), Err(libc::ENOENT));
     }
 
     /// PA-128: a read-only handle opened while the file was inline reads

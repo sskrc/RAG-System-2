@@ -552,6 +552,97 @@ impl SqliteMetadataStore {
         Ok(())
     }
 
+    /// `update_inode`'s writes, inside the caller's transaction.
+    fn update_inode_in(
+        tx: &rusqlite::Transaction<'_>,
+        ino: u64,
+        update: &crate::common::metadata::InodeUpdate,
+    ) -> Result<bool, BoxError> {
+        use rusqlite::types::Value;
+        let current_size: Option<i64> = tx
+            .query_row("SELECT size FROM inodes WHERE ino = ?1", params![ino as i64], |row| row.get(0))
+            .optional()?;
+        let Some(current_size) = current_size else {
+            return Ok(false);
+        };
+
+        let mut columns: Vec<&str> = Vec::new();
+        let mut values: Vec<Value> = Vec::new();
+        if let Some(content) = &update.content {
+            // The blob row must exist before the inode can reference it.
+            if let Some(blob_id) = &content.file_uuid {
+                tx.execute(
+                    "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)",
+                    params![blob_id, update.size.map_or(current_size, |size| size as i64), now_secs()],
+                )?;
+            }
+            columns.push("blob_id");
+            values.push(content.file_uuid.clone().map_or(Value::Null, Value::Text));
+            columns.push("inline_data");
+            values.push(content.inline_pattern.map_or(Value::Null, |pattern| Value::Blob(vec![pattern])));
+        }
+        let integer = Value::Integer;
+        let mut set = |column: &'static str, value: Option<Value>| {
+            if let Some(value) = value {
+                columns.push(column);
+                values.push(value);
+            }
+        };
+        set("size", update.size.map(|size| integer(size as i64)));
+        set("mode", update.mode.map(|mode| integer(mode as i64)));
+        set("uid", update.owner_uid.map(|uid| integer(uid as i64)));
+        set("gid", update.owner_gid.map(|gid| integer(gid as i64)));
+        set("atime_ns", update.atime.map(|t| integer(Self::time_to_int(t))));
+        set("mtime_ns", update.mtime.map(|t| integer(Self::time_to_int(t))));
+        set("ctime_ns", update.ctime.map(|t| integer(Self::time_to_int(t))));
+        set("crtime_ns", update.crtime.map(|t| integer(Self::time_to_int(t))));
+        if let Some(acl) = &update.acl {
+            set("acl_inherit", Some(integer(acl.inherit as i64)));
+            set("acl_inherit_owner", Some(integer(acl.inherit_owner as i64)));
+        }
+        if !columns.is_empty() {
+            let assignments: Vec<String> = columns.iter().map(|column| format!("{column} = ?")).collect();
+            values.push(integer(ino as i64));
+            tx.execute(
+                &format!("UPDATE inodes SET {} WHERE ino = ?", assignments.join(", ")),
+                params_from_iter(values),
+            )?;
+        }
+        if let Some(size) = update.size {
+            tx.execute(
+                "UPDATE blobs SET size = ?1 WHERE blob_id = (SELECT blob_id FROM inodes WHERE ino = ?2)",
+                params![size as i64, ino as i64],
+            )?;
+        }
+        if let Some(acl) = &update.acl {
+            tx.execute("DELETE FROM acls WHERE ino = ?1", params![ino as i64])?;
+            let mut insert = tx.prepare_cached(
+                "INSERT OR IGNORE INTO acls (ino, principal, permission) VALUES (?1, ?2, ?3)",
+            )?;
+            for (principal, permissions) in &acl.entries {
+                for permission in permissions {
+                    insert.execute(params![ino as i64, principal, permission.as_str()])?;
+                }
+            }
+        }
+        if !update.set_xattrs.is_empty() {
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO xattrs (ino, name, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(ino, name) DO UPDATE SET value = excluded.value",
+            )?;
+            for (name, value) in &update.set_xattrs {
+                upsert.execute(params![ino as i64, name, value])?;
+            }
+        }
+        if !update.remove_xattrs.is_empty() {
+            let mut delete = tx.prepare_cached("DELETE FROM xattrs WHERE ino = ?1 AND name = ?2")?;
+            for name in &update.remove_xattrs {
+                delete.execute(params![ino as i64, name])?;
+            }
+        }
+        Ok(true)
+    }
+
     /// `link_child`'s writes, inside the caller's transaction (the name was
     /// checked free by the caller).
     fn link_child_in(
@@ -611,6 +702,16 @@ impl MetadataStore for SqliteMetadataStore {
         Self::save_inode_in(&tx, &inode)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Only the given columns, in one transaction, against the row as it is
+    /// then (PA-86).
+    fn update_inode(&self, ino: u64, update: &crate::common::metadata::InodeUpdate) -> Result<bool, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let found = Self::update_inode_in(&tx, ino, update)?;
+        tx.commit()?;
+        Ok(found)
     }
 
     fn list_nameless_inodes(&self) -> Result<Vec<u64>, BoxError> {
@@ -1523,6 +1624,64 @@ mod tests {
         d.kind = FileKind::Directory;
         d.mode = 0o755;
         d
+    }
+
+    /// PA-86: two changes made from copies read before either lands both
+    /// stay, and each touches only its own columns, ACL rows and xattrs.
+    #[test]
+    fn column_updates_do_not_undo_each_other() {
+        use crate::common::metadata::{InodeContent, InodeUpdate};
+        let store = store();
+        let mut file = create_test_inode(10);
+        file.file_uuid = Some("blob-10".to_string());
+        file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
+        file.xattrs.insert("user.keep".to_string(), b"k".to_vec());
+        file.xattrs.insert("user.drop".to_string(), b"d".to_vec());
+        store.create_linked_inode(Arc::new(file), ROOT_INODE, "a.txt").unwrap();
+
+        // What save_inode of a copy read before the first write did: the
+        // ACL revoked by the first writer came back with the second's size.
+        store
+            .update_inode(10, &InodeUpdate { acl: Some(Acl::default()), ..Default::default() })
+            .unwrap();
+        store.update_inode(10, &InodeUpdate { size: Some(42), ..Default::default() }).unwrap();
+        store.update_inode(10, &InodeUpdate { mode: Some(0o600), owner_gid: Some(7), ..Default::default() }).unwrap();
+        store
+            .update_inode(
+                10,
+                &InodeUpdate {
+                    set_xattrs: vec![("user.new".to_string(), b"n".to_vec())],
+                    remove_xattrs: vec!["user.drop".to_string()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let now = store.get_inode(10).unwrap().unwrap();
+        assert!(now.acl.entries.is_empty(), "the revoked ACL stays revoked");
+        assert_eq!(now.size, 42);
+        assert_eq!((now.mode, now.owner_uid, now.owner_gid), (0o600, 1000, 7));
+        let mut names: Vec<&str> = now.xattrs.keys().map(String::as_str).collect();
+        names.sort();
+        assert_eq!(names, vec!["user.keep", "user.new"]);
+        let blob_size: i64 = store
+            .reader()
+            .query_row("SELECT size FROM blobs WHERE blob_id = 'blob-10'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(blob_size, 42, "the blob row follows the size");
+
+        // New content location: blob in, inline out.
+        store
+            .update_inode(
+                10,
+                &InodeUpdate {
+                    content: Some(InodeContent { file_uuid: Some("blob-11".to_string()), inline_pattern: None }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(store.get_inode(10).unwrap().unwrap().file_uuid.as_deref(), Some("blob-11"));
+        assert!(!store.update_inode(999, &InodeUpdate { size: Some(1), ..Default::default() }).unwrap());
     }
 
     /// PA-95: a file indexed with a failed stage is recorded as `partial`;

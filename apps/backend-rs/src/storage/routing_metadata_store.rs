@@ -639,6 +639,18 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[idx].save_inode(Arc::new(local_inode))
     }
 
+    fn update_inode(
+        &self,
+        ino: u64,
+        update: &crate::common::metadata::InodeUpdate,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(ino) {
+            return Ok(false);
+        }
+        let idx = self.backend_for(ino)?;
+        self.backends[idx].update_inode(self.to_local_ino(ino), update)
+    }
+
     fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let idx = match self.get_backend_index(ino) {
             Some(i) if i < self.backends.len() => i,

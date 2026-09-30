@@ -39,6 +39,13 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.save_inode(inode)
     }
+    fn update_inode(
+        &self,
+        ino: u64,
+        update: &crate::common::metadata::InodeUpdate,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.update_inode(ino, update)
+    }
     fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.remove_inode(ino)
     }

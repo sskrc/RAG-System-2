@@ -1,11 +1,11 @@
 use crate::common::event::FsEvent;
-use crate::common::metadata::MetadataStore;
+use crate::common::metadata::{InodeUpdate, MetadataStore};
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{ReplyAttr, ReplyEntry, Request, TimeOrNow};
 use libc::{EACCES, ENOENT, ENOTDIR, EPERM};
-use std::{sync::Arc, time::SystemTime};
+use std::time::SystemTime;
 
 impl VirtualFS {
     pub fn lookup(
@@ -165,48 +165,42 @@ impl VirtualFS {
         Ok(true)
     }
 
+    // The attribute writes change their own columns only: writing back a
+    // whole inode read before undid what another writer changed meanwhile
+    // (PA-86).
+
     pub fn chmod(&mut self, ino: u64, mode: u32) {
-        if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-            let mut inode = (*inode_arc).clone();
-            inode.mode = mode & 0o7777; // Keep all 12 bits (rwx + special)
-            inode.ctime = SystemTime::now();
-            let _ = self.metadata.save_inode(Arc::new(inode));
-        }
+        let update = InodeUpdate {
+            mode: Some(mode & 0o7777), // Keep all 12 bits (rwx + special)
+            ctime: Some(SystemTime::now()),
+            ..InodeUpdate::default()
+        };
+        let _ = self.metadata.update_inode(ino, &update);
     }
 
     pub fn chown(&mut self, ino: u64, uid: Option<u32>, gid: Option<u32>) {
-        if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-            let mut inode = (*inode_arc).clone();
-            if let Some(u) = uid {
-                inode.owner_uid = u;
-            }
-            if let Some(g) = gid {
-                inode.owner_gid = g;
-            }
-            inode.ctime = SystemTime::now();
-            let _ = self.metadata.save_inode(Arc::new(inode));
-        }
+        let update = InodeUpdate {
+            owner_uid: uid,
+            owner_gid: gid,
+            ctime: Some(SystemTime::now()),
+            ..InodeUpdate::default()
+        };
+        let _ = self.metadata.update_inode(ino, &update);
     }
 
     pub fn utimens(&mut self, ino: u64, atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>) {
-        if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-            let mut inode = (*inode_arc).clone();
-            let now = SystemTime::now();
-            if let Some(a) = atime {
-                inode.atime = match a {
-                    TimeOrNow::SpecificTime(t) => t,
-                    TimeOrNow::Now => now,
-                };
-            }
-            if let Some(m) = mtime {
-                inode.mtime = match m {
-                    TimeOrNow::SpecificTime(t) => t,
-                    TimeOrNow::Now => now,
-                };
-            }
-            inode.ctime = now;
-            let _ = self.metadata.save_inode(Arc::new(inode));
-        }
+        let now = SystemTime::now();
+        let resolve = |time: TimeOrNow| match time {
+            TimeOrNow::SpecificTime(t) => t,
+            TimeOrNow::Now => now,
+        };
+        let update = InodeUpdate {
+            atime: atime.map(resolve),
+            mtime: mtime.map(resolve),
+            ctime: Some(now),
+            ..InodeUpdate::default()
+        };
+        let _ = self.metadata.update_inode(ino, &update);
     }
 
     pub fn setattr(
@@ -311,19 +305,13 @@ impl VirtualFS {
         }
 
         if ctime.is_some() || crtime.is_some() || flags.is_some() {
-            if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                let mut inode = (*inode_arc).clone();
-                if let Some(c) = ctime {
-                    inode.ctime = c;
-                }
-                if let Some(crt) = crtime {
-                    inode.crtime = crt;
-                }
-                if let Some(f) = flags {
-                    inode.flags = f;
-                    inode.ctime = SystemTime::now();
-                }
-                let _ = self.metadata.save_inode(Arc::new(inode));
+            // `flags` has no column: setting them only moves ctime.
+            let update = InodeUpdate {
+                ctime: if flags.is_some() { Some(SystemTime::now()) } else { ctime },
+                crtime,
+                ..InodeUpdate::default()
+            };
+            if matches!(self.metadata.update_inode(ino, &update), Ok(true)) {
                 attrs_changed = true;
             }
         }

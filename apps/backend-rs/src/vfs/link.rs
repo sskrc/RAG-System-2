@@ -195,15 +195,17 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut child_inode = (*child_inode_arc).clone();
-
-        if child_inode.kind == FileKind::Directory {
+        if child_inode_arc.kind == FileKind::Directory {
             reply.error(libc::EPERM);
             return;
         }
 
-        child_inode.ctime = SystemTime::now();
-        let _ = self.metadata.save_inode(Arc::new(child_inode));
+        // ctime only (PA-86).
+        let touched = crate::common::metadata::InodeUpdate {
+            ctime: Some(SystemTime::now()),
+            ..Default::default()
+        };
+        let _ = self.metadata.update_inode(ino, &touched);
 
         if let Err(e) = self.metadata.link_child(newparent, &name_str, ino) {
             self.log_error(newparent, None, None, &format!("link: link_child failed: {}", e));

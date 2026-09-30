@@ -60,6 +60,92 @@ pub struct RagIndexState {
     pub indexed_mtime_ns: i64,
 }
 
+/// The columns of one inode to change, and only those: every column left
+/// `None` keeps whatever the row holds at the moment of the write. Writing a
+/// whole `Inode` read earlier put back, from that stale copy, whatever other
+/// writers had changed in between — a revoked ACL, a newer size (PA-86).
+#[derive(Debug, Clone, Default)]
+pub struct InodeUpdate {
+    pub size: Option<u64>,
+    pub mode: Option<u32>,
+    pub owner_uid: Option<u32>,
+    pub owner_gid: Option<u32>,
+    pub atime: Option<std::time::SystemTime>,
+    pub mtime: Option<std::time::SystemTime>,
+    pub ctime: Option<std::time::SystemTime>,
+    pub crtime: Option<std::time::SystemTime>,
+    /// Replaces the whole ACL (entries and the inherit flags).
+    pub acl: Option<Acl>,
+    /// Extended attributes to set; the others stay.
+    pub set_xattrs: Vec<(String, Vec<u8>)>,
+    /// Extended attributes to remove; the others stay.
+    pub remove_xattrs: Vec<String>,
+    /// New content location: the blob, or the inline pattern (both are
+    /// written, one of them `None`).
+    pub content: Option<InodeContent>,
+}
+
+/// Where an inode's bytes are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InodeContent {
+    pub file_uuid: Option<String>,
+    pub inline_pattern: Option<u8>,
+}
+
+impl InodeUpdate {
+    /// Size, mtime and ctime, as a write of new content changes them.
+    pub fn content_written(size: Option<u64>, at: std::time::SystemTime) -> Self {
+        Self {
+            size,
+            mtime: Some(at),
+            ctime: Some(at),
+            ..Self::default()
+        }
+    }
+
+    /// Applies the update to a copy of the inode (for stores without
+    /// columns to update one by one).
+    pub fn apply_to(&self, inode: &mut Inode) {
+        if let Some(size) = self.size {
+            inode.size = size;
+        }
+        if let Some(mode) = self.mode {
+            inode.mode = mode;
+        }
+        if let Some(uid) = self.owner_uid {
+            inode.owner_uid = uid;
+        }
+        if let Some(gid) = self.owner_gid {
+            inode.owner_gid = gid;
+        }
+        if let Some(atime) = self.atime {
+            inode.atime = atime;
+        }
+        if let Some(mtime) = self.mtime {
+            inode.mtime = mtime;
+        }
+        if let Some(ctime) = self.ctime {
+            inode.ctime = ctime;
+        }
+        if let Some(crtime) = self.crtime {
+            inode.crtime = crtime;
+        }
+        if let Some(acl) = &self.acl {
+            inode.acl = acl.clone();
+        }
+        for (name, value) in &self.set_xattrs {
+            inode.xattrs.insert(name.clone(), value.clone());
+        }
+        for name in &self.remove_xattrs {
+            inode.xattrs.remove(name);
+        }
+        if let Some(content) = &self.content {
+            inode.file_uuid = content.file_uuid.clone();
+            inode.inline_pattern = content.inline_pattern;
+        }
+    }
+}
+
 /// Abstract interface for metadata storage
 pub trait MetadataStore: Send + Sync {
     fn get_inode(
@@ -75,6 +161,23 @@ pub trait MetadataStore: Send + Sync {
     /// use `link_child` / `unlink_child` / `rename_entry` for those.
     fn save_inode(&self, inode: Arc<Inode>)
         -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    /// Changes the given columns of `ino`, and only those (PA-86). This is
+    /// how an existing inode is changed; `save_inode` is for new ones.
+    /// Returns whether the inode exists. The default reads, applies and
+    /// saves, for stores whose `save_inode` has no columns to lose.
+    fn update_inode(
+        &self,
+        ino: u64,
+        update: &InodeUpdate,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(inode) = self.get_inode(ino)? else {
+            return Ok(false);
+        };
+        let mut inode = (*inode).clone();
+        update.apply_to(&mut inode);
+        self.save_inode(Arc::new(inode))?;
+        Ok(true)
+    }
     fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
     // --- Directory tree -------------------------------------------------

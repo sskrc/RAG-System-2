@@ -105,3 +105,18 @@ FUSE の flush は fd を閉じるたびに (読み取り専用のハンドル�
 ### 確認
 
 - `cargo test --lib` 706 件 (足したもの 1 件: インラインの 4 バイトのファイルを読み取りで開くとゼロ 4 つ、書き込みで開いて `real` を書いた後は、同じ読み取りハンドルが `real` を返し、パターンを持たない)。前のコードではゼロ 4 つのまま。clippy 0 件。
+
+## PA-86 (medium・L) 段 1・2: inode を列ごとに変える `update_inode` と、VFS の書き手
+
+inode を変える手段が `save_inode(完全な Inode)` だけで、全部の列を渡された値で上書きしていた。呼び出し側は reader で読んでから書き換えて書くので、その間に別の書き手がコミットした変更 (ACL の取り消し・大きさ・mode・所有者・xattr) は、古いコピーで巻き戻った。規模が L なので方針は [inode-column-updates-2026-09-30.md](../plan/open/inode-column-updates-2026-09-30.md) に切り出した。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `InodeUpdate` (変える列だけを持つ: 大きさ・mode・所有者・4 つの時刻・ACL の丸ごと・xattr の追加と削除・中身の場所) と `MetadataStore::update_inode(ino, &update)`。計画の 6 つの関数ではなく 1 つにした (大きさと mtime と ctime のように、1 回で複数の列を変える場所が多い) | `common/metadata.rs` |
+| SQLite は 1 つの書き込みトランザクションで、渡された列だけを `UPDATE` する。ACL は行と inherit の 2 列を置き換え、xattr は名前ごとに入れる・消す。大きさを変えたら blob の行も揃える。trait の既定 (gdrive・ローカル FS) は今までどおり読んで当てて保存する | `stores/metadata_store_sqlite.rs`、`storage/routing_metadata_store.rs`、`storage/object_storage_backend.rs` |
+| VFS の書き手を全部これにした: 書き込みごとの `update_content_metadata` (大きさ・mtime・ctime)、chmod、chown、utimens、setattr の ctime / crtime、link (ctime)、setxattr / removexattr (`system.acl` は ACL だけ、`user.*` はその名前だけ)。どれも行を読まずに書く | `vfs/def.rs`、`vfs/attr.rs`、`vfs/link.rs`、`vfs/xattr.rs` |
+
+### 確認
+
+- `cargo test --lib` 709 件 (足したもの 2 件: ストアで ACL の取り消し・大きさ・mode と gid・xattr の追加と削除を別々に当てると全部が残り、ほかの列と名前は変わらず、blob の行の大きさも揃い、中身の場所の差し替えも効き、無い inode は `false` / VFS の chmod・chown・utimens・書き込みの記録が、別の書き手の ACL と xattr を残す)。clippy 0 件。
+- API とバックエンドの書き手 (段 3) と、残る `save_inode` の検査 (段 4) はこの後。

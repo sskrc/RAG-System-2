@@ -1,8 +1,7 @@
-use crate::common::metadata::MetadataStore;
+use crate::common::metadata::{InodeUpdate, MetadataStore};
 use crate::vfs::def::VirtualFS;
 use fuser::{ReplyEmpty, ReplyXattr, Request};
 use std::ffi::OsStr;
-use std::sync::Arc;
 
 impl VirtualFS {
     // Extended Attributes
@@ -86,7 +85,7 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut inode = (*inode_arc).clone();
+        let inode = (*inode_arc).clone();
 
         // Special handling for ACL
         if name_str == "system.acl" {
@@ -95,42 +94,46 @@ impl VirtualFS {
                 return;
             }
 
-            if let Ok(new_acl) = serde_json::from_slice::<crate::common::inode::Acl>(value) {
-                if let Ok(Some(old_inode)) = self.metadata.get_inode(ino) {
-                    let old_visible = old_inode.direct_visible_principals();
+            let Ok(new_acl) = serde_json::from_slice::<crate::common::inode::Acl>(value) else {
+                reply.error(libc::EINVAL);
+                return;
+            };
+            let old_visible = inode.direct_visible_principals();
+            let mut changed = inode.clone();
+            changed.acl = new_acl;
+            let new_visible = changed.direct_visible_principals();
 
-                    // Update ACL
-                    inode.acl = new_acl;
-                    inode.ctime = std::time::SystemTime::now();
-
-                    let new_visible = inode.direct_visible_principals();
-
-                    if self.metadata.save_inode(Arc::new(inode.clone())).is_err() {
-                        reply.error(libc::EIO);
-                        return;
-                    }
-
-                    if new_visible != old_visible && inode.parent_id != 0 {
-                        self.refresh_visibility_from(inode.parent_id);
-                    }
-                    // The inode's own permissions changed even when the
-                    // visible-principal set did not (e.g. Write granted).
-                    self.send_event(crate::common::event::FsEvent::AclUpdated {
-                        ino,
-                        parent_ino: inode.parent_id,
-                    });
-                } else {
+            // The ACL alone, not the rest of the row as read above (PA-86).
+            let update = InodeUpdate {
+                acl: Some(changed.acl),
+                ctime: Some(std::time::SystemTime::now()),
+                ..InodeUpdate::default()
+            };
+            match self.metadata.update_inode(ino, &update) {
+                Ok(true) => {}
+                Ok(false) => {
                     reply.error(libc::ENOENT);
                     return;
                 }
-
-                self.save_metadata();
-                reply.ok();
-                return;
-            } else {
-                reply.error(libc::EINVAL);
-                return;
+                Err(_) => {
+                    reply.error(libc::EIO);
+                    return;
+                }
             }
+
+            if new_visible != old_visible && inode.parent_id != 0 {
+                self.refresh_visibility_from(inode.parent_id);
+            }
+            // The inode's own permissions changed even when the
+            // visible-principal set did not (e.g. Write granted).
+            self.send_event(crate::common::event::FsEvent::AclUpdated {
+                ino,
+                parent_ino: inode.parent_id,
+            });
+
+            self.save_metadata();
+            reply.ok();
+            return;
         }
 
         let name_string = name_str.to_string();
@@ -162,8 +165,11 @@ impl VirtualFS {
         }
 
         let parent_ino = inode.parent_id;
-        inode.xattrs.insert(name_string, value.to_vec());
-        if self.metadata.save_inode(Arc::new(inode)).is_err() {
+        let update = InodeUpdate {
+            set_xattrs: vec![(name_string, value.to_vec())],
+            ..InodeUpdate::default()
+        };
+        if self.metadata.update_inode(ino, &update).is_err() {
             reply.error(libc::EIO);
             return;
         }
@@ -215,11 +221,14 @@ impl VirtualFS {
 
                 // Clear ACL
                 inode.acl = crate::common::inode::Acl::default();
-                inode.ctime = std::time::SystemTime::now();
-
                 let new_visible = inode.direct_visible_principals();
 
-                if self.metadata.save_inode(Arc::new(inode.clone())).is_err() {
+                let update = InodeUpdate {
+                    acl: Some(inode.acl),
+                    ctime: Some(std::time::SystemTime::now()),
+                    ..InodeUpdate::default()
+                };
+                if self.metadata.update_inode(ino, &update).is_err() {
                     reply.error(libc::EIO);
                     return;
                 }
@@ -253,11 +262,13 @@ impl VirtualFS {
             reply.error(libc::EACCES);
             return;
         }
-        let mut inode = (*inode_arc).clone();
-
-        if inode.xattrs.remove(name_str).is_some() {
-            let parent_ino = inode.parent_id;
-            if self.metadata.save_inode(Arc::new(inode)).is_err() {
+        if inode_arc.xattrs.contains_key(name_str) {
+            let parent_ino = inode_arc.parent_id;
+            let update = InodeUpdate {
+                remove_xattrs: vec![name_str.to_string()],
+                ..InodeUpdate::default()
+            };
+            if self.metadata.update_inode(ino, &update).is_err() {
                 reply.error(libc::EIO);
                 return;
             }
