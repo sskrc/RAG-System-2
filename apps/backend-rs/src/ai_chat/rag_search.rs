@@ -171,8 +171,8 @@ pub(crate) fn photo_modalities_for(media_type: Option<&str>) -> &'static [&'stat
     }
 }
 
-/// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
-/// expansion included) and returns photo file uuids with the dense score
+/// Runs the same RAG pipeline as the `search_rag` chat tool (but without its
+/// people-name expansion) and returns photo file uuids with the dense score
 /// that found them, so callers such as the photo explorer can map hits back
 /// to their own asset records.
 ///
@@ -217,6 +217,11 @@ pub(crate) async fn rag_search_photo_files(
     max_files: usize,
     modalities: &'static [&'static str],
 ) -> Result<Vec<Value>, String> {
+    // The queries as typed, without the `person=` / `face=<key>` lines the
+    // search_rag tool appends for a known name. No photo unit carries those
+    // lines, so they only moved the vector away from the words, and the
+    // search for the words alone was gone (PA-309). Who is in the photo is
+    // the SQL person filter's question, asked after fusion.
     let queries = dedupe_strings(
         queries
             .iter()
@@ -228,21 +233,17 @@ pub(crate) async fn rag_search_photo_files(
         return Ok(Vec::new());
     }
 
-    let expanded_queries = queries
-        .iter()
-        .map(|query| expand_photo_people_query(state, uid, query).0)
-        .collect::<Vec<_>>();
     let max_files = max_files.clamp(1, 500);
     // RAG ranks units before grouping by file. Over-fetch units so image
     // captions/OCR from one file do not crowd all other photo candidates out.
     let top_k = max_files.saturating_mul(2).clamp(20, 500);
     let projections = new_projection_cache();
-    let mut result = if expanded_queries.len() == 1 {
-        let profile = build_query_profile(&expanded_queries[0], top_k);
+    let mut result = if queries.len() == 1 {
+        let profile = build_query_profile(&queries[0], top_k);
         search_units(
             state,
             uid,
-            &expanded_queries[0],
+            &queries[0],
             top_k,
             Some(profile),
             &projections,
@@ -253,7 +254,7 @@ pub(crate) async fn rag_search_photo_files(
         search_units_boolean(
             state,
             uid,
-            &expanded_queries,
+            &queries,
             if query_match_all { "all" } else { "any" },
             top_k,
             &projections,
