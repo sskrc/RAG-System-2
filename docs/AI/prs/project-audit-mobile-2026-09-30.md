@@ -60,3 +60,19 @@ iOS の sync_state.json は iCloud のバックアップから外していない
 - `flutter analyze` 0 件。`flutter test` 45 件 (足したもの 3 件: セッションは secure storage に置かれ prefs には無い / 前の版の prefs のセッションが移って prefs から消える / null を書くとどちらからも消える。flutter_secure_storage の `setMockInitialValues` で見る)。
 - debug の APK をビルドし、プラグインを入れてもビルドが通ることを確かめた。
 - 実機での Keychain・Keystore への保存 (と、ロック中のバックグラウンドの同期で読めること) は確かめていない (この環境に端末が無い)。
+
+## PA-172 (medium)・PA-184 (low): iOS で originFile のコピーが消えずに溜まり、空き容量モードの自動削除が同期のたびに次の写真を消した
+
+- PA-172: iOS には元のファイルを直接読む API が無く、photo_manager の `originFile` は呼ぶたびにアセットのコピーをアプリのコンテナに書く。同期はそれを一度も消さなかったので、同期した量だけアプリの tmp が膨らんだ。自動削除の空き容量モードも、大きさを測るためだけに `originFile` を呼んでいた。
+- PA-184: iOS で削除した写真は「最近削除した項目」に 30 日 (最大 40 日) 残り、空き容量が戻らない。空き容量モードは測った空きだけを見るので、同期のたびに同じ不足を見つけ、次の古い写真を消し続けた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| アップロード (または既存の確認) が済んだら、iOS では `originFile` のコピーを消す (Android では写真そのものなので消さない) | `lib/services/sync_engine.dart` (`releaseOriginFile`) |
+| 空き容量モードの大きさは、記録の `localSize` (`AssetEntity.fileSize`、コピーを作らない) で数える | `lib/services/cleanup_service.dart` |
+| iOS では、アプリが消した大きさを日時と一緒に覚え (`RecentlyDeletedLedger`、prefs)、40 日以内の分を空いたものとして数える。利用者が先に「最近削除した項目」を空にすると二重に数え、消す量が減る (安全な側)。設定画面の説明にも書いた | `lib/services/cleanup_service.dart`、`lib/screens/cleanup_settings_screen.dart` |
+
+### 確認
+
+- `flutter analyze` 0 件。`flutter test` 51 件 (足したもの 6 件: iOS ではコピーを消し、2 回目も失敗しない / Android では消さない / 40 日以内に消した分だけが残っている扱い / 古い記録は足すときに落ちる / prefs の形の読み書きと壊れた行の無視 / 残っている分で不足が減り、前の回に消した分が残っていれば次は消さない)。
+- 実機の iOS でのコピーの削除と「最近削除した項目」の数え方は確かめていない (この環境に端末が無い)。コピーがアプリのコンテナに書かれること・消してよいことは photo_manager 3.11.0 の README (Cache mechanism) とネイティブのソースで確かめた。

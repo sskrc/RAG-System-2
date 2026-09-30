@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -445,6 +446,38 @@ class SyncEngine {
     if (file == null) {
       throw Exception('ファイル実体を取得できませんでした (iCloud 未ダウンロード等)');
     }
+    try {
+      return await _placeAsset(api, config, folders, asset, file, localSize,
+          onName: onName);
+    } finally {
+      await releaseOriginFile(file);
+    }
+  }
+
+  /// Removes what `AssetEntity.originFile` handed out, where that is a copy.
+  /// On iOS it is one the plugin writes into the app's container for each
+  /// call, and nothing else removes it: every synced photo stayed there, the
+  /// first sync filling the phone (PA-172). On Android it is the photo itself.
+  @visibleForTesting
+  static Future<void> releaseOriginFile(File file, {bool? isIOS}) async {
+    if (!(isIOS ?? Platform.isIOS)) return;
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Already gone.
+    }
+  }
+
+  Future<({Inode inode, bool uploaded, int localSize, String path})>
+      _placeAsset(
+    ApiClient api,
+    SyncConfig config,
+    RemoteFolderCache folders,
+    AssetEntity asset,
+    File file,
+    int localSize, {
+    required void Function(String name) onName,
+  }) async {
     var name = await asset.titleAsync;
     if (name.isEmpty) name = file.uri.pathSegments.last;
     name = name.replaceAll(RegExp(r'[/\\]'), '_');

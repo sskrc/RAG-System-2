@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -148,7 +150,9 @@ class CleanupSettingsScreen extends StatelessWidget {
                   value: CleanupMode.space,
                   title: const Text('空き容量が少ないとき削除'),
                   subtitle: Text(
-                      '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'),
+                      '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'
+                      '${Platform.isIOS ? '(削除した写真は「最近削除した項目」に最大 40 日残り、'
+                          'その間は空いたものとして数えます)' : ''}'),
                 ),
               ],
             ),

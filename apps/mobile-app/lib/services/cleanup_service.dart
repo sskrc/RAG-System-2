@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:disk_space_2/disk_space_2.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/server_identity.dart';
 import 'api_client.dart';
@@ -18,6 +21,81 @@ CleanupMode cleanupModeFromName(String? name) {
       return CleanupMode.none;
   }
 }
+
+/// What the auto-delete removed on iOS that the phone has not given back yet.
+///
+/// iOS keeps deleted photos in "Recently Deleted" for 30 days (up to 40), so
+/// the free space does not grow when the app deletes. Going by the measured
+/// free space alone, each sync found the same shortfall and deleted the next
+/// oldest photos, again and again (PA-184). What was deleted in the last
+/// [retention] is counted as free. If the user empties Recently Deleted
+/// early, it is counted twice and the app deletes less than it could: the
+/// safe side.
+class RecentlyDeletedLedger {
+  RecentlyDeletedLedger(this._entries);
+
+  static const Duration retention = Duration(days: 40);
+  static const String _prefsKey = 'cleanupRecentlyDeleted';
+
+  final List<({DateTime at, int bytes})> _entries;
+
+  /// From the prefs form, `<seconds since the epoch>:<bytes>` per deletion.
+  /// Entries that do not parse are dropped.
+  factory RecentlyDeletedLedger.parse(List<String> raw) {
+    final entries = <({DateTime at, int bytes})>[];
+    for (final line in raw) {
+      final parts = line.split(':');
+      if (parts.length != 2) continue;
+      final seconds = int.tryParse(parts[0]);
+      final bytes = int.tryParse(parts[1]);
+      if (seconds == null || bytes == null || bytes < 0) continue;
+      entries.add((
+        at: DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
+        bytes: bytes,
+      ));
+    }
+    return RecentlyDeletedLedger(entries);
+  }
+
+  List<String> encode() => [
+        for (final e in _entries)
+          '${e.at.millisecondsSinceEpoch ~/ 1000}:${e.bytes}',
+      ];
+
+  /// Bytes deleted within [retention] before [now].
+  int pendingBytes(DateTime now) => _entries
+      .where((e) => now.difference(e.at) < retention)
+      .fold(0, (sum, e) => sum + e.bytes);
+
+  /// Records [bytes] deleted at [at], and forgets what iOS has let go of.
+  void add(DateTime at, int bytes) {
+    _entries
+      ..removeWhere((e) => at.difference(e.at) >= retention)
+      ..add((at: at, bytes: bytes));
+  }
+
+  static Future<RecentlyDeletedLedger> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return RecentlyDeletedLedger.parse(
+        prefs.getStringList(_prefsKey) ?? const []);
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_prefsKey, encode());
+  }
+}
+
+/// MB still to free to have [minFreeGb] free, counting [pendingBytes]
+/// (see [RecentlyDeletedLedger]) as free already.
+double spaceDeficitMb({
+  required int minFreeGb,
+  required double freeMb,
+  int pendingBytes = 0,
+}) =>
+    minFreeGb * 1024 - freeMb - pendingBytes / _bytesPerMb;
+
+const double _bytesPerMb = 1024 * 1024;
 
 class CleanupResult {
   final int deletedCount;
@@ -83,6 +161,7 @@ class CleanupService {
         (a, b) => SyncEngine.effectiveDate(a).compareTo(SyncEngine.effectiveDate(b)));
 
     final toDelete = <AssetEntity>[];
+    final ledger = Platform.isIOS ? await RecentlyDeletedLedger.load() : null;
     try {
       if (mode == CleanupMode.age) {
         final cutoff = DateTime.now().subtract(Duration(days: keepDays));
@@ -101,20 +180,27 @@ class CleanupService {
         if (freeMb < 0) {
           return const CleanupResult(0, '空き容量を取得できませんでした');
         }
-        var deficitMb = minFreeGb * 1024 - freeMb;
+        final pending = ledger?.pendingBytes(DateTime.now()) ?? 0;
+        var deficitMb = spaceDeficitMb(
+            minFreeGb: minFreeGb, freeMb: freeMb, pendingBytes: pending);
         if (deficitMb <= 0) {
-          return CleanupResult(
-              0, '空き容量は十分です (${(freeMb / 1024).toStringAsFixed(1)} GB)');
+          final waiting = pending > 0
+              ? '、「最近削除した項目」に残っている '
+                  '${(pending / _bytesPerMb / 1024).toStringAsFixed(1)} GB を含む'
+              : '';
+          return CleanupResult(0,
+              '空き容量は十分です (${(freeMb / 1024).toStringAsFixed(1)} GB$waiting)');
         }
         for (var i = 0; i < candidates.length && deficitMb > 0; i += _verifyBatch) {
           final batch = candidates.sublist(
               i, (i + _verifyBatch).clamp(0, candidates.length));
           for (final asset in await _onServer(api, store, batch)) {
             if (deficitMb <= 0) break;
-            final file = await asset.originFile;
-            final sizeMb = ((await file?.length()) ?? 0) / (1024 * 1024);
+            // The size the record took from AssetEntity.fileSize. On iOS
+            // originFile would write a copy of the photo just to measure it,
+            // taking the space this is meant to free (PA-172).
             toDelete.add(asset);
-            deficitMb -= sizeMb;
+            deficitMb -= store.recordFor(asset.id)!.localSize / _bytesPerMb;
           }
         }
         if (toDelete.isEmpty) {
@@ -130,6 +216,16 @@ class CleanupService {
         .deleteWithIds([for (final a in toDelete) a.id]);
     if (deletedIds.isEmpty) {
       return const CleanupResult(0, '削除はキャンセルされました');
+    }
+    if (ledger != null) {
+      final deleted = deletedIds.toSet();
+      ledger.add(
+        DateTime.now(),
+        toDelete
+            .where((a) => deleted.contains(a.id))
+            .fold(0, (sum, a) => sum + store.recordFor(a.id)!.localSize),
+      );
+      await ledger.save();
     }
     return CleanupResult(
         deletedIds.length, '${deletedIds.length} 件を端末から削除しました');
