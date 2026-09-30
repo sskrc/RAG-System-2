@@ -104,3 +104,17 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 
 - vitest `Code/__tests__/peDisasm.test.ts` (4 件、ビューアと同じ capstone.min.js を node で動かす): ImageBase 0x140000000 の PE32+ を組み立て、`140001000: call 0x140000ff5`・`jmp 0x140001009` になり、`[rip + 0x10]` はそのまま / ImageBase 0xfffff80000000000 でも桁が落ちない / 32bit の PE (0x400000) は前と同じ表示 / 0x1fffffff8 から始まる NOP の列で、アドレスが 1ffffffff の次に 200000000 になる。eslint・tsc (該当ファイル) はエラー 0 件。
 - 画面では見ていない (表示の文字列は `disassembleX86` がそのまま作る)。
+
+## PA-273 (low): xschem の参照シンボルを basename に削ってから解決するので、サブフォルダの .sym が読まれない
+
+回路図の `C {cells/inv.sym} ...` は回路図からの相対パスだが、足りないシンボルの一覧は basename (`inv.sym`) で持っていて、相対パスの解決器にもそれを渡していた。`cells/inv.sym` は一度も読まれず、代替のシンボルで描かれた。ライブラリも basename を鍵にしていたので、別のフォルダの同名のシンボルが互いの代わりになった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| シンボルのライブラリと足りない一覧の鍵を、回路図が書いた参照 (区切りを `/` にそろえたもの、`symKey`) にした | `Viewers/Specialized/ic/xschemParser.ts` |
+| 取りに行くのは書かれたパスが先で、見つからなければ回路図と同じフォルダの basename (ライブラリのシンボルを横に置いた場合) | `Viewers/Specialized/XschemPreview.tsx` |
+
+### 確認
+
+- vitest `ic/__tests__/xschem.test.ts` (2 件): 足りない一覧が `cells/inv.sym`・`other/inv.sym`・`devices/lab_pin.sym` (バックスラッシュもそろえる) になる / `cells/inv.sym` を読み込むと、それだけが当たり、`other/inv.sym` は当たらない。ic のテスト 102 件が通る。eslint・tsc (該当ファイル) はエラー 0 件。
+- 取得の順 (書かれたパス → basename) は画面では見ていない。足りないシンボルの注記の文言 (`preview.ic.missingSymbolsNote`「同じフォルダに無い」) は、翻訳のファイルを別の作業が編集中なので直していない。

@@ -127,16 +127,24 @@ export function symKind(c: XsComp): SymKind {
     return 'generic';
 }
 
+/**
+ * Symbols by the reference as the schematic writes it (`cells/inv.sym`),
+ * separators normalised. Keyed by the basename before, which both lost the
+ * folder the loader needs to find the file (PA-273) and let two symbols of
+ * one name in different folders stand in for each other.
+ */
 export interface SymbolLibrary {
-    syms: Map<string, XschemDoc>;   // lower-case basename -> parsed symbol
-    missing: Set<string>;            // basenames requested but not loaded
+    syms: Map<string, XschemDoc>;   // symKey(reference) -> parsed symbol
+    missing: Set<string>;            // references requested but not loaded
 }
 
+export const symKey = (ref: string) => (ref || '').trim().replace(/\\/g, '/');
+
 export function resolveSym(c: XsComp, lib: SymbolLibrary): { d: XschemDoc; exact: boolean } {
-    const bn = baseName(c.sym).toLowerCase();
-    const hit = lib.syms.get(bn);
+    const key = symKey(c.sym);
+    const hit = lib.syms.get(key);
     if (hit) return { d: hit, exact: true };
-    if (bn) lib.missing.add(baseName(c.sym));
+    if (key) lib.missing.add(key);
     return { d: fallbackSym(symKind(c)), exact: false };
 }
 

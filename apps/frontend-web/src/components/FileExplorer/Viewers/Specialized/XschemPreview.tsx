@@ -107,21 +107,27 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 // This used to read the parent listing and match by basename,
                 // which never worked on a share link - its listing reports
                 // `is_dir` rather than `kind`
-                // (viewer-relative-asset-resolution-2026-09-21.md).
+                // (viewer-relative-asset-resolution-2026-09-21.md). The path
+                // as written comes first; a basename-only request never found
+                // `cells/inv.sym` (PA-273). The basename next to the schematic
+                // is the fallback for a library symbol copied beside it.
                 if (!lib.missing.size) return;
                 const resolveAsset = createAssetResolver({ baseFileUuid: fileUuid, shareToken });
                 let changed = false;
                 for (const want of [...lib.missing]) {
-                    const symUrl = resolveAsset(want);
-                    if (symUrl === want) continue;
-                    try {
-                        const r = await apiFetchOptional(symUrl);
-                        if (!r) continue;
-                        const symText = await r.text();
-                        if (cancelled) return;
-                        lib.syms.set(baseName(want).toLowerCase(), parseXschem(symText));
-                        changed = true;
-                    } catch { /* ignore individual failures */ }
+                    for (const candidate of new Set([want, baseName(want)])) {
+                        const symUrl = resolveAsset(candidate);
+                        if (symUrl === candidate) continue;
+                        try {
+                            const r = await apiFetchOptional(symUrl);
+                            if (!r) continue;
+                            const symText = await r.text();
+                            if (cancelled) return;
+                            lib.syms.set(want, parseXschem(symText));
+                            changed = true;
+                            break;
+                        } catch { /* ignore individual failures */ }
+                    }
                 }
                 if (changed && !cancelled) {
                     lib.missing.clear();
