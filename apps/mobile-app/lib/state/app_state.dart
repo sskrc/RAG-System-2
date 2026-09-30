@@ -173,7 +173,7 @@ class AppState extends ChangeNotifier {
     await SessionStore.write(_sessionCookie);
   }
 
-  /// 同期中に 401/403 を受けたときに呼ばれ、再ログイン画面へ戻す。
+  /// 同期中に 401 (セッション切れ) を受けたときに呼ばれ、再ログイン画面へ戻す。
   void markSessionExpired() {
     status = AuthStatus.needsSetup;
     notifyListeners();

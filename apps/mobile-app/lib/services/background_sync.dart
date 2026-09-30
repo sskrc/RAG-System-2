@@ -37,11 +37,12 @@ void backgroundSyncDispatcher() {
               '失敗: ${outcome.failed}件'
           : (outcome.fatalError ?? ''),
     );
-    // 認証切れと同期先の不一致は再試行しても回復しないので成功扱いで終える
-    // (次にアプリを開いたときに再ログイン・同期先の選び直し)
+    // 認証切れ・同期先の不一致・書き込み権限なしは再試行しても回復しないので
+    // 成功扱いで終える (次にアプリを開いたときに再ログイン・同期先の選び直し)
     return outcome.ok ||
         outcome.abortReason == SyncAbortReason.auth ||
-        outcome.abortReason == SyncAbortReason.destination;
+        outcome.abortReason == SyncAbortReason.destination ||
+        outcome.abortReason == SyncAbortReason.forbidden;
   });
 }
 

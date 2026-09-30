@@ -7,6 +7,16 @@ Map<String, dynamic> child(int id) =>
     {'id': id, 'parent_id': 10, 'name': 'f$id', 'kind': 'File', 'size': id};
 
 void main() {
+  test('only a 401 sends the user back to the login (PA-182)', () {
+    expect(ApiException(401, 'x').isAuthError, isTrue);
+    // No write permission on the destination: logging in again does not help.
+    expect(ApiException(403, 'Write access denied').isAuthError, isFalse);
+    expect(ApiException(403, 'Write access denied').isForbidden, isTrue);
+    expect(ApiException(401, 'x').isForbidden, isFalse);
+    expect(ApiException(null, 'network').isAuthError, isFalse);
+    expect(ApiException(500, 'x').isForbidden, isFalse);
+  });
+
   test('listChildren follows the pages to the end', () async {
     // 2500 children, served 1000 at a time as the server pages them.
     final http = FakeHttp((options) {

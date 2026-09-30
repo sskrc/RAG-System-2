@@ -58,7 +58,7 @@ pub async fn upload_file(
             .await
             {
                 Ok(id) => id,
-                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+                Err(response) => return response.into_response(),
             };
 
             let parent = match load_writable_parent(&state, final_parent_id, uid) {
@@ -260,7 +260,7 @@ pub async fn create_upload_dirs(
                 .await
             {
                 Ok(ino) => ino,
-                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+                Err(response) => return response.into_response(),
             };
             top.get_or_insert(current);
         }
@@ -553,9 +553,9 @@ pub async fn upload_finish(
     .await
     {
         Ok(id) => id,
-        Err(e) => {
+        Err(response) => {
             cleanup_temp_dir(&temp_dir).await;
-            return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
+            return response.into_response();
         }
     };
 
@@ -659,13 +659,17 @@ pub async fn upload_finish(
     (StatusCode::OK, Json((*new_inode).clone())).into_response()
 }
 
+/// The directory an upload lands in: `relative_path` minus the file name,
+/// created as needed under `parent_id`. A failure carries its own status: a
+/// destination the caller may not write to is 403, which the mobile app
+/// stops syncing on; it used to be a 500 like any other error (PA-182).
 async fn resolve_upload_parent(
     state: &Arc<super::ApiState>,
     parent_id: u64,
     relative_path: Option<&str>,
     uid: u32,
     user_default_gid: u32,
-) -> Result<u64, String> {
+) -> Result<u64, (StatusCode, String)> {
     let mut current_parent = parent_id;
     let Some(path_str) = relative_path else {
         return Ok(current_parent);
@@ -691,32 +695,25 @@ async fn create_dir_if_not_exists(
     name: &str,
     uid: u32,
     user_default_gid: u32,
-) -> Result<u64, String> {
-    crate::common::names::validate_component_name(name)?;
-    let parent_arc = state
-        .metadata
-        .get_inode(parent_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Parent not found")?;
-    let parent = (*parent_arc).clone();
-
-    if parent.kind != FileKind::Directory {
-        return Err("Parent is not a directory".to_string());
-    }
-    if !check_writable(state, &parent, uid) {
-        return Err("Write access denied".to_string());
-    }
+) -> Result<u64, (StatusCode, String)> {
+    let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    crate::common::names::validate_component_name(name)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let parent = load_writable_parent(state, parent_id, uid)?;
 
     if let Ok(Some(ino)) = state.metadata.lookup(parent_id, name) {
         let child = state
             .metadata
             .get_inode(ino)
-            .map_err(|e| e.to_string())?
-            .ok_or("Child inode not found")?;
+            .map_err(|e| internal(e.to_string()))?
+            .ok_or_else(|| internal("Child inode not found".to_string()))?;
         if child.kind == FileKind::Directory {
             return Ok(ino);
         }
-        return Err(format!("'{}' exists but is not a directory", name));
+        return Err((
+            StatusCode::CONFLICT,
+            format!("'{}' exists but is not a directory", name),
+        ));
     }
 
     let acl = inherited_acl(&parent);
@@ -730,7 +727,7 @@ async fn create_dir_if_not_exists(
     let new_inode = state
         .metadata
         .create_directory(parent_id, name, owner_uid, owner_gid, mode, acl)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| internal(e.to_string()))?;
 
     propagate_visibility(state, parent_id, &new_inode);
 
@@ -1195,6 +1192,44 @@ mod overwrite_tests {
             plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
             Some(StatusCode::CONFLICT)
         );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// PA-182: the directory chain of an upload answers with the status of
+    /// what went wrong. The mobile app stops on a 403 (no write permission
+    /// on the destination) and used to see a 500 for it.
+    #[tokio::test]
+    async fn the_directory_chain_of_an_upload_answers_with_its_own_status() {
+        let (state, pool) = test_state_with_pool();
+        let status = |r: Result<u64, (StatusCode, String)>| r.err().map(|e| e.0);
+        // The root is uid 0's, and everyone else may only read it.
+        let stranger = 4242;
+        assert_eq!(
+            status(resolve_upload_parent(&state, ROOT_INODE, Some("2026/09/a.jpg"), stranger, stranger).await),
+            Some(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "2026").unwrap(), None);
+        assert_eq!(
+            status(resolve_upload_parent(&state, 999_999, Some("2026/a.jpg"), 0, 0).await),
+            Some(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(
+            status(resolve_upload_parent(&state, ROOT_INODE, Some("../a.jpg"), 0, 0).await),
+            Some(StatusCode::BAD_REQUEST)
+        );
+        let source = pool.join("upload-file");
+        std::fs::write(&source, b"x").unwrap();
+        import(&state, "taken", &source).unwrap();
+        assert_eq!(
+            status(resolve_upload_parent(&state, ROOT_INODE, Some("taken/a.jpg"), 0, 0).await),
+            Some(StatusCode::CONFLICT)
+        );
+        // And the chain is still made where the caller may write.
+        let made = resolve_upload_parent(&state, ROOT_INODE, Some("2026/09/a.jpg"), 0, 0)
+            .await
+            .unwrap();
+        let year = state.metadata.lookup(ROOT_INODE, "2026").unwrap().unwrap();
+        assert_eq!(state.metadata.lookup(year, "09").unwrap(), Some(made));
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

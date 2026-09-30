@@ -76,3 +76,19 @@ iOS の sync_state.json は iCloud のバックアップから外していない
 
 - `flutter analyze` 0 件。`flutter test` 51 件 (足したもの 6 件: iOS ではコピーを消し、2 回目も失敗しない / Android では消さない / 40 日以内に消した分だけが残っている扱い / 古い記録は足すときに落ちる / prefs の形の読み書きと壊れた行の無視 / 残っている分で不足が減り、前の回に消した分が残っていれば次は消さない)。
 - 実機の iOS でのコピーの削除と「最近削除した項目」の数え方は確かめていない (この環境に端末が無い)。コピーがアプリのコンテナに書かれること・消してよいことは photo_manager 3.11.0 の README (Cache mechanism) とネイティブのソースで確かめた。
+
+## PA-182 (low): 書き込み権限の 403 をセッション切れとして扱い、ログイン画面へ戻していた
+
+`isAuthError` が 401 と 403 の両方だった。同期先に書き込めないと、8 MB を超える分割アップロードは `upload/init` の 403 でログイン画面へ戻り、同期のたびに繰り返した。8 MB 以下は、途中のフォルダを作る `resolve_upload_parent` が書き込み不可を 500 で返し、失敗に数えられるだけだった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `isAuthError` は 401 だけ。403 は `isForbidden` | `lib/services/api_client.dart` |
+| 同期は 403 で止め (`SyncAbortReason.forbidden`)、「同期先フォルダに書き込む権限がありません」と出す。ログイン画面へは戻さない。バックグラウンドの同期は再試行しない (認証切れ・同期先の不一致と同じ) | `lib/services/sync_engine.dart`、`lib/services/background_sync.dart` |
+| バックエンド: アップロードの途中のフォルダ作り (`resolve_upload_parent` / `create_dir_if_not_exists`) は失敗を状態付きで返す。書き込み不可は 403、親が無いのは 404、名前が不正なのは 400、ファイルがあってフォルダを作れないのは 409 (これまではどれも 500)。親の確かめ方は `load_writable_parent` に寄せた。ふつうのアップロード・分割アップロードの finish・フォルダのアップロード (`upload/dirs`) の 3 か所が同じ状態を返す | `apps/backend-rs/src/api/upload.rs` |
+
+### 確認
+
+- `flutter analyze` 0 件。`flutter test` 52 件 (足したもの 1 件: 401 だけがログインに戻す・403 は `isForbidden`)。
+- `cargo test --lib` 716 件のうち 715 件が通った (足したもの 1 件: uid 0 のルートの下に別の uid が年/月を作ろうとすると 403 で、フォルダはできない / 親が無いと 404 / `..` は 400 / ファイルの名前の下は 409 / 書ける uid ならフォルダができる)。落ちた 1 件 (`only_backend_rs_touches_the_full_internal_token`) は索引ワーカーの mod.rs の検査で、この変更の外 (9d0767a の後から落ちている)。`cargo clippy --lib --tests` 0 件。
+- 実機での同期の止まり方と、dev のバックエンドでの 403 は確かめていない (共有の dev にはアップロードできない)。

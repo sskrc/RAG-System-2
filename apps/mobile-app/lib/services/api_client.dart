@@ -14,7 +14,13 @@ class ApiException implements Exception {
 
   ApiException(this.statusCode, this.message);
 
-  bool get isAuthError => statusCode == 401 || statusCode == 403;
+  /// The session is gone: log in again. Only 401 — the server answers a
+  /// missing write permission with 403, and that is not cured by logging in
+  /// (PA-182).
+  bool get isAuthError => statusCode == 401;
+
+  /// The caller may not do this here, e.g. write into the sync destination.
+  bool get isForbidden => statusCode == 403;
   bool get isConflict => statusCode == 409;
 
   @override
@@ -183,7 +189,7 @@ class ApiClient {
       );
 
   /// 指定ディレクトリの直下に新しいフォルダを作成する。
-  /// 書き込み権限がない場合はサーバーが 403 (ApiException.isAuthError) を返す。
+  /// 書き込み権限がない場合はサーバーが 403 (ApiException.isForbidden) を返す。
   Future<Inode> createDirectory({
     required int parentId,
     required String name,

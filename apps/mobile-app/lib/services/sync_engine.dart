@@ -76,6 +76,10 @@ enum SyncAbortReason {
   /// The destination was picked on another server, or on this one before its
   /// database was made anew (PA-173). The destination has to be picked again.
   destination,
+
+  /// The server refused to write into the destination (403). Not a lost
+  /// session: logging in again would not help (PA-182).
+  forbidden,
 }
 
 /// Ends the run: nothing after this asset can succeed either.
@@ -419,6 +423,12 @@ class SyncEngine {
     } on ApiException catch (e) {
       if (e.isAuthError) {
         throw const _SyncAbort(_sessionExpired, SyncAbortReason.auth);
+      }
+      if (e.isForbidden) {
+        throw const _SyncAbort(
+          '同期先フォルダに書き込む権限がありません。設定タブから書き込めるフォルダを選んでください',
+          SyncAbortReason.forbidden,
+        );
       }
       outcome.failed++;
       _recordError(outcome, asset, e.toString());
