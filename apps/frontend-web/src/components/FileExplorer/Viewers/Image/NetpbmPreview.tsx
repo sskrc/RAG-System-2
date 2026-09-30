@@ -23,6 +23,8 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
     const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [headerInfo, setHeaderInfo] = useState<string>('');
+    // The decoded bitmap, held until the visible canvas exists to take it.
+    const [decoded, setDecoded] = useState<HTMLCanvasElement | null>(null);
 
     const computeAutoZoom = (cw: number, ch: number, iw: number, ih: number) => {
         if (!iw || !ih) return 1;
@@ -166,31 +168,16 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
     };
 
     useEffect(() => {
+        let cancelled = false;
         setLoading(true);
         apiClient.get(contentUrl(fileUuid), { responseType: 'arraybuffer' })
             .then(res => {
+                if (cancelled) return;
                 try {
                     const { width, height, canvas, magic } = parseNetpbm(res.data);
                     setDimensions({ width, height });
                     setHeaderInfo(magic);
-
-                    if (canvasRef.current) {
-                        const targetCanvas = canvasRef.current;
-                        targetCanvas.width = width;
-                        targetCanvas.height = height;
-                        const ctx = targetCanvas.getContext('2d');
-                        if (ctx) {
-                            ctx.drawImage(canvas, 0, 0);
-                        }
-                    }
-
-                    // Initial fit
-                    if (containerRef.current) {
-                        const cw = containerRef.current.clientWidth;
-                        const ch = containerRef.current.clientHeight;
-                        const scale = computeAutoZoom(cw, ch, width, height);
-                        setZoom(scale > 0 ? scale : 1);
-                    }
+                    setDecoded(canvas);
                     setLoading(false);
                 } catch (err: any) {
                     setError(err.message);
@@ -198,10 +185,31 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 }
             })
             .catch(() => {
+                if (cancelled) return;
                 setError(t('common.errorLoadingFile'));
                 setLoading(false);
             });
+        return () => { cancelled = true; };
     }, [fileUuid, t, contentUrl]);
+
+    // Painted here rather than where the file is decoded: while `loading` is
+    // true this component returns the status pane, so the <canvas> does not
+    // exist yet and `canvasRef.current` is null. Drawing at decode time drew
+    // into nothing, and every image showed as an empty 300x150 box (PA-219).
+    useEffect(() => {
+        const target = canvasRef.current;
+        if (!decoded || !target) return;
+        target.width = decoded.width;
+        target.height = decoded.height;
+        target.getContext('2d')?.drawImage(decoded, 0, 0);
+        if (containerRef.current) {
+            const cw = containerRef.current.clientWidth;
+            const ch = containerRef.current.clientHeight;
+            const scale = computeAutoZoom(cw, ch, decoded.width, decoded.height);
+            setZoom(scale > 0 ? scale : 1);
+        }
+        // `loading` because the canvas mounts when it turns false.
+    }, [decoded, loading]);
 
     const handleMouseDown = (e: React.MouseEvent) => {
         setIsDragging(true);

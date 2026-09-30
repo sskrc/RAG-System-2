@@ -22,6 +22,8 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
     const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [whiteBg, setWhiteBg] = useState(false);
+    // The decoded bitmap, held until the visible canvas exists to take it.
+    const [decoded, setDecoded] = useState<ImageData | null>(null);
 
     const computeAutoZoom = (cw: number, ch: number, iw: number, ih: number) => {
         if (!iw || !ih) return 1;
@@ -72,26 +74,19 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
     };
 
     useEffect(() => {
+        let cancelled = false;
         const fetchXbm = async () => {
             setLoading(true);
             try {
                 const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'text'
                 });
+                if (cancelled) return;
 
                 const { width, height, bytes } = parseXbm(response.data);
                 setDimensions({ width, height });
 
-                if (!canvasRef.current) return;
-                const canvas = canvasRef.current;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) return;
-
-                canvas.width = width;
-                canvas.height = height;
-                ctx.clearRect(0, 0, width, height);
-
-                const imageData = ctx.createImageData(width, height);
+                const imageData = new ImageData(width, height);
                 const data = imageData.data;
 
                 const bytesPerRow = Math.ceil(width / 8);
@@ -101,46 +96,49 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                         const byteIdx = y * bytesPerRow + Math.floor(x / 8);
                         const bitIdx = x % 8;
                         const byte = bytes[byteIdx];
-                        const isSet = (byte & (1 << bitIdx)) !== 0;
-
-                        const pixelIdx = (y * width + x) * 4;
-                        if (isSet) {
-                            // Foreground color (Black)
-                            data[pixelIdx] = 0;
-                            data[pixelIdx + 1] = 0;
-                            data[pixelIdx + 2] = 0;
-                            data[pixelIdx + 3] = 255;
-                        } else {
-                            // Background color (Transparent or White)
-                            // Using transparent for now
-                            data[pixelIdx] = 0;
-                            data[pixelIdx + 1] = 0;
-                            data[pixelIdx + 2] = 0;
-                            data[pixelIdx + 3] = 0;
+                        // Set bits are the black foreground; clear ones stay
+                        // transparent, which the checker (or the white toggle)
+                        // shows through.
+                        if ((byte & (1 << bitIdx)) !== 0) {
+                            data[(y * width + x) * 4 + 3] = 255;
                         }
                     }
                 }
 
-                ctx.putImageData(imageData, 0, 0);
-
-                // Initial fit to screen
-                if (containerRef.current) {
-                    const cw = containerRef.current.clientWidth;
-                    const ch = containerRef.current.clientHeight;
-                    const scale = computeAutoZoom(cw, ch, width, height);
-                    setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
-                }
-
+                setDecoded(imageData);
             } catch (err: any) {
+                if (cancelled) return;
                 console.error('Failed to load XBM:', err);
                 setError(err.message || t('preview.contentLoadFailed'));
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
 
         fetchXbm();
+        return () => { cancelled = true; };
     }, [fileUuid, t, contentUrl]);
+
+    // Painted here rather than where the file is decoded: while `loading` is
+    // true this component returns the status pane, so the <canvas> does not
+    // exist yet and `canvasRef.current` is null. Drawing at decode time drew
+    // into nothing, and every bitmap showed as an empty 300x150 box (PA-219).
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!decoded || !canvas) return;
+        canvas.width = decoded.width;
+        canvas.height = decoded.height;
+        canvas.getContext('2d')?.putImageData(decoded, 0, 0);
+
+        // Initial fit to screen
+        if (containerRef.current) {
+            const cw = containerRef.current.clientWidth;
+            const ch = containerRef.current.clientHeight;
+            const scale = computeAutoZoom(cw, ch, decoded.width, decoded.height);
+            setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
+        }
+        // `loading` because the canvas mounts when it turns false.
+    }, [decoded, loading]);
 
     const handleMouseDown = (e: React.MouseEvent) => {
         if (e.button === 0) {

@@ -249,3 +249,17 @@ parseBinaryPlist は trailer の numObjects (u64) をそのままオフセット
   - 音声 (3 秒の WAV): 再生前の 3 秒で 0 回、再生中は 1 秒で 60 回、止めて 7 秒後からの 3 秒で 0 回。
   - 歌声 (手で書いた 3 音の UST): world.js を 404 にすると、バーに合成エンジンのエラーが出て再生ボタンが disabled、script タグは残らない。アンマウントして world.js を戻して開き直すと、world.js をもう一度取りに行き (2 回目の要求)、エラー無しで読み込みが終わる。読み込んだ後、止まったままの 3 秒で 0 回、スクロールのイベント 2 回で 1 回だけ描く。
 - eslint (エラー 0 件)・tsc (該当ファイル)、翻訳のキーのテストとテーマのテスト (137 件) が通る。
+
+## PA-219 (medium): Netpbm (.pbm/.pgm/.ppm) と XBM のプレビューが、画像を描かずに空の 300×150 のキャンバスを出す
+
+両ビューアとも、取得と解析が終わったその場で `canvasRef.current` に描き、その後で `setLoading(false)` していた。loading の間はコンポーネントが StatusPane を返しているので `<canvas>` はまだ無く、`canvasRef.current` は null で、描画も初期のズーム合わせも何もしなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 解析した画像 (Netpbm は作業用のキャンバス、XBM は `ImageData`) を state に置き、描画と初期のズーム合わせは、canvas がマウントされた後の effect (`[decoded, loading]`) でする。XBM の `ImageData` は解析の側で作るので、大きさが不正なら今までどおりエラーの表示になる | `Viewers/Image/NetpbmPreview.tsx`、`XbmPreview.tsx` |
+| ファイルを切り替えたときに前の取得の結果で上書きしないよう、取得に `cancelled` を付けた | 同上 |
+
+### 確認
+
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、64×48 の P6 (グラデーション)・16×16 の P1 (市松)・16×16 の XBM (×印) を開いた。canvas の大きさはどれも画像の大きさになり、画素を読むと P6 の (10,10) は (40,50,128)、P1 は白と黒、XBM は対角線が不透明の黒でそれ以外が透明だった。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
