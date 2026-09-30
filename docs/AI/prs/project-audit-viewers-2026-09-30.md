@@ -393,3 +393,16 @@ resolveObject は循環よけの `visited` を再帰全体で共有し、兄弟�
 - vitest `Viewers/__tests__/threeMfAssembly.test.ts` 5 件: 1 つの組立が同じボルトを x = 0 と 10 に使うと 2 つとも出て、geometry は同じもの / 3 回 × 2 か所で使ってもメッシュを組むのは 1 回ずつ / 1 段 2 参照 × 30 段が 5 秒未満 (実際は 0.3 秒) で truncated、ノード数は上限程度、メッシュは 1000 個より多く描く / 互いを含む 2 つは両方 1 回ずつ描いて `cyclic` / 無いオブジェクトへの参照は飛ばす。翻訳のキーのテストも通る。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、立方体を 3 か所に置く組立の 3MF (直す前は 1 個) を開くと立方体が 3 個 (24 vertices)、30 段の倍々の組立の 3MF は立方体 8192 個と警告を出し、ページは応答した (swiftshader では 8192 個の描画が遅く、スクリーンショットは時間切れ)。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-229 (medium): Vensim のグラフの目盛り niceTicks が前進を確かめず、値の幅が浮動小数の刻みほどだと固まる
+
+niceTicks は `for (x = ceil(lo/st)*st; x <= hi; x += st) out.push(x)` で目盛りを積んでいた。lo と hi が大きく (例 1e16) 幅が数 ulp しかないと、刻みが ulp の半分未満になって x が進まず、グラフを描くたびに固まり、配列の長さの例外で落ちた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| niceTicks は共通の `niceTicks(lo, hi, n, 'nearest')` (丸めは前と同じ、最も近い 1-2-5) の薄い包みにした。呼び手 (グラフの x・y 軸と、パラメータのスライダーの刻み) はそのまま | `Viewers/Specialized/vensim/vensimDraw.ts` |
+
+### 確認
+
+- vitest `vensim/__tests__/vensimDraw.test.ts` (新規) 2 件: 丸めが前と同じ (0〜100 を 4 つで 20 刻み、0〜1 を 100 で 0.01) / 時刻と値が 1e16 から 2 ずつしか動かない系列を `drawPanels` で描いて 1 秒未満で返り、文字の描画が 100 回未満 (前は `x += 0.5` が 1e16 で進まなかった)。
+- eslint・tsc (該当ファイル) 0 件。

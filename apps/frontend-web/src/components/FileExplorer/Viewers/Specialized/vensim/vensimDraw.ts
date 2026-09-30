@@ -2,6 +2,7 @@
 
 import type { Viewport2D } from '../../Common/useCanvasViewport';
 import { toWorld } from '../../Common/useCanvasViewport';
+import { niceTicks as sharedNiceTicks } from '../../Common/ticks';
 import type { GraphDef, MdlModel, NodeObj, SketchView, VarObj } from './mdlModel';
 import type { SeriesCache } from './mdlSim';
 
@@ -32,16 +33,12 @@ export function fmtAxis(v: number): string {
     if (a < 1e-3) return v.toExponential(1);
     return String(+v.toPrecision(4));
 }
-export function niceTicks(lo: number, hi: number, n: number) {
-    const span = hi - lo || 1;
-    const raw = span / Math.max(n, 1);
-    const p = Math.pow(10, Math.floor(Math.log10(raw)));
-    const r = raw / p;
-    const st = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * p;
-    const out: number[] = [];
-    for (let x = Math.ceil(lo / st - 1e-9) * st; x <= hi + 1e-9; x += st) out.push(Math.abs(x) < st * 1e-9 ? 0 : x);
-    return { ticks: out, step: st };
-}
+/**
+ * The shared ticks with this viewer's rounding (to the nearest 1-2-5 step).
+ * The old loop here was `x += st` with no progress check and hung on a range
+ * a few ulps wide, e.g. values near 1e16 (PA-229).
+ */
+export const niceTicks = (lo: number, hi: number, n: number) => sharedNiceTicks(lo, hi, n, 'nearest');
 
 /* ---------------- geometry ---------------- */
 export function objRect(o: NodeObj): [number, number, number, number] {
