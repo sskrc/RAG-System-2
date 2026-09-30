@@ -148,6 +148,12 @@ const placeDisplayLabel = (place: PhotoPlaceOption) => place.display_label?.trim
 const placeFilterLabels = (place: PhotoPlaceOption) =>
   place.labels && place.labels.length > 0 ? place.labels : [place.label];
 
+/** The server-side filter of a selection: the place's labels, or the cluster's box. */
+const selectionRequestFilter = (current: PlaceSelection) =>
+  current.type === 'place'
+    ? { places: placeFilterLabels(current.place) }
+    : { gps_bounds: current.bounds };
+
 const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (
   <div className="glass" style={{ minHeight: '240px', borderRadius: 'var(--radius-2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: 'var(--space-4)' }}>
     {icon}
@@ -341,16 +347,17 @@ const PlacesView: React.FC<{
     };
   }, [apiBasePath, t]);
 
-  const selectionRequestFilter = useCallback((current: PlaceSelection) =>
-    current.type === 'place'
-      ? { places: placeFilterLabels(current.place) }
-      : { gps_bounds: current.bounds },
-  []);
+  // What the gallery is fetched by. Closing a preview goes Back, and the
+  // popstate hands over the selection read out of history.state: a new
+  // object for the same place, which used to refetch page 1 and drop what
+  // "Load more" had added and the scroll position (PA-280). Keyed by the
+  // filter instead, the same place is not read again.
+  const selectionFilterKey = selection ? JSON.stringify(selectionRequestFilter(selection)) : null;
 
   useEffect(() => {
     // 選択が切り替わったら、前の選択宛ての「もっと読み込む」応答を無効化する
     placeRequestSeqRef.current += 1;
-    if (!selection) {
+    if (selectionFilterKey === null) {
       setPlaceAssets([]);
       setPlaceHasMore(false);
       return undefined;
@@ -360,7 +367,7 @@ const PlacesView: React.FC<{
     setError(null);
     apiClient
       .post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
-        ...selectionRequestFilter(selection),
+        ...JSON.parse(selectionFilterKey),
         limit: PLACE_PAGE_SIZE,
       })
       .then(({ data: response }) => {
@@ -379,7 +386,7 @@ const PlacesView: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [selection, selectionRequestFilter, apiBasePath, t]);
+  }, [selectionFilterKey, apiBasePath, t]);
 
   const loadMorePlaceAssets = useCallback(async () => {
     if (!selection || placeLoadingMore) return;
@@ -410,7 +417,7 @@ const PlacesView: React.FC<{
     } finally {
       setPlaceLoadingMore(false);
     }
-  }, [selection, selectionRequestFilter, apiBasePath, placeLoadingMore, t]);
+  }, [selection, apiBasePath, placeLoadingMore, t]);
 
   const openAssetById = useCallback(async (assetId: number) => {
     try {

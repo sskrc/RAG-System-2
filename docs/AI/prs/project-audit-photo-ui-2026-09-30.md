@@ -115,3 +115,16 @@
 
 - eslint (0 errors)・tsc (変えたファイルにエラー無し)。
 - 実画面 (CDP で `/api/*` を模擬): 検索タブで「alice」を検索し、人物の候補 Alice を開くと `?person=1` の人物の詳細になり、`history.back()` で検索タブに戻り、欄は「alice」、結果の 3 枚が出る。人物タブから Alice を開いて戻ると、人物タブのまま。
+
+## PA-280 (low): 場所のギャラリーでプレビューを閉じるたびに、写真一覧が 1 ページ目から取り直される
+
+プレビューを閉じると `history.back()` になり、PlacesView の popstate が history.state から読んだ選択を `setSelection` に渡す。中身は同じでも別のオブジェクトなので、`selection` を依存に持つ取得の effect が走り直し、1 ページ目で一覧を置き換えた。「さらに読み込む」で足した分とスクロールの位置が消えた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 取得の effect を、選択のオブジェクトではなく、サーバーに渡す絞り込み (場所のラベル / 地図の範囲) の JSON で張る。同じ場所なら取り直さない。`selectionRequestFilter` は依存の無い関数なのでモジュールに出した | `components/Photos/PlacesView.tsx` |
+
+### 確認
+
+- eslint・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): 場所タブで Tokyo (300 枚) を開き、「さらに読み込む」で 300 枚にして scrollTop 4000 までスクロールし、1 枚を開いて (`?photo=3250`) `history.back()` で閉じる。`POST /assets` は 1 本も出ず、300 枚のまま、scrollTop も 4000 のまま。
