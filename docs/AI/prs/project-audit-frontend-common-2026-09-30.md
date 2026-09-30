@@ -105,3 +105,22 @@ handleUploadFiles はファイルを順に POST するだけで catch が無か�
   - 非管理者で /settings を開くと、GET /api/fs/config は送られず、外観と言語の節が出る。管理者で /config が 500 のときも外観と言語の節は出て、管理者の節にだけ読み込みのエラーが出る。管理者で /config が返れば設定のフォームと画像設定のボタンが出る。
   - SMB の有効化に誤ったパスワードを送り、smb/enable が 400 invalid_credentials (と 401) を返しても、ページは /settings のままで「パスワードが正しくありません。」が出る。
   - 非管理者でファイルを 3 つ順に選び、1 つ目の ai/summary が 403、残りが要約なしを返すと、3 つとも ai/summary を取りに行き、tasks/pending は一度も呼ばれない。
+
+## PA-262 (low)・PA-261 (low): プレビューの中のポップオーバーの Escape でプレビューが閉じ、漫画ビューアが入力中の ←/→ でページをめくる
+
+- PA-262: 動画の速度・音量のメニューとプレビュー元のメニューは、document の keydown で Escape を取っていた。ディスパッチャの `preview.close` (window の capture) が先に動くので、メニューではなくプレビューごと閉じた。SelectMenu は Escape を React の onKeyDown で取っていたので、ダイアログの中に置くと window の capture の `modal.close` に先を越され、ダイアログごと閉じる形だった (今は設定画面にしか無いので起きない)。
+- PA-261: ComicViewer は window の capture で ←/→ を無条件に取り、stopPropagation していた。プレビューの AI チャット欄で入力中でもページがめくれ、キャレットは動かなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 開いている間は `<ShortcutModalScope onClose=…>` を描き、Escape はディスパッチャがポップオーバーだけを閉じる (後から開いた方が先に聞かれ、exclusive なので下のプレビュー・ダイアログには届かない)。document の keydown と、SelectMenu の onKeyDown の Escape の枝は消した | `Viewers/Video/VideoPlayer.tsx` (速度・音量)、`Viewers/Common/PreviewSourceMenu.tsx`、`common/SelectMenu.tsx` |
+| ←/→ は 2 つ目の `preview` スコープで `preview.prev` / `preview.next` を引き受ける (画像のズームと同じ形。後から mount したので先に聞かれる)。入力欄にフォーカスがあるときはレジストリの `whenFocused: 'controls'` で入力欄に譲る。サイドバー (compact) では登録しない (矢印はファイル一覧のもの) | `Viewers/Specialized/ComicViewer.tsx` |
+
+### 確認
+
+- vitest `shortcuts/__tests__/dispatch.test.ts` に 1 件 (preview の上に dialog と後から開いた list の 3 つの exclusive なスコープがあるとき、入力中の Escape は list だけを閉じ、stopPropagation する)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す):
+  - 写真 (派生が ready) のプレビューで「プレビュー」バッジのメニューを開き、Escape を押すとメニューだけが閉じてプレビューは残る。もう一度の Escape でプレビューが閉じる。
+  - 4 ページの .cbz をプレビューで開き、← で 1 → 2 ページになる (右綴じ)。プレビューの中の入力欄にフォーカスを置いて ← を押すと、ページは 2 のまま、キャレットが 1 → 0 に動く。
+  - 設定画面の SelectMenu を開いて Escape を押すと、一覧が閉じてフォーカスがトリガーに戻る。
+  - 動画の速度・音量のメニューは同じ部品の組み方なので、実画面では見ていない。

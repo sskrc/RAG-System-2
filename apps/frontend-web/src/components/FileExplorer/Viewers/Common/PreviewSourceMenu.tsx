@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ShortcutModalScope } from '../../../../shortcuts';
 
 interface PreviewSourceMenuProps {
     visible: boolean;
@@ -36,20 +37,15 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
             }
         };
 
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setOpen(false);
-            }
-        };
-
+        // Escape goes through the ShortcutModalScope rendered with the menu: a
+        // document listener ran after preview.close, which closed the whole
+        // preview instead of the menu (PA-262).
         document.addEventListener('mousedown', handleOutsideInteraction);
         document.addEventListener('touchstart', handleOutsideInteraction);
-        document.addEventListener('keydown', handleKeyDown);
 
         return () => {
             document.removeEventListener('mousedown', handleOutsideInteraction);
             document.removeEventListener('touchstart', handleOutsideInteraction);
-            document.removeEventListener('keydown', handleKeyDown);
         };
     }, [open]);
 
@@ -96,6 +92,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                 {t('preview.media.previewBadge')}
             </button>
 
+            {open && <ShortcutModalScope onClose={() => setOpen(false)} />}
             {open && (
                 <div
                     role="menu"

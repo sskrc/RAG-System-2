@@ -4,6 +4,7 @@ import { BookOpen, ChevronLeft, ChevronRight, Columns2, Grid3x3, Loader2, Square
 import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { useShortcutScope, useShortcuts } from '../../../../shortcuts';
 
 interface ComicViewerProps {
     fileUuid: string;
@@ -132,20 +133,18 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
     const goForward = useCallback(() => setPageIndex(i => clampIndex(i + pagesPerView)), [clampIndex, pagesPerView]);
     const goBack = useCallback(() => setPageIndex(i => clampIndex(i - pagesPerView)), [clampIndex, pagesPerView]);
 
-    // Keyboard navigation; arrow direction follows reading direction
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'ArrowLeft') {
-                e.stopPropagation();
-                if (rightToLeft) goForward(); else goBack();
-            } else if (e.key === 'ArrowRight') {
-                e.stopPropagation();
-                if (rightToLeft) goBack(); else goForward();
-            }
-        };
-        window.addEventListener('keydown', onKey, true);
-        return () => window.removeEventListener('keydown', onKey, true);
-    }, [goForward, goBack, rightToLeft]);
+    // ←/→ turn pages, following the reading direction. They take over the
+    // overlay's preview.prev / preview.next from a second `preview` scope
+    // (mounted later, so asked first), the way the image zoom does. This was
+    // a window capture listener that stopped every arrow, so the pages turned
+    // while the user typed in the preview's AI chat (PA-261); the registry's
+    // focus rules now keep a text field's arrows in the field. Not in the
+    // sidebar (compact): there the arrows belong to the file list.
+    const pageScope = useShortcutScope('preview', { enabled: !compact });
+    useShortcuts(pageScope, {
+        'preview.prev': () => { if (rightToLeft) goForward(); else goBack(); },
+        'preview.next': () => { if (rightToLeft) goBack(); else goForward(); },
+    });
 
     const visibleIndices = useMemo(() => {
         const indices = [];

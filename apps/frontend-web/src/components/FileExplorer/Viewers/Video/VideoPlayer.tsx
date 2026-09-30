@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2, FastForward, RotateCcw, RotateCw, Gauge, Check } from 'lucide-react';
 import PreviewSourceMenu from '../Common/PreviewSourceMenu';
+import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import {
     FRAME_STEP_SECONDS,
@@ -662,16 +663,14 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (speedMenuRef.current && target && speedMenuRef.current.contains(target)) return;
             setSpeedMenuOpen(false);
         };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setSpeedMenuOpen(false);
-        };
+        // Escape goes through the ShortcutModalScope rendered with the menu: a
+        // document listener ran after preview.close, which closed the whole
+        // preview instead of the menu (PA-262).
         document.addEventListener('mousedown', handleOutside);
         document.addEventListener('touchstart', handleOutside);
-        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleOutside);
             document.removeEventListener('touchstart', handleOutside);
-            document.removeEventListener('keydown', handleKeyDown);
         };
     }, [speedMenuOpen]);
 
@@ -682,16 +681,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (volumeMenuRef.current && target && volumeMenuRef.current.contains(target)) return;
             setVolumeMenuOpen(false);
         };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setVolumeMenuOpen(false);
-        };
         document.addEventListener('mousedown', handleOutside);
         document.addEventListener('touchstart', handleOutside);
-        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleOutside);
             document.removeEventListener('touchstart', handleOutside);
-            document.removeEventListener('keydown', handleKeyDown);
         };
     }, [volumeMenuOpen]);
 
@@ -1097,6 +1091,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             </span>
                         </button>
 
+                        {speedMenuOpen && <ShortcutModalScope onClose={() => setSpeedMenuOpen(false)} />}
                         {speedMenuOpen && (
                             <div
                                 role="menu"
@@ -1180,6 +1175,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             />
                         )}
 
+                        {isSlimTransport && volumeMenuOpen && <ShortcutModalScope onClose={() => setVolumeMenuOpen(false)} />}
                         {isSlimTransport && volumeMenuOpen && (
                             <div
                                 role="dialog"

@@ -233,6 +233,27 @@ const CTRL_L = { key: 'l', code: 'KeyL', ctrlKey: true };
 const CTRL_S = { key: 's', code: 'KeyS', ctrlKey: true };
 const ownsCtrl = (key: string) => (event: KeyboardEvent) => event.ctrlKey && event.key === key;
 
+describe('a popover inside a dialog or a preview', () => {
+    // SelectMenu, the video player's menus and the preview-source menu render
+    // a ShortcutModalScope while open (PA-262). Their Escape must close the
+    // popover only, not the dialog or the preview underneath.
+    it('closes the popover opened last, and nothing beneath it', () => {
+        const closeDialog = vi.fn();
+        const closeList = vi.fn();
+        const closePreview = vi.fn();
+        const preview = scope('preview', { 'preview.close': closePreview }, { sequence: 1, exclusive: true });
+        const dialog = scope('modal', { 'modal.close': closeDialog }, { sequence: 2, exclusive: true });
+        const list = scope('modal', { 'modal.close': closeList }, { sequence: 3, exclusive: true });
+
+        const event = keyEvent({ key: 'Escape', code: 'Escape' });
+        expect(dispatchShortcut([preview, dialog, list], event, 'capture', TYPING)?.id).toBe('modal.close');
+        expect(closeList).toHaveBeenCalledOnce();
+        expect(closeDialog).not.toHaveBeenCalled();
+        expect(closePreview).not.toHaveBeenCalled();
+        expect(event.stopPropagation).toHaveBeenCalled();
+    });
+});
+
 describe('keys a focused editor also binds', () => {
     // Monaco binds Ctrl+L to expandLineSelection. Ctrl+L is the chat, inside
     // the editor too (editor-ai-chat-ctrl-l-2026-09-29.md).

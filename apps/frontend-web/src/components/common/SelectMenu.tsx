@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown, Lock } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { ShortcutModalScope } from '../../shortcuts';
 
 /**
  * The app's dropdown.
@@ -120,9 +121,10 @@ const SelectMenu = ({
         closeMenu();
     };
 
-    // Keys are handled here rather than on window: the global shortcut layer
-    // never learns about a dropdown, and Escape inside one must not also close
-    // the dialog the field sits in.
+    // The arrows are handled here. Escape is not: the open list renders a
+    // ShortcutModalScope, so the dispatcher closes the list and nothing below
+    // it. A React onKeyDown runs after the window-capture modal.close, so
+    // inside a dialog the Escape closed the dialog, list and all (PA-262).
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (disabled) return;
         if (!open) {
@@ -130,12 +132,6 @@ const SelectMenu = ({
                 event.preventDefault();
                 openMenu();
             }
-            return;
-        }
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            closeMenu();
             return;
         }
         if (event.key === 'Tab') {
@@ -187,6 +183,7 @@ const SelectMenu = ({
                 <ChevronDown size={iconSize} className="ui-select-chevron" />
             </button>
 
+            {open && !disabled && <ShortcutModalScope onClose={() => closeMenu()} />}
             {open && !disabled && (
                 <div
                     id={menuId}
