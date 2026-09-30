@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { XCFParser, XCFDataImage } from '@theprogrammingiantpanda/xcfreader/browser';
+import { XCFParser } from '@theprogrammingiantpanda/xcfreader/browser';
 import { apiClient } from '../../../../lib/api';
 import { motion } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
+import { renderXcfLayers } from './xcfRender';
 
 // xcfreader decodes every string with TextDecoder('utf-8'). An XCF written by an
 // older GIMP on Windows can carry Shift-JIS strings, which that decoder mangles
@@ -181,7 +182,8 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         // Let xcfreader handle mode/opacity/group boundary calculations.
-        // We pass visible layer indices from UI state to avoid mutating readonly layer props.
+        // The visible layer indices come from UI state (xcfRender.ts makes the
+        // file's own VISIBLE flag not veto them).
         const visibleLayerIndices: number[] = [];
         const collectVisibleLayerIndices = (nodes: XcfLayerNode[]) => {
             nodes.forEach((node) => {
@@ -195,10 +197,8 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         };
         collectVisibleLayerIndices(layerTree);
 
-        const dataImage = new XCFDataImage(parser.width, parser.height);
-        parser.createImage(dataImage, visibleLayerIndices);
         const imgData = new ImageData(
-            new Uint8ClampedArray(dataImage.getPixelData()),
+            renderXcfLayers(parser, visibleLayerIndices),
             parser.width,
             parser.height
         );

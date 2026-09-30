@@ -1,6 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Layer } from 'ag-psd';
+import { XCFParser } from '@theprogrammingiantpanda/xcfreader/browser';
 import { buildPsdLayerTree, composePsd, type PsdLayerNode } from '../psdComposite';
+import { renderXcfLayers } from '../xcfRender';
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 /*
  * A 2D canvas that is just RGBA floats (straight alpha), with the two
@@ -156,5 +163,28 @@ describe('PSD clipping (PA-221)', () => {
         const out = compose(tree);
         expect(out.at(0)).toEqual(RED);
         expect(out.at(3)).toEqual(GREEN);
+    });
+});
+
+describe('XCF layer visibility from the UI (PA-267)', () => {
+    // 8x8: a blue background, and a red 4x4 layer at (2,2) saved hidden.
+    // Layer 0 is the top one (XCF stores layers top first).
+    const parse = () => XCFParser.parseBuffer(new Uint8Array(readFileSync(join(FIXTURES, 'hidden-layer.xcf'))));
+    const pixel = (data: Uint8ClampedArray, x: number, y: number) => Array.from(data.slice((y * 8 + x) * 4, (y * 8 + x) * 4 + 4));
+
+    it('draws a layer saved hidden once the UI shows it', () => {
+        const parser = parse();
+        expect(parser.layers.map(l => [l.name, l.isVisible])).toEqual([['hidden-red', false], ['bg', true]]);
+        const shown = renderXcfLayers(parser, [0, 1]);
+        expect(pixel(shown, 3, 3)).toEqual([255, 0, 0, 255]);
+        expect(pixel(shown, 0, 0)).toEqual([0, 0, 255, 255]);
+        // The file's flag is back afterwards.
+        expect(parser.layers[0].isVisible).toBe(false);
+    });
+
+    it('leaves out the layers the UI hides, whatever the file says', () => {
+        const parser = parse();
+        expect(pixel(renderXcfLayers(parser, [1]), 3, 3)).toEqual([0, 0, 255, 255]);
+        expect(pixel(renderXcfLayers(parser, [0]), 0, 0)).toEqual([0, 0, 0, 0]);
     });
 });

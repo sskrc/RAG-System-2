@@ -278,3 +278,17 @@ parseXpm はヘッダの ncolors を parseInt したまま `for (i = 1; i <= nco
 - vitest `Image/__tests__/xpmParse.test.ts` 4 件: 小さな画像 / ncolors = 999999999999999999 を 100 ms 未満で断る / 幅と高さ 999999999 が実際の 3×2 になり、短い行は透明で埋まる / cpp = 0 を断る。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、8×8 の XPM (canvas が 8×8、(3,1) が #ffcc00) と ncolors = 999999999999999999 の XPM (すぐに「Invalid XPM format: No pixel data」) を開いた。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-267 (low): XCF でファイル上は非表示のレイヤーを、目のアイコンで表示にしても描かれない
+
+プレビューは UI で表示にしたレイヤーの番号を xcfreader の `createImage(image, indices)` に渡していたが、ライブラリは番号で絞ったあと、各レイヤーの `makeImage` でファイルの VISIBLE の値をもう一度見て、切ってあれば何も描かなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `renderXcfLayers(parser, indices)`: 渡した番号のレイヤーのうちファイル上で非表示のものは、呼び出しの間だけインスタンスに `isVisible: true` を被せ (プロトタイプの getter を隠す)、終わったら消してファイルの値に戻す | `Viewers/Image/xcfRender.ts` (新規)、`XcfPreview.tsx` |
+
+### 確認
+
+- vitest `Image/__tests__/layeredImages.test.ts` (PA-221 と同じファイル) に 2 件: 手で書いた 8×8 の XCF (青の背景と、非表示で保存した赤の 4×4) で、両方の番号を渡すと (3,3) が赤になり、呼んだ後のレイヤーの `isVisible` は false に戻る / UI で外したレイヤーはファイルの値にかかわらず描かない。直す前の `createImage` に同じ番号を渡すと (3,3) は青のままだった (node で確かめた)。fixture は `Image/__tests__/fixtures/hidden-layer.xcf` (329 バイト、RLE のタイル)。
+- 実画面: 同じ XCF を dev の Vite + /api/* の CDP 模擬で開き、`hidden-red` の目を押すと、キャンバスの (3,3) が青から赤になった。
+- eslint・tsc (該当ファイル) 0 件 (XcfPreview の `any` の警告 3 件は前から)。
