@@ -35,3 +35,38 @@ backend.env と ai-worker.env はセットアップが書くので、dev に効�
 - `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK。直す前の表では (e) が上の 7 件 (PA-295 の 5 件・INTERNAL_BACKEND_API_URL・APP_PUBLIC_URL) を出し、(f) が AI_Chat.md の 8 件と ai-features.md の 1 件を出した。
 - async-setup.sh を関数だけ読み込んで `apply_setting_defaults` を回し、FS_API_PORT=3100・OIDC_ADMIN_GROUP=Ops-Admin で INTERNAL_BACKEND_API_URL が `:3100`、FS_OIDC_ADMIN_ROLES が Ops-Admin になること、`settings_for_dest b` / `a` に新しい名前が入ることを見た。`bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
 - `cargo test --lib` 703 件 (足したもの 1 件: 既定の URL が FS_API_PORT に従う)。clippy 0 件。ai-worker の式は、未設定・FS_API_PORT=3100・空で書かれた場合の 3 通りを python3 で評価した。
+
+## 共通部品 (続き): 秘密の扱いを 1 か所にする
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `resolve_setup_secrets`: 秘密 (表の `!secret`) をそろえる 1 本の手順。コンテナとデータのマウントの後に呼ぶ。(1) ノードの役割で持たない秘密は使わない (`role_secret_names`: AI ノードは FS_AI_INTERNAL_API_TOKEN だけ)、(2) 値が無いものはコンテナの写しから読み戻す、(3) `.toml` に切り替えた後なら同じ名前の `.env` の値を引き継ぐ、(4) それでも無いものだけを作る (AI ノードでは作らない)、(5) 2〜4 で埋めたものだけをホストの秘密ファイル (`.toml` はサイドカー、`.env` は本体) に書く | `async-setup.sh` |
+| コンテナ側の写し `$RAG_CONTAINER_DATA_DIR/system/setup-secrets.env` (0600、値は base64)。コンテナのインストールスクリプトがデータの準備の直後に毎回書き直す。データと同じディスクなので、その秘密で作った Authentik の PostgreSQL と一緒に残る | 同上 (`write_setup_secrets_copy`) |
+| 写しの読み戻しは source しない: コンテナは信頼できないファイルを解析するサービスが動くぶんホストより信用できないので、「表の秘密の名前=base64」の行だけを受け取る (`read_container_secret_copy`) | 同上 |
+| `apply_setting_defaults` は秘密を埋めない。秘密は FS_ENV_DEFAULTED (PA-16 の「既定値」) にも数えない | 同上 |
+
+## PA-162 (medium)・PA-294 (low)・PA-166 (high): 秘密の生成と保存がノードの役割とホストのファイル 1 つに頼っていた
+
+- PA-162: AI ノードでは、`source_config` が FS_INTERNAL_API_TOKEN の有無を見た直後に既定値の適用がそれを自動生成し、秘密のファイルに書いた。2 回目の実行は自分が書いたその値で必ず止まった。
+- PA-294: rag-deploy.toml.example の AI ノードの手順は FS_INTERNAL_API_TOKEN をコピーするよう書いており、その通りにすると止まった (正しくは FS_AI_INTERNAL_API_TOKEN)。
+- PA-166: 自動生成した秘密はホストの `<設定名>.secrets.env` (`.env` なら本体) にしか無いのに、完了メッセージは「インストーラのディレクトリは消してよい」と案内した。消した後に再クローンして更新すると秘密が作り直され、Authentik が既存の PostgreSQL に接続できなくなった。`.env` から `.toml` に切り替えたときも同じことが起きた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| AI ノードは秘密を作らない。FS_AI_INTERNAL_API_TOKEN 以外の秘密 (FS_INTERNAL_API_TOKEN のほか、写してきた FS_COOKIE_KEY など) は、書いてあっても空にして警告する。ホストの秘密ファイルにあればそこから消し、設定ファイル本体にあれば「消してください」と出す。止めるのは FS_AI_INTERNAL_API_TOKEN が設定にも写しにも無いときだけ (コンテナがまだ無ければ、コンテナを作る前に止める) | `async-setup.sh` (`role_secret_names`・`resolve_setup_secrets`・`source_config`) |
+| 例の AI ノードの手順を FS_AI_INTERNAL_API_TOKEN にし、ほかの秘密は写さないと書いた。setup.md の「置くと止まる」も「使わずに空にし警告する」に直した | `rag-deploy.toml.example`、`docs/setup.md` |
+| 秘密はコンテナにも写しを置き、ホストに無いものは読み戻す。`.toml` の横に同じ名前の `.env` があれば、その秘密を引き継ぐ。設定ファイル本体に書いた秘密はサイドカーに写さない (以前は写していたので、後から本体を書き換えてもサイドカーの古い値が勝った) | `async-setup.sh` |
+| 完了メッセージは、秘密のホストのファイルとコンテナの写しの場所を示し、ホストのファイルを保管するよう案内する。Authentik の初期パスワードの場所もサイドカーを指す | 同上 (`print_summary`) |
+
+コンテナの写しは次のセットアップで初めてできる (dev も同じ)。それまでは、ホストの秘密ファイルが唯一の保存先のまま。
+
+### 確認
+
+async-setup.sh を関数だけ読み込み、`lxc` を偽物 (コンテナの写しを一時ディレクトリに向ける) にして、`load_config_file` → `apply_setting_defaults` → `resolve_setup_secrets` → コンテナ側の `write_setup_secrets_copy` を回した。
+
+- 新しいフルノード (TOML に OIDC_CLIENT_SECRET だけ書く): 12 個の秘密がそろい、サイドカー (0600) には作った 11 個だけが入る。コンテナの写し (0600) には 12 個。
+- サイドカーを消して、写しのあるコンテナで再実行: 11 個とも写しから読み戻し、サイドカーは元と同じ中身に戻る。写しが無ければ作り直しになる (直す前の動き)。
+- 改行・`'`・`"`・`$`・`` ` ``・`\` を含む値が、写しと読み戻しを通って変わらない。
+- AI ノード: 前の実行が残した FS_INTERNAL_API_TOKEN と写してきた FS_COOKIE_KEY はサイドカーから消え、2 回目も止まらない。TOML 本体の FS_INTERNAL_API_TOKEN は空にして警告。TOML からトークンを消しても写しから読み戻す。設定にも写しにも無いときだけ止まる。
+- `.env` から `.toml` に切り替えた場合: `.env` の AUTHENTIK_PG_PASS・AUTHENTIK_SECRET_KEY を引き継ぐ。`.env` の設定では、従来どおり本体に書く (0600)。
+- `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。実際のセットアップ (コンテナの作成) は通していない。

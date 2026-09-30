@@ -72,7 +72,7 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 - **キー名がそのまま設定名**。セクション (`[deploy]` 等) は整理用で意味を持ちません
 - 未知のキーはエラーになり、近い名前を提案します (タイポ検出)
 - `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)
-- シークレット類は初回実行時に自動生成され、`<設定ファイル名>.secrets.env` に分離保存されます (.env 形式の場合は従来どおり同じファイルに追記)
+- シークレット類は初回実行時に自動生成され、`<設定ファイル名>.secrets.env` に分離保存されます (.env 形式の場合は従来どおり同じファイルに追記)。コンテナのデータディレクトリにも写し (`system/setup-secrets.env`、0600) を置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。Authentik のデータベースはこの値で作られているので、ホストのファイルも保管してください
 
 全設定の定義は [async-setup.sh](../async-setup.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
 
@@ -110,7 +110,7 @@ FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値
 ```
 
 - `FS_AI_INTERNAL_API_TOKEN` は **必須**です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
-- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (置くとセットアップがエラーで止まります)。あちらは `X-User-ID` を自由に選べる万能鍵で、AI ノード 1 台の侵害が全ユーザーのファイルへの管理者アクセスになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
+- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。あちらは `X-User-ID` を自由に選べる万能鍵で、AI ノード 1 台の侵害が全ユーザーのファイルへの管理者アクセスになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
 - セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
 - 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
 - AI ノードにはバックエンドが無いため、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を逆引きしません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます。**画像埋め込みモデルはメインノードと同じものにしてください** (次元が変わると類似検索も写真の意味検索も壊れます)。テキスト→画像のクエリ埋め込み (`POST /api/ai/photo/encode-text`) も同じ `clip` サービスが返すので、AI ノードに clip を置くならこの 1 台で両方が動きます

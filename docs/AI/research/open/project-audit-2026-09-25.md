@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285 を直した。段 16 の PA-238・PA-277 を直した。段 18 の PA-295・PA-248・PA-302 を直した。段 13 の PA-19・PA-20 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285 を直した。段 16 の PA-238・PA-277 を直した。段 18 の PA-295・PA-248・PA-302・PA-162・PA-294・PA-166 を直した。段 13 の PA-19・PA-20 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,9 +30,9 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 9 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 56 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 59 | 小さな不具合 |
+| high | 8 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 55 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 58 | 小さな不具合 |
 
 severity の基準:
 
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (9 件)
+## high (8 件)
 
 ### PA-154. サムネイル生成が利用者アップロードのバイトを ImageMagick に内容判定で渡し、コーダ無制限ポリシー + root 実行のため ImageTragick 系のローカルファイル読み出しが成立する
 
@@ -220,15 +220,7 @@ Settings は表示時に必ず getRuntimeConfig() (GET /api/fs/config → /api/v
 
 **起きること**: OIDC でログインした一般ユーザーがサイドバーの『設定』を開く → GET /api/fs/config が 403 (Admin privileges required) → catch で setConfig(null) → 389 行の `if (!config) return <div>…load_error…</div>` で画面全体がエラー文言だけになる。ライト/ダークの切り替え、言語切り替え、隠しファイル表示、SMB アクセスの有効化 (パスワード同期) が一切できない。無認証 dev は全員管理者なので気づかない。
 
-### PA-166. 完了メッセージは「インストーラのディレクトリは消してよい」と案内するが、自動生成した秘密の保存先はそのディレクトリだけ。再セットアップで秘密が作り直され、Authentik が既存の PostgreSQL に接続できなくなる (再検証で medium → high)
-
-場所: [async-setup.sh:3770](../../../../async-setup.sh#L3770)
-
-print_summary (3767-3787) は本番構成で「Deployment files were pushed into LXD; no host directory was mounted. The cloned installer directory can be removed after deployment.」と出す。しかし persist_generated_secrets は、AUTHENTIK_PG_PASS / AUTHENTIK_SECRET_KEY / AUTHENTIK_BOOTSTRAP_TOKEN / FS_COOKIE_KEY / FS_INTERNAL_API_TOKEN などをホスト側の <設定名>.secrets.env (.env 形式なら設定ファイル本体) にしか書かない。
-
-**再検証 (2026-09-26)**: 完了メッセージ自身が、秘密の唯一の保存先を消してよいと案内している。その後に再クローンして更新すると、Authentik が既存の PostgreSQL に接続できなくなり、全員がログインできなくなる。普通の使い方で主要機能が壊れるので high に上げた。
-
-## medium (56 件)
+## medium (55 件)
 
 ### PA-64. 大量取り込みでイベントバスが溢れると FileCreated が捨てられ、写真資産は次回起動まで作られない
 
@@ -261,12 +253,6 @@ OCR ベンチも顔ベンチも同じ wait_for_ai_worker_ready → ai_worker_pay
 start_thumbnail_worker が見るのは FileCreated / FileModified / FileDeleted だけ。書き込み完了時点の名前が一時名 (rsync の .name.XXXXXX、ブラウザの .crdownload / .part、Syncthing や rclone の .tmp / .partial など) だと拡張子が非対応なので、generate_for_inode はキャッシュを消して Ok(false) で戻る (ネガティブマーカーも書かない)。
 
 **再検証 (2026-09-26)**: 恒久的に付かないわけではない。回収パス (start_thumbnail_reconcile_worker。起動 120 秒後から 30 分ごと、1 回 5000 inode まで) が拾うので、小さなツリーでは 30 分ほど遅れて付く。大きなツリーでは PA-142 (カーソルが再起動で 0 に戻る) と重なって実質付かない。
-
-### PA-162. AI ノードで async-setup.sh を 2 回目に実行すると必ず停止する (初回に自動生成した FS_INTERNAL_API_TOKEN を secrets に書き、次回の禁止検査に自分で当たる)
-
-場所: [async-setup.sh:708](../../../../async-setup.sh#L708)
-
-source_config は RAG_NODE_ROLE=ai のとき「FS_INTERNAL_API_TOKEN が入っていたら die」を検査した直後 (708-710) に apply_setting_defaults (714) を呼ぶ。settings_table で FS_INTERNAL_API_TOKEN は `!secret:36` なので、空のままだと rand_b64 で生成される。
 
 ### PA-163. 本番 Caddy に /api/google-drive の経路が無く、Google Drive の OAuth 接続が 405 で失敗する (dev は Vite 経由なので気づかない)
 
@@ -596,7 +582,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (59 件)
+## low (58 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -648,7 +634,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-289 | [ShortcutsDialog.tsx:80](../../../../apps/frontend-web/src/components/Settings/ShortcutsDialog.tsx#L80) | 設定画面のショートカット一覧がプレイヤーの ←/→ を『5 秒戻る / 進む』と案内しているが、実際はファイル送り |
 | PA-290 | [Dashboard.tsx:419](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L419) | ダッシュボードのタスク SSE はエラー 1 回で close したまま再接続せず、キュー監視が古い内容のまま止まる |
 | PA-291 | [ExternalServicesSection.tsx:235](../../../../apps/frontend-web/src/components/Config/ExternalServicesSection.tsx#L235) | 外部サービス設定の入力欄は 1 打鍵ごとに前後の空白を削るため、地図の帰属表示などに語の区切りの空白を末尾で打てない |
-| PA-294 | [rag-deploy.toml.example:47](../../../../rag-deploy.toml.example#L47) | rag-deploy.toml.example の AI ノード手順が FS_INTERNAL_API_TOKEN のコピーを指示しており、その通りにするとセットアップが必ず停止する (検証で medium → low) |
 | PA-296 | [README.md:84](../../../../README.md#L84) | README / setup.md の『./async-setup.sh』『./async-setup.sh --dev』は新しいクローンでは必ず『Config file not found: rag-deploy.env』で止まる (TOML テンプレートの自動コピーに到達しない) (検証で medium → low) |
 | PA-297 | [setup.md:28](../../../../docs/setup.md#L28) | setup.md は Qdrant の API キーを自動生成するシークレットに挙げているが、実際には生成も設定もされず Qdrant は無認証で動く |
 | PA-298 | [ai-features.md:69](../../../../docs/ai-features.md#L69) | ai-features.md『複数エンドポイント』は廃止済みのカンマ区切り方式 (ollama_base_url / AI_WORKER_URLS) を案内しており、その通りに書くと Ollama の URL が壊れる (検証で medium → low) |

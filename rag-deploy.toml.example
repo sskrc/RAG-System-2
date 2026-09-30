@@ -6,7 +6,8 @@
 # - 全設定の一覧と説明:  ./async-setup.sh settings
 #   コメント付きリファレンス: ./async-setup.sh settings --toml
 #   (docs/settings-reference.toml にも同じものをコミットしてある)
-# - パスワード等の秘密は自動生成され <このファイル名>.secrets.env に保存される。
+# - パスワード等の秘密は自動生成され <このファイル名>.secrets.env に保存される
+#   (コンテナのデータディレクトリにも写しを置き、ホストの側が無くなったら読み戻す)。
 #   手で決めたい場合だけここに書く。
 # - 従来の .env 形式 (rag-deploy.env) も引き続き使える。
 # =============================================================================
@@ -44,10 +45,12 @@
 ## --- AI サービスを別ノードに分離する (docs/setup.md「AI 専用ノード」参照) ---
 ## AI ノード側: 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。
 ## バックエンド/フロント/認証基盤/Docker は入らず、開くのは AI ゲートウェイの 1 ポートだけ。
-## FS_INTERNAL_API_TOKEN はメインノードの *.secrets.env と同じ値を必ず設定する。
+## FS_AI_INTERNAL_API_TOKEN はメインノードの *.secrets.env と同じ値を必ず設定する (AI ノードでは作らない)。
+## 写すのはこの 1 つだけ。FS_INTERNAL_API_TOKEN (uid を選べる万能鍵) などほかの秘密は写さない
+## (書いてあっても AI ノードでは使わずに空にし、警告を出す)。
 #RAG_NODE_ROLE = "ai"
 #AI_GATEWAY_PORT = "28090"
-#FS_INTERNAL_API_TOKEN = "<メインノードと同じ値>"
+#FS_AI_INTERNAL_API_TOKEN = "<メインノードの *.secrets.env と同じ値>"
 ## メインノード側: 管理画面「AIサービス エンドポイント」に
 ##   http://<AIノード>:28090/<service>  (service = ollama / yomitoku / face / clip / whisper)
 ## をメイン GPU と別グループ名 (例 remote1) で登録する。env で与えるなら AI_ENDPOINTS (JSON)。
