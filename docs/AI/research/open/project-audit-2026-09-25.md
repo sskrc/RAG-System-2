@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,7 +31,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 18 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 76 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| medium | 73 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 84 | 小さな不具合 |
 
 severity の基準:
@@ -304,7 +304,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (76 件)
+## medium (73 件)
 
 ### PA-53. yt-dlp のダウンロード実体 (と write_file の一時ファイル) を /tmp から消さない
 
@@ -374,14 +374,6 @@ boolean 経路の candidate_limit は「写真エクスプローラの top_k 320
 
 OCR ベンチも顔ベンチも同じ wait_for_ai_worker_ready → ai_worker_payload_is_ready を使っている。この関数は ocr.status=="ready"・loaded と、face.provider!="disabled"・loaded の両方がそろわないと ready と見なさない。
 
-### PA-96. download_to_temp が失敗時に書きかけの一時ファイルを消さず、300 秒の全体タイムアウトのせいで大きな動画では毎回漏れる
-
-場所: [backend.rs:181](../../../../apps/backend-rs/src/workers/rag_index_worker/backend.rs#L181)
-
-download_to_temp は temp_dir に rag-index-<uuid>.<ext> を作ってから、ボディをストリームで書き込みます。途中でチャンクの受信エラーや write_all の失敗 (ENOSPC など) が起きると、`?` で早期 return するだけでファイルを消しません。
-
-**再検証 (2026-09-26)**: 「大きな動画では毎回」は前提が強い。ループバックなら 300 秒で数十 GB 読めるので、毎回漏れるのは遅いストレージや別ノード越しの場合。現実的な引き金は ENOSPC: /tmp が tmpfs (PA-103) なので、tmpfs より大きい動画で書き込みが失敗し、書きかけのファイルが tmpfs を埋めたまま残る。rag-index-worker.service は PrivateTmp=yes (async-setup.sh:3265) なので、サービスを再起動すれば消える。それまでは RAM を占有する。
-
 ### PA-98. ミラー同期が、マウントされていないプールへ全 blob をコピーしてルート FS を埋める (検証で high → medium)
 
 場所: [rebuild_worker.rs:229](../../../../apps/backend-rs/src/workers/rebuild_worker.rs#L229)
@@ -403,18 +395,6 @@ import_file は paths[0] に書いてから他のミラーへ fs::copy するた
 start_thumbnail_worker が見るのは FileCreated / FileModified / FileDeleted だけ。書き込み完了時点の名前が一時名 (rsync の .name.XXXXXX、ブラウザの .crdownload / .part、Syncthing や rclone の .tmp / .partial など) だと拡張子が非対応なので、generate_for_inode はキャッシュを消して Ok(false) で戻る (ネガティブマーカーも書かない)。
 
 **再検証 (2026-09-26)**: 恒久的に付かないわけではない。回収パス (start_thumbnail_reconcile_worker。起動 120 秒後から 30 分ごと、1 回 5000 inode まで) が拾うので、小さなツリーでは 30 分ほど遅れて付く。大きなツリーでは PA-142 (カーソルが再起動で 0 に戻る) と重なって実質付かない。
-
-### PA-103. 変換出力・アップスケールの作業ファイル・whisper の受信メディアを tmpfs の /tmp に置いている
-
-場所: [ffmpeg_worker.rs:125](../../../../apps/backend-rs/src/workers/ffmpeg_worker.rs#L125)
-
-ffmpeg 変換の出力 (ffmpeg_worker.rs:125)、画像アップスケールのジョブディレクトリ (image_upscale_worker.rs:482)、whisper サービスが受け取ったメディア (whisper_service.rs:156) は、どれも std::env::temp_dir() に置かれる。セットアップが作る ubuntu:26.04 コンテナでは /tmp が tmpfs (dev で findmnt すると tmpfs size=16G) で、rag-backend には TMPDIR も PrivateTmp も無い。
-
-### PA-104. whisper サービスは、要求が途中で切れると受け取った一時ファイルを消さない
-
-場所: [whisper_service.rs:254](../../../../apps/backend-rs/src/workers/whisper_service.rs#L254)
-
-transcribe は media_path を作ったあと、セッションロックを待ち、文字起こし (最大 1 時間) を終えてから remove_file する。hyper は HTTP/1 でクライアントの切断を検知するとハンドラの future を drop する (half_close の既定は false) ので、ロック待ちや文字起こしの最中にクライアントが切れると remove_file まで到達しない。
 
 ### PA-162. AI ノードで async-setup.sh を 2 回目に実行すると必ず停止する (初回に自動生成した FS_INTERNAL_API_TOKEN を secrets に書き、次回の禁止検査に自分で当たる)
 

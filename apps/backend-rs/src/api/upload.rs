@@ -1079,9 +1079,12 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
     );
 }
 
+/// `FS_UPLOAD_TEMP_DIR`, else `$RAG_DATA_DIR/tmp/uploads`: on the pool's
+/// disk, where a finished upload is moved in by rename (PA-201) instead of
+/// copied out of the RAM-backed /tmp (PA-103).
 pub(crate) fn upload_temp_root() -> PathBuf {
     crate::common::env::env_path("FS_UPLOAD_TEMP_DIR")
-        .unwrap_or_else(|| std::env::temp_dir().join("rag-system-uploads"))
+        .unwrap_or_else(|| crate::common::scratch::work_dir("uploads"))
 }
 
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {

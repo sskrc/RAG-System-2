@@ -63,6 +63,17 @@ pub(super) fn normalized_target(filename: Option<&str>, file_uuid: Option<&str>)
         .to_string()
 }
 
+/// A download of `length` bytes does not fit in `free` bytes. Unknown on
+/// either side is let through (the write fails on its own then).
+fn refuse_if_too_large(length: Option<u64>, free: Option<u64>) -> Result<(), String> {
+    match (length, free) {
+        (Some(length), Some(free)) if length > free => {
+            Err(format!("{length} bytes do not fit in the {free} bytes free"))
+        }
+        _ => Ok(()),
+    }
+}
+
 impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
@@ -203,17 +214,22 @@ impl BackendClient {
         Ok(Some((bytes, content_type, truncated)))
     }
 
+    /// Download `path` to a scratch file in the index worker's working
+    /// directory, removed when the returned guard is dropped.
+    ///
+    /// `idle` bounds how long the transfer may go without data, not its
+    /// total length: a fixed 300-second budget cut every large video short
+    /// on a slower link, and each cut left the partial file behind (PA-96).
+    /// A download larger than the free space is refused before it starts.
     pub(super) async fn download_to_temp(
         &self,
         path: &str,
         suffix: &str,
-        timeout: Duration,
-    ) -> Result<Option<PathBuf>, String> {
-        let response = self
-            .request(reqwest::Method::GET, path)
-            .timeout(timeout)
-            .send()
+        idle: Duration,
+    ) -> Result<Option<crate::common::scratch::ScratchPath>, String> {
+        let response = tokio::time::timeout(idle, self.request(reqwest::Method::GET, path).send())
             .await
+            .map_err(|_| format!("GET {path}: no response within {}s", idle.as_secs()))?
             .map_err(|error| error.to_string())?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -224,20 +240,28 @@ impl BackendClient {
             return Err(format!("GET {path} failed: HTTP {status}: {body}"));
         }
 
-        let temp_path =
-            std::env::temp_dir().join(format!("rag-index-{}{}", Uuid::new_v4(), suffix));
-        let mut file = fs::File::create(&temp_path)
+        let dir = crate::common::scratch::work_dir(super::WORK_KIND);
+        refuse_if_too_large(response.content_length(), crate::common::scratch::free_bytes(&dir))
+            .map_err(|error| format!("GET {path}: {error} at {}", dir.display()))?;
+        let scratch = crate::common::scratch::ScratchPath::new(
+            dir.join(format!("rag-index-{}{}", Uuid::new_v4(), suffix)),
+        );
+        let mut file = fs::File::create(scratch.path())
             .await
             .map_err(|error| error.to_string())?;
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| error.to_string())?;
+        loop {
+            let chunk = match tokio::time::timeout(idle, stream.next()).await {
+                Ok(Some(chunk)) => chunk.map_err(|error| error.to_string())?,
+                Ok(None) => break,
+                Err(_) => return Err(format!("GET {path}: no data for {}s", idle.as_secs())),
+            };
             file.write_all(&chunk)
                 .await
                 .map_err(|error| error.to_string())?;
         }
         file.flush().await.map_err(|error| error.to_string())?;
-        Ok(Some(temp_path))
+        Ok(Some(scratch))
     }
 
     pub(super) async fn post_json(
@@ -770,6 +794,41 @@ pub(super) async fn log_index_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-96: a transfer that stalls fails after `idle` and leaves no
+    /// partial file; one larger than the free space is refused up front.
+    #[tokio::test]
+    async fn a_stalled_download_leaves_nothing_behind() {
+        use axum::response::IntoResponse;
+        let app = axum::Router::new().fallback(|| async {
+            let stall = futures::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"first")) })
+                .chain(futures::stream::pending());
+            axum::body::Body::from_stream(stall).into_response()
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let backend = BackendClient::new(format!("http://{addr}"), None).unwrap();
+        let suffix = format!(".pa96-{}", Uuid::new_v4());
+        let leftovers = || {
+            std::fs::read_dir(crate::common::scratch::work_dir(super::super::WORK_KIND))
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
+                .count()
+        };
+
+        let error = backend
+            .download_to_temp("files/stall", &suffix, Duration::from_millis(300))
+            .await
+            .unwrap_err();
+        assert!(error.contains("no data"), "{error}");
+        assert_eq!(leftovers(), 0, "the partial file is removed");
+
+        assert!(super::refuse_if_too_large(Some(10), Some(5)).is_err());
+        assert!(super::refuse_if_too_large(Some(5), Some(10)).is_ok());
+        assert!(super::refuse_if_too_large(None, Some(0)).is_ok());
+    }
 
     /// PA-91: the text index reads at most `max_bytes` of the body, and says
     /// when it stopped early.

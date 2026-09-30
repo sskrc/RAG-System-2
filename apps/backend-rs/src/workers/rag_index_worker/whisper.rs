@@ -139,11 +139,13 @@ pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: 
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let ffmpeg_output = Command::new("ffmpeg")
-        .args(&ffmpeg_args)
-        .output()
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(&ffmpeg_args);
+    // Killed at the limit (and when the caller goes away), the slot held
+    // until it is gone.
+    let ffmpeg_output = crate::common::process::run(ffmpeg, Duration::from_secs(3600))
         .await
-        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+        .map_err(|error| format!("ffmpeg {error}"))?;
 
     if !ffmpeg_output.status.success() {
         let stderr = String::from_utf8_lossy(&ffmpeg_output.stderr)
@@ -966,11 +968,11 @@ pub(super) async fn process_whisper_batch(
                     ollama_client,
                     &backend.ai_token,
                     service_url,
-                    &temp_path,
+                    temp_path.path(),
                     &filename,
                 )
                 .await;
-                let _ = fs::remove_file(&temp_path).await;
+                drop(temp_path);
                 match outcome {
                     Ok(transcription) => {
                         log_index_event(

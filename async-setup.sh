@@ -264,7 +264,7 @@ FS_OIDC_ADMIN_ROLES|cb|RAG-Admin|管理者とみなす OIDC ロール (カンマ
 FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
 FS_PHYSICAL_STORAGE_ACL_BYPASS|cb|false|物理ストレージ inode の ACL 判定を丸ごとバイパスする (単一テナント/共有バックエンド向け。true にすると利用者間のアクセス制御が効かなくなる)
 FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
-FS_UPLOAD_TEMP_DIR|cb|/tmp/rag-system-uploads|チャンクアップロードの一時ディレクトリ
+FS_UPLOAD_TEMP_DIR|cb|$RAG_CONTAINER_DATA_DIR/tmp/uploads|チャンクアップロードの一時ディレクトリ (プールと同じディスクに置くと取り込みが rename で済む。/tmp は tmpfs = メモリ)
 FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL
 FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:9980|cool.html 取得に使う Collabora 直結URL
 FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)

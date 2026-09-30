@@ -15,7 +15,6 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -135,7 +134,7 @@ async fn transcribe(
 
     // Persist the uploaded media to a temp file (any container format; the
     // runtime normalizes it with ffmpeg).
-    let mut media_path: Option<PathBuf> = None;
+    let mut media_path: Option<crate::common::scratch::ScratchPath> = None;
     let mut suffix = ".bin".to_string();
     while let Some(mut field) = multipart
         .next_field()
@@ -153,8 +152,13 @@ async fn transcribe(
                 suffix = format!(".{extension}");
             }
         }
-        let path = std::env::temp_dir().join(format!("whisper-svc-{}{suffix}", Uuid::new_v4()));
-        let mut file = tokio::fs::File::create(&path)
+        // Removed however this request ends — a client that disconnects
+        // mid-upload or mid-transcription drops this future, and the file
+        // used to stay (PA-104). On the data disk, not the tmpfs (PA-103).
+        let path = crate::common::scratch::ScratchPath::new(
+            crate::common::scratch::work_dir(WORK_KIND).join(format!("whisper-svc-{}{suffix}", Uuid::new_v4())),
+        );
+        let mut file = tokio::fs::File::create(path.path())
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
         // Chunk-by-chunk: a multi-GB video must not be buffered in memory
@@ -165,12 +169,10 @@ async fn transcribe(
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => break,
                 Err(error) => {
-                    let _ = tokio::fs::remove_file(&path).await;
                     return Err((StatusCode::BAD_REQUEST, error.to_string()));
                 }
             };
             if let Err(error) = file.write_all(&chunk).await {
-                let _ = tokio::fs::remove_file(&path).await;
                 return Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()));
             }
         }
@@ -180,12 +182,13 @@ async fn transcribe(
         media_path = Some(path);
         break;
     }
-    let Some(media_path) = media_path else {
+    let Some(media_scratch) = media_path else {
         return Err((
             StatusCode::BAD_REQUEST,
             "multipart field 'file' is required".to_string(),
         ));
     };
+    let media_path = media_scratch.path().to_path_buf();
 
     // One transcription at a time; the child server is started lazily and
     // stays resident until an explicit unload.
@@ -251,7 +254,7 @@ async fn transcribe(
         }
     };
     drop(session);
-    let _ = tokio::fs::remove_file(&media_path).await;
+    drop(media_scratch);
 
     match outcome {
         Ok(result) => Ok(Json(serde_json::to_value(result).unwrap_or_default())),
@@ -259,7 +262,12 @@ async fn transcribe(
     }
 }
 
+/// The working directory for received media (`$RAG_DATA_DIR/tmp/whisper`).
+const WORK_KIND: &str = "whisper";
+
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // What a previous run left behind (it was killed mid-request).
+    crate::common::scratch::clear_work_dir(WORK_KIND);
     let state = Arc::new(ServiceState {
         runtime: WhisperRuntime::from_env(),
         session: Mutex::new(None),

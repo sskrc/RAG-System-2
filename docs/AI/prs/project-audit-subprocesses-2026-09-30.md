@@ -65,3 +65,23 @@ policy.xml の硬化 (PA-154) は段 18 のまま。
 
 - `cargo test --lib` 683 件 (ランナーのテストに、1 MiB を標準入力に渡しても詰まらないことを足した)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_s11t/` に置いた SVG (ImageMagick の経路) と PNG の両方にサムネイル (webp) ができた。フォルダは消した。
+
+## PA-104 (medium)・PA-96 (medium)・PA-103 (medium): 一時ファイルが残り、しかも RAM の上にある
+
+- PA-104: whisper サービスは受け取ったメディアを `/tmp/whisper-svc-*` に書き、文字起こしが終わった後に消していた。途中で要求が切れる (クライアントの切断でハンドラの future が drop される) と、消すところに届かなかった。whisper.cpp の CLI も kill_on_drop 無しで起動していた。
+- PA-96: 索引ワーカーの `download_to_temp` は、途中でチャンクの受信や書き込みに失敗すると書きかけのファイルを消さなかった。全体で 300 秒の時間切れがあり、大きな動画では毎回そこで切れた。
+- PA-103: 変換の出力・高解像度化の作業ファイル・whisper の受け取ったメディアは `std::env::temp_dir()` に置かれた。セットアップが作るコンテナでは `/tmp` は tmpfs (dev で 16G) で、消されるまでメモリを占めた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| whisper サービスは受け取ったメディアを `ScratchPath` にする (要求がどこで終わっても消える)。whisper.cpp を起動する `run_command_with_live_logging` に kill_on_drop、音声の正規化の ffmpeg は `process::run` (1 時間) | `workers/whisper_service.rs`、`workers/rag_index_worker/documents.rs`、`workers/rag_index_worker/whisper.rs` |
+| `download_to_temp` は `ScratchPath` を返す (書きかけも含めて drop で消える)。時間の上限は「応答が来るまで」と「チャンクの間」の無通信の時間 (呼び手の 300 秒のまま) にした。Content-Length が作業ディレクトリの空きより大きければ、始める前に断る (`refuse_if_too_large`、空きは statvfs)。呼び手 3 か所はガードを持ち、終わりに drop する | `workers/rag_index_worker/backend.rs`、`ollama.rs`、`whisper.rs`、`ingestion.rs`、`common/scratch.rs` (`free_bytes`) |
+| 作業ディレクトリを `$RAG_DATA_DIR/tmp/<kind>` (データのディスク) にした: `conversions` と `upscale` (バックエンド)、`whisper` (whisper サービス)、`index` (索引ワーカーのダウンロードと文書の作業場)。どれも持ち主のプロセスの起動時に中身を消す (前の実行が途中で落ちて残したもの。変換と高解像度化のジョブはメモリにしか無いので、再起動の後は誰も取りに来ない) | `workers/ffmpeg_worker.rs`、`workers/image_upscale_worker.rs`、`workers/whisper_service.rs`、`workers/rag_index_worker/mod.rs`・`documents.rs` |
+| アップロードの一時ディレクトリの既定を、設定表で `$RAG_CONTAINER_DATA_DIR/tmp/uploads`、Rust で `work_dir("uploads")` にした。プールと同じディスクになるので、PA-201 の取り込みが rename で済む | `async-setup.sh`、`docs/settings-reference.toml`、`api/upload.rs` |
+
+dev の backend.env は前の setup が書いた `FS_UPLOAD_TEMP_DIR='/tmp/rag-system-uploads'` のままなので、アップロードが移るのは次の setup から。
+
+### 確認
+
+- `cargo test --lib` 684 件 (足したもの 1 件: 1 チャンク送って止まる応答は 300 ms の無通信で失敗し、作業ディレクトリに書きかけが残らない。空きの判定は別に確かめる)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
+- dev の実機 (release ビルドを入れ、バックエンド・索引ワーカー・whisper サービスを再起動): `/srv/rag-data/tmp/` に conversions・index・upscale・whisper ができた。FUSE の `/_s11w/tone.mp4` (字幕の無い 5 秒の動画) を置くと、whisper の子がダウンロードし、whisper サービスが whisper.cpp で文字起こしして (3.2 秒) `ok`。終わった後、`tmp/index` と `tmp/whisper` は空。フォルダは消した。

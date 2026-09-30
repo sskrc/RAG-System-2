@@ -45,6 +45,8 @@ pub(super) async fn run_command_with_live_logging(
 ) -> Result<std::process::Output, String> {
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
+    // A request or task that goes away takes whisper.cpp with it (PA-104).
+    command.kill_on_drop(true);
 
     let mut child = command
         .spawn()
@@ -84,7 +86,7 @@ pub(super) struct DocumentTextResult {
 
 /// A scratch directory `<prefix>-<uuid>` that goes when dropped.
 pub(super) fn temp_workspace(prefix: &str) -> crate::common::scratch::ScratchPath {
-    let dir = std::env::temp_dir().join(format!("{}-{}", prefix, Uuid::new_v4()));
+    let dir = crate::common::scratch::work_dir(super::WORK_KIND).join(format!("{}-{}", prefix, Uuid::new_v4()));
     let _ = std::fs::create_dir_all(&dir);
     crate::common::scratch::ScratchPath::new(dir)
 }

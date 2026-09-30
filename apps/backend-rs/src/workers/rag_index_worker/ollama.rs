@@ -749,7 +749,7 @@ pub(super) async fn process_ollama_batch(
                         let frame_units = build_video_frame_caption_units(
                             backend,
                             ollama_client,
-                            &temp_path,
+                            temp_path.path(),
                             &file_uuid,
                             &filename,
                             path.as_deref(),
@@ -759,7 +759,7 @@ pub(super) async fn process_ollama_batch(
                             &caption_selection,
                         )
                         .await;
-                        let _ = fs::remove_file(&temp_path).await;
+                        drop(temp_path);
                         json!({
                             "frame_units": frame_units,
                             "selection_warnings": caption_selection.warnings,

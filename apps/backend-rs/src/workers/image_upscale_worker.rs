@@ -286,6 +286,12 @@ fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
     ))
 }
 
+/// Upscale jobs' working files (`$RAG_DATA_DIR/tmp/upscale`): the source
+/// as PNG, the model's tiles and its output, which for a 4x upscale is
+/// sixteen times the pixels — on the data disk, not the RAM-backed /tmp
+/// (PA-103).
+const UPSCALE_WORK_KIND: &str = "upscale";
+
 /// The fallback decoder, at the media-job gate and with a time limit
 /// (PA-263): the upscale holds no slot of its own, so this ran outside the
 /// gate. Called from a blocking thread.
@@ -465,6 +471,8 @@ impl ImageUpscaleManager {
     }
 
     pub fn spawn_background_tasks(&self) {
+        // Job directories of the previous run, whose jobs are gone.
+        crate::common::scratch::clear_work_dir(UPSCALE_WORK_KIND);
         let jobs = self.jobs.clone();
         let active_tasks = self.active_tasks.clone();
         let config = self.config.clone();
@@ -537,9 +545,7 @@ impl ImageUpscaleManager {
         let model_spec = image_upscale_model_spec(&params.model_id)
             .ok_or_else(|| "Unsupported image upscale model".to_string())?;
         let job_id = Uuid::new_v4().simple().to_string();
-        let job_dir = std::env::temp_dir()
-            .join("rag_image_upscales")
-            .join(&job_id);
+        let job_dir = crate::common::scratch::work_dir(UPSCALE_WORK_KIND).join(&job_id);
         std::fs::create_dir_all(&job_dir)
             .map_err(|e| format!("Failed to create image upscale temp dir: {}", e))?;
         let target_path = job_dir.join(&params.output_filename);
@@ -698,7 +704,7 @@ impl ImageUpscaleManager {
             .target_path
             .parent()
             .map(|path| path.to_path_buf())
-            .unwrap_or_else(|| std::env::temp_dir().join("rag_image_upscales"));
+            .unwrap_or_else(|| crate::common::scratch::work_dir(UPSCALE_WORK_KIND));
         let input_path = job_dir.join("input.png");
         let prepared = {
             let (source, input) = (params.source_path.clone(), input_path.clone());
@@ -1288,7 +1294,7 @@ impl ImageUpscaleManager {
         active_tasks: &Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
         retention_seconds: u64,
     ) {
-        let temp_root = std::env::temp_dir().join("rag_image_upscales");
+        let temp_root = crate::common::scratch::work_dir(UPSCALE_WORK_KIND);
         if !temp_root.exists() {
             return;
         }

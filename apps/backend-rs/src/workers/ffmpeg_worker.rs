@@ -48,6 +48,11 @@ pub struct ConversionActivity {
     pub total: usize,
 }
 
+/// Where conversion outputs wait to be saved or downloaded
+/// (`$RAG_DATA_DIR/tmp/conversions`): a converted video is as large as its
+/// source, and the RAM-backed /tmp held it until the 24-hour sweep (PA-103).
+const CONVERSION_WORK_KIND: &str = "conversions";
+
 type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
 
 pub struct ConversionManager {
@@ -85,6 +90,9 @@ impl ConversionManager {
     }
 
     pub fn spawn_background_tasks(&self) {
+        // Outputs of the previous run: its jobs lived in memory and are gone,
+        // so nobody can download these any more.
+        crate::common::scratch::clear_work_dir(CONVERSION_WORK_KIND);
         let jobs_clone = self.jobs.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600)); // Every hour
@@ -128,7 +136,7 @@ impl ConversionManager {
         let job_id = uuid::Uuid::new_v4().to_string();
 
         // Use temp dir for ffmpeg output
-        let temp_dir = std::env::temp_dir().join("rag_conversions");
+        let temp_dir = crate::common::scratch::work_dir(CONVERSION_WORK_KIND);
         let _ = std::fs::create_dir_all(&temp_dir);
         let temp_output = temp_dir.join(format!("{}_{}", job_id, output_filename));
         let temp_output_str = temp_output.to_string_lossy().into_owned();
@@ -302,7 +310,7 @@ impl ConversionManager {
     }
 
     async fn cleanup_old_temp_files(jobs: &Arc<Mutex<HashMap<String, ConversionJob>>>) {
-        let temp_dir = std::env::temp_dir().join("rag_conversions");
+        let temp_dir = crate::common::scratch::work_dir(CONVERSION_WORK_KIND);
         if !temp_dir.exists() {
             return;
         }

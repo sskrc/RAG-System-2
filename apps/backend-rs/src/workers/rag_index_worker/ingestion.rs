@@ -1060,6 +1060,9 @@ pub(super) async fn build_media_modality(
                     && remote_flags.image_ai_processing_enabled
                     && precomputed.video.is_none()
                     && reused_frame_units.is_none());
+            // Holds the downloaded file; removed when this goes out of scope,
+            // on every path out (PA-96).
+            let mut download_guard = None;
             let downloaded_path = if let Some(temp) = precomputed
                 .video
                 .as_ref()
@@ -1075,7 +1078,12 @@ pub(super) async fn build_media_modality(
                     )
                     .await
                 {
-                    Ok(temp_path) => temp_path,
+                    Ok(Some(scratch)) => {
+                        let temp_path = scratch.path().to_path_buf();
+                        download_guard = Some(scratch);
+                        Some(temp_path)
+                    }
+                    Ok(None) => None,
                     Err(error) => {
                         log_index_event(
                             backend,
@@ -1330,6 +1338,7 @@ pub(super) async fn build_media_modality(
             if let Some(temp_path) = downloaded_path {
                 let _ = fs::remove_file(temp_path).await;
             }
+            drop(download_guard);
             media_units
         } else {
             log_index_event(

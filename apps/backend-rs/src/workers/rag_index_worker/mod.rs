@@ -497,6 +497,11 @@ fn child_payload_fields(task: &Task) -> (String, String, Option<String>) {
 /// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
 const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
 
+/// The index worker's scratch directory (`$RAG_DATA_DIR/tmp/index`):
+/// downloaded media and document workspaces, on the data disk rather than
+/// the RAM-backed /tmp (PA-103).
+pub(super) const WORK_KIND: &str = "index";
+
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
 /// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
 /// 解決失敗などトランスポートエラーのみ false。
@@ -803,6 +808,8 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
 }
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // Downloads a previous run was killed in the middle of.
+    crate::common::scratch::clear_work_dir(WORK_KIND);
     let config = RuntimeConfig::from_env();
     let backend = BackendClient::new(
         config.internal_api_url.clone(),
