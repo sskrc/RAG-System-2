@@ -966,6 +966,7 @@
         "gerberFinish": "Surface finish",
         "gerberResetView": "Fit to board",
         "gerberSkipped": "{{count}} files skipped",
+        "gerberTooManyRepeats": "Not drawn, step-and-repeat asks for too many copies: {{files}}",
         "gerberMask": {
             "green": "Green",
             "red": "Red",

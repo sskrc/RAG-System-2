@@ -14,6 +14,7 @@ import {
     needsExcellonSniff,
     overlayTransform,
     sortForOverlay,
+    stepRepeatFits,
     unitScale,
 } from '../gerberStack';
 
@@ -267,5 +268,46 @@ describe('canRenderBoard', () => {
         expect(canRenderBoard([
             { type: 'soldermask', side: 'top', converter: converter({ units: '', layer: [] }) },
         ])).toBe(false);
+    });
+});
+
+describe('stepRepeatFits (PA-227)', () => {
+    const layer = (sr: string) => [
+        '%FSLAX24Y24*%', '%MOMM*%', '%ADD10C,0.5*%', sr, 'D10*', 'X0Y0D03*', '%SR*%', 'M02*',
+    ].join('\n');
+
+    it('lets an ordinary panel through', () => {
+        expect(stepRepeatFits(layer('%SRX10Y10I20.0J20.0*%'))).toBe(true);
+        expect(stepRepeatFits(layer(''))).toBe(true);
+    });
+
+    it('refuses a block that asks for billions of copies, before the parser sees it', () => {
+        const started = Date.now();
+        expect(stepRepeatFits(layer('%SRX99999Y99999I1.0J1.0*%'))).toBe(false);
+        expect(Date.now() - started).toBeLessThan(50);
+    });
+
+    it('adds up the blocks of one layer', () => {
+        const blocks = Array.from({ length: 3 }, () => `%SRX100Y100I1.0J1.0*%\nX0Y0D03*\n%SR*%`).join('\n');
+        expect(stepRepeatFits(blocks)).toBe(false);
+        expect(stepRepeatFits(blocks.split('\n').slice(0, 6).join('\n'))).toBe(true);
+    });
+
+    it('reads a count split by a line break, as the parser does', () => {
+        // gerber-parser keeps only printable ASCII, so this is X99999.
+        expect(stepRepeatFits('%SRX999\n99Y99\r\n999I1.0J1.0*%')).toBe(false);
+    });
+
+    it('refuses a count too large to be a number', () => {
+        expect(stepRepeatFits(`%SRX${'9'.repeat(400)}Y1I1.0J1.0*%`)).toBe(false);
+    });
+
+    it('agrees with gerber-to-svg on what a block repeats', async () => {
+        const { default: gerberToSvg } = await import('gerber-to-svg');
+        const svg = await new Promise<string>((resolve, reject) => {
+            gerberToSvg(layer('%SRX2Y3I2.0J2.0*%'), { id: 'sr' }, (err: Error | null, out: string) => (err ? reject(err) : resolve(out)));
+        });
+        // One <use> per copy of the block (the pad itself is one more <use>).
+        expect(svg.match(/<use [^>]*_block-/g)).toHaveLength(6);
     });
 });

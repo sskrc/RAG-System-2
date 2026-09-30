@@ -24,6 +24,7 @@ import {
     needsExcellonSniff,
     overlayTransform,
     sortForOverlay,
+    stepRepeatFits,
 } from './gerber/gerberStack';
 import {
     type PcbFinish,
@@ -67,6 +68,8 @@ const STACKUP_ID = 'pcbv';
  */
 const PARSE_TIMEOUT_MS = 30_000;
 
+const baseName = (entryPath: string) => entryPath.split('/').pop() ?? entryPath;
+
 /** Strip a generated root `<svg>` so the geometry can be re-parented. */
 const innerSvg = (svg: string): string => svg
     .replace(/<\?xml[^>]*\?>/g, '')
@@ -95,6 +98,8 @@ interface Stack {
     skipped: string[];
     /** JLCPCB colour-silkscreen layers: present, named, but not renderable. */
     colorSilkscreen: { filename: string; role: ColorSilkscreenRole }[];
+    /** Layers left out because their step-and-repeat asks for too many copies. */
+    tooManyRepeats: string[];
 }
 
 type Mode = 'board' | 'layers';
@@ -145,6 +150,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 // One request per layer, all in flight together. The previous
                 // version awaited them in a for loop, so a ten layer board
                 // paid ten round trips end to end.
+                const tooManyRepeats: string[] = [];
                 const fetched = await Promise.all(gerberFiles.map(async (path) => {
                     try {
                         const res = await apiFetch(resolveUrl(path));
@@ -158,6 +164,14 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         // from inside their stream and hang the load.
                         if (!looksLikeGerberText(text)) return null;
                         if (needsExcellonSniff(path) && !looksLikeExcellon(text)) return null;
+                        // Step-and-repeat expands synchronously inside the
+                        // parser, out of reach of the timeout below, so a
+                        // layer that asks for too many copies is left out
+                        // and named instead (PA-227).
+                        if (!stepRepeatFits(text)) {
+                            tooManyRepeats.push(path);
+                            return null;
+                        }
                         return { filename: path, gerber: text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n') };
                     } catch {
                         return null;
@@ -167,7 +181,9 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 const inputs = fetched.filter((f): f is { filename: string; gerber: string } => f !== null);
                 if (cancelled) return;
                 if (inputs.length === 0) {
-                    setError(t('preview.gerberNoLayers'));
+                    setError(tooManyRepeats.length > 0
+                        ? t('preview.gerberTooManyRepeats', { files: tooManyRepeats.map(baseName).join(', ') })
+                        : t('preview.gerberNoLayers'));
                     return;
                 }
 
@@ -217,6 +233,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     hasBoard,
                     skipped,
                     colorSilkscreen,
+                    tooManyRepeats,
                 });
                 // Fabrication paperwork starts off; the board itself starts on.
                 setHidden(new Set(
@@ -576,6 +593,14 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     )}
 
                     {mode === 'layers' && colorSilkscreenRows}
+
+                    {/* Named rather than folded into the skipped count: the
+                        file is a real layer the viewer chose not to draw. */}
+                    {stack.tooManyRepeats.length > 0 && (
+                        <p className="vw-note" style={{ marginTop: 'var(--space-5)' }}>
+                            {t('preview.gerberTooManyRepeats', { files: stack.tooManyRepeats.map(baseName).join(', ') })}
+                        </p>
+                    )}
                 </div>
 
                 {/* 描画エンジンと寸法: the viewer talking about itself, which is

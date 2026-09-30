@@ -966,6 +966,7 @@
         "gerberFinish": "表面処理",
         "gerberResetView": "全体表示に戻す",
         "gerberSkipped": "{{count}} 件を除外",
+        "gerberTooManyRepeats": "ステップ&リピートの繰り返しが多すぎるため描いていないレイヤー: {{files}}",
         "gerberMask": {
             "green": "緑",
             "red": "赤",

@@ -10,6 +10,7 @@
  */
 
 import type { GerberSide, GerberType } from 'whats-that-gerber';
+import { ExpansionBudget } from '../../Common/parseLimits';
 
 /** Board units, as gerber-to-svg reports them per layer. */
 export type GerberUnits = 'in' | 'mm';
@@ -156,6 +157,37 @@ export const looksLikeExcellon = (text: string): boolean => {
 /** True for entries that need `looksLikeExcellon` before they count. */
 export const needsExcellonSniff = (entryPath: string): boolean =>
     entryPath.toLowerCase().endsWith('.txt');
+
+/**
+ * Step-and-repeat copies one layer may ask for, summed over its `%SR` blocks.
+ * A panel of boards is tens to hundreds; the ceiling is far past that.
+ */
+export const MAX_STEP_REPEAT = 20_000;
+
+/**
+ * Whether a layer's step-and-repeat blocks fit the budget, checked before the
+ * text reaches the parser.
+ *
+ * gerber-plotter turns `%SRX<x>Y<y>I..J..*%` into an array of x * y offsets
+ * and gerber-to-svg writes a `<use>` for each, all synchronously on the main
+ * thread - where the 30 s parse timeout cannot interrupt it - so
+ * `%SRX99999Y99999…` in a few bytes froze or crashed the tab (PA-227).
+ *
+ * gerber-parser drops every character outside printable ASCII before it
+ * matches a block, so a count split by a line break still counts: the scan
+ * does the same. It looks at every `%SR` in the text, including ones the
+ * parser would not reach, which can only over-count.
+ */
+export const stepRepeatFits = (
+    text: string,
+    budget: ExpansionBudget = new ExpansionBudget(MAX_STEP_REPEAT),
+): boolean => {
+    const printable = text.replace(/[^\x20-\x7e]/g, '');
+    for (const m of printable.matchAll(/%SRX(\d+)Y(\d+)/g)) {
+        if (!budget.take(Number(m[1]) * Number(m[2]))) return false;
+    }
+    return true;
+};
 
 /* ------------------------------------------------------------------ *
  * Units

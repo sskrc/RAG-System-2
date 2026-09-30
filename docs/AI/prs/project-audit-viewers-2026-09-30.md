@@ -419,3 +419,24 @@ drawWaves は縦のグリッド・ルーラー・副目盛りを `for (let t = f
 
 - vitest `vcd/__tests__/vcd.test.ts` に 2 件: t0 = 1.2e15・k = 400 で `drawWaves` が 1 秒未満で返り、線は 1000 本未満 (前は副目盛りの `t += 0.1` が進まなかった) / 普通の表示 (0〜900、k = 1) では主目盛り 10 本 (ラベル 10 個)・副目盛り 46 本で、前と同じ数を描く。既存の 25 件も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v2: 外部のパーサに渡す前の検査 — Gerber)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `stepRepeatFits(text, budget)`: Gerber の `%SRX<x>Y<y>` の x × y を、レイヤーごとの `ExpansionBudget` (2 万) で数える。gerber-parser と同じく印字できる ASCII 以外を捨ててから探す (改行で割った数字も数える)。パーサが読まない所の `%SR` も数えるので、多く見積もる側にしか外れない | `Viewers/Specialized/gerber/gerberStack.ts` |
+
+## PA-227 (medium): Gerber の %SR の回数に上限が無く、メインスレッドで同期に展開されてタブが固まる
+
+GerberViewer は zip の各レイヤーをそのまま pcbStackup() に渡していた。gerber-plotter は `%SRX<x>Y<y>I..J..*%` を受けると x × y 個のオフセットの配列を二重ループで作り、gerber-to-svg はその 1 つずつに `<use>` を積む。どれも同期でメインスレッドを占めるので、30 秒のタイムアウトは割り込めなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 取得したレイヤーを、パーサに渡す前に `stepRepeatFits` で確かめ、超えるレイヤーは入力から除く | `Viewers/Specialized/GerberViewer.tsx` |
+| 除いたレイヤーは、サイドパネルに「ステップ&リピートの繰り返しが多すぎるため描いていないレイヤー: <名前>」と名前で出す (`preview.gerberTooManyRepeats` を足した)。全部のレイヤーが除かれたときは、同じ文言をエラーとして出す | 同上、`locales/{ja,en}/translation.json` |
+
+### 確認
+
+- vitest `gerber/__tests__/gerberStack.test.ts` に 6 件: 10 × 10 と SR 無しは通る / `%SRX99999Y99999` を 50 ms 未満で断る / 100 × 100 を 3 つ持つレイヤーは合計で断り、1 つなら通す / 改行で割った `X999\n99` を 99999 と読む / 400 桁の数を断る / gerber-to-svg に `%SRX2Y3` を渡すとブロックの `<use>` がちょうど 6 個 (数え方がライブラリと合う)。gerber のテスト 35 件が通る。翻訳のキーのテストも通る。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、外形・表の銅とレジスト・裏の銅 (`%SRX3Y2`)・シルク (`%SRX99999Y99999`) を持つ基板の zip を開いた。基板はすぐに描かれ、サイドパネルに「… board.GTO」が出た。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
