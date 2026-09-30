@@ -245,7 +245,7 @@ pub async fn run_python(
     let run_id = Uuid::new_v4().simple().to_string();
     let root = std::env::temp_dir().join(format!("rag-code-{run_id}"));
     let work_dir = root.join("workspace");
-    let guard = TempRoot(root.clone());
+    let guard = crate::common::scratch::ScratchPath::new(root.clone());
 
     std::fs::create_dir_all(&work_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
     // The container runs as 65534 and the backend as root, so the workspace
@@ -468,15 +468,6 @@ fn set_world_writable(path: &Path) -> Result<(), String> {
 #[cfg(not(unix))]
 fn set_world_writable(_path: &Path) -> Result<(), String> {
     Ok(())
-}
-
-/// Removes the run's directory whatever happens on the way out.
-struct TempRoot(PathBuf);
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 #[cfg(test)]

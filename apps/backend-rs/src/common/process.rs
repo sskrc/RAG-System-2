@@ -1,0 +1,230 @@
+//! Running the external tools — ffmpeg, ffprobe, magick, pdftotext, soffice,
+//! yt-dlp — so that a wedged or abandoned one is killed and reaped, never left
+//! running (audit stage 11).
+//!
+//! Every runner here puts a time limit on the child and marks it
+//! `kill_on_drop`, so a request that goes away takes its child with it. A
+//! child that outlives its limit is killed and waited for before the call
+//! returns — and so before a media-job slot held around it is released:
+//! freeing the slot while the process still ran let the gate admit more work
+//! than it was sized for (PA-99).
+
+use crate::workers::media_jobs::MediaJobClass;
+use std::process::Output;
+use std::time::{Duration, Instant};
+
+#[derive(Debug)]
+pub enum RunError {
+    Spawn(std::io::Error),
+    Wait(std::io::Error),
+    /// Killed after running for this long.
+    TimedOut(Duration),
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Spawn(error) => write!(f, "could not start: {error}"),
+            RunError::Wait(error) => write!(f, "failed while running: {error}"),
+            RunError::TimedOut(limit) => write!(f, "timed out after {}s and was killed", limit.as_secs().max(1)),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+/// Where a media command waits for its turn. The one gate today is this
+/// process's `media_jobs`; PA-203 shares it between processes, which is a new
+/// implementation of this, not a change to the callers.
+#[async_trait::async_trait]
+pub trait MediaGate: Send + Sync {
+    /// Hold a slot for `class` until the returned value is dropped.
+    async fn enter(&self, class: MediaJobClass) -> Box<dyn Send>;
+}
+
+struct LocalGate;
+
+#[async_trait::async_trait]
+impl MediaGate for LocalGate {
+    async fn enter(&self, class: MediaJobClass) -> Box<dyn Send> {
+        Box::new(crate::workers::media_jobs::acquire(class).await)
+    }
+}
+
+/// The gate media commands take their turn at.
+pub fn media_gate() -> &'static dyn MediaGate {
+    &LocalGate
+}
+
+/// Run `command` to completion, collecting its output, killing it after
+/// `limit`. stdout and stderr are piped; stdin is left as the caller set it.
+pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Result<Output, RunError> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    command.kill_on_drop(true).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(RunError::Spawn)?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let finished = tokio::time::timeout(limit, async {
+        let read_out = async {
+            let mut buffer = Vec::new();
+            if let Some(pipe) = stdout.as_mut() {
+                let _ = pipe.read_to_end(&mut buffer).await;
+            }
+            buffer
+        };
+        let read_err = async {
+            let mut buffer = Vec::new();
+            if let Some(pipe) = stderr.as_mut() {
+                let _ = pipe.read_to_end(&mut buffer).await;
+            }
+            buffer
+        };
+        let (status, stdout, stderr) = tokio::join!(child.wait(), read_out, read_err);
+        status.map(|status| Output { status, stdout, stderr })
+    })
+    .await;
+    match finished {
+        Ok(output) => output.map_err(RunError::Wait),
+        Err(_) => {
+            // Kill and reap before returning, so a slot held around this call
+            // is freed only once the process is really gone.
+            let _ = child.kill().await;
+            Err(RunError::TimedOut(limit))
+        }
+    }
+}
+
+/// [`run`], after taking a turn at the media-job gate for `class`; the slot is
+/// held until the child has exited or been killed.
+pub async fn run_media_command(
+    command: tokio::process::Command,
+    limit: Duration,
+    class: MediaJobClass,
+) -> Result<Output, RunError> {
+    run_gated(media_gate(), command, limit, class).await
+}
+
+/// [`run_media_command`] at a given gate.
+pub async fn run_gated(
+    gate: &dyn MediaGate,
+    command: tokio::process::Command,
+    limit: Duration,
+    class: MediaJobClass,
+) -> Result<Output, RunError> {
+    let _slot = gate.enter(class).await;
+    run(command, limit).await
+}
+
+/// [`run`] for synchronous code (the index worker's document extraction,
+/// thumbnailing): both pipes are drained on their own threads so a full one
+/// cannot stall the child, and a child past `limit` is killed and reaped.
+pub fn run_blocking(mut command: std::process::Command, limit: Duration) -> Result<Output, RunError> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(RunError::Spawn)?;
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buffer = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buffer);
+            }
+            buffer
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(RunError::TimedOut(limit));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(RunError::Wait(error));
+            }
+        }
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    status.map(|status| Output { status, stdout, stderr })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_child_past_its_limit_is_killed_and_reaped() {
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "echo $$; sleep 30"]);
+        let started = Instant::now();
+        let error = run(command, Duration::from_millis(300)).await.unwrap_err();
+        assert!(matches!(error, RunError::TimedOut(_)), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "printf out; printf err >&2"]);
+        let output = run(command, Duration::from_secs(5)).await.unwrap();
+        assert!(output.status.success());
+        assert_eq!((output.stdout.as_slice(), output.stderr.as_slice()), (b"out".as_slice(), b"err".as_slice()));
+    }
+
+    #[test]
+    fn the_blocking_runner_kills_too() {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("30");
+        let started = Instant::now();
+        assert!(matches!(run_blocking(command, Duration::from_millis(300)), Err(RunError::TimedOut(_))));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "printf ok"]);
+        assert_eq!(run_blocking(command, Duration::from_secs(5)).unwrap().stdout, b"ok");
+    }
+
+    /// The slot is held while the command runs — and after a timeout, until
+    /// the killed child is reaped.
+    #[tokio::test]
+    async fn the_media_slot_is_held_until_the_child_is_gone() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        struct Counting(Arc<AtomicUsize>);
+        struct Held(Arc<AtomicUsize>);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        #[async_trait::async_trait]
+        impl MediaGate for Counting {
+            async fn enter(&self, _class: MediaJobClass) -> Box<dyn Send> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Box::new(Held(self.0.clone()))
+            }
+        }
+        let held = Arc::new(AtomicUsize::new(0));
+        let gate: &'static Counting = Box::leak(Box::new(Counting(held.clone())));
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("0.3");
+        let running = tokio::spawn(run_gated(gate, command, Duration::from_secs(5), MediaJobClass::Index));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(held.load(Ordering::SeqCst), 1);
+        running.await.unwrap().unwrap();
+        assert_eq!(held.load(Ordering::SeqCst), 0);
+
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("30");
+        assert!(run_gated(gate, command, Duration::from_millis(200), MediaJobClass::Index).await.is_err());
+        assert_eq!(held.load(Ordering::SeqCst), 0);
+    }
+}

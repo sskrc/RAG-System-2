@@ -75,11 +75,6 @@ pub(super) async fn run_command_with_live_logging(
     })
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct TempWorkspace {
-    pub(super) dir: PathBuf,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct DocumentTextResult {
     pub(super) text: String,
@@ -87,18 +82,11 @@ pub(super) struct DocumentTextResult {
     pub(super) warnings: Vec<String>,
 }
 
-impl TempWorkspace {
-    pub(super) fn new(prefix: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("{}-{}", prefix, Uuid::new_v4()));
-        let _ = std::fs::create_dir_all(&dir);
-        Self { dir }
-    }
-}
-
-impl Drop for TempWorkspace {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
+/// A scratch directory `<prefix>-<uuid>` that goes when dropped.
+pub(super) fn temp_workspace(prefix: &str) -> crate::common::scratch::ScratchPath {
+    let dir = std::env::temp_dir().join(format!("{}-{}", prefix, Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&dir);
+    crate::common::scratch::ScratchPath::new(dir)
 }
 
 pub(super) fn extract_xml_text(data: &[u8]) -> String {
@@ -252,66 +240,10 @@ pub(super) fn run_extraction_command(
     args: &[String],
     timeout_seconds: u64,
 ) -> Result<std::process::Output, String> {
-    use std::io::Read;
-    use std::process::Stdio;
-
-    let mut child = std::process::Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-
-    // Drain both pipes on their own threads: a full pipe buffer would block
-    // the child while we wait for it to exit.
-    let mut child_stdout = child.stdout.take();
-    let mut child_stderr = child.stderr.take();
-    let stdout_reader = std::thread::spawn(move || {
-        let mut buffer = Vec::new();
-        if let Some(pipe) = child_stdout.as_mut() {
-            let _ = pipe.read_to_end(&mut buffer);
-        }
-        buffer
-    });
-    let stderr_reader = std::thread::spawn(move || {
-        let mut buffer = Vec::new();
-        if let Some(pipe) = child_stderr.as_mut() {
-            let _ = pipe.read_to_end(&mut buffer);
-        }
-        buffer
-    });
-
-    let deadline = Instant::now() + Duration::from_secs(timeout_seconds.max(1));
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    let _ = child.kill();
-                    break child.wait().map_err(|error| error.to_string())?;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(error) => return Err(error.to_string()),
-        }
-    };
-
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
-    if timed_out {
-        return Err(format!(
-            "timed out after {}s and was killed",
-            timeout_seconds.max(1)
-        ));
-    }
-    Ok(std::process::Output {
-        status,
-        stdout,
-        stderr,
-    })
+    let mut command = std::process::Command::new(program);
+    command.args(args).stdin(std::process::Stdio::null());
+    crate::common::process::run_blocking(command, Duration::from_secs(timeout_seconds.max(1)))
+        .map_err(|error| error.to_string())
 }
 
 pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
@@ -371,13 +303,13 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
         };
     };
 
-    let workspace = TempWorkspace::new("rag-soffice");
+    let workspace = temp_workspace("rag-soffice");
     let args = vec![
         "--headless".to_string(),
         "--convert-to".to_string(),
         "txt:Text".to_string(),
         "--outdir".to_string(),
-        workspace.dir.to_string_lossy().to_string(),
+        workspace.path().to_string_lossy().to_string(),
         source_path.to_string_lossy().to_string(),
     ];
     let output = run_extraction_command(&binary, &args, timeout_seconds);
@@ -398,14 +330,14 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
             ];
             let mut found = None;
             for candidate in expected_names.into_iter().flatten() {
-                let candidate_path = workspace.dir.join(candidate);
+                let candidate_path = workspace.path().join(candidate);
                 if candidate_path.exists() {
                     found = Some(candidate_path);
                     break;
                 }
             }
             if found.is_none() {
-                if let Ok(entries) = std::fs::read_dir(&workspace.dir) {
+                if let Ok(entries) = std::fs::read_dir(workspace.path()) {
                     for entry in entries.flatten() {
                         if entry
                             .path()
@@ -475,8 +407,8 @@ pub(super) fn extract_document_text(
     let ext = file_ext_lower(filename);
     match ext.as_str() {
         "pdf" => {
-            let workspace = TempWorkspace::new("rag-pdf");
-            let input_path = workspace.dir.join(format!("input.{}", ext));
+            let workspace = temp_workspace("rag-pdf");
+            let input_path = workspace.path().join(format!("input.{}", ext));
             let _ = std::fs::write(&input_path, file_bytes);
             let result = extract_pdf_text(&input_path, config.pdf_to_text_timeout_seconds);
             drop(workspace);
@@ -485,8 +417,8 @@ pub(super) fn extract_document_text(
         "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => extract_zip_xml_text(file_bytes, &ext),
         "rtf" => extract_rtf_text(file_bytes, "text/rtf"),
         "doc" | "ppt" | "xls" => {
-            let workspace = TempWorkspace::new("rag-soffice-src");
-            let input_path = workspace.dir.join(format!("input.{}", ext));
+            let workspace = temp_workspace("rag-soffice-src");
+            let input_path = workspace.path().join(format!("input.{}", ext));
             let _ = std::fs::write(&input_path, file_bytes);
             let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
             drop(workspace);
@@ -494,8 +426,8 @@ pub(super) fn extract_document_text(
         }
         _ => {
             if is_document_extension(&ext) {
-                let workspace = TempWorkspace::new("rag-doc");
-                let input_path = workspace.dir.join(format!("input.{}", ext));
+                let workspace = temp_workspace("rag-doc");
+                let input_path = workspace.path().join(format!("input.{}", ext));
                 let _ = std::fs::write(&input_path, file_bytes);
                 let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
                 drop(workspace);

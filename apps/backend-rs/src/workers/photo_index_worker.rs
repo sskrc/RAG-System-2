@@ -1040,31 +1040,6 @@ async fn prepare_face_inputs(
     }
 }
 
-/// A directory that deletes itself, including on the error paths below.
-///
-/// One ffmpeg pass writes hundreds of files; forgetting them on a failure
-/// would leave the temp filesystem to fill up over a library's worth of
-/// videos.
-struct ScratchDirectory(std::path::PathBuf);
-
-impl ScratchDirectory {
-    fn new(prefix: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&path)?;
-        Ok(Self(path))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for ScratchDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// Every keyframe of a video, small, as one ffmpeg pass.
 ///
 /// `-skip_frame nokey` decodes only keyframes, which is where the speed comes
@@ -1109,7 +1084,7 @@ async fn extract_keyframes_in_one_pass(
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
     let _permit =
         crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index).await;
-    let directory = ScratchDirectory::new("rag-video-frames")
+    let directory = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-video-frames")
         .map_err(|error| format!("failed to create a frame directory: {error}"))?;
     let pattern = directory.path().join("f_%06d.jpg");
     // `info`, because that is the level `showinfo` reports at.

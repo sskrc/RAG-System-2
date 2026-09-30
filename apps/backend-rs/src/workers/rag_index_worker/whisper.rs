@@ -354,8 +354,8 @@ impl WhisperRuntime {
             .model
             .clone()
             .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
-        let workspace = TempWorkspace::new("rag-whisper-srv");
-        let wav_path = workspace.dir.join("input.wav");
+        let workspace = temp_workspace("rag-whisper-srv");
+        let wav_path = workspace.path().join("input.wav");
         resample_to_transcription_wav(source_path, &wav_path).await?;
         // Stream the WAV from disk instead of holding it in memory: a two-hour
         // recording is ~230 MB at 16 kHz mono. The workspace stays alive until
@@ -463,9 +463,9 @@ impl WhisperRuntime {
             return Err(format!("whisper.cpp model not found: {model}"));
         }
 
-        let workspace = TempWorkspace::new("rag-whisper");
-        let wav_path = workspace.dir.join("input.wav");
-        let json_prefix = workspace.dir.join("transcript");
+        let workspace = temp_workspace("rag-whisper");
+        let wav_path = workspace.path().join("input.wav");
+        let json_prefix = workspace.path().join("transcript");
 
         resample_to_transcription_wav(source_path, &wav_path).await?;
 

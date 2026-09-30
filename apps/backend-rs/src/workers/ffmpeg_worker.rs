@@ -6,6 +6,7 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::inode::{Acl, FileKind};
@@ -47,9 +48,14 @@ pub struct ConversionActivity {
     pub total: usize,
 }
 
+type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
+
 pub struct ConversionManager {
     jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
-    active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
+    /// A running job's task and its cancel signal. Cancelling signals rather
+    /// than aborting: aborting dropped the task with ffmpeg still running and
+    /// its media slot already free (PA-99).
+    active_tasks: ActiveTasks,
     metadata: Arc<dyn MetadataStore>,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 }
@@ -178,6 +184,8 @@ impl ConversionManager {
         let jobs_clone = self.jobs.clone();
         let active_tasks_clone = self.active_tasks.clone();
         let job_id_clone = job_id.clone();
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
         let metadata = self.metadata.clone();
         let event_tx = self.event_tx.clone();
 
@@ -185,7 +193,14 @@ impl ConversionManager {
             // Queue for a media slot. The job stays `Pending` (and shows as
             // queued in the UI) until one frees up; conversions outrank the
             // upload pipeline and the indexers, images outrank everything.
-            let _permit = media_jobs::acquire(job_class(source_media_type)).await;
+            // A job cancelled while it waits never takes a slot.
+            let _permit = tokio::select! {
+                permit = media_jobs::acquire(job_class(source_media_type)) => permit,
+                _ = task_cancel.cancelled() => {
+                    active_tasks_clone.lock().remove(&job_id_clone);
+                    return;
+                }
+            };
 
             // Run ffmpeg
             Self::run_ffmpeg(
@@ -197,8 +212,16 @@ impl ConversionManager {
                 format,
                 options,
                 metadata.clone(),
+                &task_cancel,
             )
             .await;
+            if task_cancel.is_cancelled() {
+                // ffmpeg is killed and reaped by now; what it wrote goes, and
+                // only then does the slot (`_permit`) come free.
+                let _ = tokio::fs::remove_file(&temp_output_str).await;
+                active_tasks_clone.lock().remove(&job_id_clone);
+                return;
+            }
 
             // Check if completed successfully
             let (completed, save) = {
@@ -247,16 +270,18 @@ impl ConversionManager {
 
         {
             let mut tasks = self.active_tasks.lock();
-            tasks.insert(job_id.clone(), handle);
+            tasks.insert(job_id.clone(), (handle, cancel));
         }
 
         job_id
     }
 
     pub fn cancel_job(&self, job_id: &str) {
-        let mut tasks = self.active_tasks.lock();
-        if let Some(handle) = tasks.remove(job_id) {
-            handle.abort();
+        let tasks = self.active_tasks.lock();
+        if let Some((_, cancel)) = tasks.get(job_id) {
+            // The task kills ffmpeg, waits for it, removes the partial output
+            // and then releases its slot (PA-99).
+            cancel.cancel();
 
             let mut jobs = self.jobs.lock();
             if let Some(job) = jobs.get_mut(job_id) {
@@ -529,17 +554,18 @@ impl ConversionManager {
     }
 
     async fn get_duration(source: &str) -> Option<f64> {
-        let output = Command::new("ffprobe")
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                source,
-            ])
-            .output()
+        let mut command = Command::new("ffprobe");
+        command.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            source,
+        ]);
+        // A header read; a probe that hangs is killed, not waited on forever.
+        let output = crate::common::process::run(command, std::time::Duration::from_secs(60))
             .await
             .ok()?;
 
@@ -630,15 +656,21 @@ impl ConversionManager {
         cmd.arg(target);
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
+        // Whatever ends the job's task ends ffmpeg too.
+        cmd.kill_on_drop(true);
         cmd
     }
 
+    /// Run one ffmpeg attempt, reporting progress. On `cancel`, ffmpeg is
+    /// killed and waited for, and this returns `Interrupted`.
     async fn execute_ffmpeg(
         jobs: &Arc<Mutex<HashMap<String, ConversionJob>>>,
         job_id: &str,
         mut cmd: Command,
         duration: f64,
+        cancel: &CancellationToken,
     ) -> std::io::Result<(std::process::ExitStatus, String)> {
+        let cancelled = || std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled");
         let mut child = cmd.spawn()?;
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take();
@@ -651,27 +683,42 @@ impl ConversionManager {
         });
         let mut reader = BufReader::new(stdout).lines();
 
-        while let Ok(Some(line)) = reader.next_line().await {
-            let line = line.trim().to_string();
-            if let Some(value) = line.strip_prefix("out_time_us=") {
-                if let Ok(us) = value.parse::<u64>() {
-                    let current_seconds = us as f64 / 1_000_000.0;
-                    if duration > 0.0 {
-                        let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
-                        let mut jobs_guard = jobs.lock();
-                        if let Some(job) = jobs_guard.get_mut(job_id) {
-                            job.progress = progress;
+        let progress = async {
+            while let Ok(Some(line)) = reader.next_line().await {
+                let line = line.trim().to_string();
+                if let Some(value) = line.strip_prefix("out_time_us=") {
+                    if let Ok(us) = value.parse::<u64>() {
+                        let current_seconds = us as f64 / 1_000_000.0;
+                        if duration > 0.0 {
+                            let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
+                            let mut jobs_guard = jobs.lock();
+                            if let Some(job) = jobs_guard.get_mut(job_id) {
+                                job.progress = progress;
+                            }
                         }
                     }
                 }
+                if line == "progress=end" {
+                    break;
+                }
             }
-            if line == "progress=end" {
-                break;
+        };
+        tokio::select! {
+            _ = progress => {}
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                return Err(cancelled());
             }
         }
 
+        let status = tokio::select! {
+            status = child.wait() => status?,
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                return Err(cancelled());
+            }
+        };
         let stderr_text = stderr_task.await.unwrap_or_default();
-        let status = child.wait().await?;
         Ok((status, stderr_text))
     }
 
@@ -684,8 +731,12 @@ impl ConversionManager {
         format: String,
         options: Option<HashMap<String, String>>,
         metadata: Arc<dyn MetadataStore>,
+        cancel: &CancellationToken,
     ) {
         let duration = Self::get_duration(&source).await.unwrap_or(0.0);
+        if cancel.is_cancelled() {
+            return;
+        }
 
         {
             let mut jobs_guard = jobs.lock();
@@ -707,8 +758,12 @@ impl ConversionManager {
 
         loop {
             let cmd = Self::build_ffmpeg_command(&source, &target, &format, options.as_ref(), hw);
-            let (err_msg, exit_code) = match Self::execute_ffmpeg(&jobs, &job_id, cmd, duration)
-                .await
+            let attempt = Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, cancel).await;
+            // Cancelled: the status is already `Cancelled`; no retry, no failure.
+            if cancel.is_cancelled() {
+                return;
+            }
+            let (err_msg, exit_code) = match attempt
             {
                 Ok((status, _)) if status.success() => {
                     let mut jobs_guard = jobs.lock();
@@ -789,6 +844,61 @@ fn requires_single_frame_image_output(format: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::requires_single_frame_image_output;
+
+    /// PA-99: cancelling a running conversion stops ffmpeg and removes what
+    /// it had written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancelled_conversion_stops_ffmpeg_and_removes_its_output() {
+        let dir = std::env::temp_dir().join(format!("rag-convert-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=20"])
+            .args(["-c:v", "mpeg4", "-q:v", "5"])
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let job_id = manager.start_job(
+            source.to_string_lossy().into_owned(),
+            "video",
+            "webm".to_string(),
+            None,
+            "out.webm".to_string(),
+            1,
+            0,
+            false,
+        );
+        let target = manager.get_job(&job_id).unwrap().target;
+        // Until ffmpeg is really at work.
+        for _ in 0..100 {
+            if std::path::Path::new(&target).exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(std::path::Path::new(&target).exists(), "ffmpeg never started writing");
+
+        manager.cancel_job(&job_id);
+        for _ in 0..100 {
+            if manager.active_tasks.lock().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(manager.active_tasks.lock().is_empty(), "the job's task did not finish");
+        assert!(matches!(manager.get_job(&job_id).unwrap().status, super::JobStatus::Cancelled));
+        assert!(!std::path::Path::new(&target).exists(), "the partial output is removed");
+        let still_running = std::process::Command::new("pgrep")
+            .args(["-f", &target])
+            .output()
+            .unwrap();
+        assert!(still_running.stdout.is_empty(), "ffmpeg is still running");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn single_frame_outputs_force_a_single_frame() {

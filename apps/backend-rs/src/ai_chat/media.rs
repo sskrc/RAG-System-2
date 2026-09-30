@@ -582,15 +582,6 @@ pub(super) async fn obtain_transcript(
     })
 }
 
-/// A temporary file removed however the caller leaves.
-struct ScratchFile(PathBuf);
-
-impl Drop for ScratchFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 /// Batch work on `group` stands aside while this is alive.
 ///
 /// The same claim a chat turn raises on its model's group, raised on the
@@ -697,12 +688,12 @@ async fn run_whisper(
     } else {
         "音声を取り出しています"
     });
-    let scratch = ScratchFile(
+    let scratch = crate::common::scratch::ScratchPath::new(
         std::env::temp_dir().join(format!("rag-chat-audio-{}.flac", Uuid::new_v4().simple())),
     );
     extract_audio_for_transcription(
         &source.local_path,
-        &scratch.0,
+        scratch.path(),
         section.map(|(start, end)| (start, end - start)),
         MediaJobClass::ConvertMedia,
     )
@@ -732,7 +723,7 @@ async fn run_whisper(
         &state.ai_client,
         &None,
         &whisper.url,
-        &scratch.0,
+        scratch.path(),
         "audio.flac",
     );
     tokio::pin!(request);
