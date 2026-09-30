@@ -6,7 +6,7 @@
  * occupancy and B. Both keep bonds implicit for standard residues, so the
  * entries come back with `needsBonds` and CONECT records as `extraBonds`.
  */
-import { LIMITS, MoleculeError, newAtom, type Atom, type Bond, type BondOrder, type Entry, type MoleculeFile } from './model';
+import { LIMITS, MoleculeError, newAtom, type Atom, type Bond, type BondOrder, type Entry, type Molecule, type MoleculeFile } from './model';
 import { elementFromName, elementFromPdbName, normalizeElement } from './elements';
 
 const col = (line: string, from: number, to: number) => line.substring(from - 1, to);
@@ -18,6 +18,8 @@ const num = (s: string) => {
 interface RawModel {
     label: string;
     atoms: Atom[];
+    /** CONECT records written inside this model (MODEL ... ENDMDL). */
+    conect: number[][];
 }
 
 /** Parse PDB (default) or PQR text. */
@@ -35,6 +37,7 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
     let total = 0;
     let truncated = false;
     let firstAlt = '';
+    /** CONECT records outside any model: they apply to every model. */
     const conect: number[][] = [];
 
     const len = text.length;
@@ -59,7 +62,7 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
                     if (alt !== firstAlt) continue;
                 }
             }
-            if (!cur) { cur = { label: '1', atoms: [] }; models.push(cur); }
+            if (!cur) { cur = { label: '1', atoms: [], conect: [] }; models.push(cur); }
             cur.atoms.push(atom);
             total++;
         } else if (rec === 'MODEL ' || rec === 'MODEL') {
@@ -68,7 +71,7 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
             // A MODEL after atoms that were not in one (or a second MODEL
             // without ENDMDL) starts a new entry either way.
             if (cur && cur.atoms.length === 0) cur.label = n;
-            else { cur = { label: n, atoms: [] }; models.push(cur); }
+            else { cur = { label: n, atoms: [], conect: [] }; models.push(cur); }
         } else if (rec === 'ENDMDL') {
             cur = null;
         } else if (rec === 'CONECT') {
@@ -86,7 +89,10 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
                     if (Number.isFinite(v)) ids.push(v);
                 }
             }
-            if (ids.length >= 2) conect.push(ids);
+            // Inside a model the records are that model's; a writer that
+            // repeats them per model would otherwise have every pair counted
+            // once per model, which reads as a double or triple bond.
+            if (ids.length >= 2) (cur ? cur.conect : conect).push(ids);
         } else if (rec === 'HEADER') {
             header = col(line, 11, 50).trim();
             date = col(line, 51, 59).trim();
@@ -112,8 +118,6 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
     const nonEmpty = models.filter(m => m.atoms.length > 0);
     if (nonEmpty.length === 0) throw new MoleculeError('noAtoms');
 
-    const conectBonds = conect.length ? (atoms: Atom[]) => buildConect(atoms, conect) : null;
-
     if (idCode) meta.push(['id', idCode]);
     if (header) meta.push(['classification', header]);
     if (compnd) meta.push(['compound', compnd]);
@@ -122,17 +126,17 @@ export function parsePdb(text: string, pqr = false): MoleculeFile {
     if (date) meta.push(['date', date]);
 
     const displayTitle = title || compnd || idCode || '';
-    const entries: Entry[] = nonEmpty.map(m => ({
-        label: m.label,
-        mol: {
-            title: displayTitle,
-            atoms: m.atoms,
-            bonds: [],
-            needsBonds: true,
-            extraBonds: conectBonds ? conectBonds(m.atoms) : undefined,
-            props: [],
-        },
-    }));
+    const entries: Entry[] = nonEmpty.map(m => {
+        const mol: Molecule = { title: displayTitle, atoms: m.atoms, bonds: [], needsBonds: true, props: [] };
+        if (conect.length === 0 && m.conect.length === 0) return { label: m.label, mol };
+        // Resolved for the model that is shown, like an SDF record: resolving
+        // every model at parse time cost models x CONECT rows, minutes for an
+        // MD trajectory with CONECT (PA-187).
+        return {
+            label: m.label,
+            load: () => ({ ...mol, extraBonds: buildConect(m.atoms, m.conect.length ? conect.concat(m.conect) : conect) }),
+        };
+    });
     return { format: pqr ? 'pqr' : 'pdb', title: displayTitle, meta, entries, entryKind: 'model', truncated };
 }
 
