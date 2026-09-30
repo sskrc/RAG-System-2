@@ -272,7 +272,7 @@ FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサー
 FS_EDITOR_COLLAB_MAX_BYTES|cb|8388608|テキストの共同編集で開けるファイルの上限バイト数 (超えるファイルには共同編集のセッションを作らない。プレビューで編集できるのも 8 MiB まで)
 FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabora からの WOPI コールバックURL
 QDRANT_URL|cb|http://127.0.0.1:6333|Qdrant の接続URL
-QDRANT_API_KEY|cb||Qdrant の APIキー (空=認証なし)
+QDRANT_API_KEY|cb|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 RAG_COLLECTION_NAME|cb|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
 AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
@@ -1922,6 +1922,11 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:6333:6333"
+    environment:
+      # Every client (backend, index worker) sends it; without it anything on
+      # the compose network (e.g. Collabora fetching a WOPISrc) could read and
+      # write the vectors (PA-297).
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
     volumes:
       - "${qdrant_volume}"
 

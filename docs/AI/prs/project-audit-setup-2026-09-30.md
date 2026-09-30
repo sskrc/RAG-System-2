@@ -70,3 +70,20 @@ async-setup.sh を関数だけ読み込み、`lxc` を偽物 (コンテナの写
 - AI ノード: 前の実行が残した FS_INTERNAL_API_TOKEN と写してきた FS_COOKIE_KEY はサイドカーから消え、2 回目も止まらない。TOML 本体の FS_INTERNAL_API_TOKEN は空にして警告。TOML からトークンを消しても写しから読み戻す。設定にも写しにも無いときだけ止まる。
 - `.env` から `.toml` に切り替えた場合: `.env` の AUTHENTIK_PG_PASS・AUTHENTIK_SECRET_KEY を引き継ぐ。`.env` の設定では、従来どおり本体に書く (0600)。
 - `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。実際のセットアップ (コンテナの作成) は通していない。
+
+## PA-297 (low): Qdrant の API キーは自動生成すると書いてあるのに、生成も設定もされず無認証で動いていた
+
+setup.md は QDRANT_API_KEY を自動生成する秘密に挙げていたが、設定表の既定は空で、compose の qdrant にもキーを渡していなかった。Qdrant は compose のネットワークの上で無認証のまま動き、Collabora が WOPISrc を取りに行く先 (PA-156) を含め、同じネットワークの誰でも読み書きできた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| QDRANT_API_KEY を `!secret:36` にした (PA-166 の手順で作り、ホストとコンテナの写しに残す。AI ノードは作らない) | `async-setup.sh` の settings_table、`docs/settings-reference.toml` |
+| compose の qdrant に `QDRANT__SERVICE__API_KEY` を渡す。バックエンドと索引ワーカーは前から backend.env の QDRANT_API_KEY を `api-key` ヘッダで送っている。サービス監視の `/healthz` はキー無しで通る | `async-setup.sh` (`write_support_compose`) |
+
+効くのは次のセットアップから (dev も同じ)。そのセットアップの中では、compose が qdrant をキー付きで作り直してから systemd のユニットを再起動するまでの間、古いバックエンドはキー無しで 401 を受ける。
+
+### 確認
+
+- ホストで捨てる qdrant のコンテナをキー付きで起動し、`/healthz` はキー無しで 200、`/collections` はキー無しで 401・キー付きで 200 を返すことを見た (コンテナは消した)。
+- `write_support_compose` を一時ディレクトリに向けて回し、できた compose を `docker compose config` で検証した (qdrant の environment にキーが入る)。
+- 秘密の手順 (PA-166 の偽の `lxc` での試験) で、フルノードでは QDRANT_API_KEY ができてサイドカーに入り、AI ノードでは作られないことを見た。
