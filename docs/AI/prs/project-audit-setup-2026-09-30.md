@@ -135,3 +135,11 @@ compose と Caddyfile はセットアップが書くので、dev に効くのは
 - 生成した Caddyfile (Collabora の上流だけ捨てる Collabora に向けた写し) を通して: Collabora へ直の `POST /cool/convert-to/pdf` は 200 (直す前の穴)、Caddy 経由は 403。`//cool/convert-to`・`/cool//convert-to`・`/cool/./convert-to`・`/cool/x/../convert-to`・`/cool/convert%2Dto`・`/cool/CONVERT-TO`・`/cool/extract-link-targets`・`/browser/dist/admin/admin.html` も 403。`/hosting/discovery` は 200 (バックエンドの Office の設定の取得とサービス監視が使う)、/cool/<WOPISrc>/ws は Collabora まで届く。2.6.2 でも 403 と 200 は同じ。
 - 生成した compose を `docker compose config` で検証 (aliasgroup1 が入る)。生成した Caddyfile (本番・dev) を rag-system-dev の caddy 2.6.2 と caddy 2.11.4 で `caddy validate`: どちらも Valid。
 - 途中で、compose のヒアドキュメントのコメントに書いたバッククォートが展開されることに、生成の試験で気づいて直した。
+
+## 共通部品の手直し: 文書から消えた `@doc-stale` の行は落とさずに注意だけにする
+
+段 20 の文書の修正 (PA-298・PA-299) は、許可リストの `@doc-stale` の行まで消すとは限らない。文書から名前が消えたのに行が残ったとき、(f) を落とすと、文書を正しく直したコミットで CI が赤くなる。残った行は害が無いので、「注意 (f) … 行を消す」を出すだけにした (`scripts/check-settings-registry.sh`)。
+
+### 確認
+
+HEAD の木に、作業中の docs/ai-features.md (AI_WORKER_URLS を消したもの) を重ねて回し、終了コード 0 で「注意 (f) … AI_WORKER_URLS」が出ることを見た。

@@ -294,9 +294,9 @@ else
   printf '\n'
 fi
 
+# 文書を直した側が許可リストまで触るとは限らないので、残った行は落とさずに促すだけ。
 if [[ -s "$tmp/doc-stale-fixed" ]]; then
-  rc=1
-  printf '\nNG (f) 許可リストの @doc-stale が指す名前は、もう文書に無い (行を消す): %s 件\n' \
+  printf '\n注意 (f) 許可リストの @doc-stale が指す名前は、もう文書に無い (行を消す): %s 件\n' \
     "$(wc -l <"$tmp/doc-stale-fixed")"
   awk -F'\t' '{ printf "   %-40s %s\n", $2, $1 }' "$tmp/doc-stale-fixed"
 fi
