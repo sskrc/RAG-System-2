@@ -41,6 +41,13 @@ export interface ApiRequestConfig extends AxiosRequestConfig {
      * regardless.
      */
     maxAttempts?: number;
+    /**
+     * Do not treat a 401/403 as "the session ended". For calls that check a
+     * credential the user just typed, where a refusal is about that password
+     * and must show up as an error in the form rather than send the whole
+     * page to the sign-in screen (PA-244).
+     */
+    skipAuthRedirect?: boolean;
 }
 
 const toApiError = (error: unknown): ApiError => {
@@ -121,7 +128,7 @@ const createInstance = (): AxiosInstance => {
                 }
             }
 
-            if (apiError.isAuthFailure && !isExemptFromRedirect(apiError.url)) {
+            if (apiError.isAuthFailure && !isExemptFromRedirect(apiError.url) && !config?.skipAuthRedirect) {
                 // First registered handler wins: the redirect must fire once,
                 // not once per in-flight request.
                 for (const handler of authFailureHandlers) {

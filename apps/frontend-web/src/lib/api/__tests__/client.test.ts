@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
-import { apiClient, apiFetch } from '../client';
+import { apiClient, apiFetch, apiPost, onAuthFailure } from '../client';
 import { ApiError, errorMessage, errorStatus } from '../errors';
 
 /** An adapter that answers every request with `status` and `data`, the way axios's own do. */
@@ -41,6 +41,21 @@ describe('apiClient failures', () => {
         const body = new Blob([JSON.stringify({ error: 'too many files' })], { type: 'application/json' });
         const error = await rejection(apiClient.post('/x', {}, { responseType: 'blob', adapter: answer(413, body) }));
         expect(errorMessage(error, 'fallback')).toBe('too many files');
+    });
+});
+
+describe('the sign-in redirect', () => {
+    it('fires on a 401, but not for a call that checks a typed credential (PA-244)', async () => {
+        const seen: number[] = [];
+        const unregister = onAuthFailure((error) => seen.push(error.status ?? 0));
+        try {
+            await rejection(apiClient.post('/x', {}, { adapter: answer(401, '') }));
+            expect(seen).toEqual([401]);
+            await rejection(apiPost('/x', {}, { adapter: answer(401, ''), skipAuthRedirect: true }));
+            expect(seen).toEqual([401]);
+        } finally {
+            unregister();
+        }
     });
 });
 

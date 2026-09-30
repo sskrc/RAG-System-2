@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, apiClient, isApiError } from '../../lib/api';
+import { api, apiPost, errorStatus, isApiError } from '../../lib/api';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../common/NestedModalShell';
@@ -31,11 +31,16 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
         setSubmitting(true);
         setError(null);
         try {
-            await apiClient.post(api.fs('smb/enable'), { password });
+            // A wrong password is 400 `invalid_credentials`. It used to be a
+            // 401, which the client took for an expired session and sent the
+            // page to the sign-in screen (PA-244); skipAuthRedirect keeps that
+            // from happening against a backend that still answers 401.
+            await apiPost(api.fs('smb/enable'), { password }, { skipAuthRedirect: true });
             onEnabled();
             onClose();
         } catch (err) {
-            if (isApiError(err) && err.status === 401) {
+            const status = errorStatus(err);
+            if ((status === 400 && isApiError(err) && err.code === 'invalid_credentials') || status === 401) {
                 setError(t('settings.smb.invalid_password', 'パスワードが正しくありません。'));
             } else {
                 setError(t('settings.smb.enable_failed', 'SMBアクセスの有効化に失敗しました。'));

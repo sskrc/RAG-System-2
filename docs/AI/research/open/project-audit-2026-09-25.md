@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285 を直した。段 16 の PA-238・PA-277 を直した。段 18 の PA-295・PA-248・PA-302・PA-162・PA-294・PA-166 を直した。段 13 の PA-19・PA-20・PA-309 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244 を直した。段 16 の PA-238・PA-277 を直した。段 18 の PA-295・PA-248・PA-302・PA-162・PA-294・PA-166 を直した。段 13 の PA-19・PA-20・PA-309 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 8 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 55 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 7 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 53 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 57 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (8 件)
+## high (7 件)
 
 ### PA-154. サムネイル生成が利用者アップロードのバイトを ImageMagick に内容判定で渡し、コーダ無制限ポリシー + root 実行のため ImageTragick 系のローカルファイル読み出しが成立する
 
@@ -212,15 +212,7 @@ executePendingOperation は POST /ai/operations/execute を await したあと�
 
 **起きること**: 会話 A で AI が動画ダウンロード (yt_dlp_download) の承認を求める → 「実行」を押す → 数分かかるので会話 B を開いて読む → ダウンロードが終わると B の最後の返答の下に A 向けの続き (『ダウンロードしました…』) が流れ込み、B の途中のツールカードが『実行しました』に変わり、ダウンロードしたファイルのカードも B に出る。おかしな返答を直そうと B の最後の質問を編集して送り直すと、truncate は A に対して B の seq で実行され、A の会話の後半 (承認のやり取りを含む) がサーバーから消える。B は切り詰められないので、B もリロードで編集前の文と答えが戻る。
 
-### PA-197. 非管理者は設定画面そのものが開けない (管理者専用の GET /config を全員に投げ、403 で画面全体をエラー表示に置き換える)
-
-場所: [Settings.tsx:153](../../../../apps/frontend-web/src/components/Settings/Settings.tsx#L153)
-
-Settings は表示時に必ず getRuntimeConfig() (GET /api/fs/config → /api/v1/internal/config) を呼び、その結果が null なら画面全体を『設定の読み込みに失敗しました』の 1 行に置き換える。ところがこのエンドポイントは秘密値を含むため管理者専用で、非管理者には 403 を返す。画面側は非管理者向けの節 (外観テーマ・個人の言語・隠しファイル表示・WebDAV URL・SMB 有効化・キーボードショートカット・画像設定) を持ち、UnifiedConfigForm だけを is_admin で出し分ける作りになっているのに、その前段のロードで非管理者は全部失う。テーマ・言語・隠しファイル・SMB 有効化を変えられる場所はこの画面しかない。
-
-**起きること**: OIDC でログインした一般ユーザーがサイドバーの『設定』を開く → GET /api/fs/config が 403 (Admin privileges required) → catch で setConfig(null) → 389 行の `if (!config) return <div>…load_error…</div>` で画面全体がエラー文言だけになる。ライト/ダークの切り替え、言語切り替え、隠しファイル表示、SMB アクセスの有効化 (パスワード同期) が一切できない。無認証 dev は全員管理者なので気づかない。
-
-## medium (55 件)
+## medium (53 件)
 
 ### PA-64. 大量取り込みでイベントバスが溢れると FileCreated が捨てられ、写真資産は次回起動まで作られない
 
@@ -327,12 +319,6 @@ TSX プレビューは sandbox="allow-scripts allow-popups"(allow-same-origin �
 場所: [FileList.tsx:388](../../../../apps/frontend-web/src/components/FileExplorer/Components/FileList.tsx#L388)
 
 フォルダ行 (FileList) とフォルダタイル (FileGrid) の onDrop は、ドラッグの種類を見ずに `target.kind === 'Directory'` だけで `e.stopPropagation()` を呼ぶ。そのあとは `getData('application/json')` しか読まない。
-
-### PA-106. 非管理者は未インデックスのファイルを 1 つ選んだだけで、以降のセッション中ずっと AI 要約欄が消える
-
-場所: [useSidebarFileDetails.ts:235](../../../../apps/frontend-web/src/components/FileExplorer/utils/useSidebarFileDetails.ts#L235)
-
-fetchAiSummary は、要約もインデックスも無いファイル (要約文がプレースホルダで units が空) の場合に `tasks/pending` を GET する。このエンドポイントはバックエンドで管理者専用 (非管理者には 403) で、その例外が try 全体の catch に落ちる。
 
 ### PA-108. サイドバーの共有リンク一覧が、ファイル切替時に前のファイルの一覧 (古い応答) のまま表示される
 
@@ -541,14 +527,6 @@ PhotoFilterBar の検索欄は onChange ごとに filterValues.query を更新�
 場所: [useFileOperations.ts:80](../../../../apps/frontend-web/src/hooks/useFileOperations.ts#L80)
 
 fetchFiles(ino, silent=true) は『画面を消さずに更新する』ための経路で、setFiles([]) と setLoading(true) を省く。ところが受信側は silent でも同じで、SSE (metadata/:ino/children/events) で 1 件届くたびに requestAnimationFrame で `setFiles(sortInodes(receivedItems))` を流す。
-
-### PA-244. API クライアントが /api/auth/ 以外の 401 をすべて「セッション切れ」とみなしてログインへ飛ばすため、SMB 有効化でパスワードを打ち間違えると、エラー表示の代わりにページごとログインへリダイレクトされる
-
-場所: [client.ts:106](../../../../apps/frontend-web/src/lib/api/client.ts#L106) / [smb.rs:237](../../../../apps/backend-rs/src/api/smb.rs#L237)
-
-レスポンスインターセプタは isAuthFailure (401/403) かつ URL が /api/auth/ を含まない失敗で onAuthFailure を呼ぶ (client.ts:106-113、apiFetch も 202-207)。UserProvider が登録するハンドラは status===401 なら即 window.location.href = /api/auth/login?return_to=... にする (UserProvider.tsx:54-58)。
-
-(同じ問題を [smb.rs:237](../../../../apps/backend-rs/src/api/smb.rs#L237) の側からも確認した: SMB 有効化でパスワードを間違えるとバックエンドが 401 を返し、apiClient がそれを「セッション切れ」とみなしてログイン画面へ飛ばす (誤り表示が出ない))
 
 ### PA-246. 読み込み直した会話でテキスト添付付きの質問を編集すると、添付は保存済みの先頭 512 文字のプレビューだけで composer に戻り、truncated=false のまま再送される (モデルは切れたファイルを全文だと思って答える)
 

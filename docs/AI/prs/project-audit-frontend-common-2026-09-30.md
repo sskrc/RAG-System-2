@@ -83,3 +83,25 @@ handleUploadFiles はファイルを順に POST するだけで catch が無か�
   - a.txt (507) と b.txt (201) をアップロードすると、見出しは「⚠ 1 件のタスクが失敗しました」になり、5.5 秒後も残る。b.txt は 3 秒後に消え、展開すると a.txt の行に「Not enough space on the storage pool」が出る。
   - サイドバーの「メディア変換」で変換を始め、状態の問い合わせが 404 を返すと、1 回で Failed になり見出しが失敗の表示になる。500 を返し続けると、問い合わせは 1.0 秒・4.0 秒・9.0 秒と間が延びる。
   - 変換の処理中に「すべてキャンセル」を押すと、`DELETE /api/fs/convert/jobs/<id>` が送られ、ジョブはキャンセル済みになる。
+
+## PA-197 (high)・PA-106 (medium)・PA-244 (medium): 非管理者が設定画面を開けず、AI 要約欄が消え、SMB の誤パスワードでログインへ飛ばされる
+
+- PA-197: 設定画面は表示のたびに管理者専用の GET /config を呼び、非管理者の 403 で画面全体を「設定の読み込みに失敗しました」の 1 行に置き換えた。テーマ・言語・隠しファイル・SMB の有効化を変えられる場所はここしかない。
+- PA-106: サイドバーの AI 要約は、要約もインデックスも無いファイルで管理者専用の tasks/pending を呼んでいた。その答えは「queued」にするかどうかに使われていたが、どちらの枝も queued にしていた。非管理者には 403 で、catch がセッションの間ずっと要約欄を止めた。
+- PA-244: SMB の有効化でパスワードを間違えるとバックエンドが 401 を返し、API クライアントがそれを「セッション切れ」とみなしてページごとログインへ飛ばした (誤りの表示が出ない)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| GET /config は管理者のときだけ呼ぶ。非管理者は個人の節 (外観・言語・隠しファイル・WebDAV・SMB・ショートカット・画像設定) をそのまま描く。「画像に対する設定」のボタンは、管理者の読み込んだ設定があればそれ、無ければシェルの設定の `photo_explorer_enabled` で出す。管理者で読み込みに失敗したときも、画面全体ではなく管理者の節だけをエラーにする | `components/Settings/Settings.tsx` |
+| tasks/pending の呼び出しを消し、要約の無いファイルはそのまま queued にする (SSE が generating とトークンを受ける)。取得の失敗で要約欄を止めるのは、応答が無いか 5xx のときだけにし、60 秒で再開する。403・404 はそのファイルだけのことなので止めない。一度も true に戻らなかった `aiServiceAvailable` は消した | `components/FileExplorer/utils/useSidebarFileDetails.ts` |
+| SMB の誤パスワードは 400 と `error: 'invalid_credentials'` | `api/smb.rs` |
+| API クライアントの `skipAuthRedirect` (401/403 でもログインへ飛ばさない。打ち込んだ資格情報を確かめる呼び出し用)。SMB の有効化はこれを付けて送り、400 の invalid_credentials (と、まだ 401 を返す古いバックエンドの 401) を「パスワードが正しくありません」と出す | `lib/api/client.ts`、`components/Settings/EnableSmbModal.tsx` |
+
+### 確認
+
+- vitest `lib/api/__tests__/client.test.ts` に 1 件 (401 で登録したハンドラが呼ばれ、`skipAuthRedirect` を付けると呼ばれない)。eslint・tsc は触ったファイルに 0 件。
+- `cargo test --lib` 711 件、`cargo clippy --lib --tests` 0 件 (dev のコンテナ)。SMB の有効化は Authentik への問い合わせを通るので、単体テストは足していない (変えたのは応答のステータスだけ)。dev のバックエンドは再起動していないので、実機の backend はまだ 401 を返す。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す):
+  - 非管理者で /settings を開くと、GET /api/fs/config は送られず、外観と言語の節が出る。管理者で /config が 500 のときも外観と言語の節は出て、管理者の節にだけ読み込みのエラーが出る。管理者で /config が返れば設定のフォームと画像設定のボタンが出る。
+  - SMB の有効化に誤ったパスワードを送り、smb/enable が 400 invalid_credentials (と 401) を返しても、ページは /settings のままで「パスワードが正しくありません。」が出る。
+  - 非管理者でファイルを 3 つ順に選び、1 つ目の ai/summary が 403、残りが要約なしを返すと、3 つとも ai/summary を取りに行き、tasks/pending は一度も呼ばれない。

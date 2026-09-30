@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, apiClient } from '../../../lib/api';
+import { api, apiClient, errorStatus } from '../../../lib/api';
 import type { AiIndexReport } from '../Sidebar/aiIndexTypes';
 import type { Inode } from '../../../types';
 import {
@@ -56,6 +56,13 @@ const AI_INDEX_PLACEHOLDER_SUMMARIES = new Set([
     'No index data available yet.',
 ]);
 
+/**
+ * How long the summary panel stays off after the AI summary endpoint itself
+ * failed (no answer, or a 5xx). A refusal for one file (403, 404) does not
+ * pause anything: it says nothing about the next file (PA-106).
+ */
+const AI_SUMMARY_PAUSE_MS = 60_000;
+
 /** Common ffprobe / exiftool-friendly media formats. */
 const RICH_MEDIA_METADATA_EXTENSIONS = new Set([
     'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
@@ -83,7 +90,7 @@ export const supportsRichMediaMetadata = (filename: string): boolean => (
 export interface UseSidebarFileDetailsOptions {
     /**
      * `config.ai_processing_enabled` — the server-side switch only. The
-     * client-side "the AI service answered with an error, stop asking" latch
+     * client-side "the AI service is failing, stop asking for a minute" pause
      * lives in this hook and is folded into the returned `aiSummaryEnabled`.
      */
     aiProcessingEnabled: boolean;
@@ -156,7 +163,6 @@ export function useSidebarFileDetails(
     const [aiIndexReport, setAiIndexReport] = useState<AiIndexReport | null>(null);
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryStatus, setSummaryStatus] = useState<SidebarSummaryStatus>('none');
-    const [aiServiceAvailable, setAiServiceAvailable] = useState(true);
     const [aiSummaryFetchStopped, setAiSummaryFetchStopped] = useState(false);
     const [richMetadata, setRichMetadata] = useState<SidebarRichMetadata | null>(null);
     const [metadataLoading, setMetadataLoading] = useState(false);
@@ -168,7 +174,13 @@ export function useSidebarFileDetails(
     const activeUuidRef = useRef<string | null>(null);
     const loadedKeyRef = useRef<string | null>(null);
 
-    const aiSummaryEnabled = aiProcessingEnabled && aiServiceAvailable && !aiSummaryFetchStopped;
+    const aiSummaryEnabled = aiProcessingEnabled && !aiSummaryFetchStopped;
+
+    useEffect(() => {
+        if (!aiSummaryFetchStopped) return;
+        const timer = window.setTimeout(() => setAiSummaryFetchStopped(false), AI_SUMMARY_PAUSE_MS);
+        return () => window.clearTimeout(timer);
+    }, [aiSummaryFetchStopped]);
 
     const {
         state: aiIndexModal,
@@ -231,21 +243,12 @@ export function useSidebarFileDetails(
             } else {
                 if (activeUuidRef.current !== uuid) return;
                 if (!background) {
-                    // Check if it's in queue
-                    const tasksResp = await apiClient.get(api.fs('tasks/pending'));
-                    if (activeUuidRef.current !== uuid) return;
-                    const isQueued = (tasksResp.data || []).some((task: { task_type?: string; payload?: { uuid?: string } }) => (
-                        task.task_type === 'rag_index' && task.payload?.uuid === uuid
-                    ));
-                    if (isQueued) {
-                        setSummaryStatus('queued');
-                    } else {
-                        // Optimized: even if not in pending list, it might be currently processing (claimed from the task queue)
-                        // So we still set to 'queued' to allow SSE to pick up 'generating' or 'token' events.
-                        setSummaryStatus('queued');
-                    }
-                }
-                if (!background) {
+                    // Queued or already being indexed: 'queued' opens the SSE
+                    // that reports 'generating' and the tokens. This used to
+                    // ask tasks/pending first, an admin-only route whose answer
+                    // led to 'queued' either way; for everyone else its 403
+                    // switched the summary panel off for the session (PA-106).
+                    setSummaryStatus('queued');
                     setAiIndexReport(null);
                 }
             }
@@ -255,8 +258,12 @@ export function useSidebarFileDetails(
                 setAiIndexReport(null);
                 setSummaryStatus('none');
                 setSummaryLoading(false);
-                setAiServiceAvailable(false);
-                setAiSummaryFetchStopped(true);
+                // Only a failing endpoint pauses the panel; a 4xx is about
+                // this file alone.
+                const status = errorStatus(err);
+                if (status === undefined || status >= 500) {
+                    setAiSummaryFetchStopped(true);
+                }
             }
             return;
         }

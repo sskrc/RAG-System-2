@@ -12,6 +12,7 @@ import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
+import { useOptionalConfig } from '../../contexts/ConfigContext';
 
 /**
  * Partial on purpose: the picker maps over THEME_PREFERENCES, which is derived
@@ -115,6 +116,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const { t } = useTranslation();
   const { preference, theme, setPreference } = useTheme();
   const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
+  // GET /config carries secrets and is admin-only. Everyone else gets the
+  // personal sections, which never needed it (PA-197).
+  const isAdmin = Boolean(user?.is_admin);
+  const shellConfig = useOptionalConfig()?.config ?? null;
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -145,6 +150,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const loadErrorMessage = useEffectEvent(() => t('settings.load_error', 'Failed to load settings'));
 
   useEffect(() => {
+    if (!isAdmin) return;
     let cancelled = false;
 
     const loadConfig = async () => {
@@ -170,7 +176,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     void runSpeedTest();
@@ -385,8 +391,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     </div>
   ) : null;
 
-  if (loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
-  if (!config) return <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
+  if (isAdmin && loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
+  // The admin's own copy once loaded (it reflects a save at once), the shell
+  // config otherwise.
+  const photoExplorerEnabled = config?.photo_explorer_enabled ?? shellConfig?.photo_explorer_enabled ?? false;
 
   return (
     <div ref={settingsScrollRef} className="app-gutter ui-oscroll" style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
@@ -463,7 +471,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
           <div className="settings-quick-actions" style={{ marginTop: 'var(--space-6)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-            {config.photo_explorer_enabled && (
+            {photoExplorerEnabled && (
               <button
                 type="button"
                 onClick={openPhotoSettings}
@@ -609,11 +617,17 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
         </section>
 
-        {user?.is_admin && (
+        {isAdmin && !config && (
+          <section className="glass settings-card">
+            <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>
+          </section>
+        )}
+
+        {isAdmin && config && (
           <section className="glass settings-card">
             <UnifiedConfigForm
               mode="runtime"
-              config={config as UnifiedConfig}
+              config={config}
               setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
               saving={saving}
               error={status?.type === 'error' ? status.message : null}

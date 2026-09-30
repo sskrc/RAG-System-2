@@ -233,8 +233,11 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
             "share": share_name(),
         }))
         .into_response(),
+        // 400, not 401: the session is fine, the password typed into the form
+        // is not. The web client reads any 401 as an expired session and
+        // redirects to sign-in, which hid this error (PA-244).
         Err(None) => (
-            axum::http::StatusCode::UNAUTHORIZED,
+            axum::http::StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": "invalid_credentials" })),
         )
             .into_response(),
