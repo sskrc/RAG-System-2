@@ -433,6 +433,22 @@ impl VirtualFS {
         _lock_owner: Option<u64>,
         reply: fuser::ReplyData,
     ) {
+        match self.read_handle(req.uid(), req.gid(), fh, ino, offset, size) {
+            Ok(data) => reply.data(&data),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    /// `read` without the request: up to `size` bytes of `fh` at `offset`.
+    pub(crate) fn read_handle(
+        &self,
+        uid: u32,
+        gid: u32,
+        fh: u64,
+        ino: u64,
+        offset: i64,
+        size: u32,
+    ) -> Result<Vec<u8>, i32> {
         // Inline files are served from the pattern instead of the backend
         // handle (which is a `NullFile` for them). The answer was resolved when
         // the handle was opened, so a file with real content no longer pays a
@@ -441,42 +457,48 @@ impl VirtualFS {
             // The size still comes from the inode: a write of matching bytes on
             // another handle grows an inline file without materializing it.
             if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-                let file_size = inode.size as i64;
-                if offset >= file_size {
-                    reply.data(&[]);
-                    return;
+                if inode.inline_pattern.is_some() {
+                    let file_size = inode.size as i64;
+                    if offset >= file_size {
+                        return Ok(Vec::new());
+                    }
+                    let read_len = std::cmp::min(size as i64, file_size - offset) as usize;
+                    return Ok(vec![pattern; read_len]);
                 }
-                let read_len = std::cmp::min(size as i64, file_size - offset) as usize;
-                let data = vec![pattern; read_len];
-                reply.data(&data);
-                return;
+                // Another handle materialized and wrote the file since this
+                // one opened it inline: it has no real file under it yet, and
+                // went on answering the pattern (PA-128).
+                self.attach_materialized_file(fh, ino)?;
             }
         }
 
         let mut open_files = self.open_files.lock();
-        if let Some(opened) = open_files.get_mut(&fh) {
-            use std::io::{Read, Seek, SeekFrom};
-            if !opened.audited {
-                opened.audited = true;
-                self.log_read_action(req.uid(), req.gid(), "read", &format!("ino:{}", ino), 0);
-            }
-            let file = &mut opened.file;
-            if let Err(e) = file.seek(SeekFrom::Start(offset as u64)) {
-                reply.error(e.raw_os_error().unwrap_or(libc::EIO));
-                return;
-            }
-            let mut data = vec![0; size as usize];
-            match file.read(&mut data) {
-                Ok(n) => {
-                    reply.data(&data[..n]);
-                }
-                Err(e) => {
-                    reply.error(e.raw_os_error().unwrap_or(libc::EIO));
-                }
-            }
-        } else {
-            reply.error(libc::EBADF);
+        let Some(opened) = open_files.get_mut(&fh) else {
+            return Err(libc::EBADF);
+        };
+        use std::io::{Read, Seek, SeekFrom};
+        if !opened.audited {
+            opened.audited = true;
+            self.log_read_action(uid, gid, "read", &format!("ino:{}", ino), 0);
         }
+        let file = &mut opened.file;
+        file.seek(SeekFrom::Start(offset as u64))
+            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        let mut data = vec![0; size as usize];
+        let n = file.read(&mut data).map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        data.truncate(n);
+        Ok(data)
+    }
+
+    /// Gives the inline handle `fh` the real file of `ino`, now that it has
+    /// one, and has it read like any other handle from then on.
+    fn attach_materialized_file(&self, fh: u64, ino: u64) -> Result<(), i32> {
+        let file = self.metadata.open(ino, libc::O_RDONLY)?;
+        if let Some(opened) = self.open_files.lock().get_mut(&fh) {
+            opened.file = file;
+            opened.inline_pattern = None;
+        }
+        Ok(())
     }
 
     pub fn write(

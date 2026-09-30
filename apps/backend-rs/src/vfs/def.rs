@@ -52,10 +52,12 @@ pub struct OpenedFile {
     /// not spend a `get_inode()` (3 SQL queries) per 128 KiB chunk on a check
     /// that misses for every file with real content (remaining.md W-1).
     ///
-    /// Fixed for the life of the handle: only `create` ever sets a pattern
-    /// (before any handle exists), and the backend clears it by materializing
-    /// the file when it is opened for write — which is why this is resolved
-    /// *after* `MetadataStore::open`, not from the inode read before it.
+    /// Only `create` ever sets a pattern (before any handle exists), and the
+    /// backend clears it by materializing the file when it is opened for
+    /// write — which is why this is resolved *after* `MetadataStore::open`,
+    /// not from the inode read before it. A read-only handle opened while
+    /// the file was inline gets the real file, and loses its pattern, on its
+    /// first read after that (PA-128).
     pub inline_pattern: Option<u8>,
 }
 
@@ -1238,6 +1240,35 @@ mod tests {
         assert_eq!(vfs.handle_inline_pattern(99, 11), None);
         // ... including for an inode that does not exist at all.
         assert_eq!(vfs.handle_inline_pattern(99, 4242), None);
+    }
+
+    /// PA-128: a read-only handle opened while the file was inline reads
+    /// what another handle wrote after materializing it, not the pattern.
+    #[test]
+    fn an_inline_handle_reads_the_file_once_it_is_materialized() {
+        use std::io::Write;
+        let (vfs, _temp) = create_test_vfs();
+        let mut inline = VirtualFS::new_inode(
+            13, "grown.bin".to_string(), None, FileKind::File, ROOT_INODE,
+            0, 0, 1000, 1000, 0o644, 0, None,
+            crate::common::inode::StorageMode::Object,
+        );
+        inline.inline_pattern = Some(0);
+        inline.size = 4;
+        vfs.metadata.create_linked_inode(Arc::new(inline), ROOT_INODE, "grown.bin").unwrap();
+        let reader = vfs.metadata.open(13, libc::O_RDONLY).unwrap();
+        let pattern = vfs.resolve_open_inline_pattern(13, &vfs.metadata.get_inode(13).unwrap().unwrap());
+        assert_eq!(pattern, Some(0));
+        vfs.open_files.lock().insert(1, OpenedFile::new(13, reader, false, pattern));
+        assert_eq!(vfs.read_handle(0, 0, 1, 13, 0, 16).unwrap(), vec![0; 4]);
+
+        // A writer opens it (the backend materializes it) and writes.
+        let mut writer = vfs.metadata.open(13, libc::O_WRONLY).unwrap();
+        writer.write_all(b"real").unwrap();
+        drop(writer);
+
+        assert_eq!(vfs.read_handle(0, 0, 1, 13, 0, 16).unwrap(), b"real");
+        assert_eq!(vfs.handle_inline_pattern(1, 13), None, "an ordinary handle from here on");
     }
 
     #[test]
