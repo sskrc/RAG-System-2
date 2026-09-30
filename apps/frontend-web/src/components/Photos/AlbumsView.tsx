@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
@@ -20,6 +20,7 @@ import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import AlbumShareModal from './AlbumShareModal';
+import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 
 export interface PhotoAlbum {
   id: number;
@@ -63,6 +64,8 @@ interface AlbumPickerModalProps {
   onClose: () => void;
   onAdded: (album: PhotoAlbum) => void;
 }
+
+const ALBUM_PAGE_SIZE = 200;
 
 const normalizeAlbums = (value: unknown): PhotoAlbum[] => (
   Array.isArray(value) ? value as PhotoAlbum[] : []
@@ -275,9 +278,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   const { t } = useTranslation();
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
   const [activeAlbumId, setActiveAlbumId] = useState<number | null>(() => getAlbumIdFromUrl());
-  const [detail, setDetail] = useState<PhotoAlbumDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -315,44 +316,37 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   }, [apiBasePath, t]);
 
-  const loadAlbum = useCallback(async (albumId: number, append = false) => {
-    if (append) setLoadingMore(true);
-    else setLoading(true);
-    setError(null);
-    try {
-      const offset = append ? (detail?.next_offset ?? detail?.assets?.length ?? 0) : 0;
-      const { data } = await apiClient.get<PhotoAlbumDetailResponse>(`${apiBasePath}/albums/${albumId}`, {
-        params: { limit: 200, offset },
+  // The open album's photos (PA-281). The offset of the next page was taken
+  // from a closure that went stale between renders, removing photos did not
+  // move it back (so the next page skipped as many), a second "Load more"
+  // before the first answered appended the same page twice, and a slow page
+  // of the album closed before landed in the next one opened.
+  const albumQuery = usePagedPhotoQuery<PhotoAsset, PhotoAlbum>({
+    key: activeAlbumId != null ? `album:${activeAlbumId}` : null,
+    clearOnKeyChange: true,
+    pageSize: ALBUM_PAGE_SIZE,
+    fetchPage: async (offset, signal) => {
+      const { data } = await apiClient.get<PhotoAlbumDetailResponse>(`${apiBasePath}/albums/${activeAlbumId}`, {
+        params: { limit: ALBUM_PAGE_SIZE, offset },
+        signal,
       });
-      setDetail((current) => append && current
-        ? { ...data, assets: [...(current.assets ?? []), ...(data.assets ?? [])] }
-        : { ...data, assets: Array.isArray(data.assets) ? data.assets : [] });
-      if (!append) {
-        setTitleDraft(data.album.title);
-        setDescriptionDraft(data.album.description ?? '');
-      }
-    } catch (requestError: unknown) {
+      return { ...photoAssetsPage(data, offset), meta: data.album };
+    },
+    onStart: () => setError(null),
+    onError: (requestError, phase) => {
       setError(readError(requestError, t('photos.albums.errors.loadDetail', 'Failed to load album')));
-      if (!append) {
+      if (phase === 'open') {
         setActiveAlbumId(null);
         setAlbumIdInUrl(null);
       }
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, [apiBasePath, detail?.assets?.length, detail?.next_offset, t]);
+    },
+  });
+  const album = albumQuery.meta;
+  const assets = albumQuery.items;
 
   useEffect(() => {
     void loadAlbums();
   }, [loadAlbums]);
-
-  useEffect(() => {
-    if (activeAlbumId != null) void loadAlbum(activeAlbumId);
-    else setDetail(null);
-  // `loadAlbum` changes after pagination; opening is keyed only by the active id.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAlbumId]);
 
   useEffect(() => {
     const onPopState = () => setActiveAlbumId(getAlbumIdFromUrl());
@@ -368,7 +362,6 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   const closeAlbum = () => {
     setActiveAlbumId(null);
-    setDetail(null);
     setEditing(false);
     setShareOpen(false);
     albumSelection.clearSelection();
@@ -398,16 +391,23 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   };
 
+  const startEditing = () => {
+    if (!album) return;
+    setTitleDraft(album.title);
+    setDescriptionDraft(album.description ?? '');
+    setEditing(true);
+  };
+
   const saveAlbum = async () => {
-    if (!detail || !titleDraft.trim()) return;
+    if (!album || !titleDraft.trim()) return;
     setSaving(true);
     setError(null);
     try {
-      const { data } = await apiClient.patch<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}`, {
+      const { data } = await apiClient.patch<PhotoAlbum>(`${apiBasePath}/albums/${album.id}`, {
         title: titleDraft.trim(),
         description: descriptionDraft.trim(),
       });
-      setDetail((current) => current ? { ...current, album: data } : current);
+      albumQuery.setMeta(data);
       setEditing(false);
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.update', 'Failed to update album')));
@@ -417,11 +417,11 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   };
 
   const deleteAlbum = async () => {
-    if (!detail) return;
+    if (!album) return;
     if (!window.confirm(t('photos.albums.confirmDelete', 'Delete this album? Photos will not be deleted.'))) return;
     setSaving(true);
     try {
-      await apiClient.delete(`${apiBasePath}/albums/${detail.album.id}`);
+      await apiClient.delete(`${apiBasePath}/albums/${album.id}`);
       closeAlbum();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.delete', 'Failed to delete album')));
@@ -431,19 +431,23 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   };
 
   const removeSelected = async () => {
-    if (!detail || selectedIds.size === 0) return;
+    if (!album || selectedIds.size === 0) return;
     setSaving(true);
     setError(null);
     try {
+      const removedIds = new Set(selectedIds);
       const { data } = await apiClient.delete<{ album: PhotoAlbum; changed_count: number }>(
-        `${apiBasePath}/albums/${detail.album.id}/items`,
-        { data: { asset_ids: Array.from(selectedIds) } },
+        `${apiBasePath}/albums/${album.id}/items`,
+        { data: { asset_ids: Array.from(removedIds) } },
       );
-      setDetail((current) => current ? {
-        ...current,
-        album: data.album,
-        assets: (current.assets ?? []).filter((asset) => !selectedIds.has(asset.id)),
-      } : current);
+      albumQuery.setMeta(data.album);
+      albumQuery.setItems((items) => items.filter((asset) => !removedIds.has(asset.id)));
+      // The removed rows were all loaded, so all before `next_offset`: the
+      // next page starts that many rows earlier.
+      const removed = typeof data.changed_count === 'number'
+        ? data.changed_count
+        : assets.filter((asset) => removedIds.has(asset.id)).length;
+      albumQuery.shiftNextOffset(-removed);
       albumSelection.clearSelection();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.remove', 'Failed to remove photos from album')));
@@ -453,15 +457,15 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   };
 
   const setCover = async () => {
-    if (!detail || selectedIds.size !== 1) return;
+    if (!album || selectedIds.size !== 1) return;
     const assetId = Array.from(selectedIds)[0];
     setSaving(true);
     setError(null);
     try {
-      const { data } = await apiClient.put<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}/cover`, {
+      const { data } = await apiClient.put<PhotoAlbum>(`${apiBasePath}/albums/${album.id}/cover`, {
         asset_id: assetId,
       });
-      setDetail((current) => current ? { ...current, album: data } : current);
+      albumQuery.setMeta(data);
       albumSelection.clearSelection();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.cover', 'Failed to set album cover')));
@@ -470,15 +474,13 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   };
 
-  const assets = useMemo(() => detail?.assets ?? [], [detail?.assets]);
-
   if (activeAlbumId != null) {
     return (
       <div className="albums-section" ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
         {error && <div style={{ color: 'var(--danger)', padding: 'var(--space-4) var(--space-5)', background: 'var(--danger-soft)', borderRadius: 'var(--radius-2)' }}>{error}</div>}
-        {loading && !detail && <div style={{ padding: 'var(--space-11)', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
+        {albumQuery.loading && !album && <div style={{ padding: 'var(--space-11)', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
-        {detail && (
+        {album && (
           <>
             <section
               className="glass albums-detail-card"
@@ -490,7 +492,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               }}
             >
               <div style={{ width: '100%', alignSelf: 'center', aspectRatio: '1 / 1', overflow: 'hidden', borderRadius: 'var(--radius-2)' }}>
-                <AlbumCover album={detail.album} />
+                <AlbumCover album={album} />
               </div>
 
               {editing ? (
@@ -509,20 +511,20 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
               ) : (
                 <div className="albums-cover-slot" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ margin: 0, fontSize: 'var(--text-page-title)', lineHeight: 'var(--leading-tight)', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
+                  <h3 style={{ margin: 0, fontSize: 'var(--text-page-title)', lineHeight: 'var(--leading-tight)', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{album.title}</h3>
                   <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                    {t('photos.albums.itemCount', { count: detail.album.item_count, defaultValue: '{{count}} items' })}
+                    {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}
                   </div>
-                  {detail.album.description && (
+                  {album.description && (
                     <p style={{ margin: 'var(--space-4) 0 0', color: 'var(--text-muted)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 'var(--leading-normal)' }}>
-                      {detail.album.description}
+                      {album.description}
                     </p>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-4)', marginTop: 'auto', paddingTop: 'var(--space-4)', flexWrap: 'wrap' }}>
                     <button type="button" className="ui-secondary-action" onClick={() => setShareOpen(true)}>
                       <Share2 size={16} /> {t('photos.albums.share', 'Share')}
                     </button>
-                    <button type="button" className="ui-secondary-action" onClick={() => setEditing(true)}>
+                    <button type="button" className="ui-secondary-action" onClick={startEditing}>
                       <Edit3 size={16} /> {t('common.edit', 'Edit')}
                     </button>
                     <button type="button" className="ui-secondary-action" onClick={() => void deleteAlbum()} disabled={saving}>
@@ -535,7 +537,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
             <AlbumShareModal
               open={shareOpen}
-              album={detail.album}
+              album={album}
               apiBasePath={apiBasePath}
               onClose={() => setShareOpen(false)}
             />
@@ -585,15 +587,15 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 );
               })}
             </div>
-            {assets.length === 0 && !loading && (
+            {assets.length === 0 && !albumQuery.loading && !albumQuery.hasMore && (
               <div style={{ padding: 'var(--space-11) var(--space-6)', textAlign: 'center', color: 'var(--text-muted)' }}>
                 <Images size={42} style={{ marginBottom: 'var(--space-4)' }} />
                 <div>{t('photos.albums.noPhotos', 'This album has no photos')}</div>
               </div>
             )}
-            {detail.has_more && (
-              <button type="button" className="ui-secondary-action" disabled={loadingMore} onClick={() => void loadAlbum(detail.album.id, true)} style={{ alignSelf: 'center' }}>
-                {loadingMore && <Loader2 size={16} className="animate-spin" />}
+            {albumQuery.hasMore && (
+              <button type="button" className="ui-secondary-action" disabled={albumQuery.loadingMore || albumQuery.loading} onClick={albumQuery.loadMore} style={{ alignSelf: 'center' }}>
+                {albumQuery.loadingMore && <Loader2 size={16} className="animate-spin" />}
                 {t('photos.albums.loadMore', 'Load more')}
               </button>
             )}
