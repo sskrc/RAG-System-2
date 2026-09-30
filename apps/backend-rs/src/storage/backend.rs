@@ -91,6 +91,15 @@ pub trait BackendFile: Read + Write + Seek + Send + Sync {
     fn sync_all(&mut self) -> std::io::Result<()>;
     fn as_raw_fd(&self) -> Option<i32>;
     fn fallocate(&mut self, mode: i32, offset: i64, length: i64) -> std::io::Result<()>;
+
+    /// What closing a descriptor on this handle does (FUSE flush, sent on
+    /// every close(2)): nothing by default. Durability is fsync's; a sync on
+    /// every close made copying and even reading many small files slow
+    /// (PA-70). A backend whose writes only reach their store on an explicit
+    /// push does it here, so that close(2) reports a failure.
+    fn flush_on_close(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 // Wrapper to treat a standard std::fs::File as a BackendFile

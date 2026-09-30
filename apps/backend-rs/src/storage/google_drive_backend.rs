@@ -1420,9 +1420,8 @@ impl GoogleDriveFile {
 
     fn upload_if_dirty(&mut self) -> std::io::Result<()> {
         if !self.writeable || !self.dirty {
-            return self.file.sync_all();
+            return Ok(());
         }
-        self.file.sync_all()?;
         // From this handle's own file: the path is only where the copy was
         // when it opened (PA-74).
         let uploaded = self
@@ -1490,6 +1489,13 @@ impl Seek for GoogleDriveFile {
 
 impl crate::storage::backend::BackendFile for GoogleDriveFile {
     fn sync_all(&mut self) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        self.upload_if_dirty()
+    }
+
+    /// The write reaches Drive when the file is closed, and a failed upload
+    /// fails the close (PA-70 took the fsync out of every close).
+    fn flush_on_close(&mut self) -> std::io::Result<()> {
         self.upload_if_dirty()
     }
 
@@ -1951,6 +1957,12 @@ mod tests {
         let path = backend.get_local_path(ino).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"NEW", "the copy under the writer stays");
         assert_eq!(drive.downloads(), 1);
+
+        // Closing a descriptor (FUSE flush) sends it; no fsync needed.
+        handle.flush_on_close().unwrap();
+        assert_eq!(drive.content("f1"), b"NEW");
+        handle.seek(std::io::SeekFrom::Start(0)).unwrap();
+        handle.write_all(b"NEW").unwrap();
 
         // Something else takes the path; the handle still has its file.
         fs::write(path.with_extension("other"), b"someone else").unwrap();

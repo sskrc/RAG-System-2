@@ -640,27 +640,30 @@ impl VirtualFS {
         _lock_owner: u64,
         reply: ReplyEmpty,
     ) {
-        if let Err(err) = self.flush_handle_size(fh, true) {
-            reply.error(err);
-            return;
+        match self.flush_open_file(ino, fh) {
+            Ok(()) => reply.ok(),
+            Err(err) => reply.error(err),
         }
+    }
+
+    /// The part of `flush` that does not need a request: record the size
+    /// the handle reached and let the backend do its close work — no fsync
+    /// (PA-70).
+    pub(crate) fn flush_open_file(&mut self, ino: u64, fh: u64) -> Result<(), i32> {
+        self.flush_handle_size(fh, true)?;
         let mut open_files = self.open_files.lock();
         if let Some(opened) = open_files.get_mut(&fh) {
-            match opened.file.sync_all() {
-                Ok(_) => {}
-                Err(e) => {
-                    self.log_error(
-                        ino,
-                        None,
-                        None,
-                        &format!("Flush failed (fh: {}): {}", fh, e),
-                    );
-                    reply.error(libc::EIO);
-                    return;
-                }
+            if let Err(e) = opened.file.flush_on_close() {
+                self.log_error(
+                    ino,
+                    None,
+                    None,
+                    &format!("Flush failed (fh: {}): {}", fh, e),
+                );
+                return Err(libc::EIO);
             }
         }
-        reply.ok();
+        Ok(())
     }
 
     pub fn fsync(&mut self, _req: &Request, ino: u64, fh: u64, _datasync: bool, reply: ReplyEmpty) {

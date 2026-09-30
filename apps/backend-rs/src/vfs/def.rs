@@ -859,6 +859,61 @@ mod tests {
         assert!(!vfs.settle_orphan(10));
     }
 
+    /// A handle that counts what is asked of it.
+    struct CountingFile(Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::atomic::AtomicUsize>);
+
+    impl std::io::Read for CountingFile {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Ok(0)
+        }
+    }
+    impl std::io::Write for CountingFile {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl std::io::Seek for CountingFile {
+        fn seek(&mut self, _pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            Ok(0)
+        }
+    }
+    impl crate::storage::backend::BackendFile for CountingFile {
+        fn sync_all(&mut self) -> std::io::Result<()> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn as_raw_fd(&self) -> Option<i32> {
+            None
+        }
+        fn fallocate(&mut self, _mode: i32, _offset: i64, _length: i64) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn flush_on_close(&mut self) -> std::io::Result<()> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// PA-70: closing a descriptor (FUSE flush) does the backend's close
+    /// work and no fsync.
+    #[test]
+    fn a_flush_does_not_sync() {
+        let (mut vfs, _temp) = create_test_vfs();
+        let syncs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        vfs.open_files.lock().insert(
+            7,
+            OpenedFile::new(10, Box::new(CountingFile(syncs.clone(), closes.clone())), false, None),
+        );
+        vfs.flush_open_file(10, 7).unwrap();
+        vfs.flush_open_file(10, 7).unwrap();
+        assert_eq!(syncs.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(closes.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn test_check_acl() {
         let (vfs, _temp) = create_test_vfs();

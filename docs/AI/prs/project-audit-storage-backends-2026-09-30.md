@@ -78,3 +78,17 @@
 
 - `cargo test --lib` 699 件 (足したもの 1 件: 2 つのバックエンドのそれぞれにファイルを作り、`list_file_inos_after` は両方の大域の ino を順に返し、途中からの続きと上限もバックエンドをまたいで効き、返った ino は全部 `get_inode` で引ける / `list_rag_stale_inos` も両方 / 2 つ目のマウントの下の `list_descendant_files` は大域の ino と `/b/two.txt` を返し、仮想のルートは `None`)。clippy 0 件。
 - dev は 1 バックエンドの構成なので、実機では変わらない (そのまま渡す経路)。
+
+## PA-70 (medium): close(2) のたびに flush が fsync を掛ける
+
+FUSE の flush は fd を閉じるたびに (読み取り専用のハンドルでも、dup した fd でも) 送られる。fsync の要求ではないのに、実装は毎回 `sync_all` (= fsync) を呼んでいたので、小さなファイルを大量にコピーすると 1 つ閉じるごとにディスクへの書き出しを待った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `BackendFile` に `flush_on_close` (既定は何もしない) を足し、FUSE の flush はサイズの記録とこれだけを行う (`flush_open_file`)。耐久性は fsync (と段 8 の書き込みの経路) が持つ | `storage/backend.rs`、`vfs/file.rs` |
+| Google Drive のハンドルは `flush_on_close` でアップロードする (閉じたときに Drive に届き、失敗は close(2) が返す)。`sync_all` は fsync してからアップロードする | `storage/google_drive_backend.rs` |
+
+### 確認
+
+- `cargo test --lib` 703 件 (足したもの 1 件: 数えるハンドルを開いた状態にして flush を 2 回呼ぶと、`sync_all` は 0 回、`flush_on_close` は 2 回。Drive の書き込みのテストに、`flush_on_close` で閉じる前に内容が Drive に届くことを足した)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE 越しに小さなファイル 82 個を読む時間は前後で同じ (0.19〜0.25 秒。変更のないファイルの fsync は軽い)。効くのは書いたばかりのファイルを閉じるときで、共有の dev の FUSE に書かないよう、プールと同じディスクで同じ形を測った: 4 KiB のファイル 200 個を書いて閉じるのは 0.005 秒、閉じる前に fsync すると 0.123 秒 (NVMe。回転するディスクでは 1 つ数 ms〜10 ms)。
