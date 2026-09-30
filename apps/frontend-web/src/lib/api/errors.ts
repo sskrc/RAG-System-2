@@ -31,6 +31,13 @@ export interface ApiErrorInit {
     code?: string;
     /** Human-readable text, already unwrapped from whatever shape it came in. */
     message: string;
+    /**
+     * The backend's own text, when the response carried one. `message` falls
+     * back to the transport's wording ("Request failed with status code
+     * 500"); this does not, so `errorMessage` can show the caller's
+     * translated fallback instead.
+     */
+    detail?: string;
     url?: string;
     method?: string;
     cause?: unknown;
@@ -40,6 +47,7 @@ export class ApiError extends Error {
     readonly kind: ApiFailureKind;
     readonly status?: number;
     readonly code?: string;
+    readonly detail?: string;
     readonly url?: string;
     readonly method?: string;
 
@@ -49,6 +57,7 @@ export class ApiError extends Error {
         this.kind = init.kind;
         this.status = init.status;
         this.code = init.code;
+        this.detail = init.detail;
         this.url = init.url;
         this.method = init.method;
     }
@@ -74,6 +83,23 @@ export const isApiError = (error: unknown): error is ApiError => error instanceo
  */
 export const errorStatus = (error: unknown): number | undefined =>
     isApiError(error) ? error.status : undefined;
+
+/**
+ * The text to show for a failure, whatever threw it.
+ *
+ * The backend's own words when the response had some, otherwise `fallback`
+ * (the caller's translated "could not save" and the like). Callers used to
+ * write `e.response?.data || e.message || fallback`: an `ApiError` has no
+ * `response`, so that showed axios's English "Request failed with status code
+ * 409" — and where it did see a JSON body, rendered "[object Object]".
+ * An `Error` our own code threw keeps its message.
+ */
+export const errorMessage = (error: unknown, fallback: string): string => {
+    if (isApiError(error)) return error.detail || fallback;
+    if (error instanceof Error) return error.message.trim() || fallback;
+    if (typeof error === 'string') return error.trim() || fallback;
+    return fallback;
+};
 
 /**
  * Whether a failure was the caller cancelling (its AbortSignal fired), not an

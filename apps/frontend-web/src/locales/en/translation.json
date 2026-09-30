@@ -2870,7 +2870,9 @@
             "noPreviewDesc": "Use the download button or click \"View Preview\" on the left",
             "emptyDir": "This directory is empty.",
             "dropToUpload": "Drop files to upload",
-            "downloadSelectedFailed": "Failed to download selected items"
+            "downloadSelectedFailed": "Failed to download selected items",
+            "uploadFailed": "{{count}} file(s) could not be uploaded",
+            "uploadFailedItem": "Upload failed"
         },
         "table": {
             "name": "Name",

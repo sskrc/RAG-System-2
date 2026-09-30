@@ -5,6 +5,7 @@ import BackendOffline from './BackendOffline';
 import UnifiedConfigForm from './Config/UnifiedConfigForm';
 import type { UnifiedConfig } from '../types/config';
 import { checkSetupStatus, getSetupDefaults, submitSetup, validateUnifiedConfig } from '../services/configService';
+import { errorMessage } from '../lib/api';
 
 const SetupWizard: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -67,8 +68,8 @@ const SetupWizard: React.FC = () => {
       setTimeout(() => {
         window.location.href = '/';
       }, 3000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || t('setup.errors.saveConfiguration'));
+    } catch (err) {
+      setError(errorMessage(err, t('setup.errors.saveConfiguration')));
     } finally {
       setSaving(false);
     }

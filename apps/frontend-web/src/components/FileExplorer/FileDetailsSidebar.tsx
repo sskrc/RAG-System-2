@@ -10,7 +10,7 @@ import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isVideoFile, isAudioFile, isImageFile, isPotentiallyRom, isMidiFile, isModelFile, isWebPublishable, isUpscaleableImageFile } from '../../utils/fileUtils';
-import { api, apiClient } from '../../lib/api';
+import { api, apiClient, errorMessage } from '../../lib/api';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -758,8 +758,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                     try {
                         await apiClient.delete(api.fs(`pages/${publishSlugToDelete}`));
                         refreshPublished();
-                    } catch (e: any) {
-                        window.alert(`${t('publish.deleteFailed')}: ${e?.response?.data || e?.message || e}`);
+                    } catch (e) {
+                        const detail = errorMessage(e, '');
+                        window.alert(detail ? `${t('publish.deleteFailed')}: ${detail}` : t('publish.deleteFailed'));
                     } finally {
                         setPublishDeleteOpen(false);
                         setPublishSlugToDelete(null);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
+import { api, apiClient, buildUploadForm, errorMessage, errorStatus } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, File as FileIcon, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
@@ -112,6 +112,7 @@ const getUiText = (t: (key: string) => string) => ({
         emptyDir: t('shared.actions.emptyDir'),
         dropToUpload: t('shared.actions.dropToUpload'),
         downloadSelectedFailed: t('shared.actions.downloadSelectedFailed'),
+        uploadFailedItem: t('shared.actions.uploadFailedItem'),
     },
     table: {
         name: t('shared.table.name'),
@@ -254,8 +255,8 @@ const SharedView: React.FC = () => {
                 setNeedsPassword(true);
             }
             setLoading(false);
-        } catch (e: any) {
-            setError(e.response?.data || getUiText(t).error.failedFetch);
+        } catch (e) {
+            setError(errorMessage(e, getUiText(t).error.failedFetch));
             setLoading(false);
         }
     };
@@ -271,11 +272,13 @@ const SharedView: React.FC = () => {
             }
             setNeedsPassword(false);
             setContentsLoading(false);
-        } catch (e: any) {
-            if (e.response?.status === 401) {
+        } catch (e) {
+            // 401 = the unlock cookie expired: ask for the password again
+            // rather than showing an error page (PA-288).
+            if (errorStatus(e) === 401) {
                 setNeedsPassword(true);
             } else {
-                setError(e.response?.data || getUiText(t).error.failedContents);
+                setError(errorMessage(e, getUiText(t).error.failedContents));
             }
             setContentsLoading(false);
         }
@@ -291,9 +294,9 @@ const SharedView: React.FC = () => {
             // The pre-verification info is redacted (no name / file_uuid /
             // preview_url); fetch the real one now that the cookie is set.
             await fetchInfo(token);
-        } catch (e: any) {
+        } catch (e) {
             const text = getUiText(t).password;
-            if (e.response?.status === 401) {
+            if (errorStatus(e) === 401) {
                 setVerifyError(text.invalid);
             } else {
                 setVerifyError(text.verifyFailed);
@@ -339,12 +342,9 @@ const SharedView: React.FC = () => {
             link.click();
             link.remove();
             window.URL.revokeObjectURL(blobUrl);
-        } catch (e: any) {
-            let message = e.response?.data;
-            if (message instanceof Blob) {
-                message = await message.text().catch(() => '');
-            }
-            alert(message || getUiText(t).actions.downloadSelectedFailed);
+        } catch (e) {
+            // apiClient reads a blob request's error body itself.
+            alert(errorMessage(e, getUiText(t).actions.downloadSelectedFailed));
         }
     };
 
@@ -357,14 +357,25 @@ const SharedView: React.FC = () => {
     const handleUploadFiles = async (files: FileList | null) => {
         if (!files || files.length === 0 || !info?.allow_write) return;
         setWriteBusy(true);
+        // Each file on its own: one refused file (a name that exists, a
+        // folder the share cannot write) must not silently stop the rest, and
+        // the visitor hears about all of them once at the end (PA-258).
+        const failures: string[] = [];
         try {
             for (const file of Array.from(files)) {
-                const formData = buildUploadForm({ parentUuid: currentDirectoryUuid, overwrite: false, file });
-                await apiClient.post(api.public(`shares/${token}/upload`), formData);
+                try {
+                    const formData = buildUploadForm({ parentUuid: currentDirectoryUuid, overwrite: false, file });
+                    await apiClient.post(api.public(`shares/${token}/upload`), formData);
+                } catch (e) {
+                    failures.push(`${file.name}: ${errorMessage(e, getUiText(t).actions.uploadFailedItem)}`);
+                }
             }
             refreshCurrentDirectory();
         } finally {
             setWriteBusy(false);
+        }
+        if (failures.length > 0) {
+            alert(`${t('shared.actions.uploadFailed', { count: failures.length })}\n${failures.join('\n')}`);
         }
     };
 
@@ -391,8 +402,8 @@ const SharedView: React.FC = () => {
             setIsCreatingFolder(false);
             setNewFolderName(getUiText(t).actions.newFolderDefault);
             refreshCurrentDirectory();
-        } catch (e: any) {
-            alert(e.response?.data || getUiText(t).error.failedContents);
+        } catch (e) {
+            alert(errorMessage(e, getUiText(t).error.failedContents));
         } finally {
             setWriteBusy(false);
         }
@@ -416,8 +427,8 @@ const SharedView: React.FC = () => {
             });
             setSelectedFiles([]);
             refreshCurrentDirectory();
-        } catch (e: any) {
-            if (isApiError(e) && e.status === 409) {
+        } catch (e) {
+            if (errorStatus(e) === 409) {
                 throw Object.assign(
                     new Error(t('shared.actions.renameConflict.message', {
                         name: nextName,

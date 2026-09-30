@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   Save,
@@ -308,12 +308,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           [index]: String(t('setup.backend.oauthPopupBlocked')),
         }));
       }
-    } catch (e: any) {
+    } catch (e) {
       googleOAuthPendingIndexRef.current = null;
       setGoogleOAuthBusyIndex(null);
       setGoogleOAuthStatus((prev) => ({
         ...prev,
-        [index]: e?.response?.data?.error || e?.message || String(t('setup.backend.oauthStartFailed')),
+        [index]: errorMessage(e, String(t('setup.backend.oauthStartFailed'))),
       }));
     }
   };

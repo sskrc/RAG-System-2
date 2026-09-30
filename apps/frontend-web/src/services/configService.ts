@@ -1,4 +1,4 @@
-import { api, apiClient } from '../lib/api';
+import { api, apiClient, errorStatus } from '../lib/api';
 import {
   defaultUnifiedConfig,
   defaultShellConfig,
@@ -62,11 +62,15 @@ export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiD
     await apiClient.get(api.setup('status'));
     return { setupRequired: true, apiDown: false };
   } catch (error: unknown) {
-    const e = error as { response?: { status?: number } };
-    if (e.response?.status === 404) {
+    // 404 means "already set up". No answer at all, or a 5xx from the proxy
+    // in front of a stopped backend, is the API being down (the same split
+    // PrivateAppShell makes). This used to read an axios `response` the
+    // ApiError does not have, so a configured instance looked "down" (PA-286).
+    const status = errorStatus(error);
+    if (status === 404) {
       return { setupRequired: false, apiDown: false };
     }
-    if (!e.response) {
+    if (status === undefined || status >= 500) {
       return { setupRequired: true, apiDown: true };
     }
     return { setupRequired: true, apiDown: false };

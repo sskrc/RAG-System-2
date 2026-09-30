@@ -1,4 +1,4 @@
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
 
 export interface PhotoAsset {
   id: number;
@@ -43,24 +43,8 @@ export interface PhotoAsset {
   share_path?: string;
 }
 
-type ErrorLike = {
-  response?: {
-    data?: unknown;
-  };
-  message?: unknown;
-};
-
-export const readError = (e: unknown, fallback: string) => {
-  const error = e as ErrorLike;
-  const data = error?.response?.data;
-  if (typeof data === 'string') return data;
-  if (typeof data === 'object' && data !== null) {
-    const body = data as { error?: unknown; detail?: unknown };
-    if (typeof body.error === 'string') return body.error;
-    if (typeof body.detail === 'string') return body.detail;
-  }
-  return typeof error?.message === 'string' ? error.message : fallback;
-};
+/** The photo views' name for `errorMessage` (it read an axios `response` the ApiError does not have). */
+export const readError = (e: unknown, fallback: string) => errorMessage(e, fallback);
 
 export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
   if (asset.thumbnail_url) return asset.thumbnail_url;

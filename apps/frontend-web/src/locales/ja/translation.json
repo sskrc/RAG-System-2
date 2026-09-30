@@ -2870,7 +2870,9 @@
             "noPreviewDesc": "左側の「プレビューを表示」をクリックするか、ダウンロードしてください",
             "emptyDir": "このディレクトリは空です",
             "dropToUpload": "ここにドロップしてアップロード",
-            "downloadSelectedFailed": "選択項目のダウンロードに失敗しました"
+            "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
+            "uploadFailed": "{{count}} 件のファイルをアップロードできませんでした",
+            "uploadFailedItem": "アップロードに失敗しました"
         },
         "table": {
             "name": "名前",

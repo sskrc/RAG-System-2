@@ -60,11 +60,13 @@ const toApiError = (error: unknown): ApiError => {
     if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         const kind = error.code === 'ECONNABORTED' && !status ? 'timeout' : classifyStatus(status);
+        const detail = extractMessage(error.response?.data, '') || undefined;
         return new ApiError({
             kind,
             status,
             code: extractCode(error.response?.data),
-            message: extractMessage(error.response?.data, error.message || 'Request failed'),
+            message: detail ?? (error.message || 'Request failed'),
+            detail,
             url: error.config?.url,
             method: error.config?.method,
             cause: error,
@@ -80,6 +82,21 @@ const toApiError = (error: unknown): ApiError => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * A request made with `responseType: 'blob'` gets its error body as a Blob
+ * too. Read it, so the backend's message reaches the ApiError instead of
+ * every caller unwrapping the Blob itself.
+ */
+const readBlobErrorBody = async (error: unknown) => {
+    if (!axios.isAxiosError(error) || !error.response || !(error.response.data instanceof Blob)) return;
+    try {
+        const text = await error.response.data.text();
+        error.response.data = text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text;
+    } catch {
+        // Keep the Blob: the message falls back to the transport's wording.
+    }
+};
+
 const isExemptFromRedirect = (url: string | undefined) =>
     Boolean(url && NO_REDIRECT_PREFIXES.some((prefix) => url.includes(prefix)));
 
@@ -89,6 +106,7 @@ const createInstance = (): AxiosInstance => {
     instance.interceptors.response.use(
         (response) => response,
         async (rawError: unknown) => {
+            await readBlobErrorBody(rawError);
             const apiError = toApiError(rawError);
             const config = axios.isAxiosError(rawError)
                 ? (rawError.config as (ApiRequestConfig & { __attempt?: number }) | undefined)
@@ -190,11 +208,13 @@ export const apiFetch = async (url: string, init?: RequestInit): Promise<Respons
         body = null;
     }
 
+    const detail = extractMessage(body, '') || undefined;
     const apiError = new ApiError({
         kind: classifyStatus(response.status),
         status: response.status,
         code: extractCode(body),
-        message: extractMessage(body, `${response.status} ${response.statusText}`),
+        message: detail ?? `${response.status} ${response.statusText}`,
+        detail,
         url,
         method: init?.method,
     });

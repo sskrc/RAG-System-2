@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { api, apiClient } from '../../../lib/api';
+import { api, apiClient, errorMessage } from '../../../lib/api';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -96,9 +96,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             setUsePassword(false);
             setExpiryDays(null);
             if (!isModal) fetchEntries();
-        } catch (e: any) {
-            const msg = e?.response?.data || e?.message || String(t('publish.createFailed'));
-            alert(typeof msg === 'string' ? msg : String(t('publish.createFailed')));
+        } catch (e) {
+            alert(errorMessage(e, String(t('publish.createFailed'))));
         } finally {
             setCreating(false);
         }

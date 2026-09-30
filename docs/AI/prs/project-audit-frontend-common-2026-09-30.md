@@ -21,3 +21,43 @@
 
 - vitest `utils/__tests__/ime.test.ts` 4 件 (isComposing・keyCode 229・React の合成イベントは nativeEvent を読む・ふつうのキーは false)。eslint・tsc (React の KeyboardEvent と DOM の KeyboardEvent の両方を渡せることを型で確かめた) は通る。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): window に `isComposing: true` の `?` と keyCode 229 の `?` を送ってもショートカット一覧は開かず、ふつうの `?` で開く。開いた一覧は `isComposing: true` の Escape では閉じず、ふつうの Escape で閉じる。
+
+## 共通部品 (API クライアントの束)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `errorMessage(e, fallback)`: 失敗を画面に出す文。応答にバックエンドの文があればそれ、無ければ呼び手の訳した `fallback`。axios の英語 ("Request failed with status code 500") や "[object Object]" は出さない。自分のコードが投げた `Error` はその message。`errorStatus` と `isAbortLike` は PA-242 で作ってあった | `lib/api/errors.ts` |
+| `ApiError.detail`: 応答の本文から取れたバックエンドの文 (無ければ undefined)。`message` は今までどおり転送層の文に落ちる | `lib/api/errors.ts`、`lib/api/client.ts` |
+| `responseType: 'blob'` の要求の失敗は、インターセプタが Blob の本文を読んでから ApiError にする (呼び手が Blob を開けなくてよい) | `lib/api/client.ts` |
+| ESLint: catch の中の `.response`、または `e` / `err` / `error` などの名前の `.response` を禁止する (no-restricted-syntax)。`/api/` の直書きの禁止と同じ設定のブロックに置く (同じファイルに 2 つ目の no-restricted-syntax を書くと、前のルールを置き換えてしまう)。HAR と pcap の `response` には当たらない | `eslint.config.js` |
+
+`.response` を読んでいた所をすべて置き換えた: ステータスで分ける 3 か所 (configService.ts・SharedView.tsx の 2 か所。FileUploadProvider.tsx は PA-242 で済み) と、`e.response?.data` をメッセージにしていた 12 か所 (SharedView.tsx 4・DatabasePreview.tsx 2・SetupWizard.tsx・PublishSection.tsx・ImageUpscaleModal.tsx・UnifiedConfigForm.tsx・FileDetailsSidebar.tsx・写真の `readError`)。写真の `readError` は `errorMessage` を呼ぶだけにした (呼び手 7 つはそのまま)。`any` が無くなった 3 ファイルは eslint.any-baseline.json から外した。
+
+## PA-286 (low): セットアップ済みのインスタンスで、ウィザードが「API 停止」に張り付く
+
+checkSetupStatus は ApiError に無い `e.response` を見ていたので、「セットアップ済み」を表す 404 でも `!e.response` が真になり、`apiDown: true` を返した。ウィザードはリロードせずに BackendOffline を出し続けた (無認証モードか、セッションを持ったタブのとき)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `errorStatus` で分ける。404 はセットアップ済み、応答なし (network・timeout) と 5xx (止まったバックエンドの前のプロキシ) は API 停止、それ以外はウィザードを出す。PrivateAppShell の `isApiDownError` と同じ分け方 | `services/configService.ts` |
+
+## PA-288 (low): 共有リンクの 401 の分岐が死んでいて、誤パスワードも解錠の期限切れもエラー扱いになる
+
+SharedView は ApiError に無い `e.response?.status` で 401 を見ていたので、誤ったパスワードは「認証に失敗しました」、解錠の Cookie が切れた後の一覧の取得はパスワード画面に戻らずエラー画面になった。エラー画面の文も `e.response?.data` で、いつも既定の文だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 401 の判定は `errorStatus(e) === 401` (パスワードの確認と一覧の取得の 2 か所)。改名の 409 も同じ関数にした。表示の文は `errorMessage(e, 既定の文)` (情報・一覧・フォルダ作成・選択項目のダウンロード) | `pages/SharedView.tsx` |
+
+## PA-258 (low): 共有リンクのアップロードが、失敗しても何も言わずに止まる
+
+handleUploadFiles はファイルを順に POST するだけで catch が無かった。同名のファイル (409) や書き込みの拒否で、残りのファイルは送られず、何も表示されず、一覧も更新されなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ファイルごとに catch して続け、最後に一覧を取り直す。失敗があれば「N 件のファイルをアップロードできませんでした」と、ファイル名と理由の行を 1 回の alert で出す | `pages/SharedView.tsx`、`locales/{ja,en}/translation.json` |
+
+### 確認
+
+- vitest: `lib/api/__tests__/errors.test.ts` (`errorMessage` の 3 件: バックエンドの文・転送層の文の代わりに fallback・自前の Error と古い形)、`lib/api/__tests__/client.test.ts` (4 件: apiClient の 409 で status と本文の文、本文が空なら fallback、blob の要求の本文を読む、apiFetch の detail)、`services/__tests__/configService.test.ts` (3 件: 404 はセットアップ済み (修正前は apiDown になる)、応答なしと 502 は API 停止、200 はウィザード)。eslint は src 全体で、このルールの違反が 0 件 (他の人が作業中の 1 ファイルの別のルールを除いて 0 件)。tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): パスワード付きの共有で、誤ったパスワード (401) に「パスワードが正しくありません」が出る。正しいパスワードの後に一覧が 401 を返すと、エラー画面ではなくパスワード画面に戻る。書き込みできる共有に a.txt (409) と b.txt (201) を落とすと、両方が送られ、「1 件のファイルをアップロードできませんでした / a.txt: File already exists」の alert が 1 回だけ出て、一覧を取り直す。

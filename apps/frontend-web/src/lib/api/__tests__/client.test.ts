@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
+import { apiClient, apiFetch } from '../client';
+import { ApiError, errorMessage, errorStatus } from '../errors';
+
+/** An adapter that answers every request with `status` and `data`, the way axios's own do. */
+const answer = (status: number, data: unknown) => async (config: InternalAxiosRequestConfig) => {
+    throw new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_REQUEST', config, null, {
+        status,
+        statusText: '',
+        headers: {},
+        config: { ...config, headers: new AxiosHeaders() },
+        data,
+    });
+};
+
+const rejection = async (promise: Promise<unknown>) => {
+    try {
+        await promise;
+    } catch (error) {
+        return error;
+    }
+    throw new Error('expected a rejection');
+};
+
+describe('apiClient failures', () => {
+    it('reject with an ApiError that carries the status and the backend text', async () => {
+        const error = await rejection(apiClient.post('/x', {}, { adapter: answer(409, { error: 'name exists' }) }));
+        expect(error).toBeInstanceOf(ApiError);
+        expect(errorStatus(error)).toBe(409);
+        expect(errorMessage(error, 'fallback')).toBe('name exists');
+    });
+
+    it('have no detail when the body had no text, so the caller\'s fallback shows', async () => {
+        const error = await rejection(apiClient.post('/x', {}, { adapter: answer(500, '') }));
+        expect((error as ApiError).message).toBe('Request failed with status code 500');
+        expect(errorMessage(error, 'fallback')).toBe('fallback');
+    });
+
+    it('read the error body of a blob request', async () => {
+        const body = new Blob([JSON.stringify({ error: 'too many files' })], { type: 'application/json' });
+        const error = await rejection(apiClient.post('/x', {}, { responseType: 'blob', adapter: answer(413, body) }));
+        expect(errorMessage(error, 'fallback')).toBe('too many files');
+    });
+});
+
+describe('apiFetch failures', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('carry the backend text as detail, and none when the body was empty', async () => {
+        vi.stubGlobal('fetch', async () => new Response('slug taken', { status: 409, statusText: 'Conflict' }));
+        const withText = await rejection(apiFetch('/x'));
+        expect(errorMessage(withText, 'fallback')).toBe('slug taken');
+
+        vi.stubGlobal('fetch', async () => new Response('', { status: 502, statusText: 'Bad Gateway' }));
+        const empty = await rejection(apiFetch('/x'));
+        expect((empty as ApiError).message).toBe('502 Bad Gateway');
+        expect(errorMessage(empty, 'fallback')).toBe('fallback');
+    });
+});

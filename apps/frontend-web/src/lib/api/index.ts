@@ -3,6 +3,7 @@ export { buildUploadForm } from './uploadForm';
 export type { UploadFormFields } from './uploadForm';
 export {
     ApiError,
+    errorMessage,
     errorStatus,
     isAbortLike,
     isApiError,

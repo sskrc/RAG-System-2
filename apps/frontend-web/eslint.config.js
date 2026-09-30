@@ -101,6 +101,22 @@ export default defineConfig([
           message:
             'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
         },
+        // A failed apiClient / apiFetch call is an ApiError, which has no
+        // axios `response`. Code that read `e.response?.status` never saw the
+        // 401 or the 409 it branched on, and `e.response?.data` as a message
+        // fell back to axios's English or rendered "[object Object]" (PA-242,
+        // PA-286, PA-288). This rule lives in this block because a second
+        // no-restricted-syntax entry for the same files would replace the
+        // /api/ rules above rather than add to them.
+        {
+          // `.response` inside a catch block, or on anything named like an
+          // error (the `.catch((e) => ...)` form). HAR entries and pcap
+          // fields keep their own `response`.
+          selector:
+            "MemberExpression[property.name='response']:matches(CatchClause *, [object.name=/^(e|err|error|ex|reason|failure)$/])",
+          message:
+            'An API failure is an ApiError and has no `response`. Use errorStatus(e) / errorMessage(e, fallback) / isAbortLike(e) from lib/api.',
+        },
       ],
     },
   },

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     ApiError,
     classifyStatus,
+    errorMessage,
     extractCode,
     extractMessage,
     isApiError,
@@ -121,5 +122,27 @@ describe('ApiError', () => {
         expect(isApiError(new ApiError({ kind: 'client', status: 404, message: 'x' }))).toBe(true);
         expect(isApiError(new Error('x'))).toBe(false);
         expect(isApiError(null)).toBe(false);
+    });
+});
+
+describe('errorMessage', () => {
+    it("shows the backend's own text when the response had some", () => {
+        const error = new ApiError({ kind: 'client', status: 409, message: 'exists', detail: 'exists' });
+        expect(errorMessage(error, 'Could not save')).toBe('exists');
+    });
+
+    it("shows the caller's fallback instead of the transport's wording", () => {
+        // What `e.response?.data || e.message` rendered for an ApiError.
+        const error = new ApiError({ kind: 'server', status: 500, message: 'Request failed with status code 500' });
+        expect(errorMessage(error, 'Could not save')).toBe('Could not save');
+        expect(errorMessage(new ApiError({ kind: 'network', message: 'Network Error' }), 'offline')).toBe('offline');
+    });
+
+    it('keeps the message of an Error our own code threw, and falls back for anything else', () => {
+        expect(errorMessage(new Error('Name already taken'), 'x')).toBe('Name already taken');
+        expect(errorMessage(new Error('  '), 'x')).toBe('x');
+        expect(errorMessage('plain', 'x')).toBe('plain');
+        expect(errorMessage({ response: { data: 'old shape' } }, 'x')).toBe('x');
+        expect(errorMessage(undefined, 'x')).toBe('x');
     });
 });

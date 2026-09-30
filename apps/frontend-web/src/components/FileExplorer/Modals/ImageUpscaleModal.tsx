@@ -9,6 +9,7 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useImageUpscale } from '../../../contexts/ImageUpscaleContext';
 import { getCapabilities, type ImageUpscaleCapabilities, type ImageUpscaleModelSpec } from '../../../services/ImageUpscaleService';
 import type { Inode } from '../../../types';
+import { errorMessage } from '../../../lib/api';
 
 interface ImageUpscaleModalProps {
     isOpen: boolean;
@@ -104,9 +105,9 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
         try {
             await addJob(`uuid:${file.file_uuid}`, selectedModelId, saveToStorage);
             onClose();
-        } catch (err: any) {
+        } catch (err) {
             console.error('Failed to start image upscale job', err);
-            const detail = err?.response?.data?.detail || err?.response?.data?.error || err?.message || '';
+            const detail = errorMessage(err, '');
             setError(detail ? `${t('upscale.errors.startFailed')}: ${detail}` : t('upscale.errors.startFailed'));
         } finally {
             setStartingMode(null);

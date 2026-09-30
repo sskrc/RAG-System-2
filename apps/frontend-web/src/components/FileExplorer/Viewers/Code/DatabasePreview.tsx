@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useEventCallback } from '../../../../hooks/useEventCallback';
 import { useTranslation } from 'react-i18next';
-import { apiClient } from '../../../../lib/api';
+import { apiClient, errorMessage } from '../../../../lib/api';
 import { Database, Table, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
 
@@ -32,8 +32,8 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             } else {
                 setLoading(false);
             }
-        } catch (e: any) {
-            setError(e.response?.data || e.message);
+        } catch (e) {
+            setError(errorMessage(e, t('preview.database.error')));
             setLoading(false);
         }
     });
@@ -49,8 +49,8 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
         try {
             const res = await apiClient.get(sqliteTableContentUrl(uuid, table));
             setData(res.data);
-        } catch (e: any) {
-            setError(e.response?.data || e.message);
+        } catch (e) {
+            setError(errorMessage(e, t('preview.database.error')));
         } finally {
             setDataLoading(false);
             setLoading(false);
