@@ -811,6 +811,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
     crate::common::scratch::clear_work_dir(WORK_KIND);
     let config = RuntimeConfig::from_env();
+    // ffmpeg and ImageMagick wait in the backend's queue, behind the jobs a
+    // user is waiting for; a gate of this process's own knew nothing of
+    // them (PA-203).
+    crate::workers::media_jobs::use_backend_gate(
+        config.internal_api_url.clone(),
+        config.internal_api_token.clone(),
+    );
     let backend = BackendClient::new(
         config.internal_api_url.clone(),
         config.internal_api_token.clone(),

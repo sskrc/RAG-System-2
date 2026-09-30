@@ -25,6 +25,7 @@ pub mod editor_collab;
 pub mod files;
 pub mod logs;
 pub mod media;
+pub mod media_jobs;
 pub mod media_meta;
 pub mod pages;
 pub mod photos;
@@ -541,6 +542,10 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             "/api/v1/internal/photos/index-settings",
             get(photos::get_index_settings).patch(photos::patch_index_settings),
         )
+        // The media-job gate, lent to the index worker (PA-203).
+        .route("/api/v1/internal/media-jobs/acquire", post(media_jobs::acquire))
+        .route("/api/v1/internal/media-jobs/heartbeat", post(media_jobs::heartbeat))
+        .route("/api/v1/internal/media-jobs/release", post(media_jobs::release))
         .route(
             "/api/v1/internal/photos/events",
             get(photos::stream_photo_events),

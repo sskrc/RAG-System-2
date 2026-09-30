@@ -120,3 +120,20 @@ dev の backend.env は前の setup が書いた `FS_UPLOAD_TEMP_DIR='/tmp/rag-s
 
 - `cargo test --lib` 686 件 (足したもの 1 件: inode の無い blob の文字起こしは書かれず、前に書かれた孤児は起動時の掃除で消え、ほかは残る)。inode 無しで派生物を書いていた既存のテスト 4 件は、先にファイルを作るようにした。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 読み取りで数えると、dev の DB に孤児は 4 表とも 0 件 (768・775・14・750 行のうち)。起動は変わらない。whisper.cpp の CLI は whisper-server の予備でしか走らないので、ログの追記は実機では起こしていない。
+
+## PA-203 (medium・L): RAG の索引ワーカーは別のプロセスなので、media_jobs のゲートが別物になる
+
+`media_jobs` のゲートはプロセスごとの `static` で、RAG の索引ワーカー (rag-index-worker.service) はバックエンドとは別のゲートを持っていた。「索引の抽出は一番後ろ」の優先度も、同時に走る数の上限も、2 つのプロセスの間では効かず、索引ワーカーの ffmpeg は、利用者が待つ変換やサムネイルに関係なく自分の枠の数だけ走った。規模が L なので方針は [media-job-gate-shared-2026-09-30.md](../plan/done/media-job-gate-shared-2026-09-30.md) に切り出した。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 本物のゲートはバックエンドの 1 つだけにし、ほかのプロセスはその枠を借りる。バックエンドの `LeaseTable` は、借りる要求を自分のゲートの同じ待ち行列に同じ優先度で並べ、取れたら lease (期限 30 秒) として持つ。heartbeat で延び、返されるか期限が切れたら (借り手が落ちた) 枠を戻す (5 秒ごとの見回り) | `workers/media_jobs.rs` |
+| 内部 API: `POST /api/v1/internal/media-jobs/{acquire,heartbeat,release}` (内部トークン)。acquire は最大 20 秒待ち、取れなければ 204 で、借り手が並び直す | `api/media_jobs.rs`、`api/mod.rs` |
+| 借りる側 `RemoteGate`: 取れるまで並び直し、持っている間は 10 秒ごとに heartbeat し、drop で返す。バックエンドに届かないとき (再起動中) は 2 秒おきに試し、エンドポイントが無い・トークンが通らないときは、それ以降このプロセスのゲートに落として ERROR を出す (設定の誤りで索引が止まらない)。`media_jobs::acquire` が、プロセスの設定で手元のゲートか借りる方かを選ぶので、呼び出し側 (12 か所と `MediaGate`) は変えていない | `workers/media_jobs.rs` (`MediaJobPermit` は手元の枠か借りた枠を持つ) |
+| 索引ワーカーは起動時に借りる方にする (`use_backend_gate`) | `workers/rag_index_worker/mod.rs` |
+| ゲート自身: 待つのをやめた呼び手 (時間切れ・取り消し・20 秒ごとに並び直す借り手) は、次に枠が空くまで待ち行列に残り、待ちの数にも数えられていた。今はその場で列から抜ける (`QueuedWaiter`) | `workers/media_jobs.rs` |
+
+### 確認
+
+- `cargo test --lib` 715 件 (足したもの 3 件: 貸した枠は返すまでゲートの枠で、更新した lease は残り、更新しない lease は見回りで戻り、時間切れで待つのをやめた借り手は待ち行列に残らない / 偽のバックエンドを立てて、1 枠のゲートを塞いだ状態で、別のプロセス役の Index の借り手が先に並び、後からバックエンドの ConvertImage が並ぶと、ConvertImage が先に取り、借りた枠は drop の後に HTTP で返る / 貸さないバックエンドでは手元のゲートに落ちる)。clippy 0 件。
+- dev の実機 (release ビルドを入れてバックエンドと索引ワーカーを再起動): 索引ワーカーは「media job slots are borrowed from the backend's gate」を出して起動する。内部トークンで acquire は 200 (0.33 秒)、heartbeat は 204、release は 204、返した後の heartbeat は 404、知らない class は 400、トークン無しは 403。索引ワーカーが実際に ffmpeg を走らせる場面は、索引の要る新しいファイルを置くことになるので見ていない。
