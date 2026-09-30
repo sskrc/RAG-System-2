@@ -656,7 +656,8 @@
             "stats": "{{voxels}} ボクセル / {{models}} モデル"
         },
         "dxf": {
-            "entityCount": "{{value}} エンティティ"
+            "entityCount": "{{value}} エンティティ",
+            "blocksLimited": "ブロックの参照が多すぎるため一部のみ描画しています"
         },
         "ai": {
             "legacyFormat": "この .ai ファイルは PDF 互換データを含んでいないため表示できません"

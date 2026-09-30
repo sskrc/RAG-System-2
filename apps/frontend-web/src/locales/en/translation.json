@@ -656,7 +656,8 @@
             "stats": "{{voxels}} voxels / {{models}} models"
         },
         "dxf": {
-            "entityCount": "{{value}} entities"
+            "entityCount": "{{value}} entities",
+            "blocksLimited": "Too many block references; only part of the drawing is shown"
         },
         "ai": {
             "legacyFormat": "This .ai file does not contain PDF-compatible data and cannot be displayed"

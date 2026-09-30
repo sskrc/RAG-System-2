@@ -327,3 +327,18 @@ parsePdb は最後に、空でない全モデルについて `buildConect(m.atom
 
 - vitest `molecule/__tests__/limits.test.ts` (段 17 の分子の上限のテストを置く新しいファイル) に 3 件: 調査の形 (5 000 モデル・50 000 行) の解析が 1.5 秒未満 (直す前は 11 秒)、表示したモデルだけが解決され、他のモデルの `mol` はまだ無い / モデルの中の CONECT はそのモデルだけ (前は各モデルで二重結合) / 最後のモデルの後の CONECT は全モデルに付く。既存の `molecule.test.ts` 26 件も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-230 (medium): DXF の INSERT を毎回その場で再帰して展開し、3.6 KB のファイルでタブが固まる
+
+drawEntity は INSERT に出会うと `block.entities.forEach(drawEntity)` でブロックをその場で再帰して描いた。深さ・展開数の上限も、自分を含むブロックの検出も無く、パンやズームのたびに全部をやり直した。1 つのブロックが次のブロックを 2 回参照する入れ子を 30 段重ねると 2^30 回の描画になった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| エンティティの走査を `walkDxfEntities` に出した。INSERT は `ExpansionBudget` (展開したエンティティ 50 万・深さ 32) の `enter` で展開するので、祖先にあるブロックは展開せず、深すぎる枝は落とし、展開したエンティティは 1 つずつ数える。最上位のエンティティは数えない (大きな平らな図面は切らない) | `Viewers/Specialized/dxfWalk.ts` (新規) |
+| 描画は INSERT の変換 (位置・回転・倍率・基点) だけを持ち、中身は walker の `expand` で描く。読み込んだときに 1 回だけ空の描画で walker を回し、上限で切れたら左上の表示に「ブロックの参照が多すぎるため一部のみ描画しています」を出す (`preview.dxf.blocksLimited` を足した) | `Viewers/Specialized/DxfPreview.tsx`、`locales/{ja,en}/translation.json` |
+
+### 確認
+
+- vitest `Viewers/__tests__/dxfWalk.test.ts` 6 件: 同じブロックを 2 つの INSERT から置くと 2 回描く / 1 段 2 参照 × 30 段が 2 秒未満で上限以内に止まり truncated / 別のブロックを通じた自己参照は 1 周だけ / 2 万段の鎖が深さの上限で止まる (呼び出しのスタックで落ちない) / 最上位のエンティティは予算に数えない / dxf-parser が作った入れ子のブロックを walker で 2 本描く。翻訳のキーのテストも通る。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、正方形のブロックを 3 回置いた DXF (3 つの正方形と線が出る) と、30 段の倍々のブロックを持つ 3.6 KB の DXF (5 秒以内に開き、ページは応答し、警告が出る) を開いた。
+- eslint・tsc (該当ファイル) 0 件。

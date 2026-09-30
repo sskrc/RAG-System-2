@@ -1,0 +1,57 @@
+// Walk a parsed DXF's entities, expanding INSERT (block reference) entities
+// into their block's entities, under an expansion budget.
+//
+// The renderer used to recurse into `block.entities.forEach(drawEntity)` on
+// every INSERT with no limit of any kind, on every redraw (each pan and zoom
+// step). A block that inserts itself only overflows the stack, but blocks
+// that each insert the next one twice, a few dozen levels deep, are 2^n draws
+// from a 3.6 KB file, and the tab froze (PA-230). The walk now keeps the
+// ancestor stack (a block cannot insert itself, directly or through others),
+// caps the depth, and charges every expanded entity against one budget.
+
+import { ExpansionBudget } from '../Common/parseLimits';
+
+export interface DxfEntityLike { type: string; name?: string }
+export interface DxfBlockLike<E> { entities?: E[] }
+
+/** Entities drawn from block expansions in one pass; top-level ones are free. */
+export const MAX_DXF_EXPANDED = 500_000;
+/** Nesting of block references; real drawings stay in single digits. */
+export const MAX_DXF_DEPTH = 32;
+
+export interface DxfWalkResult {
+    /** A limit left part of the drawing out. */
+    truncated: boolean;
+}
+
+/**
+ * Call `draw` for every entity in reading order. An INSERT whose block exists
+ * is handed to `insert` with an `expand` callback that walks the block's
+ * entities; `insert` sets up the transform around it (and may decline to call
+ * it). Top-level entities are not charged, so a large flat drawing is never
+ * cut; only what block references multiply is.
+ */
+export function walkDxfEntities<E extends DxfEntityLike>(
+    entities: readonly E[],
+    blocks: Record<string, DxfBlockLike<E>> | undefined,
+    draw: (entity: E) => void,
+    insert: (entity: E, block: DxfBlockLike<E>, expand: () => void) => void,
+    budget: ExpansionBudget = new ExpansionBudget(MAX_DXF_EXPANDED, MAX_DXF_DEPTH),
+): DxfWalkResult {
+    const walk = (list: readonly E[], charged: boolean) => {
+        for (const entity of list) {
+            if (budget.exhausted) return;
+            if (charged && !budget.take()) return;
+            if (entity.type !== 'INSERT') {
+                draw(entity);
+                continue;
+            }
+            const block = entity.name ? blocks?.[entity.name] : undefined;
+            const children = block?.entities;
+            if (!block || !children || !entity.name) continue;
+            budget.enter(entity.name, () => insert(entity, block, () => walk(children, true)));
+        }
+    };
+    walk(entities, false);
+    return { truncated: budget.truncated };
+}

@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
+import { walkDxfEntities } from './dxfWalk';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -46,9 +47,11 @@ interface DxfEntity {
     closed?: boolean;
 }
 
+interface DxfBlock { entities?: DxfEntity[]; position?: DxfPoint }
+
 interface DxfDocument {
     entities: DxfEntity[];
-    blocks?: Record<string, { entities?: DxfEntity[]; position?: DxfPoint }>;
+    blocks?: Record<string, DxfBlock>;
     tables?: { layer?: { layers?: Record<string, { color?: number; visible?: boolean }> } };
 }
 
@@ -64,6 +67,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [entityCount, setEntityCount] = useState(0);
+    const [truncated, setTruncated] = useState(false);
 
     const draw = useCallback(() => {
         const canvas = canvasRef.current;
@@ -214,25 +218,25 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                     }
                     break;
                 }
-                case 'INSERT': {
-                    const block = entity.name ? dxf.blocks?.[entity.name] : undefined;
-                    if (block?.entities && entity.position) {
-                        ctx.save();
-                        ctx.translate(entity.position.x, entity.position.y);
-                        ctx.rotate(((entity.rotation || 0) * Math.PI) / 180);
-                        ctx.scale(entity.xScale || 1, entity.yScale || 1);
-                        if (block.position) ctx.translate(-block.position.x, -block.position.y);
-                        block.entities.forEach(drawEntity);
-                        ctx.restore();
-                    }
-                    break;
-                }
                 default:
                     break;
             }
         };
 
-        dxf.entities.forEach(drawEntity);
+        // INSERT goes through the walker, which owns the limits on block
+        // expansion (dxfWalk.ts); this side only places the block.
+        const drawInsert = (entity: DxfEntity, block: DxfBlock, expand: () => void) => {
+            if (!entity.position) return;
+            ctx.save();
+            ctx.translate(entity.position.x, entity.position.y);
+            ctx.rotate(((entity.rotation || 0) * Math.PI) / 180);
+            ctx.scale(entity.xScale || 1, entity.yScale || 1);
+            if (block.position) ctx.translate(-block.position.x, -block.position.y);
+            expand();
+            ctx.restore();
+        };
+
+        walkDxfEntities(dxf.entities, dxf.blocks, drawEntity, drawInsert);
     }, []);
 
     // Collect points for auto-fit
@@ -304,6 +308,9 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
 
                 dxfRef.current = parsed;
                 setEntityCount(parsed.entities.length);
+                // Whether the limits cut anything depends on the document, not
+                // on the view, so it is found once here rather than per redraw.
+                setTruncated(walkDxfEntities(parsed.entities, parsed.blocks, () => {}, (_e, _b, expand) => expand()).truncated);
                 fitView();
                 draw();
                 setLoading(false);
@@ -404,6 +411,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             {!compact && !loading && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.dxf.entityCount', '{{value}} エンティティ', { value: entityCount.toLocaleString() })}
+                    {truncated && <span className="vw-plate-warning"> · {t('preview.dxf.blocksLimited')}</span>}
                 </div>
             )}
             {!compact && (
