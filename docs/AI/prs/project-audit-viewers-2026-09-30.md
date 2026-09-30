@@ -473,3 +473,23 @@ Caddy の行は次のセットアップから効く。dev は Vite が付ける�
 
 - vitest `touchstone/__tests__/touchstone.test.ts` に 2 件: `[Number of Ports] 300` のファイルは 1 秒未満で `TOO_MANY_PORTS:300` になり、`.s65p` は拡張子からも数えない / 64 ポート・1 点のファイルは読める。既存の 26 件と、i18n のキーの検査 (`translationKeys.test.ts`) も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v2: 外部のパーサに渡す前の検査 — 3DS)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `checkTdsChunkTree(buffer)`: three (r183) の TDSLoader が `while (next)` で回すチャンク (主チャンク・MDATA・NAMED_OBJECT (名前の後)・N_TRI_OBJECT・FACE_ARRAY (面の後)・MAT_ENTRY・テクスチャのマップ) だけを同じ順にたどり、大きさが 6 未満のチャンクがあれば `Corrupt 3DS file: …` で断る。どの一歩も 6 バイト以上進み、入れ子の深さは形式で決まっているので、ファイルの長さに比例する | `Viewers/Specialized/tdsChunkTree.ts` (新規) |
+
+## PA-237 (medium): 大きさ 0 のサブチャンクを含む .3ds で、TDSLoader がメインスレッドで止まらなくなる
+
+ThreeDPreview は .3ds を three の TDSLoader にそのまま渡していた。TDSLoader の `readChunk()` は `position += next.size` で進むだけなので、大きさの欄が 0 のサブチャンクに当たると位置が進まず、`while (next)` が同じチャンクを読み続けた (大きさ 1〜5 は自分のヘッダを次のチャンクとして読みながら 1 バイトずつ進む)。20 バイトのファイルでタブが固まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| .3ds は `loader.load(url)` ではなく、`apiFetch` で取得して `checkTdsChunkTree` で確かめてから `loader.parse(buffer, ASSET_REFERENCE_BASE)` に渡す (テクスチャの解決は前と同じ manager と resource path)。断ったときは他の形式と同じ「Failed to load: …」の表示 | `Viewers/Specialized/ThreeDPreview.tsx` |
+
+### 確認
+
+- vitest `Viewers/__tests__/tdsChunkTree.test.ts` 7 件: 三角形 1 枚の正しいファイルは通り、TDSLoader がメッシュ 1 つに読む / MDATA の中の大きさ 0 を断る / NAMED_OBJECT・N_TRI_OBJECT・FACE_ARRAY の面の後・MAT_ENTRY・テクスチャのマップの中の大きさ 0 をそれぞれ断る / 大きさ 3 も断る / 終わらない名前を断る / 葉のチャンクの中身が大きさ 0 のチャンクの形をしていても通し、ファイルの外まで届く大きさは (ローダーと同じく) そこで終わる / 3DS でないファイルは読まない。テストと同じ大きさ 0 のファイルを node で TDSLoader に直接渡すと、10 秒で返らなかった。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、立方体の .3ds (8 vertices・12 faces) と大きさ 0 のチャンクを持つ 20 バイトの .3ds (すぐに「Failed to load: Corrupt 3DS file: chunk 0x4000 at 12 has size 0」) を開いた。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

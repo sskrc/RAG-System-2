@@ -7,6 +7,7 @@ import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
 import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
+import { checkTdsChunkTree } from './tdsChunkTree';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -558,12 +559,25 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     }, undefined, onError);
                 }).catch(onError);
             } else if (ext === '3ds') {
-                import('three/examples/jsm/loaders/TDSLoader.js').then(({ TDSLoader }) => {
-                    // A `.3ds` always names its textures as external files.
-                    const loader = new TDSLoader(assetManager());
-                    loader.setResourcePath(ASSET_REFERENCE_BASE);
-                    loader.load(url, onModelLoaded, undefined, onError);
-                }).catch(onError);
+                (async () => {
+                    try {
+                        const { TDSLoader } = await import('three/examples/jsm/loaders/TDSLoader.js');
+                        // Fetched here rather than by the loader so the chunk
+                        // tree can be checked first: a zero-size sub-chunk
+                        // sends TDSLoader round the same chunk for ever, on
+                        // this thread (tdsChunkTree.ts, PA-237).
+                        const res = await apiFetch(url);
+                        const buffer = await res.arrayBuffer();
+                        if (disposed) return;
+                        checkTdsChunkTree(buffer);
+                        // A `.3ds` always names its textures as external files.
+                        const loader = new TDSLoader(assetManager());
+                        loader.setResourcePath(ASSET_REFERENCE_BASE);
+                        onModelLoaded(loader.parse(buffer, ASSET_REFERENCE_BASE));
+                    } catch (err) {
+                        onError(err);
+                    }
+                })();
             } else if (ext === 'usdz') {
                 if (DEBUG_3D) console.log(`[ThreeDPreview] Loading USDZ: ${url}`);
                 import('three/examples/jsm/loaders/USDZLoader.js').then(({ USDZLoader }) => {

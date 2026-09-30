@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 75 件 (critical 0 / high 3 / medium 28 / low 44)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 74 件 (critical 0 / high 3 / medium 27 / low 44)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -67,7 +67,7 @@
 | 14 | AI チャット | 15 | ⬜ |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-262・PA-261・PA-41 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
-| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
+| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-162・PA-294・PA-166・PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | ⬜ |
@@ -462,7 +462,7 @@ high:
 - [x] ✅ **PA-230** (medium・S) DXF の INSERT に、深さ・展開数・祖先のスタックを入れる。 **→ 2026-09-30**: そのとおり。走査を walkDxfEntities (dxfWalk.ts) に出し、INSERT を ExpansionBudget (展開したエンティティ 50 万・深さ 32) で展開する。最上位のエンティティは数えない。切れたら左上に preview.dxf.blocksLimited を出す ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-236** (medium・S) 3MF の visited を祖先のスタックにし、展開の予算と objectid ごとのメモ化を入れる。 **→ 2026-09-30**: そのとおり。組立を assemble3mf (threeMfAssembly.ts) に出し、オブジェクトは ExpansionBudget (5 万ノード・深さ 32) の祖先のスタックで 1 回だけ組んでメモする。最初の使用はその木、2 回目からは clone (geometry と material は共有) で大きさの分を予算から引く。切れたら preview.specialized.assemblyLimited を出す ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-227** (medium・S) Gerber の %SR の積を渡す前に数え、上限を超えるレイヤーは除いて警告する。 **→ 2026-09-30**: そのとおり。stepRepeatFits (gerberStack.ts) がレイヤーごとに x × y の合計を ExpansionBudget (2 万) で数え、超えるレイヤーは pcbStackup に渡さず、サイドパネルに名前を出す (全部なら同じ文言のエラー) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
-- [ ] **PA-237** (medium・S) 3DS のチャンクの木を、TDSLoader に渡す前に検証する。
+- [x] ✅ **PA-237** (medium・S) 3DS のチャンクの木を、TDSLoader に渡す前に検証する。 **→ 2026-09-30**: そのとおり。checkTdsChunkTree (tdsChunkTree.ts) が TDSLoader の回すチャンクだけを同じ順にたどり、大きさ 6 未満を断る。.3ds は自分で取得して確かめてから loader.parse に渡す ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [ ] **PA-228** (medium・S) Vensim の runSim に経過時間の見張りを入れる。
 
 資源とその他:
