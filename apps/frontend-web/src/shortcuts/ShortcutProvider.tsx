@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isKeyboardEditableTarget, isTypingTarget } from './editableTarget';
+import { isImeComposing } from '../utils/ime';
 import { findShortcutConflicts } from './registry';
 import { dispatchShortcut, isScopeReachable, orderScopes, type ScopeRecord } from './dispatch';
 import {
@@ -62,6 +63,9 @@ export const ShortcutProvider: React.FC<ShortcutProviderProps> = ({ children }) 
     useEffect(() => {
         const dispatch = (event: KeyboardEvent, phase: 'capture' | 'bubble') => {
             if (event.defaultPrevented) return;
+            // The Escape that cancels an IME conversion (and the Enter that
+            // confirms one) belongs to the text field, not to preview.close.
+            if (isImeComposing(event)) return;
 
             // Both granularities are computed once and handed to the registry,
             // which decides per binding how much focus it tolerates.
