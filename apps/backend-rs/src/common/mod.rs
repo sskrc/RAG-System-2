@@ -25,6 +25,8 @@ pub mod photo_embedding;
 pub mod qdrant;
 pub mod rank_fusion;
 pub mod scratch;
+#[cfg(test)]
+pub mod source_scan;
 pub mod subtitles;
 pub mod text_tokens;
 pub mod metadata_extractor;

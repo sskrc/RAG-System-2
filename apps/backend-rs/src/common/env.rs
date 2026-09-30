@@ -246,41 +246,21 @@ mod tests {
             "src/common/config.rs",
             "src/common/env.rs",
         ];
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Built at runtime so this test's own source does not match.
+        let needles = [format!("std::env::{}(", "var"), format!("std::env::{}(", "var_os")];
         let mut hits = Vec::new();
-        let mut stack = vec![root.join("src")];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                if path.extension().is_none_or(|ext| ext != "rs") {
-                    continue;
-                }
-                let rel = path
-                    .strip_prefix(root)
-                    .unwrap()
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if STARTUP.iter().any(|prefix| rel.starts_with(prefix)) {
-                    continue;
-                }
-                let text = std::fs::read_to_string(&path).unwrap();
-                // Built at runtime so this test's own source does not match.
-                let needles = [format!("std::env::{}(", "var"), format!("std::env::{}(", "var_os")];
-                let mut in_tests = false;
-                for (n, line) in text.lines().enumerate() {
-                    if line.trim_start().starts_with("#[cfg(test)]") {
-                        in_tests = true;
-                    }
-                    // Tests read the old value only to put it back afterwards;
-                    // they set it through `set_for_test`, which drops the cache.
-                    // `var_os` too (PA-263): it is the same read, and was missed.
-                    if in_tests || !needles.iter().any(|needle| line.contains(needle.as_str())) {
-                        continue;
-                    }
+        for (rel, path) in crate::common::source_scan::rust_sources() {
+            if STARTUP.iter().any(|prefix| rel.starts_with(prefix)) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // Tests read the old value only to put it back afterwards; they
+            // set it through `set_for_test`, which drops the cache. `var_os`
+            // too (PA-263): it is the same read, and was missed. Only the
+            // test items are skipped: everything after a file's first test
+            // module used to be.
+            for (n, line) in crate::common::source_scan::production_lines(&text) {
+                if needles.iter().any(|needle| line.contains(needle.as_str())) {
                     hits.push(format!("{rel}:{}", n + 1));
                 }
             }

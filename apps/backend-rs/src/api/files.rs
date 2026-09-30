@@ -2088,11 +2088,13 @@ pub async fn rotate_image_file(
         // preview is invalidated above, and the thumbnail <img> is refreshed by
         // the `AttributesChanged` the thumbnail worker sends once it has written
         // one. `ctime` still moves, as it would for any attribute write.
-        let mut touched = (*bg_inode).clone();
+        // Size and ctime (and mtime below) only: the inode was read before
+        // the rotation, and its other columns may have changed since (PA-86).
+        let mut touched = crate::common::metadata::InodeUpdate::default();
         if let Ok(fs_meta) = tokio::fs::metadata(&bg_read_path).await {
-            touched.size = fs_meta.len();
+            touched.size = Some(fs_meta.len());
         }
-        touched.ctime = std::time::SystemTime::now();
+        touched.ctime = Some(std::time::SystemTime::now());
         if !bg_mirrors_written {
             // A mirror was left holding the old orientation, and with every
             // copy's mtime equal the rebuild worker has nothing to tell them
@@ -2100,12 +2102,12 @@ pub async fn rotate_image_file(
             // the group heals from it — the date is worth less than the pools
             // agreeing on what the file is.
             let now = std::time::SystemTime::now();
-            touched.mtime = now;
+            touched.mtime = Some(now);
             if let Ok(handle) = std::fs::File::options().write(true).open(&bg_read_path) {
                 let _ = handle.set_times(std::fs::FileTimes::new().set_modified(now));
             }
         }
-        let _ = bg_state.metadata.save_inode(std::sync::Arc::new(touched));
+        let _ = bg_state.metadata.update_inode(bg_inode.id, &touched);
         let _ = bg_state
             .event_tx
             .send(crate::common::event::FsEvent::FileModified {
@@ -2830,22 +2832,24 @@ fn apply_acl_update(
 
         let old_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
 
-        inode.acl = acl.clone();
+        let mut update = crate::common::metadata::InodeUpdate {
+            acl: Some(acl.clone()),
+            ctime: Some(std::time::SystemTime::now()),
+            ..Default::default()
+        };
         if is_target || (owner.below && may_change_owner(&inode)) {
-            if let Some(new_uid) = owner.uid {
-                inode.owner_uid = new_uid;
-            }
-            if let Some(new_gid) = owner.gid {
-                inode.owner_gid = new_gid;
-            }
+            update.owner_uid = owner.uid;
+            update.owner_gid = owner.gid;
         }
-        inode.ctime = std::time::SystemTime::now();
+        update.apply_to(&mut inode);
 
         let new_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
         let parent_ino = inode.parent_id;
 
+        // The ACL and owner columns alone: the rest of this copy was read
+        // before, and a write in between would have been undone (PA-86).
         metadata
-            .save_inode(Arc::new(inode.clone()))
+            .update_inode(inode.id, &update)
             .map_err(|e| e.to_string())?;
         outcome.modified.push((inode.id, parent_ino));
 

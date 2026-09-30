@@ -1,0 +1,61 @@
+//! Test-only helpers for the tests that read the crate's own source to hold a
+//! rule (no `std::env::var` at run time, no whole-row `save_inode` on an
+//! existing inode).
+
+use std::path::{Path, PathBuf};
+
+/// Every `.rs` file under `src/`, with its path relative to the crate root.
+pub fn rust_sources() -> Vec<(String, PathBuf)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    let mut stack = vec![root.join("src")];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                files.push((rel, path));
+            }
+        }
+    }
+    files
+}
+
+/// The lines of `text` (numbered from 0) outside `#[cfg(test)]` items. The
+/// item after the attribute is skipped to its closing brace, so production
+/// code after a test module is still looked at; everything after the first
+/// test module used to be skipped.
+pub fn production_lines(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut skipping = false;
+    let mut depth = 0i64;
+    let mut opened = false;
+    for (n, line) in text.lines().enumerate() {
+        if !skipping && line.trim_start().starts_with("#[cfg(test)]") {
+            skipping = true;
+            depth = 0;
+            opened = false;
+            continue;
+        }
+        if skipping {
+            depth += line.matches('{').count() as i64 - line.matches('}').count() as i64;
+            opened |= line.contains('{');
+            // An item without a body (`use`, a unit struct) ends at `;`.
+            if (opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')) {
+                skipping = false;
+            }
+            continue;
+        }
+        out.push((n, line));
+    }
+    out
+}
+
+#[test]
+fn production_lines_skip_only_the_test_items() {
+    let text = "a\n#[cfg(test)]\nmod tests {\n    fn x() { y() }\n}\nb\n#[cfg(test)]\nuse z;\nc";
+    let kept: Vec<&str> = production_lines(text).into_iter().map(|(_, line)| line).collect();
+    assert_eq!(kept, vec!["a", "b", "c"]);
+}

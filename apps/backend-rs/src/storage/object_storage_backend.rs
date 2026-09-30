@@ -583,10 +583,15 @@ impl StorageBackend for ObjectStorageBackend {
                     }
                 }
 
-                let mut inode = (*inode_arc).clone();
-                inode.file_uuid = Some(uuid);
-                inode.inline_pattern = None;
-                self.metadata.save_inode(Arc::new(inode))?;
+                // Where the bytes are now, and nothing else (PA-86).
+                let update = crate::common::metadata::InodeUpdate {
+                    content: Some(crate::common::metadata::InodeContent {
+                        file_uuid: Some(uuid),
+                        inline_pattern: None,
+                    }),
+                    ..Default::default()
+                };
+                self.metadata.update_inode(ino, &update)?;
             }
         }
         Ok(())
@@ -724,16 +729,17 @@ impl ObjectStorageBackend {
         // started still counts (PA-100).
         self.storage.clear_pending(&uuid, Some(written_at));
 
-        let mut inode = (*inode_arc).clone();
-        let now = SystemTime::now();
-        inode.size = size;
-        inode.mtime = now;
-        inode.ctime = now;
-        inode.file_uuid = Some(uuid);
-        inode.inline_pattern = None;
-        let updated = Arc::new(inode);
-        self.metadata.save_inode(updated.clone())?;
-        Ok(updated)
+        // The content columns alone: the inode was read before the (slow)
+        // write, and a chmod or ACL change in between stays (PA-86).
+        let mut update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
+        update.content = Some(crate::common::metadata::InodeContent {
+            file_uuid: Some(uuid),
+            inline_pattern: None,
+        });
+        self.metadata.update_inode(ino, &update)?;
+        let mut expected = (*inode_arc).clone();
+        update.apply_to(&mut expected);
+        Ok(self.metadata.get_inode(ino)?.unwrap_or_else(|| Arc::new(expected)))
     }
 }
 

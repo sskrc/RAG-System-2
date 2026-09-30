@@ -297,7 +297,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-70** (medium・S) FUSE の flush から sync_all を外す (耐久性は fsync と段 8 の PA-77 で担保する)。 **→ 2026-09-30**: そのとおり。`BackendFile::flush_on_close` (既定は何もしない) を足し、FUSE の flush はサイズの記録とそれだけにした。Google Drive のハンドルはそこでアップロードする (閉じたときに届き、失敗は close(2) が返す) ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [x] ✅ **PA-128** (low・S) インラインのまま開いた読み取りハンドルは、実体化されたら実ファイルを開き直して読む。 **→ 2026-09-30**: そのとおり (読み取りで inode がもうインラインでなければ、そのハンドルに実ファイルを開いて付け、以後は普通のハンドルとして読む) ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [ ] **PA-129** (low・S) 開いたままのハンドルの大きさを、周期タイマで行に書く (または、文書の記述を「FUSE の stat か close まで」に直す)。
-- [ ] **PA-86** (medium・L) MetadataStore に列ごとの更新 (set_content_meta / set_acl / set_mode / set_owner / set_xattr / set_times) を足し、update_content_metadata・replace_file_contents・apply_acl_update・xattr 系から移す。save_inode は新規作成の専用にしていく (呼び出しは 66 か所)。 **→ 2026-09-30**: 規模 L なので [inode-column-updates-2026-09-30.md](inode-column-updates-2026-09-30.md) に切り出した (段 1・2 済み)。
+- [ ] **PA-86** (medium・L) MetadataStore に列ごとの更新 (set_content_meta / set_acl / set_mode / set_owner / set_xattr / set_times) を足し、update_content_metadata・replace_file_contents・apply_acl_update・xattr 系から移す。save_inode は新規作成の専用にしていく (呼び出しは 66 か所)。 **→ 2026-09-30**: 規模 L なので [inode-column-updates-2026-09-30.md](inode-column-updates-2026-09-30.md) に切り出した (段 1・2 済み)。 (段 3・4 済み)
 
 ## 段 13. 写真の検索と索引 (バックエンド)
 

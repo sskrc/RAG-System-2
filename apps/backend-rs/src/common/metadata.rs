@@ -103,6 +103,23 @@ impl InodeUpdate {
         }
     }
 
+    /// The xattr changes that turn `before` into `after`.
+    pub fn xattrs_between(before: &Inode, after: &Inode) -> Self {
+        let set_xattrs = after
+            .xattrs
+            .iter()
+            .filter(|(name, value)| before.xattrs.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let remove_xattrs = before
+            .xattrs
+            .keys()
+            .filter(|name| !after.xattrs.contains_key(*name))
+            .cloned()
+            .collect();
+        Self { set_xattrs, remove_xattrs, ..Self::default() }
+    }
+
     /// Applies the update to a copy of the inode (for stores without
     /// columns to update one by one).
     pub fn apply_to(&self, inode: &mut Inode) {
@@ -669,5 +686,44 @@ pub trait MetadataStore: Send + Sync {
 
     fn get_storage_mode_ino(&self, _ino: u64) -> crate::common::inode::StorageMode {
         self.get_storage_mode()
+    }
+}
+
+#[cfg(test)]
+mod save_inode_sites {
+    use crate::common::source_scan::{production_lines, rust_sources};
+
+    /// PA-86: an existing inode is changed with `update_inode`; `save_inode`
+    /// writes whole rows and stays for making inodes (and in the stores that
+    /// implement it). A new call elsewhere is most likely a read-modify-write
+    /// that undoes other writers' changes.
+    #[test]
+    fn save_inode_is_only_called_where_inodes_are_made() {
+        const ALLOWED: &[&str] = &[
+            // The trait's defaults (making an inode, and update_inode for
+            // stores without columns) and the stores forwarding to one.
+            "src/common/metadata.rs",
+            "src/storage/routing_metadata_store.rs",
+            "src/storage/object_storage_backend.rs",
+            "src/stores/metadata_store_sqlite.rs",
+            // COPY makes new inodes.
+            "src/api/webdav.rs",
+            "src/api/test_support.rs",
+        ];
+        // Built at runtime so this test's own source does not match.
+        let needle = format!(".{}(", "save_inode");
+        let mut hits = Vec::new();
+        for (rel, path) in rust_sources() {
+            if ALLOWED.contains(&rel.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in production_lines(&text) {
+                if line.contains(needle.as_str()) {
+                    hits.push(format!("{rel}:{}", n + 1));
+                }
+            }
+        }
+        assert!(hits.is_empty(), "change existing inodes with update_inode, not save_inode: {hits:?}");
     }
 }

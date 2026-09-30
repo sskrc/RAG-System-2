@@ -120,3 +120,17 @@ inode を変える手段が `save_inode(完全な Inode)` だけで、全部の�
 
 - `cargo test --lib` 709 件 (足したもの 2 件: ストアで ACL の取り消し・大きさ・mode と gid・xattr の追加と削除を別々に当てると全部が残り、ほかの列と名前は変わらず、blob の行の大きさも揃い、中身の場所の差し替えも効き、無い inode は `false` / VFS の chmod・chown・utimens・書き込みの記録が、別の書き手の ACL と xattr を残す)。clippy 0 件。
 - API とバックエンドの書き手 (段 3) と、残る `save_inode` の検査 (段 4) はこの後。
+
+## PA-86 段 3・4: API とバックエンドの書き手、残る `save_inode` の検査
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ACL の更新 (`apply_acl_update`、再帰も) は ACL と所有者の列と ctime だけを書く | `api/files.rs` |
+| 画像の回転の後の記録は、大きさ・ctime (と、ミラーの片方にしか書けなかったときの mtime) だけ | 同上 |
+| WebDAV の PROPPATCH は、変わった dead property の xattr だけを入れる・消す (`InodeUpdate::xattrs_between`) | `api/webdav.rs`、`common/metadata.rs` |
+| object の置き換え (`replace_blob`) は大きさ・時刻・中身の場所だけ、実体化 (`materialize`) は中身の場所だけ。trait の既定の `replace_file_contents` も大きさと時刻だけ | `storage/object_storage_backend.rs`、`storage/backend.rs` |
+| `save_inode` を呼んでよいのは、ストア自身・trait の既定と転送・WebDAV の COPY (新しい inode を作る) だけ、というテスト。ソースを読む検査の共通部品 (`common/source_scan.rs`) にし、env の読みの検査もこれにした。どちらの検査も、ファイルの最初のテストのモジュールより後ろを全部読み飛ばしていた (`api/files.rs` はテストのモジュールの後ろに本番のコードが続く)。今はテストの項目だけを飛ばす。直した検査で見ても、env の読みの違反は無かった | `common/metadata.rs`、`common/source_scan.rs`、`common/env.rs` |
+
+### 確認
+
+- `cargo test --lib` 710 件 (足したもの: `save_inode` の呼び出しの検査、テストの項目だけを飛ばすことの検査)。既存の ACL の再帰・回転・PROPPATCH・置き換えのテストはそのまま通る。clippy 0 件。

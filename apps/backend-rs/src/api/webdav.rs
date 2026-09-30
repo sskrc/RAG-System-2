@@ -918,9 +918,12 @@ async fn handle_proppatch(
     }
 
     if failed.is_none() {
-        staged.ctime = SystemTime::now();
         let (ino, parent_ino) = (staged.id, staged.parent_id);
-        if let Err(e) = state.metadata.save_inode(Arc::new(staged)) {
+        // The dead properties that changed, not the whole row as read before
+        // (PA-86).
+        let mut update = crate::common::metadata::InodeUpdate::xattrs_between(&inode, &staged);
+        update.ctime = Some(SystemTime::now());
+        if let Err(e) = state.metadata.update_inode(ino, &update) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to save PROPPATCH changes: {}", e),

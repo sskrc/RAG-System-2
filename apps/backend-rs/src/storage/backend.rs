@@ -54,17 +54,16 @@ pub trait StorageBackend: MetadataStore + Send + Sync {
         file.sync_all()?;
         drop(file);
 
-        let inode_arc = self
+        let update = crate::common::metadata::InodeUpdate::content_written(
+            Some(content.len() as u64),
+            std::time::SystemTime::now(),
+        );
+        if !self.update_inode(ino, &update)? {
+            return Err(format!("Inode {} not found", ino).into());
+        }
+        Ok(self
             .get_inode(ino)?
-            .ok_or_else(|| format!("Inode {} not found", ino))?;
-        let mut inode = (*inode_arc).clone();
-        let now = std::time::SystemTime::now();
-        inode.size = content.len() as u64;
-        inode.mtime = now;
-        inode.ctime = now;
-        let updated = Arc::new(inode);
-        self.save_inode(updated.clone())?;
-        Ok(self.get_inode(ino)?.unwrap_or(updated))
+            .ok_or_else(|| format!("Inode {} not found", ino))?)
     }
     /// [`Self::replace_file_contents`] with the new bytes in the file at
     /// `source` (a body streamed to disk, PA-46). The default reads it into
