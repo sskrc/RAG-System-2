@@ -392,7 +392,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         // Shares (Internal)
         .merge(shares::internal_router())
-        .route("/api/v1/internal/files", get(files::list_files))
         .route(
             "/api/v1/internal/files/:uuid",
             get(files::get_file_content)

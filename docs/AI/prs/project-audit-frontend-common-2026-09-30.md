@@ -124,3 +124,17 @@ handleUploadFiles はファイルを順に POST するだけで catch が無か�
   - 4 ページの .cbz をプレビューで開き、← で 1 → 2 ページになる (右綴じ)。プレビューの中の入力欄にフォーカスを置いて ← を押すと、ページは 2 のまま、キャレットが 1 → 0 に動く。
   - 設定画面の SelectMenu を開いて Escape を押すと、一覧が閉じてフォーカスがトリガーに戻る。
   - 動画の速度・音量のメニューは同じ部品の組み方なので、実画面では見ていない。
+
+## PA-41 (high): 移動先モーダルに出るのは、全 inode のうち先頭 100 件の中のフォルダだけ
+
+MoveToModal は GET /files (`files::list_files`) の結果からフォルダを取り出して木を作っていた。list_files は種類を問わず ino の小さい順に 100 件 (`list_inodes(100, 0)`) しか返さないので、ファイルが 100 個を超えると、後から作ったフォルダは候補に出ず、その下のフォルダも木に繋がらなかった。モバイルではこのモーダルが主な移動の手段になる。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 木は、開いた階層だけを一覧と同じ children API (`metadata/:ino/children`) で読む。X-Has-More / X-Next-Offset で最後のページまで取り、フォルダだけを名前順に並べる。まだ開いていないフォルダには矢印を出し、開いて子が無ければ消す。読み込み中と失敗 (理由の文) は、その階層の位置に 1 行で出す。隠しフォルダは一覧と同じく「隠しファイルを表示」に従う。閉じると読み込み中の要求は止める | `components/FileExplorer/Modals/MoveToModal.tsx` |
+| GET /api/v1/internal/files (`files::list_files`) を消す。呼んでいたのは MoveToModal だけだった (`list_inodes` は各ストアのトレイトのメソッドなので残した) | `api/mod.rs`、`api/files.rs` |
+
+### 確認
+
+- `cargo clippy --lib --tests` 0 件。`cargo test --lib` は 716 件中 715 件が通り、落ちた 1 件 (`only_backend_rs_touches_the_full_internal_token`) は、触っていない索引ワーカーの 9d0767a からのもの。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): ルートにファイル 250 個と、ino の大きいフォルダ 3 つ (Zeta・.hidden・Alpha) を置き、children の模擬は 100 件ずつのページで返す。移動を開くと、3 ページを続けて読み、木は「ルート / ・ Alpha ・ Zeta」(隠しフォルダは出ない)。Zeta を開くと、その時に Zeta の children を読んで「Nested」が出る。

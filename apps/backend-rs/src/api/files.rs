@@ -894,24 +894,6 @@ pub async fn get_metadata(
     }
 }
 
-pub async fn list_files(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    match state.metadata.list_inodes(100, 0) {
-        Ok(inodes) => {
-            let filtered: Vec<_> = inodes
-                .into_iter()
-                .filter(|ino_arc| check_visible(&state, ino_arc, uid))
-                .map(|ino_arc| inode_for_response(&state, &ino_arc))
-                .collect();
-            (StatusCode::OK, Json(filtered)).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
 pub async fn get_file_content(
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
