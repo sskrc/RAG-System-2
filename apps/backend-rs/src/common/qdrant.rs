@@ -122,17 +122,23 @@ fn parse_points(payload: &Value) -> Result<Vec<Value>, String> {
 /// vector falls back to the pre-Query-API `/points/search` shape when the
 /// server does not know `/points/query`; the recommend form has no such
 /// fallback because the old endpoint could not express it.
+///
+/// `fields` names the payload keys to return, `None` for all of them: a
+/// caller that reads a few keys of each hit should not pay for the rest of
+/// every unit's payload.
 pub async fn query_points(
     client: &reqwest::Client,
     collection: &str,
     query: Value,
     limit: usize,
     filter: Option<Value>,
+    fields: Option<&[&str]>,
 ) -> Result<Vec<Value>, String> {
+    let with_payload = fields.map_or(json!(true), |fields| json!(fields));
     let mut body = json!({
         "query": query,
         "limit": limit,
-        "with_payload": true,
+        "with_payload": with_payload.clone(),
         "with_vector": false,
     });
     if let (Some(filter), Some(object)) = (filter.clone(), body.as_object_mut()) {
@@ -154,7 +160,7 @@ pub async fn query_points(
     let mut legacy = json!({
         "vector": vector,
         "limit": limit,
-        "with_payload": true,
+        "with_payload": with_payload,
         "with_vector": false,
     });
     if let (Some(filter), Some(object)) = (filter, legacy.as_object_mut()) {

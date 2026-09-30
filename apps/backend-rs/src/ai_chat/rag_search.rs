@@ -239,7 +239,7 @@ pub(crate) async fn rag_search_photo_files(
     let top_k = max_files.saturating_mul(2).clamp(20, 500);
     let projections = new_projection_cache();
     let mut result = if queries.len() == 1 {
-        let profile = build_query_profile(&queries[0], top_k);
+        let profile = photo_query_profile(&queries[0], top_k);
         search_units(
             state,
             uid,
@@ -284,6 +284,45 @@ pub(crate) async fn rag_search_photo_files(
     Ok(result.files)
 }
 
+/// The payload keys the scoring and the file grouping read. The rest of a
+/// unit's payload (model and device names, ACL hints, timestamps) only fills
+/// the source rows the photo path throws away.
+const PHOTO_PAYLOAD_FIELDS: &[&str] = &[
+    "uuid",
+    "source_key",
+    "unit_index",
+    "unit_type",
+    "search_role",
+    "modality",
+    "filename",
+    "path",
+    "indexed_path",
+    "source_text",
+    "display_text",
+    "summary",
+    "search_text",
+    "caption_text",
+    "ocr_text",
+    "transcription_provider",
+    "transcription_model",
+    "transcription_language",
+];
+
+/// The search_rag profile for `query`, bounded for a photo search.
+///
+/// The photo path keeps at most `top_k` units, two per file, so twice that
+/// many nearest units is enough to fill it. The general profile asks for
+/// `top_k * 10`: 5,000 units with their payloads on every photo search — on
+/// dev all 2,702 photo units, 12 MB — for the same few hundred files (PA-89).
+fn photo_query_profile(query: &str, top_k: usize) -> Value {
+    let mut profile = build_query_profile(query, top_k);
+    if let Some(obj) = profile.as_object_mut() {
+        obj.insert("candidate_limit".to_string(), json!(top_k.saturating_mul(2)));
+        obj.insert("payload_fields".to_string(), json!(PHOTO_PAYLOAD_FIELDS));
+    }
+    profile
+}
+
 async fn search_units(
     state: &Arc<ApiState>,
     uid: u32,
@@ -326,6 +365,15 @@ async fn search_units(
     // path's per-query top_k of 80 into 800 points per Qdrant call.
     let candidate_limit =
         value_usize(query_profile.get("candidate_limit"), 0).max(top_k.saturating_mul(2).max(20));
+    // A profile may name the payload keys its scoring reads; without the
+    // list every hit brings its whole payload.
+    let payload_fields: Option<Vec<String>> = query_profile
+        .get("payload_fields")
+        .and_then(Value::as_array)
+        .map(|fields| fields.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    let payload_fields: Option<Vec<&str>> = payload_fields
+        .as_ref()
+        .map(|fields| fields.iter().map(String::as_str).collect());
     let dense_weight = value_f64(query_profile.get("dense_weight"), 1.0);
     let lexical_weight = value_f64(query_profile.get("lexical_weight"), 0.35);
     let query_kind = query_profile
@@ -368,6 +416,7 @@ async fn search_units(
             embedding.clone(),
             candidate_limit,
             acl_prefilter.clone(),
+            payload_fields.as_deref(),
         )
         .await
         {
@@ -955,6 +1004,7 @@ async fn qdrant_query_points(
     vector: Vec<f64>,
     limit: usize,
     filter: Option<Value>,
+    payload_fields: Option<&[&str]>,
 ) -> Result<Vec<Value>, String> {
     crate::common::qdrant::query_points(
         &state.ai_client,
@@ -962,6 +1012,7 @@ async fn qdrant_query_points(
         json!(vector),
         limit,
         filter,
+        payload_fields,
     )
     .await
 }
@@ -2048,6 +2099,44 @@ mod tests {
         // 旧挙動: build_query_profile 経由では top_k*10 = 800 になっていた
         let profile = build_query_profile("会議 議事録", 80);
         assert_eq!(value_usize(profile.get("candidate_limit"), 0), 800);
+    }
+
+    /// PA-89: a photo search asks for twice its unit budget, not ten times,
+    /// and for the payload keys the scoring reads — which must be all of
+    /// them, or a photo ranks differently than it did with the full payload.
+    #[test]
+    fn a_photo_search_is_bounded_and_scores_the_same_on_its_payload_fields() {
+        let profile = photo_query_profile("夜景", 500);
+        assert_eq!(value_usize(profile.get("candidate_limit"), 0), 1000);
+        assert_eq!(value_usize(build_query_profile("夜景", 500).get("candidate_limit"), 0), 5000);
+
+        let full = json!({
+            "uuid": "u1", "source_key": "u1:2:image_ocr", "unit_index": 2,
+            "unit_type": "image_ocr", "search_role": "image_ocr", "modality": "image",
+            "filename": "IMG_0001.jpg", "path": "/旅行/IMG_0001.jpg", "indexed_path": "/旅行/IMG_0001.jpg",
+            "source_text": "駅前の看板", "display_text": "駅前の看板の文字", "summary": "看板",
+            "search_text": "看板 駅前 夜景", "caption_text": "夜の駅前", "ocr_text": "東京駅",
+            "transcription_provider": "whisper", "transcription_model": "large",
+            "transcription_language": "ja",
+            "caption_model": "qwen", "caption_device": "cuda", "ocr_provider": "yomitoku",
+            "acl_principals": ["1000"], "owner_uid": 1000, "timestamp": 1.0,
+        });
+        let narrowed = Value::Object(
+            full.as_object()
+                .unwrap()
+                .iter()
+                .filter(|(key, _)| PHOTO_PAYLOAD_FIELDS.contains(&key.as_str()))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        );
+        assert!(narrowed.get("caption_model").is_none());
+        for query in ["夜景", "東京駅", "看板の文字", "IMG_0001", "whisper ja"] {
+            let variant = VariantTokens::new(query);
+            let (a, b) = (LexicalPayload::from_payload(&full), LexicalPayload::from_payload(&narrowed));
+            assert_eq!(a.score(&variant), b.score(&variant), "{query}");
+            assert_eq!(a.match_reason(&variant), b.match_reason(&variant), "{query}");
+        }
+        assert_eq!(unit_search_weight(&full), unit_search_weight(&narrowed));
     }
 
     // The tokeniser's own cases moved to `common::text_tokens` with it.
