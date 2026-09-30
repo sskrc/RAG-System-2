@@ -21,14 +21,35 @@ use std::time::{Duration, Instant, SystemTime};
 const DRIVE_API_BASE: &str = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD_BASE: &str = "https://www.googleapis.com/upload/drive/v3";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+/// The metadata every Drive call asks for (`md5Checksum` versions the cache).
+const DRIVE_FILE_FIELDS: &str = "id,name,mimeType,size,createdTime,modifiedTime,parents,md5Checksum";
 const GOOGLE_FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 const BLOCK_SIZE: u64 = 4096;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
+/// Where the Drive and OAuth APIs are (a local stand-in in the tests).
+#[derive(Clone)]
+struct DriveEndpoints {
+    api: String,
+    upload: String,
+    token: String,
+}
+
+impl Default for DriveEndpoints {
+    fn default() -> Self {
+        Self {
+            api: DRIVE_API_BASE.to_string(),
+            upload: DRIVE_UPLOAD_BASE.to_string(),
+            token: GOOGLE_TOKEN_URL.to_string(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct GoogleDriveClient {
     http: Client,
+    endpoints: DriveEndpoints,
     client_id: String,
     client_secret: String,
     refresh_token: String,
@@ -58,6 +79,7 @@ struct DriveFile {
     created_time: Option<String>,
     modified_time: Option<String>,
     parents: Option<Vec<String>>,
+    md5_checksum: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,11 +183,16 @@ pub struct GoogleDriveBackend {
     id_to_ino: Mutex<HashMap<String, u64>>,
     /// Folders a uuid lookup found below the mounted one, and when.
     inside_folders: Mutex<HashMap<String, Instant>>,
+    writers: Writers,
     next_temp_ino: AtomicU64,
 }
 
 impl GoogleDriveBackend {
     pub fn from_config(config: &BackendConfig) -> Result<Self, BoxError> {
+        Self::with_endpoints(config, DriveEndpoints::default())
+    }
+
+    fn with_endpoints(config: &BackendConfig, endpoints: DriveEndpoints) -> Result<Self, BoxError> {
         let client_id = required_config(config.google_client_id.as_deref(), "google_client_id")?;
         let client_secret = required_config(
             config.google_client_secret.as_deref(),
@@ -199,8 +226,13 @@ impl GoogleDriveBackend {
         // A mistyped ACL makes the backend unavailable, not wide open.
         let access = DriveAccess::from_config(config)?;
 
-        let client =
-            GoogleDriveClient::new(client_id, client_secret, refresh_token, shared_drive_id)?;
+        let client = GoogleDriveClient::new(
+            client_id,
+            client_secret,
+            refresh_token,
+            shared_drive_id,
+            endpoints,
+        )?;
         let requested_root = config
             .google_root_folder_id
             .as_deref()
@@ -221,6 +253,7 @@ impl GoogleDriveBackend {
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
             inside_folders: Mutex::new(HashMap::new()),
+            writers: Writers::default(),
             next_temp_ino: AtomicU64::new(2),
         };
         // Reached now if it can be; otherwise the backend starts offline and
@@ -240,8 +273,14 @@ impl GoogleDriveBackend {
     /// backend list, empty, so one bad mount does not take the service down
     /// (PA-32).
     pub fn unavailable(config: &BackendConfig, reason: String) -> Self {
-        let client = GoogleDriveClient::new(String::new(), String::new(), String::new(), None)
-            .expect("building an HTTP client with fixed settings");
+        let client = GoogleDriveClient::new(
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+            DriveEndpoints::default(),
+        )
+        .expect("building an HTTP client with fixed settings");
         Self {
             client,
             requested_root: String::new(),
@@ -264,6 +303,7 @@ impl GoogleDriveBackend {
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
             inside_folders: Mutex::new(HashMap::new()),
+            writers: Writers::default(),
             next_temp_ino: AtomicU64::new(2),
         }
     }
@@ -492,18 +532,125 @@ impl GoogleDriveBackend {
 
     fn remove_cached(&self, drive_id: &str) {
         let _ = fs::remove_file(self.cache_path(drive_id));
+        let _ = fs::remove_file(version_path(&self.cache_path(drive_id)));
     }
 
-    fn download_to_cache(&self, drive_id: &str) -> Result<PathBuf, BoxError> {
-        let target = self.cache_path(drive_id);
+    /// Whether a writable handle other than the caller's `own` has the
+    /// copy of `drive_id` open.
+    fn has_other_writer(&self, drive_id: &str, own: usize) -> bool {
+        self.writers.lock().get(drive_id).is_some_and(|count| *count > own)
+    }
+
+    /// The cached copy of `drive_id`. It is downloaded again only when
+    /// Drive's size or content version is not the one the copy was made
+    /// from: the copy outlives the process, and used as it was it hid every
+    /// change made on Drive — and the next write sent the stale copy back
+    /// over them (PA-73). While a handle has it open for writing, the copy
+    /// is the newest content and is never replaced under it (PA-74).
+    /// `known` is Drive's metadata when the caller has just fetched it;
+    /// `own_writers` is how many of the open writers are the caller's.
+    fn cached_copy(
+        &self,
+        drive_id: &str,
+        known: Option<DriveFile>,
+        own_writers: usize,
+    ) -> Result<PathBuf, BoxError> {
+        let path = self.cache_path(drive_id);
+        if self.has_other_writer(drive_id, own_writers) && path.exists() {
+            return Ok(path);
+        }
+        let file = match known {
+            Some(file) => file,
+            None => self.client.get_file(drive_id)?,
+        };
+        let version = content_version(&file);
+        if path.exists() && read_version(&path).as_deref() == Some(version.as_str()) {
+            return Ok(path);
+        }
         let temp = self.cache_dir.join(format!(
             "{}.tmp-{}",
             sanitize_filename(drive_id),
             uuid::Uuid::new_v4()
         ));
-        self.client.download_file(drive_id, &temp)?;
-        fs::rename(&temp, &target)?;
-        Ok(target)
+        if let Err(error) = self.client.download_file(drive_id, &temp) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        // A writer that opened the copy meanwhile keeps it.
+        if self.has_other_writer(drive_id, own_writers) && path.exists() {
+            let _ = fs::remove_file(&temp);
+            return Ok(path);
+        }
+        fs::rename(&temp, &path)?;
+        write_version(&path, &version);
+        Ok(path)
+    }
+}
+
+/// What a cached copy holds, as Drive describes the content: the size, and
+/// the md5 when Drive keeps one (a rename does not change it), else the
+/// modification time.
+fn content_version(file: &DriveFile) -> String {
+    let size = file.size.as_deref().unwrap_or("0");
+    match &file.md5_checksum {
+        Some(md5) => format!("{size}:md5:{md5}"),
+        None => format!("{size}:time:{}", file.modified_time.as_deref().unwrap_or("")),
+    }
+}
+
+/// The file beside a cached copy that records its [`content_version`].
+fn version_path(cache_path: &Path) -> PathBuf {
+    let mut name = cache_path.as_os_str().to_os_string();
+    name.push(".version");
+    PathBuf::from(name)
+}
+
+fn read_version(cache_path: &Path) -> Option<String> {
+    fs::read_to_string(version_path(cache_path)).ok()
+}
+
+/// Records `version` for the copy; if that fails the copy just reads as
+/// stale next time.
+fn write_version(cache_path: &Path, version: &str) {
+    let target = version_path(cache_path);
+    let mut temp = target.as_os_str().to_os_string();
+    temp.push(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    let temp = PathBuf::from(temp);
+    if fs::write(&temp, version).and_then(|_| fs::rename(&temp, &target)).is_err() {
+        let _ = fs::remove_file(&temp);
+        let _ = fs::remove_file(&target);
+    }
+}
+
+/// A count of the open writable handles per Drive id; the copy of an id
+/// with one is not replaced (PA-74).
+type Writers = Arc<Mutex<HashMap<String, usize>>>;
+
+/// One writable handle's place in [`Writers`], given back on drop.
+struct WriterSlot {
+    writers: Writers,
+    drive_id: String,
+}
+
+impl WriterSlot {
+    fn take(writers: &Writers, drive_id: &str) -> Self {
+        *writers.lock().entry(drive_id.to_string()).or_insert(0) += 1;
+        Self {
+            writers: writers.clone(),
+            drive_id: drive_id.to_string(),
+        }
+    }
+}
+
+impl Drop for WriterSlot {
+    fn drop(&mut self) {
+        let mut writers = self.writers.lock();
+        if let Some(count) = writers.get_mut(&self.drive_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                writers.remove(&self.drive_id);
+            }
+        }
     }
 }
 
@@ -722,7 +869,7 @@ impl MetadataStore for GoogleDriveBackend {
 
     fn get_local_path(&self, ino: u64) -> Option<PathBuf> {
         let drive_id = self.drive_id_for_ino(ino)?;
-        self.download_to_cache(&drive_id).ok()
+        self.cached_copy(&drive_id, None, 0).ok()
     }
 
     fn get_storage_mode(&self) -> StorageMode {
@@ -740,27 +887,26 @@ impl StorageBackend for GoogleDriveBackend {
     }
 
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
-        let inode = self
-            .get_inode(ino)
-            .map_err(|_| libc::EIO)?
-            .ok_or(libc::ENOENT)?;
-        if inode.kind != FileKind::File {
-            return Err(libc::EISDIR);
-        }
         let drive_id = self.drive_id_for_ino(ino).ok_or(libc::ENOENT)?;
-        if inode.inline_pattern.is_some() {
-            self.materialize(ino).map_err(|_| libc::EIO)?;
+        let file = self.client.get_file(&drive_id).map_err(|_| libc::EIO)?;
+        if file.mime_type == GOOGLE_FOLDER_MIME {
+            return Err(libc::EISDIR);
         }
 
         let acc_mode = flags & libc::O_ACCMODE;
         let writeable = acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR;
         let readable = acc_mode == libc::O_RDONLY || acc_mode == libc::O_RDWR;
         let path = self.cache_path(&drive_id);
+        // Held from before the copy is touched, so no reader replaces it
+        // under this handle.
+        let writer = writeable.then(|| WriterSlot::take(&self.writers, &drive_id));
 
         if (flags & libc::O_TRUNC) != 0 && writeable {
             fs::File::create(&path).map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
-        } else if !path.exists() {
-            self.download_to_cache(&drive_id).map_err(|_| libc::EIO)?;
+            let _ = fs::remove_file(version_path(&path));
+        } else {
+            self.cached_copy(&drive_id, Some(file), usize::from(writer.is_some()))
+                .map_err(|_| libc::EIO)?;
         }
 
         let mut options = fs::OpenOptions::new();
@@ -783,6 +929,7 @@ impl StorageBackend for GoogleDriveBackend {
             client: self.client.clone(),
             dirty: false,
             writeable,
+            _writer: writer,
         }))
     }
 
@@ -882,22 +1029,22 @@ impl StorageBackend for GoogleDriveBackend {
         let drive_id = self
             .drive_id_for_ino(ino)
             .ok_or_else(|| format!("Inode {} is not mapped to Google Drive", ino))?;
-        let path = self.cache_path(&drive_id);
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)?;
+        // From the current content: a file that was not cached used to be
+        // created empty here, so Drive got `size` NUL bytes (PA-75).
+        let path = self.cached_copy(&drive_id, None, 0)?;
+        let file = fs::OpenOptions::new().write(true).open(&path)?;
+        let _ = fs::remove_file(version_path(&path));
         file.set_len(size)?;
-        self.client.upload_media_from_path(&drive_id, &path)?;
+        let uploaded = self.client.upload_media_from_path(&drive_id, &path)?;
+        if !self.has_other_writer(&drive_id, 0) {
+            write_version(&path, &content_version(&uploaded));
+        }
         Ok(())
     }
 
     fn materialize(&self, ino: u64) -> Result<(), BoxError> {
         if let Some(drive_id) = self.drive_id_for_ino(ino) {
-            if !self.cache_path(&drive_id).exists() {
-                self.download_to_cache(&drive_id)?;
-            }
+            self.cached_copy(&drive_id, None, 0)?;
         }
         Ok(())
     }
@@ -909,8 +1056,10 @@ impl GoogleDriveClient {
         client_secret: String,
         refresh_token: String,
         shared_drive_id: Option<String>,
+        endpoints: DriveEndpoints,
     ) -> Result<Self, BoxError> {
         Ok(Self {
+            endpoints,
             http: Client::builder()
                 // This is a blocking client behind the synchronous
                 // StorageBackend trait, so every call occupies its caller's
@@ -940,7 +1089,7 @@ impl GoogleDriveClient {
 
         let resp = self
             .http
-            .post(GOOGLE_TOKEN_URL)
+            .post(&self.endpoints.token)
             .form(&[
                 ("client_id", self.client_id.as_str()),
                 ("client_secret", self.client_secret.as_str()),
@@ -978,11 +1127,11 @@ impl GoogleDriveClient {
     }
 
     fn get_file(&self, file_id: &str) -> Result<DriveFile, BoxError> {
-        let url = format!("{}/files/{}", DRIVE_API_BASE, file_id);
+        let url = format!("{}/files/{}", self.endpoints.api, file_id);
         let mut params = self.supports_all_drives_params();
         params.push((
             "fields",
-            "id,name,mimeType,size,createdTime,modifiedTime,parents".to_string(),
+            DRIVE_FILE_FIELDS.to_string(),
         ));
         let resp = self
             .http
@@ -1005,8 +1154,7 @@ impl GoogleDriveClient {
             params.push(("pageSize", "1000".to_string()));
             params.push((
                 "fields",
-                "nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,parents)"
-                    .to_string(),
+                format!("nextPageToken,files({DRIVE_FILE_FIELDS})"),
             ));
             params.push((
                 "q",
@@ -1021,7 +1169,7 @@ impl GoogleDriveClient {
 
             let resp = self
                 .http
-                .get(format!("{}/files", DRIVE_API_BASE))
+                .get(format!("{}/files", self.endpoints.api))
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .send()?;
@@ -1048,11 +1196,11 @@ impl GoogleDriveClient {
         let mut params = self.supports_all_drives_params();
         params.push((
             "fields",
-            "id,name,mimeType,size,createdTime,modifiedTime,parents".to_string(),
+            DRIVE_FILE_FIELDS.to_string(),
         ));
         let resp = self
             .http
-            .post(format!("{}/files", DRIVE_API_BASE))
+            .post(format!("{}/files", self.endpoints.api))
             .bearer_auth(self.access_token()?)
             .query(&params)
             .json(&metadata)
@@ -1106,11 +1254,11 @@ impl GoogleDriveClient {
         params.push(("uploadType", "multipart".to_string()));
         params.push((
             "fields",
-            "id,name,mimeType,size,createdTime,modifiedTime,parents".to_string(),
+            DRIVE_FILE_FIELDS.to_string(),
         ));
         let resp = self
             .http
-            .post(format!("{}/files", DRIVE_UPLOAD_BASE))
+            .post(format!("{}/files", self.endpoints.upload))
             .bearer_auth(self.access_token()?)
             .query(&params)
             .header(
@@ -1135,7 +1283,7 @@ impl GoogleDriveClient {
         let mut params = self.supports_all_drives_params();
         params.push((
             "fields",
-            "id,name,mimeType,size,createdTime,modifiedTime,parents".to_string(),
+            DRIVE_FILE_FIELDS.to_string(),
         ));
         if let Some(parent_id) = parent_id {
             let current_parents = current.parents.unwrap_or_default();
@@ -1150,7 +1298,7 @@ impl GoogleDriveClient {
         let metadata = json!({ "name": name });
         let resp = self
             .http
-            .patch(format!("{}/files/{}", DRIVE_API_BASE, file_id))
+            .patch(format!("{}/files/{}", self.endpoints.api, file_id))
             .bearer_auth(self.access_token()?)
             .query(&params)
             .json(&metadata)
@@ -1166,7 +1314,7 @@ impl GoogleDriveClient {
         params.push(("alt", "media".to_string()));
         let mut resp = self
             .http
-            .get(format!("{}/files/{}", DRIVE_API_BASE, file_id))
+            .get(format!("{}/files/{}", self.endpoints.api, file_id))
             .bearer_auth(self.access_token()?)
             .query(&params)
             .send()?;
@@ -1184,34 +1332,40 @@ impl GoogleDriveClient {
         Ok(())
     }
 
-    fn upload_media_from_path(&self, file_id: &str, path: &Path) -> Result<(), BoxError> {
-        let file = fs::File::open(path)?;
+    fn upload_media_from_path(&self, file_id: &str, path: &Path) -> Result<DriveFile, BoxError> {
+        self.upload_media_from_file(file_id, &fs::File::open(path)?)
+    }
+
+    /// Replaces the content of `file_id` with all of `file`, and returns
+    /// Drive's metadata of the new content.
+    fn upload_media_from_file(&self, file_id: &str, file: &fs::File) -> Result<DriveFile, BoxError> {
         let size = file.metadata()?.len();
+        let body = ReadFromStart {
+            file: file.try_clone()?,
+            position: 0,
+        };
         let mut params = self.supports_all_drives_params();
         params.push(("uploadType", "media".to_string()));
-        params.push((
-            "fields",
-            "id,name,mimeType,size,createdTime,modifiedTime,parents".to_string(),
-        ));
+        params.push(("fields", DRIVE_FILE_FIELDS.to_string()));
         let resp = self
             .http
-            .patch(format!("{}/files/{}", DRIVE_UPLOAD_BASE, file_id))
+            .patch(format!("{}/files/{}", self.endpoints.upload, file_id))
             .bearer_auth(self.access_token()?)
             .query(&params)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .header(reqwest::header::CONTENT_LENGTH, size)
-            .body(reqwest::blocking::Body::new(file))
+            .body(reqwest::blocking::Body::sized(body, size))
             .send()?;
         if !resp.status().is_success() {
             return Err(format!("Google Drive media upload failed: {}", resp.status()).into());
         }
-        Ok(())
+        Ok(resp.json()?)
     }
 
     fn delete_file(&self, file_id: &str) -> Result<(), BoxError> {
         let resp = self
             .http
-            .delete(format!("{}/files/{}", DRIVE_API_BASE, file_id))
+            .delete(format!("{}/files/{}", self.endpoints.api, file_id))
             .bearer_auth(self.access_token()?)
             .query(&self.supports_all_drives_params())
             .send()?;
@@ -1224,7 +1378,7 @@ impl GoogleDriveClient {
     fn get_about(&self) -> Result<Option<(u64, u64)>, BoxError> {
         let resp = self
             .http
-            .get(format!("{}/about", DRIVE_API_BASE))
+            .get(format!("{}/about", self.endpoints.api))
             .bearer_auth(self.access_token()?)
             .query(&[("fields", "storageQuota(limit,usage)")])
             .send()?;
@@ -1250,19 +1404,61 @@ struct GoogleDriveFile {
     client: GoogleDriveClient,
     dirty: bool,
     writeable: bool,
+    /// Keeps the copy from being replaced while this handle may write it;
+    /// last, so it is given back after `drop` has uploaded (PA-74).
+    _writer: Option<WriterSlot>,
 }
 
 impl GoogleDriveFile {
+    fn mark_dirty(&mut self) {
+        if !self.dirty {
+            // The copy no longer is the content Drive has, until uploaded.
+            let _ = fs::remove_file(version_path(&self.path));
+            self.dirty = true;
+        }
+    }
+
     fn upload_if_dirty(&mut self) -> std::io::Result<()> {
         if !self.writeable || !self.dirty {
             return self.file.sync_all();
         }
         self.file.sync_all()?;
-        self.client
-            .upload_media_from_path(&self.drive_id, &self.path)
+        // From this handle's own file: the path is only where the copy was
+        // when it opened (PA-74).
+        let uploaded = self
+            .client
+            .upload_media_from_file(&self.drive_id, &self.file)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
         self.dirty = false;
+        if is_same_file(&self.file, &self.path) {
+            write_version(&self.path, &content_version(&uploaded));
+        }
         Ok(())
+    }
+}
+
+/// Whether `path` still names the file `file` has open.
+fn is_same_file(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (file.metadata(), fs::metadata(path)) {
+        (Ok(open), Ok(named)) => open.dev() == named.dev() && open.ino() == named.ino(),
+        _ => false,
+    }
+}
+
+/// Reads a file from its start with `read_at`, leaving the shared offset
+/// of the handle it was cloned from alone.
+struct ReadFromStart {
+    file: fs::File,
+    position: u64,
+}
+
+impl Read for ReadFromStart {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::os::unix::fs::FileExt;
+        let read = self.file.read_at(buf, self.position)?;
+        self.position += read as u64;
+        Ok(read)
     }
 }
 
@@ -1276,7 +1472,7 @@ impl Write for GoogleDriveFile {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let written = self.file.write(buf)?;
         if written > 0 {
-            self.dirty = true;
+            self.mark_dirty();
         }
         Ok(written)
     }
@@ -1307,7 +1503,7 @@ impl crate::storage::backend::BackendFile for GoogleDriveFile {
         let fd = self.file.as_raw_fd();
         let ret = unsafe { libc::fallocate(fd, mode, offset, length) };
         if ret == 0 {
-            self.dirty = true;
+            self.mark_dirty();
             Ok(())
         } else {
             Err(std::io::Error::last_os_error())
@@ -1518,6 +1714,7 @@ mod tests {
             created_time: None,
             modified_time: None,
             parents: Some(parents.iter().map(|p| p.to_string()).collect()),
+            md5_checksum: None,
         }
     }
 
@@ -1568,5 +1765,217 @@ mod tests {
         .unwrap();
         let error = DriveAccess::from_config(&config).err().unwrap().to_string();
         assert!(error.contains("alice"), "{error}");
+    }
+
+    /// A stand-in for the Drive and OAuth APIs, enough for the cache:
+    /// files.get (metadata and `alt=media`), the media upload, the token.
+    #[derive(Default)]
+    struct FakeDrive {
+        files: parking_lot::Mutex<HashMap<String, FakeFile>>,
+        downloads: std::sync::atomic::AtomicUsize,
+        uploads: parking_lot::Mutex<Vec<(String, Vec<u8>)>>,
+    }
+
+    #[derive(Clone)]
+    struct FakeFile {
+        parents: Vec<String>,
+        folder: bool,
+        content: Vec<u8>,
+        revision: u64,
+    }
+
+    impl FakeDrive {
+        fn put(&self, id: &str, parents: &[&str], folder: bool, content: &[u8]) {
+            let mut files = self.files.lock();
+            let revision = files.get(id).map_or(1, |f| f.revision + 1);
+            files.insert(
+                id.to_string(),
+                FakeFile {
+                    parents: parents.iter().map(|p| p.to_string()).collect(),
+                    folder,
+                    content: content.to_vec(),
+                    revision,
+                },
+            );
+        }
+
+        fn content(&self, id: &str) -> Vec<u8> {
+            self.files.lock()[id].content.clone()
+        }
+
+        fn downloads(&self) -> usize {
+            self.downloads.load(Ordering::SeqCst)
+        }
+
+        fn metadata(id: &str, file: &FakeFile) -> serde_json::Value {
+            json!({
+                "id": id,
+                "name": id,
+                "mimeType": if file.folder { GOOGLE_FOLDER_MIME } else { "application/octet-stream" },
+                "size": file.content.len().to_string(),
+                "modifiedTime": format!("2026-09-30T00:00:{:02}Z", file.revision % 60),
+                "parents": file.parents,
+                "md5Checksum": format!("rev-{}", file.revision),
+            })
+        }
+
+        /// Serves on a port of its own, from a thread with its own runtime
+        /// (the backend's client is blocking).
+        fn serve(self: &Arc<Self>) -> DriveEndpoints {
+            use axum::extract::{Path as UrlPath, Query, State};
+            use axum::http::StatusCode as Status;
+            use axum::response::IntoResponse;
+            use axum::routing::{get, patch, post};
+
+            async fn get_file(
+                State(drive): State<Arc<FakeDrive>>,
+                UrlPath(id): UrlPath<String>,
+                Query(query): Query<HashMap<String, String>>,
+            ) -> axum::response::Response {
+                let Some(file) = drive.files.lock().get(&id).cloned() else {
+                    return Status::NOT_FOUND.into_response();
+                };
+                if query.get("alt").map(String::as_str) == Some("media") {
+                    drive.downloads.fetch_add(1, Ordering::SeqCst);
+                    return file.content.into_response();
+                }
+                axum::Json(FakeDrive::metadata(&id, &file)).into_response()
+            }
+
+            async fn upload(
+                State(drive): State<Arc<FakeDrive>>,
+                UrlPath(id): UrlPath<String>,
+                body: axum::body::Bytes,
+            ) -> axum::response::Response {
+                drive.uploads.lock().push((id.clone(), body.to_vec()));
+                let Some(parents) = drive.files.lock().get(&id).map(|f| f.parents.clone()) else {
+                    return Status::NOT_FOUND.into_response();
+                };
+                let parents: Vec<&str> = parents.iter().map(String::as_str).collect();
+                drive.put(&id, &parents, false, &body);
+                let file = drive.files.lock()[&id].clone();
+                axum::Json(FakeDrive::metadata(&id, &file)).into_response()
+            }
+
+            let app = axum::Router::new()
+                .route(
+                    "/token",
+                    post(|| async { axum::Json(json!({"access_token": "t", "expires_in": 3600})) }),
+                )
+                .route("/api/files/:id", get(get_file))
+                .route("/upload/files/:id", patch(upload))
+                .with_state(self.clone());
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(async move {
+                    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    sender.send(listener.local_addr().unwrap()).unwrap();
+                    axum::serve(listener, app).await.unwrap();
+                });
+            });
+            let address = receiver.recv().unwrap();
+            DriveEndpoints {
+                api: format!("http://{address}/api"),
+                upload: format!("http://{address}/upload"),
+                token: format!("http://{address}/token"),
+            }
+        }
+    }
+
+    /// A backend mounting the fake Drive's folder `mounted`, caching in a
+    /// directory of its own.
+    fn fake_backend(
+        drive: &Arc<FakeDrive>,
+    ) -> (GoogleDriveBackend, crate::common::scratch::ScratchPath) {
+        drive.put("mydrive", &[], true, b"");
+        drive.put("mounted", &["mydrive"], true, b"");
+        let cache = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "gdrive-cache-test")
+            .unwrap();
+        let config: BackendConfig = serde_json::from_value(json!({
+            "name": "drive",
+            "backend_type": "gdrive",
+            "google_client_id": "id",
+            "google_client_secret": "secret",
+            "google_refresh_token": "refresh",
+            "google_root_folder_id": "mounted",
+            "google_cache_dir": cache.path(),
+        }))
+        .unwrap();
+        let backend = GoogleDriveBackend::with_endpoints(&config, drive.serve()).unwrap();
+        (backend, cache)
+    }
+
+    fn read_all(backend: &GoogleDriveBackend, ino: u64) -> String {
+        let mut handle = backend.open(ino, libc::O_RDONLY).unwrap();
+        let mut text = String::new();
+        handle.read_to_string(&mut text).unwrap();
+        text
+    }
+
+    /// PA-73: the cached copy is used while Drive has the same content, and
+    /// downloaded again once Drive's content changed.
+    #[test]
+    fn the_cache_follows_changes_made_on_drive() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("f1", &["mounted"], false, b"one");
+        let ino = backend.get_inode_by_uuid("f1").unwrap().unwrap().id;
+
+        assert_eq!(read_all(&backend, ino), "one");
+        assert_eq!(read_all(&backend, ino), "one");
+        assert_eq!(drive.downloads(), 1, "an unchanged file is not downloaded again");
+
+        drive.put("f1", &["mounted"], false, b"two");
+        assert_eq!(read_all(&backend, ino), "two");
+        assert_eq!(drive.downloads(), 2);
+    }
+
+    /// PA-74: while a handle writes the copy, reading the file through the
+    /// API does not replace (and so discard) it, and the upload sends what
+    /// the handle wrote even if the path names another file by then.
+    #[test]
+    fn a_writing_handle_keeps_its_copy_and_uploads_its_own_file() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("f1", &["mounted"], false, b"old");
+        let ino = backend.get_inode_by_uuid("f1").unwrap().unwrap().id;
+
+        let mut handle = backend.open(ino, libc::O_RDWR).unwrap();
+        handle.seek(std::io::SeekFrom::Start(0)).unwrap();
+        handle.write_all(b"NEW").unwrap();
+        drive.put("f1", &["mounted"], false, b"changed on drive");
+        let path = backend.get_local_path(ino).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"NEW", "the copy under the writer stays");
+        assert_eq!(drive.downloads(), 1);
+
+        // Something else takes the path; the handle still has its file.
+        fs::write(path.with_extension("other"), b"someone else").unwrap();
+        fs::rename(path.with_extension("other"), &path).unwrap();
+        drop(handle);
+        assert_eq!(drive.content("f1"), b"NEW");
+        // The path's content was not what was uploaded, so it is not taken
+        // for Drive's current content.
+        assert_eq!(read_all(&backend, ino), "NEW");
+        assert_eq!(drive.downloads(), 2);
+    }
+
+    /// PA-75: truncating a file that is not cached keeps its first bytes;
+    /// it used to upload NUL bytes.
+    #[test]
+    fn truncating_an_uncached_file_keeps_its_content() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("f2", &["mounted"], false, b"hello world");
+        let ino = backend.get_inode_by_uuid("f2").unwrap().unwrap().id;
+
+        StorageBackend::truncate(&backend, ino, 5).unwrap();
+        assert_eq!(drive.content("f2"), b"hello");
+        // The copy is Drive's content now: reading it downloads nothing.
+        assert_eq!(read_all(&backend, ino), "hello");
+        assert_eq!(drive.downloads(), 1);
     }
 }
