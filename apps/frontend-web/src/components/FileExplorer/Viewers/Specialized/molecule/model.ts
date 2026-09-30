@@ -129,4 +129,10 @@ export const LIMITS = {
     maxPerceiveAtoms: 600_000,
     /** Bonds kept per entry. */
     maxBonds: 2_000_000,
+    /**
+     * Neighbour-candidate checks bond perception may make per atom, on
+     * average. A real structure needs a few hundred (the 27 cells around an
+     * atom); atoms piled into one cell make it n², which the budget stops.
+     */
+    bondChecksPerAtom: 1000,
 } as const;

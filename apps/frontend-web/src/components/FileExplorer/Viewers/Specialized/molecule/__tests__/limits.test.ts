@@ -4,7 +4,8 @@
  * well under a second now.
  */
 import { describe, expect, it } from 'vitest';
-import { entryMolecule } from '../model';
+import { entryMolecule, newAtom } from '../model';
+import { perceiveBonds, resolveBonds } from '../bonds';
 import { parseMoleculeText } from '../parse';
 
 const pdbAtom = (serial: number, x: number) =>
@@ -51,5 +52,31 @@ describe('PDB CONECT per model (PA-187)', () => {
         ].join('\n');
         const file = parseMoleculeText(text, 'pdb');
         for (const entry of file.entries) expect(entryMolecule(entry).extraBonds).toEqual([{ a: 0, b: 1, order: 2 }]);
+    });
+});
+
+describe('bond perception budget (PA-208)', () => {
+    it('stops on atoms that all sit at one point, and says it stopped', () => {
+        // Every pair lands in one hash cell and is closer than MIN_DIST: n²/2
+        // comparisons, none of them a bond, so maxBonds never cut it short.
+        const lines: string[] = [];
+        for (let i = 1; i <= 60_000; i++) lines.push(pdbAtom(i % 100_000, 0));
+        const file = parseMoleculeText(lines.join('\n'), 'pdb');
+        const mol = entryMolecule(file.entries[0]);
+        expect(mol.atoms).toHaveLength(60_000);
+        const [result, ms] = timed(() => resolveBonds(mol));
+        expect(result.capped).toBe(true);
+        expect(ms).toBeLessThan(2000);
+    });
+
+    it('does not cap an ordinary spread-out structure', () => {
+        // A 30 x 30 x 30 lattice of carbons 1.5 Å apart: about six neighbours each.
+        const atoms = [];
+        for (let x = 0; x < 30; x++) for (let y = 0; y < 30; y++) for (let z = 0; z < 30; z++) {
+            atoms.push(newAtom({ el: 'C', x: x * 1.5, y: y * 1.5, z: z * 1.5 }));
+        }
+        const { bonds, capped } = perceiveBonds({ atoms });
+        expect(capped).toBe(false);
+        expect(bonds.length).toBe(3 * 29 * 30 * 30);
     });
 });

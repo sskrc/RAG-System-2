@@ -63,6 +63,11 @@ export function perceiveBonds(mol: Pick<Molecule, 'atoms'>, maxAtoms: number = L
 
     const bonds: Bond[] = [];
     let capped = false;
+    // The hash is O(n) only while atoms are spread out: when they share a cell
+    // every pair is compared, and pairs closer than MIN_DIST are skipped
+    // without counting towards maxBonds. A PDB with every atom at the same
+    // point froze the tab for minutes (PA-208).
+    let checksLeft = 1_000_000 + LIMITS.bondChecksPerAtom * n;
     const visited = new Int32Array(27);
     outer:
     for (let i = 0; i < n; i++) {
@@ -77,6 +82,7 @@ export function perceiveBonds(mol: Pick<Molecule, 'atoms'>, maxAtoms: number = L
             if (dup) continue;
             visited[nv++] = h;
             for (let j = head[h]; j >= 0; j = next[j]) {
+                if (--checksLeft < 0) { capped = true; break outer; }
                 if (j >= i) continue;
                 // Only pairs whose cells really are adjacent.
                 if (Math.abs(cx[j] - cx[i]) > 1 || Math.abs(cy[j] - cy[i]) > 1 || Math.abs(cz[j] - cz[i]) > 1) continue;

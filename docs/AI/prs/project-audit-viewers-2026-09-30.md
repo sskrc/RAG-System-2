@@ -493,3 +493,18 @@ ThreeDPreview は .3ds を three の TDSLoader にそのまま渡していた。
 - vitest `Viewers/__tests__/tdsChunkTree.test.ts` 7 件: 三角形 1 枚の正しいファイルは通り、TDSLoader がメッシュ 1 つに読む / MDATA の中の大きさ 0 を断る / NAMED_OBJECT・N_TRI_OBJECT・FACE_ARRAY の面の後・MAT_ENTRY・テクスチャのマップの中の大きさ 0 をそれぞれ断る / 大きさ 3 も断る / 終わらない名前を断る / 葉のチャンクの中身が大きさ 0 のチャンクの形をしていても通し、ファイルの外まで届く大きさは (ローダーと同じく) そこで終わる / 3DS でないファイルは読まない。テストと同じ大きさ 0 のファイルを node で TDSLoader に直接渡すと、10 秒で返らなかった。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、立方体の .3ds (8 vertices・12 faces) と大きさ 0 のチャンクを持つ 20 バイトの .3ds (すぐに「Failed to load: Corrupt 3DS file: chunk 0x4000 at 12 has size 0」) を開いた。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-208 (medium): 分子の結合推定が、原子が 1 セルに集まると総当たりになり、座標が同じ PDB でタブが固まる
+
+perceiveBonds の空間ハッシュが O(n) なのは原子が散らばっているときだけで、同じセルの原子は互いに全部比べる。MIN_DIST (0.4 Å) より近い組は結合にせず continue するので、結合数の上限 (200 万) による打ち切りも効かなかった。座標がすべて同じ数 MB の PDB で数十秒〜数十分固まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 近傍の候補を見る回数に予算 (100 万 + 1 原子あたり平均 1000 回、`LIMITS.bondChecksPerAtom`) を入れ、使い切ったら結合推定を打ち切って `capped` にする (画面は既にある「結合の推定を途中で打ち切った」の注記) | `Viewers/Specialized/molecule/bonds.ts`、`model.ts` |
+
+実際の構造は 1 原子あたり 27 セルの数百回で、予算には届かない。
+
+### 確認
+
+- vitest `molecule/__tests__/limits.test.ts` に 2 件: 60 000 原子がすべて同じ座標の PDB で、結合推定が 2 秒未満で打ち切られて `capped` になる (直す前は約 18 億回の比較) / 30 × 30 × 30 の格子 (1.5 Å 間隔) は打ち切られず、結合は 78 300 本。既存の `molecule.test.ts` の 6 万原子の格子の検査も通る。
+- eslint・tsc (該当ファイル) 0 件。
