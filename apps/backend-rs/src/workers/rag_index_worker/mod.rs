@@ -811,17 +811,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
     crate::common::scratch::clear_work_dir(WORK_KIND);
     let config = RuntimeConfig::from_env();
+    // The full token goes to our own backend only: its API client, and its
+    // media-job gate.
+    let backend_token = config.internal_api_token.clone();
     // ffmpeg and ImageMagick wait in the backend's queue, behind the jobs a
     // user is waiting for; a gate of this process's own knew nothing of
     // them (PA-203).
-    crate::workers::media_jobs::use_backend_gate(
-        config.internal_api_url.clone(),
-        config.internal_api_token.clone(),
-    );
-    let backend = BackendClient::new(
-        config.internal_api_url.clone(),
-        config.internal_api_token.clone(),
-    )?;
+    crate::workers::media_jobs::use_backend_gate(config.internal_api_url.clone(), backend_token.clone());
+    let backend = BackendClient::new(config.internal_api_url.clone(), backend_token)?;
     let qdrant = QdrantClient::new(
         config.qdrant_url.clone(),
         config.qdrant_api_key.clone(),
@@ -1212,8 +1209,8 @@ mod tests {
                 }
             }
             // The config field is the token's only legitimate appearance
-            // outside backend.rs: it is what `run` hands to the one client
-            // that points at our own backend.
+            // outside backend.rs: `run` reads it once for what points at our
+            // own backend (its API client and its media-job gate).
             let config_field = format!("config.internal_api_{}", "token");
             let uses = text.matches(config_field.as_str()).count();
             let allowed = if name == "mod.rs" { 1 } else { 0 };
