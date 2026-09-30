@@ -101,3 +101,17 @@
 - eslint・tsc (変えたファイルにエラー無し)。
 - 実画面 (CDP で `/api/*` を模擬): 検索欄に「c」「a」「t」を 80 ms 間隔で打つと、打った直後は要求 0 本、止まってから「cat」の 1 本。「cat」の応答を 1.5 秒遅らせ、その間に「s」を足すと「cat」の要求は abort され (模擬の側の応答が届かない)、「cats」だけが答える。`Input.imeSetComposition` で「ね」→「ねこ」と変換中にして 0.9 秒待っても要求は出ず (欄には「ねこ」が出ている)、「猫」で確定すると「猫」の 1 本。「x」を打って 50 ms 後に「条件をクリア」を押すと、要求はクリアの空の 1 本だけで、「x」の検索は出ず、欄は空になる。
 - vitest は無い (React の描画が要る。フックの形は CDP で見た)。
+
+## PA-279 (low): 人物の詳細から「戻る」と、開く前のタブ (検索結果・アルバム・タイムライン) ではなく人物タブの一覧に落ちる
+
+人物を開くと `setTab('people')` にするが、履歴のエントリは開く前のタブを覚えていなかった。popstate は URL から人物を外すだけで、タブは people のまま残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 人物のエントリ (`PhotoUiHistoryEntry`) に `returnTab` を足し、`writePhotoUiHistoryEntry` の引数で渡す | `components/Photos/photoUiHistory.ts` |
+| 人物を開く 2 か所 (一覧・候補からの pushState と、プレビューの顔からの replaceState) で、そのときのタブを `returnTab` に入れる。popstate で人物のエントリから人物でないエントリへ移ったら、離れたエントリの `returnTab` のタブに戻す (共有ギャラリーの分岐も同じ)。検索の条件は PhotoExplorer が持ち続けているので、検索タブに戻ると同じ結果が出る | `components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): 検索タブで「alice」を検索し、人物の候補 Alice を開くと `?person=1` の人物の詳細になり、`history.back()` で検索タブに戻り、欄は「alice」、結果の 3 枚が出る。人物タブから Alice を開いて戻ると、人物タブのまま。

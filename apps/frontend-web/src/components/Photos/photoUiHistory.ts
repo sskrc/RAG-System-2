@@ -22,6 +22,12 @@ export interface PhotoUiHistoryEntry {
   id: string;
   target: string;
   pathname: string;
+  /**
+   * A person entry: the gallery tab the person was opened from (the search
+   * results, an album, the timeline). Back out of the person returns there,
+   * not to the people list (PA-279).
+   */
+  returnTab?: string;
 }
 
 let photoUiHistorySequence = 0;
@@ -48,12 +54,14 @@ export const writePhotoUiHistoryEntry = (
   kind: PhotoUiHistoryKind,
   target: string,
   url: URL,
+  returnTab?: string,
 ) => {
   const entry: PhotoUiHistoryEntry = {
     kind,
     id: `${kind}-${Date.now()}-${++photoUiHistorySequence}`,
     target,
     pathname: url.pathname,
+    ...(returnTab ? { returnTab } : {}),
   };
   const currentState = window.history.state;
   const nextState = currentState && typeof currentState === 'object'

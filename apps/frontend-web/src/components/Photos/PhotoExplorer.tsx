@@ -54,6 +54,8 @@ import { visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
+const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
+const isPhotoTab = (value: unknown): value is PhotoTab => PHOTO_TABS.includes(value as PhotoTab);
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -488,6 +490,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       'person',
       personId != null ? `person:${personId}` : `cluster:${clusterId}`,
       subjectUrl,
+      tab,
     );
     closeFullPreview();
     setActivePersonId(personId);
@@ -495,7 +498,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
-  }, [closeFullPreview, isSharedGallery]);
+  }, [closeFullPreview, isSharedGallery, tab]);
 
   // URL の ?photo= からの復元 (マウント時/popstate 時) に使う
   const openPhotoById = useCallback(async (assetId: number) => {
@@ -579,6 +582,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     const onPopState = () => {
       const currentEntry = getPhotoUiHistoryEntry();
       const currentPhotoEntry = currentEntry?.pathname === window.location.pathname ? currentEntry : null;
+      // Leaving a person for an entry that is not one: go back to the tab
+      // the person was opened from.
+      const returnTab = personHistoryEntryRef.current?.returnTab;
+      const restoreTab = () => {
+        if (isPhotoTab(returnTab)) setTab(returnTab);
+      };
 
       if (!isSharedGallery) {
         const { personId, clusterId } = getPhotoSubjectFromUrl();
@@ -587,6 +596,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         setDetail(null);
         setPersonMergeOpen(false);
         if (personId != null || clusterId != null) setTab('people');
+        else restoreTab();
       } else if (currentPhotoEntry?.kind === 'person') {
         const [kind, rawId] = currentPhotoEntry.target.split(':', 2);
         const id = Number(rawId);
@@ -602,6 +612,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         setActiveClusterId(null);
         setDetail(null);
         setPersonMergeOpen(false);
+        restoreTab();
       }
 
       if (currentPhotoEntry?.kind === 'person') {
@@ -825,7 +836,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           subjectUrl.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
         }
       }
-      personHistoryEntryRef.current = writePhotoUiHistoryEntry('pushState', 'person', target, subjectUrl);
+      personHistoryEntryRef.current = writePhotoUiHistoryEntry('pushState', 'person', target, subjectUrl, tab);
     }
     setActivePersonId(personId);
     setActiveClusterId(personId == null ? clusterId : null);
