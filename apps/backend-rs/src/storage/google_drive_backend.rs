@@ -8,7 +8,7 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, Write};
@@ -83,6 +83,58 @@ struct StorageQuota {
 /// How long an unreachable Drive is left alone before the next attempt.
 const ROOT_RETRY: Duration = Duration::from_secs(30);
 
+/// Most folders one uuid lookup asks Drive about on its way up to the
+/// mounted folder; a file deeper than that (or in a parent cycle) is refused.
+const MAX_ANCESTOR_LOOKUPS: usize = 64;
+
+/// How long a folder found below the mounted one is trusted to still be
+/// there, so a page of files in one folder costs one walk, not one each.
+const INSIDE_FOLDER_TTL: Duration = Duration::from_secs(60);
+
+/// Owner and ACL every Drive entry carries. Drive has no uids, so these come
+/// from the backend's settings; unset, everyone may do everything, as before
+/// the settings existed (PA-76).
+struct DriveAccess {
+    owner_uid: u32,
+    owner_gid: u32,
+    acl: Acl,
+}
+
+impl DriveAccess {
+    fn from_config(config: &BackendConfig) -> Result<Self, BoxError> {
+        let entries = match &config.google_acl {
+            Some(entries) => {
+                for principal in entries.keys() {
+                    if principal != "*" && principal.parse::<u32>().is_err() {
+                        return Err(format!(
+                            "google_acl: '{principal}' is neither a uid nor \"*\""
+                        )
+                        .into());
+                    }
+                }
+                entries.clone()
+            }
+            None => HashMap::from([(
+                "*".to_string(),
+                vec![
+                    Permission::Read,
+                    Permission::Write,
+                    Permission::Delete,
+                    Permission::Execute,
+                ],
+            )]),
+        };
+        Ok(Self {
+            owner_uid: config.google_owner_uid.unwrap_or(1000),
+            owner_gid: config.google_owner_gid.unwrap_or(1000),
+            acl: Acl {
+                entries,
+                ..Acl::default()
+            },
+        })
+    }
+}
+
 /// Whether the Drive folder this backend mounts has been reached.
 ///
 /// Resolved at startup, but a failure there no longer stops the service: the
@@ -104,8 +156,11 @@ pub struct GoogleDriveBackend {
     requested_root: String,
     root: Mutex<RootState>,
     cache_dir: PathBuf,
+    access: DriveAccess,
     ino_to_id: Mutex<HashMap<u64, String>>,
     id_to_ino: Mutex<HashMap<String, u64>>,
+    /// Folders a uuid lookup found below the mounted one, and when.
+    inside_folders: Mutex<HashMap<String, Instant>>,
     next_temp_ino: AtomicU64,
 }
 
@@ -141,6 +196,8 @@ impl GoogleDriveBackend {
             });
 
         fs::create_dir_all(&cache_dir)?;
+        // A mistyped ACL makes the backend unavailable, not wide open.
+        let access = DriveAccess::from_config(config)?;
 
         let client =
             GoogleDriveClient::new(client_id, client_secret, refresh_token, shared_drive_id)?;
@@ -160,8 +217,10 @@ impl GoogleDriveBackend {
                 permanent: false,
             }),
             cache_dir,
+            access,
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
+            inside_folders: Mutex::new(HashMap::new()),
             next_temp_ino: AtomicU64::new(2),
         };
         // Reached now if it can be; otherwise the backend starts offline and
@@ -195,8 +254,16 @@ impl GoogleDriveBackend {
                 "rag-system-gdrive-{}-unavailable",
                 sanitize_filename(&config.name)
             )),
+            // An ACL that does not parse (maybe why it is unavailable) grants
+            // nothing.
+            access: DriveAccess::from_config(config).unwrap_or(DriveAccess {
+                owner_uid: 0,
+                owner_gid: 0,
+                acl: Acl::default(),
+            }),
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
+            inside_folders: Mutex::new(HashMap::new()),
             next_temp_ino: AtomicU64::new(2),
         }
     }
@@ -282,6 +349,33 @@ impl GoogleDriveBackend {
         candidate
     }
 
+    /// Whether `file` lies below the folder `root_id`, asking Drive for the
+    /// parents of each folder on the way that no recent lookup vouched for.
+    fn is_below_root(&self, root_id: &str, file: &DriveFile) -> bool {
+        let now = Instant::now();
+        let parents = file.parents.clone().unwrap_or_default();
+        let found = {
+            let is_known_inside = |folder: &str| {
+                self.inside_folders
+                    .lock()
+                    .get(folder)
+                    .is_some_and(|checked| now.duration_since(*checked) < INSIDE_FOLDER_TTL)
+            };
+            walk_up_to_root(root_id, parents, is_known_inside, |folder| {
+                Ok(self.client.get_file(folder)?.parents.unwrap_or_default())
+            })
+        };
+        let Some(folders) = found else {
+            return false;
+        };
+        let mut inside = self.inside_folders.lock();
+        inside.retain(|_, checked| now.duration_since(*checked) < INSIDE_FOLDER_TTL);
+        for folder in folders {
+            inside.insert(folder, now);
+        }
+        true
+    }
+
     fn associate_inode(&self, ino: u64, drive_id: &str) {
         self.ino_to_id
             .lock()
@@ -315,23 +409,17 @@ impl GoogleDriveBackend {
         } else {
             FileKind::File
         };
-        let parent_id = file
-            .parents
-            .as_ref()
-            .and_then(|parents| parents.first())
-            .map(|parent| self.register_drive_id(parent))
-            .unwrap_or(0);
-
-        let mut acl = Acl::default();
-        acl.entries.insert(
-            "*".to_string(),
-            vec![
-                Permission::Read,
-                Permission::Write,
-                Permission::Delete,
-                Permission::Execute,
-            ],
-        );
+        // The mounted folder's own parent is outside the mount: mapping it
+        // gave `..` from the root a way into the rest of the Drive (PA-76).
+        let parent_id = if ino == ROOT_INODE {
+            0
+        } else {
+            file.parents
+                .as_ref()
+                .and_then(|parents| parents.first())
+                .map(|parent| self.register_drive_id(parent))
+                .unwrap_or(0)
+        };
 
         let created = parse_google_time(file.created_time.as_deref());
         let modified = parse_google_time(file.modified_time.as_deref());
@@ -341,14 +429,14 @@ impl GoogleDriveBackend {
             parent_id,
             name: file.name,
             kind: kind.clone(),
-            owner_uid: 1000,
-            owner_gid: 1000,
+            owner_uid: self.access.owner_uid,
+            owner_gid: self.access.owner_gid,
             mode: if kind == FileKind::Directory {
                 0o755
             } else {
                 0o644
             },
-            acl,
+            acl: self.access.acl.clone(),
             file_uuid: if kind == FileKind::File || kind == FileKind::Directory {
                 Some(file.id.clone())
             } else {
@@ -432,13 +520,20 @@ impl MetadataStore for GoogleDriveBackend {
     fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
         // Every uuid lookup the other backends do not answer reaches here;
         // while Drive is offline, do not spend a network round trip on each.
-        if self.root_id().is_none() {
+        let Some(root_id) = self.root_id() else {
             return Ok(None);
-        }
+        };
         let file = match self.client.get_file(uuid) {
             Ok(file) => file,
             Err(_) => return Ok(None),
         };
+        // Drive answers for any id these credentials can see — the alias
+        // `root` (the whole My Drive) included — and every entry here grants
+        // the same ACL, so an id from outside the mounted folder opened the
+        // rest of the Drive to everyone (PA-76).
+        if file.id != root_id && !self.is_below_root(&root_id, &file) {
+            return Ok(None);
+        }
         let ino = self.register_drive_id(&file.id);
         Ok(Some(Arc::new(self.drive_file_to_inode(ino, file))))
     }
@@ -1234,6 +1329,50 @@ fn required_config(value: Option<&str>, name: &str) -> Result<String, BoxError> 
         .ok_or_else(|| format!("Google Drive backend requires '{}'", name).into())
 }
 
+/// Walks up from `parents` (a file's parent folders) until one is `root_id`
+/// or `is_known_inside`, asking `parents_of` for the parents of every other
+/// folder. Returns the folders passed through on the way to the root — all
+/// of them below it — or `None` when no path leads there: a file outside the
+/// mount, the parentless My Drive root, a cycle, a folder that cannot be read,
+/// or more than `MAX_ANCESTOR_LOOKUPS` folders to ask about.
+fn walk_up_to_root(
+    root_id: &str,
+    parents: Vec<String>,
+    is_known_inside: impl Fn(&str) -> bool,
+    mut parents_of: impl FnMut(&str) -> Result<Vec<String>, BoxError>,
+) -> Option<Vec<String>> {
+    // Each folder still to look at, with the index in `asked` of the child
+    // it was reached from (None: a parent of the file itself).
+    let mut pending: Vec<(String, Option<usize>)> =
+        parents.into_iter().map(|folder| (folder, None)).collect();
+    let mut asked: Vec<(String, Option<usize>)> = Vec::new();
+    let mut seen = HashSet::new();
+    while let Some((folder, child)) = pending.pop() {
+        if folder == root_id || is_known_inside(&folder) {
+            let mut inside = Vec::new();
+            let mut at = child;
+            while let Some(index) = at {
+                inside.push(asked[index].0.clone());
+                at = asked[index].1;
+            }
+            return Some(inside);
+        }
+        if !seen.insert(folder.clone()) {
+            continue;
+        }
+        if asked.len() == MAX_ANCESTOR_LOOKUPS {
+            return None;
+        }
+        // One folder that cannot be read closes only its own path; a file
+        // with another parent may still be inside.
+        let grandparents = parents_of(&folder).unwrap_or_default();
+        asked.push((folder, child));
+        let index = asked.len() - 1;
+        pending.extend(grandparents.into_iter().map(|parent| (parent, Some(index))));
+    }
+    None
+}
+
 fn drive_id_to_ino(drive_id: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     drive_id.hash(&mut hasher);
@@ -1295,5 +1434,139 @@ mod tests {
         let error = backend.parent_drive_id(ROOT_INODE).unwrap_err().to_string();
         assert!(error.contains("offline") && error.contains("google_client_id"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    /// A Drive where each folder has the listed parents.
+    fn drive(folders: &[(&str, &[&str])]) -> HashMap<String, Vec<String>> {
+        folders
+            .iter()
+            .map(|(id, parents)| (id.to_string(), parents.iter().map(|p| p.to_string()).collect()))
+            .collect()
+    }
+
+    fn walk(
+        tree: &HashMap<String, Vec<String>>,
+        parents: &[&str],
+        known_inside: &[&str],
+        asked: &mut Vec<String>,
+    ) -> Option<Vec<String>> {
+        walk_up_to_root(
+            "mounted",
+            parents.iter().map(|p| p.to_string()).collect(),
+            |folder| known_inside.contains(&folder),
+            |folder| {
+                asked.push(folder.to_string());
+                tree.get(folder).cloned().ok_or_else(|| "404".into())
+            },
+        )
+    }
+
+    /// PA-76: only a file below the mounted folder is ours. My Drive's root
+    /// (what the alias `root` resolves to) has no parents; a folder next to
+    /// the mounted one leads to My Drive's root, never through the mount.
+    #[test]
+    fn a_file_is_ours_only_below_the_mounted_folder() {
+        let tree = drive(&[
+            ("mydrive", &[]),
+            ("mounted", &["mydrive"]),
+            ("a", &["mounted"]),
+            ("b", &["a"]),
+            ("elsewhere", &["mydrive"]),
+            ("loop1", &["loop2"]),
+            ("loop2", &["loop1"]),
+        ]);
+        let mut asked = Vec::new();
+        assert_eq!(walk(&tree, &["mounted"], &[], &mut asked), Some(vec![]));
+        let mut found = walk(&tree, &["b"], &[], &mut asked).unwrap();
+        found.sort();
+        assert_eq!(found, vec!["a", "b"], "the folders on the way are below the mount");
+
+        // The alias `root`, a sibling of the mount, a cycle, a parent that
+        // cannot be read.
+        for parents in [&[][..], &["mydrive"], &["elsewhere"], &["loop1"], &["gone"]] {
+            assert_eq!(walk(&tree, parents, &[], &mut Vec::new()), None, "{parents:?}");
+        }
+        // One of two parents inside is enough.
+        assert!(walk(&tree, &["elsewhere", "a"], &[], &mut Vec::new()).is_some());
+
+        // A folder a recent lookup vouched for ends the walk there.
+        let mut asked = Vec::new();
+        assert_eq!(walk(&tree, &["b"], &["a"], &mut asked), Some(vec!["b".to_string()]));
+        assert_eq!(asked, vec!["b"]);
+    }
+
+    /// A chain deeper than the budget is refused without asking past it.
+    #[test]
+    fn a_walk_stops_after_the_lookup_budget() {
+        let names: Vec<String> = (0..=MAX_ANCESTOR_LOOKUPS).map(|i| format!("f{i}")).collect();
+        let mut tree = drive(&[("mounted", &[])]);
+        for pair in names.windows(2) {
+            tree.insert(pair[0].clone(), vec![pair[1].clone()]);
+        }
+        tree.insert(names[MAX_ANCESTOR_LOOKUPS].clone(), vec!["mounted".to_string()]);
+        let mut asked = Vec::new();
+        assert_eq!(walk(&tree, &["f0"], &[], &mut asked), None);
+        assert_eq!(asked.len(), MAX_ANCESTOR_LOOKUPS);
+    }
+
+    fn file(id: &str, parents: &[&str]) -> DriveFile {
+        DriveFile {
+            id: id.to_string(),
+            name: id.to_string(),
+            mime_type: GOOGLE_FOLDER_MIME.to_string(),
+            size: None,
+            created_time: None,
+            modified_time: None,
+            parents: Some(parents.iter().map(|p| p.to_string()).collect()),
+        }
+    }
+
+    /// PA-76: the entries carry the configured owner and ACL, and the
+    /// mounted folder does not name (or map) its own parent, which is
+    /// outside the mount.
+    #[test]
+    fn entries_carry_the_configured_access_and_the_root_has_no_parent() {
+        let config: BackendConfig = serde_json::from_value(json!({
+            "name": "drive",
+            "backend_type": "gdrive",
+            "google_acl": {"*": ["Read", "Execute"], "1001": ["Read", "Write", "Delete", "Execute"]},
+            "google_owner_uid": 1001,
+            "google_owner_gid": 100,
+        }))
+        .unwrap();
+        let backend = GoogleDriveBackend::unavailable(&config, "offline in the test".into());
+
+        let root = backend.drive_file_to_inode(ROOT_INODE, file("mounted", &["mydrive"]));
+        assert_eq!(root.parent_id, 0);
+        assert!(backend.id_to_ino.lock().get("mydrive").is_none());
+
+        let entry = backend.drive_file_to_inode(7, file("a", &["mounted"]));
+        assert_eq!((entry.owner_uid, entry.owner_gid), (1001, 100));
+        assert_eq!(entry.acl.entries["*"], vec![Permission::Read, Permission::Execute]);
+        let admins = HashSet::new();
+        assert!(!entry.check_acl(1002, Permission::Write, &admins));
+        assert!(entry.check_acl(1002, Permission::Read, &admins));
+
+        // Unset, everyone may do everything (the behaviour before the setting).
+        let default = DriveAccess::from_config(
+            &serde_json::from_value(json!({"name": "d", "backend_type": "gdrive"})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!((default.owner_uid, default.owner_gid), (1000, 1000));
+        assert_eq!(default.acl.entries["*"].len(), 4);
+    }
+
+    /// A principal that is neither a uid nor "*" is a settings error, so the
+    /// backend starts unavailable rather than with an ACL nobody meant.
+    #[test]
+    fn a_mistyped_acl_is_a_settings_error() {
+        let config: BackendConfig = serde_json::from_value(json!({
+            "name": "drive",
+            "backend_type": "gdrive",
+            "google_acl": {"alice": ["Read"]},
+        }))
+        .unwrap();
+        let error = DriveAccess::from_config(&config).err().unwrap().to_string();
+        assert!(error.contains("alice"), "{error}");
     }
 }
