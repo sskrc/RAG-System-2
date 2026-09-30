@@ -228,3 +228,24 @@ parseBinaryPlist は trailer の numObjects (u64) をそのままオフセット
 - vitest `Code/__tests__/binaryPlist.test.ts` 7 件: 小さな辞書 / numObjects = 2^53 を 100 ms 未満で断る / trailer の不正 4 通り / 自分を含む配列が `(cycle)` / 共有の子が 2 回出る / 40 段の倍々の DAG が 5 秒未満で `(truncated)` を含み、ノード数が上限以内 / 長さ 0x7fffffff で参照の無い配列が空。直す前の parseBinaryPlist を node で走らせると、40 段の DAG は 10 秒で終わらなかった (2^53 の方は 2 秒で配列の長さの RangeError)。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、plistlib で作った普通のバイナリ plist (木が出る)・numObjects = 2^53 のもの (「Corrupt binary plist: the offset table does not fit in the file」)・40 段の DAG (木の途中に `(truncated)`、すぐに開く) を開いた。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-265 (low)・PA-266 (low): 音声と歌声のプレビューが止まっていても毎フレーム描き、歌声の読み込みの失敗が見えない
+
+- PA-265: 音声のプレビュー (AudioAnalysisPlayer) の可視化とメーター、歌声のプレビュー (VocaloidPreview) のピアノロールは、requestAnimationFrame のループを無条件に回し、一時停止中も開いている間ずっと毎フレーム描いていた。
+- PA-266: 歌声のプレビューは、ファイルの読み込みや解析、合成エンジン (world.js) の読み込みに失敗しても、コンソールに出すだけで空のプレイヤーを出した。world.js の読み込みは script タグと 50 ms ごとのグローバルの確認で、一度失敗するとタグが残り、次のプレビューからは永久にスピナーのまま確認が続いた (アンマウントしても止まらなかった)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 可視化のループは、再生中と、止まってからメーターが下限 (-60 dB) に落ちるまで (ピークの保持と減衰で数秒) だけ回す。可視化の種類とレイアウト (メーターの大きさが変わる) の変化で描き直す | `Viewers/Audio/AudioAnalysisPlayer.tsx` |
+| ピアノロールは、表示に効く state (再生中は `currentTime` が動く、音符の色は `synthesisProgress`)・スクロール・大きさの変化のときだけ、1 フレームにまとめて描く | `Viewers/Audio/VocaloidPreview.tsx` |
+| world.js の読み込みをページで 1 本の Promise にした。失敗は待っている全員に届き、残ったタグを消して忘れるので、次のプレビューが読み直す。ポーリングは無くした | `lib/webutau/WorldSynth.ts` |
+| 読み込みの失敗を 2 つに分けて出す: ファイルが読めない・解析できないときはエラーの画面、合成エンジンが読めないときは音符を出したまま、バーに「音を出さずにノートだけを表示」と出して再生ボタンを止める。アンマウントの後は state を書かない | `Viewers/Audio/VocaloidPreview.tsx`、`locales/{en,ja}/translation.json` |
+
+同じコミットで、PA-276 で使われなくなった翻訳のキー (`preview.specialized.slice`・`volumeHint`・`volumeSliceView`) を消し、PA-273 で変わった xschem の注記 (`preview.ic.missingSymbolsNote`) を「回路図からのパスにも同じフォルダにも無い」に直した (どちらもそのときは翻訳のファイルを別の作業が編集中だった)。
+
+### 確認
+
+- 実機のフロント (dev の Vite が配る本物のモジュール) を headless Chrome の空のページに直接マウントし、`/api/*` は CDP で答えて (GET だけ、GET 以外は 0 件)、requestAnimationFrame の呼び出しを数えた:
+  - 音声 (3 秒の WAV): 再生前の 3 秒で 0 回、再生中は 1 秒で 60 回、止めて 7 秒後からの 3 秒で 0 回。
+  - 歌声 (手で書いた 3 音の UST): world.js を 404 にすると、バーに合成エンジンのエラーが出て再生ボタンが disabled、script タグは残らない。アンマウントして world.js を戻して開き直すと、world.js をもう一度取りに行き (2 回目の要求)、エラー無しで読み込みが終わる。読み込んだ後、止まったままの 3 秒で 0 回、スクロールのイベント 2 回で 1 回だけ描く。
+- eslint (エラー 0 件)・tsc (該当ファイル)、翻訳のキーのテストとテーマのテスト (137 件) が通る。

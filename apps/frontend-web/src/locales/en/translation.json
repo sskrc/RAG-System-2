@@ -515,10 +515,7 @@
             "gridInfo": "GRID INFO",
             "grid": "Grid",
             "atoms": "Atoms",
-            "file": "File",
-            "slice": "Slice",
-            "volumeHint": "Scroll or use slider to change voxel slices.",
-            "volumeSliceView": "VOLUME SLICE VIEW"
+            "file": "File"
         },
         "osu": {
             "unknownBeatmap": "Unknown Beatmap",
@@ -578,6 +575,8 @@
             "bandEq": "{{count}}-Band EQ",
             "enable": "Enable",
             "vocaloidLoading": "Preparing VOCALOID preview...",
+            "vocaloidFileError": "Could not read this file as a singing voice project: {{message}}",
+            "vocaloidSynthError": "Voice synthesis could not be loaded; the notes are shown without sound.",
             "synthesizing": "Synthesizing...",
             "tracks": "Tracks",
             "seekPosition": "Seek position",
@@ -887,7 +886,7 @@
             "wires": "{{count}} wires",
             "components": "{{count}} components",
             "missingSymbols": "Symbols",
-            "missingSymbolsNote": "These .sym files are not in the same folder, so fallback symbols are drawn:",
+            "missingSymbolsNote": "These .sym files were not found next to the schematic (by the path it gives, or by name in the same folder), so fallback symbols are drawn:",
             "notXschem": "Not an xschem file; showing as text"
         },
         "loadingOriginal": "Loading original",

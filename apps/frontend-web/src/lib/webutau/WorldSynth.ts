@@ -1,3 +1,46 @@
+type WorldModuleFactory = () => Promise<any>;
+
+/**
+ * `/world.js` is loaded once per page: one promise that every synth awaits,
+ * resolving to the module factory the script defines. It used to be a script
+ * tag plus a 50 ms poll for the global: a script that failed to load left the
+ * tag in place, so every later preview polled forever behind a spinner, and
+ * the poll outlived the preview that started it (PA-266). A failed load now
+ * rejects every waiter and is forgotten, so the next preview tries again.
+ */
+let worldScript: Promise<WorldModuleFactory> | null = null;
+
+const worldFactory = (): WorldModuleFactory | null => {
+    const factory = (window as any).createWorldModule;
+    return typeof factory === 'function' ? factory : null;
+};
+
+function loadWorldScript(): Promise<WorldModuleFactory> {
+    if (!worldScript) {
+        worldScript = new Promise<WorldModuleFactory>((resolve, reject) => {
+            const ready = worldFactory();
+            if (ready) { resolve(ready); return; }
+            // A tag left by an earlier, failed attempt would never fire again.
+            document.getElementById('world-wasm-script')?.remove();
+            const script = document.createElement('script');
+            script.id = 'world-wasm-script';
+            script.src = '/world.js';
+            script.onload = () => {
+                const factory = worldFactory();
+                if (factory) resolve(factory);
+                else reject(new Error('/world.js did not define createWorldModule'));
+            };
+            script.onerror = () => reject(new Error('Failed to load /world.js'));
+            document.body.appendChild(script);
+        }).catch((error: unknown) => {
+            worldScript = null;
+            document.getElementById('world-wasm-script')?.remove();
+            throw error;
+        });
+    }
+    return worldScript;
+}
+
 export class WorldSynth {
     private module: any | null = null;
     private audioCtx: AudioContext;
@@ -6,36 +49,11 @@ export class WorldSynth {
         this.audioCtx = audioCtx;
     }
 
+    /** Rejects when the WORLD module cannot be loaded; the caller shows it. */
     async init() {
         if (this.module) return;
-
-        return new Promise<void>((resolve, reject) => {
-            const existingScript = document.getElementById('world-wasm-script');
-            if (existingScript) {
-                this.waitForModule(resolve);
-                return;
-            }
-
-            const script = document.createElement('script');
-            script.id = 'world-wasm-script';
-            script.src = '/world.js';
-            script.onload = () => {
-                this.waitForModule(resolve);
-            };
-            script.onerror = reject;
-            document.body.appendChild(script);
-        });
-    }
-
-    private waitForModule(resolve: () => void) {
-        if ((window as any).createWorldModule) {
-            (window as any).createWorldModule().then((mod: any) => {
-                this.module = mod;
-                resolve();
-            });
-        } else {
-            setTimeout(() => this.waitForModule(resolve), 50);
-        }
+        const createModule = await loadWorldScript();
+        this.module = await createModule();
     }
 
     private xF64Cache: Map<AudioBuffer, Float64Array> = new Map();

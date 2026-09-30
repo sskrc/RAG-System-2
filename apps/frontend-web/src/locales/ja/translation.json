@@ -515,10 +515,7 @@
             "gridInfo": "グリッド情報",
             "grid": "グリッド",
             "atoms": "原子",
-            "file": "ファイル",
-            "slice": "スライス",
-            "volumeHint": "スクロールまたはスライダーでボクセルスライスを変更できます。",
-            "volumeSliceView": "ボリュームスライスビュー"
+            "file": "ファイル"
         },
         "osu": {
             "unknownBeatmap": "不明なビートマップ",
@@ -578,6 +575,8 @@
             "bandEq": "{{count}} バンド EQ",
             "enable": "有効",
             "vocaloidLoading": "VOCALOID プレビューを準備中...",
+            "vocaloidFileError": "このファイルを歌声のプロジェクトとして読めませんでした: {{message}}",
+            "vocaloidSynthError": "歌声合成を読み込めなかったため、音を出さずにノートだけを表示しています。",
             "synthesizing": "歌声を合成中...",
             "tracks": "トラック",
             "seekPosition": "シーク位置",
@@ -887,7 +886,7 @@
             "wires": "ワイヤ {{count}}",
             "components": "素子 {{count}}",
             "missingSymbols": "シンボル",
-            "missingSymbolsNote": "次の .sym が同じフォルダに無いため代替シンボルで描画しています:",
+            "missingSymbolsNote": "次の .sym が回路図からのパスにも同じフォルダにも無いため、代替シンボルで描画しています:",
             "notXschem": "xschem 形式ではないため、テキストとして表示しています"
         },
         "loadingOriginal": "オリジナルを読み込み中",

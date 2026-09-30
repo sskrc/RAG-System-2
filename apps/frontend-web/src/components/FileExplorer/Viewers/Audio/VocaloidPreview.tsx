@@ -13,6 +13,7 @@ import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react'
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -120,6 +121,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     const { t } = useTranslation();
     const [ufData, setUfData] = useState<UfDataDocument | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    // What failed while loading: the file (nothing to show) or the synthesis
+    // engine (the notes are shown, silent). Both used to end in a quiet empty
+    // player (PA-266).
+    const [loadError, setLoadError] = useState<{ stage: 'file' | 'synth'; message: string } | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isBuffering, setIsBuffering] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
@@ -312,7 +317,15 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     // only because the effect awaits first. Reading a `const` before its
     // declaration is a hazard the next edit can turn into a crash.
     useEffect(() => {
+        let cancelled = false;
+        const fail = (stage: 'file' | 'synth', e: unknown) => {
+            console.error('VocaloidPreview Init Error', e);
+            if (cancelled) return;
+            setLoadError({ stage, message: e instanceof Error ? e.message : String(e) });
+            setIsLoading(false);
+        };
         const init = async () => {
+            let data: UfDataDocument;
             try {
                 const fetchUrl = buildContentUrl(fileUuid, shareToken);
 
@@ -321,7 +334,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 const blob = await res.blob();
                 const fileObj = new File([blob], filename);
 
-                const data = await UtaformatixService.getUfData(fileObj);
+                data = await UtaformatixService.getUfData(fileObj);
+                if (cancelled) return;
                 setUfData(data);
                 const initialEnabled = new Array(data.project.tracks.length).fill(true);
                 setTrackEnabled(initialEnabled);
@@ -401,6 +415,12 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     }, 150);
                 }
 
+            } catch (e) {
+                fail('file', e);
+                return;
+            }
+
+            try {
                 if (!audioCtxRef.current) {
                     audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
                 }
@@ -419,17 +439,20 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     trackPlayerRef.current = new TrackPlayer(voicebankRef.current!, worldSynthRef.current!);
                 }
 
-                setIsLoading(false);
-                startSynthesisLoop(0, data, new Array(data.project.tracks.length).fill(true));
             } catch (e) {
-                console.error("VocaloidPreview Init Error", e);
-                setIsLoading(false);
+                fail('synth', e);
+                return;
             }
+
+            if (cancelled) return;
+            setIsLoading(false);
+            startSynthesisLoop(0, data, new Array(data.project.tracks.length).fill(true));
         };
 
         init();
 
         return () => {
+            cancelled = true;
             stopPlayback();
             isSynthesizingRef.current = false;
             synthesisQueueRef.current = [];
@@ -616,6 +639,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     }, []);
 
     // Canvas Drawing Logic (Visualizing Piano Roll)
+    // Draws when something it shows changes: the state in the deps below (the
+    // playhead moves through `currentTime` while playing, a note's colour
+    // through `synthesisProgress`), a scroll, or a resize. It used to redraw
+    // every frame, paused or not, for as long as the preview was open (PA-265).
     useEffect(() => {
         if (!canvasRef.current || !ufData || !scrollRef.current) return;
         const canvas = canvasRef.current;
@@ -623,7 +650,9 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
+        let rafHandle = 0;
         const draw = () => {
+            rafHandle = 0;
             const dpr = window.devicePixelRatio || 1;
             const rect = scroll.getBoundingClientRect();
             const W = Math.round(rect.width);
@@ -753,12 +782,22 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 }
             }
 
-            rafHandle = requestAnimationFrame(draw);
         };
 
-        let rafHandle = requestAnimationFrame(draw);
-        return () => cancelAnimationFrame(rafHandle);
-    }, [ufData, currentTime, duration, trackEnabled, selectedTrackIndex, isPlaying, tickWidth, keyHeight, isLoading]);
+        // One frame for any number of requests in between.
+        const requestDraw = () => {
+            if (!rafHandle) rafHandle = requestAnimationFrame(draw);
+        };
+        requestDraw();
+        scroll.addEventListener('scroll', requestDraw, { passive: true });
+        const resize = new ResizeObserver(requestDraw);
+        resize.observe(scroll);
+        return () => {
+            cancelAnimationFrame(rafHandle);
+            scroll.removeEventListener('scroll', requestDraw);
+            resize.disconnect();
+        };
+    }, [ufData, currentTime, duration, trackEnabled, selectedTrackIndex, isPlaying, tickWidth, keyHeight, isLoading, synthesisProgress]);
 
     const handlePianoRollMouseDown = (e: React.MouseEvent) => {
         if (!scrollRef.current || !ufData) return;
@@ -790,15 +829,34 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         );
     }
 
+    if (!ufData) {
+        return (
+            <StatusPane tone="error">
+                {t('preview.audio.vocaloidFileError', { message: loadError?.message ?? '' })}
+            </StatusPane>
+        );
+    }
+
+    const synthError = loadError?.stage === 'synth' ? loadError.message : null;
+
     return (
         <div className="vw-shell" style={{
             fontFamily: 'sans-serif', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)'
         }}>
             {/* Toolbar */}
             <div className="vw-bar">
-                <button onClick={isPlaying ? stopPlayback : () => startPlayback()} className="ui-icon-button">
+                <button
+                    onClick={isPlaying ? stopPlayback : () => startPlayback()}
+                    className="ui-icon-button"
+                    disabled={synthError !== null}
+                >
                     {isPlaying ? <Pause size={20} /> : <Play size={20} fill="currentColor" />}
                 </button>
+                {synthError !== null && (
+                    <div className="vw-bar-note" style={{ color: 'var(--danger)' }} title={synthError}>
+                        {t('preview.audio.vocaloidSynthError')}
+                    </div>
+                )}
                 {isBuffering && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--warning)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         <Loader2 size={14} className="animate-spin" />

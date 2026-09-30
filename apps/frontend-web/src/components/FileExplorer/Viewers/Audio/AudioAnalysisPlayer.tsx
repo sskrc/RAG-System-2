@@ -58,6 +58,8 @@ const EQ_BANDS = [
  * indigo-500, between the two themes' accents.
  */
 const TRACE_COLOR = '#6366f1';
+/** The bottom of the level meter's scale; at or below it nothing is lit. */
+const METER_FLOOR_DB = -60;
 
 const getFreqMagnitude = (
     data: Uint8Array,
@@ -336,10 +338,16 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     }, [volume, isMuted]);
 
     // --- Visualization Loop ---
+    // Runs while the audio plays, and after it stops only until the meter has
+    // fallen back to the floor (the peak hold decays over a few seconds); a
+    // paused player used to redraw the same silent frame every frame for as
+    // long as it stayed open (PA-265). A change of what is drawn (the
+    // visualiser, the layout that resizes the meter) re-runs the effect, which
+    // draws again.
     useEffect(() => {
         const draw = () => {
             if (!analyserRef.current || !canvasRef.current || !meterCanvasRef.current) {
-                animationFrameRef.current = requestAnimationFrame(draw);
+                if (isPlaying) animationFrameRef.current = requestAnimationFrame(draw);
                 return;
             }
 
@@ -544,12 +552,13 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             mCtx.fillText('L', 4 + (mw / 4) - 2, mh - 1);
             mCtx.fillText('R', mw / 2 + 2 + (mw / 4) - 2, mh - 1);
 
-            animationFrameRef.current = requestAnimationFrame(draw);
+            const settled = Math.max(dbL, dbR, peaksRef.current.L, peaksRef.current.R) <= METER_FLOOR_DB;
+            if (isPlaying || !settled) animationFrameRef.current = requestAnimationFrame(draw);
         };
 
         draw();
         return () => cancelAnimationFrame(animationFrameRef.current);
-    }, [visType, compact]);
+    }, [visType, compact, isPlaying, isSlimTransport]);
 
 
     // --- Handlers ---
