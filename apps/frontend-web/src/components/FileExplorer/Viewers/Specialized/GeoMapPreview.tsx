@@ -7,6 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatTileUrl, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
+import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
 
 interface GeoMapPreviewProps {
     fileUuid?: string;
@@ -59,9 +60,6 @@ interface ViewState {
     zoom: number;
 }
 
-const TILE_SIZE = 256;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 19;
 const MAP_IGNORED_SELECTOR = 'button, a, input, textarea, select, [role="button"]';
 /*
  * The colours the geometry itself is drawn in: one per feature, plus the start,
@@ -743,50 +741,6 @@ const formatDistance = (meters: number) => {
 
 const formatCount = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`;
 
-const project = (lat: number, lon: number, zoom: number) => {
-    const scale = TILE_SIZE * (2 ** zoom);
-    const sinLat = Math.sin((lat * Math.PI) / 180);
-    return {
-        x: ((lon + 180) / 360) * scale,
-        y: (0.5 - (Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI))) * scale,
-    };
-};
-
-const unproject = (x: number, y: number, zoom: number) => {
-    const scale = TILE_SIZE * (2 ** zoom);
-    const lon = (x / scale) * 360 - 180;
-    const n = Math.PI - (2 * Math.PI * y) / scale;
-    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    return { lat, lon };
-};
-
-const getFitView = (bounds: GeoBounds, width: number, height: number, padding = 40): ViewState => {
-    const safeWidth = Math.max(1, width - (padding * 2));
-    const safeHeight = Math.max(1, height - (padding * 2));
-
-    for (let zoom = MAX_ZOOM; zoom >= MIN_ZOOM; zoom -= 1) {
-        const northWest = project(bounds.maxLat, bounds.minLon, zoom);
-        const southEast = project(bounds.minLat, bounds.maxLon, zoom);
-        const spanX = Math.abs(southEast.x - northWest.x);
-        const spanY = Math.abs(southEast.y - northWest.y);
-        if (spanX <= safeWidth && spanY <= safeHeight) {
-            const centerPx = {
-                x: (northWest.x + southEast.x) / 2,
-                y: (northWest.y + southEast.y) / 2,
-            };
-            const center = unproject(centerPx.x, centerPx.y, zoom);
-            return { centerLat: center.lat, centerLon: center.lon, zoom };
-        }
-    }
-
-    const centerPx = {
-        x: (project(bounds.maxLat, bounds.minLon, MIN_ZOOM).x + project(bounds.minLat, bounds.maxLon, MIN_ZOOM).x) / 2,
-        y: (project(bounds.maxLat, bounds.minLon, MIN_ZOOM).y + project(bounds.minLat, bounds.maxLon, MIN_ZOOM).y) / 2,
-    };
-    const center = unproject(centerPx.x, centerPx.y, MIN_ZOOM);
-    return { centerLat: center.lat, centerLon: center.lon, zoom: MIN_ZOOM };
-};
-
 const buildOpenStreetMapPageUrl = (lat: number, lon: number, zoom: number) =>
     `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
 
@@ -1256,29 +1210,17 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             x: centerPx.x - (width / (2 * zoomScale)),
             y: centerPx.y - (height / (2 * zoomScale)),
         };
-        const tileStartX = Math.floor(topLeft.x / TILE_SIZE);
-        const tileEndX = Math.floor((topLeft.x + (width / zoomScale)) / TILE_SIZE);
-        const tileStartY = Math.floor(topLeft.y / TILE_SIZE);
-        const tileEndY = Math.floor((topLeft.y + (height / zoomScale)) / TILE_SIZE);
-        const tileCount = 2 ** tileZoom;
         const displayTileSize = TILE_SIZE * zoomScale;
-        const tiles: Array<{ x: number; y: number; key: string; src: string; left: number; top: number }> = [];
-
-        for (let tileX = tileStartX; tileX <= tileEndX; tileX += 1) {
-            const wrappedX = ((tileX % tileCount) + tileCount) % tileCount;
-            for (let tileY = tileStartY; tileY <= tileEndY; tileY += 1) {
-                if (tileY < 0 || tileY >= tileCount) continue;
-                if (!tileTemplate) continue;
-                tiles.push({
-                    x: tileX,
-                    y: tileY,
-                    key: `${tileZoom}:${tileX}:${tileY}`,
-                    src: formatTileUrl(tileTemplate, { z: tileZoom, x: wrappedX, y: tileY }),
-                    left: ((tileX * TILE_SIZE) - topLeft.x) * zoomScale,
-                    top: ((tileY * TILE_SIZE) - topLeft.y) * zoomScale,
-                });
-            }
-        }
+        const tiles = tileTemplate
+            ? visibleTiles(topLeft, width, height, zoomScale, tileZoom).map(tile => ({
+                x: tile.x,
+                y: tile.y,
+                key: `${tileZoom}:${tile.x}:${tile.y}`,
+                src: formatTileUrl(tileTemplate, { z: tileZoom, x: tile.wrappedX, y: tile.y }),
+                left: ((tile.x * TILE_SIZE) - topLeft.x) * zoomScale,
+                top: ((tile.y * TILE_SIZE) - topLeft.y) * zoomScale,
+            }))
+            : [];
 
         const pointToScreen = (point: GeoPoint) => {
             const projected = project(point.lat, point.lon, tileZoom);
