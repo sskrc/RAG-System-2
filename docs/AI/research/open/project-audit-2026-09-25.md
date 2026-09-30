@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75 を直した。段 17 の PA-264・PA-192・PA-191 を直した。段 15 の PA-293 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75 を直した。段 17 の PA-264・PA-192・PA-191・PA-268 を直した。段 15 の PA-293 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -32,7 +32,7 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 15 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
 | medium | 68 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 78 | 小さな不具合 |
+| low | 77 | 小さな不具合 |
 
 severity の基準:
 
@@ -724,7 +724,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (78 件)
+## low (77 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -768,7 +768,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-265 | [AudioAnalysisPlayer.tsx:339](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx#L339) | 音声プレビューの可視化と歌声プレビューのピアノロールは、一時停止中もずっと毎フレーム描画し続ける |
 | PA-266 | [VocaloidPreview.tsx:424](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/VocaloidPreview.tsx#L424) | 歌声プレビューは読み込みに失敗してもエラーを出さず空のプレイヤーを出す。world.js の読み込みに一度失敗すると、以後は永久にスピナーのまま 50 ms ごとのポーリングが残る — **再検証**: world.js の読み込みに失敗した後の 50ms ポーリングは、アンマウントしても止まらない。 |
 | PA-267 | [XcfPreview.tsx:198](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Image/XcfPreview.tsx#L198) | XCF でファイル上は非表示のレイヤーを目のアイコンで表示に切り替えても描かれない |
-| PA-268 | [LatexPreview.tsx:35](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/LatexPreview.tsx#L35) | LaTeX プレビューが数式の中の \\ まで改行に置き換えるため、行列・align・cases が 1 行に潰れて誤った式になる |
 | PA-269 | [TextEditor.tsx:261](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx#L261) | 1 行目にカンマがあるだけで CSV とみなすため、JSON 配列・YAML・ソースコードのプレビューが CSV 表になり、編集のたびに全行を正規表現で分割する |
 | PA-270 | [Registry.tsx:762](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Registry.tsx#L762) | Unity の .meta (YAML テキスト) が TensorFlow の .meta としてレジストリの Netron ビューアに回され、テキストでも Unity 構造ビューでも見られない |
 | PA-271 | [BinaryPreview.tsx:156](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Code/BinaryPreview.tsx#L156) | 64bit PE の逆アセンブルでアドレスを 32bit に切り詰めて表示する (0x140001000 が 0x40001000 になる) — **再検証**: `>>> 0` を外すだけでは直らない。@alexaltea/capstone-js 3.0.5 自体が上位 32bit を 0 固定で cs_disasm に渡している (capstone-wrapper.js:523)。 |

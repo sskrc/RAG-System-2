@@ -47,3 +47,17 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 - vitest `gcode/__tests__/parseGCode.test.ts` 5 件: 5 層 × 30 回のホップが 5 レイヤー (Z は 0.2〜1.0) / vase モードで `;LAYER:` が 3 つなら 3 レイヤー、パージは最初のレイヤーに入る / PrusaSlicer と Simplify3D の印が効き、Cura の `;LAYER_COUNT:` は印にならない / 調査の形 (200 層 × 30 回、約 33 万行) が 200 レイヤーで 5 秒未満 (実際は数十 ms) / `X-` で頂点が NaN にならない。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、50 層 × 10 回のホップを持つ G-code (コメント無し) を開いた。「レイヤー 50 / 50」と出て、スライダーを 20 に動かすと下の 20 層だけが描かれた。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-268 (low): LaTeX のプレビューが数式の中の `\\` まで改行にして、行列・align・cases を 1 行に潰す
+
+プレビューは本文の `\\` と `\newline` を全部改行に置き換えてから KaTeX の auto-render に渡していた。数式の中の `\\` は行の区切りなので、align・cases・pmatrix などが 1 行の誤った式になった。数式の中にも `\textbf` などの本文向けの置き換えが効いていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 変換を純粋な関数 `latexToHtml` に移し、コメントを消した直後に数式の区間 (`$`・`$$`・`\(`・`\[`・数式の環境) を `@@MATH_n@@` に退避する。`\\` の置き換えと本文向けの置き換えの後に、HTML のエスケープだけをして戻す (表のセルの中の数式も戻る)。`\$` や `\\[2pt]` は区切りとみなさない | `Viewers/Code/latexToHtml.ts` (新規)、`LatexPreview.tsx` |
+| auto-render の区切りと退避する区切りを 1 つの表 `LATEX_MATH_DELIMITERS` にした。KaTeX が組める `equation*`・`align*`・`gather*`・`alignat`・`alignat*` を足した (前は星付きの環境を組まなかった) | 同上 |
+
+### 確認
+
+- vitest `Code/__tests__/latexToHtml.test.ts` (6 件): 本文の `\\` は改行になり、align・cases・pmatrix の `\\` はそのまま残る / 数式の中の `\textbf` は置き換えない / 表のセルの中の数式が戻る / 区切りの種類ごとの退避、閉じていない `$` はテキストのまま / `\$` と `\\[2pt]` は数式ではない / コメントの中の `$` は区切りにならない。eslint・tsc (該当ファイル) はエラー 0 件。
+- KaTeX での実際の組版は画面では見ていない (auto-render に渡る文字列が数式の `\\` を保つことをテストで見た)。
