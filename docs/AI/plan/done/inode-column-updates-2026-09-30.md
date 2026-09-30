@@ -1,7 +1,7 @@
 # inode の列ごとの更新 (PA-86) の方針 (2026-09-30)
 
 調査: [project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md) の PA-86。
-元の計画: [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) の段 12 (規模 L なので、「決めること」のとおりここに切り出した。結果は元の計画の PA-86 の行に書く)。
+元の計画: [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) の段 12 (規模 L なので、「決めること」のとおりここに切り出した。結果は元の計画の PA-86 の行に書く)。
 
 ## 何を直すか
 
@@ -22,4 +22,8 @@ inode を変える手段が `save_inode(完全な Inode)` だけで、全部の�
 | 2 | VFS: `update_content_metadata`・chmod・chown・utimens・setattr の ctime / crtime・link・xattr (system.acl と user.*) | ✅ |
 | 3 | API とバックエンド: `apply_acl_update`・回転 (`rotate_image_file`)・WebDAV の PROPPATCH・object の `replace_blob` / `materialize`・trait の既定の `replace_file_contents` | ✅ |
 | 4 | `save_inode` の残りの呼び出しを許した一覧と突き合わせるテスト | ✅ |
-| 5 | PA-129: 開いたままのハンドルの大きさを 1 秒ごとに行に書く (段 1 の列の更新があるので、別のスレッドから書いてもほかの列を巻き戻さない) | ⬜ |
+| 5 | PA-129: 開いたままのハンドルの大きさを 1 秒ごとに行に書く (段 1 の列の更新があるので、別のスレッドから書いてもほかの列を巻き戻さない) | ✅ |
+
+## 結果 (2026-09-30)
+
+全部の段を入れた。記録は [project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md) の PA-86 と PA-129。段 5 の 1 秒ごとの書き込みは、0.5 秒ごとに見て、最後に行へ書いてから 1 秒たったハンドルの大きさを書く。ハンドルの大きさを行へ書く 3 か所 (FUSE の書き込みの途中、release、この見回り) は 1 つのロックで順に書くので、古い大きさが新しい大きさの後に書かれることはない。

@@ -619,8 +619,10 @@ impl VirtualFS {
             };
             drop(file); // Close the handle before anything looks at the file.
 
-            // Size reached by throttled writes (see VirtualFS::write).
+            // Size reached by throttled writes (see VirtualFS::write), after
+            // any idle-size write of an older one (PA-129).
             if let Some(size) = pending_size {
+                let _serial = self.size_writes.lock();
                 if let Err(err) = self.update_content_metadata(ino, Some(size)) {
                     self.log_error(
                         ino,

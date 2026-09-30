@@ -108,7 +108,7 @@ FUSE の flush は fd を閉じるたびに (読み取り専用のハンドル�
 
 ## PA-86 (medium・L) 段 1・2: inode を列ごとに変える `update_inode` と、VFS の書き手
 
-inode を変える手段が `save_inode(完全な Inode)` だけで、全部の列を渡された値で上書きしていた。呼び出し側は reader で読んでから書き換えて書くので、その間に別の書き手がコミットした変更 (ACL の取り消し・大きさ・mode・所有者・xattr) は、古いコピーで巻き戻った。規模が L なので方針は [inode-column-updates-2026-09-30.md](../plan/open/inode-column-updates-2026-09-30.md) に切り出した。
+inode を変える手段が `save_inode(完全な Inode)` だけで、全部の列を渡された値で上書きしていた。呼び出し側は reader で読んでから書き換えて書くので、その間に別の書き手がコミットした変更 (ACL の取り消し・大きさ・mode・所有者・xattr) は、古いコピーで巻き戻った。規模が L なので方針は [inode-column-updates-2026-09-30.md](../plan/done/inode-column-updates-2026-09-30.md) に切り出した。
 
 | 何を変えたか | どこ |
 | --- | --- |
@@ -134,3 +134,20 @@ inode を変える手段が `save_inode(完全な Inode)` だけで、全部の�
 ### 確認
 
 - `cargo test --lib` 710 件 (足したもの: `save_inode` の呼び出しの検査、テストの項目だけを飛ばすことの検査)。既存の ACL の再帰・回転・PROPPATCH・置き換えのテストはそのまま通る。clippy 0 件。
+
+## PA-129 (low): 書き込んだあと開いたまま止まったハンドルの大きさが、close まで inode の行に入らない
+
+FUSE の書き込みは大きさをハンドルに持ち、行へは 1 秒に 1 回、次の書き込みのときにしか書かない (stat・lookup・flush・release では必ず書く)。書いた後に開いたまま止まると、行の大きさは閉じるまで古いままで、行を読む Web の一覧だけが古い大きさを出し続けた。remaining.md の「最大 1 秒遅れる」は不正確だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 別のスレッド (`fuse-idle-sizes`) が 0.5 秒ごとに開いているハンドルを見て、最後に行へ書いてから 1 秒たったハンドルの大きさを書く (`flush_idle_sizes`)。書くのは大きさと時刻の列だけ (PA-86 の `update_inode`) なので、別のスレッドから書いても chmod や ACL を巻き戻さない。ファイルシステムが無くなるとスレッドも終わる | `vfs/def.rs` |
+| ハンドルの大きさを行へ書く 3 か所 (書き込みの途中の `flush_handle_size`、release、この見回り) は 1 つのロック (`size_writes`) で順に書く。見回りが読んだ古い大きさが、release の書いた新しい大きさの後に入ることはない | `vfs/def.rs`、`vfs/file.rs` |
+| remaining.md の「仕様として確定した制限」の記述を、今の動きに直した | `research/open/remaining.md` |
+
+PA-86 はこれで全部の段が入った ([inode-column-updates-2026-09-30.md](../plan/done/inode-column-updates-2026-09-30.md) は done へ移した)。
+
+### 確認
+
+- `cargo test --lib` 711 件 (足したもの 1 件: 2 秒前に書いて止まったハンドルの大きさは見回りで行に入り、ハンドルの保留は消える / たった今書いたハンドルは次の回)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_s12/growing.bin` を開いたまま 251,000 バイト書いて止めると、Web の一覧 (`/api/fs/metadata/{ino}/children`) は 1.5 秒後に 251,000 を出した (前は閉じるまで 0)。フォルダは消した。

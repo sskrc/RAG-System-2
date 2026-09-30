@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 134 件 (critical 0 / high 12 / medium 60 / low 62)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 132 件 (critical 0 / high 12 / medium 59 / low 61)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -62,7 +62,7 @@
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ✅ 2026-09-30 |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | 🔶 共通部品・PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 済み (残りは PA-203) |
-| 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | 🔶 PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128 済み |
+| 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ✅ 2026-09-30 |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
 | 14 | AI チャット | 15 | ⬜ |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-293 済み |
@@ -296,8 +296,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-72** (medium・M) RoutingMetadataStore の list_* で、引数をローカルに、戻り値を大域に変換する。複数バックエンドのテストを足す。 **→ 2026-09-30**: そのとおり。`list_file_inos_after` は大域の ino の順にバックエンドをまたいで続きと上限を扱い、`list_rag_stale_inos` は全部のバックエンドから、`list_descendant_files` は ino とパス (マウントの位置を前に付ける) を大域にして返す。2 つのバックエンドのテストを足した ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [x] ✅ **PA-70** (medium・S) FUSE の flush から sync_all を外す (耐久性は fsync と段 8 の PA-77 で担保する)。 **→ 2026-09-30**: そのとおり。`BackendFile::flush_on_close` (既定は何もしない) を足し、FUSE の flush はサイズの記録とそれだけにした。Google Drive のハンドルはそこでアップロードする (閉じたときに届き、失敗は close(2) が返す) ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [x] ✅ **PA-128** (low・S) インラインのまま開いた読み取りハンドルは、実体化されたら実ファイルを開き直して読む。 **→ 2026-09-30**: そのとおり (読み取りで inode がもうインラインでなければ、そのハンドルに実ファイルを開いて付け、以後は普通のハンドルとして読む) ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
-- [ ] **PA-129** (low・S) 開いたままのハンドルの大きさを、周期タイマで行に書く (または、文書の記述を「FUSE の stat か close まで」に直す)。
-- [ ] **PA-86** (medium・L) MetadataStore に列ごとの更新 (set_content_meta / set_acl / set_mode / set_owner / set_xattr / set_times) を足し、update_content_metadata・replace_file_contents・apply_acl_update・xattr 系から移す。save_inode は新規作成の専用にしていく (呼び出しは 66 か所)。 **→ 2026-09-30**: 規模 L なので [inode-column-updates-2026-09-30.md](inode-column-updates-2026-09-30.md) に切り出した (段 1・2 済み)。 (段 3・4 済み)
+- [x] ✅ **PA-129** (low・S) 開いたままのハンドルの大きさを、周期タイマで行に書く (または、文書の記述を「FUSE の stat か close まで」に直す)。 **→ 2026-09-30**: 周期のほう。0.5 秒ごとの見回りが、1 秒以上書いていない開いたハンドルの大きさを `update_inode` (大きさと時刻だけ) で書く。行へ大きさを書く 3 か所は 1 つのロックで順に書く。dev で、開いたまま止めたハンドルの大きさが 1.5 秒で一覧に出た ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
+- [x] ✅ **PA-86** (medium・L) MetadataStore に列ごとの更新 (set_content_meta / set_acl / set_mode / set_owner / set_xattr / set_times) を足し、update_content_metadata・replace_file_contents・apply_acl_update・xattr 系から移す。save_inode は新規作成の専用にしていく (呼び出しは 66 か所)。 **→ 2026-09-30**: 規模 L なので [inode-column-updates-2026-09-30.md](../done/inode-column-updates-2026-09-30.md) に切り出した。 **→ 2026-09-30**: 6 つの関数ではなく、変える列だけを持つ `InodeUpdate` を 1 つのトランザクションで当てる `update_inode` にした。VFS (書き込みの記録・chmod・chown・utimens・setattr・link・xattr) と API とバックエンド (ACL の更新・回転・PROPPATCH・中身の置き換え・実体化) を移し、`save_inode` は作る所 (と WebDAV の COPY) だけに残して、ソースを読むテストで増やさない ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 
 ## 段 13. 写真の検索と索引 (バックエンド)
 

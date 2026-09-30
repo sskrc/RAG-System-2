@@ -22,6 +22,8 @@ use fuser::FileAttr;
 /// and whenever an attribute read for the inode needs it. Without this a
 /// 100 MB copy issued ~800 `UPDATE inodes` (one per 128 KiB chunk).
 pub const WRITE_METADATA_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+/// How often the sizes of open handles that stopped writing are written.
+const IDLE_SIZE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Bounded queue between the FUSE dispatch thread and the audit writer
 /// thread. When it is full the entry is dropped (and counted) rather than
@@ -88,7 +90,11 @@ pub struct OpenedDir {
 pub struct VirtualFS {
     pub metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
     pub metadata_path: PathBuf,
-    pub open_files: Mutex<HashMap<u64, OpenedFile>>, // Key: fh
+    pub open_files: Arc<Mutex<HashMap<u64, OpenedFile>>>, // Key: fh
+    /// Held around every write of a handle's pending size to the inode row
+    /// (here, at release, and by the idle-size thread), so an older size is
+    /// never written after a newer one (PA-129).
+    pub(super) size_writes: Arc<Mutex<()>>,
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
     /// Inodes whose last name is gone while a handle still holds them: kept
     /// until that handle's `release` (see `remove_unnamed_inode`).
@@ -121,10 +127,31 @@ impl VirtualFS {
             .spawn(move || Self::run_audit_writer(audit_metadata, audit_rx))
             .expect("failed to spawn the FUSE audit thread");
 
+        let open_files = Arc::new(Mutex::new(HashMap::new()));
+        let size_writes = Arc::new(Mutex::new(()));
+        {
+            let open_files = Arc::downgrade(&open_files);
+            let size_writes = size_writes.clone();
+            let metadata = metadata.clone();
+            std::thread::Builder::new()
+                .name("fuse-idle-sizes".into())
+                .spawn(move || {
+                    // Ends with the filesystem (the last strong reference).
+                    while let Some(open_files) = {
+                        std::thread::sleep(IDLE_SIZE_CHECK_INTERVAL);
+                        open_files.upgrade()
+                    } {
+                        Self::flush_idle_sizes(&open_files, &size_writes, &*metadata);
+                    }
+                })
+                .expect("failed to spawn the FUSE idle-size thread");
+        }
+
         Self {
             metadata,
             metadata_path,
-            open_files: Mutex::new(HashMap::new()),
+            open_files,
+            size_writes,
             open_dirs: Mutex::new(HashMap::new()),
             orphans: Mutex::new(std::collections::HashSet::new()),
             next_fh: 1,
@@ -228,10 +255,44 @@ impl VirtualFS {
         let _ = self.event_tx.send(event);
     }
 
+    /// Writes the size reached by handles that wrote and then went quiet.
+    /// The FUSE side writes it only on the next write, a stat or the close,
+    /// so the Web listing, which reads the row, showed the old size for as
+    /// long as a writer held the file open without writing (PA-129). Only
+    /// the size and times are written (PA-86), so nothing else a writer
+    /// changed meanwhile is undone from this thread.
+    pub(crate) fn flush_idle_sizes(
+        open_files: &Mutex<HashMap<u64, OpenedFile>>,
+        size_writes: &Mutex<()>,
+        metadata: &dyn MetadataStore,
+    ) {
+        let _serial = size_writes.lock();
+        let due: Vec<(u64, u64, u64)> = open_files
+            .lock()
+            .iter()
+            .filter(|(_, opened)| opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL)
+            .filter_map(|(fh, opened)| opened.pending_size.map(|size| (*fh, opened.ino, size)))
+            .collect();
+        for (fh, ino, size) in due {
+            let update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
+            if metadata.update_inode(ino, &update).is_err() {
+                continue;
+            }
+            if let Some(opened) = open_files.lock().get_mut(&fh) {
+                // A write since then keeps its larger size pending.
+                if opened.pending_size == Some(size) {
+                    opened.pending_size = None;
+                }
+                opened.last_meta_flush = Instant::now();
+            }
+        }
+    }
+
     /// Persist the size reached by writes on `fh` (see
     /// `WRITE_METADATA_FLUSH_INTERVAL`). `force` bypasses the interval.
     /// Returns the size now recorded, if a flush happened.
     pub fn flush_handle_size(&self, fh: u64, force: bool) -> Result<Option<u64>, i32> {
+        let _serial = self.size_writes.lock();
         let (ino, size) = {
             let mut open_files = self.open_files.lock();
             let Some(opened) = open_files.get_mut(&fh) else {
@@ -1234,6 +1295,36 @@ mod tests {
         assert_eq!(vfs.handle_inline_pattern(99, 11), None);
         // ... including for an inode that does not exist at all.
         assert_eq!(vfs.handle_inline_pattern(99, 4242), None);
+    }
+
+    /// PA-129: a handle that wrote and went quiet has its size written by
+    /// the idle-size pass; one that wrote just now, and one with nothing
+    /// pending, are left alone.
+    #[test]
+    fn a_quiet_writer_s_size_reaches_the_row() {
+        let (vfs, _temp) = create_test_vfs();
+        for (ino, name) in [(15, "quiet.bin"), (16, "busy.bin")] {
+            let file = VirtualFS::new_inode(
+                ino, name.to_string(), None, FileKind::File, ROOT_INODE,
+                0, 0, 1000, 1000, 0o644, 0, None,
+                crate::common::inode::StorageMode::Object,
+            );
+            vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, name).unwrap();
+        }
+        let handle = |ino: u64, pending: u64, age: Duration| {
+            let mut opened = OpenedFile::new(ino, Box::new(crate::storage::backend::NullFile), true, None);
+            opened.pending_size = Some(pending);
+            opened.last_meta_flush = Instant::now() - age;
+            opened
+        };
+        vfs.open_files.lock().insert(1, handle(15, 123, Duration::from_secs(2)));
+        vfs.open_files.lock().insert(2, handle(16, 456, Duration::ZERO));
+
+        VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &*vfs.metadata);
+        assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().size, 123);
+        assert_eq!(vfs.open_files.lock()[&1].pending_size, None);
+        assert_eq!(vfs.metadata.get_inode(16).unwrap().unwrap().size, 0, "written just now: next pass");
+        assert_eq!(vfs.open_files.lock()[&2].pending_size, Some(456));
     }
 
     /// PA-86: the attribute writes change their own columns and leave the
