@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import type { Psd, Layer } from 'ag-psd';
+import type { Psd } from 'ag-psd';
 import { readPsd } from 'ag-psd';
 import { apiClient } from '../../../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,22 +8,12 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
+import { buildPsdLayerTree, composePsd, type PsdLayerNode as LayerNode } from './psdComposite';
 
 interface PsdPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-}
-
-interface LayerNode extends Layer {
-    id: number;
-    children?: LayerNode[];
-    isForceVisible?: boolean;
-    isRadio?: boolean;
-    clippingLayers?: LayerNode[];
-    parent?: LayerNode;
-    stateHash?: string;
-    buffer?: HTMLCanvasElement;
 }
 
 export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
@@ -45,12 +35,11 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     const [loadProgress, setLoadProgress] = useState(0);
     const [psdToolCompliant, setPsdToolCompliant] = useState(true);
     const [showTooltip, setShowTooltip] = useState(false);
-    const clippingLayerBufferCacheRef = useRef<Map<number, HTMLCanvasElement>>(new Map());
-    const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    // One canvas per nesting depth of clipping groups, reused across renders.
+    const groupCanvasesRef = useRef<HTMLCanvasElement[]>([]);
 
     const clearRenderBuffers = useCallback(() => {
-        clippingLayerBufferCacheRef.current.clear();
-        scratchCanvasRef.current = null;
+        groupCanvasesRef.current = [];
     }, []);
 
     useEffect(() => {
@@ -78,44 +67,9 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                 setPsdData(psd);
                 clearRenderBuffers();
 
-                // レイヤーツリーの構築
+                // レイヤーツリーの構築 (下から上。クリッピングは直下のレイヤーに付ける)
                 let seqId = 0;
-                const buildTree = (layers: Layer[], parent?: LayerNode): LayerNode[] => {
-                    const result: LayerNode[] = [];
-                    let currentClippingTarget: LayerNode | null = null;
-
-                    for (let i = layers.length - 1; i >= 0; i--) {
-                        const l = layers[i];
-                        const name = l.name || '';
-                        const id = seqId++;
-
-                        const node: LayerNode = {
-                            ...l,
-                            id,
-                            parent,
-                            children: undefined,
-                            isForceVisible: name.startsWith('!'),
-                            isRadio: name.startsWith('*'),
-                            clippingLayers: []
-                        };
-
-                        if (l.children) {
-                            node.children = buildTree(l.children, node);
-                        }
-
-                        if (l.clipping) {
-                            if (currentClippingTarget) {
-                                currentClippingTarget.clippingLayers?.push(node);
-                            }
-                        } else {
-                            currentClippingTarget = node;
-                            result.push(node);
-                        }
-                    }
-                    return result.reverse(); // 表示順に合わせる（下から上）
-                };
-
-                const tree = buildTree(psd.children || []);
+                const tree = buildPsdLayerTree(psd.children || [], () => seqId++);
                 setLayerTree(tree);
 
                 // 初期表示状態の計算 (表示中のレイヤーがあるフォルダを展開)
@@ -169,31 +123,13 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
         }
     }, [psdData]);
 
-    const getScratchCanvas = useCallback((width: number, height: number): HTMLCanvasElement => {
-        const scratch = scratchCanvasRef.current ?? document.createElement('canvas');
-        if (scratch.width !== width) scratch.width = width;
-        if (scratch.height !== height) scratch.height = height;
-        scratchCanvasRef.current = scratch;
-        return scratch;
-    }, []);
-
-    const getClippingLayerBuffer = useCallback((node: LayerNode, width: number, height: number): HTMLCanvasElement | null => {
-        if (!node.canvas) return null;
-
-        const cached = clippingLayerBufferCacheRef.current.get(node.id);
-        if (cached && cached.width === width && cached.height === height) {
-            return cached;
-        }
-
-        const buffer = document.createElement('canvas');
-        buffer.width = width;
-        buffer.height = height;
-        const bctx = buffer.getContext('2d');
-        if (!bctx) return null;
-        bctx.clearRect(0, 0, width, height);
-        bctx.drawImage(node.canvas, node.left || 0, node.top || 0);
-        clippingLayerBufferCacheRef.current.set(node.id, buffer);
-        return buffer;
+    const getGroupCanvas = useCallback((depth: number, width: number, height: number): HTMLCanvasElement => {
+        const pool = groupCanvasesRef.current;
+        const canvas = pool[depth] ?? document.createElement('canvas');
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        pool[depth] = canvas;
+        return canvas;
     }, []);
 
     // レンダリングロジック
@@ -207,48 +143,12 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
         canvas.width = psdData.width;
         canvas.height = psdData.height;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        const scratchCanvas = getScratchCanvas(canvas.width, canvas.height);
-        const scratchCtx = scratchCanvas.getContext('2d');
-        if (!scratchCtx) return;
-
-        // レイヤーを再帰的に描画
-        const renderAll = (nodes: LayerNode[]) => {
-            nodes.forEach(node => {
-                if (node.hidden) return;
-
-                if (node.canvas) {
-                    ctx.save();
-                    ctx.globalAlpha = (node.opacity ?? 1);
-                    ctx.drawImage(node.canvas, node.left || 0, node.top || 0);
-                    ctx.restore();
-                }
-
-                if (node.clippingLayers) {
-                    node.clippingLayers.forEach(clip => {
-                        if (clip.hidden || !clip.canvas) return;
-                        ctx.save();
-                        // Reuse a single scratch + per-layer buffer to reduce GC pressure.
-                        scratchCtx.clearRect(0, 0, canvas.width, canvas.height);
-                        const clipBuffer = getClippingLayerBuffer(clip, canvas.width, canvas.height);
-                        if (!clipBuffer) {
-                            ctx.restore();
-                            return;
-                        }
-                        scratchCtx.drawImage(clipBuffer, 0, 0);
-                        ctx.globalCompositeOperation = 'source-atop';
-                        ctx.drawImage(scratchCanvas, 0, 0);
-                        ctx.restore();
-                    });
-                }
-
-                if (node.children) {
-                    renderAll(node.children);
-                }
-            });
-        };
-
-        renderAll(layerTree);
-    }, [psdData, layerTree, getScratchCanvas, getClippingLayerBuffer]);
+        composePsd(ctx, layerTree, {
+            width: canvas.width,
+            height: canvas.height,
+            groupCanvas: depth => getGroupCanvas(depth, canvas.width, canvas.height),
+        });
+    }, [psdData, layerTree, getGroupCanvas]);
 
     useEffect(() => {
         renderPsd();
