@@ -7,6 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -14,100 +15,6 @@ interface GCodeViewerProps {
     compact?: boolean;
     shareToken?: string;
     shareSubPath?: string;
-}
-
-interface GCodeLayer {
-    z: number;
-    extrusion: THREE.Vector3[]; // pairs of points for extrusion lines
-    travel: THREE.Vector3[];    // pairs of points for travel lines
-}
-
-function parseGCode(text: string): { layers: GCodeLayer[]; bounds: { min: THREE.Vector3; max: THREE.Vector3 } } {
-    const lines = text.split('\n');
-    const layers: GCodeLayer[] = [];
-    let currentLayer: GCodeLayer | null = null;
-
-    let x = 0, y = 0, z = 0, e = 0;
-    let prevX = 0, prevY = 0, prevZ = 0, prevE = 0;
-    let absoluteExtrusion = true;
-    let lastZ = -999;
-
-    const bounds = {
-        min: new THREE.Vector3(Infinity, Infinity, Infinity),
-        max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
-    };
-
-    for (const rawLine of lines) {
-        const line = rawLine.split(';')[0].trim();
-        if (!line) continue;
-
-        // Check for relative/absolute extrusion
-        if (line === 'M82') { absoluteExtrusion = true; continue; }
-        if (line === 'M83') { absoluteExtrusion = false; continue; }
-        // Reset E
-        if (line.startsWith('G92')) {
-            const eMatch = line.match(/E([-\d.]+)/i);
-            if (eMatch) e = parseFloat(eMatch[1]);
-            continue;
-        }
-
-        if (!line.startsWith('G0') && !line.startsWith('G1')) continue;
-
-        // Parse parameters
-        const xMatch = line.match(/X([-\d.]+)/i);
-        const yMatch = line.match(/Y([-\d.]+)/i);
-        const zMatch = line.match(/Z([-\d.]+)/i);
-        const eMatch = line.match(/E([-\d.]+)/i);
-
-        prevX = x; prevY = y; prevZ = z; prevE = e;
-
-        if (xMatch) x = parseFloat(xMatch[1]);
-        if (yMatch) y = parseFloat(yMatch[1]);
-        if (zMatch) z = parseFloat(zMatch[1]);
-        if (eMatch) {
-            if (absoluteExtrusion) {
-                e = parseFloat(eMatch[1]);
-            } else {
-                e = prevE + parseFloat(eMatch[1]);
-            }
-        }
-
-        // New layer detection on Z change
-        if (z !== lastZ) {
-            currentLayer = { z, extrusion: [], travel: [] };
-            layers.push(currentLayer);
-            lastZ = z;
-        }
-
-        if (!currentLayer) continue;
-
-        // Only track XY moves (skip pure Z moves)
-        if (!xMatch && !yMatch) continue;
-
-        const isExtruding = eMatch ? (e > prevE + 0.0001) : false;
-
-        if (isExtruding) {
-            currentLayer.extrusion.push(
-                new THREE.Vector3(prevX, prevZ, prevY),
-                new THREE.Vector3(x, z, y)
-            );
-        } else {
-            currentLayer.travel.push(
-                new THREE.Vector3(prevX, prevZ, prevY),
-                new THREE.Vector3(x, z, y)
-            );
-        }
-
-        // Update bounds
-        bounds.min.x = Math.min(bounds.min.x, x);
-        bounds.min.y = Math.min(bounds.min.y, z);
-        bounds.min.z = Math.min(bounds.min.z, y);
-        bounds.max.x = Math.max(bounds.max.x, x);
-        bounds.max.y = Math.max(bounds.max.y, z);
-        bounds.max.z = Math.max(bounds.max.z, y);
-    }
-
-    return { layers, bounds };
 }
 
 const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath }) => {
@@ -118,8 +25,11 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     const controlsRef = useRef<OrbitControls | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
     const frameRef = useRef<number>(0);
-    const layerMeshesRef = useRef<THREE.LineSegments[]>([]);
-    const travelMeshesRef = useRef<THREE.LineSegments[]>([]);
+    // One LineSegments per move type for the whole print; the layer slider
+    // only moves their draw ranges (PA-191).
+    const extrusionLinesRef = useRef<THREE.LineSegments | null>(null);
+    const travelLinesRef = useRef<THREE.LineSegments | null>(null);
+    const layersRef = useRef<GCodeLayer[]>([]);
     const showTravelRef = useRef(false);
 
     const [loading, setLoading] = useState(true);
@@ -129,12 +39,14 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     const [showTravel, setShowTravel] = useState(false);
 
     const applyVisibility = useCallback((maxLayer: number, travel: boolean) => {
-        layerMeshesRef.current.forEach((mesh, i) => {
-            mesh.visible = i <= maxLayer;
-        });
-        travelMeshesRef.current.forEach((mesh, i) => {
-            mesh.visible = travel && i <= maxLayer;
-        });
+        const layer = layersRef.current[Math.min(maxLayer, layersRef.current.length - 1)];
+        if (!layer) return;
+        extrusionLinesRef.current?.geometry.setDrawRange(0, layer.extrusionEnd);
+        const travelLines = travelLinesRef.current;
+        if (travelLines) {
+            travelLines.geometry.setDrawRange(0, layer.travelEnd);
+            travelLines.visible = travel;
+        }
     }, []);
 
     useEffect(() => {
@@ -143,8 +55,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         let cancelled = false;
 
         // Reset refs for clean state (handles React Strict Mode double-mount)
-        layerMeshesRef.current = [];
-        travelMeshesRef.current = [];
+        extrusionLinesRef.current = null;
+        travelLinesRef.current = null;
+        layersRef.current = [];
 
         const scene = new THREE.Scene();
         // The same neutral floor `.vw-stage` paints behind the canvas, so the
@@ -192,8 +105,8 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
             .then(text => {
                 if (cancelled) return;
 
-                const { layers, bounds } = parseGCode(text);
-                if (layers.length === 0) {
+                const { extrusion, travel, layers, bounds } = parseGCode(text);
+                if (layers.length === 0 || !bounds) {
                     setError(t('preview.specialized.gcodeNoLayers'));
                     setLoading(false);
                     return;
@@ -212,83 +125,67 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     new THREE.Color(0xef4444), // red
                 ];
 
-                const getLayerColor = (index: number, total: number): THREE.Color => {
-                    if (total <= 1) return colorStops[0];
+                const layerColor = new THREE.Color();
+                const setLayerColor = (index: number, total: number) => {
+                    if (total <= 1) return layerColor.copy(colorStops[0]);
                     const ratio = index / (total - 1);
                     const segment = ratio * (colorStops.length - 1);
                     const i = Math.floor(segment);
                     const f = segment - i;
                     const c1 = colorStops[Math.min(i, colorStops.length - 1)];
                     const c2 = colorStops[Math.min(i + 1, colorStops.length - 1)];
-                    return new THREE.Color().lerpColors(c1, c2, f);
+                    return layerColor.lerpColors(c1, c2, f);
                 };
+
+                // The layer colour goes in a vertex attribute, so every layer
+                // shares one geometry and one material.
+                const colors = new Float32Array(extrusion.length);
+                let vertex = 0;
+                layers.forEach((layer, idx) => {
+                    const c = setLayerColor(idx, layers.length);
+                    for (; vertex < layer.extrusionEnd; vertex += 1) {
+                        colors[vertex * 3] = c.r;
+                        colors[vertex * 3 + 1] = c.g;
+                        colors[vertex * 3 + 2] = c.b;
+                    }
+                });
+
+                // Center offset
+                const centerX = (bounds.min[0] + bounds.max[0]) / 2;
+                const centerZ = (bounds.min[2] + bounds.max[2]) / 2;
+
+                const extrusionGeometry = new THREE.BufferGeometry();
+                extrusionGeometry.setAttribute('position', new THREE.BufferAttribute(extrusion, 3));
+                extrusionGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                const extrusionLines = new THREE.LineSegments(
+                    extrusionGeometry,
+                    new THREE.LineBasicMaterial({ vertexColors: true }),
+                );
+                extrusionLines.position.set(-centerX, 0, -centerZ);
+                scene.add(extrusionLines);
 
                 // The second of the two move types, and drawing data for the
                 // same reason as the ramp above. Dim on purpose so the extruded
                 // shape stays the figure and the travel moves the ground.
-                const travelMaterial = new THREE.LineBasicMaterial({
+                const travelGeometry = new THREE.BufferGeometry();
+                travelGeometry.setAttribute('position', new THREE.BufferAttribute(travel, 3));
+                const travelLines = new THREE.LineSegments(travelGeometry, new THREE.LineBasicMaterial({
                     color: 0x444466,
                     transparent: true,
                     opacity: 0.3,
-                });
+                }));
+                travelLines.position.set(-centerX, 0, -centerZ);
+                travelLines.visible = false;
+                scene.add(travelLines);
 
-                // Center offset
-                const centerX = (bounds.min.x + bounds.max.x) / 2;
-                const centerZ = (bounds.min.z + bounds.max.z) / 2;
-
-                const newLayerMeshes: THREE.LineSegments[] = [];
-                const newTravelMeshes: THREE.LineSegments[] = [];
-
-                layers.forEach((layer, idx) => {
-                    // Extrusion lines
-                    if (layer.extrusion.length > 0) {
-                        const geometry = new THREE.BufferGeometry();
-                        const points = layer.extrusion.map(p =>
-                            new THREE.Vector3(p.x - centerX, p.y, p.z - centerZ)
-                        );
-                        geometry.setFromPoints(points);
-                        const material = new THREE.LineBasicMaterial({
-                            color: getLayerColor(idx, layers.length),
-                            linewidth: 1,
-                        });
-                        const lineSegments = new THREE.LineSegments(geometry, material);
-                        scene.add(lineSegments);
-                        newLayerMeshes.push(lineSegments);
-                    } else {
-                        // Empty placeholder to keep index alignment
-                        const empty = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
-                        empty.visible = false;
-                        scene.add(empty);
-                        newLayerMeshes.push(empty);
-                    }
-
-                    // Travel lines
-                    if (layer.travel.length > 0) {
-                        const geometry = new THREE.BufferGeometry();
-                        const points = layer.travel.map(p =>
-                            new THREE.Vector3(p.x - centerX, p.y, p.z - centerZ)
-                        );
-                        geometry.setFromPoints(points);
-                        const lineSegments = new THREE.LineSegments(geometry, travelMaterial);
-                        lineSegments.visible = false;
-                        scene.add(lineSegments);
-                        newTravelMeshes.push(lineSegments);
-                    } else {
-                        const empty = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
-                        empty.visible = false;
-                        scene.add(empty);
-                        newTravelMeshes.push(empty);
-                    }
-                });
-
-                // Assign refs atomically
-                layerMeshesRef.current = newLayerMeshes;
-                travelMeshesRef.current = newTravelMeshes;
+                extrusionLinesRef.current = extrusionLines;
+                travelLinesRef.current = travelLines;
+                layersRef.current = layers;
 
                 // Camera position
-                const sizeX = bounds.max.x - bounds.min.x;
-                const sizeY = bounds.max.y - bounds.min.y;
-                const sizeZ = bounds.max.z - bounds.min.z;
+                const sizeX = bounds.max[0] - bounds.min[0];
+                const sizeY = bounds.max[1] - bounds.min[1];
+                const sizeZ = bounds.max[2] - bounds.min[2];
                 const maxDim = Math.max(sizeX, sizeY, sizeZ);
                 const dist = maxDim * 1.2;
                 camera.position.set(dist * 0.7, dist * 0.8, dist * 0.7);
@@ -335,10 +232,14 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
             if (container && renderer.domElement.parentNode === container) {
                 container.removeChild(renderer.domElement);
             }
-            layerMeshesRef.current.forEach(m => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
-            travelMeshesRef.current.forEach(m => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
-            layerMeshesRef.current = [];
-            travelMeshesRef.current = [];
+            for (const lines of [extrusionLinesRef.current, travelLinesRef.current]) {
+                if (!lines) continue;
+                lines.geometry.dispose();
+                (lines.material as THREE.Material).dispose();
+            }
+            extrusionLinesRef.current = null;
+            travelLinesRef.current = null;
+            layersRef.current = [];
         };
     }, [fileUuid, filename, shareSubPath, shareToken, t]);
 
