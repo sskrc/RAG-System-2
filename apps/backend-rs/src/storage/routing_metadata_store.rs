@@ -251,6 +251,25 @@ impl RoutingMetadataStore {
         Some(format!("/{}", parts.join("/")))
     }
 
+    /// The path in the combined tree of `local`, a path inside backend
+    /// `idx`: prefixed with the mount point unless it is mounted at "/".
+    fn global_path(&self, idx: usize, local: String) -> String {
+        let mount = self
+            .mount_inodes
+            .get(idx)
+            .and_then(|mount_ino| self.virtual_path(*mount_ino));
+        match mount {
+            Some(prefix) if prefix != "/" => {
+                if local == "/" {
+                    prefix
+                } else {
+                    format!("{prefix}{local}")
+                }
+            }
+            _ => local,
+        }
+    }
+
     fn backend_for(&self, ino: u64) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
         match self.get_backend_index(ino) {
             Some(i) if i < self.backends.len() => Ok(i),
@@ -423,21 +442,7 @@ impl MetadataStore for RoutingMetadataStore {
         let Some(local) = self.backends[idx].get_path(self.to_local_ino(ino))? else {
             return Ok(None);
         };
-        // Prefix with the mount point unless this backend is mounted at "/".
-        let mount = self
-            .mount_inodes
-            .get(idx)
-            .and_then(|mount_ino| self.virtual_path(*mount_ino));
-        Ok(Some(match mount {
-            Some(prefix) if prefix != "/" => {
-                if local == "/" {
-                    prefix
-                } else {
-                    format!("{prefix}{local}")
-                }
-            }
-            _ => local,
-        }))
+        Ok(Some(self.global_path(idx, local)))
     }
 
     fn is_visible_via_descendants(
@@ -882,23 +887,83 @@ impl MetadataStore for RoutingMetadataStore {
         Option<Vec<crate::common::metadata::DescendantFile>>,
         Box<dyn std::error::Error + Send + Sync>,
     > {
-        self.backends[0].list_descendant_files(dir_ino, limit)
+        if self.is_single_root() {
+            return self.backends[0].list_descendant_files(dir_ino, limit);
+        }
+        // A directory that only holds mount points has no query of its own;
+        // the callers walk the tree instead.
+        if self.is_pure_virtual(dir_ino) {
+            return Ok(None);
+        }
+        // In and out through the backend's own inos and paths: a global ino
+        // was handed to backend 0 as if it were local, and found nothing
+        // (PA-72).
+        let idx = self.backend_for(dir_ino)?;
+        let Some(files) = self.backends[idx].list_descendant_files(self.to_local_ino(dir_ino), limit)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(
+            files
+                .into_iter()
+                .map(|file| crate::common::metadata::DescendantFile {
+                    ino: self.to_global_ino(idx, file.ino),
+                    path: self.global_path(idx, file.path),
+                    ..file
+                })
+                .collect(),
+        ))
     }
 
+    /// Across the backends in global ino order (backend `i`'s inos are all
+    /// below backend `i + 1`'s), translated: the local inos of backend 0
+    /// came back as they were, and the thumbnail backfill and the RAG
+    /// reconciler looked them up in nothing (PA-72).
     fn list_file_inos_after(
         &self,
         after_ino: u64,
         limit: usize,
     ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].list_file_inos_after(after_ino, limit)
+        if self.is_single_root() {
+            return self.backends[0].list_file_inos_after(after_ino, limit);
+        }
+        // Inos below BACKEND_RANGE are the virtual tree and the mount
+        // points, never files.
+        let (start, start_after) = if after_ino < BACKEND_RANGE {
+            (0, 0)
+        } else {
+            ((after_ino / BACKEND_RANGE - 1) as usize, after_ino % BACKEND_RANGE)
+        };
+        let mut out = Vec::new();
+        for idx in start..self.backends.len() {
+            let after = if idx == start { start_after } else { 0 };
+            let page = self.backends[idx].list_file_inos_after(after, limit - out.len())?;
+            out.extend(page.into_iter().map(|local| self.to_global_ino(idx, local)));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
     }
 
+    /// From every backend, translated (PA-72).
     fn list_rag_stale_inos(
         &self,
         modified_before_ns: i64,
         limit: usize,
     ) -> Result<Vec<(u64, bool)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].list_rag_stale_inos(modified_before_ns, limit)
+        if self.is_single_root() {
+            return self.backends[0].list_rag_stale_inos(modified_before_ns, limit);
+        }
+        let mut out = Vec::new();
+        for (idx, backend) in self.backends.iter().enumerate() {
+            let page = backend.list_rag_stale_inos(modified_before_ns, limit - out.len())?;
+            out.extend(page.into_iter().map(|(local, had_state)| (self.to_global_ino(idx, local), had_state)));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     fn get_system_param(
@@ -1210,6 +1275,67 @@ mod tests {
             sqlite,
             crate::storage::Storage::empty(),
         ))
+    }
+
+    /// A file named `name` in the mount point `mount` of `store`.
+    fn create_file(store: &RoutingMetadataStore, mount: u64, name: &str) -> u64 {
+        let ino = store.next_inode_for_parent(mount).unwrap();
+        let now = SystemTime::now();
+        let inode = Inode {
+            id: ino,
+            parent_id: mount,
+            name: name.to_string(),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Default::default(),
+            file_uuid: Some(uuid::Uuid::new_v4().to_string()),
+            size: 1,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(crate::common::inode::StorageMode::Object),
+        };
+        store.create_linked_inode(Arc::new(inode), mount, name).unwrap();
+        ino
+    }
+
+    /// PA-72: with two backends, the list queries take and give global inos
+    /// (and global paths): each one they return resolves through the store.
+    #[test]
+    fn listings_across_backends_speak_global_inos() {
+        let store = RoutingMetadataStore::new(vec![("a".to_string(), backend()), ("b".to_string(), backend())]);
+        let (a, b) = (MOUNT_START_INO, MOUNT_START_INO + 1);
+        let in_a = create_file(&store, a, "one.txt");
+        let in_b = create_file(&store, b, "two.txt");
+        assert!(in_a >= BACKEND_RANGE && in_b >= 2 * BACKEND_RANGE, "{in_a} {in_b}");
+
+        let all = store.list_file_inos_after(0, 10).unwrap();
+        assert_eq!(all, vec![in_a, in_b]);
+        assert_eq!(store.list_file_inos_after(in_a, 10).unwrap(), vec![in_b]);
+        assert_eq!(store.list_file_inos_after(0, 1).unwrap(), vec![in_a], "the limit holds across backends");
+        for ino in &all {
+            assert!(store.get_inode(*ino).unwrap().is_some(), "{ino}");
+        }
+
+        let stale: Vec<u64> = store.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect();
+        assert_eq!(stale.len(), 2);
+        assert!(stale.contains(&in_a) && stale.contains(&in_b));
+
+        let below_b = store.list_descendant_files(b, 10).unwrap().unwrap();
+        assert_eq!(below_b.len(), 1);
+        assert_eq!(below_b[0].ino, in_b);
+        assert_eq!(below_b[0].path, "/b/two.txt");
+        assert_eq!(store.get_path(in_b).unwrap().as_deref(), Some("/b/two.txt"));
+        assert!(store.list_descendant_files(ROOT_INODE, 10).unwrap().is_none(), "the virtual root is walked");
     }
 
     /// PA-66: across two backends there is no rename, and that is known
