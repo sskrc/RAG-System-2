@@ -213,3 +213,18 @@ dev の `FS_UPLOAD_TEMP_DIR` の既定は `/tmp/rag-system-uploads` で、`/tmp`
 
 - `cargo test --lib` 678 件 (足したもの 1 件: 当たらない 300 行の中で、フォルダ・その下のフォルダ・無いフォルダ・祖先の名前・大文字の場所・`100%`・`/` をまたぐ語・ページ送りが、どれも厳密な判定と同じ答え)。既存の検索のテストもそのまま通る。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 検索は共有 dev の写真の一覧を読むことになるので、実機では呼んでいない。
+
+## PA-202 (medium): ZIP のダウンロードが、作る前に配下の木全体を async の上で同期に辿り、上限も無い
+
+ZIP 本体の書き出しは `stream_zip_response` で spawn_blocking に出してあったが、入れるファイルを集める `gather_files_recursive` は同期の再帰で、async のハンドラ (選択のダウンロード `download_batch`、公開共有の `get_public_share_download` と `post_public_share_download_selection`) から直接呼ばれていた。ノードごとに `get_inode` と `check_visible`、フォルダごとに `readdir` を出し、件数にも時間にも上限が無かった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 集める処理を `collect_zip_entries(state, roots, uid)` 1 つにし、3 つのハンドラは spawn_blocking で呼ぶ。根はフォルダでもファイルでもよく、ZIP の中のパスを渡せる (公開共有の相対パス) | `api/files.rs`、`api/shares.rs` (`collect_share_zip`) |
+| フォルダの下は、配下のファイルの問い合わせ (`list_descendant_files`) 1 回と、その inode の 512 件ずつの一括の読み出しで集め、ファイルごとに `check_visible` する。問い合わせの無いバックエンドと、マウントの点だけのフォルダは今までどおり辿る (同じ上限の下で) | `api/files.rs` (`collect_directory`・`walk_directory`) |
+| 上限は 50,000 ファイル・合計 64 GiB。超えたら ZIP を作らず 413 を返す。見えないファイルは数えないが、読む量は上限の 4 倍までで打ち切る | 同上 |
+
+### 確認
+
+- `cargo test --lib` 701 件 (足したもの 2 件: /photos の下の a.jpg と sub/b.jpg は入り、他人の secret.txt は入らず、パスは `photos/sub/b.jpg`、辿る経路でも同じ結果 / 件数か合計の大きさが上限を超えると 413、ちょうどなら通る)。clippy 0 件。
+- 実機のダウンロードは、共有の dev に POST するか共有を作ることになるので、単体テストで見た。

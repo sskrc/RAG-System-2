@@ -2232,37 +2232,213 @@ pub async fn get_file_thumbnail(
         .into_response()
 }
 
-pub(crate) fn gather_files_recursive(
+/// Most files one ZIP download may hold, and their total size. The files
+/// were collected with no bound, by walking the whole tree below the chosen
+/// folders on the async runtime (PA-202).
+const ZIP_MAX_FILES: usize = 50_000;
+const ZIP_MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+
+/// What a ZIP download collects so far, against its bounds.
+struct ZipCollection {
+    entries: Vec<(String, String)>,
+    bytes: u64,
+    max_files: usize,
+    max_bytes: u64,
+}
+
+impl ZipCollection {
+    fn add(&mut self, path: String, inode: &crate::common::inode::Inode) -> Result<(), (StatusCode, String)> {
+        let Some(uuid) = &inode.file_uuid else {
+            return Ok(());
+        };
+        self.bytes = self.bytes.saturating_add(inode.size);
+        if self.entries.len() >= self.max_files || self.bytes > self.max_bytes {
+            return Err(self.too_large());
+        }
+        self.entries.push((path, uuid.clone()));
+        Ok(())
+    }
+
+    fn too_large(&self) -> (StatusCode, String) {
+        (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!(
+                "Too much for one ZIP (at most {} files and {} MiB); download fewer folders at a time",
+                self.max_files,
+                self.max_bytes >> 20
+            ),
+        )
+    }
+}
+
+/// The `(archive path, file uuid)` entries of a ZIP of `roots`: each is an
+/// inode and the path it takes in the archive (its name when `None`). A
+/// folder brings every file below it that `uid` can see. Synchronous and
+/// bounded (`ZIP_MAX_FILES` / `ZIP_MAX_BYTES`): run it on a blocking thread.
+pub(crate) fn collect_zip_entries(
+    state: &super::ApiState,
+    roots: &[(u64, Option<String>)],
+    uid: u32,
+) -> Result<Vec<(String, String)>, (StatusCode, String)> {
+    collect_zip_entries_within(state, roots, uid, ZIP_MAX_FILES, ZIP_MAX_BYTES)
+}
+
+fn collect_zip_entries_within(
+    state: &super::ApiState,
+    roots: &[(u64, Option<String>)],
+    uid: u32,
+    max_files: usize,
+    max_bytes: u64,
+) -> Result<Vec<(String, String)>, (StatusCode, String)> {
+    let mut collection = ZipCollection { entries: Vec::new(), bytes: 0, max_files, max_bytes };
+    for (ino, path) in roots {
+        let Ok(Some(inode)) = state.metadata.get_inode(*ino) else {
+            continue;
+        };
+        if !check_visible(state, &inode, uid) {
+            continue;
+        }
+        let path = path.clone().unwrap_or_else(|| inode.name.clone());
+        match inode.kind {
+            FileKind::Directory => collect_directory(state, &inode, &path, uid, &mut collection)?,
+            FileKind::File => collection.add(path, &inode)?,
+            _ => {} // Symlinks and the like are not archived.
+        }
+    }
+    Ok(collection.entries)
+}
+
+/// Every visible file below `dir`, as `prefix/<path below dir>`: from one
+/// query of the files below it and one batch of their inodes, where the
+/// backend has that query; otherwise by walking the tree.
+fn collect_directory(
+    state: &super::ApiState,
+    dir: &crate::common::inode::Inode,
+    prefix: &str,
+    uid: u32,
+    collection: &mut ZipCollection,
+) -> Result<(), (StatusCode, String)> {
+    let internal = |error: Box<dyn std::error::Error + Send + Sync>| {
+        (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+    };
+    // Files the user cannot see do not count against the limit, but reading
+    // them is work too: bounded at a few times the limit.
+    let scan_limit = (collection.max_files - collection.entries.len()).saturating_mul(4);
+    let Some(files) = state
+        .metadata
+        .list_descendant_files(dir.id, scan_limit + 1)
+        .map_err(internal)?
+    else {
+        return walk_directory(state, dir.id, prefix, uid, collection);
+    };
+    if files.len() > scan_limit {
+        return Err(collection.too_large());
+    }
+    let dir_path = state.metadata.get_path(dir.id).map_err(internal)?.unwrap_or_default();
+    let below = format!("{}/", dir_path.trim_end_matches('/'));
+    // Inline files have no stored content to archive.
+    let files: Vec<_> = files.into_iter().filter(|file| !file.inline).collect();
+    let mut inodes = std::collections::HashMap::with_capacity(files.len());
+    for chunk in files.chunks(512) {
+        let inos: Vec<u64> = chunk.iter().map(|file| file.ino).collect();
+        for inode in state.metadata.get_inodes(&inos).map_err(internal)? {
+            inodes.insert(inode.id, inode);
+        }
+    }
+    for file in files {
+        let Some(inode) = inodes.get(&file.ino) else {
+            continue;
+        };
+        if !check_visible(state, inode, uid) {
+            continue;
+        }
+        let relative = file.path.strip_prefix(&below).unwrap_or(&inode.name);
+        collection.add(format!("{prefix}/{relative}"), inode)?;
+    }
+    Ok(())
+}
+
+/// The walk for backends without the descendant query (and the folders
+/// that only hold mount points), under the same bounds.
+fn walk_directory(
     state: &super::ApiState,
     ino: u64,
-    current_path: String,
+    prefix: &str,
     uid: u32,
-    collected: &mut Vec<(String, String)>,
-) {
-    if let Ok(Some(inode)) = state.metadata.get_inode(ino) {
-        if !check_visible(state, &inode, uid) {
-            return;
+    collection: &mut ZipCollection,
+) -> Result<(), (StatusCode, String)> {
+    for entry in state.metadata.readdir(ino).unwrap_or_default() {
+        let Ok(Some(child)) = state.metadata.get_inode(entry.ino) else {
+            continue;
+        };
+        if !check_visible(state, &child, uid) {
+            continue;
         }
+        let path = format!("{prefix}/{}", entry.name);
+        match child.kind {
+            FileKind::Directory => walk_directory(state, child.id, &path, uid, collection)?,
+            FileKind::File => collection.add(path, &child)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
-        match inode.kind {
-            crate::common::inode::FileKind::Directory => {
-                for entry in state.metadata.readdir(ino).unwrap_or_default() {
-                    let (name, child_ino) = (entry.name, entry.ino);
-                    let path = if current_path.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{}/{}", current_path, name)
-                    };
-                    gather_files_recursive(state, child_ino, path, uid, collected);
-                }
-            }
-            crate::common::inode::FileKind::File => {
-                if let Some(uuid) = &inode.file_uuid {
-                    collected.push((current_path, uuid.clone()));
-                }
-            }
-            _ => {} // Skip symlinks etc for now in ZIP
-        }
+#[cfg(test)]
+mod zip_collection_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::metadata::ROOT_INODE;
+
+    /// /photos (uid 1000) with a.jpg (5 bytes), sub/b.jpg (7 bytes) and
+    /// someone else's secret.txt.
+    fn tree() -> Arc<super::super::ApiState> {
+        let state = test_state();
+        let add = |id: u64, parent: u64, name: &str, kind: FileKind, owner: u32, size: u64| {
+            let mut inode = make_inode(id, parent, name, kind, owner);
+            inode.size = size;
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        };
+        add(10, ROOT_INODE, "photos", FileKind::Directory, 1000, 0);
+        add(11, 10, "a.jpg", FileKind::File, 1000, 5);
+        add(12, 10, "sub", FileKind::Directory, 1000, 0);
+        add(13, 12, "b.jpg", FileKind::File, 1000, 7);
+        add(14, 10, "secret.txt", FileKind::File, 2000, 3);
+        state
+    }
+
+    /// PA-202: a folder brings the files below it that the user can see,
+    /// under the folder's name — from the descendant query, and the same
+    /// from the walk kept for backends without it.
+    #[test]
+    fn a_folder_zips_the_visible_files_below_it() {
+        let state = tree();
+        let mut entries = collect_zip_entries(&state, &[(10, None)], 1000).unwrap();
+        entries.sort();
+        assert_eq!(
+            entries,
+            vec![
+                ("photos/a.jpg".to_string(), "uuid-11".to_string()),
+                ("photos/sub/b.jpg".to_string(), "uuid-13".to_string()),
+            ]
+        );
+        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
+        walk_directory(&state, 10, "photos", 1000, &mut walked).unwrap();
+        walked.entries.sort();
+        assert_eq!(walked.entries, entries);
+    }
+
+    /// PA-202: past the file count or the total size, the download is
+    /// refused (413) rather than built.
+    #[test]
+    fn a_zip_past_its_bounds_is_refused() {
+        let state = tree();
+        let too_many = collect_zip_entries_within(&state, &[(10, None)], 1000, 1, 1 << 30).unwrap_err();
+        assert_eq!(too_many.0, StatusCode::PAYLOAD_TOO_LARGE);
+        let too_big = collect_zip_entries_within(&state, &[(10, None)], 1000, 10, 11).unwrap_err();
+        assert_eq!(too_big.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(collect_zip_entries_within(&state, &[(10, None)], 1000, 2, 12).is_ok());
     }
 }
 
@@ -2277,27 +2453,17 @@ pub async fn download_batch(
     Json(payload): Json<DownloadBatchRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-
-    let mut files_to_zip = Vec::new();
-
-    for id in payload.ids {
-        if let Ok(Some(inode)) = state.metadata.get_inode(id) {
-            if !check_visible(&state, &inode, uid) {
-                continue;
-            }
-            match inode.kind {
-                crate::common::inode::FileKind::Directory => {
-                    gather_files_recursive(&state, id, inode.name.clone(), uid, &mut files_to_zip);
-                }
-                crate::common::inode::FileKind::File => {
-                    if let Some(uuid) = &inode.file_uuid {
-                        files_to_zip.push((inode.name.clone(), uuid.clone()));
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
+    let roots: Vec<(u64, Option<String>)> = payload.ids.into_iter().map(|id| (id, None)).collect();
+    let collect_state = state.clone();
+    let files_to_zip = match tokio::task::spawn_blocking(move || {
+        collect_zip_entries(&collect_state, &roots, uid)
+    })
+    .await
+    {
+        Ok(Ok(files)) => files,
+        Ok(Err(rejection)) => return rejection.into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    };
 
     if files_to_zip.is_empty() {
         return (StatusCode::NOT_FOUND, "No accessible files found").into_response();

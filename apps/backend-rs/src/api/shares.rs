@@ -3552,14 +3552,8 @@ pub async fn get_public_share_download(
         }
 
         // ZIP the directory
-        let mut files_to_zip = Vec::new();
-        crate::api::files::gather_files_recursive(
-            &state,
-            inode.id,
-            inode.name.clone(),
-            share.created_by,
-            &mut files_to_zip,
-        );
+        let files_to_zip =
+            collect_share_zip(&state, vec![(inode.id, Some(inode.name.clone()))], share.created_by).await?;
 
         let filename = format!("{}.zip", inode.name);
         build_zip_download_response(state, files_to_zip, filename).await
@@ -3595,55 +3589,37 @@ pub async fn post_public_share_download_selection(
         ));
     }
 
-    let mut files_to_zip = Vec::new();
+    let mut roots = Vec::new();
     if !uuids.is_empty() {
         for uuid in uuids {
             let inode =
                 resolve_shared_inode_by_uuid(&state, root_inode.clone(), &uuid, share.created_by)?;
             let relative_path = share_relative_path(&state, &root_inode, &inode)?;
-            match inode.kind {
-                crate::common::inode::FileKind::Directory => {
-                    crate::api::files::gather_files_recursive(
-                        &state,
-                        inode.id,
-                        relative_path,
-                        share.created_by,
-                        &mut files_to_zip,
-                    );
-                }
-                crate::common::inode::FileKind::File => {
-                    if let Some(file_uuid) = &inode.file_uuid {
-                        files_to_zip.push((relative_path, file_uuid.clone()));
-                    }
-                }
-                _ => {}
-            }
+            roots.push((inode.id, Some(relative_path)));
         }
     } else {
         for path in paths {
             let inode =
                 resolve_shared_inode(&state, root_inode.clone(), Some(&path), share.created_by)?;
-            match inode.kind {
-                crate::common::inode::FileKind::Directory => {
-                    crate::api::files::gather_files_recursive(
-                        &state,
-                        inode.id,
-                        path.clone(),
-                        share.created_by,
-                        &mut files_to_zip,
-                    );
-                }
-                crate::common::inode::FileKind::File => {
-                    if let Some(uuid) = &inode.file_uuid {
-                        files_to_zip.push((path.clone(), uuid.clone()));
-                    }
-                }
-                _ => {}
-            }
+            roots.push((inode.id, Some(path)));
         }
     }
+    let files_to_zip = collect_share_zip(&state, roots, share.created_by).await?;
 
     build_zip_download_response(state, files_to_zip, "selected.zip".to_string()).await
+}
+
+/// The ZIP entries of `roots` as `uid` (the share's creator) sees them,
+/// collected on a blocking thread and bounded (PA-202).
+async fn collect_share_zip(
+    state: &Arc<ApiState>,
+    roots: Vec<(u64, Option<String>)>,
+    uid: u32,
+) -> Result<Vec<(String, String)>, (StatusCode, String)> {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || crate::api::files::collect_zip_entries(&state, &roots, uid))
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
 }
 
 fn share_relative_path(
