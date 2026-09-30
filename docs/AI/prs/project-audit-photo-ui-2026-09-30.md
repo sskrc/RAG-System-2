@@ -1,0 +1,29 @@
+# 監査 段 16: 写真 UI (2026-09-30)
+
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 16。
+調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+
+## 共通部品
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `usePagedPhotoQuery` (中身は React を持たないクラス `PagedPhotoList`): キーごとに 1 つの一覧を持つ。別のキーを開く・読み直すと世代を進めて、飛んでいる要求を AbortController で止め、古い世代の応答は捨てる。続きは返った件数ではなく `next_offset` から取り、`next_offset` が進まなければ終わりにする。0 件のページは 1 回の呼び出しで `maxEmptyPages` (既定 5) 枚まで続けて取る。`requestCount` は応答のたびに進む。`reload({ keepLoaded: true })` は、読み込み済みの件数に届くまで先頭から取り、1 回で置き換える。`shiftNextOffset` は、サーバーで先頭側の行が消えた分だけ次のページを前にずらす。`enabled` が false の間は読まず、読み直しの要求は「次に開いたら読み直す」印にする | `components/Photos/utils/usePagedPhotoQuery.ts` |
+| `photoAssetsPage(data, offset)`: `assets` / `next_offset` / `has_more` の応答を読む (`next_offset` が無ければ offset + 件数) | 同上 |
+| `InfiniteScrollSentinel` の `itemCount` を `observeKey` にした。一覧の要求の回数を渡す (件数だと、何も足さなかったページの後に observer を作り直さず、見えたままのセンチネルが二度と続きを取らない) | `components/Photos/InfiniteScrollSentinel.tsx` |
+
+## PA-238 (medium)・PA-277 (low): 人物・顔クラスタの詳細が写真を 300 枚までしか出さず、前に開いた人物の遅い応答が今の人物の写真を上書きする
+
+- PA-238: `loadPersonAssets` / `loadClusterAssets` は `POST {apiBase}/assets` を limit: 300 で 1 回送るだけで、`has_more` / `next_offset` を読まず、人物の詳細には無限スクロールも「もっと読む」も無かった。301 枚目から先は出なかった。
+- PA-277: 2 つの読み込みには世代が無く、人物 A を開いてすぐに人物 B を開くと、後から着いた A の応答が B の写真一覧を上書きした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 人物・クラスタの写真は `usePagedPhotoQuery` で取る。キーは `person:<id>` / `cluster:<id>`、キーが変わったらすぐに一覧を空にする (次の人物の見出しの下に前の人物の写真を出さない)。`loadPersonAssets` / `loadClusterAssets` と、それを呼んでいた effect は消した。名前を付けた・合流したあとの再読み込みは、開く人物が変わる (キーが変わる) ことで起きる | `components/Photos/PhotoExplorer.tsx` |
+| 人物の詳細に `InfiniteScrollSentinel` を置き、`has_more` の間は「この人物の写真はありません」を出さない。見出しの件数は、続きがある間は人物の `asset_count` を出す (読み込んだ枚数ではない) | 同上 |
+| SSE の再取得 (`needsFocusedAssetsReload`) は、そのフックの `reload` を呼ぶ | 同上 |
+
+### 確認
+
+- vitest `components/Photos/__tests__/usePagedPhotoQuery.test.ts` 12 件 (新規): 後から開いたキーの応答だけが残り、前のキーの要求は abort される / 読み直しの前に出た「もっと」の応答は捨てる / 0 件のページを上限まで続けて取り、上限の後は `has_more` のまま返して次の呼び出しで続く / `next_offset` が進まなければ止まる / keep-loaded の読み直しは読み込み済みの件数まで 1 回で置き換え、`loading` を立てず、その後の続きは正しい offset から / ページが重なっても同じ行を 2 回足さない / 削除の分だけ次の offset を前にずらし、ずれる前に出た要求は捨てる / 開いているキーは読み直さないが、失敗・invalidate の後は読み直す / キーが変わったとき、`clear` のときだけすぐ空にする / 取り消しは onError に出さない。`components/Photos` の vitest 57 件が通る。
+- eslint (0 errors、既存の `any` の warning 1 件のみ)・tsc (変えたファイルにエラー無し)。
+- 実画面 (dev の Vite を headless Chrome で開き、`/api/*` は CDP で全部模擬): `/photos?person=2` を開き、人物 2 の応答 (2.5 秒遅らせた) が返る前に人物 1 へ移ると、人物 2 の要求は取り消され、遅れて着いても人物 1 の一覧は変わらない。人物 1 は 450 枚 (offset 200 のページは 0 件で `has_more: true`) で、下までスクロールすると offset 0 → 200 → 10200 → 10400 と取り、450 枚 (重複なし) が並ぶ。見出しは「450 件の写真」、途中で「写真はありません」は出ない。
