@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Table2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
-import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import type { ParquetSource } from './parquetSource';
 
-// Apache Parquet table preview via hyparquet (pure JS, reads column chunks
-// on demand). Rows are paginated to keep large files responsive.
+// Apache Parquet table preview via hyparquet (pure JS). The file is read by
+// Range requests (parquetSource.ts): the footer, then the column chunks of the
+// rows on the current page. Rows are paginated to keep large files responsive.
 
 interface ParquetPreviewProps {
     fileUuid: string;
@@ -39,60 +40,54 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
     const [rows, setRows] = useState<unknown[][]>([]);
     const [totalRows, setTotalRows] = useState(0);
     const [page, setPage] = useState(0);
-    const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
+    const [source, setSource] = useState<ParquetSource | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
         setLoading(true);
         setError(null);
         setColumns([]);
         setRows([]);
         setTotalRows(0);
         setPage(0);
-        setBuffer(null);
+        setSource(null);
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const data = await res.arrayBuffer();
-                if (cancelled) return;
-
-                const { parquetMetadata, parquetSchema } = await import('hyparquet');
-                const metadata = parquetMetadata(data);
-                if (cancelled) return;
-
-                const schema = parquetSchema(metadata);
-                const columnNames = schema.children.map(child => child.element.name);
-                setColumns(columnNames);
-                setTotalRows(Number(metadata.num_rows));
-                setBuffer(data);
+                const { openParquet } = await import('./parquetSource');
+                const opened = await openParquet(buildContentUrl(fileUuid, shareToken), { signal: controller.signal });
+                if (controller.signal.aborted) return;
+                setColumns(opened.columns);
+                setTotalRows(opened.totalRows);
+                setSource(opened);
             } catch (e) {
-                if (!cancelled) {
+                if (!controller.signal.aborted) {
                     setError(e instanceof Error ? e.message : String(e));
                     setLoading(false);
                 }
             }
         })();
 
-        return () => { cancelled = true; };
+        // Also stops the Range reads of a page still loading.
+        return () => controller.abort();
     }, [fileUuid, shareToken]);
 
     useEffect(() => {
-        if (!buffer) return;
+        if (!source) return;
         let cancelled = false;
         setLoading(true);
 
         (async () => {
             try {
-                const { parquetReadObjects } = await import('hyparquet');
+                const { readParquetRows } = await import('./parquetSource');
                 const rowStart = page * PAGE_SIZE;
-                const objects = await parquetReadObjects({
-                    file: buffer,
+                const pageRows = await readParquetRows(
+                    source,
                     rowStart,
-                    rowEnd: Math.min(rowStart + PAGE_SIZE, totalRows || rowStart + PAGE_SIZE),
-                });
+                    Math.min(rowStart + PAGE_SIZE, source.totalRows || rowStart + PAGE_SIZE),
+                );
                 if (cancelled) return;
-                setRows(objects.map(obj => columns.map(col => (obj as Record<string, unknown>)[col])));
+                setRows(pageRows);
             } catch (e) {
                 if (!cancelled) setError(e instanceof Error ? e.message : String(e));
             } finally {
@@ -101,7 +96,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
         })();
 
         return () => { cancelled = true; };
-    }, [buffer, page, columns, totalRows]);
+    }, [source, page]);
 
     if (error) {
         return (

@@ -118,3 +118,29 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 
 - vitest `ic/__tests__/xschem.test.ts` (2 件): 足りない一覧が `cells/inv.sym`・`other/inv.sym`・`devices/lab_pin.sym` (バックスラッシュもそろえる) になる / `cells/inv.sym` を読み込むと、それだけが当たり、`other/inv.sym` は当たらない。ic のテスト 102 件が通る。eslint・tsc (該当ファイル) はエラー 0 件。
 - 取得の順 (書かれたパス → basename) は画面では見ていない。足りないシンボルの注記の文言 (`preview.ic.missingSymbolsNote`「同じフォルダに無い」) は、翻訳のファイルを別の作業が編集中なので直していない。
+
+## 共通部品 (v1: 範囲の読み出し)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `fetchHead(url, maxBytes)`: ファイルの先頭 `maxBytes` バイトを 1 回の Range 要求で読む。返すのは `bytes`・`buffer` (余りの無い ArrayBuffer)・`totalBytes` (Content-Range か、本文が尽きたときの長さ)・`truncated`。Range を無視して 200 を返すサーバーでも、上限まで読んだら本文を cancel する。空のファイル (416) は空で返す | `src/lib/rangeBuffer.ts` (新規) |
+| `openRangeBuffer(url)`: hyparquet などに渡す AsyncBuffer (`byteLength` と非同期の `slice`)。大きさは 1 バイトの Range で確かめ、`slice` ごとに Range を 1 回送る。200 のときはその slice の終わりまでしか読まない | 同上 |
+| テスト用の偽サーバー `serveFile`: `fetch` を差し替え、Range に 206 / 416 で答え、要求ごとに本文から実際に渡したバイト数を記録する | `src/lib/__tests__/fakeRangeServer.ts` (新規) |
+
+## PA-188 (high): Parquet のプレビューが、先頭 100 行のためにファイル全体をダウンロードする
+
+冒頭のコメントは「列チャンクを必要な分だけ読む」と書いていたが、実装は `res.arrayBuffer()` で全体を読み、その ArrayBuffer を state に持ってページ送りのたびに hyparquet に渡していた。数 GB のファイルではタブのメモリを使い切り、2 GB を超えると確保そのものに失敗した。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `openParquet(url)` は `openRangeBuffer` を hyparquet の `cachedAsyncBuffer` で包み、`parquetMetadataAsync` で末尾 (既定 512 KiB) からメタデータを読む。`readParquetRows` はそのページが当たる行グループの列チャンクだけを読む (オフセット索引があればページ単位)。同じページを開き直しても読み直さない | `Viewers/Code/parquetSource.ts` (新規) |
+| プレビューはこの 2 つを使い、ファイルが替わったら AbortController で読みかけの Range 要求を止める | `Viewers/Code/ParquetPreview.tsx` |
+
+バックエンドは本文の Range に 206 で答える (共有リンクも `Range` を所有者の要求に引き継ぐ) ので、バックエンドの変更は要らない。
+
+### 確認
+
+- vitest `lib/__tests__/rangeBuffer.test.ts` 7 件: 4 GiB のファイルの先頭 1 KiB は 1 回の要求で 1 KiB だけ / 小さいファイルは全体で `truncated: false` / 空のファイル (416) / Range を無視する 2 GiB のサーバーでも上限 + 2 チャンクまでしか読まない / AsyncBuffer は 1 バイトの probe で大きさを知り、末尾 8 バイトと途中 10 バイトをそれぞれ Range で読む (合計 19 バイト) / 範囲外の slice は要求を出さない / Range を無視するサーバーでも slice の終わりまで。
+- vitest `Code/__tests__/parquetSource.test.ts` 2 件: pyarrow で書いた 400 行・4 行グループの fixture を偽サーバーから読み、200〜299 行目が正しく、読んだのはファイルの半分未満 (probe・footer・1 行グループ) / 同じページの 2 回目は要求を出さない。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、400 万行・20 行グループ・152 MB の Parquet をプレビューした。要求は `bytes=0-0`・末尾の 512 KiB・最初の行グループの 3 列 (計 7.7 MB) の 5 回で、1 ページ目の 100 行が出た。次のページは同じ行グループなので要求が増えなかった。
+- eslint・tsc (該当ファイル) 0 件。
