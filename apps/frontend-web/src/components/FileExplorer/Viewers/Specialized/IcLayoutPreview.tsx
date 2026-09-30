@@ -35,6 +35,8 @@ interface LoadedGds {
     lib: GdsLibrary;
     top: string;
     flat: FlatShape[];
+    /** The hierarchy was cut short by a flattening limit (gdsParser.ts). */
+    truncated: boolean;
     layers: Map<string, GdsLayerInfo>;
     buckets: Map<string, FlatShape[]>;
 }
@@ -85,10 +87,10 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     });
 
     const applyTop = useCallback((lib: GdsLibrary, top: string, prevLayers?: Map<string, GdsLayerInfo>) => {
-        const flat = flattenGDS(lib, top);
+        const { shapes: flat, truncated } = flattenGDS(lib, top);
         const layers = buildLayers(flat, prevLayers);
         const buckets = bucketShapes(flat);
-        const next: LoadedGds = { lib, top, flat, layers, buckets };
+        const next: LoadedGds = { lib, top, flat, truncated, layers, buckets };
         gdsRef.current = next;
         setGds(next);
         setStack(prev => defaultStack(layers, prev));
@@ -485,6 +487,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                             {tab === 'layout' ? (
                                 <>
                                     <span>{t('preview.ic.shapes', { count: gds.flat.length })}</span>
+                                    {gds.truncated && <span className="vw-plate-warning">{t('preview.ic.clipped')}</span>}
                                     {status && <span>X {status.x.toFixed(3)} µm</span>}
                                     {status && <span>Y {status.y.toFixed(3)} µm</span>}
                                     {status && <span>{t('preview.ic.zoom')} {status.k.toPrecision(3)}</span>}

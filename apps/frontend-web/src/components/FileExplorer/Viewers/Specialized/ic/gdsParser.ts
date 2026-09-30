@@ -1,5 +1,7 @@
 // GDSII stream parser + hierarchy flattener (browser only, no backend work).
 
+import { ExpansionBudget } from '../../Common/parseLimits';
+
 export interface GdsElementBase { layer: number; dt: number; xy: number[] }
 export interface GdsPoly extends GdsElementBase { type: 'poly' }
 export interface GdsPath extends GdsElementBase { type: 'path'; width: number; pathtype: number }
@@ -124,29 +126,85 @@ export interface FlatText extends FlatShapeBase { type: 'text'; x: number; y: nu
 export type FlatShape = FlatPoly | FlatPath | FlatText;
 
 export const MAX_FLAT_SHAPES = 400000;
+/**
+ * Work allowed for one flatten: every cell instance entered and every element
+ * looked at inside it. The shape ceiling above only counts output, so an AREF
+ * of 32767 x 32767 onto an empty (or missing) cell produced nothing and was
+ * never stopped - 232 bytes held the tab for good (PA-225).
+ */
+export const MAX_FLAT_WORK = 5_000_000;
+const MAX_FLAT_DEPTH = 25;
 
-export function flattenGDS(lib: GdsLibrary, top: string): FlatShape[] {
-    const out: FlatShape[] = [];
-    const stack = new Set<string>();
-    function walk(name: string, T: Affine, depth: number) {
+export interface FlatResult {
+    shapes: FlatShape[];
+    /** A limit (shapes, work or depth) cut the hierarchy short. */
+    truncated: boolean;
+}
+
+/**
+ * Cells that draw something, directly or through the cells they place. A
+ * reference to anything else is skipped before it is expanded: it cannot add a
+ * shape, however many times an array repeats it. Memoised per cell; a cell
+ * still being decided when a cycle comes back to it counts as empty on that
+ * path, which is what the walk does with a cycle anyway.
+ */
+function drawingCells(lib: GdsLibrary): (name: string) => boolean {
+    const memo = new Map<string, boolean>();
+    const busy = new Set<string>();
+    const draws = (name: string): boolean => {
+        const known = memo.get(name);
+        if (known !== undefined) return known;
         const c = lib.cells.get(name);
-        if (!c || depth > 24 || out.length > MAX_FLAT_SHAPES || stack.has(name)) return;
-        stack.add(name);
+        if (!c || busy.has(name)) return false;
+        busy.add(name);
+        let found = false;
         for (const e of c.elements) {
             if (e.type === 'sref' || e.type === 'aref') {
-                if (e.xy.length < 2) continue;
+                if (e.xy.length >= 2 && draws(e.sname)) { found = true; break; }
+            } else if (e.xy.length >= 2) {
+                found = true;
+                break;
+            }
+        }
+        busy.delete(name);
+        memo.set(name, found);
+        return found;
+    };
+    return draws;
+}
+
+export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
+    const out: FlatShape[] = [];
+    const draws = drawingCells(lib);
+    // The ancestor stack of the budget is what the old `stack` set was: it
+    // stops a cell that places itself, not a cell placed twice.
+    const budget = new ExpansionBudget(MAX_FLAT_WORK, MAX_FLAT_DEPTH);
+    let full = false;
+    const stop = () => full || budget.exhausted;
+    function visit(name: string, T: Affine) {
+        if (stop() || !draws(name)) return;
+        budget.enter(name, () => walk(name, T));
+    }
+    function walk(name: string, T: Affine) {
+        const c = lib.cells.get(name);
+        if (!c) return;
+        for (const e of c.elements) {
+            // Every element looked at is charged, so a cell full of
+            // references that are skipped still spends the budget.
+            if (stop() || !budget.take()) return;
+            if (e.type === 'sref' || e.type === 'aref') {
+                if (e.xy.length < 2 || !draws(e.sname)) continue;
                 if (e.type === 'sref') {
-                    walk(e.sname, mul(T, refMat(e.xy[0], e.xy[1], e.angle, e.mag, e.mirror)), depth + 1);
+                    visit(e.sname, mul(T, refMat(e.xy[0], e.xy[1], e.angle, e.mag, e.mirror)));
                 } else if (e.xy.length >= 6) {
                     const nc = Math.max(1, e.cols), nr = Math.max(1, e.rows);
                     const x0 = e.xy[0], y0 = e.xy[1];
                     const cx = (e.xy[2] - x0) / nc, cy = (e.xy[3] - y0) / nc;
                     const rx = (e.xy[4] - x0) / nr, ry = (e.xy[5] - y0) / nr;
-                    for (let i = 0; i < nc; i++) {
-                        for (let j = 0; j < nr; j++) {
-                            walk(e.sname, mul(T, refMat(x0 + i * cx + j * rx, y0 + i * cy + j * ry, e.angle, e.mag, e.mirror)), depth + 1);
+                    for (let i = 0; i < nc && !stop(); i++) {
+                        for (let j = 0; j < nr && !stop(); j++) {
+                            visit(e.sname, mul(T, refMat(x0 + i * cx + j * rx, y0 + i * cy + j * ry, e.angle, e.mag, e.mirror)));
                         }
-                        if (out.length > MAX_FLAT_SHAPES) break;
                     }
                 }
             } else {
@@ -168,12 +226,12 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatShape[] {
                 } else {
                     out.push({ type: 'poly', layer: e.layer, dt: e.dt, pts, x0, y0, x1, y1 });
                 }
+                if (out.length >= MAX_FLAT_SHAPES) full = true;
             }
         }
-        stack.delete(name);
     }
-    walk(top, IDT, 0);
-    return out;
+    visit(top, IDT);
+    return { shapes: out, truncated: full || budget.truncated };
 }
 
 export const GDS_PALETTE = ['#4fc3f7', '#ff7043', '#9ccc65', '#ba68c8', '#ffd54f', '#4db6ac', '#f06292', '#7986cb',

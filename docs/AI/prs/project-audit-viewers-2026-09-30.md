@@ -292,3 +292,24 @@ parseXpm はヘッダの ncolors を parseInt したまま `for (i = 1; i <= nco
 - vitest `Image/__tests__/layeredImages.test.ts` (PA-221 と同じファイル) に 2 件: 手で書いた 8×8 の XCF (青の背景と、非表示で保存した赤の 4×4) で、両方の番号を渡すと (3,3) が赤になり、呼んだ後のレイヤーの `isVisible` は false に戻る / UI で外したレイヤーはファイルの値にかかわらず描かない。直す前の `createImage` に同じ番号を渡すと (3,3) は青のままだった (node で確かめた)。fixture は `Image/__tests__/fixtures/hidden-layer.xcf` (329 バイト、RLE のタイル)。
 - 実画面: 同じ XCF を dev の Vite + /api/* の CDP 模擬で開き、`hidden-red` の目を押すと、キャンバスの (3,3) が青から赤になった。
 - eslint・tsc (該当ファイル) 0 件 (XcfPreview の `any` の警告 3 件は前から)。
+
+## PA-223 (medium)・PA-224 (medium)・PA-226 (medium)・PA-225 (medium): KiCad・xschem・GDS のパーサがファイルに書かれた数をそのまま回す
+
+- PA-223: KiCad 旧形式のシンボルライブラリ (.lib) の `P <cnt> …` と `B <cnt> …` は、cnt を行の語数と照らさずに for の回数にし、足りない座標は NaN として積んだ。20 バイトの 1 行で数秒固まり、描画のたびにまた固まった。
+- PA-224: シンボルのユニット数は、旧形式では DEF 行の unit_count、S 式では子シンボル名 `_<n>_<m>` の n の最大で、どちらも上限が無かった。サイドパネルのユニットの切替ボタンを `Array.from({ length: units })` で作るので、ライブラリを開いただけで OOM になった。
+- PA-226: xschem の `P <layer> <nv> …` も nv をトークン数と照らさず、欠けた座標を 0 として積み続けた (直す前のコードは配列の長さの上限の RangeError まで回った)。
+- PA-225: GDS の平坦化の打ち切りは出力の図形数と深さ 24 だけで、訪問の数を数えなかった。AREF の cols × rows (最大 32767 × 32767) を二重に回し、参照先が図形を持たない (空のセル・ファイルに無いセル) と出力が増えないので、打ち切りが一度も効かなかった (直す前のコードは 232 バイトのファイルで 15 秒たっても終わらなかった)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `P` / `B` の点数を、行にある座標の組の数と 10 万に `boundedCount` で切る (`legacyPoints`)。塗りの位置も切った点数から数える | `Viewers/Specialized/ic/kicadSym.ts` |
+| ユニット数を、書かれた数・図形とピンが実際に属する最大のユニット・256 (`MAX_SYMBOL_UNITS`) の小さい方にする (`clampUnits`、旧形式と S 式の両方の最後)。自分の図形もピンも無いユニットはユニット 1 と同じ絵なので、数えなくても見え方は変わらない | 同上 |
+| xschem の `P` の頂点数を、行にある座標の組 (末尾の `{…}` を除く) と 10 万に `boundedCount` で切る | `Viewers/Specialized/ic/xschemParser.ts` |
+| `flattenGDS` を `ExpansionBudget` (500 万・深さ 25) で回す。セルの実体化は `enter` (祖先のスタックが前の `stack` の代わり)、見た要素は 1 つずつ `take` する。図形を持たないセル (再帰的に、メモ付きで判定) への参照は展開する前に飛ばすので、空のセルの巨大な AREF は 1 回の判定で済む。AREF の二重ループは予算か図形の上限に達したら止まる | `Viewers/Specialized/ic/gdsParser.ts` |
+| `flattenGDS` は `{ shapes, truncated }` を返す。打ち切ったときは、レイアウトの下の表示に 3D と同じ「図形が多いため一部のみ描画しています」(`preview.ic.clipped`) を出す | 同上、`Viewers/Specialized/IcLayoutPreview.tsx` |
+
+### 確認
+
+- vitest `ic/__tests__/limits.test.ts` 12 件: `P 999999999` と `B 999999999` が行にある点だけになり NaN が無い / 普通の `P` と塗り / DEF の unit_count 999999999 がピンの 2 に / 子シンボル `X_999999999_1` が 256 に / xschem の `P 4 999999999 0 0 10 10 {}` が 4 つの座標 / 閉じた多角形はそのまま / GDS: 空のセルと無いセルへの 32767 × 32767 の AREF が 1 図形で即座に終わり truncated でない / 図形を持つセルへの 32767 × 32767 の AREF が 40 万で止まり truncated / 1 段 2 参照 × 20 段 (各段に空のセルへの参照 200) が作業の予算で止まり、図形は上限より少ない / 兄弟から 2 回置いたセルは 2 回描き、自分を置くセルは 1 回だけ。ic のテスト全体 114 件が通る。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬した。`Bomb_999999999_1` を持つ .kicad_sym はユニットのボタンが 256 個 (ユニット数 256)、unit_count 999999999 と `P 999999999` を持つ旧形式の .lib はボタン 2 個ですぐに描けた。空のセルの AREF の GDS は「図形 1」ですぐに開き、図形を持つセルの 32767 × 32767 の AREF は「図形 400000」と「図形が多いため一部のみ描画しています」が出た。
+- eslint・tsc (該当ファイル) 0 件。

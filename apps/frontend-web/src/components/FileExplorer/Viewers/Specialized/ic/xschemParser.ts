@@ -1,5 +1,10 @@
 // xschem .sch / .sym text format parser with built-in fallback symbols.
 
+import { boundedCount } from '../../Common/parseLimits';
+
+/** Vertices on one polygon; far past anything the editor writes. */
+const MAX_POLY_VERTICES = 100_000;
+
 export interface XsWire { x1: number; y1: number; x2: number; y2: number; lab: string }
 export interface XsComp { sym: string; x: number; y: number; rot: number; flip: number; p: Record<string, string> }
 export interface XsText { txt: string; x: number; y: number; rot: number; flip: number; hs: number; p: Record<string, string> }
@@ -72,7 +77,17 @@ export function parseXschem(src: string): XschemDoc {
             case 'T': d.texts.push({ txt: t[1] ? t[1].v : '', x: num(2), y: num(3), rot: num(4), flip: num(5), hs: parseFloat(t[6] ? t[6].v : '0.4') || 0.4, p: pr }); break;
             case 'L': d.lines.push({ lay: num(1), x1: num(2), y1: num(3), x2: num(4), y2: num(5) }); break;
             case 'B': d.rects.push({ lay: num(1), x1: num(2), y1: num(3), x2: num(4), y2: num(5), p: pr }); break;
-            case 'P': { const nv = num(2); const pts: number[] = []; for (let i = 0; i < nv * 2; i++) pts.push(num(3 + i)); d.polys.push({ lay: num(1), pts }); break; }
+            case 'P': {
+                // `P <layer> <nv> x1 y1 ... {props}`: the vertex count is the
+                // file's, cut to the coordinate pairs really on the line, so a
+                // short line no longer pushes zeros for ever (PA-226).
+                const coords = t.length - 3 - (last && last.brace ? 1 : 0);
+                const nv = boundedCount(num(2), Math.floor(coords / 2), MAX_POLY_VERTICES);
+                const pts: number[] = [];
+                for (let i = 0; i < nv * 2; i++) pts.push(num(3 + i));
+                d.polys.push({ lay: num(1), pts });
+                break;
+            }
             case 'A': d.arcs.push({ lay: num(1), x: num(2), y: num(3), r: num(4), a: num(5), b: num(6) }); break;
             default: break;
         }

@@ -10,6 +10,7 @@ import {
 } from './kicadSexpr';
 import { bbAdd, bbNew, bbOk } from './kicadSexpr';
 import { textWidth } from './kicadText';
+import { boundedCount } from '../../Common/parseLimits';
 
 export type PinDir = 'R' | 'L' | 'U' | 'D';
 export const PINDIR: Record<PinDir, [number, number]> = { R: [1, 0], L: [-1, 0], U: [0, 1], D: [0, -1] };
@@ -119,6 +120,43 @@ export function symFind(index: SymbolIndex, name: string | undefined | null): Ki
     return null;
 }
 
+/**
+ * Ceiling on the unit switcher. Real multi-unit parts stop in the dozens (a
+ * 74HC04 has 7 with power); the count is read from the file and becomes the
+ * length of an array of buttons (PA-224).
+ */
+export const MAX_SYMBOL_UNITS = 256;
+/** Points on one legacy polyline; far past anything a symbol editor writes. */
+const MAX_LEGACY_POINTS = 100_000;
+
+/**
+ * The unit count to show: the one the file declares, but no more than the
+ * highest unit any graphic or pin actually belongs to (a declared unit with
+ * nothing of its own draws the same as unit 1), and never past the ceiling.
+ * Both formats take the number straight from the text - the legacy DEF line,
+ * or the `_<n>_<m>` suffix of a sub-symbol name - so one crafted digit string
+ * was enough to build a billion-entry array on open (PA-224).
+ */
+function clampUnits(sym: KiSymbol): void {
+    let used = 1;
+    for (const it of sym.items) if (it.unit > used) used = it.unit;
+    for (const p of sym.pins) if (p.unit > used) used = p.unit;
+    sym.units = Math.max(1, boundedCount(sym.units, used, MAX_SYMBOL_UNITS));
+}
+
+/**
+ * Points of a legacy `P` / `B` line: `<cnt> <unit> <conv> <width> x1 y1 ...
+ * xn yn [fill]`. The count is the file's; it is cut to the coordinate pairs
+ * really on the line, so a 20-byte line claiming a billion points no longer
+ * pushes NaN until the tab stalls (PA-223).
+ */
+function legacyPoints(w: string[], num: (s: string) => number): { pts: number[]; fill: SymFill } {
+    const cnt = boundedCount(parseInt(w[1], 10), Math.floor((w.length - 5) / 2), MAX_LEGACY_POINTS);
+    const pts: number[] = [];
+    for (let i = 0; i < cnt; i++) pts.push(num(w[5 + i * 2]), num(w[6 + i * 2]));
+    return { pts, fill: (w[5 + cnt * 2] || 'N') as SymFill };
+}
+
 /* ---------------------------------------------------------------- legacy .lib */
 
 export function parseLibLegacy(src: string, fname: string, index: SymbolIndex): KiSymbol[] {
@@ -168,11 +206,9 @@ export function parseLibLegacy(src: string, fname: string, index: SymbolIndex): 
         const w = words(line);
         const t = w[0];
         if (t === 'P') {
-            const cnt = parseInt(w[1], 10);
             const unit = +w[2], conv = +w[3], th = num(w[4]);
-            const pts: number[] = [];
-            for (let i = 0; i < cnt; i++) pts.push(num(w[5 + i * 2]), num(w[6 + i * 2]));
-            cur.items.push({ k: 'poly', pts, w: th, fill: (w[5 + cnt * 2] || 'N') as SymFill, unit, conv });
+            const { pts, fill } = legacyPoints(w, num);
+            cur.items.push({ k: 'poly', pts, w: th, fill, unit, conv });
         } else if (t === 'S') {
             cur.items.push({
                 k: 'rect', x1: num(w[1]), y1: num(w[2]), x2: num(w[3]), y2: num(w[4]),
@@ -218,13 +254,12 @@ export function parseLibLegacy(src: string, fname: string, index: SymbolIndex): 
             });
         } else if (t === 'B') {
             // Legacy beziers are close enough to a polyline at viewer scale.
-            const cnt = parseInt(w[1], 10);
-            const pts: number[] = [];
-            for (let i = 0; i < cnt; i++) pts.push(num(w[5 + i * 2]), num(w[6 + i * 2]));
-            cur.items.push({ k: 'poly', pts, w: num(w[4]), fill: (w[5 + cnt * 2] || 'N') as SymFill, unit: +w[2], conv: +w[3] });
+            const { pts, fill } = legacyPoints(w, num);
+            cur.items.push({ k: 'poly', pts, w: num(w[4]), fill, unit: +w[2], conv: +w[3] });
         }
     }
     for (const s of out) {
+        clampUnits(s);
         symAdd(index, s.name, s);
         for (const a of s.aliases) if (!symFind(index, a)) symAdd(index, a, { ...s, name: a, alias: s.name });
     }
@@ -307,6 +342,7 @@ export function parseSymSexpr(n: SNode, srcName: string): KiSymbol {
         sym.units = Math.max(sym.units, unit || 1);
         graph(sub, unit, conv);
     }
+    clampUnits(sym);
     return sym;
 }
 
