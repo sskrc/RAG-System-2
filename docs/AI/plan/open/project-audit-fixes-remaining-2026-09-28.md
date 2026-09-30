@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 90 件 (critical 0 / high 5 / medium 36 / low 49)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 89 件 (critical 0 / high 4 / medium 36 / low 49)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-262・PA-261 済み |
 | 16 | 写真 UI | 11 | 🔶 PA-238・PA-240・PA-277・PA-281・PA-278・PA-239・PA-241 済み |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-297・PA-163・PA-162・PA-294・PA-166・PA-248・PA-295・PA-302 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-162・PA-294・PA-166・PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | 🔶 PA-157・PA-173・PA-174・PA-158・PA-171・PA-183・PA-172・PA-184 済み |
 | 20 | 利用者向け文書 | 6 | ⬜ |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -496,7 +496,7 @@ high:
 **順序**: PA-168 は PA-178 より先か同じ PR (ユニットの ExecStart のパスが変わる)。PA-162 と PA-294 は同じコミット。PA-164 を直しても Caddy からバックエンドへのピアは loopback のままなので、Collabora の遮断 (PA-156) は別に要る。
 
 - [ ] **PA-154** (high・M) ImageMagick の policy.xml を硬くする (コーダは既定で none にし、使う形式だけを許す。TEXT / MSL / MVG / EPHEMERAL / URL / @* は none。資源の上限も付ける)。呼び出し側はコーダを明示する (heic: / svg:)。
-- [ ] **PA-156** (high・M) Collabora の domain を WOPI のホストだけに絞る。Caddy で /cool/convert-to・extract・adminws・/browser/dist/admin を 403 にし、残る /browser・/cool は forward_auth でアプリのセッションを要求する。
+- [x] ✅ **PA-156** (high・M) Collabora の domain を WOPI のホストだけに絞る。Caddy で /cool/convert-to・extract・adminws・/browser/dist/admin を 403 にし、残る /browser・/cool は forward_auth でアプリのセッションを要求する。 **→ 2026-09-30**: domain をやめ aliasgroup1 に FS_WOPI_CALLBACK_URL の origin だけを書く (今の coolwsd は domain を読まず、最初に来たホストを信頼していた)。convert-to・extract・transform-document-structure・render-search-result・adminws・getMetrics・/browser/dist/admin を Caddy で 403。forward_auth はしない: 共有の閲覧者もログインせずに Collabora で Office を開く (PA-81) ので、WOPI のホストを絞ってトークンの検証に任せた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-297** (low・S) QDRANT_API_KEY を秘密として生成し、compose の qdrant に渡す (PA-156 の内部への到達の対策にもなる)。 **→ 2026-09-30**: そのとおり。キーは段 18 の秘密の手順 (resolve_setup_secrets) で作り、コンテナにも写しを置く。サービス監視の /healthz はキー無しで通ることを確かめた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [ ] **PA-164** (medium・M) LXD proxy に proxy_protocol=true を、Caddy に listener_wrappers { proxy_protocol } を足し、実際のクライアント IP を受ける。internal_caller_check の前提を見直す。
 - [x] ✅ **PA-163** (medium・S) Caddy に /api/google-drive* を足す (経路の配列化で)。 **→ 2026-09-30**: そのとおり。経路の表 (CADDY_PROXY_ROUTES) と vite.config.ts の server.proxy は scripts/check-proxy-routes.sh が CI で突き合わせる ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))

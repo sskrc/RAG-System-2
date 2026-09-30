@@ -110,3 +110,28 @@ Caddyfile はセットアップが書くので、dev に効くのは次の dev �
 - 直す前と後の async-setup.sh で、コンテナ側のスクリプトを読み込んで `write_caddyfile` を一時ファイルに向けて回し (本番と dev の両方)、できた Caddyfile を handle ブロックの集合として比べた。違いは /api/google-drive の 1 ブロックだけ (並びとコメントの位置は変わる。Caddy は path の handle を長い順に並べ直すので、並びは意味を持たない)。
 - できた Caddyfile 2 つを rag-system-dev の caddy (2.6.2) で `caddy validate` (/root/pa-b/ の写しで。サービスには触れていない): どちらも Valid。
 - `scripts/check-proxy-routes.sh`: 今の表で OK。表から /api/google-drive を消した写しでは「Vite にだけある: /api/google-drive」で落ちる。
+
+## PA-156 (high): Collabora が認証なしで公開され、どの WOPI ホストも信頼したので、外から Collabora を踏み台に内部へ HTTP 要求を出させ、Office エンジンを無断で使えた
+
+Caddy はアプリのサイトの /browser*・/hosting*・/cool* を認証なしで Collabora に中継する。compose の Collabora は `domain: '.*'` で全 WOPI ホストを信頼するつもりだった。WOPISrc に任意のホストを書いた /cool/<WOPISrc>/ws を開くと、Collabora は docker のネットワークの中からそのホストへ CheckFileInfo を取りに行った。/cool/convert-to などの REST 変換は coolwsd が送信元のアドレスでしか絞らず、Caddy と docker のネットワークを通ると誰でも private に見えるので、外から通った。
+
+確かめて分かったこと: 今の coolwsd (26.04) は `--use-env-vars` の下で `domain` を読まず、既定の alias_groups mode="first" で動く。つまり「全部を信頼」ではなく「最初に来たホストだけを信頼」で、再起動の後に他人が先に接続すると、そのホストに固定される (dev では、いつも最初に来るのが自分のバックエンドなので動いていた)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `domain` をやめ、`aliasgroup1` に FS_WOPI_CALLBACK_URL の scheme://host:port (既定 `http://host.docker.internal:<APP_SERVICE_PORT>`) だけを書く。バックエンドは WOPISrc をいつもこの URL に書き換えるので、正しい WOPI ホストはこれ 1 つ | `async-setup.sh` (`write_support_compose`) |
+| Caddy で `/cool/convert-to`・`/cool/extract`・`/cool/transform-document-structure`・`/cool/render-search-result`・`/cool/adminws`・`/cool/getMetrics`・`/browser/dist/admin` を 403 にする (`CADDY_BLOCKED_PATHS`)。どれも WOPI を通らずにファイルを受け取って変換・解析する REST か管理画面 | `async-setup.sh` (`write_caddyfile`) |
+
+計画にあった「残る /browser・/cool に forward_auth でアプリのセッションを要求する」はしなかった。共有の閲覧者はログインせずに Collabora で Office を開く (PA-81 で直したもの。WOPI のトークンは共有の wopi-token が出す) ので、アプリのセッションを要求すると共有の Office の表示が壊れる。WOPI のホストを自分のバックエンドだけに絞れば、/cool から開けるのは有効な WOPI トークンを持つ文書だけになり (バックエンドが CheckFileInfo でトークンを検証する)、内部への要求と、トークン無しで Office エンジンを使う経路 (上の REST) はどちらも閉じる。
+
+compose と Caddyfile はセットアップが書くので、dev に効くのは次の dev のセットアップから。
+
+### 確認
+
+ホストで捨てるコンテナ (collabora/code:latest = coolwsd 26.04.4.2、caddy 2.11.4 と 2.6.2) を立てて確かめた (コンテナは消した)。
+
+- `domain=.*` の Collabora: WOPISrc を `http://evil.example.test:1234/...` にした /cool/.../ws で、Collabora は evil.example.test:1234 に接続しに行き (DNS で失敗)、ログに「Only allowed host is: evil.example.test:1234」が出た (mode="first")。
+- `aliasgroup1=http://host.docker.internal:28080` の Collabora: 同じ要求は「No authorized hosts found matching the target host [evil.example.test]」で、HTTP の接続をせずに断る。WOPISrc が host.docker.internal:28080 のものは検査を通り、CheckFileInfo を取りに行く。
+- 生成した Caddyfile (Collabora の上流だけ捨てる Collabora に向けた写し) を通して: Collabora へ直の `POST /cool/convert-to/pdf` は 200 (直す前の穴)、Caddy 経由は 403。`//cool/convert-to`・`/cool//convert-to`・`/cool/./convert-to`・`/cool/x/../convert-to`・`/cool/convert%2Dto`・`/cool/CONVERT-TO`・`/cool/extract-link-targets`・`/browser/dist/admin/admin.html` も 403。`/hosting/discovery` は 200 (バックエンドの Office の設定の取得とサービス監視が使う)、/cool/<WOPISrc>/ws は Collabora まで届く。2.6.2 でも 403 と 200 は同じ。
+- 生成した compose を `docker compose config` で検証 (aliasgroup1 が入る)。生成した Caddyfile (本番・dev) を rag-system-dev の caddy 2.6.2 と caddy 2.11.4 で `caddy validate`: どちらも Valid。
+- 途中で、compose のヒアドキュメントのコメントに書いたバッククォートが展開されることに、生成の試験で気づいて直した。

@@ -1885,6 +1885,8 @@ write_support_compose() {
   authentik_certs_volume="$RAG_CONTAINER_DATA_DIR/identity/certs:/certs"
   authentik_templates_volume="$RAG_CONTAINER_DATA_DIR/identity/templates:/templates"
   searxng_config_dir="/opt/rag-system/deploy/support-services/searxng/core-config"
+  local wopi_origin
+  wopi_origin="$(url_scheme "$FS_WOPI_CALLBACK_URL")://$(url_hostport "$FS_WOPI_CALLBACK_URL")"
   searxng_settings_path="$searxng_config_dir/settings.yml"
   mkdir -p "$searxng_config_dir"
   cat >"$searxng_settings_path" <<EOF
@@ -1957,11 +1959,13 @@ services:
       # Lets Collabora reach the app entry point (Caddy) for WOPI callbacks.
       - "host.docker.internal:host-gateway"
     environment:
-      # Collabora is only reachable via loopback and every WOPI request is
-      # validated by the backend (JWT), so trust any WOPI host. This keeps the
-      # office feature working no matter which host name the app is published
-      # under, without maintaining alias groups per deployment.
-      domain: '.*'
+      # The only WOPI host is our own backend, reached at FS_WOPI_CALLBACK_URL
+      # (the backend rewrites every WOPISrc to it). Collabora is published
+      # through Caddy, so anyone can open /cool/<WOPISrc>/ws: without this list
+      # it fetched CheckFileInfo / GetFile from whatever host the WOPISrc named
+      # (SSRF into the compose network). The old domain '.*' is ignored by
+      # current coolwsd, which then trusted the first host to connect (PA-156).
+      aliasgroup1: "${wopi_origin}"
       extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
       dictionaries: "en_US ja"
 
@@ -3135,6 +3139,20 @@ CADDY_PROXY_ROUTES=(
   "/cool collabora -"
 )
 
+# Collabora の入口のうち、公開サイトから届いてはいけないもの (PA-156)。どれも WOPI を
+# 通らずにアップロードされたファイルを変換・解析する REST か、管理画面。coolwsd は
+# これを送信元のアドレスでしか絞らず、Caddy と docker のネットワークを通ると
+# 誰でも private に見えるので、ここで 403 にする。
+CADDY_BLOCKED_PATHS=(
+  /cool/convert-to
+  /cool/extract
+  /cool/transform-document-structure
+  /cool/render-search-result
+  /cool/adminws
+  /cool/getMetrics
+  /browser/dist/admin
+)
+
 # CADDY_PROXY_ROUTES の 1 行を handle ブロックにする。呼び手が app_scheme /
 # app_hostport / strip_client_auth_headers を用意する。経路ごとの違いはここの case だけ。
 caddy_proxy_handle() {
@@ -3222,6 +3240,10 @@ write_caddyfile() {
   for route in "${CADDY_PROXY_ROUTES[@]}"; do
     # shellcheck disable=SC2086 # the row is "<path> <target> <limit>"
     proxy_handles+="$(caddy_proxy_handle $route)"$'\n\n'
+  done
+  for route in "${CADDY_BLOCKED_PATHS[@]}"; do
+    # Longer paths win over /cool* and /browser* (Caddy orders path handles by length).
+    proxy_handles+="    handle ${route}* {"$'\n'"        respond 403"$'\n'"    }"$'\n\n'
   done
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF
