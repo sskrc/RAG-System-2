@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { readError } from './photoShared';
+import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHistory';
 
 export interface PeopleWorkspacePerson {
   id: number;
@@ -165,6 +166,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
         people={people}
         clusters={clusters}
         groups={groups}
+        groupsLoaded={groupsLoaded}
         loading={groupsLoading}
         isMobile={isMobile}
         canEdit={canEdit}
@@ -209,36 +211,13 @@ interface PersonDragVisual {
   outsideFolder: boolean;
 }
 
-const PERSON_GROUP_HISTORY_KEY = '__ragPersonGroup';
-
-const getPersonGroupHistoryId = (state: unknown = window.history.state) => {
-  if (!state || typeof state !== 'object') return null;
-  const groupId = (state as Record<string, unknown>)[PERSON_GROUP_HISTORY_KEY];
-  return typeof groupId === 'number' && Number.isSafeInteger(groupId) && groupId > 0
-    ? groupId
-    : null;
-};
-
-const writePersonGroupHistoryId = (
-  method: 'pushState' | 'replaceState',
-  groupId: number,
-) => {
-  const currentState = window.history.state;
-  const nextState = currentState && typeof currentState === 'object'
-    ? { ...currentState, [PERSON_GROUP_HISTORY_KEY]: groupId }
-    : { [PERSON_GROUP_HISTORY_KEY]: groupId };
-  window.history[method](
-    nextState,
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
-};
-
 interface PeopleOverviewProps {
   apiBasePath: string;
   people: PeopleWorkspacePerson[];
   clusters: PeopleWorkspaceCluster[];
   groups: PersonGroup[];
+  /** The groups have been read once; before that an unknown open group is not yet a stale one. */
+  groupsLoaded: boolean;
   loading: boolean;
   isMobile: boolean;
   canEdit: boolean;
@@ -261,6 +240,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   people,
   clusters,
   groups,
+  groupsLoaded,
   loading,
   isMobile,
   canEdit,
@@ -274,7 +254,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   onError,
 }) => {
   const { t } = useTranslation();
-  const [openGroupId, setOpenGroupId] = useState<number | null>(null);
+  // Opened from the history entry: Back out of a person opened from a folder
+  // lands on the folder's entry, and this view is mounted afresh there. It
+  // used to start closed while the entry still had the folder, so the next
+  // Back only closed a folder that was not showing (PA-283).
+  const [openGroupId, setOpenGroupId] = useState<number | null>(() => getPersonGroupHistoryId());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragVisual, setDragVisual] = useState<PersonDragVisual | null>(null);
@@ -315,13 +299,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     : [];
 
   useEffect(() => {
-    if (openGroupId != null && !groupById.has(openGroupId)) {
+    if (groupsLoaded && openGroupId != null && !groupById.has(openGroupId)) {
       setOpenGroupId(null);
       setRenamingGroupId(null);
       setGroupNameDraft('');
       setDeleteConfirmOpen(false);
     }
-  }, [groupById, openGroupId]);
+  }, [groupById, groupsLoaded, openGroupId]);
 
   const returnToPeopleList = useCallback(() => {
     setOpenGroupId(null);

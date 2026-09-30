@@ -39,6 +39,7 @@ import {
   CLUSTER_QUERY_PARAM,
   PERSON_QUERY_PARAM,
   PHOTO_QUERY_PARAM,
+  clearPersonGroupHistory,
   clearPhotoUiHistoryEntry,
   getPhotoIdFromUrl,
   getPhotoSubjectFromUrl,
@@ -1271,6 +1272,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }
     clearPhotoUiHistoryEntry();
     clearPlacesDetailHistory();
+    clearPersonGroupHistory();
     setNavigationResetToken((current) => current + 1);
     setTab(nextTab);
     window.requestAnimationFrame(() => {
@@ -1814,6 +1816,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
           {tab === 'people' && (
             <PeopleWorkspace
+              key={`people-${navigationResetToken}`}
               apiBasePath={apiBasePath}
               people={people}
               clusters={clusters}

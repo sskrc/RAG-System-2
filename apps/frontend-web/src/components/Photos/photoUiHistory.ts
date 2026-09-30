@@ -85,6 +85,51 @@ export const updatePhotoUiHistoryTarget = (kind: PhotoUiHistoryKind, target: str
   );
 };
 
+// 人物グループのフォルダを開いている間の目印 (PeopleWorkspace)。
+const PERSON_GROUP_HISTORY_KEY = '__ragPersonGroup';
+
+/** The person group whose folder the history entry has open, if any. */
+export const getPersonGroupHistoryId = (state: unknown = window.history.state) => {
+  if (!state || typeof state !== 'object') return null;
+  const groupId = (state as Record<string, unknown>)[PERSON_GROUP_HISTORY_KEY];
+  return typeof groupId === 'number' && Number.isSafeInteger(groupId) && groupId > 0
+    ? groupId
+    : null;
+};
+
+export const writePersonGroupHistoryId = (
+  method: 'pushState' | 'replaceState',
+  groupId: number,
+) => {
+  const currentState = window.history.state;
+  const nextState = currentState && typeof currentState === 'object'
+    ? { ...currentState, [PERSON_GROUP_HISTORY_KEY]: groupId }
+    : { [PERSON_GROUP_HISTORY_KEY]: groupId };
+  window.history[method](
+    nextState,
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+};
+
+/**
+ * Forget the open folder on this entry. A person opened from a folder pushes
+ * an entry that copies the marker, so a tab click from there would otherwise
+ * open the people tab on that folder.
+ */
+export const clearPersonGroupHistory = () => {
+  const currentState = window.history.state;
+  if (!currentState || typeof currentState !== 'object') return;
+  if (!(PERSON_GROUP_HISTORY_KEY in currentState)) return;
+  const nextState = { ...(currentState as Record<string, unknown>) };
+  delete nextState[PERSON_GROUP_HISTORY_KEY];
+  window.history.replaceState(
+    nextState,
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+};
+
 export const getPositiveIntegerQueryParam = (param: string): number | null => {
   const raw = new URLSearchParams(window.location.search).get(param);
   if (!raw || !/^\d+$/.test(raw)) return null;

@@ -128,3 +128,17 @@
 
 - eslint・tsc (変えたファイルにエラー無し)。
 - 実画面 (CDP で `/api/*` を模擬): 場所タブで Tokyo (300 枚) を開き、「さらに読み込む」で 300 枚にして scrollTop 4000 までスクロールし、1 枚を開いて (`?photo=3250`) `history.back()` で閉じる。`POST /assets` は 1 本も出ず、300 枚のまま、scrollTop も 4000 のまま。
+
+## PA-283 (low): 人物グループのフォルダから人物を開いて戻ると、フォルダが閉じた状態で描き直され、次の「戻る」が空振りする
+
+人物を開くと PeopleWorkspace は外れ、戻ると描き直される。フォルダを開いているかの state は `useState(null)` から始まるので、履歴のエントリ (`__ragPersonGroup`) はフォルダを開いたままなのに、画面は閉じていた。次の「戻る」はそのエントリから離れるだけで、見た目は何も変わらなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| フォルダを開いているかは、履歴のエントリから始める (`useState(() => getPersonGroupHistoryId())`)。グループを 1 度読むまでは、知らないグループ id を「消えたグループ」として閉じない (`groupsLoaded`) | `components/Photos/PeopleWorkspace.tsx` |
+| 履歴の目印の読み書きを `photoUiHistory.ts` に移し、`clearPersonGroupHistory` を足した。フォルダから開いた人物のエントリは目印を写すので、そこからタブを押したときは目印を消す (人物タブがフォルダを開いた状態で出ないように)。タブを押したら PeopleWorkspace を作り直す (アルバム・場所と同じ `navigationResetToken` の key) | `components/Photos/photoUiHistory.ts`、`components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): 人物タブでフォルダ「Family」を開き、中の Alice を開いて `history.back()` すると、フォルダが開いた状態で出る。もう一度戻るとフォルダが閉じて人物の一覧になる。フォルダから開いた Alice の画面で人物タブを押すと、フォルダは開かずに一覧が出る。
