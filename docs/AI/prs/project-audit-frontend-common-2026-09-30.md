@@ -138,3 +138,21 @@ MoveToModal は GET /files (`files::list_files`) の結果からフォルダを�
 
 - `cargo clippy --lib --tests` 0 件。`cargo test --lib` は 716 件中 715 件が通り、落ちた 1 件 (`only_backend_rs_touches_the_full_internal_token`) は、触っていない索引ワーカーの 9d0767a からのもの。eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): ルートにファイル 250 個と、ino の大きいフォルダ 3 つ (Zeta・.hidden・Alpha) を置き、children の模擬は 100 件ずつのページで返す。移動を開くと、3 ページを続けて読み、木は「ルート / ・ Alpha ・ Zeta」(隠しフォルダは出ない)。Zeta を開くと、その時に Zeta の children を読んで「Nested」が出る。
+
+## PA-105 (medium): OS からのファイルをフォルダの行・タイルに落とすと、アップロードが無言で消え、ドロップの表示が残る
+
+フォルダの行 (FileList) とタイル (FileGrid) の onDrop は、ドラッグの種類を見ずに `stopPropagation()` を呼び、そのあと内部の移動の `application/json` しか読まなかった。OS から落としたファイルは何もされず、ページのドロップゾーンにも届かないので、「ここにドロップしてアップロード」の表示が消えずに残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 行とタイルのドラッグの処理 (ホバーの強調・ばね仕掛けで開く・フォルダへのドロップ・空いた所へのドロップ) を 1 つのフックにした。フォルダが止めるのは、内部の移動と、呼び手がフォルダへのアップロードを受け取るときの OS のファイルだけ。それ以外は親へ流す | `utils/useFolderDropTargets.ts` (新設)、`Components/FileList.tsx`、`Components/FileGrid.tsx` |
+| OS から落とされたものの読み取り (DataTransfer の項目は drop の間しか読めないので、最初の await の前に項目を取る関数と、フォルダをたどって相対パスと空のフォルダを集める関数) を FileExplorer から切り出した | `utils/droppedFiles.ts` (新設) |
+| フォルダに落とされた OS のファイルは、そのフォルダにアップロードする (`uploadFilesAndReveal` に宛先を渡せるようにした)。ドロップの表示はそこで下ろす | `FileExplorer.tsx` |
+
+### 確認
+
+- vitest `utils/__tests__/droppedFiles.test.ts` 2 件 (フォルダをたどったパスと空のフォルダ、内部のドラッグと OS のファイルの見分け)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す。OS のファイルは `Input.dispatchDragEvent` で落とす):
+  - 一覧でも格子でも、フォルダ「Inbox」(ino 5) の行・タイルに a.txt を落とすと、`parent_id=5` でアップロードされ、ドロップの表示が消える。
+  - ファイルの行に落とすと、今のフォルダ (`parent_id=1`) にアップロードされる。
+  - 内部のドラッグ (ページ内で作った DragEvent。行 6 をフォルダ 5 へ) は、一覧でも格子でも今までどおり `batch-move {inos:[6], destination_parent_ino:5}` になる。

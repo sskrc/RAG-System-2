@@ -7,6 +7,7 @@ import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
+import { useFolderDropTargets } from '../utils/useFolderDropTargets';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 
@@ -145,9 +146,11 @@ interface FileGridProps {
     onFileDoubleClick: (file: Inode) => void;
     onFileContextMenu?: (e: React.MouseEvent, file: Inode) => void;
     onFileFocus?: (file: Inode) => void;
-    onDropToFolder?: (inos: any[], targetFolder: Inode) => void;
+    onDropToFolder?: (inos: number[], targetFolder: Inode) => void;
     /** Drop landed on empty space or a non-folder tile: move into the current directory. */
     onDropToCurrent?: (inos: number[]) => void;
+    /** Files from the OS dropped onto a folder tile: upload them into it. */
+    onUploadToFolder?: (entries: FileSystemEntry[], targetFolder: Inode) => void;
     isMobile?: boolean;
     /** Touch selection mode: show the per-tile checkboxes selection gestures are scoped to. */
     selectionActive?: boolean;
@@ -180,6 +183,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
     onFileFocus,
     onDropToFolder,
     onDropToCurrent,
+    onUploadToFolder,
     isMobile,
     selectionActive,
     touchDropTargetIno,
@@ -195,8 +199,6 @@ const FileGridInner: React.FC<FileGridProps> = ({
 }) => {
     const { t } = useTranslation();
     const gridRef = React.useRef<HTMLDivElement | null>(null);
-    const [dragOverIno, setDragOverIno] = React.useState<any | null>(null);
-    const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
     // `selectedFiles.some(...)` per tile is O(files x selection); a set makes
     // the whole pass linear.
@@ -261,75 +263,14 @@ const FileGridInner: React.FC<FileGridProps> = ({
         e.dataTransfer.effectAllowed = 'move';
     });
 
-    const handleDragOver = useEventCallback((e: React.DragEvent, target: Inode) => {
-        if (target.kind === 'Directory') {
-            e.preventDefault();
-            if (dragOverIno !== target.id) {
-                setDragOverIno(target.id);
-
-                // Spring-loading for folders
-                if (springLoadTimerRef.current) clearTimeout(springLoadTimerRef.current);
-                springLoadTimerRef.current = setTimeout(() => {
-                    onFileDoubleClick(target);
-                    setDragOverIno(null);
-                }, 600);
-            }
-        }
-    });
-
-    const handleDragLeave = useEventCallback(() => {
-        setDragOverIno(null);
-        if (springLoadTimerRef.current) {
-            clearTimeout(springLoadTimerRef.current);
-            springLoadTimerRef.current = null;
-        }
-    });
-
-    const handleDrop = useEventCallback((e: React.DragEvent, target: Inode) => {
-        e.preventDefault();
-        setDragOverIno(null);
-        if (springLoadTimerRef.current) {
-            clearTimeout(springLoadTimerRef.current);
-            springLoadTimerRef.current = null;
-        }
-        if (target.kind === 'Directory' && onDropToFolder) {
-            e.stopPropagation();
-            try {
-                const data = e.dataTransfer.getData('application/json');
-                if (data) {
-                    const inos = JSON.parse(data) as any[];
-                    const validInos = inos.filter(id => id !== target.id);
-                    if (validInos.length > 0) {
-                        onDropToFolder?.(validInos, target);
-                    }
-                }
-            } catch (err) {
-                console.error("Drop failed:", err);
-            }
-        }
-    });
-
-    // Internal drags only — OS file drags keep bubbling to the upload zone.
-    const isInternalDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('application/json');
-
-    const handleContainerDragOver = (e: React.DragEvent) => {
-        if (isInternalDrag(e)) e.preventDefault();
-    };
-
-    // Drops on empty space or non-folder tiles land in the current directory
-    // (folder tiles stopPropagation before this fires).
-    const handleContainerDrop = (e: React.DragEvent) => {
-        if (!isInternalDrag(e) || !onDropToCurrent) return;
-        e.preventDefault();
-        try {
-            const data = e.dataTransfer.getData('application/json');
-            if (!data) return;
-            const inos = (JSON.parse(data) as any[]).map(Number).filter(Number.isFinite);
-            if (inos.length > 0) onDropToCurrent(inos);
-        } catch (err) {
-            console.error("Drop failed:", err);
-        }
-    };
+    const {
+        dragOverIno,
+        handleDragOver,
+        handleDragLeave,
+        handleDrop,
+        handleContainerDragOver,
+        handleContainerDrop,
+    } = useFolderDropTargets({ onOpenFolder: onFileDoubleClick, onDropToFolder, onDropToCurrent, onUploadToFolder });
 
     return (
         <div

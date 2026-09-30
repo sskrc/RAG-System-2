@@ -16,6 +16,7 @@ import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { saveCollabDocument } from './Viewers/Code/collabSession';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { collectDroppedFiles, isOsFileDrag, readDroppedEntries } from './utils/droppedFiles';
 
 import FileList, { SORT_KEYS } from './Components/FileList';
 import FileGrid from './Components/FileGrid';
@@ -1037,11 +1038,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const uploadFilesAndReveal = React.useCallback(async (
         filesToUpload: FileList | File[] | FileWithOrWithoutPath[],
-        emptyDirPaths: string[] = []
+        emptyDirPaths: string[] = [],
+        // A folder row the files were dropped on; the open folder otherwise.
+        targetFolderIno?: number
     ) => {
         if (filesToUpload.length === 0 && emptyDirPaths.length === 0) return;
 
-        const targetIno = currentIno;
+        const targetIno = targetFolderIno ?? currentIno;
         const uploadedFiles: Inode[] = [];
 
         // Empty directories carry no file to build their path, so they are
@@ -1765,62 +1768,25 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setIsDragging(false);
 
         // Only handle external file uploads
-        if (!e.dataTransfer.types.includes('Files')) return;
+        if (!isOsFileDrag(e.dataTransfer)) return;
 
-        const items = e.dataTransfer.items;
-        if (!items) return;
-
-        const filesToUpload: { file: File, path?: string }[] = [];
-        // Directories with no entries at all: nothing uploads on their behalf,
-        // so they are created explicitly (see scanDirectoryHandle).
-        const emptyDirs: string[] = [];
-
-        const scanEntries = async (entry: any, path = "") => {
-            if (entry.isFile) {
-                const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
-                filesToUpload.push({ file, path: path + file.name });
-            } else if (entry.isDirectory) {
-                const reader = entry.createReader();
-                const entries = await new Promise<any[]>((resolve, reject) => {
-                    const allEntries: any[] = [];
-                    const read = () => {
-                        reader.readEntries((results: any[]) => {
-                            if (results.length) {
-                                allEntries.push(...results);
-                                read();
-                            } else {
-                                resolve(allEntries);
-                            }
-                        }, reject);
-                    };
-                    read();
-                });
-                if (entries.length === 0) {
-                    emptyDirs.push(path + entry.name);
-                    return;
-                }
-                for (const childEntry of entries) {
-                    await scanEntries(childEntry, path + entry.name + "/");
-                }
-            }
-        };
-
-        const entries: any[] = [];
-        for (let i = 0; i < items.length; i++) {
-            const entry = items[i].webkitGetAsEntry();
-            if (entry) {
-                entries.push(entry);
-            }
-        }
-
-        for (const entry of entries) {
-            await scanEntries(entry);
-        }
-
+        // Read the items before the first await: they are gone afterwards.
+        const { files: filesToUpload, emptyDirs } = await collectDroppedFiles(readDroppedEntries(e.dataTransfer));
         if (filesToUpload.length > 0 || emptyDirs.length > 0) {
             void uploadFilesAndReveal(filesToUpload, emptyDirs);
         }
     };
+
+    // OS files dropped on a folder row or tile go into that folder (PA-105).
+    // The row stops the event, so the overlay the page's drop zone raised is
+    // taken down here.
+    const handleUploadToFolder = useEventCallback(async (entries: FileSystemEntry[], target: Inode) => {
+        setIsDragging(false);
+        const { files: filesToUpload, emptyDirs } = await collectDroppedFiles(entries);
+        if (filesToUpload.length > 0 || emptyDirs.length > 0) {
+            void uploadFilesAndReveal(filesToUpload, emptyDirs, target.id);
+        }
+    });
 
     const sortedFiles = React.useMemo(() => {
         let filtered = files.filter(f => f.name.toLowerCase().includes(search.toLowerCase()));
@@ -2483,6 +2449,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onCancelCreateFolder={stableCancelCreateItem}
                                 onDropToFolder={stableDropToFolder}
                                 onDropToCurrent={stableDropToCurrent}
+                                onUploadToFolder={handleUploadToFolder}
                                 loading={loading}
                                 isMobile={isMobile}
                                 selectionActive={touchSelectionActive}
@@ -2514,6 +2481,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 selectionActive={touchSelectionActive}
                                 touchDropTargetIno={touchDropTargetIno}
                                 onDropToCurrent={stableDropToCurrent}
+                                onUploadToFolder={handleUploadToFolder}
                             />
                         )}
                     </div>
