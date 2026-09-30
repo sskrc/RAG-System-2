@@ -156,3 +156,20 @@ XIB / storyboard / .ui / QML のツリーは「2 階層まで開く」(`depth < 
 ### 確認
 
 - vitest `Specialized/__tests__/uiTreePreview.test.tsx` (react-dom/server で描く): 4 段の QML で、1・2 段目は開き、3 段目は閉じて見え、4 段目は描かれない。eslint・tsc (該当ファイル) はエラー 0 件。viewerColors / styleConventions のテストも通る。
+
+## PA-276 (low): Gaussian cube の「ボリューム」プレビューが、中身を読まずに作り物の雲と白点を「Slice View」として出す
+
+VolumePreview はヘッダーの数を読むだけで、ボクセルは読まずに、スライダーで動く放射グラデーションの雲と、位置の決まった 20 個の白点を「VOLUME SLICE VIEW」として描いていた。3D LUT の `.cube` にも同じ絵を出した。ヘッダーの解析は `parseInt` の NaN を弾かず、毎回の描画で `console.log` を出していた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 作り物の絵 (雲・白点・箱のワイヤーフレーム)・動かしても何も変わらないスライダー・「Slice View」の札を消し、ヘッダーから分かること (タイトル・コメント・格子・原子の数) だけを出す | `Viewers/Specialized/VolumePreview.tsx` |
+| ヘッダーの解析を `parseCubeHeader` に分けた。4 つの数が整数で、格子の軸が 0 でないときだけ受け、符号 (軌道のデータ・単位) は大きさにする。3D LUT は解析の失敗 (既存の「ヘッダーの解析に失敗」) になる | `Viewers/Specialized/cubeHeader.ts` (新規) |
+| 色のリテラルが無くなったので、viewerColors のテストの許可リストから VolumePreview を外した | `theme/__tests__/viewerColors.test.ts` |
+
+本当のスライスの表示 (ボクセルを読んで描く) は、計画のとおりこの項目の外。
+
+### 確認
+
+- vitest `Specialized/__tests__/cubeHeader.test.ts` (2 件): 負の原子数・負の軸を含む cube を大きさで読む / 3D LUT と短すぎる本文は null。viewerColors を含むテーマのテストも通る。eslint・tsc (該当ファイル) はエラー 0 件。
+- 使われなくなった翻訳のキー (`preview.specialized.slice`・`volumeHint`・`volumeSliceView`) は、翻訳のファイルを別の作業が編集中なので残した。

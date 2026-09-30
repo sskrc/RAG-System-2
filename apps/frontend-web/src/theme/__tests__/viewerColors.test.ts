@@ -78,7 +78,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
 
     // Images and volumes.
     [VIEWERS + 'Specialized/DwiPreview.tsx']: 'diffusion direction colormap',
-    [VIEWERS + 'Specialized/VolumePreview.tsx']: 'transfer-function colormap',
     [VIEWERS + 'Specialized/GeoMapPreview.tsx']: 'leaflet tile skin, marker and track colors',
     [VIEWERS + 'Specialized/OsuPreview.tsx']: 'beatmap combo and hit-object colors',
 
