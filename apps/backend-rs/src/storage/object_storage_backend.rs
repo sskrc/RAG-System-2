@@ -365,21 +365,26 @@ impl StorageBackend for ObjectStorageBackend {
             .ok_or(libc::ENOENT)?;
         let uuid = inode_arc.file_uuid.as_ref().ok_or(libc::ENOENT)?;
 
-        let path = if (flags & libc::O_ACCMODE) == libc::O_RDONLY {
+        let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
+        let path = if !writing {
             self.storage.get_read_path(uuid).ok_or(libc::ENOENT)?
         } else {
-            // Write/Update
-            let paths = self.storage.get_existing_paths(uuid);
-            if paths.is_empty() {
-                self.storage
+            // One copy of the group: the one already ahead of its mirrors,
+            // if a write has not reached them yet.
+            match self.storage.get_write_path(uuid) {
+                Some(path) => path,
+                None => self
+                    .storage
                     .allocate_write_paths(uuid)
                     .first()
                     .cloned()
-                    .ok_or(libc::EIO)?
-            } else {
-                paths[0].clone()
+                    .ok_or(libc::EIO)?,
             }
         };
+        if writing && (flags & libc::O_TRUNC) != 0 {
+            // Opening with O_TRUNC already changes this copy (PA-31).
+            self.storage.mark_pending(&path);
+        }
 
         let mut options = fs::OpenOptions::new();
         let acc_mode = flags & libc::O_ACCMODE;
@@ -400,8 +405,16 @@ impl StorageBackend for ObjectStorageBackend {
         }
 
         let file = options
-            .open(path)
+            .open(&path)
             .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        if writing {
+            return Ok(Box::new(MirroredWrite {
+                file: StdFile(file),
+                storage: self.storage.clone(),
+                path,
+                wrote: (flags & libc::O_TRUNC) != 0,
+            }));
+        }
         Ok(Box::new(StdFile(file)))
     }
 
@@ -523,14 +536,17 @@ impl StorageBackend for ObjectStorageBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(inode) = self.metadata.get_inode(ino)? {
             if let Some(uuid) = &inode.file_uuid {
-                let paths = self.storage.get_existing_paths(uuid);
-                if paths.is_empty() {
-                    return Err(Box::new(std::io::Error::from(std::io::ErrorKind::NotFound)));
-                }
-                for p in paths {
-                    let file = std::fs::OpenOptions::new().write(true).open(&p)?;
-                    file.set_len(size)?;
-                }
+                // The copy FUSE writes, not every mirror: truncating a mirror
+                // that had not received the write yet left it the newest
+                // file, and the sync copied it over the write (PA-31). The
+                // mirror sync brings the others along.
+                let path = self
+                    .storage
+                    .get_write_path(uuid)
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+                self.storage.mark_pending(&path);
+                let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+                file.set_len(size)?;
             }
         }
         Ok(())
@@ -695,7 +711,11 @@ impl ObjectStorageBackend {
         // Staged beside each mirror, synced, then renamed into place: a
         // failure leaves the old contents whole (PA-30). The uuid stays, so
         // links, shares and everything derived from it keep pointing here.
+        let written_at = SystemTime::now();
         write(&paths)?;
+        // Every mirror has this content now; a FUSE write recorded after it
+        // started still counts (PA-100).
+        self.storage.clear_pending(&uuid, Some(written_at));
 
         let mut inode = (*inode_arc).clone();
         let now = SystemTime::now();
@@ -707,6 +727,70 @@ impl ObjectStorageBackend {
         let updated = Arc::new(inode);
         self.metadata.save_inode(updated.clone())?;
         Ok(updated)
+    }
+}
+
+/// A FUSE / SMB write handle on one copy of a mirrored blob. The first
+/// write records the copy as ahead of its mirrors — before the bytes land,
+/// so a sync that runs meanwhile copies from here — and closing a handle
+/// that wrote records it again, so the sync the close sets off copies from
+/// it even if a sync in between had cleared the first record (PA-31).
+struct MirroredWrite {
+    file: StdFile,
+    storage: Storage,
+    path: std::path::PathBuf,
+    wrote: bool,
+}
+
+impl MirroredWrite {
+    fn about_to_write(&mut self) {
+        if !self.wrote {
+            self.storage.mark_pending(&self.path);
+            self.wrote = true;
+        }
+    }
+}
+
+impl std::io::Read for MirroredWrite {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl std::io::Write for MirroredWrite {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.about_to_write();
+        self.file.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl std::io::Seek for MirroredWrite {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+impl BackendFile for MirroredWrite {
+    fn sync_all(&mut self) -> std::io::Result<()> {
+        self.file.sync_all()
+    }
+    fn as_raw_fd(&self) -> Option<i32> {
+        self.file.as_raw_fd()
+    }
+    fn fallocate(&mut self, mode: i32, offset: i64, length: i64) -> std::io::Result<()> {
+        self.about_to_write();
+        self.file.fallocate(mode, offset, length)
+    }
+}
+
+impl Drop for MirroredWrite {
+    fn drop(&mut self) {
+        if self.wrote {
+            self.storage.mark_pending(&self.path);
+        }
     }
 }
 

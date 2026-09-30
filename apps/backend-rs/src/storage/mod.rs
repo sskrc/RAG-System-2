@@ -9,7 +9,7 @@ use crate::common::config::StoragePool;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use parking_lot::{Mutex, RwLock};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,6 +30,16 @@ struct CachedStats {
     timestamp: Instant,
 }
 
+/// The file in each pool that says which pool it is (PA-98).
+const POOL_ID_FILE: &str = ".rag-pool-id";
+/// The directory in each pool of blobs whose copy there is newer than the
+/// other mirrors' (PA-31).
+const PENDING_DIR: &str = ".mirror-pending";
+/// Where the pool identities are kept in the backend's metadata DB.
+const POOL_IDS_PARAM: &str = "storage_pool_ids";
+/// How often the pools' identity files are looked at again.
+const POOL_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone)]
 pub struct Storage {
     pools: Arc<RwLock<Vec<StoragePool>>>,
@@ -37,16 +47,29 @@ pub struct Storage {
     perf_stats: Arc<Mutex<HashMap<String, PerformanceStats>>>,
     fuse_perf: Arc<Mutex<Option<PerformanceStats>>>,
     ttl: Duration,
+    /// Pool path → the id its identity file must hold.
+    identities: Arc<RwLock<HashMap<String, String>>>,
+    /// Pools left out of every read, write and copy: not mounted, or a
+    /// different disk mounted in their place (PA-98).
+    offline: Arc<RwLock<std::collections::HashSet<String>>>,
+    health_checked: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Storage {
     pub fn empty() -> Self {
+        Self::with_pools(Vec::new())
+    }
+
+    fn with_pools(pools: Vec<StoragePool>) -> Self {
         Self {
-            pools: Arc::new(RwLock::new(Vec::new())),
+            pools: Arc::new(RwLock::new(pools)),
             stats_cache: Arc::new(Mutex::new(HashMap::new())),
             perf_stats: Arc::new(Mutex::new(HashMap::new())),
             fuse_perf: Arc::new(Mutex::new(None)),
             ttl: Duration::from_secs(5),
+            identities: Arc::new(RwLock::new(HashMap::new())),
+            offline: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            health_checked: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -58,16 +81,13 @@ impl Storage {
             }
         }
 
-        let storage = Self {
-            pools: Arc::new(RwLock::new(pools)),
-            stats_cache: Arc::new(Mutex::new(HashMap::new())),
-            perf_stats: Arc::new(Mutex::new(HashMap::new())),
-            fuse_perf: Arc::new(Mutex::new(None)),
-            ttl: Duration::from_secs(5),
-        };
+        Self::with_pools(pools)
+    }
 
-        // Run benchmark in background.
-        //
+    /// Runs the pool benchmark in the background. Called once the pools'
+    /// identities are known, so a pool that is not mounted gets no 512 MB
+    /// test file on the disk underneath it (PA-98).
+    pub fn start_benchmarks(&self) {
         // Not under `cargo test`: the benchmark writes a 512 MB file into every
         // pool, and a unit test's pool is a throwaway directory under /tmp. The
         // thread outlives the test, so the file was usually still there (and
@@ -75,18 +95,203 @@ impl Storage {
         // directories had filled /tmp with 86 GB of them.
         #[cfg(not(test))]
         {
-            let storage_clone = storage.clone();
+            let storage_clone = self.clone();
             std::thread::spawn(move || {
                 let mut s = storage_clone;
                 s.run_full_benchmarks();
             });
         }
-
-        storage
     }
 
     pub fn get_pools(&self) -> Vec<StoragePool> {
         self.pools.read().clone()
+    }
+
+    /// The pools in use: every pool but the offline ones (PA-98).
+    fn online_pools(&self) -> Vec<StoragePool> {
+        self.refresh_pool_health();
+        let offline = self.offline.read();
+        self.pools
+            .read()
+            .iter()
+            .filter(|pool| !offline.contains(&pool.path))
+            .cloned()
+            .collect()
+    }
+
+    /// Settles which pool is which, against the identities recorded in
+    /// `metadata` from earlier runs. A pool with the identity file it had
+    /// before is online. A known pool without it — its disk not mounted, so
+    /// the directory is the empty mount point on the disk below — or with
+    /// another pool's is offline: nothing is written, read or mirrored
+    /// there. The mirror sync used to fill such a directory with a copy of
+    /// every blob, on the root filesystem (PA-98). A pool not seen before
+    /// gets a new identity. Call before the pools are used.
+    pub fn adopt_pool_identities(&self, metadata: &dyn crate::common::metadata::MetadataStore) {
+        let mut known: HashMap<String, String> = metadata
+            .get_system_param(POOL_IDS_PARAM)
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        let before = known.clone();
+        for pool in self.pools.read().iter() {
+            let found = read_pool_id(&pool.path);
+            match (found, known.get(&pool.path)) {
+                (Some(found), Some(expected)) if &found != expected => {
+                    tracing::error!(
+                        pool = pool.path,
+                        found,
+                        expected,
+                        "a different storage pool is mounted here; leaving it offline"
+                    );
+                }
+                (Some(found), _) => {
+                    known.insert(pool.path.clone(), found);
+                }
+                (None, Some(_)) => {
+                    tracing::error!(
+                        pool = pool.path,
+                        "storage pool has lost its identity file (not mounted?); leaving it offline"
+                    );
+                }
+                (None, None) => match write_pool_id(&pool.path) {
+                    Ok(id) => {
+                        known.insert(pool.path.clone(), id);
+                    }
+                    Err(error) => tracing::error!(
+                        pool = pool.path,
+                        %error,
+                        "could not give the storage pool an identity; leaving it offline"
+                    ),
+                },
+            }
+        }
+        if known != before {
+            if let Ok(json) = serde_json::to_string(&known) {
+                if let Err(error) = metadata.set_system_param(POOL_IDS_PARAM.to_string(), json) {
+                    tracing::warn!(%error, "could not record the storage pool identities");
+                }
+            }
+        }
+        *self.identities.write() = known;
+        *self.health_checked.lock() = None;
+        self.refresh_pool_health();
+    }
+
+    /// Looks at the identity files again (at most every
+    /// `POOL_HEALTH_INTERVAL`): a pool whose disk went away goes offline,
+    /// one whose disk came back returns. Before `adopt_pool_identities`
+    /// (tests, `Storage::empty`), every pool is online.
+    fn refresh_pool_health(&self) {
+        {
+            let mut checked = self.health_checked.lock();
+            if checked.is_some_and(|at| at.elapsed() < POOL_HEALTH_INTERVAL) {
+                return;
+            }
+            *checked = Some(Instant::now());
+        }
+        let identities = self.identities.read().clone();
+        if identities.is_empty() {
+            return;
+        }
+        let mut offline = std::collections::HashSet::new();
+        for pool in self.pools.read().iter() {
+            let present = identities
+                .get(&pool.path)
+                .is_some_and(|expected| read_pool_id(&pool.path).as_deref() == Some(expected.as_str()));
+            if !present {
+                offline.insert(pool.path.clone());
+            }
+        }
+        let mut current = self.offline.write();
+        for pool in offline.difference(&current) {
+            tracing::error!(pool, "storage pool is offline (identity file missing or different)");
+        }
+        for pool in current.difference(&offline) {
+            tracing::info!(pool, "storage pool is back online");
+        }
+        *current = offline;
+    }
+
+    /// Records that the copy of a blob at `blob_path` has content the other
+    /// mirrors of its group do not: a FUSE / SMB write reaches one pool, and
+    /// the mirror sync copies from the pool recorded here rather than the
+    /// one with the newest mtime — a truncate applied to every mirror made
+    /// the stale one newest, and it was copied over what the user wrote
+    /// (PA-31). Nothing to record without mirror groups.
+    pub fn mark_pending(&self, blob_path: &Path) {
+        if !self.has_mirror_groups() {
+            return;
+        }
+        let (Some(pool), Some(uuid)) = (blob_path.parent(), blob_path.file_name()) else {
+            return;
+        };
+        let marker = pool.join(PENDING_DIR).join(uuid);
+        let written = marker
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::File::create(&marker).map(drop));
+        if let Err(error) = written {
+            tracing::warn!(marker = %marker.display(), %error, "could not record a pending mirror copy");
+        }
+    }
+
+    /// The copy of `uuid` recorded as newer than its mirrors, if any (the
+    /// most recently recorded one if several pools have one).
+    pub fn pending_path(&self, uuid: &str) -> Option<PathBuf> {
+        self.online_pools()
+            .iter()
+            .filter_map(|pool| {
+                let marker = Path::new(&pool.path).join(PENDING_DIR).join(uuid);
+                let recorded = std::fs::metadata(&marker).ok()?.modified().ok()?;
+                let blob = Self::path_in_pool(&pool.path, uuid);
+                blob.exists().then_some((recorded, blob))
+            })
+            .max_by_key(|(recorded, _)| *recorded)
+            .map(|(_, blob)| blob)
+    }
+
+    /// Forgets the pending records of `uuid` made at or before `upto`: the
+    /// mirrors now all have that content. A record made later (a handle
+    /// that went on writing) stays.
+    pub fn clear_pending(&self, uuid: &str, upto: Option<std::time::SystemTime>) {
+        for pool in self.pools.read().iter() {
+            let marker = Path::new(&pool.path).join(PENDING_DIR).join(uuid);
+            let Ok(recorded) = std::fs::metadata(&marker).and_then(|meta| meta.modified()) else {
+                continue;
+            };
+            if upto.is_none_or(|upto| recorded <= upto) {
+                let _ = std::fs::remove_file(&marker);
+            }
+        }
+    }
+
+    /// When the pending record of `uuid` at `blob_path` was made.
+    pub fn pending_recorded_at(&self, blob_path: &Path) -> Option<std::time::SystemTime> {
+        let marker = blob_path.parent()?.join(PENDING_DIR).join(blob_path.file_name()?);
+        std::fs::metadata(marker).ok()?.modified().ok()
+    }
+
+    /// Whether the pool holding `blob_path` has its disk there right now
+    /// (its identity file). Every pool is present before the identities are
+    /// adopted (tests, `Storage::empty`).
+    pub fn is_pool_present(&self, blob_path: &Path) -> bool {
+        let Some(pool) = blob_path.parent().and_then(Path::to_str) else {
+            return false;
+        };
+        match self.identities.read().get(pool) {
+            Some(expected) => read_pool_id(pool).as_deref() == Some(expected.as_str()),
+            None => self.identities.read().is_empty(),
+        }
+    }
+
+    /// Where a write to `uuid`'s blob goes: the copy already ahead of its
+    /// mirrors if there is one, else the first. FUSE's open and truncate
+    /// both use it, so they write the same copy.
+    pub fn get_write_path(&self, uuid: &str) -> Option<PathBuf> {
+        self.pending_path(uuid)
+            .or_else(|| self.get_existing_paths(uuid).into_iter().next())
     }
 
     /// Helper: Group pools by their group name.
@@ -106,7 +311,7 @@ impl Storage {
     /// Allocates paths for a new UUID based on load balancing strategy.
     /// Returns all paths in the selected group (Mirroring).
     pub fn allocate_write_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         let groups = self.get_groups(&pools);
 
         // Calculate capacity for each group
@@ -145,9 +350,13 @@ impl Storage {
         }
     }
 
-    /// Finds the first valid path for reading.
+    /// Finds the path to read: the copy ahead of its mirrors if a write
+    /// has not reached them yet, else the first one there.
     pub fn get_read_path(&self, uuid: &str) -> Option<PathBuf> {
-        let pools = self.pools.read();
+        if let Some(pending) = self.pending_path(uuid) {
+            return Some(pending);
+        }
+        let pools = self.online_pools();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
             if path.exists() {
@@ -160,7 +369,7 @@ impl Storage {
     /// Returns ALL existing paths for a UUID (across all pools).
     /// Used for updates (write to all mirrors) and deletions.
     pub fn get_existing_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         let mut paths = Vec::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -173,7 +382,7 @@ impl Storage {
 
     /// Returns ALL healthy pool paths that contain the given UUID.
     fn get_pools_with_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         pools
             .iter()
             .filter(|p| Self::path_in_pool(&p.path, uuid).exists())
@@ -327,7 +536,7 @@ impl Storage {
     /// transaction per page) and find nothing to copy, forever
     /// (efficiency-fixes-2026-09-19.md 段 4).
     pub fn has_mirror_groups(&self) -> bool {
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         let mut per_group = std::collections::HashMap::<&str, usize>::new();
         for pool in pools.iter() {
             *per_group.entry(pool.group.as_str()).or_insert(0) += 1;
@@ -336,7 +545,7 @@ impl Storage {
     }
 
     pub fn get_mirrors_for_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         let mut groups_to_rebuild = std::collections::HashSet::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -363,7 +572,7 @@ impl Storage {
         }
         // If not found, return first possible location (allocation logic omitted here for simplicity)
         // Default to first pool
-        let pools = self.pools.read();
+        let pools = self.online_pools();
         if let Some(first) = pools.first() {
             Self::path_in_pool(&first.path, uuid)
         } else {
@@ -503,7 +712,7 @@ impl Storage {
         tracing::info!("running full storage benchmarks for performance analysis");
         use rand::RngCore;
 
-        let pools_snapshot = self.pools.read().clone();
+        let pools_snapshot = self.online_pools();
         let mut temporary_stats: HashMap<String, PerformanceStats> = HashMap::new();
 
         for pool in pools_snapshot.iter() {
@@ -762,6 +971,21 @@ impl Storage {
         drop(file);
         let _ = std::fs::remove_file(&test_file);
     }
+}
+
+/// The id in `pool`'s identity file, if it has one.
+fn read_pool_id(pool: &str) -> Option<String> {
+    let id = std::fs::read_to_string(Path::new(pool).join(POOL_ID_FILE)).ok()?;
+    let id = id.trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// Gives `pool` a new identity file and returns its id.
+fn write_pool_id(pool: &str) -> std::io::Result<String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let path = Path::new(pool).join(POOL_ID_FILE);
+    crate::storage::durable::replace_all(&[path], id.as_bytes())?;
+    Ok(id)
 }
 
 #[cfg(test)]

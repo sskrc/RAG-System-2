@@ -489,6 +489,10 @@ fn main() {
                     tracing::info!(db_path = ?db_path, "using metadata DB");
                     let db = open_database(&mut databases, &db_path);
                     let metadata = Arc::new(SqliteMetadataStore::new(db).unwrap());
+                    // Before anything uses the pools: one whose disk is not
+                    // mounted takes no writes, copies or benchmark (PA-98).
+                    storage.adopt_pool_identities(metadata.as_ref());
+                    storage.start_benchmarks();
 
                     if storage_opt.is_none() {
                         storage_opt = Some(storage.clone());

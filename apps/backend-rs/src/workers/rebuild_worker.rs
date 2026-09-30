@@ -21,7 +21,7 @@ use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::broadcast;
@@ -36,10 +36,10 @@ const SWEEP_IDLE_INTERVAL: Duration = Duration::from_secs(300);
 /// transaction each), not every page; a restart re-checks at most this many
 /// pages of blobs that were already in sync.
 const SWEEP_CURSOR_SAVE_EVERY_PAGES: usize = 16;
-/// How much older than the freshest copy a mirror may be before the sweep
-/// treats it as stale. The API write paths write each pool in the group in
-/// turn, so their mtimes differ by milliseconds; without a tolerance the sweep
-/// would copy after every such write for nothing.
+/// How much older than the freshest copy a mirror may be before it is
+/// treated as stale when no write is pending. The API write paths write each
+/// pool in the group in turn, so their mtimes differ by milliseconds; without
+/// a tolerance every such write was copied again for nothing (PA-100).
 const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 /// Start both the event-driven mirror sync and the periodic sweep.
@@ -65,7 +65,7 @@ pub fn start_rebuild_worker(
                     };
                     let storage_for_task = storage.clone();
                     let copied = tokio::task::spawn_blocking(move || {
-                        sync_mirrors(&storage_for_task, &uuid, true)
+                        sync_mirrors(&storage_for_task, &uuid)
                     })
                     .await
                     .unwrap_or(Ok(0));
@@ -165,39 +165,38 @@ fn mirror_state(path: &Path) -> Option<MirrorState> {
     })
 }
 
-/// Bring every pool in `uuid`'s group to the freshest copy of it.
+/// Bring every pool in `uuid`'s group to the current copy of it.
 ///
-/// `force` (the event path) copies whenever a mirror differs in size or is
-/// measurably older, because we have just been told this file changed. The
-/// sweep passes `false`, which additionally tolerates a small mtime spread so
-/// it does not fight the API write paths that legitimately wrote every pool.
+/// The current copy is the one a FUSE / SMB write went to, which it records
+/// (`Storage::mark_pending`); the others are copied from it unless they
+/// already carry its size and mtime (each copy takes over the source's
+/// mtime). Picking the newest mtime instead let a stale mirror that had just
+/// been truncated win over what the user wrote (PA-31). With no such record
+/// the mirrors already agree — the API writes every pool itself (PA-100) —
+/// and only a missing, differently sized or clearly older one (a pool that
+/// was away) is repaired from the newest.
 ///
 /// Returns how many mirrors were written.
 fn sync_mirrors(
     storage: &Storage,
     uuid: &str,
-    force: bool,
 ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
     // Every path in every group that already holds a copy — i.e. the set that
-    // is supposed to be identical.
+    // is supposed to be identical. Offline pools are not in it (PA-98).
     let paths = storage.get_mirrors_for_uuid(uuid);
     if paths.len() < 2 {
         return Ok(0);
     }
 
-    let mut source: Option<(PathBuf, MirrorState)> = None;
-    for path in &paths {
-        let Some(state) = mirror_state(path) else {
-            continue;
-        };
-        let newer = match &source {
-            None => true,
-            Some((_, best)) => state.mtime > best.mtime,
-        };
-        if newer {
-            source = Some((path.clone(), state));
-        }
-    }
+    let pending = storage.pending_path(uuid);
+    let recorded_at = pending.as_deref().and_then(|path| storage.pending_recorded_at(path));
+    let source = match &pending {
+        Some(path) => mirror_state(path).map(|state| (path.clone(), state)),
+        None => paths
+            .iter()
+            .filter_map(|path| mirror_state(path).map(|state| (path.clone(), state)))
+            .max_by_key(|(_, state)| state.mtime),
+    };
     let Some((source_path, source_state)) = source else {
         // Nothing on disk for this uuid at all: not our problem to invent.
         return Ok(0);
@@ -210,24 +209,25 @@ fn sync_mirrors(
         }
         let stale = match mirror_state(path) {
             None => true,
+            Some(state) if pending.is_some() => {
+                state.len != source_state.len || state.mtime != source_state.mtime
+            }
             Some(state) => {
                 state.len != source_state.len
-                    || if force {
-                        state.mtime < source_state.mtime
-                    } else {
-                        source_state
-                            .mtime
-                            .duration_since(state.mtime)
-                            .map(|gap| gap > MIRROR_MTIME_TOLERANCE)
-                            .unwrap_or(false)
-                    }
+                    || source_state
+                        .mtime
+                        .duration_since(state.mtime)
+                        .map(|gap| gap > MIRROR_MTIME_TOLERANCE)
+                        .unwrap_or(false)
             }
         };
         if !stale {
             continue;
         }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
+        // Only into a pool whose disk is there right now: the directory of
+        // one that is not mounted is on the disk underneath (PA-98).
+        if !storage.is_pool_present(path) {
+            continue;
         }
         // Copy to a sibling temp file and rename, so a reader on this pool
         // never observes a half-written mirror.
@@ -236,16 +236,18 @@ fn sync_mirrors(
         crate::storage::durable::durable_copy(&source_path, &temp)?;
         // Carry the source's mtime over. `fs::copy` stamps the destination
         // with "now", which would make the fresh mirror *newer* than what it
-        // was copied from — so the next pass would pick the mirror as the
-        // source and copy back over the original, forever. The sweep's
-        // MIRROR_MTIME_TOLERANCE hid that in production; a second forced sync
-        // (two events for one blob) still did the pointless round trip.
+        // was copied from; it is also how a mirror that already has the
+        // current copy is told apart.
         if let Ok(handle) = fs::File::options().write(true).open(&temp) {
             let _ = handle.set_times(fs::FileTimes::new().set_modified(source_state.mtime));
         }
         fs::rename(&temp, path)?;
         crate::storage::durable::sync_parent_dir(path)?;
         copied += 1;
+    }
+    if pending.is_some() {
+        // A write recorded after this pass began stays pending.
+        storage.clear_pending(uuid, recorded_at);
     }
     Ok(copied)
 }
@@ -279,7 +281,7 @@ fn sweep_iteration(
     }
 
     for uuid in &blobs {
-        match sync_mirrors(storage, uuid, false) {
+        match sync_mirrors(storage, uuid) {
             Ok(0) => {}
             Ok(copied) => tracing::info!(copied, uuid, "mirror sweep repaired mirrors"),
             Err(error) => crate::util::log_structured_error(
@@ -311,6 +313,7 @@ static SWEEP_CURSOR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(No
 mod tests {
     use super::*;
     use crate::common::config::StoragePool;
+    use std::path::PathBuf;
 
     fn pool_dir(root: &Path, name: &str) -> StoragePool {
         let path = root.join(name);
@@ -346,7 +349,7 @@ mod tests {
         assert_eq!(written.len(), 3, "the group should offer three paths");
         std::fs::write(&written[0], b"fresh contents").unwrap();
 
-        assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 2);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 2);
         for path in &written {
             assert_eq!(std::fs::read(path).unwrap(), b"fresh contents");
         }
@@ -363,9 +366,9 @@ mod tests {
             "mirrors must share one mtime: {mtimes:?}"
         );
         // Idempotent: nothing left to copy, however many times it runs.
-        assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 0);
-        assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 0);
-        assert_eq!(sync_mirrors(&storage, uuid, false).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -382,7 +385,7 @@ mod tests {
         let old = SystemTime::now() - Duration::from_secs(60);
         set_mtime(&paths[1], old);
 
-        assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 1);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 1);
         assert_eq!(std::fs::read(&paths[1]).unwrap(), b"BBBB");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -398,7 +401,7 @@ mod tests {
         std::fs::write(&paths[0], b"same").unwrap();
         std::fs::write(&paths[1], b"same").unwrap();
         set_mtime(&paths[1], SystemTime::now() - Duration::from_millis(300));
-        assert_eq!(sync_mirrors(&storage, uuid, false).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -407,9 +410,181 @@ mod tests {
         let root = temp_root();
         let storage =
             Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
-        assert_eq!(sync_mirrors(&storage, "missing", true).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, "missing").unwrap(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// An object backend over `storage`, with its own metadata DB.
+    fn backend_over(
+        storage: &Storage,
+    ) -> (
+        crate::storage::object_storage_backend::ObjectStorageBackend,
+        Arc<crate::stores::metadata_store_sqlite::SqliteMetadataStore>,
+    ) {
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let metadata =
+            Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
+        let backend = crate::storage::object_storage_backend::ObjectStorageBackend::new(
+            metadata.clone(),
+            storage.clone(),
+        );
+        (backend, metadata)
+    }
+
+    fn import(
+        backend: &crate::storage::object_storage_backend::ObjectStorageBackend,
+        root: &Path,
+        content: &[u8],
+    ) -> Arc<crate::common::inode::Inode> {
+        use crate::storage::backend::StorageBackend;
+        let source = root.join("upload");
+        std::fs::write(&source, content).unwrap();
+        StorageBackend::import_file(
+            backend,
+            crate::common::metadata::ROOT_INODE,
+            "file",
+            &source,
+            1000,
+            1000,
+            0o644,
+            Default::default(),
+            None,
+        )
+        .unwrap()
+    }
+
+    /// PA-31: rewriting a mirrored file in place through FUSE — write, then
+    /// truncate, then close — keeps what was written. The truncate used to
+    /// shorten every mirror, the unwritten one last, and the sync then
+    /// copied that newest (stale) mirror over the write.
+    #[test]
+    fn an_in_place_rewrite_through_fuse_is_what_the_mirrors_get() {
+        use crate::storage::backend::StorageBackend;
+        use std::io::{Seek, Write};
+        let root = temp_root();
+        let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
+        let (backend, _metadata) = backend_over(&storage);
+        let file = import(&backend, &root, &[b'o'; 100]);
+        let uuid = file.file_uuid.clone().unwrap();
+
+        let mut handle = backend.open(file.id, libc::O_RDWR).unwrap();
+        handle.seek(std::io::SeekFrom::Start(0)).unwrap();
+        handle.write_all(&[b'n'; 60]).unwrap();
+        backend.truncate(file.id, 60).unwrap();
+        drop(handle);
+
+        assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 1);
+        for path in storage.get_existing_paths(&uuid) {
+            assert_eq!(std::fs::read(&path).unwrap(), vec![b'n'; 60], "{}", path.display());
+        }
+        // Done: nothing pending, nothing more to copy.
+        assert!(storage.pending_path(&uuid).is_none());
+        assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// PA-31: until the sync, the written copy is the one read and written,
+    /// whatever order the pools are in.
+    #[test]
+    fn the_written_copy_is_read_until_the_mirrors_have_it() {
+        use crate::storage::backend::StorageBackend;
+        use std::io::{Read, Write};
+        let root = temp_root();
+        let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
+        let (backend, _metadata) = backend_over(&storage);
+        let file = import(&backend, &root, b"old!");
+        let uuid = file.file_uuid.clone().unwrap();
+        // The write lands in the second pool, as if the pools had been
+        // reordered since.
+        let second = storage.get_existing_paths(&uuid)[1].clone();
+        std::fs::write(&second, b"new!").unwrap();
+        storage.mark_pending(&second);
+
+        let mut text = String::new();
+        backend.open(file.id, libc::O_RDONLY).unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "new!");
+        let mut handle = backend.open(file.id, libc::O_WRONLY | libc::O_APPEND).unwrap();
+        handle.write_all(b"+").unwrap();
+        drop(handle);
+        assert_eq!(std::fs::read(&second).unwrap(), b"new!+");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// PA-100: an API write reaches every mirror itself, so the sync its
+    /// event sets off copies nothing, even with the mirrors' mtimes apart.
+    #[test]
+    fn an_api_write_is_not_copied_again() {
+        use crate::storage::backend::StorageBackend;
+        let root = temp_root();
+        let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
+        let (backend, _metadata) = backend_over(&storage);
+        let file = import(&backend, &root, b"first");
+        let uuid = file.file_uuid.clone().unwrap();
+        assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
+
+        // A FUSE write that the API then replaces: the replacement is on
+        // every mirror, so that pending record is done with too.
+        storage.mark_pending(&storage.get_existing_paths(&uuid)[0]);
+        StorageBackend::replace_file_contents(&backend, file.id, b"second").unwrap();
+        assert!(storage.pending_path(&uuid).is_none());
+        assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
+        for path in storage.get_existing_paths(&uuid) {
+            assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// PA-98: a pool that had an identity and comes up without it (its disk
+    /// not mounted) or with another pool's is offline: no reads, writes or
+    /// mirror copies go there. One that loses it while running gets no
+    /// copies either.
+    #[test]
+    fn a_pool_without_its_identity_gets_nothing() {
+        let root = temp_root();
+        let pools = vec![pool_dir(&root, "a"), pool_dir(&root, "b"), pool_dir(&root, "c")];
+        let first = Storage::new_with_pools(pools.clone());
+        let (_backend, metadata) = backend_over(&first);
+        first.adopt_pool_identities(metadata.as_ref());
+        for name in ["a", "b", "c"] {
+            assert!(root.join(name).join(POOL_ID_FILE_FOR_TESTS).exists(), "{name}");
+        }
+
+        // Restart with b's disk missing (an empty mount point) and c's
+        // identity file replaced by one from somewhere else.
+        std::fs::remove_dir_all(root.join("b")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(root.join("c").join(POOL_ID_FILE_FOR_TESTS), "another-pool").unwrap();
+        let storage = Storage::new_with_pools(pools);
+        storage.adopt_pool_identities(metadata.as_ref());
+        let uuid = "blob";
+        let paths = storage.allocate_write_paths(uuid);
+        assert_eq!(paths, vec![root.join("a").join(uuid)], "only a takes writes");
+        std::fs::write(&paths[0], b"data").unwrap();
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
+        assert!(!root.join("b").join(uuid).exists());
+        assert!(!root.join("c").join(uuid).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// PA-98: the mirror sync does not copy into a pool whose identity file
+    /// went away since the last health check.
+    #[test]
+    fn a_pool_that_goes_away_gets_no_copies() {
+        let root = temp_root();
+        let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
+        let (_backend, metadata) = backend_over(&storage);
+        storage.adopt_pool_identities(metadata.as_ref());
+        let uuid = "blob";
+        let paths = storage.allocate_write_paths(uuid);
+        assert_eq!(paths.len(), 2);
+        std::fs::write(&paths[0], b"data").unwrap();
+        std::fs::remove_file(root.join("b").join(POOL_ID_FILE_FOR_TESTS)).unwrap();
+        assert_eq!(sync_mirrors(&storage, uuid).unwrap(), 0);
+        assert!(!paths[1].exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const POOL_ID_FILE_FOR_TESTS: &str = ".rag-pool-id";
 
     fn set_mtime(path: &Path, when: SystemTime) {
         let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();

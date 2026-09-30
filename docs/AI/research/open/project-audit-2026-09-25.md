@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271 を直した。段 15 の PA-293・PA-286・PA-288・PA-258 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271 を直した。段 15 の PA-293・PA-286・PA-288・PA-258 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -30,8 +30,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
-| high | 15 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 68 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| high | 14 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
+| medium | 66 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
 | low | 71 | 小さな不具合 |
 
 severity の基準:
@@ -150,7 +150,7 @@ severity を変えたもの (8 件)。理由は各項目の「再検証」に書
 
 (2026-09-29 に PA-186 を直したので、今は無い。)
 
-## high (15 件)
+## high (14 件)
 
 ### PA-19. 検索語なしの photo_search (人物・場所・カメラ・日付だけ) が常に 0 件になる
 
@@ -167,16 +167,6 @@ unified_photo_records は query_terms が空のとき ranked_assets(state, &scop
 resolve_photo_people は match_all のとき person_id_groups にグループを積み、person_ids を clear() する。ところが unified_photo_records は SearchPhotosRequest に person_ids (空) を渡すだけで person_id_groups を渡さない。search_unified::base_query も person_id_groups を Vec::new() に固定する。その結果、人物の AND 条件を指定すると人物条件が丸ごと無視される。プロンプトの模範例 (people=[佐藤,鈴木], people_match=all) や「佐藤and鈴木」から推定される AND 指定がこれに当たる。
 
 **起きること**: 「佐藤と鈴木が船の前でピースしている写真」でモデルが photo_search(people=[佐藤,鈴木], people_match=all, queries=[船の前]) を呼ぶと、人物で絞られずに「船の前」に近い写真全般が返る。AI はそれを佐藤と鈴木の写真として提示する (検索語も無ければ前項のとおり 0 件)。
-
-### PA-31. ミラー構成で FUSE の書き込み→ftruncate をすると、書いた内容が古いミラーで上書きされる
-
-場所: [object_storage_backend.rs:591](../../../../apps/backend-rs/src/storage/object_storage_backend.rs#L591)
-
-FUSE/SMB からの書き込みは open() が返す paths[0] の 1 プールにしか入らず、他のミラーへのコピーは release 時の FileModified で行われる。ところが setattr(size) → VirtualFS::truncate → ObjectStorageBackend::truncate は、存在する全ミラーに set_len を順に掛ける。まだ同期されていないミラー B は古い内容のまま切り詰められ、しかも A の後に処理されるので mtime が A より新しくなる。release 後の同期 (force=true) は mtime が最新のミラーを正とするため、B の『古い内容を切り詰めたもの』が A (ユーザーが書いた新しい内容) の上にコピーされる。
-
-**起きること**: 同じ group に 2 プールがあり、ミラー済みの 100 バイトのファイルがある。SMB/FUSE クライアントが Python の `f=open(p,'r+'); f.seek(0); f.write(new60); f.truncate()` (よくある in-place 書き換え) を実行する → A には new60 が書かれ、set_len(60) の時刻は t1。B は旧内容の先頭 60 バイトになり時刻は t2>t1 → close で FileModified → sync_mirrors(force) が B を source に選ぶ。長さが同じで A.mtime < B.mtime なので A を上書き → 書いた内容が無言で消える。タイムスタンプの粒度で t1==t2 になった場合は、内容が食い違ったまま修復されない。起動時のベンチマークでプール順が入れ替わると、次からは古い B が読まれる。
-
-**補足**: 2 プール以上のミラー構成だけ。
 
 ### PA-154. サムネイル生成が利用者アップロードのバイトを ImageMagick に内容判定で渡し、コーダ無制限ポリシー + root 実行のため ImageTragick 系のローカルファイル読み出しが成立する
 
@@ -278,7 +268,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (68 件)
+## medium (66 件)
 
 ### PA-64. 大量取り込みでイベントバスが溢れると FileCreated が捨てられ、写真資産は次回起動まで作られない
 
@@ -323,20 +313,6 @@ boolean 経路の candidate_limit は「写真エクスプローラの top_k 320
 場所: [startup_benchmarks.rs:827](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L827)
 
 OCR ベンチも顔ベンチも同じ wait_for_ai_worker_ready → ai_worker_payload_is_ready を使っている。この関数は ocr.status=="ready"・loaded と、face.provider!="disabled"・loaded の両方がそろわないと ready と見なさない。
-
-### PA-98. ミラー同期が、マウントされていないプールへ全 blob をコピーしてルート FS を埋める (検証で high → medium)
-
-場所: [rebuild_worker.rs:229](../../../../apps/backend-rs/src/workers/rebuild_worker.rs#L229)
-
-sync_mirrors は『存在しないコピー』を stale とみなし、create_dir_all(parent) してから fs::copy する。get_mirrors_for_uuid は、プールが実際に使える状態かを見ずにグループ内の全プールのパスを返す。
-
-**補足**: ミラー構成は手で組む必要があり既定では無効。さらにディスク障害とマウントされないままの起動が重なったときだけ。
-
-### PA-100. API で書き込むたびに、ミラー同期が全ミラーを丸ごとコピーし直す (その間の FUSE 書き込みが消えうる)
-
-場所: [rebuild_worker.rs:216](../../../../apps/backend-rs/src/workers/rebuild_worker.rs#L216)
-
-import_file は paths[0] に書いてから他のミラーへ fs::copy するため、後に書いたミラーほど mtime が数 ms 新しい。replace_file_contents も各プールへ順に fs::write する。
 
 ### PA-101. サムネイルワーカーが Renamed を無視するため、一時名で書いてから rename するファイルにサムネが付かない
 
