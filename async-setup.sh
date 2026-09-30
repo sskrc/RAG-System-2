@@ -3292,6 +3292,11 @@ ${security_headers}
         defer
     }
 
+    # The .tsx preview imports its React runtime from an opaque-origin
+    # (sandboxed) frame, and module scripts are always fetched in CORS mode
+    # (PA-176; vite.config.ts sends the same header in dev).
+    header /libs/tsx-preview/* Access-Control-Allow-Origin *
+
     handle /api/v1/internal* {
         respond 404
     }

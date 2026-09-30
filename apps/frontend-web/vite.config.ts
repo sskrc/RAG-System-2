@@ -186,6 +186,10 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
               return
             }
             res.setHeader('Content-Type', 'text/javascript')
+            // The frame has an opaque origin, and module scripts are always
+            // fetched in CORS mode, so without this every import fails
+            // (PA-176; async-setup.sh's Caddyfile sends the same header).
+            res.setHeader('Access-Control-Allow-Origin', '*')
             res.end(code)
           })
           .catch(next)

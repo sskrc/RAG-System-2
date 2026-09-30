@@ -440,3 +440,22 @@ GerberViewer は zip の各レイヤーをそのまま pcbStackup() に渡して
 - vitest `gerber/__tests__/gerberStack.test.ts` に 6 件: 10 × 10 と SR 無しは通る / `%SRX99999Y99999` を 50 ms 未満で断る / 100 × 100 を 3 つ持つレイヤーは合計で断り、1 つなら通す / 改行で割った `X999\n99` を 99999 と読む / 400 桁の数を断る / gerber-to-svg に `%SRX2Y3` を渡すとブロックの `<use>` がちょうど 6 個 (数え方がライブラリと合う)。gerber のテスト 35 件が通る。翻訳のキーのテストも通る。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、外形・表の銅とレジスト・裏の銅 (`%SRX3Y2`)・シルク (`%SRX99999Y99999`) を持つ基板の zip を開いた。基板はすぐに描かれ、サイドパネルに「… board.GTO」が出た。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-176 (medium)・PA-247 (medium): TSX / JSX のプレビューが、import のあるファイルでも無いファイルでも動かなかった
+
+- PA-176: プレビューは sandbox (allow-same-origin 無し) の srcDoc の iframe で動き、import map で /libs/tsx-preview/*.js を type=module で読む。opaque origin からの module script の取得は必ず CORS なので、応答に Access-Control-Allow-Origin が無いと失敗した。本番の Caddy も dev の Vite も付けていなかった。
+- PA-247: sucrase を `typescript`・`jsx` の 2 つだけで呼んでいたので、import / export がそのまま残り、それを module script の中の try ブロックに埋め込んでいた。import のあるファイル (React を使うファイルはほぼ全部) は構文エラーになり、module script ごと走らず、8 秒後に「ランタイムを読み込めませんでした」と誤って出た。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| /libs/tsx-preview/* にだけ `Access-Control-Allow-Origin: *` を付ける (Caddy に 1 行、Vite のミドルウェアに 1 行) | `async-setup.sh` (`write_caddyfile`)、`apps/frontend-web/vite.config.ts` |
+| 変換を `compileTsxPreview` (tsxPreviewModule.ts) に移し、`imports` を足した。出力は `require()` と `exports.x =` になる。`</script` はエスケープする | `Viewers/Code/tsxPreviewModule.ts` |
+| フレームの module script は、ランタイムを名前空間で import し、`TSX_PREVIEW_PRELUDE` が `module`・`exports`・`require` を置く。`require` は import map にある 3 つ (react・react-dom/client・lucide-react) だけを `__esModule` 付きで渡し、ほかを import したファイルには、使える名前を挙げたエラーを出す。描く部品は default export、`export =`、トップレベルの `App` の順に探す | 同上、`Viewers/Code/TextEditor.tsx` |
+
+Caddy の行は次のセットアップから効く。dev は Vite が付けるので、今もう効いている (vite.config.ts を変えると Vite は自分で読み直す。dev の `/libs/tsx-preview/react.js` の応答に Access-Control-Allow-Origin: * が付くのを見た)。
+
+### 確認
+
+- vitest (tsxPreviewModule.test.ts、6 件): import / export が残らない / 前の 2 つだけの変換の出力は構文エラーになる (直す前の不具合) / React の default import・フック・アイコンの named import を使うファイルが default export を描く / export の無いトップレベルの `App` も見つける / 他のモジュールを import すると使える名前を挙げて止まる / `</script>` を含む文字列が変わらずに通る。eslint・tsc (直したファイル) は 0 件。
+- ヘッドレス Chrome (実時間。CDP で読む): TextEditor.tsx の srcDoc のテンプレートをソースから取り出してそのまま評価し、sandbox の iframe で開いた。ランタイムは dev (Vite 経由、ヘッダ付き) と、ローカルの写し (ヘッダ無し・付き) の 3 通り。新しい変換 + ヘッダ付きは部品を描く (「answer 42」)。前の変換はヘッダ付きでも「ランタイムを読み込めませんでした」(PA-247)。新しい変換でもヘッダ無しのランタイムでは同じ表示 (PA-176)。
+- 生成した Caddyfile を捨てる caddy (2.11.4) で動かし、dist の /libs/tsx-preview/react.js に Access-Control-Allow-Origin: * が付き、ほかのパスには付かないことを見た。rag-system-dev の caddy 2.6.2 で `caddy validate` (本番・dev): Valid。

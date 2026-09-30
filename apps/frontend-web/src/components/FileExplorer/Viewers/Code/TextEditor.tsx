@@ -15,7 +15,6 @@ import {
     type MonacoApi,
 } from './editorShortcuts';
 import { Eye, Code, Play, ChevronRight, ChevronDown, Columns2 } from 'lucide-react';
-import { transform } from 'sucrase';
 import * as TOML from 'smol-toml';
 import yaml from 'js-yaml';
 import JSON5 from 'json5';
@@ -37,6 +36,7 @@ import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
+import { compileTsxPreview, TSX_PREVIEW_PICK_COMPONENT, TSX_PREVIEW_PRELUDE } from './tsxPreviewModule';
 import { looksLikeCsv } from './csvDetection';
 import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
@@ -424,11 +424,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const tsxPreviewContent = useMemo(() => {
         if (!isTsx) return '';
         try {
-            const compiled = transform(value, {
-                transforms: ['typescript', 'jsx'],
-                jsxPragma: 'React.createElement',
-                jsxFragmentPragma: 'React.Fragment',
-            }).code;
+            const compiled = compileTsxPreview(value);
 
             // Every color below is written out as a string rather than taken
             // from a token, and it has to be: the frame is sandboxed without
@@ -481,26 +477,25 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         }, 8000);
     </script>
     <script type="module">
-        import React from 'react';
-        import ReactDOM from 'react-dom/client';
+        import * as ReactModule from 'react';
+        import * as ReactDOMModule from 'react-dom/client';
         import * as Lucide from 'lucide-react';
 
         // Import declarations are hoisted, so reaching this line already means
         // the runtime resolved.
         clearTimeout(window.__runtimeTimer);
+        const React = ReactModule.default;
+        const ReactDOM = ReactDOMModule.default;
         window.React = React;
         window.Lucide = Lucide;
+        // What the compiled code's require() hands out (tsxPreviewModule.ts).
+        const __runtimeModules = { 'react': ReactModule, 'react-dom/client': ReactDOMModule, 'lucide-react': Lucide };
 
         try {
-            // Define a fake exports object to catch simple commonjs exports from sucrase if any
-            const exports = {};
-            
+            ${TSX_PREVIEW_PRELUDE}
             ${compiled}
 
-            // Heuristic to find the component to render
-            // 1. Check exports.default
-            // 2. Check a variable named App
-            const Component = exports.default || (typeof App !== 'undefined' ? App : null);
+            const Component = ${TSX_PREVIEW_PICK_COMPONENT};
             
             if (Component) {
                 const root = ReactDOM.createRoot(document.getElementById('root'));
