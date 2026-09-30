@@ -90,3 +90,17 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 
 - vitest `Viewers/__tests__/registry.test.ts` に 3 件: `.meta` は `netron-meta` に解決し、先頭を読む (onnx・pbtxt は読まない) / Unity の YAML (BOM 付きの `%YAML` も) は断る / テキスト形式の MetaGraph は受ける。拡張子の重なりの一覧に `meta: netron-meta > netron` を足した。`previewText.test.ts` 30 件もそのまま通る。eslint・tsc (該当ファイル) はエラー 0 件。
 - 画面では見ていない (オーバーレイの分岐は PA-190 の `.xml` と同じ経路)。
+
+## PA-271 (low): 64bit PE の逆アセンブルでアドレスを 32bit に切り詰めて表示する
+
+`startAddress` を `>>> 0` で 32bit にしていたうえ、@alexaltea/capstone-js 3.0.5 自体が cs_disasm に開始アドレスの上位 32bit を 0 固定で渡し、命令のアドレスも符号付きの 32bit で読み戻す。0x140001000 は 0x40001000 と表示され、`call` / `jmp` の飛び先も上位が欠けた。ImageBase は number で読んでいたので、2^53 を超えるもの (カーネルの 0xfffff8...) は桁も落ちた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| PE の解析と逆アセンブルのループを `peDisasm.ts` に移した。アドレスは bigint (ImageBase は 64bit のまま読み、32bit の像は 32bit で、64bit の像は 64bit で折り返す) | `Viewers/Code/peDisasm.ts` (新規)、`BinaryPreview.tsx` |
+| `disassembleX86` は 128 バイトの塊ごとに下位 32bit だけを Capstone に渡し、上位を取っておいて、表示するアドレスと直接の分岐 (call・j*・loop*・xbegin で、オペランドが即値だけのもの) の飛び先に足す。塊が 4 GiB の境目をまたぐと下位が折り返すので、そこで上位に 1 を足す。RIP 相対のオペランドは変位なので触らない | 同上 |
+
+### 確認
+
+- vitest `Code/__tests__/peDisasm.test.ts` (4 件、ビューアと同じ capstone.min.js を node で動かす): ImageBase 0x140000000 の PE32+ を組み立て、`140001000: call 0x140000ff5`・`jmp 0x140001009` になり、`[rip + 0x10]` はそのまま / ImageBase 0xfffff80000000000 でも桁が落ちない / 32bit の PE (0x400000) は前と同じ表示 / 0x1fffffff8 から始まる NOP の列で、アドレスが 1ffffffff の次に 200000000 になる。eslint・tsc (該当ファイル) はエラー 0 件。
+- 画面では見ていない (表示の文字列は `disassembleX86` がそのまま作る)。

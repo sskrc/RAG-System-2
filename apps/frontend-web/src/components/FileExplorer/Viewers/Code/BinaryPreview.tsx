@@ -6,6 +6,7 @@ import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import StatusPane from '../../../common/StatusPane';
+import { disassembleX86, makeCapstone, parsePeDisasmTarget, readU32, type CapstoneModuleShape } from './peDisasm';
 
 interface BinaryPreviewProps {
     fileUuid: string;
@@ -13,14 +14,6 @@ interface BinaryPreviewProps {
     shareToken?: string;
     /** Handed to every viewer by the registry; this one builds no sub-paths. */
     shareSubPath?: string;
-}
-
-type PeArch = 'x86' | 'x64' | 'arm' | 'arm64' | 'unknown';
-
-interface DisasmTarget {
-    data: Uint8Array;
-    startAddress: number;
-    label: string;
 }
 
 interface WabtInstance {
@@ -32,139 +25,6 @@ interface WabtInstance {
 type WabtFactory = () => WabtInstance | Promise<WabtInstance>;
 type WabtModuleShape = WabtInstance & {
     default?: WabtFactory | WabtInstance;
-};
-
-interface CapstoneInstruction {
-    address: number;
-    bytes: number[];
-    mnemonic: string;
-    op_str: string;
-}
-
-interface CapstoneInstance {
-    disasm: (chunk: Uint8Array, address: number, count: number) => CapstoneInstruction[];
-    close?: () => void;
-}
-
-interface CapstoneModuleShape {
-    Capstone?: new (arch: number, mode: number) => CapstoneInstance;
-    ARCH_X86: number;
-    MODE_32: number;
-    MODE_64: number;
-    default?: CapstoneModuleShape;
-}
-
-const readU16 = (buf: Uint8Array, off: number): number => {
-    if (off + 2 > buf.length) return 0;
-    return buf[off] | (buf[off + 1] << 8);
-};
-
-const readU32 = (buf: Uint8Array, off: number): number => {
-    if (off + 4 > buf.length) return 0;
-    return (buf[off]) | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24);
-};
-
-const readU64AsNumber = (buf: Uint8Array, off: number): number => {
-    if (off + 8 > buf.length) return 0;
-    const lo = readU32(buf, off) >>> 0;
-    const hi = readU32(buf, off + 4) >>> 0;
-    return hi * 0x100000000 + lo;
-};
-
-const mapMachineToArch = (machine: number): PeArch => {
-    if (machine === 0x014c) return 'x86';
-    if (machine === 0x8664) return 'x64';
-    if (machine === 0x01c0) return 'arm';
-    if (machine === 0xaa64) return 'arm64';
-    return 'unknown';
-};
-
-const parsePeDisasmTarget = (buf: Uint8Array): (DisasmTarget & { arch: PeArch }) | null => {
-    if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return null; // MZ
-
-    const peOff = readU32(buf, 0x3c);
-    if (!peOff || peOff + 24 > buf.length) return null;
-    if (buf[peOff] !== 0x50 || buf[peOff + 1] !== 0x45 || buf[peOff + 2] !== 0x00 || buf[peOff + 3] !== 0x00) return null; // PE\0\0
-
-    const machine = readU16(buf, peOff + 4);
-    const numberOfSections = readU16(buf, peOff + 6);
-    const sizeOfOptionalHeader = readU16(buf, peOff + 20);
-    const optionalOff = peOff + 24;
-    const sectionTableOff = optionalOff + sizeOfOptionalHeader;
-    if (sectionTableOff + numberOfSections * 40 > buf.length) return null;
-
-    const magic = readU16(buf, optionalOff);
-    const addressOfEntryPoint = readU32(buf, optionalOff + 16) >>> 0;
-    const imageBase = magic === 0x20b
-        ? readU64AsNumber(buf, optionalOff + 24)
-        : readU32(buf, optionalOff + 28) >>> 0;
-
-    type Section = {
-        name: string;
-        virtualAddress: number;
-        virtualSize: number;
-        rawSize: number;
-        rawPtr: number;
-        executable: boolean;
-    };
-
-    const sections: Section[] = [];
-    for (let i = 0; i < numberOfSections; i++) {
-        const base = sectionTableOff + i * 40;
-        const nameBytes = buf.slice(base, base + 8);
-        const nullTerm = nameBytes.indexOf(0);
-        const name = new TextDecoder().decode(nullTerm >= 0 ? nameBytes.slice(0, nullTerm) : nameBytes).trim();
-        const virtualSize = readU32(buf, base + 8) >>> 0;
-        const virtualAddress = readU32(buf, base + 12) >>> 0;
-        const rawSize = readU32(buf, base + 16) >>> 0;
-        const rawPtr = readU32(buf, base + 20) >>> 0;
-        const characteristics = readU32(buf, base + 36) >>> 0;
-        const executable = (characteristics & 0x20000000) !== 0;
-
-        if (rawSize > 0 && rawPtr < buf.length) {
-            sections.push({ name, virtualAddress, virtualSize, rawSize, rawPtr, executable });
-        }
-    }
-
-    if (!sections.length) return null;
-
-    const containsEntry = (s: Section) => {
-        const span = Math.max(s.virtualSize, s.rawSize);
-        return addressOfEntryPoint >= s.virtualAddress && addressOfEntryPoint < (s.virtualAddress + span);
-    };
-
-    const picked = sections.find(s => s.executable && containsEntry(s))
-        || sections.find(s => s.executable && s.name.toLowerCase() === '.text')
-        || sections.find(s => s.executable)
-        || sections[0];
-
-    let sectionOffset = picked.rawPtr;
-    let sectionAddress = picked.virtualAddress;
-    if (containsEntry(picked)) {
-        const delta = addressOfEntryPoint - picked.virtualAddress;
-        sectionOffset = picked.rawPtr + delta;
-        sectionAddress = addressOfEntryPoint;
-    }
-
-    const sectionEnd = Math.min(buf.length, picked.rawPtr + picked.rawSize);
-    if (sectionOffset >= sectionEnd) return null;
-
-    const label = `PE ${mapMachineToArch(machine)} / section ${picked.name || '(unnamed)'} / RVA 0x${sectionAddress.toString(16)}`;
-    return {
-        arch: mapMachineToArch(machine),
-        data: buf.slice(sectionOffset, sectionEnd),
-        startAddress: (imageBase + sectionAddress) >>> 0,
-        label,
-    };
-};
-
-const makeCapstone = (capstoneModule: CapstoneModuleShape, arch: PeArch): CapstoneInstance => {
-    const Capstone = capstoneModule.Capstone;
-    if (!Capstone) throw new Error('Capstone class not found in module');
-
-    if (arch === 'x86') return new Capstone(capstoneModule.ARCH_X86, capstoneModule.MODE_32);
-    if (arch === 'x64') return new Capstone(capstoneModule.ARCH_X86, capstoneModule.MODE_64);
-    return new Capstone(capstoneModule.ARCH_X86, capstoneModule.MODE_64);
 };
 
 const PREVIEW_RANGE_BYTES = 64 * 1024;
@@ -401,7 +261,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                     }
 
                     const disasmData = peTarget?.data || data;
-                    const startAddress = peTarget?.startAddress || 0;
+                    const startAddress = peTarget?.startAddress ?? 0n;
                     let output = "";
                     if (peTarget) {
                         output += `; ${peTarget.label}\n`;
@@ -410,51 +270,10 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                         }
                         output += '\n';
                     }
-                    let offset = 0;
-                    let insnCount = 0;
-                    let currentlyTruncated = fileSize != null ? data.length < fileSize : false;
-
-                    while (offset < disasmData.length && insnCount < maxInsns) {
-                        const chunkSize = Math.min(128, disasmData.length - offset);
-                        const chunk = disasmData.slice(offset, offset + chunkSize);
-
-                        let instructions: CapstoneInstruction[] = [];
-                        try {
-                            instructions = cs.disasm(chunk, startAddress + offset, 0);
-                        } catch {
-                            // This is expected when encountering non-executable regions (headers, data, etc.)
-                            // Our fallback logic below handles this by displaying as .byte
-                            instructions = [];
-                        }
-
-                        if (instructions && instructions.length > 0) {
-                            for (let i = 0; i < instructions.length; i++) {
-                                if (insnCount >= maxInsns) {
-                                    currentlyTruncated = true;
-                                    break;
-                                }
-                                const insn = instructions[i];
-                                const addrStr = insn.address.toString(16).padStart(8, '0');
-                                const bytesStr = insn.bytes.map((b: number) => b.toString(16).padStart(2, '0')).join(' ').padEnd(20, ' ');
-                                output += `${addrStr}:  ${bytesStr}  ${insn.mnemonic.padEnd(8, ' ')}${insn.op_str}\n`;
-                                offset += insn.bytes.length;
-                                insnCount++;
-                            }
-                        } else {
-                            const addrStr = (startAddress + offset).toString(16).padStart(8, '0');
-                            const byte = disasmData[offset];
-                            const hex = byte.toString(16).padStart(2, '0');
-                            output += `${addrStr}:  ${hex.padEnd(20, ' ')}  .byte 0x${hex}\n`;
-                            offset += 1;
-                            insnCount++;
-                        }
-
-                        if (abortController.signal.aborted) break;
-                    }
-
-                    if (offset < disasmData.length && insnCount >= maxInsns) {
-                        currentlyTruncated = true;
-                    }
+                    const listing = disassembleX86(cs, disasmData, startAddress, maxInsns, () => abortController.signal.aborted);
+                    output += listing.text;
+                    const currentlyTruncated = (fileSize != null ? data.length < fileSize : false)
+                        || (listing.offset < disasmData.length && listing.count >= maxInsns);
 
                     if (typeof cs.close === 'function') cs.close();
 
