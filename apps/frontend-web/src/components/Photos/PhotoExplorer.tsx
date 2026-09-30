@@ -71,6 +71,12 @@ interface PhotoSearchResponse {
   };
 }
 
+/** What the timeline / search list keeps from the first page of a search. */
+interface GallerySearchMeta {
+  resolvedPeople: PhotoPerson[];
+  degraded: string[];
+}
+
 interface PhotoSummaryResponse {
   asset_count?: number;
 }
@@ -158,12 +164,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       : (!isSharedGallery && getAlbumIdFromUrl() != null ? 'albums' : 'timeline'),
   );
   const [navigationResetToken, setNavigationResetToken] = useState(0);
-  const [assets, setAssets] = useState<PhotoAsset[]>([]);
   const [assetTotalCount, setAssetTotalCount] = useState<number | null>(null);
   const [people, setPeople] = useState<PhotoPerson[]>([]);
-  const [searchPeopleCandidates, setSearchPeopleCandidates] = useState<PhotoPerson[]>([]);
-  // 直近の検索で落ちた retriever 名 ("clip" / "text" / "lexical")。
-  const [searchDegraded, setSearchDegraded] = useState<string[]>([]);
   const [clusters, setClusters] = useState<FaceCluster[]>([]);
   const [similarGroups, setSimilarGroups] = useState<SimilarityGroup[]>([]);
   const [cameraOptions, setCameraOptions] = useState<PhotoCameraOption[]>([]);
@@ -204,9 +206,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [personMergeOpen, setPersonMergeOpen] = useState(false);
   const [personMergeTargetId, setPersonMergeTargetId] = useState<number | null>(null);
   const [personMergeSearch, setPersonMergeSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [loadingMoreAssets, setLoadingMoreAssets] = useState(false);
-  const [hasMoreAssets, setHasMoreAssets] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<PhotoAssetDetail | null>(null);
   const [previewAsset, setPreviewAsset] = useState<PhotoAsset | null>(null);
@@ -224,21 +223,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
-  const assetsNextOffsetRef = useRef(0);
-  const hasMoreAssetsRef = useRef(false);
-  const loadMoreLockRef = useRef(false);
-  const lastAssetsKeyRef = useRef<string | null>(null);
-  const assetsRequestSeqRef = useRef(0);
   const cameraOptionsRequestIdRef = useRef(0);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
   const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
-  const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
-  const summaryText = t('photos.summary', {
-    assetCount: assetTotalCount ?? assets.length,
-    peopleCount: people.length + unnamedClusters.length,
-    groupCount: similarGroups.length,
-  });
 
   const translateSimilarityReason = (reason: string) => t(`photos.reasons.${reason}`, reason.replace(/_/g, ' '));
 
@@ -308,82 +296,53 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       : null
   ), [camera, dateFrom, dateTo, gpsBounds, mediaType, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
 
-  const loadAssets = useCallback(async (force = false) => {
-    // 入口は 1 本。`query` が空ならサーバーが時系列の SQL 経路に委譲するので、
-    // タイムラインも検索もここを通る。
-    const payload = buildPhotoSearchPayload(searchFilters);
-    const fusedOrder = typeof payload.query === 'string';
-    // Re-renders retrigger this loader (e.g. while typing); skip the request
-    // when nothing about it changed.
-    const requestKey = JSON.stringify(payload);
-    if (!force && lastAssetsKeyRef.current === requestKey) return;
-    lastAssetsKeyRef.current = requestKey;
-    // 応答の順序は保証されない。遅れて届いた古い応答が新しい結果を
-    // 上書きしないよう、最新リクエストの応答だけを反映する。
-    const requestId = ++assetsRequestSeqRef.current;
-    const isStale = () => requestId !== assetsRequestSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/search`, payload);
-      if (isStale()) return;
-      const batch = Array.isArray(data?.assets) ? data.assets : [];
-      // クエリがあるときの並びは融合 (CLIP / テキスト / 語彙の RRF) の成果物
-      // なので、そのまま出す。空クエリのときだけ、日付見出しが単調になるよう
-      // captured_at/modified_at の同じ優先順で並べ直す。
-      setAssets(fusedOrder ? batch : sortPhotoAssets(batch));
-      assetsNextOffsetRef.current = typeof data?.next_offset === 'number' ? data.next_offset : batch.length;
-      setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
-      setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
-      setSearchDegraded(Array.isArray(data?.search_meta?.degraded) ? data.search_meta.degraded : []);
-    } catch (e: unknown) {
-      if (isStale()) return;
-      lastAssetsKeyRef.current = null;
-      setError(readError(
-        e,
-        fusedOrder
-          ? t('photos.errors.search', 'Search failed')
-          : t('photos.errors.loadAssets', 'Failed to load photo assets'),
-      ));
-    } finally {
-      if (!isStale()) setLoading(false);
-    }
-  }, [apiBasePath, searchFilters, tab, t]);
-
-  const loadMoreAssets = useCallback(async () => {
-    if (loadMoreLockRef.current || !hasMoreAssetsRef.current) return;
-    loadMoreLockRef.current = true;
-    setLoadingMoreAssets(true);
-    // ページ要求中にフィルタが変わって loadAssets が走ったら、この応答は
-    // 旧フィルタの結果なので捨てる。
-    const requestId = assetsRequestSeqRef.current;
-    try {
-      const payload = buildPhotoSearchPayload(searchFilters, assetsNextOffsetRef.current);
-      const fusedOrder = typeof payload.query === 'string';
-      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/search`, payload);
-      if (requestId !== assetsRequestSeqRef.current) return;
-      const batch = Array.isArray(data?.assets) ? data.assets : [];
-      assetsNextOffsetRef.current = typeof data?.next_offset === 'number'
-        ? data.next_offset
-        : assetsNextOffsetRef.current + batch.length;
-      setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
-      if (batch.length > 0) {
-        setAssets((prev) => {
-          const seen = new Set(prev.map((asset) => asset.id));
-          const fresh = batch.filter((asset) => !seen.has(asset.id));
-          if (fresh.length === 0) return prev;
-          // 融合順のページは後ろに継ぐだけ。並べ替えると次ページで崩れる。
-          return fusedOrder ? [...prev, ...fresh] : sortPhotoAssets([...prev, ...fresh]);
-        });
-      }
-    } catch (e: unknown) {
-      if (requestId !== assetsRequestSeqRef.current) return;
-      setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
-    } finally {
-      setLoadingMoreAssets(false);
-      loadMoreLockRef.current = false;
-    }
-  }, [apiBasePath, searchFilters, t]);
+  // タイムラインと検索の一覧。入口は 1 本で、`query` が空ならサーバーが
+  // 時系列の SQL 経路に委譲するので、どちらもここを通る。キーはペイロード
+  // そのものなので、再描画 (打鍵など) では読み直さない。
+  const galleryPayload = useMemo(() => buildPhotoSearchPayload(searchFilters), [searchFilters]);
+  // クエリがあるときの並びは融合 (CLIP / テキスト / 語彙の RRF) の成果物
+  // なので、ページを後ろに継ぐだけ。空クエリのときだけ、日付見出しが単調に
+  // なるよう captured_at/modified_at の同じ優先順で並べ直す。
+  const galleryFusedOrder = typeof galleryPayload.query === 'string';
+  const gallery = usePagedPhotoQuery<PhotoAsset, GallerySearchMeta>({
+    key: `${apiBasePath} ${JSON.stringify(galleryPayload)}`,
+    // The people view, the albums and the places tab draw lists of their own.
+    enabled: activePersonId === null && activeClusterId === null && tab !== 'places' && tab !== 'albums',
+    pageSize: PHOTO_PAGE_SIZE,
+    fetchPage: async (offset, signal) => {
+      const { data } = await apiClient.post<PhotoSearchResponse>(
+        `${apiBasePath}/search`,
+        buildPhotoSearchPayload(searchFilters, offset),
+        { signal },
+      );
+      return {
+        ...photoAssetsPage(data, offset),
+        meta: {
+          resolvedPeople: Array.isArray(data?.resolved_people) ? data.resolved_people : [],
+          degraded: Array.isArray(data?.search_meta?.degraded) ? data.search_meta.degraded : [],
+        },
+      };
+    },
+    merge: galleryFusedOrder ? undefined : (loaded, batch) => sortPhotoAssets([...loaded, ...batch]),
+    onStart: () => setError(null),
+    onError: (e) => setError(readError(
+      e,
+      galleryFusedOrder
+        ? t('photos.errors.search', 'Search failed')
+        : t('photos.errors.loadAssets', 'Failed to load photo assets'),
+    )),
+  });
+  const assets = gallery.items;
+  const { reload: reloadGallery, setItems: setAssets } = gallery;
+  const searchPeopleCandidates = tab === 'search' ? gallery.meta?.resolvedPeople ?? [] : [];
+  // 直近の検索で落ちた retriever 名 ("clip" / "text" / "lexical")。
+  const searchDegraded = gallery.meta?.degraded ?? [];
+  const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
+  const summaryText = t('photos.summary', {
+    assetCount: assetTotalCount ?? assets.length,
+    peopleCount: people.length + unnamedClusters.length,
+    groupCount: similarGroups.length,
+  });
 
   // The open person's or face cluster's photos, paged like the timeline
   // (PA-238: this was one request of 300 and nothing after it). Keyed by the
@@ -411,8 +370,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const { reload: reloadPersonAssets, setItems: setPersonAssets } = personQuery;
 
   const reloadAfterDuplicateDelete = useCallback(async () => {
-    await Promise.all([loadAssets(true), loadSimilarity(), loadPeopleAndClusters()]);
-  }, [loadAssets, loadSimilarity, loadPeopleAndClusters]);
+    reloadGallery();
+    await Promise.all([loadSimilarity(), loadPeopleAndClusters()]);
+  }, [reloadGallery, loadSimilarity, loadPeopleAndClusters]);
 
   const duplicateDelete = useDuplicateDelete({
     onGroupsChange: setSimilarGroups,
@@ -433,21 +393,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }, []);
 
   useEffect(() => {
-    hasMoreAssetsRef.current = hasMoreAssets;
-  }, [hasMoreAssets]);
-
-  useEffect(() => {
     loadPeopleAndClusters();
     loadSimilarity();
     loadCameraOptions();
     loadPhotoSummary();
   }, [loadCameraOptions, loadPeopleAndClusters, loadPhotoSummary, loadSimilarity]);
-
-  useEffect(() => {
-    if (activePersonId !== null || activeClusterId !== null) return;
-    if (tab === 'places' || tab === 'albums') return;
-    loadAssets();
-  }, [activeClusterId, activePersonId, loadAssets, tab]);
 
   useEffect(() => {
     setPhotoSelectionMode(false);
@@ -689,7 +639,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setDetail((current) => current?.asset.id === updated.id
       ? { ...current, asset: { ...current.asset, ...updated } }
       : current);
-  }, [setPersonAssets]);
+  }, [setAssets, setPersonAssets]);
 
   const regeneratePreview = useCallback(async (asset: PhotoAsset, event?: React.MouseEvent) => {
     event?.preventDefault();
@@ -1088,9 +1038,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
     if (needsPeople) void loadPeopleAndClusters();
     if (needsSimilarity) void loadSimilarity();
-    if (needsAssetsReload && activePersonId === null && activeClusterId === null) {
-      void loadAssets(true);
-    }
+    // While the gallery is hidden (a person is open, another tab) this marks
+    // it to be read again when it comes back.
+    if (needsAssetsReload) reloadGallery();
     if (needsFocusedAssetsReload) reloadPersonAssets();
     if (needsCameraOptionsReload) void loadCameraOptions();
     if (needsSummaryReload) void loadPhotoSummary();
@@ -1099,15 +1049,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     activePersonId,
     apiBasePath,
     assetFilterSnapshot,
-    loadAssets,
     loadCameraOptions,
     loadPeopleAndClusters,
     loadPhotoSummary,
     loadSimilarity,
+    reloadGallery,
     reloadPersonAssets,
     selectedClusterId,
     selectedPersonIds,
     serverOrderedAssets,
+    setAssets,
     setPersonAssets,
     tab,
   ]);
@@ -1769,9 +1720,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           )}
 
           {tab === 'timeline' && (
-            loading && assets.length === 0 ? (
+            gallery.loading && assets.length === 0 ? (
               <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
-            ) : groupedAssets.length === 0 ? (
+            ) : groupedAssets.length === 0 && !gallery.hasMore ? (
               <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1806,12 +1757,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                     </div>
                   </section>
                 ))}
+                {/* Kept while `has_more` even with nothing loaded: the server
+                    can answer a page it filtered to nothing (PA-240). */}
                 <InfiniteScrollSentinel
-                  active={hasMoreAssets && !loading}
-                  loading={loadingMoreAssets}
-                  observeKey={assets.length}
+                  active={gallery.hasMore && !gallery.loading}
+                  loading={gallery.loadingMore}
+                  observeKey={gallery.requestCount}
                   rootRef={galleryScrollRef}
-                  onLoadMore={() => void loadMoreAssets()}
+                  onLoadMore={gallery.loadMore}
                 />
               </div>
             )
@@ -1837,7 +1790,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                   </div>
                 </section>
               )}
-              {loading && assets.length === 0 ? (
+              {gallery.loading && assets.length === 0 ? (
                 <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
               ) : (
                 <>
@@ -1845,11 +1798,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                     {assets.map((asset) => assetTile(asset, assets))}
                   </div>
                   <InfiniteScrollSentinel
-                    active={hasMoreAssets && !loading}
-                    loading={loadingMoreAssets}
-                    observeKey={assets.length}
+                    active={gallery.hasMore && !gallery.loading}
+                    loading={gallery.loadingMore}
+                    observeKey={gallery.requestCount}
                     rootRef={galleryScrollRef}
-                    onLoadMore={() => void loadMoreAssets()}
+                    onLoadMore={gallery.loadMore}
                   />
                 </>
               )}

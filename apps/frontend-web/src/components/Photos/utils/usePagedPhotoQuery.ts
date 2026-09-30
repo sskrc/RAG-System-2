@@ -352,7 +352,12 @@ export function usePagedPhotoQuery<T extends { id: number }, M = undefined>({
   onError,
   maxEmptyPages,
 }: UsePagedPhotoQueryOptions<T, M>): PagedPhotoQuery<T, M> {
-  const [state, setState] = useState<PagedPhotoState<T, M>>(emptyPagedPhotoState<T, M>);
+  // Loading from the first paint when there is something to load, so the
+  // view does not flash its "no photos" state before the open effect runs.
+  const [state, setState] = useState<PagedPhotoState<T, M>>(() => ({
+    ...emptyPagedPhotoState<T, M>(),
+    loading: enabled && key !== null,
+  }));
   const [list] = useState(() => new PagedPhotoList<T, M>({
     pageSize,
     maxEmptyPages,

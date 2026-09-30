@@ -27,3 +27,20 @@
 - vitest `components/Photos/__tests__/usePagedPhotoQuery.test.ts` 12 件 (新規): 後から開いたキーの応答だけが残り、前のキーの要求は abort される / 読み直しの前に出た「もっと」の応答は捨てる / 0 件のページを上限まで続けて取り、上限の後は `has_more` のまま返して次の呼び出しで続く / `next_offset` が進まなければ止まる / keep-loaded の読み直しは読み込み済みの件数まで 1 回で置き換え、`loading` を立てず、その後の続きは正しい offset から / ページが重なっても同じ行を 2 回足さない / 削除の分だけ次の offset を前にずらし、ずれる前に出た要求は捨てる / 開いているキーは読み直さないが、失敗・invalidate の後は読み直す / キーが変わったとき、`clear` のときだけすぐ空にする / 取り消しは onError に出さない。`components/Photos` の vitest 57 件が通る。
 - eslint (0 errors、既存の `any` の warning 1 件のみ)・tsc (変えたファイルにエラー無し)。
 - 実画面 (dev の Vite を headless Chrome で開き、`/api/*` は CDP で全部模擬): `/photos?person=2` を開き、人物 2 の応答 (2.5 秒遅らせた) が返る前に人物 1 へ移ると、人物 2 の要求は取り消され、遅れて着いても人物 1 の一覧は変わらない。人物 1 は 450 枚 (offset 200 のページは 0 件で `has_more: true`) で、下までスクロールすると offset 0 → 200 → 10200 → 10400 と取り、450 枚 (重複なし) が並ぶ。見出しは「450 件の写真」、途中で「写真はありません」は出ない。
+
+## PA-240 (medium): 0 件のページ (has_more は true) でタイムライン・検索結果の読み込みが止まり、「写真がありません」が出る
+
+`POST /search` (空クエリ) は ACL を SQL の後に判定し、1 回に 10,000 行まで舐めて足りなければ 0 件のまま `has_more: true` と `next_offset` を返す。タイムラインは `groupedAssets.length === 0` なら EmptyState を出し、`InfiniteScrollSentinel` は空でない分岐の中にしか置かれていなかった。センチネルは件数が変わったときしか observer を張り直さないので、途中のページが 0 件でも止まった (検索タブも同じ)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| タイムラインと検索の一覧を `usePagedPhotoQuery` にした (キーはペイロード、人物を開いている間とアルバム・場所のタブでは `enabled: false`)。`loadAssets` / `loadMoreAssets` と、それぞれの ref・state・effect は消した。検索の `resolved_people` と `search_meta.degraded` は、最初のページの meta から出す | `components/Photos/PhotoExplorer.tsx` |
+| 0 件のページはフックが上限付きで続けて取る。`has_more` の間は「まだ写真がインデックスされていません」を出さず、何も無くてもセンチネルを置く。センチネルは `requestCount` で observer を作り直す | 同上 |
+| SSE の再取得は、一覧が隠れている間 (人物を開いている・別のタブ) は「次に出たら読み直す」印にする。前は人物を開いている間の再取得を捨てていたので、戻ると古い一覧が出た | 同上 |
+| フックは、読むものがあるなら最初の描画から `loading` で始める (effect が走る前の 1 フレームに「写真がありません」が出ていた) | `components/Photos/utils/usePagedPhotoQuery.ts` |
+
+### 確認
+
+- vitest `components/Photos` 57 件 (0 件のページを上限まで取り、次の呼び出しで続く検査は共通部品のテスト)。eslint (0 errors)・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): タイムラインの最初の 8 ページ (各 10,000 行) が 0 件・`has_more: true` で、9 ページ目に 30 枚。offset 0 → 10000 → … → 80000 と続けて取り、30 枚が並ぶ。その間 (50 ms ごとに見た) も終わった後も「まだ写真がインデックスされていません」は出ない (上限の 6 ページの後は、見えているセンチネルが続きを取った)。検索「cat」は 200 枚 → 0 件のページ → 50 枚で、下までスクロールすると offset 0 → 200 → 5000 と取り 250 枚になる。
+- 検索の確認は 10 回ほど回し、3 回は 3 本目の要求が模擬の側で `net::ERR_ABORTED` になり、画面は「検索に失敗しました」を出して止まった (ページの XHR は abort されておらず、DevTools の Fetch の横取りで落ちている。残りの回と、同じ形のタイムライン・人物の確認は毎回通る)。
