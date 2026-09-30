@@ -30,3 +30,20 @@ iOS の sync_state.json は iCloud のバックアップから外していない
 - dev のバックエンドに GET だけで確かめた: `user/info` の uid と `metadata/1` の `crtime` から識別子が作れる (`uid=1000;root=1789951097362`)、`metadata/1/children` のページの見出し (`X-Has-More`・`X-Next-Offset`) が Caddy を通って届き、アプリの `listChildren` がルートの 73 件を読む。
 - debug の APK をビルドし、マニフェストと規則のファイルが通ることを確かめた。
 - 実機 (Android / iOS) での同期と自動削除は確かめていない (この環境に端末が無い)。
+
+## PA-158 (high)・PA-171 (medium): ギャラリーの WebView から、セッション Cookie が外部のホストと Web UI のスクリプトに渡った
+
+- PA-158: ギャラリーのタブは WebView のダウンロード要求を横取りし、URL を比べずに Dio で取り直していた。ApiClient のインターセプタはどの宛先にも `Cookie: rag_session=...` を付けたので、Web UI の中の外部リンク (共有文書・チャットの引用) が PDF などのダウンロードになると、セッションが外部のホストに平文で送られた。
+- PA-171: WebView に入れ直す rag_session に HttpOnly・Secure・SameSite が無く、サーバーが HttpOnly で出した Cookie を属性の無い Cookie で上書きしていた。Web UI の上のスクリプトから読めた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `sameOrigin(a, b)` (scheme・host・port、既定のポートは省略と同じ) | `lib/services/origin.dart` |
+| インターセプタは、宛先がサーバーと同じ origin のときだけ Cookie を付ける (`cookieFor`)。`downloadToDirectory` はサーバーの外の URL を受け付けない。使われていなかった `imageHeaders` (Cookie を宛先を見ずに渡す) は消した | `lib/services/api_client.dart` |
+| WebView のダウンロードは origin を比べ、外部の http(s) はシステムのブラウザに渡す (Cookie は付かない)。blob: などはアプリでは保存しないと伝える | `lib/screens/server_web_screen.dart` |
+| 入れ直す rag_session に、サーバーが付けるのと同じ `HttpOnly`・`SameSite=Lax` を付け、`Secure` はサーバーが https のときに付ける (http のサーバーに Secure を付けると WebView が送らない) | 同上 |
+
+### 確認
+
+- `flutter analyze` 0 件。`flutter test` 42 件 (足したもの 6 件: origin の比べ方 (ポート・scheme・似たホスト・既定のポート・host の無い URL) / Cookie はサーバーの origin にだけ付く / API の要求には付く (偽のアダプタで見る) / 外部のダウンロードは要求を出す前に断る)。
+- 実機の WebView (外部のリンクのダウンロードがブラウザに渡ること、Cookie の属性) は確かめていない (この環境に端末が無い)。Android の実装 (flutter_inappwebview_android 1.1.3 の `MyCookieManager.setCookie`) が `; HttpOnly`・`; SameSite=Lax` を Cookie の文字列に足すことはソースで確かめた。

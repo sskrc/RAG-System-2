@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
 
-import '../state/app_state.dart';
 import '../services/api_client.dart';
+import '../services/origin.dart';
+import '../state/app_state.dart';
 
 /// サーバーの Web UI (写真ビュー) を埋め込む「ギャラリー」タブ。
 /// 表示前にアプリが保持するセッション Cookie を WebView に注入する。
@@ -42,11 +43,17 @@ class _ServerWebScreenState extends State<ServerWebScreen>
     if (url == null) return null;
     final value = app.sessionCookieValue;
     if (value != null && value.isNotEmpty) {
+      // The attributes the server gives its own rag_session (api/auth.rs):
+      // without HttpOnly the Web UI's scripts could read it (PA-171). Secure
+      // only on https, or the WebView would not send it to an http server.
       await CookieManager.instance().setCookie(
         url: WebUri(url),
         name: 'rag_session',
         value: value,
         path: '/',
+        isHttpOnly: true,
+        isSecure: Uri.parse(url).isScheme('https'),
+        sameSite: HTTPCookieSameSitePolicy.LAX,
       );
     }
     return url;
@@ -69,13 +76,26 @@ class _ServerWebScreenState extends State<ServerWebScreen>
       return;
     }
 
+    // Links in the Web UI can lead anywhere (shared documents, chat
+    // citations). A download from another site goes to the system browser:
+    // the app would fetch it with the session (PA-158).
+    final url = request.url.uriValue;
+    if (!sameOrigin(url, Uri.parse(serverUrl))) {
+      if (url.isScheme('http') || url.isScheme('https')) {
+        await InAppBrowser.openWithSystemBrowser(url: request.url);
+      } else {
+        _showMessage('このダウンロードはアプリでは保存できません');
+      }
+      return;
+    }
+
     final filename = (request.suggestedFilename?.trim().isNotEmpty ?? false)
         ? request.suggestedFilename!.trim()
         : 'download';
 
     try {
       final file = await api.downloadToDirectory(
-        url: request.url.uriValue,
+        url: url,
         suggestedFilename: filename,
       );
       if (!mounted) return;

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/inode.dart';
 import '../models/server_identity.dart';
+import 'origin.dart';
 
 class ApiException implements Exception {
   final int? statusCode;
@@ -25,7 +26,8 @@ class ApiException implements Exception {
 ///
 /// Caddy が公開パス /api/fs/* を内部パス /api/v1/internal/* にリライトするため、
 /// ここではすべて /api/fs/... を叩く。認証は Authentik OIDC で得た
-/// rag_session Cookie を Cookie ヘッダとして毎リクエストに付与する。
+/// rag_session Cookie を Cookie ヘッダとして、サーバーと同じ origin への
+/// リクエストにだけ付与する (PA-158)。
 class ApiClient {
   /// 例: http://100.89.33.65:28080 (末尾スラッシュなし)
   final String baseUrl;
@@ -48,8 +50,8 @@ class ApiClient {
     if (httpClientAdapter != null) _dio.httpClientAdapter = httpClientAdapter;
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
-        final cookie = sessionCookie;
-        if (cookie != null && cookie.isNotEmpty) {
+        final cookie = cookieFor(options.uri);
+        if (cookie != null) {
           options.headers[HttpHeaders.cookieHeader] = cookie;
         }
         handler.next(options);
@@ -57,18 +59,27 @@ class ApiClient {
     ));
   }
 
-  /// Image.network などにそのまま渡せる認証ヘッダ。
-  Map<String, String> get imageHeaders => {
-        if (sessionCookie != null && sessionCookie!.isNotEmpty)
-          'Cookie': sessionCookie!,
-      };
+  /// The Cookie header for a request to [url]: the session, and only when
+  /// [url] is on the server's origin. Absolute URLs come in from the WebView
+  /// (a download link can point anywhere), and the session is as good as the
+  /// user's password for its lifetime (PA-158).
+  @visibleForTesting
+  String? cookieFor(Uri url) {
+    final cookie = sessionCookie;
+    if (cookie == null || cookie.isEmpty) return null;
+    return sameOrigin(url, Uri.parse(baseUrl)) ? cookie : null;
+  }
 
-  /// 認証付きの URL を端末のダウンロード相当フォルダへ保存する。
+  /// サーバーの URL を認証付きで端末のダウンロード相当フォルダへ保存する。
+  /// サーバーの外の URL は受け付けない (外部のものはブラウザに渡す)。
   Future<File> downloadToDirectory({
     required Uri url,
     required String suggestedFilename,
     ProgressCallback? onReceiveProgress,
   }) async {
+    if (!sameOrigin(url, Uri.parse(baseUrl))) {
+      throw ArgumentError.value(url, 'url', 'サーバーの外の URL');
+    }
     final directory = await _downloadDirectory();
     await directory.create(recursive: true);
 
