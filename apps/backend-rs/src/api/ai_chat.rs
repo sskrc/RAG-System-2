@@ -6,7 +6,7 @@
 //! the path is never trusted on its own, and the request body never names a
 //! user.
 
-pub use crate::ai_chat::{chat, chat_activity, execute_operation, follow_turn, status};
+pub use crate::ai_chat::{chat, chat_activity, execute_operation, follow_turn, status, stop};
 
 use crate::api::util::AuthUid;
 use crate::api::ApiState;

@@ -26,38 +26,98 @@ pub(super) use crate::stores::ai_chat_store::MessageStatus;
 // scramble both the order of the messages and which assistant row a
 // continuation belongs to. The second sender gets a 409 instead.
 
-fn active_turns() -> &'static std::sync::Mutex<HashSet<String>> {
-    static ACTIVE: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
-    ACTIVE.get_or_init(|| std::sync::Mutex::new(HashSet::new()))
+/// A running turn: who asked, and the flag that stops it (PA-194).
+struct ActiveTurn {
+    owner_uid: u32,
+    stop: tokio_util::sync::CancellationToken,
+}
+
+fn active_turns() -> &'static std::sync::Mutex<HashMap<String, ActiveTurn>> {
+    static ACTIVE: OnceLock<std::sync::Mutex<HashMap<String, ActiveTurn>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
 /// Held for the length of a turn. Dropping it lets the conversation take the
 /// next one, including when the task is cancelled.
-pub struct SessionTurnGuard(Option<String>);
+pub struct SessionTurnGuard {
+    session_id: Option<String>,
+    stop: tokio_util::sync::CancellationToken,
+}
 
 impl SessionTurnGuard {
     /// `None` when another turn of the same conversation is still running.
     /// A request with no session takes no lock: there is nothing to scramble.
-    pub(super) fn acquire(session_id: Option<&str>) -> Option<Self> {
+    pub(super) fn acquire(session_id: Option<&str>, owner_uid: u32) -> Option<Self> {
+        let stop = tokio_util::sync::CancellationToken::new();
         let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
-            return Some(Self(None));
+            return Some(Self { session_id: None, stop });
         };
         let mut active = active_turns().lock().ok()?;
-        if !active.insert(session_id.to_string()) {
+        if active.contains_key(session_id) {
             return None;
         }
-        Some(Self(Some(session_id.to_string())))
+        active.insert(session_id.to_string(), ActiveTurn { owner_uid, stop: stop.clone() });
+        Some(Self { session_id: Some(session_id.to_string()), stop })
+    }
+
+    /// The flag this turn stops at (see `run_turn_stoppable`).
+    pub(super) fn stop_token(&self) -> tokio_util::sync::CancellationToken {
+        self.stop.clone()
     }
 }
 
 impl Drop for SessionTurnGuard {
     fn drop(&mut self) {
-        let Some(session_id) = self.0.as_ref() else {
+        let Some(session_id) = self.session_id.as_ref() else {
             return;
         };
         if let Ok(mut active) = active_turns().lock() {
             active.remove(session_id);
         }
+    }
+}
+
+/// Stops the running turn of `session_id` if `uid` started it. The stop
+/// button used to abort the browser's request only: the turn went on to the
+/// end, and a message sent meanwhile got a 409 (PA-194). `false` when there
+/// is no such turn (or it is someone else's: not told apart).
+pub(super) fn stop_turn(session_id: &str, uid: u32) -> bool {
+    let Ok(active) = active_turns().lock() else {
+        return false;
+    };
+    match active.get(session_id.trim()) {
+        Some(turn) if turn.owner_uid == uid => {
+            turn.stop.cancel();
+            true
+        }
+        _ => false,
+    }
+}
+
+tokio::task_local! {
+    /// The stop flag of the turn this task runs (PA-194).
+    static TURN_STOP: tokio_util::sync::CancellationToken;
+}
+
+/// Runs `turn` where [`turn_stopped`] and [`until_turn_stopped`] see `stop`.
+pub(super) async fn run_turn_stoppable<F: std::future::Future>(
+    stop: tokio_util::sync::CancellationToken,
+    turn: F,
+) -> F::Output {
+    TURN_STOP.scope(stop, turn).await
+}
+
+/// Whether the user stopped the turn this task runs.
+pub(super) fn turn_stopped() -> bool {
+    TURN_STOP.try_with(|stop| stop.is_cancelled()).unwrap_or(false)
+}
+
+/// Resolves when the user stops the turn this task runs (never, outside a
+/// turn).
+pub(super) async fn until_turn_stopped() {
+    match TURN_STOP.try_with(|stop| stop.clone()) {
+        Ok(stop) => stop.cancelled().await,
+        Err(_) => std::future::pending().await,
     }
 }
 
@@ -748,18 +808,35 @@ mod turn_guard_tests {
 
     #[test]
     fn a_conversation_answers_one_turn_at_a_time() {
-        let first = SessionTurnGuard::acquire(Some("session-a")).expect("first turn");
-        assert!(SessionTurnGuard::acquire(Some("session-a")).is_none());
+        let first = SessionTurnGuard::acquire(Some("session-a"), 1000).expect("first turn");
+        assert!(SessionTurnGuard::acquire(Some("session-a"), 1000).is_none());
         // A different conversation is unaffected.
-        assert!(SessionTurnGuard::acquire(Some("session-b")).is_some());
+        assert!(SessionTurnGuard::acquire(Some("session-b"), 1000).is_some());
         drop(first);
-        assert!(SessionTurnGuard::acquire(Some("session-a")).is_some());
+        assert!(SessionTurnGuard::acquire(Some("session-a"), 1000).is_some());
     }
 
     #[test]
     fn a_request_without_a_conversation_takes_no_lock() {
-        assert!(SessionTurnGuard::acquire(None).is_some());
-        assert!(SessionTurnGuard::acquire(None).is_some());
-        assert!(SessionTurnGuard::acquire(Some("   ")).is_some());
+        assert!(SessionTurnGuard::acquire(None, 1000).is_some());
+        assert!(SessionTurnGuard::acquire(None, 1000).is_some());
+        assert!(SessionTurnGuard::acquire(Some("   "), 1000).is_some());
+    }
+
+    /// PA-194: the one who started a turn can stop it; anyone else is told
+    /// there is nothing to stop, and so is a stop after the turn ended.
+    #[tokio::test]
+    async fn only_the_owner_stops_a_turn() {
+        let turn = SessionTurnGuard::acquire(Some("session-stop"), 1000).unwrap();
+        let stop = turn.stop_token();
+        assert!(!stop_turn("session-stop", 1001));
+        assert!(!stop.is_cancelled());
+        assert!(stop_turn("session-stop", 1000));
+        assert!(stop.is_cancelled());
+        let seen = run_turn_stoppable(stop, async { turn_stopped() }).await;
+        assert!(seen, "the turn's task sees the stop");
+        assert!(!turn_stopped(), "outside a turn nothing is stopped");
+        drop(turn);
+        assert!(!stop_turn("session-stop", 1000));
     }
 }

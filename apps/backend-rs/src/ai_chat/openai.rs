@@ -215,7 +215,11 @@ pub(super) async fn openai_chat_once(
     let mut accumulator = oai::StreamAccumulator::new();
     let mut bytes = response.bytes_stream();
     let mut sent_content_len = 0usize;
-    while let Some(item) = bytes.next().await {
+    // A stop from the user ends the reply where it is (PA-194).
+    while let Some(item) = tokio::select! {
+        item = bytes.next() => item,
+        _ = until_turn_stopped() => None,
+    } {
         let chunk = item.map_err(|error| error.to_string())?;
         for event in accumulator.push(&chunk) {
             match event {
@@ -254,9 +258,90 @@ pub(super) async fn openai_chat_once(
     Ok(assistant_reply_from(reply, context_length))
 }
 
+/// A stand-in OpenAI-compatible server for the tests of the turn loop.
+#[cfg(test)]
+pub(super) mod test_server {
+    use super::*;
+
+    /// A chat completions endpoint that streams `t0` … `t49`, one every
+    /// 100 ms.
+    pub(in crate::ai_chat) async fn slow_stream_server() -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                let chunks = futures::stream::unfold(0usize, |n| async move {
+                    if n > 50 {
+                        return None;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let line = if n == 50 {
+                        "data: [DONE]\n\n".to_string()
+                    } else {
+                        format!(
+                            "data: {}\n\n",
+                            json!({"choices": [{"delta": {"content": format!("t{n}")}}]})
+                        )
+                    };
+                    Some((Ok::<_, std::convert::Infallible>(bytes::Bytes::from(line)), n + 1))
+                });
+                axum::response::Response::builder()
+                    .header("Content-Type", "text/event-stream")
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PA-194: a stop while the model streams ends the reply there, with
+    /// what streamed so far (what the screen shows), instead of reading the
+    /// rest of the answer.
+    #[tokio::test]
+    async fn a_stop_ends_the_reply_where_the_stream_is() {
+        let cfg = OpenAiConfig {
+            endpoint: oai::Endpoint { base_url: test_server::slow_stream_server().await, api_key: None },
+            chat_model: "m".to_string(),
+            temperature: None,
+            context_length: Some(4096),
+        };
+        let stop = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = mpsc::channel::<Value>(128);
+        let watcher = {
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                let mut seen = 0;
+                while let Some(event) = rx.recv().await {
+                    if event.get("type").and_then(Value::as_str) == Some("draft_token") {
+                        seen += 1;
+                        if seen == 3 {
+                            stop.cancel();
+                        }
+                    }
+                }
+                seen
+            })
+        };
+        let started = std::time::Instant::now();
+        let reply = run_turn_stoppable(stop, async {
+            openai_chat_once(&cfg, vec![], None, "m", true, Some(&tx), None, Some(1)).await
+        })
+        .await
+        .expect("a stopped reply is still a reply");
+        drop(tx);
+        let streamed = watcher.await.unwrap();
+        assert!(reply.content.starts_with("t0t1t2"), "{}", reply.content);
+        assert!(streamed <= 4, "at most the chunk already in flight: {streamed}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
 
     #[test]
     fn hosted_vision_models_are_recognised_by_name() {

@@ -361,7 +361,12 @@ pub(super) async fn ollama_chat_once(
         let mut thinking = String::new();
         let mut tool_calls = Vec::new();
         let mut raw_chunks = Vec::new();
-        while let Some(item) = stream.next().await {
+        // A stop from the user ends the reply where it is; closing the stream
+        // makes Ollama stop generating (PA-194).
+        while let Some(item) = tokio::select! {
+            item = stream.next() => item,
+            _ = until_turn_stopped() => None,
+        } {
             let bytes = item.map_err(|e| e.to_string())?;
             for line in buffer.push(&bytes) {
                 let line = line.trim();

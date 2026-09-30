@@ -832,6 +832,8 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .merge(crate::bootstrap::google_oauth::runtime_start_router())
         // Images and documents ride in the message as data URLs (24 MiB of
         // binaries at most, 4/3 of that once encoded).
+        // Stops the caller's running turn (PA-194).
+        .route("/api/v1/internal/ai/chat/stop", post(ai_chat::stop))
         .route(
             "/api/v1/internal/ai/chat",
             post(ai_chat::chat).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),

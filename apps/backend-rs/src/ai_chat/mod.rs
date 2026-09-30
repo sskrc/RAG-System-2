@@ -461,7 +461,7 @@ use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub use live_turns::follow_turn;
-pub use runtime::{chat, chat_activity, execute_operation, status};
+pub use runtime::{chat, chat_activity, execute_operation, status, stop};
 use safety::*;
 use schema::*;
 use searxng::*;

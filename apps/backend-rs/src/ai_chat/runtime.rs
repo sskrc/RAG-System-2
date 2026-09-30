@@ -137,7 +137,12 @@ pub(super) async fn run_chat_request(
     )
     .await;
 
+    let mut stopped = false;
     while max_agent_steps == 0 || step <= max_agent_steps {
+        if turn_stopped() {
+            stopped = true;
+            break;
+        }
         log_chat_trace(
             "llm_input",
             || json!({
@@ -243,6 +248,14 @@ pub(super) async fn run_chat_request(
         }));
         loop_messages.push(assistant_message_from_reply(&reply));
 
+        // Stopped while the model was writing: the reply stops where the
+        // stream did, and what the screen shows is the answer (PA-194).
+        if turn_stopped() {
+            final_reply = reply_content.clone();
+            stopped = true;
+            break;
+        }
+
         if !reply.tool_calls.is_empty() && !reply_content.is_empty() {
             take_back_draft(&tx, &mut ctx, step, &reply_content, None).await;
         }
@@ -300,6 +313,10 @@ pub(super) async fn run_chat_request(
         last_tool_turn_had_retryable_error = false;
         last_tool_turn_had_result = false;
         for call in reply.tool_calls {
+            if turn_stopped() {
+                stopped = true;
+                break;
+            }
             let signature = call_signature(&call.name, &call.arguments);
             let start_event = json_event(
                 "tool_start",
@@ -320,7 +337,7 @@ pub(super) async fn run_chat_request(
             let outcome = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
                 Err(refusal)
             } else {
-                dispatch_parent_tool(
+                let dispatched = dispatch_parent_tool(
                     &state,
                     uid,
                     &call,
@@ -331,8 +348,17 @@ pub(super) async fn run_chat_request(
                     &tx,
                     &mut ctx,
                     turn.as_ref(),
-                )
-                .await
+                );
+                // A running tool is dropped when the user stops the turn: its
+                // child processes are killed on drop and its scratch files
+                // removed (PA-194).
+                tokio::select! {
+                    outcome = dispatched => outcome,
+                    _ = until_turn_stopped() => {
+                        stopped = true;
+                        Err(STOPPED_TOOL_ERROR.to_string())
+                    }
+                }
             };
             match outcome {
                 Ok(result) => {
@@ -498,10 +524,13 @@ pub(super) async fn run_chat_request(
                 }
             }
         }
+        if stopped {
+            break;
+        }
         step += 1;
     }
 
-    if max_agent_steps > 0 && step > max_agent_steps && final_reply.trim().is_empty() {
+    if !stopped && max_agent_steps > 0 && step > max_agent_steps && final_reply.trim().is_empty() {
         final_reply = "最大ステップ数に到達しました。現在の Tool 実行結果から判断できる範囲で処理を停止しました。".to_string();
         let _ = tx
             .send(json_event(
@@ -545,7 +574,7 @@ pub(super) async fn run_chat_request(
         let reader_left = turn_has_reader(&turn.session_id)
             .map(|has_reader| !has_reader)
             .unwrap_or_else(|| tx.is_closed());
-        let status = if reader_left {
+        let status = if stopped || reader_left {
             MessageStatus::Stopped
         } else {
             MessageStatus::Complete
@@ -553,6 +582,9 @@ pub(super) async fn run_chat_request(
         finish_turn(&state, turn, &ctx, &final_reply, &final_thinking, status);
     }
 }
+
+/// What a tool that was running when the user stopped the turn reports.
+const STOPPED_TOOL_ERROR: &str = "stopped by the user";
 
 /// Step `step`'s `draft_token`s were not the answer after all: the client
 /// takes them back out of the answer and files the text in the trace, where
@@ -1347,7 +1379,11 @@ pub(super) async fn with_sse_stream(
         None => tx,
     };
     tokio::spawn(async move {
-        chat_stream_inner(state, uid, request, accept_language, loop_tx).await;
+        run_turn_stoppable(
+            turn_guard.stop_token(),
+            chat_stream_inner(state, uid, request, accept_language, loop_tx),
+        )
+        .await;
         drop(turn_guard);
     });
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
@@ -1364,16 +1400,43 @@ pub async fn chat(
         .get(axum::http::header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref()) else {
+    let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref(), uid) else {
+        // A code the page tells apart from a failed connection, so it can say
+        // the previous answer is still being written and keep the message
+        // (PA-194).
         return (
             StatusCode::CONFLICT,
-            "This conversation is already answering",
+            Json(json!({
+                "error": "turn_in_progress",
+                "detail": "This conversation is already answering",
+            })),
         )
             .into_response();
     };
     with_sse_stream(state, uid, request, accept_language, turn_guard)
         .await
         .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StopTurnRequest {
+    pub session_id: String,
+}
+
+/// Stops the caller's running turn in a conversation (the stop button, an
+/// edit while answering): what was written so far is kept as the answer,
+/// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
+/// the caller's was running.
+pub async fn stop(
+    headers: HeaderMap,
+    Json(request): Json<StopTurnRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    if stop_turn(&request.session_id, uid) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
 }
 
 pub async fn status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
@@ -1449,5 +1512,67 @@ mod priority_guard_tests {
         assert!(turn.await.is_err());
         assert!(!state.task_queue.group_priority_active(&group).unwrap());
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", None);
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+
+    /// PA-194: a turn the user stops keeps, as its answer, what had streamed
+    /// to the screen, is stored as stopped, and lets the conversation take
+    /// the next turn at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stopped_turn_keeps_what_was_shown() {
+        let state = crate::api::test_support::test_state();
+        let base = super::super::openai::test_server::slow_stream_server().await;
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints = Some(
+            json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
+                .to_string(),
+        );
+        state.config_store.save(&config).unwrap();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let request = ChatRequest {
+            text: "hello".to_string(),
+            session_id: Some(session.id.clone()),
+            ..Default::default()
+        };
+
+        let guard = SessionTurnGuard::acquire(Some(&session.id), 1000).unwrap();
+        let stop = guard.stop_token();
+        let (tx, mut rx) = mpsc::channel::<Value>(256);
+        let turn = tokio::spawn(run_turn_stoppable(
+            stop,
+            run_chat_request(state.clone(), 1000, request, None, tx),
+        ));
+        let mut drafts = 0;
+        while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+            .await
+            .expect("the model streamed")
+        {
+            if event.get("type").and_then(Value::as_str) == Some("draft_token") {
+                drafts += 1;
+                if drafts == 3 {
+                    assert!(stop_turn(&session.id, 1000));
+                }
+            }
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(5), turn)
+            .await
+            .expect("the turn ended soon after the stop")
+            .unwrap();
+        drop(guard);
+
+        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let answer = messages
+            .iter()
+            .rev()
+            .find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant)
+            .expect("the answer row");
+        assert!(answer.content.starts_with("t0t1t2"), "{:?}", answer.content);
+        assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
+        assert_eq!(answer.status, MessageStatus::Stopped);
+        assert!(SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(), "free for the next turn");
     }
 }
