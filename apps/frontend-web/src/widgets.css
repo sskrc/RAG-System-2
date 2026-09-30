@@ -12,6 +12,12 @@
     transition: width var(--duration-slow) var(--ease-standard);
 }
 
+/* Something failed: the widget stays until cleared, and says so at a glance
+   even while collapsed (PA-196). */
+.job-monitor-widget--failed {
+    border-color: var(--warning-border);
+}
+
 .job-monitor-header {
     padding: var(--space-5) var(--space-6);
     display: flex;

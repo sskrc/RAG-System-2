@@ -2,8 +2,9 @@ import React, { useState, useEffect, useEffectEvent, useCallback, useRef, type R
 import { useTranslation } from 'react-i18next';
 import { startConversion, getJobStatus, getStatusString, cancelJob as serviceCancelJob } from '../services/ConversionService';
 import type { ConversionJob } from '../services/ConversionService';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import { ConversionContext } from './ConversionContext';
+import { pollFailureIsFinal, pollRetryDelayMs, serverJobOutcome, withoutSucceeded } from './jobOutcome';
 
 interface ConversionProviderProps {
     children: ReactNode;
@@ -25,14 +26,35 @@ export const ConversionProvider: React.FC<ConversionProviderProps> = ({ children
     // re-created when a job starts or finishes.
     const activeJobIdsKey = activeJobs.map(j => j.id).join(',');
 
+    // Per job: polls that failed in a row, and when to ask next. A poll still
+    // in flight is skipped too, so a slow answer does not stack a request per
+    // second behind it.
+    const pollBackoffRef = useRef<Map<string, { failures: number; nextAt: number }>>(new Map());
+    const pollsInFlightRef = useRef<Set<string>>(new Set());
+
     const pollJob = useCallback(async (jobId: string) => {
+        const backoff = pollBackoffRef.current.get(jobId);
+        if (pollsInFlightRef.current.has(jobId) || (backoff && Date.now() < backoff.nextAt)) return;
+        pollsInFlightRef.current.add(jobId);
         try {
             const updatedJob = await getJobStatus(jobId);
+            pollBackoffRef.current.delete(jobId);
             setJobs(prev => prev.map(j => j.id === jobId ? updatedJob : j));
         } catch (err) {
+            if (pollFailureIsFinal(err)) {
+                // The server will never report this job again (PA-245).
+                pollBackoffRef.current.delete(jobId);
+                const reason = errorMessage(err, t('jobs.conversionGone'));
+                setJobs(prev => prev.map(j => j.id === jobId ? { ...j, status: { Failed: reason } } : j));
+                return;
+            }
+            const failures = (backoff?.failures ?? 0) + 1;
+            pollBackoffRef.current.set(jobId, { failures, nextAt: Date.now() + pollRetryDelayMs(failures) });
             console.error(`Failed to poll job ${jobId}`, err);
+        } finally {
+            pollsInFlightRef.current.delete(jobId);
         }
-    }, []);
+    }, [t]);
 
     const pollActiveJobs = useEffectEvent(() => {
         activeJobs.forEach(job => pollJob(job.id));
@@ -125,29 +147,36 @@ export const ConversionProvider: React.FC<ConversionProviderProps> = ({ children
         setJobs(prev => prev.filter(j => j.id !== jobId));
     };
 
-    const clearCompleted = () => {
-        setJobs(prev => prev.filter(j => {
-            const s = typeof j.status === 'string' ? j.status : Object.keys(j.status)[0];
-            return s === 'Pending' || s === 'Running';
-        }));
-    };
+    const clearCompleted = useCallback(() => {
+        setJobs(prev => prev.filter(j => serverJobOutcome(j.status) === 'active'));
+    }, []);
+
+    const clearSucceeded = useCallback(() => {
+        setJobs(prev => withoutSucceeded(prev, j => serverJobOutcome(j.status)));
+    }, []);
 
     const onJobSaved = useCallback((callback: () => void) => {
         savedCallbacksRef.current.add(callback);
         return () => { savedCallbacksRef.current.delete(callback); };
     }, []);
 
-    const cancelJob = async (jobId: string) => {
+    const cancelJob = useCallback(async (jobId: string) => {
         try {
             await serviceCancelJob(jobId);
             setJobs(prev => prev.map(j => j.id === jobId ? { ...j, status: 'Cancelled' } : j));
         } catch (err) {
             console.error(`Failed to cancel job ${jobId}`, err);
         }
-    };
+    }, []);
+
+    // The transfer widget's "cancel all" stopped uploads and upscales but not
+    // conversions (PA-285).
+    const cancelAllJobs = useCallback(async () => {
+        await Promise.all(activeJobs.map(job => cancelJob(job.id)));
+    }, [activeJobs, cancelJob]);
 
     return (
-        <ConversionContext.Provider value={{ jobs, addJob, registerJob, removeJob, cancelJob, clearCompleted, onJobSaved }}>
+        <ConversionContext.Provider value={{ jobs, addJob, registerJob, removeJob, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, onJobSaved }}>
             {children}
         </ConversionContext.Provider>
     );

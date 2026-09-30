@@ -61,3 +61,25 @@ handleUploadFiles はファイルを順に POST するだけで catch が無か�
 
 - vitest: `lib/api/__tests__/errors.test.ts` (`errorMessage` の 3 件: バックエンドの文・転送層の文の代わりに fallback・自前の Error と古い形)、`lib/api/__tests__/client.test.ts` (4 件: apiClient の 409 で status と本文の文、本文が空なら fallback、blob の要求の本文を読む、apiFetch の detail)、`services/__tests__/configService.test.ts` (3 件: 404 はセットアップ済み (修正前は apiDown になる)、応答なしと 502 は API 停止、200 はウィザード)。eslint は src 全体で、このルールの違反が 0 件 (他の人が作業中の 1 ファイルの別のルールを除いて 0 件)。tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): パスワード付きの共有で、誤ったパスワード (401) に「パスワードが正しくありません」が出る。正しいパスワードの後に一覧が 401 を返すと、エラー画面ではなくパスワード画面に戻る。書き込みできる共有に a.txt (409) と b.txt (201) を落とすと、両方が送られ、「1 件のファイルをアップロードできませんでした / a.txt: File already exists」の alert が 1 回だけ出て、一覧を取り直す。
+
+## PA-196 (high)・PA-245 (medium)・PA-285 (low): 転送ウィジェットが失敗を成功と同じに見せ、消えた変換ジョブを問い続け、「すべてキャンセル」が変換を止めない
+
+- PA-196: 見出しは処理中の数だけで決まり、0 になると失敗が混じっていても「✓ すべてのタスクが完了しました」を出して、3 秒後に失敗ごと一覧から消した (各 Provider の clearCompleted は error・Failed・cancelled も捨てる)。アップロードの失敗 (409・507・403・413・回線切れ) を知らせる経路は他に無かった。
+- PA-245: 変換ジョブのポーリングは失敗を console.error するだけで、ジョブを Pending のまま残した。再起動でジョブが消えた (404) ときも、変換が無効にされた (403) ときも、1 秒ごとの問い合わせと「処理中」の表示がリロードまで続いた。
+- PA-285: 「すべてキャンセル」はアップロードと高解像度化だけを止め、変換ジョブには何もしなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ジョブの状態を「処理中・成功・失敗・キャンセル」の 4 つに揃える関数 (アップロードの小文字の状態と、サーバーの `Pending` / `{ Failed }` の両方)。成功分だけを外す `withoutSucceeded` (外すものが無ければ同じ配列を返す) | `contexts/jobOutcome.ts` |
+| 3 つの Provider に `clearSucceeded` (成功分だけを消す) を足す | `contexts/FileUploadProvider.tsx`・`ConversionProvider.tsx`・`ImageUpscaleProvider.tsx` と各 Context |
+| ウィジェットは失敗の数を数える。1 件でもあれば、処理が終わった後の見出しは警告色の「N 件のタスクが失敗しました」、処理中は見出しの下に同じ行、枠も警告色。3 秒後の片付けは、失敗が無ければ今までどおり全部、あれば成功分だけ (失敗は「すべてクリア」まで残る)。展開した一覧の失敗の行には理由 (アップロードの error、変換・高解像度化の `Failed` の文) を出す | `components/JobMonitoringWidget.tsx`、`widgets.css` |
+| 変換のポーリング: 404 と 403 はそのジョブを `Failed` (理由はバックエンドの文、無ければ「サーバーにこの変換ジョブがありません」) にして終わる。それ以外の失敗は、続けて失敗した回数に応じて次に問うまでを 2 秒・4 秒…最大 30 秒に延ばす。応答を待っている間は同じジョブを重ねて問わない | `contexts/ConversionProvider.tsx`、`contexts/jobOutcome.ts` |
+| ConversionProvider に `cancelAllJobs` (処理中の変換を全部キャンセル) を足し、「すべてキャンセル」から呼ぶ | `contexts/ConversionProvider.tsx`、`components/JobMonitoringWidget.tsx` |
+
+### 確認
+
+- vitest `contexts/__tests__/jobOutcome.test.ts` 4 件 (アップロードの error とサーバーの `{ Failed }` は失敗、成功分だけを外し無ければ同じ配列、404・403 は終わりで network・502 は続ける、待ち時間は 30 秒で頭打ち)。locales のキーの検査も通る。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す):
+  - a.txt (507) と b.txt (201) をアップロードすると、見出しは「⚠ 1 件のタスクが失敗しました」になり、5.5 秒後も残る。b.txt は 3 秒後に消え、展開すると a.txt の行に「Not enough space on the storage pool」が出る。
+  - サイドバーの「メディア変換」で変換を始め、状態の問い合わせが 404 を返すと、1 回で Failed になり見出しが失敗の表示になる。500 を返し続けると、問い合わせは 1.0 秒・4.0 秒・9.0 秒と間が延びる。
+  - 変換の処理中に「すべてキャンセル」を押すと、`DELETE /api/fs/convert/jobs/<id>` が送られ、ジョブはキャンセル済みになる。

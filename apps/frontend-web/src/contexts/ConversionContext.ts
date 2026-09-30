@@ -7,7 +7,12 @@ export interface ConversionContextType {
     registerJob: (job: Partial<ConversionJob> & { id: string }) => void;
     removeJob: (jobId: string) => void;
     cancelJob: (jobId: string) => Promise<void>;
+    /** Cancel every job still pending or running. */
+    cancelAllJobs: () => Promise<void>;
+    /** Drop every finished job: completed, failed and cancelled. */
     clearCompleted: () => void;
+    /** Drop only the completed jobs, so a failure stays on screen. */
+    clearSucceeded: () => void;
     onJobSaved: (callback: () => void) => () => void;
 }
 

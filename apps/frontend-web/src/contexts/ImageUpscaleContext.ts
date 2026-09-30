@@ -8,7 +8,10 @@ export interface ImageUpscaleContextType {
     removeJob: (jobId: string) => void;
     cancelJob: (jobId: string) => Promise<void>;
     cancelAllJobs: () => Promise<void>;
+    /** Drop every finished job: completed, failed and cancelled. */
     clearCompleted: () => void;
+    /** Drop only the completed jobs, so a failure stays on screen. */
+    clearSucceeded: () => void;
     onJobSaved: (callback: () => void) => () => void;
 }
 

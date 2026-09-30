@@ -8,6 +8,7 @@ import {
     type FileWithOrWithoutPath,
     type UploadJob,
 } from './FileUploadContext';
+import { uploadJobOutcome, withoutSucceeded } from './jobOutcome';
 
 export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [jobs, setJobs] = useState<UploadJob[]>([]);
@@ -19,6 +20,10 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
     const clearCompleted = useCallback(() => {
         setJobs(prev => prev.filter(j => j.status !== 'completed' && j.status !== 'error' && j.status !== 'cancelled'));
+    }, []);
+
+    const clearSucceeded = useCallback(() => {
+        setJobs(prev => withoutSucceeded(prev, j => uploadJobOutcome(j.status)));
     }, []);
 
     const cancelJob = useCallback((id: string) => {
@@ -257,7 +262,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     }, [updateJob]);
 
     return (
-        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, conflictInfo, setConflictInfo }}>
+        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, conflictInfo, setConflictInfo }}>
             {children}
         </FileUploadContext.Provider>
     );

@@ -10,6 +10,7 @@ import {
 } from '../services/ImageUpscaleService';
 import type { ImageUpscaleJob } from '../services/ImageUpscaleService';
 import { ImageUpscaleContext } from './ImageUpscaleContext';
+import { serverJobOutcome, withoutSucceeded } from './jobOutcome';
 
 interface ImageUpscaleProviderProps {
     children: ReactNode;
@@ -261,6 +262,10 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
         setJobs(prev => prev.filter(job => isActiveStatus(job.status)));
     }, []);
 
+    const clearSucceeded = useCallback(() => {
+        setJobs(prev => withoutSucceeded(prev, job => serverJobOutcome(job.status)));
+    }, []);
+
     const onJobSaved = useCallback((callback: () => void) => {
         savedCallbacksRef.current.add(callback);
         return () => {
@@ -282,7 +287,7 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
     }, [activeJobs, cancelJob]);
 
     return (
-        <ImageUpscaleContext.Provider value={{ jobs, addJob, registerJob, removeJob, cancelJob, cancelAllJobs, clearCompleted, onJobSaved }}>
+        <ImageUpscaleContext.Provider value={{ jobs, addJob, registerJob, removeJob, cancelJob, cancelAllJobs, clearCompleted, clearSucceeded, onJobSaved }}>
             {children}
         </ImageUpscaleContext.Provider>
     );

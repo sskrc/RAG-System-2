@@ -37,7 +37,10 @@ export interface FileUploadContextType {
     handleDelete: (items: any[], onComplete?: () => void) => Promise<void>;
     cancelJob: (id: string) => void;
     cancelAllJobs: () => void;
+    /** Drop every finished job: completed, failed and cancelled. */
     clearCompleted: () => void;
+    /** Drop only the completed jobs, so a failure stays on screen. */
+    clearSucceeded: () => void;
     conflictInfo: ConflictInfo | null;
     setConflictInfo: (info: ConflictInfo | null) => void;
 }

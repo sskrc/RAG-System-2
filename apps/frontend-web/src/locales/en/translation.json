@@ -2799,7 +2799,9 @@
         "cancelAll": "Cancel all",
         "clearAll": "Clear all",
         "conversionStartFailed": "Failed to start conversion. Check console for details.",
-        "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details."
+        "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
+        "failedCount": "{{count}} task(s) failed",
+        "conversionGone": "The server no longer has this conversion job (it may have restarted)"
     },
     "logs": {
         "title": "System Audit Logs",

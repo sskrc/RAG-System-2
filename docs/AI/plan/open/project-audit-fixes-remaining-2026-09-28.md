@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 146 件 (critical 0 / high 13 / medium 64 / low 69)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 143 件 (critical 0 / high 12 / medium 63 / low 68)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -65,7 +65,7 @@
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | 🔶 PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72 済み |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
 | 14 | AI チャット | 15 | ⬜ |
-| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-293 済み |
+| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-293 済み |
 | 16 | 写真 UI | 11 | 🔶 PA-238・PA-277 済み |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-264・PA-268・PA-269・PA-270・PA-271・PA-273 済み |
 | 18 | 構築スクリプトと公開面 | 20 | ⬜ |
@@ -366,9 +366,9 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-286** (low・S) checkSetupStatus を ApiError の status / kind で分ける。 **→ 2026-09-30**: そのとおり (404 はセットアップ済み、応答なしと 5xx は API 停止。PrivateAppShell と同じ分け方)。共通部品の `errorMessage` と `.response` を禁じる lint を同じコミットで入れ、`e.response` を読んでいた 15 か所を全部置き換えた ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-288** (low・S) SharedView の 401 の分岐を直し、表示には e.message を使う。 **→ 2026-09-30**: そのとおり (401 の判定は `errorStatus`、表示は `errorMessage`) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-258** (low・S) 共有リンクのアップロードをファイルごとに catch し、最後に 1 回だけ通知する。 **→ 2026-09-30**: そのとおり (ファイルごとに続け、失敗したファイルの名前と理由を最後に 1 回の alert で出す) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
-- [ ] **PA-196** (high・M) 転送ウィジェットで失敗の数を数え、1 件でもあれば警告色の見出しにして、自動では消さない (各 Provider に成功分だけを消す clearSucceeded を足す)。
-- [ ] **PA-245** (medium・S) 変換ジョブのポーリングで 404 / 403 を終わり (Failed) として扱い、network / server の失敗では間隔を延ばす。
-- [ ] **PA-285** (low・S) ConversionProvider に cancelAllJobs を足し、「すべてキャンセル」から呼ぶ。
+- [x] ✅ **PA-196** (high・M) 転送ウィジェットで失敗の数を数え、1 件でもあれば警告色の見出しにして、自動では消さない (各 Provider に成功分だけを消す clearSucceeded を足す)。 **→ 2026-09-30**: そのとおり (失敗があれば警告色の「N 件のタスクが失敗しました」にし、3 秒後の片付けは成功分だけ。展開した一覧の失敗の行に理由を出す) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
+- [x] ✅ **PA-245** (medium・S) 変換ジョブのポーリングで 404 / 403 を終わり (Failed) として扱い、network / server の失敗では間隔を延ばす。 **→ 2026-09-30**: そのとおり (404・403 は Failed にして終わる。それ以外は 2 秒から 30 秒まで倍々に延ばし、応答待ちの間は重ねて問わない) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
+- [x] ✅ **PA-285** (low・S) ConversionProvider に cancelAllJobs を足し、「すべてキャンセル」から呼ぶ。 **→ 2026-09-30**: そのとおり ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [ ] **PA-197** (high・M) 設定画面は、管理者のときだけ GET /config を呼ぶ。非管理者には個人設定の節を描く。
 - [ ] **PA-106** (medium・S) tasks/pending の呼び出しを消す (結果が使われていない)。失敗の種類によって一時停止を分ける。
 - [ ] **PA-244** (medium・S) SMB 有効化の誤パスワードを 400 と error:'invalid_credentials' にする。資格情報を確かめる呼び出しは skipAuthRedirect で外せるようにする。

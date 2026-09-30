@@ -2799,7 +2799,9 @@
         "cancelAll": "すべてキャンセル",
         "clearAll": "すべてクリア",
         "conversionStartFailed": "変換を開始できませんでした。詳細はコンソールを確認してください。",
-        "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。"
+        "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
+        "failedCount": "{{count}} 件のタスクが失敗しました",
+        "conversionGone": "サーバーにこの変換ジョブがありません (再起動などで失われました)"
     },
     "logs": {
         "title": "システム監査ログ",
