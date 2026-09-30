@@ -104,3 +104,19 @@ dev の backend.env は前の setup が書いた `FS_UPLOAD_TEMP_DIR='/tmp/rag-s
 
 - `cargo test --lib` 685 件 (足したもの 1 件: ガードを持ったタスクが panic すると、そのグループの優先権が消える)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): `/srv/rag-data/tmp/chat` ができた。yt-dlp とチャットのアップロードの掃除・切断は、外部のネットワークや共有 dev への書き込みが要るので、実機では起こしていない。
+
+## PA-141 (low)・PA-134 (low): whisper.cpp のログが溜まり続け、削除済みのファイルの派生物が残る
+
+- PA-141: whisper.cpp の CLI は、実行のたびに `logs/native/whisper-cpp/<時刻>-<uuid>.log` を 1 つ作り、消さなかった。
+- PA-134: メディアの派生物 (EXIF・文字起こし・フレームと静止画のキャプション) の upsert は、先に `INSERT OR IGNORE INTO blobs` をしていた。調べている間にファイルが消されると、消えた blob の行を作り直し、その派生物がどこからも辿れないまま永久に残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ログは `whisper-cpp.log` 1 つに追記し (実行ごとに `---` で区切る)、10 MiB を超えたら `whisper-cpp.log.1` に移してから書く (1 世代だけ残す) | `workers/rag_index_worker/whisper.rs` |
+| 派生物の upsert 4 つは、その blob を持つ inode が無ければ何も書かない (`blob_has_inode`) | `stores/media_metadata.rs` |
+| `remove_orphans`: inode の無い blob の派生物を 4 表から消す。バックエンドの起動時に 1 回 | 同上、`api/mod.rs` |
+
+### 確認
+
+- `cargo test --lib` 686 件 (足したもの 1 件: inode の無い blob の文字起こしは書かれず、前に書かれた孤児は起動時の掃除で消え、ほかは残る)。inode 無しで派生物を書いていた既存のテスト 4 件は、先にファイルを作るようにした。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): 読み取りで数えると、dev の DB に孤児は 4 表とも 0 件 (768・775・14・750 行のうち)。起動は変わらない。whisper.cpp の CLI は whisper-server の予備でしか走らないので、ログの追記は実機では起こしていない。

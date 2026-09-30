@@ -4,6 +4,9 @@
 
 use super::*;
 
+/// Size at which the whisper.cpp run log is rotated.
+const WHISPER_LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
 pub(super) async fn persist_whisper_run_log(
     source_path: &Path,
     wav_path: &Path,
@@ -25,15 +28,19 @@ pub(super) async fn persist_whisper_run_log(
     }
 
     let timestamp = Utc::now();
-    let log_path = log_dir.join(format!(
-        "{}-{}.log",
-        timestamp.format("%Y%m%dT%H%M%S%.3fZ"),
-        Uuid::new_v4()
-    ));
+    // One file, appended to, set aside once it passes WHISPER_LOG_MAX_BYTES
+    // (keeping one previous generation). A file per run piled up without
+    // bound (PA-141).
+    let log_path = log_dir.join("whisper-cpp.log");
+    if fs::metadata(&log_path)
+        .await
+        .is_ok_and(|meta| meta.len() > WHISPER_LOG_MAX_BYTES)
+    {
+        let _ = fs::rename(&log_path, log_dir.join("whisper-cpp.log.1")).await;
+    }
     let mut file = match fs::OpenOptions::new()
         .create(true)
-        .write(true)
-        .truncate(true)
+        .append(true)
         .open(&log_path)
         .await
     {
@@ -45,6 +52,7 @@ pub(super) async fn persist_whisper_run_log(
     };
 
     let mut body = String::new();
+    body.push_str("---\n");
     body.push_str(&format!("timestamp: {}\n", timestamp.to_rfc3339()));
     body.push_str("component: whisper.cpp\n");
     body.push_str(&format!("source_path: {}\n", source_path.display()));

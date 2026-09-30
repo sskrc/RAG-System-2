@@ -154,13 +154,35 @@ impl MediaMetadataStore {
         })
     }
 
+    /// Drop derivatives — EXIF, transcriptions, frame and image captions —
+    /// whose blob no inode has any more: left by an upsert that raced the
+    /// file's deletion before PA-134. Run once at startup; returns how many
+    /// rows went.
+    pub fn remove_orphans(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let mut removed = 0;
+        for table in ["media_metadata", "media_transcriptions", "media_frame_captions", "media_image_captions"] {
+            removed += conn.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.blob_id = {table}.blob_id)"
+                ),
+                [],
+            )?;
+        }
+        Ok(removed)
+    }
+
     pub fn upsert(
         &self,
         metadata: &MediaMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
-        // The blob row normally exists already (the inode store creates it);
-        // make sure of it so the FK holds when metadata arrives first.
+        // Only for a blob a live file still has: a probe that finishes after
+        // the file was deleted used to recreate its blob row, and the row
+        // and its metadata stayed forever (PA-134).
+        if !blob_has_inode(&conn, &metadata.file_uuid)? {
+            return Ok(());
+        }
         conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)",
             params![metadata.file_uuid, metadata.size as i64, unix_now()],
@@ -291,6 +313,10 @@ impl MediaMetadataStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = ino; // transcriptions are a property of the content, not the tree position
         let conn = self.writer();
+        // Only for a blob a live file still has (PA-134).
+        if !blob_has_inode(&conn, file_uuid)? {
+            return Ok(());
+        }
         conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
             params![file_uuid, unix_now()],
@@ -375,6 +401,10 @@ impl MediaMetadataStore {
         source: ContentFingerprint,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
+        // Only for a blob a live file still has (PA-134).
+        if !blob_has_inode(&conn, file_uuid)? {
+            return Ok(());
+        }
         conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
             params![file_uuid, unix_now()],
@@ -458,6 +488,10 @@ impl MediaMetadataStore {
         let conn = self.writer();
         // Same reason as the twins above: the blob row is normally already
         // there, but the FK must hold if the caption lands first.
+        // Only for a blob a live file still has (PA-134).
+        if !blob_has_inode(&conn, file_uuid)? {
+            return Ok(());
+        }
         conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
             params![file_uuid, unix_now()],
@@ -1200,6 +1234,15 @@ fn normalize_capture_date(value: &str) -> String {
     trimmed.replace(' ', "T")
 }
 
+/// Whether some inode still has `blob_id` as its content.
+fn blob_has_inode(conn: &Connection, blob_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inodes WHERE blob_id = ?1)",
+        params![blob_id],
+        |row| row.get(0),
+    )
+}
+
 fn media_metadata_select(filter: &str) -> String {
     format!(
         r#"
@@ -1443,6 +1486,62 @@ fn record_matches_query_text(record: &MediaMetadata, q: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file (inode) with `uuid` as its content, so derivatives of it are
+    /// written (PA-134: none are for a blob no inode has).
+    fn seed_file(db: &Arc<Database>, ino: u64, uuid: &str) {
+        let inodes = SqliteMetadataStore::new(db.clone()).unwrap();
+        let inode = Inode {
+            id: ino,
+            parent_id: 1,
+            name: format!("{uuid}.mp4"),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid: Some(uuid.to_string()),
+            size: 1,
+            atime: SystemTime::UNIX_EPOCH,
+            mtime: SystemTime::UNIX_EPOCH,
+            ctime: SystemTime::UNIX_EPOCH,
+            crtime: SystemTime::UNIX_EPOCH,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        };
+        inodes.save_inode(Arc::new(inode)).unwrap();
+        inodes.link_child(1, &format!("{uuid}.mp4"), ino).unwrap();
+    }
+
+    /// PA-134: a derivative of a blob no file has is not written, and the
+    /// startup sweep removes ones written before.
+    #[test]
+    fn derivatives_of_a_deleted_file_are_not_kept() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        let fp = ContentFingerprint { size: 1, mtime: 0 };
+        let text = serde_json::json!({"text": "gone", "chunks": []});
+        store.upsert_transcription("deleted", 5, &text, fp).unwrap();
+        assert_eq!(store.get_transcription_by_uuid("deleted").unwrap(), None);
+
+        seed_file(&db, 20, "kept");
+        store.upsert_transcription("kept", 20, &text, fp).unwrap();
+        // One written the old way, for a blob no inode has.
+        db.writer()
+            .execute_batch(
+                "INSERT INTO blobs (blob_id, size, created_at) VALUES ('orphan', 0, 0);
+                 INSERT INTO media_transcriptions (blob_id, transcription_json) VALUES ('orphan', '{}');",
+            )
+            .unwrap();
+        assert_eq!(store.remove_orphans().unwrap(), 1);
+        assert!(store.get_transcription_by_uuid("kept").unwrap().is_some());
+        assert_eq!(store.get_transcription_by_uuid("orphan").unwrap(), None);
+    }
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
     use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use std::collections::HashMap;
@@ -1774,7 +1873,9 @@ mod tests {
     #[test]
     fn a_transcription_is_only_reusable_while_the_content_matches() {
         let db = Arc::new(Database::open_temp().unwrap());
-        let store = MediaMetadataStore::new(db).unwrap();
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 10, "file-1");
+        seed_file(&db, 11, "file-2");
         let text = serde_json::json!({"text": "hello", "chunks": []});
         let original = ContentFingerprint { size: 4096, mtime: 1_700_000_000 };
         store
@@ -1830,7 +1931,9 @@ mod tests {
     #[test]
     fn frame_captions_expire_with_the_content_and_independently() {
         let db = Arc::new(Database::open_temp().unwrap());
-        let store = MediaMetadataStore::new(db).unwrap();
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 10, "file-1");
+        seed_file(&db, 11, "file-2");
         let units = serde_json::json!([
             {"unit_type": "video_frame_caption", "source_text": "a cat"}
         ]);
@@ -1877,7 +1980,9 @@ mod tests {
     #[test]
     fn image_caption_expires_with_the_content_and_independently() {
         let db = Arc::new(Database::open_temp().unwrap());
-        let store = MediaMetadataStore::new(db).unwrap();
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 10, "file-1");
+        seed_file(&db, 11, "file-2");
         let caption = ImageCaptionRecord {
             caption_text: "白い猫がソファに座っている\n検索キーワード: 猫, ソファ".to_string(),
             caption_model: "qwen2.5vl:7b".to_string(),
@@ -1978,6 +2083,9 @@ mod tests {
     fn stores_and_replaces_media_transcriptions_by_uuid_and_ino() {
         let db = Arc::new(Database::open_temp().unwrap());
         let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 12, "file-1");
+        // Ino 10 is file-2's, as the inode saved below says.
+        seed_file(&db, 10, "file-2");
         let inode_store = SqliteMetadataStore::new(db).unwrap();
         let first = serde_json::json!({
             "text": "hello",
