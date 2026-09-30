@@ -172,6 +172,12 @@ pub struct SearchPhotosRequest {
     #[serde(default)]
     pub person_ids: Vec<i64>,
     pub person_match: Option<String>,
+    /// One group per requested name, every group required: "佐藤 AND 鈴木"
+    /// where each name may resolve to several people. The chat tool's
+    /// `people_match=all` is expressed only here, so dropping it dropped the
+    /// person filter altogether (PA-20).
+    #[serde(default)]
+    pub person_id_groups: Vec<Vec<i64>>,
     #[serde(default)]
     pub cluster_ids: Vec<i64>,
     #[serde(default)]

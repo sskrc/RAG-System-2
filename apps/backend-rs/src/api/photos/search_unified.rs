@@ -387,10 +387,8 @@ async fn run_page_with_debug(
     };
 
     if query_text.is_empty() {
-        // Nothing to rank by: this is the timeline with a filter bar, and the
-        // newest-first SQL order is the right one.
         let (assets, next_offset, has_more) =
-            paged_sql_search(state, scope, base_query(scope, &payload), page_size, offset)?;
+            filtered_newest_first(state, scope, &payload, page_size, offset)?;
         return Ok(SearchPage {
             assets: assets
                 .into_iter()
@@ -419,6 +417,22 @@ async fn run_page_with_debug(
         has_more,
         search_meta: meta,
     })
+}
+
+/// A search without words: the filter bar alone, newest first.
+///
+/// Nothing to rank by, so this is the timeline with a filter bar. The
+/// retrievers must not be asked instead: an empty query is an error to the
+/// image encoder and no match to the lexical index, so every person, place
+/// or date search the chat tool made without words came back empty (PA-19).
+pub(crate) fn filtered_newest_first(
+    state: &Arc<crate::api::ApiState>,
+    scope: &SearchScope<'_>,
+    payload: &SearchPhotosRequest,
+    page_size: i64,
+    offset: i64,
+) -> Result<(Vec<PhotoAsset>, i64, bool), (StatusCode, String)> {
+    paged_sql_search(state, scope, base_query(scope, payload), page_size, offset)
 }
 
 /// Every visible asset that matches, in fused-relevance order.
@@ -688,7 +702,7 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         dir_prefixes: payload.dir_prefixes.clone(),
         person_ids,
         person_match_all: is_match_all(payload.person_match.as_deref()),
-        person_id_groups: Vec::new(),
+        person_id_groups: payload.person_id_groups.clone(),
         cluster_ids: payload.cluster_ids.clone(),
         cluster_keys: payload.cluster_keys.clone(),
         album_id: scope.album_scope.map(|(album_id, _)| album_id),
@@ -1031,6 +1045,42 @@ mod tests {
             let rows = filter_in_fused_order(&state, &scope, &payload, &ranked, &HashMap::new()).unwrap();
             let inos: Vec<i64> = rows.iter().map(|row| row.asset.id).collect();
             assert_eq!(inos, vec![31]);
+        }
+
+        /// PA-20: every person group is required, with words or without.
+        #[test]
+        fn every_person_group_is_required() {
+            let state = test_state();
+            for (ino, name) in [(40, "a.jpg"), (41, "b.jpg"), (42, "ab.jpg")] {
+                seed(&state, ino, name, "image", "東京");
+            }
+            let a = state.photo_store.seed_face_for_tests(40, "face_a");
+            state.photo_store.seed_face_for_tests(42, "face_a");
+            let b = state.photo_store.seed_face_for_tests(41, "face_b");
+            state.photo_store.seed_face_for_tests(42, "face_b");
+            let alice = state.photo_store.create_person("A".to_string(), Vec::new(), vec![a]).unwrap();
+            let bob = state.photo_store.create_person("B".to_string(), Vec::new(), vec![b]).unwrap();
+            let visible = everyone_sees_everything;
+            let scope = SearchScope {
+                index_uid: 1000,
+                prefilter_uid: None,
+                album_scope: None,
+                visible: Visibility::Custom(&visible),
+            };
+            let mut payload = SearchPhotosRequest {
+                query: Some("東京".to_string()),
+                person_id_groups: vec![vec![alice.id], vec![bob.id]],
+                ..Default::default()
+            };
+            let [clip, text, lexical] = lexical_only(&state, "東京");
+            let ranked = fuse_kept([&clip, &text, &lexical]);
+            assert_eq!(ranked.len(), 3);
+            let rows = filter_in_fused_order(&state, &scope, &payload, &ranked, &HashMap::new()).unwrap();
+            assert_eq!(rows.iter().map(|row| row.asset.id).collect::<Vec<_>>(), vec![42]);
+
+            payload.query = None;
+            let (rows, _, _) = filtered_newest_first(&state, &scope, &payload, 60, 0).unwrap();
+            assert_eq!(rows.iter().map(|asset| asset.id).collect::<Vec<_>>(), vec![42]);
         }
     }
 

@@ -1590,7 +1590,7 @@ async fn unified_photo_records(
     filters: &PhotoMediaFilters,
     resolved: &ResolvedPhotoPeople,
 ) -> Result<(Vec<crate::stores::photo_store::PhotoAsset>, usize), String> {
-    use crate::api::photos::search_unified::{ranked_assets, SearchScope};
+    use crate::api::photos::search_unified::{filtered_newest_first, ranked_assets, SearchScope};
     use crate::api::photos::SearchPhotosRequest;
 
     let scope = SearchScope::owner(state, uid);
@@ -1609,6 +1609,9 @@ async fn unified_photo_records(
         dir_prefixes: filters.dir_prefixes.clone(),
         person_ids: resolved.person_ids.clone(),
         person_match: None,
+        // `people_match=all` lives only here: `person_ids` is empty then
+        // (PA-20).
+        person_id_groups: resolved.person_id_groups.clone(),
         cluster_ids: Vec::new(),
         cluster_keys: Vec::new(),
         limit: Some(filters.limit_i64()),
@@ -1616,17 +1619,13 @@ async fn unified_photo_records(
     };
 
     if filters.query_terms.is_empty() {
-        let (rows, _) = ranked_assets(state, &scope, &build(None))
-            .await
-            .map_err(|(_, message)| message)?;
-        let total = rows.len();
-        return Ok((
-            rows.into_iter()
-                .take(filters.limit)
-                .map(|row| row.asset)
-                .collect(),
-            total,
-        ));
+        // People, places, cameras or dates alone — what the prompt tells the
+        // model to send for "佐藤さんの写真". The gallery's path for that, not
+        // the retrievers, which have nothing to rank by (PA-19).
+        let (assets, _, _) =
+            filtered_newest_first(state, &scope, &build(None), filters.limit_i64(), 0)
+                .map_err(|(_, message)| message)?;
+        return Ok((assets, 0));
     }
 
     let mut per_term: Vec<Vec<crate::stores::photo_store::PhotoAsset>> = Vec::new();
@@ -2214,6 +2213,55 @@ mod tests {
         let listed = photo_people_impl(&state, 1000, &json!({}), "call", 0).await.unwrap();
         assert!(listed.content.contains("田中太郎"));
         assert!(!listed.content.contains("田中花子"), "{}", listed.content);
+    }
+
+    /// PA-19 / PA-20: people alone (no words) reach the SQL filter, and
+    /// `people_match=all` keeps the person filter. Before, the first came
+    /// back with 0 photos and the second with no person filter at all.
+    #[tokio::test]
+    async fn people_without_words_are_found_and_all_means_every_one() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        let state = test_state();
+        seed_photo_asset(&state, 10, "sato.jpg", "image", None);
+        seed_photo_asset(&state, 11, "suzuki.jpg", "image", None);
+        seed_photo_asset(&state, 12, "both.jpg", "image", None);
+        seed_photo_asset(&state, 13, "nobody.jpg", "image", None);
+        let sato = state.photo_store.seed_face_for_tests(10, "face_sato");
+        state.photo_store.seed_face_for_tests(12, "face_sato");
+        let suzuki = state.photo_store.seed_face_for_tests(11, "face_suzuki");
+        state.photo_store.seed_face_for_tests(12, "face_suzuki");
+        state
+            .photo_store
+            .create_person("佐藤".to_string(), Vec::new(), vec![sato])
+            .unwrap();
+        state
+            .photo_store
+            .create_person("鈴木".to_string(), Vec::new(), vec![suzuki])
+            .unwrap();
+
+        let found = |args: Value| {
+            let state = state.clone();
+            async move {
+                let result = photo_search_impl(&state, 1000, &args, "call", 0).await.unwrap();
+                let mut paths: Vec<String> = result
+                    .sources
+                    .iter()
+                    .filter_map(|source| source.get("path").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect();
+                paths.sort();
+                paths
+            }
+        };
+        assert_eq!(found(json!({ "people": ["佐藤"] })).await, vec!["/both.jpg", "/sato.jpg"]);
+        assert_eq!(
+            found(json!({ "people": ["佐藤", "鈴木"], "people_match": "any" })).await,
+            vec!["/both.jpg", "/sato.jpg", "/suzuki.jpg"]
+        );
+        assert_eq!(
+            found(json!({ "people": ["佐藤", "鈴木"], "people_match": "all" })).await,
+            vec!["/both.jpg"]
+        );
     }
 
     #[test]

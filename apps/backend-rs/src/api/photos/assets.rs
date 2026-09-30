@@ -163,7 +163,7 @@ pub async fn search_assets(
         dir_prefixes: payload.dir_prefixes,
         person_ids,
         person_match_all: is_match_all(payload.person_match.as_deref()),
-        person_id_groups: Vec::new(),
+        person_id_groups: payload.person_id_groups,
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
         album_id: None,
