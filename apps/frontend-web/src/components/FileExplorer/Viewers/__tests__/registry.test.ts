@@ -5,6 +5,7 @@ import {
     resolveViewerProps,
     viewerExtensionCoverage,
 } from '../Registry';
+import { needsPreviewText } from '../../utils/previewText';
 
 /**
  * The registry resolves by an extension index now instead of scanning all 56
@@ -107,6 +108,7 @@ describe('viewer registry index', () => {
         expect(shared).toMatchInlineSnapshot(`
           [
             "gz: nifti > gzip",
+            "meta: netron-meta > netron",
             "ogg: audio-analysis > video-native",
             "webm: audio-analysis > video-native",
             "x3d: x3d > 3d",
@@ -132,6 +134,35 @@ describe('a viewer that also reads the text', () => {
         expect(musicxml?.acceptsText?.(pom, 'pom.xml')).toBe(false);
         // Only an element counts, not the word in a comment or attribute.
         expect(musicxml?.acceptsText?.('<config note="score-partwise"/>', 'config.xml')).toBe(false);
+    });
+});
+
+// PA-270: `.meta` is a TensorFlow MetaGraph (binary) or a Unity asset's
+// sidecar (YAML). The Unity ones used to open in Netron by extension.
+describe('a .meta file', () => {
+    const meta = findViewer('Player.prefab.meta');
+
+    it('is claimed by Netron only after its text is seen', () => {
+        expect(meta?.id).toBe('netron-meta');
+        expect(meta?.acceptsText).toBeTypeOf('function');
+        // The overlay reads the head for it, and for no other model file.
+        expect(needsPreviewText('Player.prefab.meta', true, Boolean(meta?.acceptsText))).toBe(true);
+        const onnx = findViewer('model.onnx');
+        expect(needsPreviewText('model.onnx', true, Boolean(onnx?.acceptsText))).toBe(false);
+        const pbtxt = findViewer('graph.pbtxt');
+        expect(needsPreviewText('graph.pbtxt', true, Boolean(pbtxt?.acceptsText))).toBe(false);
+    });
+
+    it('hands Unity YAML on to the text editor', () => {
+        const unity = 'fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\nPrefabImporter:\n  externalObjects: {}\n';
+        expect(meta?.acceptsText?.(unity, 'Player.prefab.meta')).toBe(false);
+        expect(meta?.acceptsText?.('\uFEFF%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n', 'x.meta')).toBe(false);
+    });
+
+    it('keeps a TensorFlow MetaGraph in text format in Netron', () => {
+        // A binary one never reaches acceptsText: the head decides binary and
+        // the registry viewer is used as is.
+        expect(meta?.acceptsText?.('meta_info_def {\n  stripped_op_list {\n', 'model.ckpt.meta')).toBe(true);
     });
 });
 

@@ -773,7 +773,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // that owns the content (the explorer, for saving) gets it through
     // `setEditContent` exactly as the editor's edits reach it.
     const wantsRawText = React.useMemo(
-        () => needsPreviewText(actualFilename, Boolean(findViewer(actualFilename, richMetadata))),
+        () => {
+            const viewer = findViewer(actualFilename, richMetadata);
+            return needsPreviewText(actualFilename, Boolean(viewer), Boolean(viewer?.acceptsText));
+        },
         [actualFilename, richMetadata]
     );
     const rawTextKey = `${actualFileUuid}\u0000${shareToken ?? ''}\u0000${shareSubPath ?? ''}`;

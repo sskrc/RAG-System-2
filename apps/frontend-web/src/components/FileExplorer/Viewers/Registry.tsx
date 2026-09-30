@@ -154,6 +154,14 @@ const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
 const GbDispatchPreview = React.lazy(() => import('./Specialized/GbDispatchPreview'));
 
+const netronProps: ViewerDefinition['propsMapper'] = (c) => ({
+    fileUuid: c.actualFileUuid,
+    filename: c.actualFilename,
+    fileSizeBytes: c.metadata.size,
+    shareToken: c.shareToken,
+    shareSubPath: c.shareSubPath
+});
+
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
         id: 'psd',
@@ -785,6 +793,21 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({ uuid: c.actualFileUuid })
     },
     {
+        // `.meta` is a TensorFlow MetaGraph (binary protobuf) and also the
+        // sidecar Unity writes next to every asset (YAML text). By extension
+        // alone the Unity ones opened in Netron, which cannot read them
+        // (PA-270); the text decides, and YAML goes to the text editor and its
+        // Unity view. An entry of its own ahead of `netron`, so the overlay
+        // reads the text for this extension only: the other model files are
+        // loaded by the viewer itself (needsPreviewText).
+        id: 'netron-meta',
+        extensions: ['meta'],
+        test: (name) => extensionOf(name) === 'meta',
+        acceptsText: (text) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(text),
+        component: NetronPreview,
+        propsMapper: netronProps,
+    },
+    {
         id: 'netron',
         // Plus the extensions isModelFile reaches through a compound suffix
         // or an exact basename: `.onnx.data`, `.safetensors.index.json`,
@@ -792,13 +815,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('model'), 'data', 'json', 'bin'],
         test: (name) => utils.isModelFile(name),
         component: NetronPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            fileSizeBytes: c.metadata.size,
-            shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
-        })
+        propsMapper: netronProps,
     },
     {
         id: 'scratch',

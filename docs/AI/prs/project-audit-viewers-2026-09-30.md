@@ -75,3 +75,18 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 
 - vitest `Code/__tests__/csvDetection.test.ts` (3 件): 揃ったレコード・CRLF・引用符の中のカンマと改行と `""` は CSV / JSON 配列 (1 行・複数行)・YAML・ソースコード・カンマのある文章・1 行だけ・カンマ無しは CSV でない / 1.2 MB の本文でも先頭だけを見て、切れ目の不揃いなレコードを数えない。eslint・tsc (該当ファイル) はエラー 0 件。
 - 拡張子が csv のファイルは前と同じく必ず表になる (条件の先頭に残した)。画面での確認はしていない。
+
+## PA-270 (low): Unity の .meta (YAML) が TensorFlow の .meta として Netron に回される
+
+`.meta` は `model` と `unity` の両方の種類に入っていて、レジストリは拡張子だけで Netron に渡していた。Unity がアセットごとに置く .meta (YAML のテキスト) は Netron では読めず、テキストでも Unity の構造ビューでも見られなかった。オーバーレイはモデルのファイルの本文を読まない (ビューアが自分で読む) ので、PA-190 の `acceptsText` もここでは効かなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `.meta` だけのエントリ `netron-meta` を `netron` の前に置き、`acceptsText` で `%YAML` か `fileFormatVersion:` で始まる本文を断る。断られた .meta はテキストエディタに行き、Unity のビューで見られる。バイナリの .meta (TensorFlow の MetaGraph) は先頭がバイナリと判定され、そのまま Netron | `Viewers/Registry.tsx` |
+| `needsPreviewText` に「ビューアが本文を見て決める」を足し、モデルのファイルでもそのときは先頭を読む。オーバーレイは見つけたビューアに `acceptsText` があるかを渡す。ほかのモデルのファイル (onnx・pbtxt など) は前と同じく読まない | `utils/previewText.ts`、`FullPreviewOverlay.tsx` |
+| Netron の propsMapper は 2 つのエントリで共有する | `Viewers/Registry.tsx` |
+
+### 確認
+
+- vitest `Viewers/__tests__/registry.test.ts` に 3 件: `.meta` は `netron-meta` に解決し、先頭を読む (onnx・pbtxt は読まない) / Unity の YAML (BOM 付きの `%YAML` も) は断る / テキスト形式の MetaGraph は受ける。拡張子の重なりの一覧に `meta: netron-meta > netron` を足した。`previewText.test.ts` 30 件もそのまま通る。eslint・tsc (該当ファイル) はエラー 0 件。
+- 画面では見ていない (オーバーレイの分岐は PA-190 の `.xml` と同じ経路)。
