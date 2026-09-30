@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/inode.dart';
+import '../models/server_identity.dart';
 import 'api_client.dart';
+import 'remote_folder.dart';
 import 'sync_store.dart';
 
 /// 同期の実行に必要な設定のスナップショット。
@@ -13,6 +18,9 @@ class SyncConfig {
   final String serverUrl;
   final String? sessionCookie;
   final int destinationIno;
+
+  /// `ServerIdentity.key` of the server the destination was picked on.
+  final String destinationServer;
   final bool includeVideos;
   final List<String> deviceAlbumIds;
   final bool wifiOnly;
@@ -23,6 +31,7 @@ class SyncConfig {
     required this.serverUrl,
     required this.sessionCookie,
     required this.destinationIno,
+    required this.destinationServer,
     required this.includeVideos,
     required this.deviceAlbumIds,
     required this.wifiOnly,
@@ -31,17 +40,23 @@ class SyncConfig {
   });
 
   /// 実行に必要な設定 (サーバー URL と同期先) が無ければ null。
+  /// どのサーバーで選んだか分からない同期先 (PA-173 より前の設定) も未設定と同じ。
   static Future<SyncConfig?> fromPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final serverUrl = prefs.getString('serverUrl');
     final destinationIno = prefs.getInt('destinationIno');
-    if (serverUrl == null || serverUrl.isEmpty || destinationIno == null) {
+    final destinationServer = prefs.getString('destinationServer');
+    if (serverUrl == null ||
+        serverUrl.isEmpty ||
+        destinationIno == null ||
+        destinationServer == null) {
       return null;
     }
     return SyncConfig(
       serverUrl: serverUrl,
       sessionCookie: prefs.getString('sessionCookie'),
       destinationIno: destinationIno,
+      destinationServer: destinationServer,
       includeVideos: prefs.getBool('includeVideos') ?? false,
       deviceAlbumIds: prefs.getStringList('deviceAlbumIds') ?? const [],
       wifiOnly: prefs.getBool('wifiOnly') ?? true,
@@ -51,7 +66,25 @@ class SyncConfig {
   }
 }
 
-enum SyncAbortReason { none, fatal, auth }
+enum SyncAbortReason {
+  none,
+  fatal,
+  auth,
+
+  /// The destination was picked on another server, or on this one before its
+  /// database was made anew (PA-173). The destination has to be picked again.
+  destination,
+}
+
+/// Ends the run: nothing after this asset can succeed either.
+class _SyncAbort implements Exception {
+  const _SyncAbort(this.message, this.reason);
+
+  final String message;
+  final SyncAbortReason reason;
+}
+
+const _sessionExpired = 'セッションが切れました。再ログインしてください';
 
 /// 1 回の同期の進捗と結果。
 class SyncOutcome {
@@ -109,6 +142,38 @@ class SyncEngine {
           ? asset.createDateTime
           : asset.modifiedDateTime;
 
+  /// The creation time a [SyncRecord] keeps (0 when unknown).
+  static int createdSecond(AssetEntity asset) => asset.createDateSecond ?? 0;
+
+  /// The ids of [assets] that [store] has a matching record for on [server]:
+  /// same asset id, creation time and size (PA-174). Only the assets whose
+  /// record already agrees on the first two are asked for their size, all
+  /// of them at once.
+  static Future<Set<String>> syncedAssetIds(
+    SyncStore store,
+    String server,
+    List<AssetEntity> assets,
+  ) async {
+    final candidates = [
+      for (final asset in assets)
+        if (store.candidate(asset.id,
+                server: server, created: createdSecond(asset)) !=
+            null)
+          asset,
+    ];
+    final sizes = await Future.wait(candidates.map((a) => a.fileSize));
+    return {
+      for (var i = 0; i < candidates.length; i++)
+        if (store.matches(
+          candidates[i].id,
+          server: server,
+          created: createdSecond(candidates[i]),
+          localSize: sizes[i],
+        ))
+          candidates[i].id,
+    };
+  }
+
   /// 直近の同期が完了した日時 (一度も同期していなければ null)。
   static Future<DateTime?> lastSyncAt() async {
     final prefs = await SharedPreferences.getInstance();
@@ -132,6 +197,7 @@ class SyncEngine {
       return outcome;
     }
 
+    SyncStore? store;
     try {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
@@ -140,7 +206,9 @@ class SyncEngine {
         baseUrl: config.serverUrl,
         sessionCookie: config.sessionCookie,
       );
-      final store = await SyncStore.open();
+      final server = await _checkServer(api, config);
+      final folders = RemoteFolderCache(config.destinationIno, api.listChildren);
+      store = await SyncStore.open();
       final targets = await resolveTargetAlbums(
         includeVideos: config.includeVideos,
         albumIds: config.deviceAlbumIds,
@@ -169,19 +237,16 @@ class SyncEngine {
           final assets =
               await album.getAssetListPaged(page: page, size: _pageSize);
           if (assets.isEmpty) break;
+          final synced = await syncedAssetIds(store, server.key, assets);
           for (final asset in assets) {
             if (cancelled()) break;
-            if (!seenThisRun.add(asset.id) || store.contains(asset.id)) {
+            if (!seenThisRun.add(asset.id) || synced.contains(asset.id)) {
               outcome.skipped++;
               outcome.processed++;
               continue;
             }
-            final ok = await _syncOne(api, config, store, asset, outcome, report);
-            if (!ok) {
-              await store.flush();
-              return fail(
-                  'セッションが切れました。再ログインしてください', SyncAbortReason.auth);
-            }
+            await _syncOne(api, config, server, folders, store, asset, outcome,
+                report);
           }
         }
       }
@@ -193,6 +258,9 @@ class SyncEngine {
       outcome.currentName = null;
       report();
       return outcome;
+    } on _SyncAbort catch (e) {
+      await store?.flush();
+      return fail(e.message, e.reason);
     } catch (e) {
       return fail('同期中にエラーが発生しました: $e');
     }
@@ -220,6 +288,7 @@ class SyncEngine {
       return outcome;
     }
 
+    SyncStore? store;
     try {
       final preflightError = await _preflight(config);
       if (preflightError != null) return fail(preflightError);
@@ -228,24 +297,23 @@ class SyncEngine {
         baseUrl: config.serverUrl,
         sessionCookie: config.sessionCookie,
       );
-      final store = await SyncStore.open();
+      final server = await _checkServer(api, config);
+      final folders = RemoteFolderCache(config.destinationIno, api.listChildren);
+      store = await SyncStore.open();
       outcome.total = assets.length;
       report();
 
+      final synced = await syncedAssetIds(store, server.key, assets);
       for (final asset in assets) {
         if (cancelled()) break;
-        if (store.contains(asset.id)) {
+        if (synced.contains(asset.id)) {
           outcome.skipped++;
           outcome.processed++;
           report();
           continue;
         }
-        final ok = await _syncOne(api, config, store, asset, outcome, report);
-        if (!ok) {
-          await store.flush();
-          return fail(
-              'セッションが切れました。再ログインしてください', SyncAbortReason.auth);
-        }
+        await _syncOne(
+            api, config, server, folders, store, asset, outcome, report);
       }
 
       await store.flush();
@@ -253,9 +321,35 @@ class SyncEngine {
       outcome.currentName = null;
       report();
       return outcome;
+    } on _SyncAbort catch (e) {
+      await store?.flush();
+      return fail(e.message, e.reason);
     } catch (e) {
       return fail('アップロード中にエラーが発生しました: $e');
     }
+  }
+
+  /// Who the server says we are, and whether the destination was picked on
+  /// this server: an ino from another server, or from before its database
+  /// was made anew, is some other folder here (PA-173).
+  Future<ServerIdentity> _checkServer(ApiClient api, SyncConfig config) async {
+    final ServerIdentity server;
+    try {
+      server = await api.serverIdentity(await api.userInfo());
+    } on ApiException catch (e) {
+      if (e.isAuthError) {
+        throw const _SyncAbort(_sessionExpired, SyncAbortReason.auth);
+      }
+      rethrow;
+    }
+    if (server.key != config.destinationServer) {
+      throw const _SyncAbort(
+        '同期先フォルダは別のサーバー (または作り直す前のサーバー) で選んだものです。'
+        '設定タブから選び直してください',
+        SyncAbortReason.destination,
+      );
+    }
+    return server;
   }
 
   /// Wi-Fi 制約と写真ライブラリ権限を確認し、問題があればエラーメッセージを返す。
@@ -286,50 +380,66 @@ class SyncEngine {
     return null;
   }
 
-  /// 1 アセットをアップロードして outcome と store を更新する。
-  /// 認証切れ (再試行不能) のときだけ false を返す。
-  Future<bool> _syncOne(
+  /// 1 アセットをアップロードして (またはサーバーに既にあると確かめて) 記録する。
+  /// Throws [_SyncAbort] when the rest of the run cannot succeed either.
+  Future<void> _syncOne(
     ApiClient api,
     SyncConfig config,
+    ServerIdentity server,
+    RemoteFolderCache folders,
     SyncStore store,
     AssetEntity asset,
     SyncOutcome outcome,
     void Function() report,
   ) async {
-    final assetDate = effectiveDate(asset);
     try {
-      final remotePath = await _uploadAsset(api, config, asset, onName: (name) {
+      final result =
+          await _uploadAsset(api, config, folders, asset, onName: (name) {
         outcome.currentName = name;
         report();
       });
-      await store.markSynced(asset.id, remotePath, assetDate: assetDate);
-      outcome.uploaded++;
-    } on ApiException catch (e) {
-      if (e.isConflict) {
-        // 同名ファイルが既にサーバーにある → 同期済みとみなす
-        await store.markSynced(asset.id, '(既存)', assetDate: assetDate);
-        outcome.skipped++;
-      } else if (e.isAuthError) {
-        return false;
+      await store.markSynced(
+        asset.id,
+        SyncRecord(
+          server: server.key,
+          ino: result.inode.id,
+          size: result.inode.size,
+          localSize: result.localSize,
+          created: createdSecond(asset),
+          path: result.path,
+        ),
+      );
+      if (result.uploaded) {
+        outcome.uploaded++;
       } else {
-        outcome.failed++;
-        _recordError(outcome, asset, e.toString());
+        outcome.skipped++;
       }
+    } on ApiException catch (e) {
+      if (e.isAuthError) {
+        throw const _SyncAbort(_sessionExpired, SyncAbortReason.auth);
+      }
+      outcome.failed++;
+      _recordError(outcome, asset, e.toString());
     } catch (e) {
       outcome.failed++;
       _recordError(outcome, asset, e.toString());
     }
     outcome.processed++;
     report();
-    return true;
   }
 
-  Future<String> _uploadAsset(
+  /// Sends the asset to `<年>/<月>/<名前>` under the destination, or finds it
+  /// there already: a file of the same name and size (PA-157, see
+  /// [chooseRemoteName]). Returns the server's inode of the file.
+  Future<({Inode inode, bool uploaded, int localSize, String path})>
+      _uploadAsset(
     ApiClient api,
     SyncConfig config,
+    RemoteFolderCache folders,
     AssetEntity asset, {
     required void Function(String name) onName,
   }) async {
+    final localSize = await asset.fileSize;
     final file = await asset.originFile;
     if (file == null) {
       throw Exception('ファイル実体を取得できませんでした (iCloud 未ダウンロード等)');
@@ -341,45 +451,77 @@ class SyncEngine {
     final date = effectiveDate(asset);
     final yyyy = date.year.toString().padLeft(4, '0');
     final mm = date.month.toString().padLeft(2, '0');
-    final relPath = '$yyyy/$mm/$name';
+    final relDir = '$yyyy/$mm';
 
     onName(name);
 
     final size = await file.length();
+    // A 409 means a file took the chosen name after the folder was listed
+    // (another phone syncing into the same folder): list again, choose again.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final taken = await folders.entries(relDir);
+      final choice = chooseRemoteName(name, size, taken);
+      final path = '$relDir/${choice.name}';
+      final existing = choice.existing;
+      if (existing != null) {
+        return (inode: existing, uploaded: false, localSize: localSize, path: path);
+      }
+      try {
+        final inode = await _send(api, config, path, choice.name, file, size);
+        if (!inode.isFile || inode.size != size) {
+          throw Exception(
+              'サーバーのファイルの大きさ (${inode.size}) が送った大きさ ($size) と違います');
+        }
+        taken[choice.name] = inode;
+        return (inode: inode, uploaded: true, localSize: localSize, path: path);
+      } on ApiException catch (e) {
+        if (!e.isConflict) rethrow;
+        folders.invalidate();
+      }
+    }
+    throw Exception('同じ名前のファイルが続けて作られたため送れませんでした');
+  }
+
+  Future<Inode> _send(
+    ApiClient api,
+    SyncConfig config,
+    String relPath,
+    String name,
+    File file,
+    int size,
+  ) async {
     if (size <= _chunkThreshold) {
-      await api.uploadFile(
+      return api.uploadFile(
         parentId: config.destinationIno,
         relPath: relPath,
         filename: name,
         file: file,
       );
-    } else {
-      final uploadId = await api.uploadInit(
-        filename: name,
-        parentId: config.destinationIno,
-        relPath: relPath,
-      );
-      final raf = await file.open();
-      var chunks = 0;
-      try {
-        while (true) {
-          final bytes = await raf.read(_chunkSize);
-          if (bytes.isEmpty) break;
-          await api.uploadChunk(uploadId, chunks, bytes);
-          chunks++;
-        }
-      } finally {
-        await raf.close();
-      }
-      await api.uploadFinish(
-        uploadId: uploadId,
-        filename: name,
-        parentId: config.destinationIno,
-        totalChunks: chunks,
-        relPath: relPath,
-      );
     }
-    return relPath;
+    final uploadId = await api.uploadInit(
+      filename: name,
+      parentId: config.destinationIno,
+      relPath: relPath,
+    );
+    final raf = await file.open();
+    var chunks = 0;
+    try {
+      while (true) {
+        final bytes = await raf.read(_chunkSize);
+        if (bytes.isEmpty) break;
+        await api.uploadChunk(uploadId, chunks, bytes);
+        chunks++;
+      }
+    } finally {
+      await raf.close();
+    }
+    return api.uploadFinish(
+      uploadId: uploadId,
+      filename: name,
+      parentId: config.destinationIno,
+      totalChunks: chunks,
+      relPath: relPath,
+    );
   }
 
   void _recordError(SyncOutcome outcome, AssetEntity asset, String message) {

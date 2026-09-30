@@ -1,18 +1,108 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// アップロード済みアセットの記録 (assetId -> リモート相対パス)。
-/// 端末ローカルの JSON ファイルに保持し、差分同期の基準にする。
-/// 併せて、同期済みアセットのうち最も新しい撮影日時も記録し、
-/// 「同期済みの中で一番新しいもの」の表示に使う。
+/// One asset the server is known to hold (PA-157).
+///
+/// Written only after the server showed the file: the reply to the upload,
+/// or a file of the same name and size already in the month folder. The
+/// server's name alone (the old 409 → "synced") is not enough: another photo
+/// with the same name in the same month would be recorded without ever being
+/// sent, and then deleted from the phone by the auto-delete.
+///
+/// [server] ties the record to the server it was checked on (PA-173).
+/// [localSize] and [created] are what the asset looked like then: Android's
+/// MediaStore ids are small per-device counters, so on another phone (a
+/// restored backup) the same id names some other photo, and the record must
+/// not match it (PA-174).
+@immutable
+class SyncRecord {
+  const SyncRecord({
+    required this.server,
+    required this.ino,
+    required this.size,
+    required this.localSize,
+    required this.created,
+    required this.path,
+  });
+
+  /// `ServerIdentity.key` of the server that holds the file.
+  final String server;
+
+  /// The file's inode on that server.
+  final int ino;
+
+  /// Its size there, in bytes, as the server reported it.
+  final int size;
+
+  /// `AssetEntity.fileSize` when recorded. Not the same as [size] on iOS,
+  /// where it is the size of the current (possibly edited) resource while
+  /// the upload sends the original.
+  final int localSize;
+
+  /// `AssetEntity.createDateSecond` when recorded (0 when unknown).
+  final int created;
+
+  /// Where it is under the destination folder, e.g. `2026/09/IMG_0001.HEIC`.
+  final String path;
+
+  Map<String, dynamic> toJson() => {
+        'server': server,
+        'ino': ino,
+        'size': size,
+        'localSize': localSize,
+        'created': created,
+        'path': path,
+      };
+
+  /// Null for anything that is not a whole record: a record the app cannot
+  /// read is not trusted.
+  static SyncRecord? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final server = json['server'];
+    final ino = json['ino'];
+    final size = json['size'];
+    final localSize = json['localSize'];
+    final created = json['created'];
+    final path = json['path'];
+    if (server is! String ||
+        ino is! int ||
+        size is! int ||
+        localSize is! int ||
+        created is! int ||
+        path is! String) {
+      return null;
+    }
+    return SyncRecord(
+      server: server,
+      ino: ino,
+      size: size,
+      localSize: localSize,
+      created: created,
+      path: path,
+    );
+  }
+}
+
+/// The assets known to be on the server: assetId -> [SyncRecord].
+/// Kept in a local JSON file and used both to skip assets when syncing and
+/// to pick what the auto-delete may remove.
 class SyncStore {
-  SyncStore._(this._file, this._synced, this._newestSyncedDate);
+  SyncStore._(this._file, this._records);
+
+  /// Version of sync_state.json. Version 1 (assetId -> remote path, with
+  /// '(既存)' for every 409) recorded names, not files, so it is not read:
+  /// the next sync checks every asset against the server again (PA-157).
+  static const int formatVersion = 2;
+
+  /// Records are written to the file after this many changes (and at the end
+  /// of a run).
+  static const int flushEvery = 20;
 
   final File _file;
-  final Map<String, String> _synced;
-  DateTime? _newestSyncedDate;
+  final Map<String, SyncRecord> _records;
   int _dirty = 0;
 
   static Future<File> _storeFile() async {
@@ -20,63 +110,101 @@ class SyncStore {
     return File('${dir.path}/sync_state.json');
   }
 
-  static Future<SyncStore> open() async {
-    final file = await _storeFile();
-    var map = <String, String>{};
-    DateTime? newestDate;
+  static Future<SyncStore> open() async => openFile(await _storeFile());
+
+  @visibleForTesting
+  static Future<SyncStore> openFile(File file) async {
+    final records = <String, SyncRecord>{};
     if (await file.exists()) {
       try {
         final decoded = jsonDecode(await file.readAsString());
-        if (decoded is Map && decoded['synced'] is Map) {
-          // 現行フォーマット: {"synced": {...}, "newestSyncedDate": "..."}
-          map = (decoded['synced'] as Map)
-              .map((k, v) => MapEntry(k.toString(), v.toString()));
-          final rawDate = decoded['newestSyncedDate'];
-          if (rawDate is String) newestDate = DateTime.tryParse(rawDate);
-        } else if (decoded is Map) {
-          // 旧フォーマット: assetId -> remotePath のフラットな Map
-          map = decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
+        if (decoded is Map &&
+            decoded['version'] == formatVersion &&
+            decoded['records'] is Map) {
+          (decoded['records'] as Map).forEach((id, raw) {
+            final record = SyncRecord.fromJson(raw);
+            if (record != null) records[id.toString()] = record;
+          });
         }
       } catch (_) {
-        // 壊れていたら空から作り直す
+        // A file that does not parse counts as empty: the next sync checks
+        // every asset against the server instead of trusting it.
       }
     }
-    return SyncStore._(file, map, newestDate);
+    return SyncStore._(file, records);
   }
 
-  int get count => _synced.length;
-
-  /// 同期済みアセットのうち最も新しい撮影日時 (無ければ null)。
-  DateTime? get newestSyncedDate => _newestSyncedDate;
-
-  bool contains(String assetId) => _synced.containsKey(assetId);
-
-  Future<void> markSynced(
-    String assetId,
-    String remotePath, {
-    DateTime? assetDate,
-  }) async {
-    _synced[assetId] = remotePath;
-    if (assetDate != null &&
-        (_newestSyncedDate == null || assetDate.isAfter(_newestSyncedDate!))) {
-      _newestSyncedDate = assetDate;
+  /// The record that may stand for this asset: made on [server], for an
+  /// asset created at [created]. The size still has to agree ([matches]);
+  /// reading it is a platform call per asset, so only these ask for it.
+  SyncRecord? candidate(
+    String assetId, {
+    required String server,
+    required int created,
+  }) {
+    final record = _records[assetId];
+    if (record == null || record.server != server || record.created != created) {
+      return null;
     }
-    _dirty++;
-    if (_dirty >= 20) await flush();
+    return record;
   }
 
+  /// Whether the asset is on [server]: the record matches on
+  /// (assetId, size, creation time) (PA-174).
+  bool matches(
+    String assetId, {
+    required String server,
+    required int created,
+    required int localSize,
+  }) =>
+      candidate(assetId, server: server, created: created)?.localSize ==
+      localSize;
+
+  /// The creation time of the newest asset recorded on [server].
+  DateTime? newestSyncedDate(String? server) {
+    if (server == null) return null;
+    int? newest;
+    for (final record in _records.values) {
+      if (record.server != server || record.created <= 0) continue;
+      if (newest == null || record.created > newest) newest = record.created;
+    }
+    return newest == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(newest * 1000);
+  }
+
+  SyncRecord? recordFor(String assetId) => _records[assetId];
+
+  Future<void> markSynced(String assetId, SyncRecord record) async {
+    _records[assetId] = record;
+    _dirty++;
+    if (_dirty >= flushEvery) await flush();
+  }
+
+  /// Writes the whole file beside the old one and renames it over it, so a
+  /// crash or a full disk in the middle leaves the previous records rather
+  /// than a cut-off file (PA-157).
   Future<void> flush() async {
     if (_dirty == 0) return;
+    final tmp = File('${_file.path}.tmp');
+    await tmp.writeAsString(
+      jsonEncode({
+        'version': formatVersion,
+        'records': {
+          for (final entry in _records.entries) entry.key: entry.value.toJson(),
+        },
+      }),
+      flush: true,
+    );
+    await tmp.rename(_file.path);
     _dirty = 0;
-    await _file.writeAsString(jsonEncode({
-      'synced': _synced,
-      'newestSyncedDate': _newestSyncedDate?.toIso8601String(),
-    }));
   }
 
-  /// 同期履歴を全消去する (次回同期は全件アップロードを試みる)。
+  /// 同期履歴を全消去する (次回の同期はすべてのアセットをサーバーと照らし合わせ直す)。
   static Future<void> clear() async {
     final file = await _storeFile();
-    if (await file.exists()) await file.delete();
+    for (final f in [file, File('${file.path}.tmp')]) {
+      if (await f.exists()) await f.delete();
+    }
   }
 }

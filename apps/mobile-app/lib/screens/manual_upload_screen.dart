@@ -45,6 +45,9 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
   final List<AssetEntity> _assets = [];
   final Set<String> _selected = {};
   SyncStore? _store;
+
+  /// ServerIdentity.key of the server connected when the screen opened.
+  String? _server;
   int _totalCount = 0;
   int _nextPage = 0;
   bool _loading = true;
@@ -78,7 +81,9 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
   @override
   void initState() {
     super.initState();
-    _includeVideos = context.read<AppState>().includeVideos;
+    final app = context.read<AppState>();
+    _includeVideos = app.includeVideos;
+    _server = app.serverIdentity?.key;
     _load();
   }
 
@@ -177,7 +182,15 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
     }
   }
 
-  bool _isUploaded(AssetEntity asset) => _store?.contains(asset.id) ?? false;
+  /// For the badge only: the record's server and creation time agree. The
+  /// upload itself also compares the size (SyncEngine.syncedAssetIds).
+  bool _isUploaded(AssetEntity asset) {
+    final server = _server;
+    if (server == null) return false;
+    return _store?.candidate(asset.id,
+            server: server, created: SyncEngine.createdSecond(asset)) !=
+        null;
+  }
 
   bool _isSelectable(AssetEntity asset) => !_isUploaded(asset);
 
@@ -592,7 +605,10 @@ class _ManualUploadScreenState extends State<ManualUploadScreen> {
       _uploading = false;
       _progress = outcome;
       _store = store;
-      _selected.removeWhere((id) => store.contains(id));
+      _selected.removeWhere((id) {
+        final index = _assetIndexById[id];
+        return index != null && _isUploaded(_assets[index]);
+      });
     });
     await syncService.refreshSyncMeta();
     if (outcome.abortReason == SyncAbortReason.auth) {

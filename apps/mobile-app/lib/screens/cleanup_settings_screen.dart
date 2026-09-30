@@ -85,6 +85,8 @@ class CleanupSettingsScreen extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(const SnackBar(content: Text('整理を実行しています…')));
     final result = await CleanupService.run(
+      api: app.api,
+      server: app.serverIdentity,
       mode: app.cleanupMode,
       keepDays: app.cleanupKeepDays,
       minFreeGb: app.cleanupMinFreeGb,

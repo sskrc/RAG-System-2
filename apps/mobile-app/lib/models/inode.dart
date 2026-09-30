@@ -19,6 +19,7 @@ class Inode {
   });
 
   bool get isDirectory => kind == 'Directory';
+  bool get isFile => kind == 'File';
 
   factory Inode.fromJson(Map<String, dynamic> json) {
     // kind は文字列 or {"Variant": ...} 形式の両方に耐える

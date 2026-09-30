@@ -82,8 +82,35 @@ if inserts:
 if 'usesCleartextTraffic' not in text:
     # APP_PUBLIC_URL が http:// のため平文通信を許可する
     text = text.replace('<application', '<application\n        android:usesCleartextTraffic="true"', 1)
+# 自動バックアップ (Android 11 以前は allowBackup、12 以降のクラウドと
+# 端末間の移行は dataExtractionRules) にアプリのデータを載せない。
+# sync_state.json の asset id は端末ごとの MediaStore の連番で、
+# 別の端末では別の写真を指す (PA-174)。
+text = text.replace('android:allowBackup="true"', 'android:allowBackup="false"')
+if 'android:allowBackup' not in text:
+    text = text.replace('<application', '<application\n        android:allowBackup="false"', 1)
+if 'android:dataExtractionRules' not in text:
+    text = text.replace(
+        '<application',
+        '<application\n        android:dataExtractionRules="@xml/data_extraction_rules"', 1)
 manifest.write_text(text)
 print(f'patched {manifest}')
+
+# dataExtractionRules の本体。ドメインごとに全部を外す (root はほかのドメインの
+# ディレクトリを含まない)。
+domains = ['root', 'file', 'database', 'sharedpref', 'external']
+excludes = ''.join(f'        <exclude domain="{d}" path="." />\n' for d in domains)
+rules = pathlib.Path('android/app/src/main/res/xml/data_extraction_rules.xml')
+rules.parent.mkdir(parents=True, exist_ok=True)
+rules.write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<!-- setup.sh が書く。アプリのデータはクラウドのバックアップにも、\n'
+    '     新しい端末への移行にも載せない (Android 12 以降)。 -->\n'
+    '<data-extraction-rules>\n'
+    f'    <cloud-backup>\n{excludes}    </cloud-backup>\n'
+    f'    <device-transfer>\n{excludes}    </device-transfer>\n'
+    '</data-extraction-rules>\n')
+print(f'wrote {rules}')
 
 # --- iOS: フォトライブラリ利用目的 + 平文 HTTP (ATS) + バックグラウンド同期 ---
 plist_path = pathlib.Path('ios/Runner/Info.plist')

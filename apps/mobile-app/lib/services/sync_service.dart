@@ -41,7 +41,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final at = await SyncEngine.lastSyncAt();
     final store = await SyncStore.open();
     lastSyncAt = at;
-    newestSyncedPhotoDate = store.newestSyncedDate;
+    newestSyncedPhotoDate = store.newestSyncedDate(app.serverIdentity?.key);
     notifyListeners();
   }
 
@@ -145,6 +145,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
     if (outcome.abortReason == SyncAbortReason.auth) {
       app.markSessionExpired();
+    } else if (outcome.abortReason == SyncAbortReason.destination) {
+      await app.clearDestination();
     }
     phase = !outcome.ok
         ? SyncPhase.error
@@ -169,6 +171,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // 同期が正常に終わったら、設定に応じて端末側の古い写真を整理する
     if (phase == SyncPhase.done && app.cleanupMode != CleanupMode.none) {
       final result = await CleanupService.run(
+        api: app.api,
+        server: app.serverIdentity,
         mode: app.cleanupMode,
         keepDays: app.cleanupKeepDays,
         minFreeGb: app.cleanupMinFreeGb,

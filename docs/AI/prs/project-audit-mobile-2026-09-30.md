@@ -1,0 +1,32 @@
+# 監査 段 19: モバイルアプリ (2026-09-30)
+
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 19。
+調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+
+## PA-157 (high)・PA-173 (medium)・PA-174 (medium): 同期済みの記録が「名前が 409 だった」「端末の asset id」だけで、送っていない写真を自動削除できた
+
+- PA-157: サーバーの 409 (同じ親に同じ名前がある) を受けると、中身を比べずに `(既存)` と記録して同期済みにしていた。同じ月の同じ名前 (2 台の iPhone の IMG_4210、Android の `image.jpg`) の 2 枚目は一度も送られず、自動削除の候補 (`store.contains(asset.id)` だけで決まる) になった。sync_state.json は非アトミックな `writeAsString` で書いていた。
+- PA-173: 接続先を変えても (DB を作り直しても)、前のサーバーでの同期先 inode 番号と同期の記録をそのまま使った。新しいサーバーでは同じ番号が別のフォルダを指す。
+- PA-174: 記録の鍵が asset id だけだった。Android の MediaStore の id は端末ごとの小さい連番で、sync_state.json は自動バックアップで新しい端末に戻るので、戻った記録が別の写真を同期済みとみなした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 記録を `SyncRecord` (サーバーの識別子・サーバーの inode・サーバーでの大きさ・端末での大きさ・作成日時・パス) にした。書くのは、アップロードの応答の inode の大きさが送った大きさと合ったときと、同じ名前・同じ大きさのファイルが月のフォルダに既にあったときだけ。形式は version 2 で、前の形式は読まずに捨てる (次の同期で全部をサーバーと照らし直す) | `lib/services/sync_store.dart`、`lib/services/sync_engine.dart` |
+| 記録の照合は (asset id・大きさ・作成日時) とサーバーの識別子。大きさは `AssetEntity.fileSize` (コピーを作らない) で、作成日時まで合う記録のあるアセットにだけ、ページごとにまとめて聞く。同期の skip も自動削除の候補も同じ `syncedAssetIds` を使う | `lib/services/sync_engine.dart`、`lib/services/cleanup_service.dart` |
+| 送る前に月のフォルダの一覧 (1 回の実行で 1 フォルダ 1 回、ページを最後まで読む) で同じ名前を探す。同じ大きさなら送らずに記録し、違えば `名前 (1).拡張子`、`(2)` … の空いている名前で送る (順番が決まっているので、次の実行も同じ名前に着く)。それでも 409 なら一覧を読み直して選び直す | `lib/services/remote_folder.dart`、`lib/services/sync_engine.dart`、`lib/services/api_client.dart` (`listChildren` のページ送り) |
+| 記録の保存は `sync_state.json.tmp` に書いて (flush) から rename。書けなかった変更は次の保存に残る | `lib/services/sync_store.dart` |
+| サーバーの識別子 `ServerIdentity` = uid とVFS のルートの作成日時。サーバーにインスタンスの id が無いので、既に返しているものから作った。ルートは DB と一緒に 1 回だけ作られるので、再起動やアドレスの違い (LAN と VPN) では変わらず、DB を作り直すと変わる | `lib/models/server_identity.dart`、`lib/services/api_client.dart` |
+| 同期先は、選んだサーバーの識別子 (`destinationServer`) と一緒に保存する。起動・接続・ログインのたびに照らし、違えば (識別子の無い前の設定も) 同期先を未設定に戻す。同期の実行 (バックグラウンドも) の最初にも照らし、違えば送らずに止める (フォアグラウンドはそこで同期先を未設定に戻す) | `lib/state/app_state.dart`、`lib/services/sync_engine.dart`、`lib/services/sync_service.dart` |
+| 自動削除は、削除の直前に、記録の inode がサーバーで同じ大きさのファイルとしてあることを確かめる (8 件ずつ)。404 と大きさ違いは候補から外し、サーバーに届かなければ何も消さない | `lib/services/cleanup_service.dart` |
+| Android はアプリのデータを自動バックアップにも端末間の移行にも載せない (`allowBackup="false"` と `dataExtractionRules`)。setup.sh がマニフェストに足し、規則のファイルを書く | `setup.sh`、`android/app/src/main/AndroidManifest.xml`、`android/app/src/main/res/xml/data_extraction_rules.xml` |
+| 手動アップロードの画面のバッジは、記録のサーバーと作成日時で出す (アップロード自体は大きさまで比べる)。同期履歴のリセットの説明を新しい動きに合わせた | `lib/screens/manual_upload_screen.dart`、`lib/screens/settings_screen.dart` |
+| ルートの .gitignore の `test/` でアプリの単体テストが git に入らなかったので、アプリの .gitignore で戻した | `.gitignore` (アプリ) |
+
+iOS の sync_state.json は iCloud のバックアップから外していない (ファイルに除外の属性を付けるにはネイティブのコードが要り、rename で置き換えると属性は消える)。戻った記録は、作成日時と大きさの照合と、削除の前のサーバーの確認で、別の写真には当たらない。
+
+### 確認
+
+- `flutter analyze` 0 件。`flutter test` 36 件 (足したもの: 記録の形式の読み書きと v1 の破棄・壊れた記録の無視 / (asset id・大きさ・作成日時) とサーバーの識別子での照合・サーバーごとの最新の日時 / tmp と rename の保存・rename の前に切れた書き込みで前の記録が残る・書けなかった変更が次に書かれる / 名前の選び方 (同じ大きさは既存・違えば `(1)`・次の実行も同じ名前) / フォルダの一覧のキャッシュ (1 回だけ読む・無いフォルダは空・読み直し・失敗は残さない) / 識別子の読み方 / 同期先の紐づけ (同じサーバーは残す・違うサーバーと識別子の無い前の設定は戻す・新しい同期先は識別子と一緒に保存) / `listChildren` のページ送り)。
+- dev のバックエンドに GET だけで確かめた: `user/info` の uid と `metadata/1` の `crtime` から識別子が作れる (`uid=1000;root=1789951097362`)、`metadata/1/children` のページの見出し (`X-Has-More`・`X-Next-Offset`) が Caddy を通って届き、アプリの `listChildren` がルートの 73 件を読む。
+- debug の APK をビルドし、マニフェストと規則のファイルが通ることを確かめた。
+- 実機 (Android / iOS) での同期と自動削除は確かめていない (この環境に端末が無い)。

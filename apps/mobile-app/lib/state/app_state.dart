@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/server_identity.dart';
 import '../services/api_client.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
@@ -17,7 +18,11 @@ class AppState extends ChangeNotifier {
   String? username;
   bool isAdmin = false;
 
-  /// アップロード先ディレクトリの inode 番号と表示用パス
+  /// 接続中のサーバー (とその上のユーザー)。status が ready の間は必ずある。
+  ServerIdentity? serverIdentity;
+
+  /// アップロード先ディレクトリの inode 番号と表示用パス。
+  /// どちらも prefs の destinationServer のサーバーでの値 (PA-173)。
   int? destinationIno;
   String destinationPath = '';
 
@@ -47,6 +52,29 @@ class AppState extends ChangeNotifier {
   late SharedPreferences _prefs;
 
   Future<void> init() async {
+    await loadSettings();
+
+    final url = serverUrl;
+    if (url == null || url.isEmpty) {
+      status = AuthStatus.needsSetup;
+      notifyListeners();
+      return;
+    }
+    api = ApiClient(baseUrl: url, sessionCookie: _sessionCookie);
+    try {
+      final info = await api!.userInfo();
+      await adoptServer(await api!.serverIdentity(info));
+      _applyUserInfo(info);
+      status = AuthStatus.ready;
+    } catch (_) {
+      // セッション失効 (backend 再起動で Cookie 鍵が変わる) など → 再ログインへ
+      status = AuthStatus.needsSetup;
+    }
+    notifyListeners();
+  }
+
+  /// 保存済みの設定を読む (サーバーには問い合わせない)。
+  Future<void> loadSettings() async {
     _prefs = await SharedPreferences.getInstance();
     serverUrl = _prefs.getString('serverUrl');
     _sessionCookie = _prefs.getString('sessionCookie');
@@ -62,23 +90,17 @@ class AppState extends ChangeNotifier {
     cleanupMode = cleanupModeFromName(_prefs.getString('cleanupMode'));
     cleanupKeepDays = _prefs.getInt('cleanupKeepDays') ?? 90;
     cleanupMinFreeGb = _prefs.getInt('cleanupMinFreeGb') ?? 5;
+  }
 
-    final url = serverUrl;
-    if (url == null || url.isEmpty) {
-      status = AuthStatus.needsSetup;
-      notifyListeners();
-      return;
+  /// 接続したサーバーを覚え、同期先が別のサーバー (または作り直す前のこのサーバー) で
+  /// 選んだものなら未設定に戻す。その inode 番号はここでは別のフォルダを指す (PA-173)。
+  /// どのサーバーで選んだか記録の無い同期先 (PA-173 より前の設定) も戻す。
+  Future<void> adoptServer(ServerIdentity identity) async {
+    serverIdentity = identity;
+    if (_prefs.getString('destinationServer') != identity.key &&
+        (destinationIno != null || _prefs.containsKey('destinationServer'))) {
+      await clearDestination();
     }
-    api = ApiClient(baseUrl: url, sessionCookie: _sessionCookie);
-    try {
-      final info = await api!.userInfo();
-      _applyUserInfo(info);
-      status = AuthStatus.ready;
-    } catch (_) {
-      // セッション失効 (backend 再起動で Cookie 鍵が変わる) など → 再ログインへ
-      status = AuthStatus.needsSetup;
-    }
-    notifyListeners();
   }
 
   static String normalizeUrl(String input) {
@@ -99,9 +121,11 @@ class AppState extends ChangeNotifier {
     try {
       // 認証無効サーバーならこれが素通しで成功する
       final info = await client.userInfo();
+      final identity = await client.serverIdentity(info);
       api = client;
       serverUrl = url;
       _sessionCookie = null;
+      await adoptServer(identity);
       _applyUserInfo(info);
       await _persistServer();
       status = AuthStatus.ready;
@@ -121,9 +145,11 @@ class AppState extends ChangeNotifier {
     final client = ApiClient(baseUrl: url, sessionCookie: cookieHeader);
     try {
       final info = await client.userInfo();
+      final identity = await client.serverIdentity(info);
       api = client;
       serverUrl = url;
       _sessionCookie = cookieHeader;
+      await adoptServer(identity);
       _applyUserInfo(info);
       await _persistServer();
       status = AuthStatus.ready;
@@ -166,11 +192,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 同期先を、いま接続しているサーバーのものとして保存する。
   Future<void> setDestination(int ino, String path) async {
+    final identity = serverIdentity;
+    if (identity == null) {
+      throw StateError('サーバーに接続していないため同期先を保存できません');
+    }
     destinationIno = ino;
     destinationPath = path;
     await _prefs.setInt('destinationIno', ino);
     await _prefs.setString('destinationPath', path);
+    await _prefs.setString('destinationServer', identity.key);
+    notifyListeners();
+  }
+
+  Future<void> clearDestination() async {
+    destinationIno = null;
+    destinationPath = '';
+    await _prefs.remove('destinationIno');
+    await _prefs.remove('destinationPath');
+    await _prefs.remove('destinationServer');
     notifyListeners();
   }
 

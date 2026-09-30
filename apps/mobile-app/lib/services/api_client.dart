@@ -1,10 +1,11 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/inode.dart';
+import '../models/server_identity.dart';
 
 class ApiException implements Exception {
   final int? statusCode;
@@ -34,12 +35,17 @@ class ApiClient {
 
   late final Dio _dio;
 
-  ApiClient({required this.baseUrl, this.sessionCookie}) {
+  ApiClient({
+    required this.baseUrl,
+    this.sessionCookie,
+    @visibleForTesting HttpClientAdapter? httpClientAdapter,
+  }) {
     _dio = Dio(BaseOptions(
       baseUrl: baseUrl,
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(minutes: 2),
     ));
+    if (httpClientAdapter != null) _dio.httpClientAdapter = httpClientAdapter;
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
         final cookie = sessionCookie;
@@ -109,21 +115,61 @@ class ApiClient {
     }
   }
 
+  /// All children of a directory. The server pages the listing
+  /// (X-Has-More / X-Next-Offset); a month folder can hold thousands of
+  /// photos, and a name missed on a later page would be taken as free.
   Future<List<Inode>> listChildren(int ino) async {
+    const pageSize = 1000;
+    final children = <Inode>[];
+    var offset = 0;
     try {
-      final res = await _dio.get('/api/fs/metadata/$ino/children');
-      final data = res.data;
-      final list = data is List
-          ? data
-          : (data is Map ? (data['children'] as List? ?? const []) : const []);
-      return [
-        for (final e in list)
-          Inode.fromJson(Map<String, dynamic>.from(e as Map))
-      ];
+      while (true) {
+        final res = await _dio.get(
+          '/api/fs/metadata/$ino/children',
+          queryParameters: {'offset': offset, 'limit': pageSize},
+        );
+        final data = res.data;
+        final list = data is List
+            ? data
+            : (data is Map
+                ? (data['children'] as List? ?? const [])
+                : const []);
+        children.addAll([
+          for (final e in list)
+            Inode.fromJson(Map<String, dynamic>.from(e as Map))
+        ]);
+        final next = int.tryParse(res.headers.value('x-next-offset') ?? '');
+        if (res.headers.value('x-has-more') != 'true' ||
+            next == null ||
+            next <= offset) {
+          return children;
+        }
+        offset = next;
+      }
     } on DioException catch (e) {
       _convert(e);
     }
   }
+
+  /// `GET /metadata/:ino` as JSON (the inode's fields plus `virtual_path`).
+  Future<Map<String, dynamic>> metadata(int ino) async {
+    try {
+      final res = await _dio.get('/api/fs/metadata/$ino');
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  Future<Inode> inode(int ino) async => Inode.fromJson(await metadata(ino));
+
+  /// Who this server says we are: the reply of `userInfo()` plus the VFS
+  /// root (PA-173).
+  Future<ServerIdentity> serverIdentity(Map<String, dynamic> userInfo) async =>
+      ServerIdentity.fromJson(
+        userInfo: userInfo,
+        root: await metadata(ServerIdentity.rootIno),
+      );
 
   /// 指定ディレクトリの直下に新しいフォルダを作成する。
   /// 書き込み権限がない場合はサーバーが 403 (ApiException.isAuthError) を返す。

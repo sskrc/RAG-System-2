@@ -218,8 +218,9 @@ class SettingsScreen extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('同期履歴をリセット'),
         content: const Text(
-            '端末内の「アップロード済み」記録を消去します。次回の同期は全件をアップロード試行します'
-            '(サーバーに既にあるファイルは 409 でスキップされます)。よろしいですか?'),
+            '端末内の「アップロード済み」記録を消去します。次回の同期はすべての写真をサーバーと'
+            '照らし合わせ直します (同じ名前・同じ大きさのファイルがサーバーにあれば送らずに'
+            '記録し直し、名前だけ同じ別の写真は名前を変えて送ります)。よろしいですか?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
