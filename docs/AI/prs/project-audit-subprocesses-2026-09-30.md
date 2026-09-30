@@ -85,3 +85,22 @@ dev の backend.env は前の setup が書いた `FS_UPLOAD_TEMP_DIR='/tmp/rag-s
 
 - `cargo test --lib` 684 件 (足したもの 1 件: 1 チャンク送って止まる応答は 300 ms の無通信で失敗し、作業ディレクトリに書きかけが残らない。空きの判定は別に確かめる)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
 - dev の実機 (release ビルドを入れ、バックエンド・索引ワーカー・whisper サービスを再起動): `/srv/rag-data/tmp/` に conversions・index・upscale・whisper ができた。FUSE の `/_s11w/tone.mp4` (字幕の無い 5 秒の動画) を置くと、whisper の子がダウンロードし、whisper サービスが whisper.cpp で文字起こしして (3.2 秒) `ok`。終わった後、`tmp/index` と `tmp/whisper` は空。フォルダは消した。
+
+## PA-53 (medium)・PA-199 (medium)・PA-252 (low)・PA-251 (low): チャットの操作が一時ファイルと GPU の優先権を残す
+
+- PA-53: yt-dlp の操作は `/tmp/rag_ytdlp/<uuid>/` にダウンロードし、import_file (コピー) で取り込んだあと、そのディレクトリを成功でも失敗でも消さなかった。
+- PA-199: チャット用の仮置きのアップロード (最大 2 GiB) を消すのは、同じ uid が次にアップロードしたときだけで、二度とアップロードしなければ永久に残った。受信中に切れた `<id>.part` も残った。
+- PA-252: 確認待ち操作の実行 (POST /ai/operations/execute) は yt-dlp のダウンロードをハンドラの中で待つ。再読み込みなどで要求が切れると、yt-dlp は kill されずに走り続け、取り出し済みの確認待ちの操作は戻されずに消えた。
+- PA-251: チャットの GPU 優先権のガードに Drop が無く、`finish()` を通らずにターンが終わると (実際にはターンの中の panic)、更新タスクが優先権を張り続け、同じ GPU グループのバッチ処理が再起動まで止まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| yt-dlp の出力先は `$RAG_DATA_DIR/tmp/chat` の下の `ScratchPath` のディレクトリ (どこで終わっても消える)。取り込みは `import_uploaded_file` (同じディスクなので rename)。write_file の一時ファイルも同じ置き場の `ScratchPath`。バックエンドの起動時に `tmp/chat` を掃除する | `ai_chat/operations.rs`、`api/mod.rs` (`CHAT_WORK_KIND`) |
+| `run_staged_upload_sweeper`: 1 時間ごとに、全 uid の仮置きのうち 24 時間より古いものを消す。受信中の `.part` は `ScratchPath` で、rename で置いたら手放す | `ai_chat/uploads.rs`、`ai_chat/mod.rs`、`api/mod.rs` |
+| 確認待ち操作の実行本体は `tokio::spawn` の中で走らせ、ハンドラはその終わりを待つ。要求が切れても操作は最後まで走り、失敗なら確認待ちに戻す。yt-dlp は kill_on_drop | `ai_chat/runtime.rs`、`ai_chat/util.rs` |
+| `ChatGpuPriorityGuard` の後始末 (更新タスクを止め、優先権を放す) を Drop に移した。`finish()` は drop するだけ | `ai_chat/runtime.rs` |
+
+### 確認
+
+- `cargo test --lib` 685 件 (足したもの 1 件: ガードを持ったタスクが panic すると、そのグループの優先権が消える)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): `/srv/rag-data/tmp/chat` ができた。yt-dlp とチャットのアップロードの掃除・切断は、外部のネットワークや共有 dev への書き込みが要るので、実機では起こしていない。

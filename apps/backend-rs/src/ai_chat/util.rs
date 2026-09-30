@@ -291,6 +291,8 @@ where
         let mut command = tokio::process::Command::new(candidate.program);
         command.args(candidate.args);
         command.args(args.iter().map(|arg| arg.as_ref()));
+        // Stops with whatever stops the operation (PA-252).
+        command.kill_on_drop(true);
         match command.output().await {
             Ok(output) => {
                 if output.status.success() {

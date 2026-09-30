@@ -784,11 +784,15 @@ pub(super) async fn execute_yt_dlp_operation(
         .unwrap_or("best")
         .to_string();
     let mut uploaded = Vec::new();
-    let mut output_root = std::env::temp_dir().join("rag_ytdlp");
-    output_root.push(Uuid::new_v4().simple().to_string());
-    fs::create_dir_all(&output_root)
-        .await
-        .map_err(|e| e.to_string())?;
+    // Removed on every way out, success included: what was not taken in
+    // stayed in /tmp before (PA-53). On the data disk, so the take-in below
+    // is a rename.
+    let output_scratch = crate::common::scratch::ScratchPath::directory_in(
+        &crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND),
+        "ytdlp",
+    )
+    .map_err(|e| e.to_string())?;
+    let output_root = output_scratch.path().to_path_buf();
 
     let has_direct_urls = !urls.is_empty();
     let mut targets = urls;
@@ -938,19 +942,10 @@ pub(super) async fn execute_yt_dlp_operation(
         } else {
             get_user_default_gid(uid)
         };
-        let imported = state
-            .metadata
-            .import_file(
-                dest_dir.id,
-                &filename,
-                path,
-                uid,
-                owner_gid,
-                0o644,
-                acl,
-                None,
-            )
-            .map_err(|e| e.to_string())?;
+        let imported = crate::api::upload::import_uploaded_file(
+            state, dest_dir.id, &filename, path, uid, owner_gid, 0o644, acl, None,
+        )
+        .await?;
         let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
             .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
         uploaded.push(json!({
@@ -1111,9 +1106,11 @@ pub(super) async fn execute_edit_operation(
                 if !check_writable(state, &parent, uid) {
                     return Err("write access denied".to_string());
                 }
-                let tmp =
-                    std::env::temp_dir().join(format!("ai-chat-write-{}.txt", Uuid::new_v4()));
-                fs::write(&tmp, content).await.map_err(|e| e.to_string())?;
+                let tmp = crate::common::scratch::ScratchPath::new(
+                    crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND)
+                        .join(format!("ai-chat-write-{}.txt", Uuid::new_v4())),
+                );
+                fs::write(tmp.path(), content).await.map_err(|e| e.to_string())?;
                 let acl = inherited_acl(parent.as_ref());
                 let owner_gid = if parent.acl.inherit_owner {
                     parent.owner_gid
@@ -1121,10 +1118,10 @@ pub(super) async fn execute_edit_operation(
                     get_user_default_gid(uid)
                 };
                 let imported = crate::api::upload::import_uploaded_file(
-                    state, parent.id, &name, &tmp, uid, owner_gid, 0o644, acl, None,
+                    state, parent.id, &name, tmp.path(), uid, owner_gid, 0o644, acl, None,
                 )
                 .await;
-                let _ = fs::remove_file(&tmp).await;
+                drop(tmp);
                 let inode = imported?;
                 let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                     .unwrap_or_else(|_| normalized.clone());

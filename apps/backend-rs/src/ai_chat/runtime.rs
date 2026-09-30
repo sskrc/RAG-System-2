@@ -1093,6 +1093,16 @@ impl ChatGpuPriorityGuard {
     }
 
     pub(super) fn finish(self) {
+        drop(self);
+    }
+}
+
+impl Drop for ChatGpuPriorityGuard {
+    /// However the turn ends — `finish`, or a panic that skips it — the
+    /// refresher stops and the claim is let go. Without this a panicking
+    /// turn left the refresher renewing the claim forever, and the group's
+    /// batch work stopped until a restart (PA-251).
+    fn drop(&mut self) {
         self.refresher.abort();
         let _ = self.state.task_queue.clear_group_priority(
             &self.group,
@@ -1393,19 +1403,51 @@ pub async fn execute_operation(
             );
         }
     };
-    let (status, result) = match execute_pending_operation(&state, uid, &stored).await {
-        Ok(value) => (StatusCode::OK, value),
-        Err(error) => {
+    // On its own task: a reload or a closed tab drops this request, and with
+    // it the operation (a yt-dlp download runs for minutes) was cut off half
+    // way and never put back — it had already been taken out (PA-252).
+    let task_state = state.clone();
+    let outcome = tokio::spawn(async move {
+        let result = execute_pending_operation(&task_state, uid, &stored).await;
+        if result.is_err() {
             // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
-            restore_pending_operation(&state, stored, uid);
-            (
-                StatusCode::BAD_REQUEST,
-                json!({
-                    "detail": error,
-                    "status": "error",
-                }),
-            )
+            restore_pending_operation(&task_state, stored, uid);
         }
+        result
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("the operation stopped: {error}")));
+    let (status, result) = match outcome {
+        Ok(value) => (StatusCode::OK, value),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            json!({
+                "detail": error,
+                "status": "error",
+            }),
+        ),
     };
     (status, Json(result))
+}
+
+#[cfg(test)]
+mod priority_guard_tests {
+    use super::*;
+
+    /// PA-251: a turn that panics still lets go of the GPU priority it held.
+    #[tokio::test]
+    async fn a_panicking_turn_releases_the_gpu_priority() {
+        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", Some("0"));
+        let state = crate::api::test_support::test_state();
+        let guard = ChatGpuPriorityGuard::start(state.clone(), None).expect("priority is on by default");
+        let group = guard.group.clone();
+        assert!(state.task_queue.group_priority_active(&group).unwrap());
+        let turn = tokio::spawn(async move {
+            let _guard = guard;
+            panic!("the turn failed");
+        });
+        assert!(turn.await.is_err());
+        assert!(!state.task_queue.group_priority_active(&group).unwrap());
+        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", None);
+    }
 }

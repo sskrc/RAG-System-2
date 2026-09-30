@@ -473,5 +473,5 @@ use todo_tool::*;
 use tools::*;
 use trace::*;
 use uploads::*;
-pub(crate) use uploads::{receive_upload, upload_status};
+pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status};
 use util::*;

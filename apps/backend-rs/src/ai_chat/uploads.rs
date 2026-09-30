@@ -170,6 +170,27 @@ pub(crate) fn upload_status(state: &Arc<ApiState>, uid: u32, id: &str) -> Option
     })
 }
 
+/// Every hour, drop every uid's staged uploads that were never sent. The
+/// only sweep used to run for a uid when that same uid uploaded again, so a
+/// 2 GiB video its owner never sent — and never followed with another —
+/// stayed forever (PA-199).
+pub(crate) async fn run_staged_upload_sweeper(state: Arc<ApiState>) {
+    let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        every_hour.tick().await;
+        for root in state.storage.derivative_dirs("ai-chat-uploads") {
+            let Ok(mut uids) = fs::read_dir(&root).await else {
+                continue;
+            };
+            while let Ok(Some(uid_dir)) = uids.next_entry().await {
+                if uid_dir.file_type().await.map(|kind| kind.is_dir()).unwrap_or(false) {
+                    sweep_stale_uploads(&uid_dir.path()).await;
+                }
+            }
+        }
+    }
+}
+
 /// Drop this uid's staged uploads that were never sent.
 async fn sweep_stale_uploads(dir: &Path) {
     let Ok(mut entries) = fs::read_dir(dir).await else {
@@ -228,8 +249,10 @@ pub(crate) async fn receive_upload(
             ));
         };
         let id = Uuid::new_v4().simple().to_string();
-        let partial = dir.join(format!("{id}.part"));
-        let mut file = fs::File::create(&partial)
+        // Removed however the upload ends — a dropped connection drops this
+        // future, and the `.part` used to stay (PA-199).
+        let partial = crate::common::scratch::ScratchPath::new(dir.join(format!("{id}.part")));
+        let mut file = fs::File::create(partial.path())
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
         let mut size: u64 = 0;
@@ -238,21 +261,18 @@ pub(crate) async fn receive_upload(
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => break,
                 Err(error) => {
-                    let _ = fs::remove_file(&partial).await;
                     return Err((StatusCode::BAD_REQUEST, error.to_string()));
                 }
             };
             size += chunk.len() as u64;
             if size > limit {
                 drop(file);
-                let _ = fs::remove_file(&partial).await;
                 return Err((
                     StatusCode::PAYLOAD_TOO_LARGE,
                     format!("添付できる音声・動画は {} バイトまでです", limit),
                 ));
             }
             if let Err(error) = file.write_all(&chunk).await {
-                let _ = fs::remove_file(&partial).await;
                 return Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()));
             }
         }
@@ -261,9 +281,11 @@ pub(crate) async fn receive_upload(
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
         drop(file);
         let path = dir.join(&id);
-        fs::rename(&partial, &path)
+        fs::rename(partial.path(), &path)
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        // Renamed into place: nothing left for the guard.
+        let _ = partial.keep();
         let meta = UploadMeta {
             name: name.clone(),
             mime: mime.clone(),

@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 175 件 (critical 0 / high 18 / medium 73 / low 84)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 171 件 (critical 0 / high 18 / medium 71 / low 82)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -61,7 +61,7 @@
 | 8 | 上書きと削除でデータを失わない | 14 | ✅ 2026-09-29 |
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | 🔶 PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-201・PA-102・PA-116・PA-87 済み (残りは段 12 の後の PA-202) |
-| 11 | 子プロセスと一時ファイルの後始末 | 16 | 🔶 共通部品・PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103 済み |
+| 11 | 子プロセスと一時ファイルの後始末 | 16 | 🔶 共通部品・PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251 済み |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ⬜ |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-306 済み |
 | 14 | AI チャット | 15 | ⬜ |
@@ -274,10 +274,10 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-104** (medium・S) whisper サービスが受け取ったメディアを `ScratchPath` に置く。子プロセスに kill_on_drop を付ける。 **→ 2026-09-30**: そのとおり (whisper.cpp の CLI と音声の正規化の ffmpeg も) ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
 - [x] ✅ **PA-96** (medium・S) download_to_temp を `ScratchPath` で返す。全体の timeout を無通信時間の timeout に替え、Content-Length で空きを先に確かめる。 **→ 2026-09-30**: そのとおり ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
 - [x] ✅ **PA-103** (medium・M) 変換出力・アップスケール・whisper の置き場を `work_dir(kind)` に移し、起動時に掃除する。 アップロードの一時ディレクトリ (`FS_UPLOAD_TEMP_DIR` の既定 `/tmp/rag-system-uploads`) もプールと同じ FS に移す (PA-201 の rename が効くように)。 **→ 2026-09-30**: conversions・upscale (バックエンド)・whisper (whisper サービス)・index (索引ワーカーのダウンロードと文書の作業場) を `$RAG_DATA_DIR/tmp/<kind>` にし、それぞれの持ち主の起動時に掃除する。アップロードは表の既定を `$RAG_CONTAINER_DATA_DIR/tmp/uploads` に、Rust の既定も `work_dir("uploads")` に。dev の backend.env は前の setup が書いた `/tmp/rag-system-uploads` のままなので、次の setup で移る ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
-- [ ] **PA-53** (medium・S) yt-dlp の出力先と write_file の一時ファイルを `ScratchPath` にする。
-- [ ] **PA-199** (medium・S) チャット用アップロードの仮置きを、1 時間ごとに全 uid で掃除する。受信中の .part も `ScratchPath` にする。
-- [ ] **PA-252** (low・S) 確認待ち操作の実行本体を tokio::spawn に出す (要求が切れても最後まで走り、失敗時の戻しも通る)。yt-dlp に kill_on_drop を付ける。
-- [ ] **PA-251** (low・S) ChatGpuPriorityGuard に Drop を付ける。
+- [x] ✅ **PA-53** (medium・S) yt-dlp の出力先と write_file の一時ファイルを `ScratchPath` にする。 **→ 2026-09-30**: そのとおり (置き場は `$RAG_DATA_DIR/tmp/chat`、起動時に掃除。yt-dlp の取り込みは `import_uploaded_file` で rename) ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
+- [x] ✅ **PA-199** (medium・S) チャット用アップロードの仮置きを、1 時間ごとに全 uid で掃除する。受信中の .part も `ScratchPath` にする。 **→ 2026-09-30**: そのとおり ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
+- [x] ✅ **PA-252** (low・S) 確認待ち操作の実行本体を tokio::spawn に出す (要求が切れても最後まで走り、失敗時の戻しも通る)。yt-dlp に kill_on_drop を付ける。 **→ 2026-09-30**: そのとおり ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
+- [x] ✅ **PA-251** (low・S) ChatGpuPriorityGuard に Drop を付ける。 **→ 2026-09-30**: そのとおり (finish は drop するだけになった) ([project-audit-subprocesses-2026-09-30.md](../../prs/project-audit-subprocesses-2026-09-30.md))
 - [ ] **PA-141** (low・S) whisper.cpp の CLI のログを 1 ファイルに追記し、大きさで切る。
 - [ ] **PA-134** (low・S) メディア派生物の upsert は、生きた inode が無ければ行を作らない。孤児は起動時に掃除する。
 - [ ] **PA-203** (medium・L) media_jobs のゲートをプロセス間で共有する (バックエンドの内部 API に acquire / release / heartbeat を足し、queue_slots と同じ lease 方式にする)。

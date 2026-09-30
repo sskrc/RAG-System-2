@@ -194,6 +194,10 @@ pub struct ServerDeps {
 // the handler runs, so a limit is memory the server commits to per request —
 // before it knows whether the token, share or session is any good. One
 // 1 GiB limit on every route let an unauthenticated POST allocate that much.
+/// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp
+/// downloads and write_file's staging before they are taken in.
+pub(crate) const CHAT_WORK_KIND: &str = "chat";
+
 /// Everything not listed below: JSON commands, worker results.
 pub(crate) const BODY_LIMIT_DEFAULT: usize = 16 * 1024 * 1024;
 /// Unauthenticated routes (shares, pages, public config, cool.html).
@@ -332,6 +336,10 @@ pub async fn start_api_server(
 
     // Abandoned chunked-upload sessions would otherwise accumulate forever.
     tokio::spawn(upload::run_upload_temp_cleanup());
+    tokio::spawn(crate::ai_chat::run_staged_upload_sweeper(state.clone()));
+    // Scratch of the chat's own operations (yt-dlp, write_file) that a
+    // previous run was stopped in the middle of.
+    crate::common::scratch::clear_work_dir(CHAT_WORK_KIND);
     // The status page, the chat and the index ask which native binaries to
     // run; the first answer probes the hardware, so it is paid here (PA-116).
     tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache);
