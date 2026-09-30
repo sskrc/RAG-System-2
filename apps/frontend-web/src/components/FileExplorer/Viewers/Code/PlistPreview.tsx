@@ -4,10 +4,11 @@ import { ChevronDown, ChevronRight, ListTree } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { parseBinaryPlist, type PlistValue } from './binaryPlist';
 
 // Viewer for Apple property lists (.plist), both XML and binary (bplist00).
-// The binary parser is self-contained: bplist-parser on npm requires Node's
-// fs at module load and cannot run in the browser.
+// The binary parser lives in binaryPlist.ts, where it can be tested against
+// crafted files.
 
 interface PlistPreviewProps {
     fileUuid: string;
@@ -15,133 +16,6 @@ interface PlistPreviewProps {
     shareToken?: string;
     shareSubPath?: string;
 }
-
-type PlistValue = null | boolean | number | string | PlistValue[] | { [key: string]: PlistValue };
-
-// ── Binary plist (bplist00) ─────────────────────────────────────────────────
-
-const parseBinaryPlist = (buffer: ArrayBuffer): PlistValue => {
-    const bytes = new Uint8Array(buffer);
-    const view = new DataView(buffer);
-    const magic = new TextDecoder('ascii').decode(bytes.subarray(0, 8));
-    if (!magic.startsWith('bplist0')) throw new Error('Not a binary plist');
-
-    // Trailer: last 32 bytes
-    const trailerOffset = buffer.byteLength - 32;
-    const offsetSize = view.getUint8(trailerOffset + 6);
-    const objectRefSize = view.getUint8(trailerOffset + 7);
-    const numObjects = Number(view.getBigUint64(trailerOffset + 8));
-    const topObject = Number(view.getBigUint64(trailerOffset + 16));
-    const offsetTableOffset = Number(view.getBigUint64(trailerOffset + 24));
-
-    const readUIntAt = (offset: number, size: number): number => {
-        let value = 0;
-        for (let i = 0; i < size; i++) {
-            value = value * 256 + bytes[offset + i];
-        }
-        return value;
-    };
-
-    const offsetTable: number[] = [];
-    for (let i = 0; i < numObjects; i++) {
-        offsetTable.push(readUIntAt(offsetTableOffset + i * offsetSize, offsetSize));
-    }
-
-    const parseObject = (index: number, depth: number): PlistValue => {
-        if (depth > 64) return '(too deep)';
-        const offset = offsetTable[index];
-        const marker = bytes[offset];
-        const type = marker >> 4;
-        const info = marker & 0x0f;
-
-        const readLength = (): { length: number; start: number } => {
-            if (info !== 0x0f) return { length: info, start: offset + 1 };
-            // Length follows as an int object
-            const intMarker = bytes[offset + 1];
-            const intSize = 1 << (intMarker & 0x0f);
-            return { length: readUIntAt(offset + 2, intSize), start: offset + 2 + intSize };
-        };
-
-        switch (type) {
-            case 0x0: // null / bool / fill
-                if (info === 0x08) return false;
-                if (info === 0x09) return true;
-                return null;
-            case 0x1: { // int
-                const size = 1 << info;
-                if (size === 8) {
-                    return Number(view.getBigInt64(offset + 1));
-                }
-                let value = 0;
-                for (let i = 0; i < size; i++) value = value * 256 + bytes[offset + 1 + i];
-                return value;
-            }
-            case 0x2: { // real
-                const size = 1 << info;
-                if (size === 4) return view.getFloat32(offset + 1);
-                if (size === 8) return view.getFloat64(offset + 1);
-                return null;
-            }
-            case 0x3: { // date: seconds since 2001-01-01
-                const seconds = view.getFloat64(offset + 1);
-                return new Date((seconds + 978307200) * 1000).toISOString();
-            }
-            case 0x4: { // data
-                const { length, start } = readLength();
-                const hex = Array.from(bytes.subarray(start, start + Math.min(length, 64)))
-                    .map(b => b.toString(16).padStart(2, '0')).join(' ');
-                return `<data ${length} bytes${length > 64 ? '' : ''}: ${hex}${length > 64 ? '…' : ''}>`;
-            }
-            case 0x5: { // ASCII string
-                const { length, start } = readLength();
-                return new TextDecoder('ascii').decode(bytes.subarray(start, start + length));
-            }
-            case 0x6: { // UTF-16BE string
-                const { length, start } = readLength();
-                let out = '';
-                for (let i = 0; i < length; i++) {
-                    out += String.fromCharCode(view.getUint16(start + i * 2));
-                }
-                return out;
-            }
-            case 0x8: { // UID
-                const size = info + 1;
-                return `<uid ${readUIntAt(offset + 1, size)}>`;
-            }
-            case 0xa: { // array
-                const { length, start } = readLength();
-                const items: PlistValue[] = [];
-                for (let i = 0; i < length; i++) {
-                    items.push(parseObject(readUIntAt(start + i * objectRefSize, objectRefSize), depth + 1));
-                }
-                return items;
-            }
-            case 0xc: { // set
-                const { length, start } = readLength();
-                const items: PlistValue[] = [];
-                for (let i = 0; i < length; i++) {
-                    items.push(parseObject(readUIntAt(start + i * objectRefSize, objectRefSize), depth + 1));
-                }
-                return items;
-            }
-            case 0xd: { // dict
-                const { length, start } = readLength();
-                const result: Record<string, PlistValue> = {};
-                for (let i = 0; i < length; i++) {
-                    const keyRef = readUIntAt(start + i * objectRefSize, objectRefSize);
-                    const valueRef = readUIntAt(start + (length + i) * objectRefSize, objectRefSize);
-                    const key = parseObject(keyRef, depth + 1);
-                    result[typeof key === 'string' ? key : String(key)] = parseObject(valueRef, depth + 1);
-                }
-                return result;
-            }
-            default:
-                return `<unknown type 0x${type.toString(16)}>`;
-        }
-    };
-
-    return parseObject(topObject, 0);
-};
 
 // ── XML plist ───────────────────────────────────────────────────────────────
 

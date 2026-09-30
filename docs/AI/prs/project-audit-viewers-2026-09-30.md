@@ -204,3 +204,27 @@ ag-psd の `children` は下から上の順で、クリッピングレイヤー�
 - vitest `Image/__tests__/layeredImages.test.ts` 6 件 (RGBA の配列だけの偽のキャンバスで合成する): 直下への付け方 (一番上のクリッピングレイヤーも付く) / 下にベースが無いクリッピングは普通のレイヤー (フォルダの中でも) / 赤の背景・画素 1〜2 だけの青のベース・全面の緑のクリップで、緑は 1〜2 だけ、0 と 3 は赤のまま / ベースの不透明度はグループに、クリップの不透明度はクリップに効く / 非表示のベースはクリップごと消え、非表示のクリップは飛ばす / フォルダに付けたクリップ。
 - 実画面: ag-psd で書いた PSD (赤の背景、青の円のベース、全面の緑の縞と黄の帯の 2 枚のクリッピング) を、dev の Vite を headless Chrome で開き /api/* を CDP で模擬して表示した。縞と帯は円の中だけに出て、円の外の赤は塗られず、一番上の帯も描かれた (キャンバスの画素を読んで確かめた)。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v2: 件数と展開の上限)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `boundedCount(value, available, hardMax)`: ファイルに書かれた数を、実際にデータが入る数 (行に残った語・残りの行・残りのバイト ÷ 1 件の大きさ) とビューアの上限の小さい方に切る。NaN・負・無限の値は 0。`available` と `hardMax` の Infinity は「その種類の上限なし」 | `Viewers/Common/parseLimits.ts` (新規) |
+| `ExpansionBudget(maxVisits, maxDepth)`: 参照の展開の予算。`take(n)` は展開の回数を数え、上限を超えたら拒み、以後ずっと `exhausted` のまま (ファイルの数で回るループが次の確認で止まれる)。`enter(key, fn)` は 1 回を数えて `key` を祖先のスタックに積んで `fn` を走らせる。祖先にある `key` (循環) は `cyclic`、深さの上限はその枝だけを落として `tooDeep`。一度でも訪れた集合ではなく祖先のスタックなので、同じ部品の 2 回目の参照は通る | 同上 |
+
+## PA-218 (medium): バイナリ plist の trailer の個数を信じて、数十バイトのファイルでタブが固まる
+
+parseBinaryPlist は trailer の numObjects (u64) をそのままオフセットの表を作るループの回数にし、範囲外の読み出しは NaN になるだけで止まらなかった。オブジェクトの参照にも循環の確認と個数の上限が無く、「次の配列を 2 回並べた配列」を 40 段重ねると、数百バイトで 2^40 個のノードを作ろうとした (直す前のコードでは 10 秒で終わらなかった)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| バイナリの解析を `binaryPlist.ts` に出した。trailer の整数の大きさ (1〜8)、オフセットの表がヘッダと trailer の間に収まること、トップのオブジェクトが表にあることを確かめ、外れたら「Corrupt binary plist: …」で断る | `Viewers/Code/binaryPlist.ts` (新規)、`PlistPreview.tsx` |
+| 配列・集合・辞書・文字列の長さは、表の手前までに入る参照・文字の数に `boundedCount` で切る。辞書は長さが入りきらなければ `(bad reference)`。オブジェクトの位置が表の外なら `(bad reference)` | 同上 |
+| 参照は `ExpansionBudget` (20 万ノード・深さ 64) の `enter` で展開する。祖先への参照は `(cycle)`、予算を使い切ったら `(truncated)` を置いて残りを飛ばす。兄弟で同じ子を共有するのは循環ではないので、そのまま両方に出る | 同上 |
+
+### 確認
+
+- vitest `Common/__tests__/parseLimits.test.ts` 11 件: 切り方 / 兄弟での同じ key は通り、祖先の key は `cyclic` / 1 段 2 参照 × 30 段が 1 万回で止まり 1 秒未満 / 拒んだ後は小さい charge も拒む / NaN・Infinity の charge / 深すぎる枝だけを落とす / 例外でスタックが戻る。
+- vitest `Code/__tests__/binaryPlist.test.ts` 7 件: 小さな辞書 / numObjects = 2^53 を 100 ms 未満で断る / trailer の不正 4 通り / 自分を含む配列が `(cycle)` / 共有の子が 2 回出る / 40 段の倍々の DAG が 5 秒未満で `(truncated)` を含み、ノード数が上限以内 / 長さ 0x7fffffff で参照の無い配列が空。直す前の parseBinaryPlist を node で走らせると、40 段の DAG は 10 秒で終わらなかった (2^53 の方は 2 秒で配列の長さの RangeError)。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、plistlib で作った普通のバイナリ plist (木が出る)・numObjects = 2^53 のもの (「Corrupt binary plist: the offset table does not fit in the file」)・40 段の DAG (木の途中に `(truncated)`、すぐに開く) を開いた。
+- eslint・tsc (該当ファイル) 0 件。
