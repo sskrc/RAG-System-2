@@ -37,6 +37,7 @@ import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
+import { looksLikeCsv } from './csvDetection';
 import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
 import { inlineHtmlAssets, readBodyUpTo, type InlinedAsset } from '../Common/inlineHtmlAssets';
@@ -293,7 +294,6 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
         [isHtml, inlinedHtml, value]
     );
-    const isCsv = extension === 'csv' || (!isSubtitle && !isJsonl && !isDot && !isAdoc && value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
 
@@ -362,7 +362,16 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isDwi = isDwiFile(filename);
     const isOsu = isOsuFile(filename);
     const isModel = isModelFile(filename);
-    const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isMermaid || isPlantUml || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
+    const hasOwnPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isMermaid || isPlantUml || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
+    // A table by content only for plain text nothing else claims, and only when
+    // it has several records of the same number of fields. A comma on the first
+    // line was enough before, so JSON arrays, YAML and source code opened as a
+    // CSV table (PA-269).
+    const isCsv = useMemo(
+        () => extension === 'csv' || (language === 'plaintext' && !hasOwnPreview && looksLikeCsv(value)),
+        [extension, language, hasOwnPreview, value]
+    );
+    const hasPreview = hasOwnPreview || isCsv;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);
 
     // Monaco actions are registered once per mount, so the toggles read the
@@ -515,13 +524,14 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     }, [value, isTsx, runtimeErrorMessage]);
 
     const csvData = useMemo(() => {
-        if (!isCsv) return [];
+        // Only while the table is on screen: this splits every line on each edit.
+        if (!isCsv || viewMode === 'edit') return [];
         const lines = value.split(/\r?\n/).filter(line => line.trim() !== '');
         return lines.map(line => {
             const matches = line.match(/(".*?"|[^",\t]+|(?<=,|^)(?=,|$))/g);
             return matches ? matches.map(m => m.replace(/^"|"$/g, '')) : [];
         });
-    }, [value, isCsv]);
+    }, [value, isCsv, viewMode]);
 
     const jsonData = useMemo(() => {
         if (isJson || isJson5) {
