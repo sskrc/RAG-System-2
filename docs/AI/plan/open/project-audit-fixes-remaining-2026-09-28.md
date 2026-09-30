@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 139 件 (critical 0 / high 12 / medium 62 / low 65)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 136 件 (critical 0 / high 12 / medium 61 / low 63)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-293 済み |
 | 16 | 写真 UI | 11 | 🔶 PA-238・PA-277 済み |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-264・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
-| 18 | 構築スクリプトと公開面 | 20 | ⬜ |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | ⬜ |
 | 20 | 利用者向け文書 | 6 | ⬜ |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -511,9 +511,9 @@ high:
 - [ ] **PA-180** (low・S) native-stack-dist.sh の fetch は一時ディレクトリに展開してから差し替え、完了のマーカーでスキップを判定する。
 - [ ] **PA-181** (low・S) realesrgan の zip の sha256 を固定値で検証する。
 - [ ] **PA-296** (low・S) 設定ファイルの無い新しいクローンでは、TOML のテンプレートのコピーに進む (--dev も)。
-- [ ] **PA-248** (medium・S) INTERNAL_BACKEND_API_URL の既定を FS_API_PORT から組み立て、書き込み先に b を足す。Rust と ai-worker の既定も同じにする。
-- [ ] **PA-295** (low・S) 5 つの設定の書き込み先を直し、上の検査スクリプトを置く。
-- [ ] **PA-302** (low・S) FS_OIDC_ADMIN_ROLES の既定を $OIDC_ADMIN_GROUP にする。
+- [x] ✅ **PA-248** (medium・S) INTERNAL_BACKEND_API_URL の既定を FS_API_PORT から組み立て、書き込み先に b を足す。Rust と ai-worker の既定も同じにする。 **→ 2026-09-30**: そのとおり。INTERNAL_BACKEND_API_URL は cba で既定は http://127.0.0.1:${FS_API_PORT}/api/v1/internal。索引ワーカーの既定 (default_internal_api_url) と ai-worker の既定も FS_API_PORT から作る。FS_API_PORT は cba ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
+- [x] ✅ **PA-295** (low・S) 5 つの設定の書き込み先を直し、上の検査スクリプトを置く。 **→ 2026-09-30**: そのとおり。4 件は ca → cb、LLAMA_CPP_LIBRARY_PATH は c → cb。検査は scripts/check-settings-registry.sh に (e) 読む側の env ファイルに書かれるか・(f) 文書の設定名 を足した (CI の registry ジョブで落ちる)。(e) で同じ型の APP_PUBLIC_URL も見つけて cb にした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
+- [x] ✅ **PA-302** (low・S) FS_OIDC_ADMIN_ROLES の既定を $OIDC_ADMIN_GROUP にする。 **→ 2026-09-30**: そのとおり。説明に「別名にするなら両方を書く」を足した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [ ] **PA-314** (medium・S) `install_rust` は、cargo があっても rustup で入れた toolchain なら `rustup update stable` する。Cargo.toml に `rust-version` を書き、足りない toolchain では最初に分かる形で止める (clippy もこの値より新しい API を提案しなくなる)。
 
 ## 段 19. モバイルアプリ

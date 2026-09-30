@@ -4,7 +4,16 @@
 
 use super::*;
 
-pub(super) const DEFAULT_INTERNAL_API_URL: &str = "http://127.0.0.1:3000/api/v1/internal";
+/// Our own backend's internal API when `INTERNAL_BACKEND_API_URL` is not set.
+/// Built from `FS_API_PORT` (also in backend.env) rather than a fixed 3000, so
+/// moving the backend's port does not strand the worker (PA-248). The table
+/// default in async-setup.sh and ai-worker's fallback are the same shape.
+pub(super) fn default_internal_api_url() -> String {
+    format!(
+        "http://127.0.0.1:{}/api/v1/internal",
+        env_string("FS_API_PORT", "3000")
+    )
+}
 pub(super) const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 pub(super) const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
 pub(super) const DEFAULT_VECTOR_SIZE: usize = 1024;
@@ -132,7 +141,8 @@ impl RuntimeConfig {
         let embedding = EmbeddingRuntime::from_env();
 
         Self {
-            internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
+            internal_api_url: env_optional_string("INTERNAL_BACKEND_API_URL")
+                .unwrap_or_else(default_internal_api_url),
             // The full token: this one is for our own backend, which is the
             // only caller allowed to pick a uid. AI endpoints get
             // `ai_internal_api_token` instead (remaining.md 12).
@@ -230,4 +240,20 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
 
 pub(super) async fn refresh_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
     fetch_remote_flags(backend, current).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_api_url_default_follows_the_backend_port() {
+        use crate::common::env::set_for_test;
+        let saved = std::env::var("FS_API_PORT").ok();
+        set_for_test("FS_API_PORT", Some("3100"));
+        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3100/api/v1/internal");
+        set_for_test("FS_API_PORT", None);
+        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3000/api/v1/internal");
+        set_for_test("FS_API_PORT", saved.as_deref());
+    }
 }

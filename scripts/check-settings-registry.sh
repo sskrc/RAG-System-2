@@ -3,10 +3,14 @@
 #
 #   scripts/check-settings-registry.sh [-v]
 #
-# 検査する 3 点:
+# 検査する点:
 #   (a) コードが読むのに表にない  -> ./async-setup.sh settings に出ず TOML で設定できない
 #   (b) 表にあるのに誰も参照しない -> 生成 env ファイルに書かれるだけの死んだ設定
 #   (c) 静的に env 名を決められない呼び出し (文字列結合など) を黙って見逃していないか
+#   (e) 読む側の env ファイルに書かれない -> 表にあっても設定が効かない
+#       (Rust のバイナリは backend.env = 書き込み先 b、ai-worker は ai-worker.env = a)
+#   (f) 利用者向けの文書 (README / docs/*.md / rag-deploy.toml.example) が、表にも
+#       実装にも無い設定名を案内している
 #
 # 表に載らないのが正しい名前 (テスト専用 / systemd や OS が渡す / ライブラリが読む等) は
 # scripts/settings-registry-allow.txt に理由付きで書く。
@@ -27,7 +31,7 @@ py_src="$root/apps/ai-worker"
 verbose=false
 case "${1:-}" in
   -v|--verbose) verbose=true ;;
-  -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
   "") ;;
   *) printf 'unknown argument: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -61,6 +65,13 @@ for _ in 1 2 3 4 5 6; do
   awk -v MODE=helpers -v SRCLANG=rs -v KNOWN="$tmp/helpers" -v CONSTS="$tmp/consts" -f "$scan_awk" \
     $(cat "$tmp/rust-files") >"$tmp/helpers-raw"
   grep '^H	' "$tmp/helpers-raw" | cut -f2 | sort -u >"$tmp/helpers-next"
+  # `use crate::common::env::env_opt_out as env_flag_enabled;` の別名も同じヘルパ
+  # (見落とすと AI_YTDLP_ALLOW_PRIVATE_URLS のように読み手が見えなくなる)。
+  grep -hoE '\b[a-z_][a-z0-9_]*[[:space:]]+as[[:space:]]+[a-z_][a-z0-9_]*' \
+    $(cat "$tmp/rust-files") 2>/dev/null |
+    awk 'NR == FNR { known[$1] = 1; next } ($1 in known) { print $3 }' \
+      "$tmp/helpers-next" - >>"$tmp/helpers-next"
+  sort -u -o "$tmp/helpers-next" "$tmp/helpers-next"
   cmp -s "$tmp/helpers" "$tmp/helpers-next" && break
   mv "$tmp/helpers-next" "$tmp/helpers"
 done
@@ -105,10 +116,16 @@ fi
 # ------------------------------------------------------------ 5. 許可リスト
 : >"$tmp/allow-names"
 : >"$tmp/allow-dynamic"
+: >"$tmp/allow-doc-stale"
+: >"$tmp/allow-setup-time"
+: >"$tmp/allow-env-exempt"
 if [[ -f "$allow_file" ]]; then
-  sed 's/#.*//' "$allow_file" | awk 'NF { print $1 "\t" $2 }' >"$tmp/allow-raw"
+  sed 's/#.*//' "$allow_file" | awk 'NF { print $1 "\t" $2 "\t" $3 }' >"$tmp/allow-raw"
   awk -F'\t' '$1 == "@dynamic" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-dynamic"
-  awk -F'\t' '$1 != "@dynamic" { print $1 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-names"
+  awk -F'\t' '$1 == "@doc-stale" { print $2 "\t" $3 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-doc-stale"
+  awk -F'\t' '$1 == "@setup-time" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-setup-time"
+  awk -F'\t' '$1 == "@env-exempt" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-env-exempt"
+  awk -F'\t' '$1 !~ /^@/ { print $1 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-names"
 fi
 
 # ------------------------------------------------------------------ 6. 突き合わせ
@@ -143,6 +160,57 @@ while IFS= read -r loc; do
   grep -qx -- "${loc%:*}" "$tmp/allow-dynamic" 2>/dev/null && continue
   printf '%s\n' "$loc" >>"$tmp/unresolved-unexplained"
 done <"$tmp/unresolved"
+
+# (e) 読む側の env ファイルに書かれるか (PA-295・PA-248)。Rust のバイナリ
+# (fs / rag_index_worker / whisper_service / llama-native-launcher) はどれも
+# EnvironmentFile=/etc/rag-system/backend.env で起動し、ai-worker の 3 サービスは
+# ai-worker.env で起動する。表の書き込み先に b / a が無い名前は、TOML に書いても
+# その env ファイルに載らず、コードは既定値のまま動く。
+# 書き込み先の文字のほかに、write_backend_env / write_ai_env が名前を直に書く行
+# (RAG_DATA_DIR・FS_OIDC_* など) も「書かれる」に数える。
+env_writer_literals() {
+  sed -n "/^$1() {/,/^}/p" "$setup_sh" |
+    grep -oE "(printf '|^)[A-Z][A-Z0-9_]*=" | sed "s/^printf '//; s/=\$//"
+}
+{
+  awk -F'\t' '$2 ~ /b/ { print $1 }' "$tmp/table-rows"
+  env_writer_literals write_backend_env
+} | sort -u >"$tmp/written-backend"
+{
+  awk -F'\t' '$2 ~ /a/ { print $1 }' "$tmp/table-rows"
+  env_writer_literals write_ai_env
+} | sort -u >"$tmp/written-ai"
+# セットアップ中にコンテナの環境で走るスクリプト (@setup-time) はサービスではないので
+# env ファイルとは突き合わせない。わざと env ファイルに書かない読み手は @env-exempt。
+cut -f1 "$tmp/read-rust" | sort -u | comm -23 - "$tmp/written-backend" |
+  comm -23 - "$tmp/allow-names" | comm -23 - "$tmp/allow-env-exempt" >"$tmp/unwritten-rust"
+awk -F'\t' 'NR == FNR { setup[$1] = 1; next } { file = $2; sub(/:[0-9]+$/, "", file) } !(file in setup) { print $1 }' \
+  "$tmp/allow-setup-time" "$tmp/read-py" | sort -u | comm -23 - "$tmp/written-ai" |
+  comm -23 - "$tmp/allow-names" | comm -23 - "$tmp/allow-env-exempt" >"$tmp/unwritten-py"
+
+# (f) 利用者向けの文書が案内する設定名 (PA-299 の型)。表の名前と同じ接頭辞
+# (FS_ / AI_ / PHOTO_ ...) を持つ大文字の語を拾い、表にも許可リストにも無ければ
+# 実装に無い設定を案内している。直すまでの既知のものは許可リストの
+# "@doc-stale <文書> <名前>" に書く (文書から消えたら行も消すよう (f) が促す)。
+doc_files=("$root/README.md" "$root/rag-deploy.toml.example")
+for f in "$root"/docs/*.md; do
+  [[ -f "$f" ]] && doc_files+=("$f")
+done
+cut -d_ -f1 "$tmp/table-names" | sort -u | paste -sd'|' >"$tmp/table-prefixes"
+: >"$tmp/doc-names"
+for f in "${doc_files[@]}"; do
+  [[ -f "$f" ]] || continue
+  grep -oE '\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b' "$f" |
+    grep -E "^($(cat "$tmp/table-prefixes"))_" | sort -u |
+    awk -v file="${f#"$root"/}" '{ print file "\t" $0 }' >>"$tmp/doc-names"
+done
+sort -u -o "$tmp/doc-names" "$tmp/doc-names"
+cat "$tmp/table-names" "$tmp/allow-names" | sort -u >"$tmp/known-names"
+awk -F'\t' 'NR == FNR { known[$1] = 1; next } !($2 in known)' \
+  "$tmp/known-names" "$tmp/doc-names" >"$tmp/doc-unknown-all"
+comm -23 "$tmp/doc-unknown-all" "$tmp/allow-doc-stale" >"$tmp/doc-unknown"
+comm -13 "$tmp/doc-unknown-all" "$tmp/allow-doc-stale" >"$tmp/doc-stale-fixed"
+comm -12 "$tmp/doc-unknown-all" "$tmp/allow-doc-stale" >"$tmp/doc-stale-known"
 
 # ---------------------------------------------------------------------- 出力
 rc=0
@@ -195,6 +263,42 @@ if [[ -s "$tmp/unresolved-unexplained" ]]; then
 else
   printf 'OK (c) 静的に解決できない呼び出し %s 件はすべて @dynamic で説明済み\n' \
     "$(wc -l <"$tmp/unresolved")"
+fi
+
+if [[ -s "$tmp/unwritten-rust" || -s "$tmp/unwritten-py" ]]; then
+  rc=1
+  printf '\nNG (e) コードが読むのに、そのプロセスの env ファイルに書かれない: %s 件\n' \
+    "$(( $(wc -l <"$tmp/unwritten-rust") + $(wc -l <"$tmp/unwritten-py") ))"
+  while IFS= read -r name; do
+    printf '   %-40s Rust (backend.env に無い: 書き込み先に b を足す) %s\n' "$name" \
+      "$(grep -h "^${name}	" "$tmp/read-rust" | cut -f2 | head -2 | tr '\n' ' ')"
+  done <"$tmp/unwritten-rust"
+  while IFS= read -r name; do
+    printf '   %-40s Python (ai-worker.env に無い: 書き込み先に a を足す) %s\n' "$name" \
+      "$(grep -h "^${name}	" "$tmp/read-py" | cut -f2 | head -2 | tr '\n' ' ')"
+  done <"$tmp/unwritten-py"
+else
+  printf 'OK (e) Rust が読む名前は backend.env に、ai-worker が読む名前は ai-worker.env に書かれる\n'
+fi
+
+if [[ -s "$tmp/doc-unknown" ]]; then
+  rc=1
+  printf '\nNG (f) 文書が、表にも実装にも無い設定名を案内している: %s 件\n' \
+    "$(wc -l <"$tmp/doc-unknown")"
+  awk -F'\t' '{ printf "   %-40s %s\n", $2, $1 }' "$tmp/doc-unknown"
+else
+  printf 'OK (f) 文書が案内する設定名はすべて表か許可リストにある'
+  if [[ -s "$tmp/doc-stale-known" ]]; then
+    printf ' (直す予定の既知 %s 件は @doc-stale)' "$(wc -l <"$tmp/doc-stale-known")"
+  fi
+  printf '\n'
+fi
+
+if [[ -s "$tmp/doc-stale-fixed" ]]; then
+  rc=1
+  printf '\nNG (f) 許可リストの @doc-stale が指す名前は、もう文書に無い (行を消す): %s 件\n' \
+    "$(wc -l <"$tmp/doc-stale-fixed")"
+  awk -F'\t' '{ printf "   %-40s %s\n", $2, $1 }' "$tmp/doc-stale-fixed"
 fi
 
 if [[ -s "$tmp/allow-in-table" ]]; then

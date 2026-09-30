@@ -17,7 +17,7 @@
 ## LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
 #LXD_CONTAINER_NAME = "(自動導出)"
 
-## アプリの公開URL (ブラウザがアクセスするURL)
+## アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う)
 #APP_PUBLIC_URL = "http://100.89.33.65:28080"
 
 ## Authentik (認証基盤) の公開URL
@@ -122,7 +122,7 @@
 ## OIDC クライアントID
 #OIDC_CLIENT_ID = "rag-system"
 
-## 管理者権限を与える Authentik グループ
+## セットアップが Authentik に作る管理者グループ (FS_OIDC_ADMIN_ROLES の既定もこれ)
 #OIDC_ADMIN_GROUP = "RAG-Admin"
 
 ## 一般ユーザーの Authentik グループ
@@ -155,7 +155,7 @@
 ## LDAP バインドモード
 #AUTHENTIK_LDAP_BIND_MODE = "direct"
 
-## バックエンド API のポート (コンテナ内)
+## バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 #FS_API_PORT = "3000"
 
 ## バックエンド API のバインドアドレス
@@ -317,8 +317,8 @@
 ## UI の既定言語
 #FS_DEFAULT_LANGUAGE = "ja"
 
-## 管理者とみなす OIDC ロール (カンマ区切り)
-#FS_OIDC_ADMIN_ROLES = "RAG-Admin"
+## 管理者とみなす OIDC ロール (カンマ区切り。既定は OIDC_ADMIN_GROUP。片方だけ変えると管理者が誰もいなくなるので、別名にするときは両方を書く)
+#FS_OIDC_ADMIN_ROLES = "$OIDC_ADMIN_GROUP"
 
 ## CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
 #FS_CORS_ALLOWED_ORIGINS = ""
@@ -767,8 +767,8 @@
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""
 
-## AIワーカーから見たバックエンド内部API
-#INTERNAL_BACKEND_API_URL = "http://127.0.0.1:3000/api/v1/internal"
+## インデックスワーカーと AI ワーカーから見たバックエンド内部API
+#INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/internal"
 
 ## OCRサービスのURL (リモートノード可)
 #YOMITOKU_SERVICE_URL = "http://127.0.0.1:8601"

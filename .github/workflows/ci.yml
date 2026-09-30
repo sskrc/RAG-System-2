@@ -4,7 +4,8 @@
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
 # - audit   : cargo audit / pnpm audit --prod (remaining.md 17 の既知脆弱性を潰すまで non-fatal)
-# - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ)
+# - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ。
+#             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)
 # cargo fmt --check は現状クリーンでないため載せていない。
 name: CI
 

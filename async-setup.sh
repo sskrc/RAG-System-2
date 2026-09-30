@@ -160,7 +160,7 @@ settings_table() {
 DEV_MODE|c|!code|--dev フラグで設定される (直接編集しない)
 CONTAINER_TIMEZONE|c||コンテナのタイムゾーン (未設定=UTC、devブートストラップはAsia/Tokyo)
 LXD_CONTAINER_NAME|h|!code|LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
-APP_PUBLIC_URL|c|http://100.89.33.65:28080|アプリの公開URL (ブラウザがアクセスするURL)
+APP_PUBLIC_URL|cb|http://100.89.33.65:28080|アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う)
 AUTHENTIK_PUBLIC_URL|c|http://100.89.33.65:29000|Authentik (認証基盤) の公開URL
 FS_INSTANCE_NAME|cb|!code|UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
 LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ
@@ -195,7 +195,7 @@ AUTHENTIK_BOOTSTRAP_USERNAME|c|akadmin|Authentik 初期管理者ユーザー名
 AUTHENTIK_BOOTSTRAP_EMAIL|c|admin@example.com|Authentik 初期管理者メール
 OIDC_APP_NAME|c|RAG System|Authentik に作る OIDC アプリ名
 OIDC_CLIENT_ID|c|rag-system|OIDC クライアントID
-OIDC_ADMIN_GROUP|c|RAG-Admin|管理者権限を与える Authentik グループ
+OIDC_ADMIN_GROUP|c|RAG-Admin|セットアップが Authentik に作る管理者グループ (FS_OIDC_ADMIN_ROLES の既定もこれ)
 OIDC_USER_GROUP|c|RAG-User|一般ユーザーの Authentik グループ
 AUTHENTIK_LDAP_PROVIDER_NAME|c|RAG LDAP Provider|LDAP プロバイダ表示名
 AUTHENTIK_LDAP_APP_NAME|c|RAG LDAP|LDAP アプリ表示名
@@ -206,7 +206,7 @@ AUTHENTIK_LDAP_GID_START|c|10000|LDAP が払い出す GID の開始値
 AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
 AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
-FS_API_PORT|cb|3000|バックエンド API のポート (コンテナ内)
+FS_API_PORT|cba|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 FS_API_BIND_HOST|cb|127.0.0.1|バックエンド API のバインドアドレス
 FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイント
 FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
@@ -260,7 +260,7 @@ FS_ALLOW_PUBLISHING|cb|true|外部公開リンクを許可するか
 FS_SMB_ENABLED|cb|false|SMB (Samba) 共有を有効にするか
 FS_SMB_SHARE_NAME|cb|rag|SMB 共有名
 FS_DEFAULT_LANGUAGE|cb|ja|UI の既定言語
-FS_OIDC_ADMIN_ROLES|cb|RAG-Admin|管理者とみなす OIDC ロール (カンマ区切り)
+FS_OIDC_ADMIN_ROLES|cb|$OIDC_ADMIN_GROUP|管理者とみなす OIDC ロール (カンマ区切り。既定は OIDC_ADMIN_GROUP。片方だけ変えると管理者が誰もいなくなるので、別名にするときは両方を書く)
 FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
 FS_PHYSICAL_STORAGE_ACL_BYPASS|cb|false|物理ストレージ inode の ACL 判定を丸ごとバイパスする (単一テナント/共有バックエンド向け。true にすると利用者間のアクセス制御が効かなくなる)
 FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
@@ -310,7 +310,7 @@ AI_IMAGE_UPSCALE_MAX_WORKERS|cb|1|アップスケールの並列数
 LLAMA_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
 LLAMA_CPP_BACKEND|cb|auto|llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 AI_EMBEDDING_NATIVE_BIN|cb||llama-embedding バイナリの明示パス (空=自動探索)
-LLAMA_CPP_LIBRARY_PATH|c||llama.cpp 共有ライブラリの明示パス (空=自動)
+LLAMA_CPP_LIBRARY_PATH|cb||llama.cpp 共有ライブラリの明示パス (空=自動)
 LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバインドアドレス
 LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|6900|埋め込みサーバのポート
 LLAMA_CPP_EMBEDDING_SERVER_URL|cb|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
@@ -327,8 +327,8 @@ AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
 AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
 AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
-AI_VECTOR_SIZE|ca|1024|埋め込みベクトルの次元数
-AI_YTDLP_ALLOW_PRIVATE_URLS|ca|false|yt-dlp でプライベートURLを許可するか
+AI_VECTOR_SIZE|cb|1024|埋め込みベクトルの次元数
+AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか
 AI_CHAT_TRACE_ENABLED|cba|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
 AI_CHAT_TRACE_LOG_PATH|cba|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
 AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか
@@ -386,11 +386,11 @@ PHOTO_SEARCH_CLIP_MIN_SCORE|cb|0.06|写真検索で画像ベクトルの「当�
 PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO|cb|1.5|写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす)
 PHOTO_SEARCH_TEXT_MIN_SCORE|cb|0.52|写真検索でキャプション/OCR の「当たり」とみなす最小コサイン
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
-PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
+PHOTO_VIDEO_MAX_FRAMES|cb|3|動画から解析する最大フレーム数
 PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
 AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか
 AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
-AI_INDEX_MAX_UNITS_PER_FILE|ca|2|1ファイルあたりの最大インデックスユニット数
+AI_INDEX_MAX_UNITS_PER_FILE|cb|2|1ファイルあたりの最大インデックスユニット数
 AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピクセル数
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
 AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cb|12|1本の動画でビジョンモデルに説明させる最大フレーム数
@@ -410,7 +410,7 @@ OPENAI_CHAT_MODEL|cb||旧: AI_ENDPOINTS の LLM 行に model が無いときだ�
 OPENAI_VISION_MODEL|cb||旧: 同上 (RAG index の行)
 OPENAI_TEMPERATURE|cb|0.2|旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
 OPENAI_API_KEY|cb||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
-INTERNAL_BACKEND_API_URL|ca|http://127.0.0.1:3000/api/v1/internal|AIワーカーから見たバックエンド内部API
+INTERNAL_BACKEND_API_URL|cba|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
 YOMITOKU_SERVICE_URL|cb|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)
 FACE_SERVICE_URL|cb|http://127.0.0.1:8602|顔認識サービスのURL (リモートノード可)
 CLIP_SERVICE_URL|cb|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
