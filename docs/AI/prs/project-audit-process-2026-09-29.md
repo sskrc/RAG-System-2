@@ -180,3 +180,20 @@ dev の `FS_UPLOAD_TEMP_DIR` の既定は `/tmp/rag-system-uploads` で、`/tmp`
 
 - `cargo test --lib` 675 件 (足したもの 2 件: アップロードの一時ファイルは移され、ふつうの import はコピーして元を残す / durable_move は同じ FS では rename、`/dev/shm` から (別の FS) はコピーして元を残す)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 起動と既存の画面の読み込みは変わらない。アップロードは共有 dev に書くことになるので、実機では呼んでいない。
+
+## PA-102 (medium)・PA-116 (low): 画像の高解像度化とネイティブバイナリの解決が async のスレッドをふさぐ (2026-09-30)
+
+- PA-102: `run_job` は tokio のタスクの中で、入力のデコード (失敗すると `magick` を同期で起動)・RGBA / RGB への変換・PNG の保存と、出力の読み込み・アルファの Lanczos3 での拡大・2 回目の PNG の保存を、spawn_blocking 無しで行っていた。大きな画像では数秒ぶん、tokio のワーカーを 1 本ふさいだ。
+- PA-116: ネイティブバイナリ (whisper-cli・llama-server・llama-embedding) の解決は、呼ばれるたびに `nvidia-smi -L` (dev で 34 ms)・`ldconfig -p` (1 回 4 ms)・`rocminfo` とバイナリの木の走査を同期で走らせていた。AI の状態の表示・チャット・索引がリクエストごとに呼んでいた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 入力の正規化を `prepare_upscale_input` (デコード、アルファを取り分け、モデルに渡す RGB の PNG を書く)、出力の仕上げを `finish_upscale_output` (読み込み、アルファを出力の大きさに合わせて戻し、保存) にし、どちらも spawn_blocking で走らせる。読めない入力 (利用者のファイル) と書けない出力 (こちらの失敗) は今までどおり分けて扱う。起動時のベンチマークも同じ 2 つを使う | `workers/image_upscale_worker.rs` |
+| 解決の結果を (種類, CPU 限定か) ごとにプロセスの間キャッシュする。API の起動時に spawn_blocking で 3 種類とも解決しておく (`warm_resolution_cache`)。テストは環境変数を変えて解決し直すので、テスト用の `with_env` がキャッシュを消す | `common/native_binaries.rs`、`api/mod.rs` |
+
+`magick` を時間制限つきのランナーで動かすのは段 11 のまま。
+
+### 確認
+
+- `cargo test --lib` 677 件 (足したもの 2 件: 透過のある画像を通すと、モデルに渡すのは RGB で、出力には元のアルファが大きさを合わせて戻る / 解決は 2 回目にキャッシュから返り、見つけたファイルを消した後も同じ答え)。clippy 0 件。
+- dev の実機 (release ビルドを入れて再起動): `GET /api/fs/ai/status` は 18 ms (起動直後) のあと 7 ms。高解像度化は共有 dev に書くことになるので、実機では走らせていない。

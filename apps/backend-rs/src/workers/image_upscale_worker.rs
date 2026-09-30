@@ -308,6 +308,56 @@ fn load_input_image(source_path: &Path) -> Result<DynamicImage, String> {
         .ok_or_else(|| format!("Failed to decode source image: {}", source_path.display()))
 }
 
+/// Why [`prepare_upscale_input`] failed: an unreadable source is the user's
+/// file (logged as such); a failed write is ours.
+enum PrepareError {
+    Decode(String),
+    Write(String),
+}
+
+/// Decode the source, set its alpha aside and write the RGB PNG the model
+/// reads. Blocking — a large image is seconds of CPU and the decoder may
+/// fall back to `magick` — so the job runs it with spawn_blocking; on the
+/// async threads it held a tokio worker for all of that (PA-102).
+fn prepare_upscale_input(source_path: &Path, input_path: &Path) -> Result<Option<GrayImage>, PrepareError> {
+    let source_image = load_input_image(source_path).map_err(PrepareError::Decode)?;
+    let has_alpha = source_image.color().has_alpha();
+    let source_rgba = source_image.to_rgba8();
+    let alpha_channel = has_alpha.then(|| extract_alpha_channel(&source_rgba));
+    let source_rgb = DynamicImage::ImageRgba8(source_rgba).to_rgb8();
+    DynamicImage::ImageRgb8(source_rgb)
+        .save_with_format(input_path, ImageFormat::Png)
+        .map_err(|error| PrepareError::Write(format!("Failed to write normalized input image: {}", error)))?;
+    Ok(alpha_channel)
+}
+
+/// Put the source's alpha back on the model's output (resized to it) and
+/// save it over itself. Blocking, like [`prepare_upscale_input`].
+fn finish_upscale_output(output_path: &Path, alpha_channel: Option<GrayImage>) -> Result<(), String> {
+    let mut output_image = image::open(output_path)
+        .map_err(|error| format!("Failed to read upscale output: {}", error))?;
+    if let Some(alpha) = alpha_channel {
+        let alpha = image::imageops::resize(
+            &alpha,
+            output_image.width(),
+            output_image.height(),
+            FilterType::Lanczos3,
+        );
+        let mut rgba = output_image.to_rgba8();
+        for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
+            pixel[3] = alpha_pixel[0];
+        }
+        output_image = DynamicImage::ImageRgba8(rgba);
+    }
+    output_image
+        .save_with_format(output_path, ImageFormat::Png)
+        .map_err(|error| format!("Failed to save upscale output: {}", error))
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|error| error.to_string())
+}
+
 fn should_retry_with_smaller_tile(error: &str) -> bool {
     let lowered = error.to_ascii_lowercase();
     lowered.contains("out of memory")
@@ -636,9 +686,21 @@ impl ImageUpscaleManager {
             return;
         }
 
-        let source_image = match load_input_image(&params.source_path) {
-            Ok(image) => image,
-            Err(error) => {
+        let job_dir = params
+            .target_path
+            .parent()
+            .map(|path| path.to_path_buf())
+            .unwrap_or_else(|| std::env::temp_dir().join("rag_image_upscales"));
+        let input_path = job_dir.join("input.png");
+        let prepared = {
+            let (source, input) = (params.source_path.clone(), input_path.clone());
+            blocking(move || prepare_upscale_input(&source, &input))
+                .await
+                .unwrap_or_else(|error| Err(PrepareError::Write(error)))
+        };
+        let alpha_channel = match prepared {
+            Ok(alpha_channel) => alpha_channel,
+            Err(PrepareError::Decode(error)) => {
                 let _ = update_job_snapshot(&jobs, &job_id, |job| {
                     job.status = ImageUpscaleJobStatus::Failed(error.clone());
                     job.progress = 100.0;
@@ -657,34 +719,16 @@ impl ImageUpscaleManager {
                 );
                 return;
             }
+            Err(PrepareError::Write(error)) => {
+                let _ = update_job_snapshot(&jobs, &job_id, |job| {
+                    job.status = ImageUpscaleJobStatus::Failed(error.clone());
+                    job.progress = 100.0;
+                    job.stage = Some("failed".to_string());
+                    job.stage_detail = Some(error.clone());
+                });
+                return;
+            }
         };
-
-        let has_alpha = source_image.color().has_alpha();
-        let source_rgba = source_image.to_rgba8();
-        let alpha_channel = if has_alpha {
-            Some(extract_alpha_channel(&source_rgba))
-        } else {
-            None
-        };
-        let source_rgb = DynamicImage::ImageRgba8(source_rgba).to_rgb8();
-        let job_dir = params
-            .target_path
-            .parent()
-            .map(|path| path.to_path_buf())
-            .unwrap_or_else(|| std::env::temp_dir().join("rag_image_upscales"));
-        let input_path = job_dir.join("input.png");
-        if let Err(error) =
-            DynamicImage::ImageRgb8(source_rgb).save_with_format(&input_path, ImageFormat::Png)
-        {
-            let error = format!("Failed to write normalized input image: {}", error);
-            let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                job.status = ImageUpscaleJobStatus::Failed(error.clone());
-                job.progress = 100.0;
-                job.stage = Some("failed".to_string());
-                job.stage_detail = Some(error.clone());
-            });
-            return;
-        }
 
         let model_spec = match image_upscale_model_spec(&params.model_id) {
             Some(spec) => spec,
@@ -902,45 +946,19 @@ impl ImageUpscaleManager {
             return;
         }
 
-        let mut output_image = match image::open(&params.target_path) {
-            Ok(image) => image,
-            Err(error) => {
-                let message = format!("Failed to read upscale output: {}", error);
-                let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                    job.status = ImageUpscaleJobStatus::Failed(message.clone());
-                    job.progress = 100.0;
-                    job.stage = Some("failed".to_string());
-                    job.stage_detail = Some(message.clone());
-                });
-                return;
-            }
-        };
-
-        let maybe_alpha = alpha_channel.map(|alpha| {
-            image::imageops::resize(
-                &alpha,
-                output_image.width(),
-                output_image.height(),
-                FilterType::Lanczos3,
-            )
-        });
-
-        if let Some(alpha) = maybe_alpha {
-            let mut rgba = output_image.to_rgba8();
-            for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
-                pixel[3] = alpha_pixel[0];
-            }
-            output_image = DynamicImage::ImageRgba8(rgba);
-        }
-
         let _ = update_job_snapshot(&jobs, &job_id, |job| {
             job.progress = 96.0;
             job.stage = Some("saving output".to_string());
             job.stage_detail = Some(Path::new(&params.output_filename).display().to_string());
         });
 
-        if let Err(error) = output_image.save_with_format(&params.target_path, ImageFormat::Png) {
-            let message = format!("Failed to save upscale output: {}", error);
+        let finished = {
+            let target = params.target_path.clone();
+            blocking(move || finish_upscale_output(&target, alpha_channel))
+                .await
+                .unwrap_or_else(Err)
+        };
+        if let Err(message) = finished {
             let _ = update_job_snapshot(&jobs, &job_id, |job| {
                 job.status = ImageUpscaleJobStatus::Failed(message.clone());
                 job.progress = 100.0;
@@ -1348,18 +1366,14 @@ pub async fn benchmark_image_upscale(
     let input_path = workspace.join("input.png");
     let output_path = workspace.join("output.png");
 
-    let source_image = load_input_image(source_path)?;
-    let has_alpha = source_image.color().has_alpha();
-    let source_rgba = source_image.to_rgba8();
-    let alpha_channel = if has_alpha {
-        Some(extract_alpha_channel(&source_rgba))
-    } else {
-        None
+    let alpha_channel = {
+        let (source, input) = (source_path.to_path_buf(), input_path.clone());
+        blocking(move || prepare_upscale_input(&source, &input))
+            .await?
+            .map_err(|error| match error {
+                PrepareError::Decode(message) | PrepareError::Write(message) => message,
+            })?
     };
-    let source_rgb = DynamicImage::ImageRgba8(source_rgba).to_rgb8();
-    DynamicImage::ImageRgb8(source_rgb)
-        .save_with_format(&input_path, ImageFormat::Png)
-        .map_err(|error| format!("Failed to write normalized input image: {}", error))?;
 
     let tile_sizes = if config.tile_sizes.is_empty() {
         vec![128, 96, 64]
@@ -1443,31 +1457,15 @@ pub async fn benchmark_image_upscale(
         return Err(message);
     }
 
-    let mut output_image = match image::open(&output_path) {
-        Ok(image) => image,
-        Err(error) => {
-            let _ = fs::remove_dir_all(&workspace).await;
-            return Err(format!("Failed to read upscale output: {}", error));
-        }
+    let finished = {
+        let output = output_path.clone();
+        blocking(move || finish_upscale_output(&output, alpha_channel))
+            .await
+            .unwrap_or_else(Err)
     };
-
-    if let Some(alpha) = alpha_channel {
-        let alpha = image::imageops::resize(
-            &alpha,
-            output_image.width(),
-            output_image.height(),
-            FilterType::Lanczos3,
-        );
-        let mut rgba = output_image.to_rgba8();
-        for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
-            pixel[3] = alpha_pixel[0];
-        }
-        output_image = DynamicImage::ImageRgba8(rgba);
-    }
-
-    if let Err(error) = output_image.save_with_format(&output_path, ImageFormat::Png) {
+    if let Err(error) = finished {
         let _ = fs::remove_dir_all(&workspace).await;
-        return Err(format!("Failed to save upscale output: {}", error));
+        return Err(error);
     }
 
     let duration_ms = started.elapsed().as_millis() as u64;
@@ -1482,4 +1480,44 @@ pub async fn benchmark_image_upscale(
         backend: Some(device_mode_label(completed_device).to_string()),
         binary: Some(config.binary.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-102: the blocking halves around the model keep what they did in
+    /// the job — the model gets RGB, and the output gets the source's alpha
+    /// back at its own size.
+    #[test]
+    fn transparency_survives_the_round_trip_through_the_model() {
+        let dir = std::env::temp_dir().join(format!("rag-upscale-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.png");
+        let mut image = image::RgbaImage::new(4, 4);
+        for (x, _, pixel) in image.enumerate_pixels_mut() {
+            *pixel = image::Rgba([200, 10, 10, if x < 2 { 0 } else { 255 }]);
+        }
+        image.save(&source).unwrap();
+
+        let input = dir.join("input.png");
+        let alpha = match prepare_upscale_input(&source, &input) {
+            Ok(alpha) => alpha,
+            Err(PrepareError::Decode(e) | PrepareError::Write(e)) => panic!("{e}"),
+        };
+        assert!(alpha.is_some());
+        assert!(!image::open(&input).unwrap().color().has_alpha(), "the model reads RGB");
+
+        // Stand in for the model: a 2x RGB output.
+        let output = dir.join("output.png");
+        image::imageops::resize(&image::open(&input).unwrap().to_rgb8(), 8, 8, FilterType::Nearest)
+            .save(&output)
+            .unwrap();
+        finish_upscale_output(&output, alpha).unwrap();
+        let finished = image::open(&output).unwrap().to_rgba8();
+        assert_eq!(finished.dimensions(), (8, 8));
+        assert!(finished.get_pixel(0, 0)[3] < 64, "transparent side stays transparent");
+        assert!(finished.get_pixel(7, 0)[3] > 192);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

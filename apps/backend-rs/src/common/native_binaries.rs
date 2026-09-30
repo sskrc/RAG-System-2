@@ -48,7 +48,7 @@ const LLAMA_CPU_DIR: &str = "llama.cpp/b10087/cpu-arm64";
 #[cfg(not(target_arch = "aarch64"))]
 const LLAMA_CPU_DIR: &str = "llama.cpp/b10087/cpu";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NativeBinaryKind {
     WhisperCli,
     LlamaServer,
@@ -917,11 +917,54 @@ pub fn probe_selection(kind: NativeBinaryKind, selection: &NativeBinarySelection
     result
 }
 
+/// Resolved candidate lists, per binary and CPU-only flag. Resolving runs
+/// `nvidia-smi` / `rocminfo` / `ldconfig` and walks the binary tree, and the
+/// status page, the chat and the index asked on every request, synchronously
+/// on the async threads (PA-116). What is installed does not change while
+/// the process runs.
+type ResolutionCache = Mutex<HashMap<(NativeBinaryKind, bool), Vec<NativeBinarySelection>>>;
+
+fn resolution_cache() -> &'static ResolutionCache {
+    static CACHE: OnceLock<ResolutionCache> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Resolve every binary now, so the first request does not pay for it.
+/// Blocking: call it from a blocking thread at startup.
+pub fn warm_resolution_cache() {
+    let _ = resolve_whisper_candidates();
+    let _ = resolve_llama_candidates();
+    let _ = resolve_llama_embedding_candidates();
+}
+
+#[cfg(test)]
+fn clear_resolution_cache() {
+    if let Ok(mut cache) = resolution_cache().lock() {
+        cache.clear();
+    }
+}
+
 /// All existing candidate binaries in fallback order
 /// (CUDA/HIP/OpenVINO -> Vulkan -> CPU). The first candidate that passes the
 /// startup probe is moved to the front so callers can use the list for
-/// runtime fallback while starting from the verified binary.
+/// runtime fallback while starting from the verified binary. Cached.
 fn resolve_component_candidates(
+    kind: NativeBinaryKind,
+    force_cpu: bool,
+) -> Vec<NativeBinarySelection> {
+    if let Ok(cache) = resolution_cache().lock() {
+        if let Some(resolved) = cache.get(&(kind, force_cpu)) {
+            return resolved.clone();
+        }
+    }
+    let resolved = resolve_component_candidates_uncached(kind, force_cpu);
+    if let Ok(mut cache) = resolution_cache().lock() {
+        cache.insert((kind, force_cpu), resolved.clone());
+    }
+    resolved
+}
+
+fn resolve_component_candidates_uncached(
     kind: NativeBinaryKind,
     force_cpu: bool,
 ) -> Vec<NativeBinarySelection> {
@@ -1043,6 +1086,9 @@ mod tests {
         F: FnOnce() -> T,
     {
         let _guard = TEST_GUARD.lock().expect("test mutex poisoned");
+        // Resolution is cached for the process; each test resolves afresh
+        // under its own environment.
+        clear_resolution_cache();
         let mut previous = Vec::with_capacity(vars.len());
 
         for (key, value) in vars {
@@ -1051,6 +1097,7 @@ mod tests {
         }
 
         let result = f();
+        clear_resolution_cache();
 
         for (key, old_value) in previous.into_iter().rev() {
             crate::common::env::set_for_test(&key, old_value.as_deref());
@@ -1067,6 +1114,37 @@ mod tests {
         let mut permissions = fs::metadata(path).expect("metadata").permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(path, permissions).expect("set executable bit");
+    }
+
+    /// PA-116: a second resolution is the cached answer, even after what it
+    /// found on disk is gone.
+    #[test]
+    fn a_resolution_is_cached_for_the_process() {
+        let temp_root = std::env::temp_dir().join(format!("rag-native-{}", Uuid::new_v4()));
+        let llama_root = temp_root.join("llama.cpp/cuda13.2");
+        let executable = llama_root.join("bin/llama-embedding");
+        make_executable(&executable);
+        let empty_root = temp_root.join("empty-root");
+        fs::create_dir_all(&empty_root).expect("create empty root");
+        let llama_root_string = llama_root.to_string_lossy().to_string();
+        let empty_root_string = empty_root.to_string_lossy().to_string();
+        with_env(
+            &[
+                ("RAG_NATIVE_PROBE", Some("0")),
+                ("LLAMA_CPP_BIN", Some(llama_root_string.as_str())),
+                ("RAG_NATIVE_BINARY_ROOT", Some(empty_root_string.as_str())),
+                ("LLAMA_CPP_BACKEND", None),
+                ("RAG_NATIVE_BACKEND", None),
+                ("AI_EMBEDDING_NATIVE_BIN", None),
+            ],
+            || {
+                let first = resolve_llama_embedding_binary().expect("selection");
+                assert_eq!(first.executable_path, executable);
+                fs::remove_dir_all(&temp_root).unwrap();
+                let second = resolve_llama_embedding_binary().expect("cached selection");
+                assert_eq!(second.executable_path, executable);
+            },
+        );
     }
 
     #[test]

@@ -332,6 +332,9 @@ pub async fn start_api_server(
 
     // Abandoned chunked-upload sessions would otherwise accumulate forever.
     tokio::spawn(upload::run_upload_temp_cleanup());
+    // The status page, the chat and the index ask which native binaries to
+    // run; the first answer probes the hardware, so it is paid here (PA-116).
+    tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache);
 
     let app = build_router(state);
 
