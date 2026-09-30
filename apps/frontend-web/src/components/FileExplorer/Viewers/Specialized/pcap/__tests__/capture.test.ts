@@ -138,6 +138,23 @@ describe('pcapng', () => {
         expect(cap.truncated).toBe('cut');
     });
 
+    it('keeps the packets before a block too short for its fields (PA-264)', () => {
+        // A 12-byte block is only the header and the trailing length. Reading an
+        // EPB's or IDB's fixed fields from it ran past the end of the file (a
+        // RangeError that lost the whole capture), or, mid-file, into the next block.
+        const w = ngWriters(false);
+        const stub = (type: number) => cat(w.w32(type), w.w32(12), w.w32(12));
+        const good = cat(shb(false), idb(false, 1), epb(false, 0, 0, 1, dnsFrame()), epb(false, 0, 0, 2, dnsFrame()));
+        for (const type of [6, 1, 3, 2]) {
+            const atEnd = parseCapture(cat(good, stub(type)));
+            expect(atEnd.count).toBe(2);
+            expect(atEnd.truncated).toBe('cut');
+            const midFile = parseCapture(cat(good, stub(type), epb(false, 0, 0, 3, dnsFrame())));
+            expect(midFile.count).toBe(2);
+            expect(midFile.truncated).toBe('cut');
+        }
+    });
+
     it('option padding is respected', () => {
         const w = ngWriters(false);
         expect(ngOption(w, 1, ascii('abc')).length).toBe(8);

@@ -97,6 +97,10 @@ const PCAP_NS = 0xa1b23c4d;
 const PCAP_KUZ = 0xa1b2cd34;
 const NG_SHB = 0x0a0d0d0a;
 const NG_BOM = 0x1a2b3c4d;
+/** Smallest total length (header + fixed body + trailing length) of the
+ *  blocks whose fixed fields are read. A shorter one is damaged: reading its
+ *  fields would run into the next block, or past the end of the file (PA-264). */
+const NG_MIN_LEN: Record<number, number> = { [NG_SHB]: 28, 1: 20, 2: 32, 3: 16, 6: 32 };
 
 export function detectCapture(bytes: Uint8Array): CaptureFormat | null {
     if (bytes.length < 4) return null;
@@ -243,11 +247,10 @@ function parsePcapng(bytes: Uint8Array, max: number): Capture {
             type = NG_SHB;
         }
         const len = dv.getUint32(off + 4, little);
-        if (len < 12 || len % 4 !== 0 || off + len > n) { truncated = 'cut'; break; }
+        if (len < (NG_MIN_LEN[type] ?? 12) || len % 4 !== 0 || off + len > n) { truncated = 'cut'; break; }
         const body = off + 8, end = off + len - 4;
 
         if (type === NG_SHB) {
-            if (len < 28) { truncated = 'cut'; break; }
             const major = dv.getUint16(body + 4, little), minor = dv.getUint16(body + 6, little);
             const opts = readOptions(dv, little, body + 16, end);
             const sec: CaptureSection = { bigEndian: !little, version: `${major}.${minor}`, comments: [] };
