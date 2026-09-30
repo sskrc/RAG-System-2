@@ -72,3 +72,16 @@
 
 - eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` 57 件。
 - 実画面 (CDP で `/api/*` を模擬し、EventSource は偽物に差し替えて開いた数・閉じた数を数える): 検索タブで `asset_deleted` を 1 件流し、その 300 ms のまとめ待ちの間に「c」「a」「t」を打つ。EventSource は開き直されず (打つ前も後も開いた 2・閉じた 1。タイムライン → 検索のタブの切り替えで 1 回開き直すのは購読の範囲が変わるため)、まとめ待ちのイベントは捨てられずに処理された (打鍵の 3 本の検索の後に、イベントによる「cat」の読み直しが 1 本出る)。
+
+## PA-239 (medium): SSE の再取得がタイムライン・検索結果を 1 ページ目だけに置き換え、スクロールで読んだ続きと位置を捨てる
+
+`asset_deleted`・`assets_moved`・`derivatives_invalidated`・`scan_completed` (と、人物で絞っているときの `asset_changed`) を受けると `loadAssets(true)` が 1 ページ目 (200 件) だけを取り、配列を丸ごと置き換えて offset も 1 ページ目に戻した。下まで読んでいた一覧は 200 件に縮み、スクロールの位置が飛んだ。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| SSE の再取得と重複削除の後の再取得は `reload({ keepLoaded: true, silent: true })`: 読み込み済みの件数に届くまで先頭から取り、1 回で置き換える。`loading` を立てないので、一覧は答えが来るまでそのまま出ている。行は id で描き分けているので DOM はそのまま残り、スクロールの位置も残る。人物・クラスタの詳細の再取得も同じ | `components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` 57 件 (keep-loaded の読み直しが 1 回で置き換わり `loading` を立てない検査は共通部品のテスト)。
+- 実画面 (CDP で `/api/*` を模擬、SSE は偽物から流す): タイムラインを 600 枚まで読み、6 割の位置 (scrollTop 5821、見えている先頭は 1360 番) までスクロールして `assets_moved` を流すと、offset 0・200・400 の 3 本を取り直し、600 枚のまま scrollTop も見えている先頭も同じ。ずっと下の 1 枚をサーバーで消して `asset_deleted` を流すと、599 枚になってその 1 枚が消え、位置は変わらない。

@@ -137,6 +137,9 @@ type PhotoEvent =
       reason: string;
     };
 
+/** A reload for a change made elsewhere: keep the loaded rows and the scroll position (PA-239). */
+const LIVE_RELOAD = { keepLoaded: true, silent: true } as const;
+
 interface PhotoExplorerProps {
   onMenuClick?: () => void;
   apiBase?: string;
@@ -370,7 +373,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const { reload: reloadPersonAssets, setItems: setPersonAssets } = personQuery;
 
   const reloadAfterDuplicateDelete = useCallback(async () => {
-    reloadGallery();
+    reloadGallery(LIVE_RELOAD);
     await Promise.all([loadSimilarity(), loadPeopleAndClusters()]);
   }, [reloadGallery, loadSimilarity, loadPeopleAndClusters]);
 
@@ -1042,10 +1045,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
     if (needsPeople) void loadPeopleAndClusters();
     if (needsSimilarity) void loadSimilarity();
-    // While the gallery is hidden (a person is open, another tab) this marks
-    // it to be read again when it comes back.
-    if (needsAssetsReload) reloadGallery();
-    if (needsFocusedAssetsReload) reloadPersonAssets();
+    // Read back as many as are loaded and swap them in once: reading only the
+    // first page threw away what the user had scrolled through, and the
+    // scroll position with it (PA-239). While the gallery is hidden (a person
+    // is open, another tab) this marks it to be read again when it comes back.
+    if (needsAssetsReload) reloadGallery(LIVE_RELOAD);
+    if (needsFocusedAssetsReload) reloadPersonAssets(LIVE_RELOAD);
     if (needsCameraOptionsReload) void loadCameraOptions();
     if (needsSummaryReload) void loadPhotoSummary();
   });
