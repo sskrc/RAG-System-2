@@ -3114,6 +3114,84 @@ ${routes}
 EOF
 }
 
+# Caddy が公開サイト (APP_SERVICE_PORT) から中継する経路。1 行 1 経路で
+# "<パス> <行き先 backend|collabora> <本文の上限 (- は無し)>"。
+# dev は Vite が同じ中継をする (vite.config.ts の server.proxy) ので、ここにだけ
+# 抜けた経路は本番でだけ壊れる (PA-163: /api/google-drive が静的配信に落ちて 405)。
+# scripts/check-proxy-routes.sh が CI でこの表と Vite の表を突き合わせる。
+# 表の外: /share は本番だけ (frontend_handle。dev は Vite が SPA を返す)。
+CADDY_PROXY_ROUTES=(
+  "/api/fs backend -"
+  "/api/auth backend 1MB"
+  "/api/setup backend -"
+  "/api/google-drive backend 1MB"
+  "/api/v1/public backend 1MB"
+  "/api/wopi backend -"
+  "/dav backend -"
+  "/pages backend 1MB"
+  "/browser/dist/cool.html backend 1MB"
+  "/browser collabora -"
+  "/hosting collabora -"
+  "/cool collabora -"
+)
+
+# CADDY_PROXY_ROUTES の 1 行を handle ブロックにする。呼び手が app_scheme /
+# app_hostport / strip_client_auth_headers を用意する。経路ごとの違いはここの case だけ。
+caddy_proxy_handle() {
+  local path="$1" target="$2" limit="$3" body="" pre="" upstream_block
+  if [[ "$limit" != "-" ]]; then
+    body="        request_body {
+            max_size ${limit}
+        }
+"
+  fi
+  case "$path" in
+    /api/fs)
+      pre="        uri replace /api/fs /api/v1/internal
+"
+      ;;
+    /api/v1/public)
+      # 未認証の入口なので本文は小さく (PA-13)。共有へのアップロードだけは
+      # ファイルの中身なので外す (バックエンドがルートごとに上限を持つ)。
+      body="        @public_small not path /api/v1/public/shares/*/upload
+        request_body @public_small {
+            max_size ${limit}
+        }
+"
+      ;;
+  esac
+  if [[ "$target" == "collabora" ]]; then
+    # Collabora (plain HTTP on loopback; no dedicated public port). Cookies are
+    # stripped: Collabora never uses them (WOPI auth travels in access_token)
+    # and oversized cookies (e.g. Authentik sessions, shared per-host across
+    # ports) exceed coolwsd's header size limit, which makes it hang.
+    upstream_block="        reverse_proxy http://127.0.0.1:9980 {"
+    if [[ "$path" == "/cool" ]]; then
+      # coolwsd (ssl.termination=true) validates the websocket Origin against
+      # https://<Host>; normalize it so any public scheme/host works.
+      upstream_block+="
+            header_up Origin \"https://{http.request.hostport}\""
+    fi
+    upstream_block+="
+            header_up -Cookie
+        }"
+  elif [[ "$path" == "/browser/dist/cool.html" ]]; then
+    # cool.html goes through the backend so WOPISrc and data-host get
+    # rewritten for whatever host/scheme the browser is using; it reads the
+    # request's own Host, so the forwarded headers are left to Caddy.
+    upstream_block="        reverse_proxy 127.0.0.1:${FS_API_PORT} {
+${strip_client_auth_headers}
+        }"
+  else
+    upstream_block="        reverse_proxy 127.0.0.1:${FS_API_PORT} {
+            header_up X-Forwarded-Proto ${app_scheme}
+            header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
+        }"
+  fi
+  printf '    handle %s* {\n%s%s%s\n    }\n\n' "$path" "$pre" "$body" "$upstream_block"
+}
+
 write_caddyfile() {
   local gateway_block=""
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
@@ -3140,6 +3218,11 @@ write_caddyfile() {
   app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"
   auth_scheme="$(url_scheme "$AUTHENTIK_PUBLIC_URL")"
+  local proxy_handles="" route
+  for route in "${CADDY_PROXY_ROUTES[@]}"; do
+    # shellcheck disable=SC2086 # the row is "<path> <target> <limit>"
+    proxy_handles+="$(caddy_proxy_handle $route)"$'\n\n'
+  done
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF
     handle {
@@ -3148,14 +3231,8 @@ write_caddyfile() {
 EOF
 )"
   else
-    frontend_handle="$(cat <<EOF
-    handle /share* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
+    frontend_handle="$(caddy_proxy_handle /share backend -)
+$(cat <<EOF
 
     handle {
         root * /opt/rag-system/apps/frontend-web/dist
@@ -3201,114 +3278,7 @@ ${security_headers}
         respond 404
     }
 
-    handle /api/fs* {
-        uri replace /api/fs /api/v1/internal
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /api/auth* {
-        request_body {
-            max_size 1MB
-        }
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /api/setup* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /api/v1/public* {
-        # 未認証の入口なので本文は小さく (PA-13)。共有へのアップロードだけは
-        # ファイルの中身なので外す (バックエンドがルートごとに上限を持つ)。
-        @public_small not path /api/v1/public/shares/*/upload
-        request_body @public_small {
-            max_size 1MB
-        }
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /api/wopi* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /dav* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /pages* {
-        request_body {
-            max_size 1MB
-        }
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-${strip_client_auth_headers}
-        }
-    }
-
-    # Office (Collabora): cool.html goes through the backend so WOPISrc and
-    # data-host get rewritten for whatever host/scheme the browser is using.
-    # Everything else is proxied straight to Collabora (plain HTTP on
-    # loopback; no dedicated public port). Caddy's default X-Forwarded-*
-    # handling forwards the real request host.
-    # Cookies are stripped everywhere: Collabora never uses them (WOPI auth
-    # travels in access_token) and oversized cookies (e.g. Authentik sessions,
-    # shared per-host across ports) exceed coolwsd's header size limit, which
-    # makes it hang without replying.
-    handle /browser/dist/cool.html* {
-        request_body {
-            max_size 1MB
-        }
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-${strip_client_auth_headers}
-        }
-    }
-
-    handle /browser* {
-        reverse_proxy http://127.0.0.1:9980 {
-            header_up -Cookie
-        }
-    }
-
-    handle /hosting* {
-        reverse_proxy http://127.0.0.1:9980 {
-            header_up -Cookie
-        }
-    }
-
-    handle /cool* {
-        reverse_proxy http://127.0.0.1:9980 {
-            # coolwsd (ssl.termination=true) validates the websocket Origin
-            # against https://<Host>; normalize it so any public scheme/host
-            # works. Document access is still gated by the WOPI token.
-            header_up Origin "https://{http.request.hostport}"
-            header_up -Cookie
-        }
-    }
+${proxy_handles}
 
 ${frontend_handle}
 }

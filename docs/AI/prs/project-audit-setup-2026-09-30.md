@@ -87,3 +87,26 @@ setup.md は QDRANT_API_KEY を自動生成する秘密に挙げていたが、�
 - ホストで捨てる qdrant のコンテナをキー付きで起動し、`/healthz` はキー無しで 200、`/collections` はキー無しで 401・キー付きで 200 を返すことを見た (コンテナは消した)。
 - `write_support_compose` を一時ディレクトリに向けて回し、できた compose を `docker compose config` で検証した (qdrant の environment にキーが入る)。
 - 秘密の手順 (PA-166 の偽の `lxc` での試験) で、フルノードでは QDRANT_API_KEY ができてサイドカーに入り、AI ノードでは作られないことを見た。
+
+## 共通部品 (続き): Caddy の中継の経路を 1 つの表から作り、Vite の表と突き合わせる
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `CADDY_PROXY_ROUTES` (1 行 1 経路: パス・行き先 backend / collabora・本文の上限) と、その 1 行を handle ブロックにする `caddy_proxy_handle`。経路ごとの違い (/api/fs の書き換え・/api/v1/public のアップロード除外・cool.html は転送ヘッダを Caddy に任せる・/cool の Origin・Collabora は Cookie を落とす) は `caddy_proxy_handle` の case だけに置いた。手で並べていた 12 本の handle と本番の /share をこれで作る | `async-setup.sh` (コンテナ側の `write_caddyfile`) |
+| `scripts/check-proxy-routes.sh`: `CADDY_PROXY_ROUTES` と vite.config.ts の `server.proxy` のキーを突き合わせる。片方にしか無いのが正しい経路 (今は Caddy だけの /api/wopi: Collabora の WOPI 呼び出しは host.docker.internal 経由で Caddy に直に来る) はスクリプトの例外に理由付きで書く。CI の registry ジョブで回す | `scripts/check-proxy-routes.sh`、`.github/workflows/ci.yml` |
+
+## PA-163 (medium): 本番の Caddy に /api/google-drive の経路が無く、Google Drive の OAuth 接続が 405 で失敗する
+
+バックエンドは POST /api/google-drive/oauth/start と GET /api/google-drive/oauth/callback を持つが、本番の Caddy はこの経路を中継せず、最後の静的配信 (file_server) に落ちて POST が 405 になった。dev は Vite の server.proxy に経路があるので気づかなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `CADDY_PROXY_ROUTES` に `/api/google-drive backend 1MB` を足した (X-Forwarded-Proto / Host は公開 URL のもの。バックエンドは redirect_uri をこれから作る) | `async-setup.sh` |
+
+Caddyfile はセットアップが書くので、dev に効くのは次の dev のセットアップから (dev では Caddy が /api/google-drive を Vite に回し、Vite がバックエンドへ中継するので、今も動いている)。
+
+### 確認
+
+- 直す前と後の async-setup.sh で、コンテナ側のスクリプトを読み込んで `write_caddyfile` を一時ファイルに向けて回し (本番と dev の両方)、できた Caddyfile を handle ブロックの集合として比べた。違いは /api/google-drive の 1 ブロックだけ (並びとコメントの位置は変わる。Caddy は path の handle を長い順に並べ直すので、並びは意味を持たない)。
+- できた Caddyfile 2 つを rag-system-dev の caddy (2.6.2) で `caddy validate` (/root/pa-b/ の写しで。サービスには触れていない): どちらも Valid。
+- `scripts/check-proxy-routes.sh`: 今の表で OK。表から /api/google-drive を消した写しでは「Vite にだけある: /api/google-drive」で落ちる。
