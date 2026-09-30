@@ -64,7 +64,11 @@ const parseTrack = (data: Uint8Array): MidiEvent[] => {
             statusByte = runningStatus;
         } else {
             offset++;
-            runningStatus = statusByte;
+            // Only a channel message sets the running status. A meta event or
+            // sysex in between leaves it, so the notes after a tempo change
+            // that omit their status byte are still notes; they were read as
+            // meta events of type <note number> before (PA-292).
+            if (statusByte < 0xf0) runningStatus = statusByte;
         }
 
         if (statusByte === 0xff) {
@@ -202,13 +206,27 @@ export const splitPolyphony = (midiData: MidiData): MidiData => {
     return { ...midiData, tracks: newTracks };
 };
 
+const isEndOfTrack = (event: MidiEvent) => event.type === 'meta' && event.metaType === 0x2f;
+
 export const createMidiFile = (midiData: MidiData): Uint8Array => {
     const tracks: Uint8Array[] = [];
 
     midiData.tracks.forEach((track) => {
         const trackBytes: number[] = [];
         let lastTime = 0;
-        const sortedEvents = [...track].sort((a, b) => a.time - b.time);
+        // The End-of-Track the source wrote is dropped and one is written last,
+        // at its time or after the last event, whichever is later. Kept in the
+        // sort, it tied with the final note-off at the same tick and came
+        // first, so that note-off landed past the end of the track (and every
+        // split track carried two EOTs) (PA-292).
+        let endTime = 0;
+        const sortedEvents = [...track]
+            .filter((event) => {
+                if (!isEndOfTrack(event)) return true;
+                endTime = Math.max(endTime, event.time);
+                return false;
+            })
+            .sort((a, b) => a.time - b.time);
 
         sortedEvents.forEach((event) => {
             const deltaTime = event.time - lastTime;
@@ -238,7 +256,7 @@ export const createMidiFile = (midiData: MidiData): Uint8Array => {
             }
         });
 
-        trackBytes.push(0x00, 0xff, 0x2f, 0x00); // End of track
+        trackBytes.push(...writeVarLen(Math.max(0, endTime - lastTime)), 0xff, 0x2f, 0x00); // End of track
         tracks.push(new Uint8Array(trackBytes));
     });
 

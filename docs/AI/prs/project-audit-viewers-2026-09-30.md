@@ -173,3 +173,17 @@ VolumePreview はヘッダーの数を読むだけで、ボクセルは読まず
 
 - vitest `Specialized/__tests__/cubeHeader.test.ts` (2 件): 負の原子数・負の軸を含む cube を大きさで読む / 3D LUT と短すぎる本文は null。viewerColors を含むテーマのテストも通る。eslint・tsc (該当ファイル) はエラー 0 件。
 - 使われなくなった翻訳のキー (`preview.specialized.slice`・`volumeHint`・`volumeSliceView`) は、翻訳のファイルを別の作業が編集中なので残した。
+
+## PA-292 (low): MIDI のポリフォニー分割で、最後の note-off が End-of-Track の後ろに出て、メタイベントの後のランニングステータスも読み違える
+
+- 分割は、元のトラックの End-of-Track (メタ 0x2f) を音符以外のイベントとして各トラックに写し、時刻で並べてから書き出し、最後にもう 1 つ EOT を足していた。最後の note-off と EOT が同じ tick だと、安定な並べ替えで EOT が先になり、note-off がトラックの終わりの後ろに出た (EOT も 2 つ)。
+- 読み込みは、メタイベントと sysex でもランニングステータスを更新していた。テンポの変更の後にステータスを省いた note は、ノート番号を種類とするメタイベントとして読まれた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 書き出しは元の EOT を並べ替えから外し、最後に 1 つだけ、元の EOT の時刻 (最後のイベントより前ならその後) に書く | `utils/midiPolyphonySplitter.ts` |
+| ランニングステータスを更新するのはチャンネルのメッセージ (0x80〜0xEF) だけにした | 同上 |
+
+### 確認
+
+- vitest `utils/__tests__/midiPolyphonySplitter.test.ts` (3 件): 2 音が重なり、間にテンポの変更があり、note-off がランニングステータスで、EOT が最後の note-off と同じ tick の SMF を組み立てる。読み込みが note-off を note-off として読む / 分割した 2 トラックを書き出して読み直すと、どちらも EOT が 1 つで最後、時刻 960、note-on と note-off が 1 つずつ (ランニングステータスの版と、ステータスを全部書いた版の両方)。直す前のコードでは 3 件とも落ちることも確かめた。eslint・tsc (該当ファイル) はエラー 0 件。
