@@ -595,46 +595,53 @@ pub async fn search_media_metadata(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let requested_limit = payload.limit.unwrap_or(20).clamp(1, 320);
-    let records = match state.media_metadata_store.search(
-        state.metadata.as_ref(),
-        MediaMetadataQuery {
-            q: payload.query,
-            file_uuids: payload.file_uuids,
-            media_type: payload.media_type,
-            camera: payload.camera,
-            cameras: payload.cameras,
-            camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
-            place: payload.place,
-            places: payload.places,
-            place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
-            date_from: payload.date_from,
-            date_to: payload.date_to,
-            dir_prefixes: payload.dir_prefixes,
-            // Fetch extra candidates because ACL filtering happens through the
-            // filesystem metadata abstraction, not inside this auxiliary DB.
-            limit: (requested_limit * 4).min(320),
-            offset: payload.offset.unwrap_or(0),
-        },
-    ) {
-        Ok(records) => records,
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
-        }
+    let query = MediaMetadataQuery {
+        q: payload.query,
+        file_uuids: payload.file_uuids,
+        media_type: payload.media_type,
+        camera: payload.camera,
+        cameras: payload.cameras,
+        camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
+        place: payload.place,
+        places: payload.places,
+        place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
+        date_from: payload.date_from,
+        date_to: payload.date_to,
+        dir_prefixes: payload.dir_prefixes,
+        // Fetch extra candidates because ACL filtering happens through the
+        // filesystem metadata abstraction, not inside this auxiliary DB.
+        limit: (requested_limit * 4).min(320),
+        offset: payload.offset.unwrap_or(0),
     };
-
-    let assets = records
-        .into_iter()
-        .filter(|record| {
-            state
-                .metadata
-                .get_inode(record.ino)
-                .ok()
-                .flatten()
-                .is_some_and(|inode| check_visible(&state, &inode, uid))
-        })
-        .take(requested_limit as usize)
-        .collect();
-    (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response()
+    // A pass over the table with a path lookup per row it reads: off the
+    // async threads (PA-87).
+    let searching = state.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        let records = searching
+            .media_metadata_store
+            .search(searching.metadata.as_ref(), query)
+            .map_err(|error| error.to_string())?;
+        Ok::<Vec<_>, String>(
+            records
+                .into_iter()
+                .filter(|record| {
+                    searching
+                        .metadata
+                        .get_inode(record.ino)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|inode| check_visible(&searching, &inode, uid))
+                })
+                .take(requested_limit as usize)
+                .collect(),
+        )
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.to_string()));
+    match found {
+        Ok(assets) => (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+    }
 }
 
 #[cfg(test)]

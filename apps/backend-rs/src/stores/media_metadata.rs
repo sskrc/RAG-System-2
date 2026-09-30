@@ -624,6 +624,17 @@ impl MediaMetadataStore {
         Ok(())
     }
 
+    /// Media rows matching `query`, newest first.
+    ///
+    /// One sorted pass that stops once it has `offset + limit` rows (PA-87).
+    /// The text query and the folder scope depend on each file's path, which
+    /// comes from the inode tree, so the exact test stays in Rust; but both
+    /// are first narrowed in SQL — the folders' subtrees, and (for a plain
+    /// ASCII word) the rows whose name, ancestors or text columns can match —
+    /// so the pass reads only rows that might qualify. The old loop re-ran
+    /// the whole sorted query with a growing OFFSET for every batch until
+    /// enough rows passed the Rust test: quadratic in the table for a query
+    /// that matches little. Blocking; callers run it with spawn_blocking.
     pub fn search(
         &self,
         metadata_store: &dyn MetadataStore,
@@ -632,35 +643,37 @@ impl MediaMetadataStore {
         let requested_limit = query.limit.clamp(1, 500);
         let requested_offset = query.offset.max(0);
         let target_count = (requested_offset + requested_limit) as usize;
-        let batch_limit = (requested_limit * 8).clamp(64, 1000);
         let q = clean_optional(query.q.clone());
         let dir_prefixes = normalize_dir_prefixes(query.dir_prefixes.clone());
 
+        let scope = if dir_prefixes.is_empty() || dir_prefixes.iter().any(|prefix| prefix == "/") {
+            None
+        } else {
+            let inos: Vec<u64> = dir_prefixes
+                .iter()
+                .filter_map(|prefix| resolve_directory(metadata_store, prefix))
+                .collect();
+            if inos.is_empty() {
+                return Ok(Vec::new());
+            }
+            Some(inos)
+        };
+        let word = q.as_deref().and_then(prefilter_word);
+
+        let (sql, params) = self.search_sql(&query, scope.as_deref(), word.as_deref());
+        let conn = self.reader();
+        let mut stmt = conn.prepare(&sql)?;
+        let mut rows = stmt.query(params_from_iter(params.iter().map(|value| &**value)))?;
         let mut collected = Vec::new();
-        let mut raw_offset = 0i64;
-
-        loop {
-            let batch = self.search_candidates(&query, batch_limit, raw_offset)?;
-            if batch.is_empty() {
+        while let Some(row) = rows.next()? {
+            let record = project_media_metadata(metadata_store, map_media_metadata(row)?);
+            if !record_matches_scope(&record, q.as_deref(), &dir_prefixes) {
+                continue;
+            }
+            collected.push(record);
+            if collected.len() >= target_count {
                 break;
             }
-            let batch_len = batch.len();
-
-            for record in batch {
-                let record = project_media_metadata(metadata_store, record);
-                if !record_matches_scope(&record, q.as_deref(), &dir_prefixes) {
-                    continue;
-                }
-                collected.push(record);
-                if collected.len() >= target_count {
-                    break;
-                }
-            }
-
-            if collected.len() >= target_count || batch_len < batch_limit as usize {
-                break;
-            }
-            raw_offset += batch_len as i64;
         }
 
         Ok(collected
@@ -670,15 +683,64 @@ impl MediaMetadataStore {
             .collect())
     }
 
-    fn search_candidates(
+    /// The candidate query: every SQL-side filter, sorted, unlimited (the
+    /// caller stops reading when it has enough).
+    fn search_sql(
         &self,
         query: &MediaMetadataQuery,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut sql = media_metadata_select("WHERE 1 = 1");
+        scope: Option<&[u64]>,
+        word: Option<&str>,
+    ) -> (String, Vec<Box<dyn ToSql>>) {
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        // The folders' subtrees, and the entries a plain word can match by
+        // name together with everything below them.
+        let mut ctes: Vec<String> = Vec::new();
+        if let Some(scope) = scope {
+            let roots = vec!["SELECT ?"; scope.len()].join(" UNION ");
+            ctes.push(format!(
+                "scope(ino) AS ({roots} UNION SELECT d.child_ino FROM dir_entries d JOIN scope s ON d.parent_ino = s.ino)"
+            ));
+            for ino in scope {
+                params.push(Box::new(*ino as i64));
+            }
+        }
+        if let Some(word) = word {
+            ctes.push(
+                "named(ino) AS (SELECT child_ino FROM dir_entries WHERE name LIKE ? ESCAPE '\\' \
+                 UNION SELECT d.child_ino FROM dir_entries d JOIN named n ON d.parent_ino = n.ino)"
+                    .to_string(),
+            );
+            params.push(Box::new(escaped_like_pattern(word)));
+        }
+        let mut sql = if ctes.is_empty() {
+            String::new()
+        } else {
+            format!("WITH RECURSIVE {} ", ctes.join(", "))
+        };
+        sql.push_str(&media_metadata_select("WHERE 1 = 1"));
+        if scope.is_some() {
+            sql.push_str(
+                " AND EXISTS (SELECT 1 FROM inodes i JOIN dir_entries d ON d.child_ino = i.ino \
+                 WHERE i.blob_id = m.blob_id AND d.parent_ino IN (SELECT ino FROM scope))",
+            );
+        }
+        if let Some(word) = word {
+            let pattern = escaped_like_pattern(word);
+            let columns = [
+                "m.place_label",
+                "m.full_address",
+                "m.postal_code",
+                "m.camera_make",
+                "m.camera_model",
+                "m.lens_model",
+            ];
+            sql.push_str(" AND (EXISTS (SELECT 1 FROM inodes i WHERE i.blob_id = m.blob_id AND i.ino IN (SELECT ino FROM named))");
+            for column in columns {
+                sql.push_str(&format!(" OR {column} LIKE ? ESCAPE '\\'"));
+                params.push(Box::new(pattern.clone()));
+            }
+            sql.push(')');
+        }
 
         if let Some(media_type) = clean_optional(query.media_type.clone()) {
             sql.push_str(" AND media_type = ?");
@@ -737,18 +799,8 @@ impl MediaMetadataStore {
             &["place_label", "full_address", "postal_code"],
         );
 
-        sql.push_str(
-            " ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, ino DESC LIMIT ? OFFSET ?",
-        );
-        params.push(Box::new(limit.clamp(1, 1000)));
-        params.push(Box::new(offset.max(0)));
-
-        let params_ref = params.iter().map(|value| &**value);
-        let mut stmt = conn.prepare(&sql)?;
-        let records = stmt
-            .query_map(params_from_iter(params_ref), map_media_metadata)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(records)
+        sql.push_str(" ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, ino DESC");
+        (sql, params)
     }
 }
 
@@ -1205,6 +1257,39 @@ fn clean_optional(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// `%value%` for `LIKE … ESCAPE '\\'`, with the value's own `%`, `_` and
+/// `\\` taken literally.
+fn escaped_like_pattern(value: &str) -> String {
+    let mut pattern = String::from("%");
+    for c in value.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('%');
+    pattern
+}
+
+/// The text query, when SQL can narrow by it without losing a match the
+/// exact Rust test would keep: one ASCII word (SQLite's LIKE folds ASCII
+/// case only, and a space or `/` can span fields or path components in the
+/// Rust haystack).
+fn prefilter_word(q: &str) -> Option<String> {
+    let q = q.trim();
+    (!q.is_empty() && q.is_ascii() && !q.contains(char::is_whitespace) && !q.contains('/'))
+        .then(|| q.to_string())
+}
+
+/// The directory at a normalized virtual path (`/a/b`), if there is one.
+fn resolve_directory(metadata_store: &dyn MetadataStore, path: &str) -> Option<u64> {
+    let mut ino = crate::common::metadata::ROOT_INODE;
+    for component in path.split('/').filter(|component| !component.is_empty()) {
+        ino = metadata_store.lookup(ino, component).ok().flatten()?;
+    }
+    Some(ino)
+}
+
 fn like_pattern(value: &str) -> String {
     format!("%{}%", value.trim())
 }
@@ -1570,6 +1655,116 @@ mod tests {
 
         let normalized_response = serde_json::to_value(&found[0]).unwrap();
         assert!(normalized_response.get("raw_metadata").is_none());
+    }
+
+    /// PA-87: one pass with the folder scope and the word narrowed in SQL
+    /// gives what the exact path-based test gives — by folder, by an
+    /// ancestor's name, by a text column, with `%` taken literally, and
+    /// paged — among many rows that do not match.
+    #[test]
+    fn search_narrows_in_sql_and_keeps_the_exact_matches() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        let inodes = SqliteMetadataStore::new(db).unwrap();
+        let mut next_ino = 100u64;
+        let mut node = |parent: u64, name: &str, uuid: Option<&str>| -> u64 {
+            next_ino += 1;
+            let kind = if uuid.is_some() { FileKind::File } else { FileKind::Directory };
+            let mut inode = Inode {
+                id: next_ino,
+                parent_id: parent,
+                name: name.to_string(),
+                kind,
+                owner_uid: 1000,
+                owner_gid: 1000,
+                mode: 0o755,
+                acl: Acl::default(),
+                file_uuid: uuid.map(str::to_string),
+                size: 1,
+                atime: SystemTime::UNIX_EPOCH,
+                mtime: SystemTime::UNIX_EPOCH,
+                ctime: SystemTime::UNIX_EPOCH,
+                crtime: SystemTime::UNIX_EPOCH,
+                nlink: 1,
+                rdev: 0,
+                xattrs: HashMap::new(),
+                flags: 0,
+                inline_pattern: None,
+                symlink_target: None,
+                storage_mode: Some(StorageMode::Object),
+            };
+            if uuid.is_none() {
+                inode.file_uuid = None;
+            }
+            inodes.save_inode(Arc::new(inode)).unwrap();
+            inodes.link_child(parent, name, next_ino).unwrap();
+            next_ino
+        };
+        let trips = node(1, "trips", None);
+        let kyoto = node(trips, "kyoto", None);
+        let other = node(1, "other", None);
+        let mut add = |parent: u64, name: &str, uuid: &str, captured: u32, place: Option<&str>| {
+            let ino = node(parent, name, Some(uuid));
+            store
+                .upsert(&MediaMetadata {
+                    file_uuid: uuid.to_string(),
+                    ino,
+                    virtual_path: String::new(),
+                    filename: name.to_string(),
+                    media_type: "image".to_string(),
+                    mime: None,
+                    extension: "jpg".to_string(),
+                    size: 1,
+                    width: None,
+                    height: None,
+                    duration_ms: None,
+                    captured_at: Some(format!("2026-01-01T00:{:02}:{:02}", captured / 60, captured % 60)),
+                    modified_at: Some(1),
+                    gps_lat: None,
+                    gps_lon: None,
+                    gps_alt: None,
+                    place_label: place.map(str::to_string),
+                    full_address: None,
+                    postal_code: None,
+                    camera_make: None,
+                    camera_model: None,
+                    lens_model: None,
+                    iso: None,
+                    f_number: None,
+                    exposure_time: None,
+                    focal_length: None,
+                    orientation: None,
+                    raw_metadata: None,
+                    extracted_at: None,
+                    updated_at: 1,
+                })
+                .unwrap();
+        };
+        for index in 0..300 {
+            add(other, &format!("noise-{index}.jpg"), &format!("noise-{index}"), index, None);
+        }
+        add(kyoto, "a.jpg", "in-kyoto-1", 400, None);
+        add(kyoto, "b.jpg", "in-kyoto-2", 401, None);
+        add(trips, "c.jpg", "in-trips", 402, Some("Nara"));
+        add(other, "100%.jpg", "percent", 403, None);
+        let search = |query: MediaMetadataQuery| -> Vec<String> {
+            store.search(&inodes, query).unwrap().into_iter().map(|row| row.file_uuid).collect()
+        };
+        let query = |q: Option<&str>, dirs: &[&str], limit: i64, offset: i64| MediaMetadataQuery {
+            q: q.map(str::to_string),
+            dir_prefixes: dirs.iter().map(|dir| dir.to_string()).collect(),
+            limit,
+            offset,
+            ..MediaMetadataQuery::default()
+        };
+        assert_eq!(search(query(None, &["/trips"], 20, 0)), ["in-trips", "in-kyoto-2", "in-kyoto-1"]);
+        assert_eq!(search(query(None, &["/trips/kyoto/"], 20, 0)), ["in-kyoto-2", "in-kyoto-1"]);
+        assert!(search(query(None, &["/nowhere"], 20, 0)).is_empty());
+        assert_eq!(search(query(Some("kyoto"), &[], 20, 0)), ["in-kyoto-2", "in-kyoto-1"], "an ancestor's name");
+        assert_eq!(search(query(Some("NARA"), &[], 20, 0)), ["in-trips"], "a text column, any case");
+        assert_eq!(search(query(Some("100%"), &[], 20, 0)), ["percent"], "% is literal");
+        assert_eq!(search(query(Some("trips/kyoto"), &[], 20, 0)), ["in-kyoto-2", "in-kyoto-1"], "across components, in Rust");
+        assert_eq!(search(query(Some("kyoto"), &[], 1, 1)), ["in-kyoto-1"], "paged");
     }
 
     /// The invariant item 5 rests on: reuse is allowed only while the stored
