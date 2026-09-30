@@ -1120,6 +1120,7 @@
             "loading": "Loading Touchstone file…",
             "notTouchstone": "This file could not be read as Touchstone. It may be a different format that shares the extension.",
             "noPorts": "Could not determine the port count. Use an extension such as .s2p, or a file with [Number of Ports].",
+            "tooManyPorts": "{{count}} ports is too many to show (the limit is {{max}}).",
             "parseFailed": "Failed to parse: {{message}}",
             "summary": "{{ports}}-port · {{param}} parameters · {{count}} points",
             "tabMag": "Magnitude",

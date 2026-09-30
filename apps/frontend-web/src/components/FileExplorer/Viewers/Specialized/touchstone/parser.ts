@@ -64,12 +64,19 @@ const UNITS: Record<string, [string, number]> = {
     HZ: ['Hz', 1], KHZ: ['kHz', 1e3], MHZ: ['MHz', 1e6], GHZ: ['GHz', 1e9], THZ: ['THz', 1e12],
 };
 
+/**
+ * Most ports a file may have: the ceiling the extension form already had
+ * (.s64p). `[Number of Ports]` was taken as written, and the Z/Y→S
+ * conversion is O(n³) per point, the pair picker n² buttons (PA-207).
+ */
+export const MAX_PORTS = 64;
+
 /** Port count named by the extension (.s2p → 2), or null for .snp / anything else. */
 export function portsFromFilename(filename: string): number | null {
     const m = /\.s(\d+)p$/i.exec(filename.trim());
     if (!m) return null;
     const n = Number(m[1]);
-    return n >= 1 && n <= 64 ? n : null;
+    return n >= 1 && n <= MAX_PORTS ? n : null;
 }
 
 interface DataLine { vals: number[]; noise: boolean }
@@ -172,7 +179,12 @@ export function parseTouchstone(text: string, filename: string, opts: ParseOptio
             refPending = false;
             switch (key) {
                 case 'version': if (/^2/.test(val)) version = 2; break;
-                case 'number of ports': { const n = parseInt(val, 10); if (n > 0) nPorts = n; break; }
+                case 'number of ports': {
+                    const n = parseInt(val, 10);
+                    if (n > MAX_PORTS) throw new Error(`TOO_MANY_PORTS:${n}`);
+                    if (n > 0) nPorts = n;
+                    break;
+                }
                 case 'two-port data order': twoPortOrder = /12_21/.test(val) ? '12_21' : '21_12'; break;
                 case 'number of frequencies': { const n = parseInt(val, 10); if (n > 0) nFreqExpected = n; break; }
                 case 'reference':
@@ -244,8 +256,13 @@ export function parseTouchstone(text: string, filename: string, opts: ParseOptio
     const maxValues = opts.maxValues ?? 16_000_000;
     const maxPoints = Math.max(1, Math.floor(maxValues / (2 * nn)));
 
-    const freqs = new Grow(1024);
-    const raw = new Grow(1024 * 2 * nn);
+    // Sized from the values actually in the file: 1024 points up front was
+    // 2048·n² doubles even for a one-point file (1.5 GB at n = 300).
+    let totalValues = 0;
+    for (const d of data) totalValues += d.vals.length;
+    const expectedPoints = Math.min(maxPoints, Math.ceil(totalValues / (1 + perRecord)) + 1);
+    const freqs = new Grow(expectedPoints);
+    const raw = new Grow(expectedPoints * 2 * nn);
     const noise: NoisePoint[] = [];
     let buf: number[] = [];
     let noiseMode = false;

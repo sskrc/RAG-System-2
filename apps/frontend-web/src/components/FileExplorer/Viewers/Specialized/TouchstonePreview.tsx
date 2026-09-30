@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
-import { parseTouchstone, type DataFormat, type Touchstone } from './touchstone/parser';
+import { MAX_PORTS, parseTouchstone, type DataFormat, type Touchstone } from './touchstone/parser';
 import {
     createTraceCache, gammaToZ, nearestIndex, returnLoss, stability2, vswr, type TraceCache,
 } from './touchstone/derived';
@@ -356,6 +356,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
         if (code === 'NOT_TOUCHSTONE') return t('preview.touchstone.notTouchstone');
         if (code === 'NO_DATA') return t('preview.touchstone.noData');
         if (code === 'NO_PORTS') return t('preview.touchstone.noPorts');
+        if (code.startsWith('TOO_MANY_PORTS:')) return t('preview.touchstone.tooManyPorts', { count: Number(code.slice(15)), max: MAX_PORTS });
         return t('preview.touchstone.parseFailed', { message: code });
     };
 

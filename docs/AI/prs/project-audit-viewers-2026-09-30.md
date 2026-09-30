@@ -459,3 +459,17 @@ Caddy の行は次のセットアップから効く。dev は Vite が付ける�
 - vitest (tsxPreviewModule.test.ts、6 件): import / export が残らない / 前の 2 つだけの変換の出力は構文エラーになる (直す前の不具合) / React の default import・フック・アイコンの named import を使うファイルが default export を描く / export の無いトップレベルの `App` も見つける / 他のモジュールを import すると使える名前を挙げて止まる / `</script>` を含む文字列が変わらずに通る。eslint・tsc (直したファイル) は 0 件。
 - ヘッドレス Chrome (実時間。CDP で読む): TextEditor.tsx の srcDoc のテンプレートをソースから取り出してそのまま評価し、sandbox の iframe で開いた。ランタイムは dev (Vite 経由、ヘッダ付き) と、ローカルの写し (ヘッダ無し・付き) の 3 通り。新しい変換 + ヘッダ付きは部品を描く (「answer 42」)。前の変換はヘッダ付きでも「ランタイムを読み込めませんでした」(PA-247)。新しい変換でもヘッダ無しのランタイムでは同じ表示 (PA-176)。
 - 生成した Caddyfile を捨てる caddy (2.11.4) で動かし、dist の /libs/tsx-preview/react.js に Access-Control-Allow-Origin: * が付き、ほかのパスには付かないことを見た。rag-system-dev の caddy 2.6.2 で `caddy validate` (本番・dev): Valid。
+
+## PA-207 (medium): Touchstone の [Number of Ports] に上限がなく、n³ の変換と n² 個のボタンでメインスレッドが止まる
+
+拡張子からのポート数は 1〜64 に絞っていたが、v2 の `[Number of Ports]` は `n > 0` しか見なかった。値の総数の上限 (1600 万) は点数を削るだけで、1 点あたりの Z/Y→S 変換 (O(n³)) とペアのボタン (n² 個) は n のまま。変換の前に `new Grow(1024 * 2 * n²)` が 1 点しか無いファイルでも 2048·n² 個の Float64 を確保した (n = 300 で約 1.5 GB)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `MAX_PORTS` (64、拡張子の形の上限と同じ) を置き、`[Number of Ports]` がそれを超えたら `TOO_MANY_PORTS:<n>` で断る。画面は「ポート数 n は多すぎて表示できません (上限は 64 ポート)」 | `Viewers/Specialized/touchstone/parser.ts`、`TouchstonePreview.tsx`、`locales/{ja,en}/translation.json` (`preview.touchstone.tooManyPorts`) |
+| 周波数と値の Grow の初期容量を、ファイルにある値の数から見積もった点数 (上限の点数以下) にする | `Viewers/Specialized/touchstone/parser.ts` |
+
+### 確認
+
+- vitest `touchstone/__tests__/touchstone.test.ts` に 2 件: `[Number of Ports] 300` のファイルは 1 秒未満で `TOO_MANY_PORTS:300` になり、`.s65p` は拡張子からも数えない / 64 ポート・1 点のファイルは読める。既存の 26 件と、i18n のキーの検査 (`translationKeys.test.ts`) も通る。
+- eslint・tsc (該当ファイル) 0 件。

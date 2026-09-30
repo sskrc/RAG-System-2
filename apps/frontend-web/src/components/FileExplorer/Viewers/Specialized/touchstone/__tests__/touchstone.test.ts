@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { entry, parseOptionLine, parseTouchstone, portsFromFilename } from '../parser';
+import { MAX_PORTS, entry, parseOptionLine, parseTouchstone, portsFromFilename } from '../parser';
 import { fromDbAngle, fromMagAngle, matInv, matMul, yToS, zToS } from '../complex';
 import {
     createTraceCache, extractTrace, gammaToZ, groupDelay, nearestIndex, phaseDeg, returnLoss, stability2, unwrap, vswr,
@@ -276,5 +276,32 @@ describe('axes a few ulps wide (PA-206)', () => {
         expect(performance.now() - t0).toBeLessThan(1000);
         expect(geometry).not.toBeNull();
         expect(calls.get('fillText') ?? 0).toBeLessThan(100);
+    });
+});
+
+describe('port count from [Number of Ports] (PA-207)', () => {
+    const v2 = (ports: number, points: number) => {
+        const lines = ['[Version] 2.0', '# GHz S RI R 50', `[Number of Ports] ${ports}`, '[Network Data]'];
+        for (let p = 0; p < points; p++) {
+            const vals: string[] = [String(1 + p)];
+            for (let k = 0; k < ports * ports; k++) vals.push(k % (ports + 1) === 0 ? '0.5 0' : '0 0');
+            lines.push(vals.join(' '));
+        }
+        lines.push('[End]');
+        return lines.join('\n');
+    };
+
+    it('refuses a count above the limit before doing any matrix work', () => {
+        const t0 = performance.now();
+        expect(() => parseTouchstone(v2(300, 1), 'big.snp')).toThrow('TOO_MANY_PORTS:300');
+        expect(performance.now() - t0).toBeLessThan(1000);
+        expect(portsFromFilename('x.s65p')).toBeNull();
+        expect(MAX_PORTS).toBe(64);
+    });
+
+    it('still reads a 64-port file with one point', () => {
+        const ts = parseTouchstone(v2(64, 1), 'big.snp');
+        expect(ts.nPorts).toBe(64);
+        expect(ts.freqs).toHaveLength(1);
     });
 });

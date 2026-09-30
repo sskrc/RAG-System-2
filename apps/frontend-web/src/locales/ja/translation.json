@@ -1120,6 +1120,7 @@
             "loading": "Touchstone ファイルを読み込んでいます…",
             "notTouchstone": "このファイルは Touchstone 形式として読めませんでした。拡張子が同じ別の形式かもしれません。",
             "noPorts": "ポート数を判別できませんでした。拡張子を .s2p のように明示するか、[Number of Ports] を含むファイルで開いてください。",
+            "tooManyPorts": "ポート数 {{count}} は多すぎて表示できません (上限は {{max}} ポート)。",
             "parseFailed": "解析に失敗しました: {{message}}",
             "summary": "{{ports}} ポート · {{param}} パラメータ · {{count}} 点",
             "tabMag": "振幅",
