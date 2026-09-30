@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
@@ -922,7 +922,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     return params.toString();
   }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
 
-  const handlePhotoEvents = useCallback((events: PhotoEvent[]) => {
+  // An effect event: it reads the current filters and view, so as a callback
+  // it changed with every keystroke in the search box, and the EventSource
+  // below — which listed it as a dependency — was closed and opened again on
+  // each one, dropping the events batched for it (PA-278).
+  const handlePhotoEvents = useEffectEvent((events: PhotoEvent[]) => {
     const changedAssetIds = new Set<number>();
     const deletedAssetIds = new Set<number>();
     const deletedInos = new Set<number>();
@@ -1044,24 +1048,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     if (needsFocusedAssetsReload) reloadPersonAssets();
     if (needsCameraOptionsReload) void loadCameraOptions();
     if (needsSummaryReload) void loadPhotoSummary();
-  }, [
-    activeClusterId,
-    activePersonId,
-    apiBasePath,
-    assetFilterSnapshot,
-    loadCameraOptions,
-    loadPeopleAndClusters,
-    loadPhotoSummary,
-    loadSimilarity,
-    reloadGallery,
-    reloadPersonAssets,
-    selectedClusterId,
-    selectedPersonIds,
-    serverOrderedAssets,
-    setAssets,
-    setPersonAssets,
-    tab,
-  ]);
+  });
 
   useEffect(() => {
     const url = photoEventQuery ? `${apiBasePath}/events?${photoEventQuery}` : `${apiBasePath}/events`;
@@ -1092,7 +1079,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       photoEventTimerRef.current = null;
       pendingPhotoEventsRef.current = [];
     };
-  }, [apiBasePath, handlePhotoEvents, photoEventQuery]);
+  }, [apiBasePath, photoEventQuery]);
 
   const { zoom: galleryZoom } = useGalleryZoom({
     scrollRef: galleryScrollRef,

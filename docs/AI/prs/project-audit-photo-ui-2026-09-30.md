@@ -59,3 +59,16 @@
 
 - vitest `components/Photos` 57 件 (offset のずらしと、ずらす前に出た要求を捨てる検査は共通部品のテスト)。eslint・tsc (変えたファイルにエラー無し)。
 - 実画面 (CDP で `/api/*` を模擬、DELETE も手元で答える): アルバム 7 の 1 ページ目を 2.5 秒遅らせ、その間にアルバム 8 へ移ると、7 の要求は取り消され、遅れて着いても 8 の画面は 8 の 3 枚だけ。アルバム 7 (300 枚) で読み込んだ 2 枚を外し、「さらに読み込む」を続けて 2 回押すと、要求は `offset=198` の 1 本だけで、298 枚がサーバーの並びと同じ順に重複なく並ぶ。
+
+## PA-278 (low): 写真の SSE の購読が検索条件ごとに張り直され、1 打鍵ごとに接続を切って保留中のイベントを捨てる
+
+`handlePhotoEvents` は `useCallback` で、検索条件 (`assetFilterSnapshot` など) や読み込み関数に依存していた。EventSource の effect はそれを依存に持っていたので、検索欄に 1 文字打つたびに接続を閉じて開き直し、クリーンアップで 300 ms のまとめ待ちのイベントとタイマーを捨てた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `handlePhotoEvents` を `useEffectEvent` にし (呼ぶのは EventSource の effect の中のタイマーだけ)、EventSource の effect の依存を `apiBasePath` と `photoEventQuery` だけにした | `components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` 57 件。
+- 実画面 (CDP で `/api/*` を模擬し、EventSource は偽物に差し替えて開いた数・閉じた数を数える): 検索タブで `asset_deleted` を 1 件流し、その 300 ms のまとめ待ちの間に「c」「a」「t」を打つ。EventSource は開き直されず (打つ前も後も開いた 2・閉じた 1。タイムライン → 検索のタブの切り替えで 1 回開き直すのは購読の範囲が変わるため)、まとめ待ちのイベントは捨てられずに処理された (打鍵の 3 本の検索の後に、イベントによる「cat」の読み直しが 1 本出る)。
