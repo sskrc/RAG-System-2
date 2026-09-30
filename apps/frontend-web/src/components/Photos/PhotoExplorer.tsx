@@ -659,6 +659,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const regeneratePreview = useCallback(async (asset: PhotoAsset, event?: React.MouseEvent) => {
     event?.preventDefault();
     event?.stopPropagation();
+    // The shared gallery has no public route for it (PA-255).
+    if (isSharedGallery) return;
     setError(null);
     setRegeneratingPreviewIds((prev) => new Set(prev).add(asset.id));
     replaceVisibleAsset({ ...asset, derivative_status: 'pending', derivative_error: null });
@@ -679,7 +681,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         return next;
       });
     }
-  }, [apiBasePath, replaceVisibleAsset, t]);
+  }, [apiBasePath, isSharedGallery, replaceVisibleAsset, t]);
 
   const previewDerivativeOverlay = (asset: PhotoAsset) => {
     if (!photoDerivativeGenerationEnabled) return null;
@@ -690,7 +692,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     // old "generating" / "missing" values never passed the column's CHECK,
     // so this badge never actually showed until now.
     const busy = regeneratingPreviewIds.has(asset.id) || status === 'pending';
-    const failed = status === 'error';
+    // A share-link visitor cannot regenerate (no public route; PA-255), so a
+    // failed preview gets no retry button there. The thumbnail's own
+    // fallback already shows that there is no picture.
+    const failed = status === 'error' && !isSharedGallery;
     if (!busy && !failed) return null;
 
     if (busy) {
@@ -1822,6 +1827,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               clusters={clusters}
               isMobile={isMobile}
               canEdit={canEditPeople}
+              groupsAvailable={!isSharedGallery}
               gridTemplateColumns={peopleListGridColumns}
               avatarSize={peopleAvatarSize}
               renderFaceAvatar={(faceId, label, size) => (

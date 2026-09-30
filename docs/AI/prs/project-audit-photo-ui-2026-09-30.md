@@ -142,3 +142,17 @@
 
 - eslint (0 errors)・tsc (変えたファイルにエラー無し)。
 - 実画面 (CDP で `/api/*` を模擬): 人物タブでフォルダ「Family」を開き、中の Alice を開いて `history.back()` すると、フォルダが開いた状態で出る。もう一度戻るとフォルダが閉じて人物の一覧になる。フォルダから開いた Alice の画面で人物タブを押すと、フォルダは開かずに一覧が出る。
+
+## PA-255 (low): 共有ギャラリーの写真モードが、公開ルートの無い API (person-groups / preview/regenerate) を呼んで 404 を出す
+
+共有リンクの写真モードでも人物タブは `GET {apiBase}/person-groups` を読み、失敗すると「Request failed with status code 404」を出した。プレビューの生成に失敗した写真には再生成のボタンが出て、押すと公開ルートの無い `POST …/preview/regenerate` を送った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| PeopleWorkspace に `groupsAvailable` を足した。false ならグループを読まず、グループのタイルもフォルダも出ない (履歴にフォルダの目印があってもすぐ閉じる) | `components/Photos/PeopleWorkspace.tsx` |
+| 共有ギャラリーでは `groupsAvailable={false}` を渡す。生成に失敗した写真に再生成のボタンを出さず、`regeneratePreview` も何もしない (サムネイルの代わりの絵は出る) | `components/Photos/PhotoExplorer.tsx` |
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): `/share/<token>` の写真ページで、生成に失敗した写真 (`derivative_status: 'error'`) にボタンは 0 個。人物タブで Alice・Bob が出て、`person-groups` と `regenerate` への要求は 0 本、エラーの表示も無い。自分の `/photos` では、同じ写真に再生成のボタンが 1 個出て、人物タブは `person-groups` を 1 回読む (変わらない)。

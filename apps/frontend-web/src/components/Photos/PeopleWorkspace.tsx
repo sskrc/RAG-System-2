@@ -78,6 +78,12 @@ interface PeopleWorkspaceProps {
   clusters: PeopleWorkspaceCluster[];
   isMobile: boolean;
   canEdit: boolean;
+  /**
+   * Whether this API has person groups. A shared gallery does not: there is
+   * no public route for them, so it asked, got a 404 and showed the raw
+   * "Request failed with status code 404" (PA-255).
+   */
+  groupsAvailable?: boolean;
   gridTemplateColumns: string;
   avatarSize: number | string;
   renderFaceAvatar: (
@@ -111,6 +117,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   clusters,
   isMobile,
   canEdit,
+  groupsAvailable = true,
   gridTemplateColumns,
   avatarSize,
   renderFaceAvatar,
@@ -142,10 +149,10 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   }, [apiBasePath, t]);
 
   useEffect(() => {
-    if (!groupsLoaded) {
+    if (groupsAvailable && !groupsLoaded) {
       void loadGroups();
     }
-  }, [groupsLoaded, loadGroups]);
+  }, [groupsAvailable, groupsLoaded, loadGroups]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', minWidth: 0 }}>
@@ -166,7 +173,9 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
         people={people}
         clusters={clusters}
         groups={groups}
-        groupsLoaded={groupsLoaded}
+        // Without groups there is nothing to wait for: a folder id in the
+        // history closes at once.
+        groupsLoaded={groupsLoaded || !groupsAvailable}
         loading={groupsLoading}
         isMobile={isMobile}
         canEdit={canEdit}
@@ -175,7 +184,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
         renderFaceAvatar={renderFaceAvatar}
         onPersonOpen={onPersonOpen}
         onClusterOpen={onClusterOpen}
-        onReload={loadGroups}
+        onReload={groupsAvailable ? loadGroups : () => undefined}
         onPeopleReload={onPeopleReload}
         onError={setWorkspaceError}
       />
