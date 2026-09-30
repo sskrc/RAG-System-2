@@ -444,7 +444,7 @@ pub(super) fn extract_document_text(
 }
 
 pub(super) fn which(program: &str) -> Option<String> {
-    let path = std::env::var_os("PATH")?;
+    let path = crate::common::env::env_raw("PATH")?;
     for candidate in std::env::split_paths(&path) {
         let full = candidate.join(program);
         if full.exists() {

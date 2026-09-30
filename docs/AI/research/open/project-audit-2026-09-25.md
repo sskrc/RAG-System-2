@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,8 +31,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 18 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 77 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 85 | 小さな不具合 |
+| medium | 76 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 84 | 小さな不具合 |
 
 severity の基準:
 
@@ -304,7 +304,7 @@ ag-psd の psd.children は下から上の順 (psdReader.js は上から読ん�
 
 **再検証 (2026-09-26)**: 付け先を直すだけでは足りない。合成が source-atop で合成済みキャンバス全体に当たるので、付け先が正しくても下の不透明な層まで塗られる。クリッピングレイヤーはイラスト系の PSD でごく普通に使われ、普通のファイルで表示が大きく崩れるので high に上げた。
 
-## medium (77 件)
+## medium (76 件)
 
 ### PA-53. yt-dlp のダウンロード実体 (と write_file の一時ファイル) を /tmp から消さない
 
@@ -415,12 +415,6 @@ ffmpeg 変換の出力 (ffmpeg_worker.rs:125)、画像アップスケールの�
 場所: [whisper_service.rs:254](../../../../apps/backend-rs/src/workers/whisper_service.rs#L254)
 
 transcribe は media_path を作ったあと、セッションロックを待ち、文字起こし (最大 1 時間) を終えてから remove_file する。hyper は HTTP/1 でクライアントの切断を検知するとハンドラの future を drop する (half_close の既定は false) ので、ロック待ちや文字起こしの最中にクライアントが切れると remove_file まで到達しない。
-
-### PA-159. thumbnail.rs の ImageMagick 呼び出しにタイムアウト・kill が無く、media_jobs の優先度スロットを無期限に占有しうる
-
-場所: [thumbnail.rs:46](../../../../apps/backend-rs/src/common/thumbnail.rs#L46)
-
-run_imagemagick (thumbnail.rs:46) と run_imagemagick_with_input (thumbnail.rs:66) は Command::output()/wait_with_output() を使い、タイムアウトも kill_on_drop も持たない。これらは media_jobs::acquire で確保したスロットの下 (spawn_blocking) で実行される (api/photos/preview.rs の HEIC 高品質、workers 経由の generate_thumbnail_data)。
 
 ### PA-162. AI ノードで async-setup.sh を 2 回目に実行すると必ず停止する (初回に自動生成した FS_INTERNAL_API_TOKEN を secrets に書き、次回の禁止検査に自分で当たる)
 
@@ -808,7 +802,7 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (85 件)
+## low (84 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -853,7 +847,6 @@ parsePdb はパースの最後に、空でない全モデルについて即座�
 | PA-260 | [Dashboard.tsx:315](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L315) | 公開ページ・共有リンクの「コピー」ボタンが navigator.clipboard を直接呼び、平文 HTTP では何もコピーせずにチェックマークだけ出す |
 | PA-261 | [ComicViewer.tsx:135](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ComicViewer.tsx#L135) | ComicViewer が window の capture で ←/→ を無条件に取り、stopPropagation するので、プレビューの AI チャット欄で入力中もページがめくれる |
 | PA-262 | [VideoPlayer.tsx:665](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Video/VideoPlayer.tsx#L665) | プレビュー内のポップオーバー (動画の速度・音量メニュー、プレビュー元メニュー) の Escape が document の keydown なので、先に preview.close に取られてプレビューごと閉じる — **再検証**: SelectMenu (common/SelectMenu.tsx:123-139) は Escape を React の onKeyDown で取るので、モーダルの中に置くと window の capture で動く modal.close に先を越され、ダイアログごと閉じる。今は SelectMenu が設定画面 (モーダルではない) でしか使われていないので起きない。 |
-| PA-263 | [documents.rs:515](../../../../apps/backend-rs/src/workers/rag_index_worker/documents.rs#L515) | 実害の小さい規約逸脱のまとめ (env 読みの検査漏れ・名前の自前検証・ImageMagick のゲート外起動・文書のパス参照) — (1) の設定読みは PA-135 と、(3) の magick の同期起動は PA-102 と一部重なる。新しいのはゲートを通らない点。 |
 | PA-264 | [capture.ts:293](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/pcap/capture.ts#L293) | pcapng: 末尾に長さ 12 の短い EPB / IDB ブロックが 1 つあると DataView の範囲外読みで例外になり、それまでの正常なパケットも含めて全体が開けない |
 | PA-265 | [AudioAnalysisPlayer.tsx:339](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx#L339) | 音声プレビューの可視化と歌声プレビューのピアノロールは、一時停止中もずっと毎フレーム描画し続ける |
 | PA-266 | [VocaloidPreview.tsx:424](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/VocaloidPreview.tsx#L424) | 歌声プレビューは読み込みに失敗してもエラーを出さず空のプレイヤーを出す。world.js の読み込みに一度失敗すると、以後は永久にスピナーのまま 50 ms ごとのポーリングが残る — **再検証**: world.js の読み込みに失敗した後の 50ms ポーリングは、アンマウントしても止まらない。 |

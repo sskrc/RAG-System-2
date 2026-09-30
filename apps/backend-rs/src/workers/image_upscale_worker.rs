@@ -286,13 +286,21 @@ fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
     ))
 }
 
+/// The fallback decoder, at the media-job gate and with a time limit
+/// (PA-263): the upscale holds no slot of its own, so this ran outside the
+/// gate. Called from a blocking thread.
 fn decode_with_imagemagick(source_path: &Path) -> Option<DynamicImage> {
     let input = source_path.to_str()?;
     for program in ["magick", "convert"] {
-        let output = std::process::Command::new(program)
-            .args([input, "-auto-orient", "png:-"])
-            .output()
-            .ok()?;
+        let mut command = std::process::Command::new(program);
+        command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
+        command.args([input, "-auto-orient", "png:-"]);
+        let output = crate::common::process::run_media_command_blocking(
+            command,
+            Duration::from_secs(120),
+            crate::workers::media_jobs::MediaJobClass::ConvertImage,
+        )
+        .ok()?;
         if output.status.success() && !output.stdout.is_empty() {
             if let Ok(image) = image::load_from_memory(&output.stdout) {
                 return Some(image);

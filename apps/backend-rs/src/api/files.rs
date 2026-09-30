@@ -277,6 +277,10 @@ fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
     }
 }
 
+/// One tool run for a thumbnail. These run inside a media-job slot, so a
+/// wedged one is killed rather than holding it (PA-159).
+const THUMBNAIL_TOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 fn run_thumbnail_ffmpeg(args: &[&str]) -> Option<std::process::Output> {
     fn run(args: &[&str], hwaccel: Option<&str>) -> Option<std::process::Output> {
         let mut command = std::process::Command::new("ffmpeg");
@@ -284,7 +288,8 @@ fn run_thumbnail_ffmpeg(args: &[&str]) -> Option<std::process::Output> {
         if let Some(hwaccel) = hwaccel {
             command.args(["-hwaccel", hwaccel]);
         }
-        command.args(args).output().ok()
+        command.args(args).stdin(std::process::Stdio::null());
+        crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()
     }
 
     if let Some(hwaccel) = configured_thumbnail_ffmpeg_hwaccel() {
@@ -336,18 +341,17 @@ fn frame_is_blank(image: &image::DynamicImage) -> bool {
 }
 
 fn probe_duration_seconds(path: &str) -> Option<f64> {
-    let output = std::process::Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            path,
-        ])
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new("ffprobe");
+    command.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        path,
+    ]);
+    let output = crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -422,7 +426,10 @@ mod video_poster_tests {
 fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
     let mut last = None;
     for program in ["magick", "convert"] {
-        match std::process::Command::new(program).args(args).output() {
+        let mut command = std::process::Command::new(program);
+        command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
+        command.args(args);
+        match crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
                 return Some(output)
             }

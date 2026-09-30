@@ -119,14 +119,59 @@ pub async fn run_gated(
 /// [`run`] for synchronous code (the index worker's document extraction,
 /// thumbnailing): both pipes are drained on their own threads so a full one
 /// cannot stall the child, and a child past `limit` is killed and reaped.
-pub fn run_blocking(mut command: std::process::Command, limit: Duration) -> Result<Output, RunError> {
-    use std::io::Read;
+pub fn run_blocking(command: std::process::Command, limit: Duration) -> Result<Output, RunError> {
+    run_blocking_inner(command, None, limit)
+}
+
+/// [`run_blocking`] with `input` written to the child's stdin (on its own
+/// thread, so a child that writes before it has read everything cannot
+/// deadlock against us).
+pub fn run_blocking_with_input(
+    command: std::process::Command,
+    input: Vec<u8>,
+    limit: Duration,
+) -> Result<Output, RunError> {
+    run_blocking_inner(command, Some(input), limit)
+}
+
+/// [`run_blocking`] after a turn at the media-job gate for `class`, for a
+/// tool started from synchronous code outside any slot (the upscale's
+/// ImageMagick fallback, PA-263). Call it from a blocking thread: it waits
+/// for the gate on the current runtime. Without a runtime (plain tests) it
+/// runs ungated.
+pub fn run_media_command_blocking(
+    command: std::process::Command,
+    limit: Duration,
+    class: MediaJobClass,
+) -> Result<Output, RunError> {
+    let _slot = tokio::runtime::Handle::try_current()
+        .ok()
+        .map(|runtime| runtime.block_on(media_gate().enter(class)));
+    run_blocking(command, limit)
+}
+
+fn run_blocking_inner(
+    mut command: std::process::Command,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> Result<Output, RunError> {
+    use std::io::{Read, Write};
     use std::process::Stdio;
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(RunError::Spawn)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A write error means the child stopped reading; its exit status
+        // tells the rest.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut buffer = Vec::new();
@@ -139,6 +184,9 @@ pub fn run_blocking(mut command: std::process::Command, limit: Duration) -> Resu
     let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     let deadline = Instant::now() + limit;
+    // Polled from 1 ms up to 50 ms: most of these tools finish in a few
+    // milliseconds, and a fixed 50 ms step made every call that long.
+    let mut pause = Duration::from_millis(1);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
@@ -147,7 +195,10 @@ pub fn run_blocking(mut command: std::process::Command, limit: Duration) -> Resu
                 let _ = child.wait();
                 break Err(RunError::TimedOut(limit));
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -190,6 +241,9 @@ mod tests {
         let mut command = std::process::Command::new("sh");
         command.args(["-c", "printf ok"]);
         assert_eq!(run_blocking(command, Duration::from_secs(5)).unwrap().stdout, b"ok");
+        let command = std::process::Command::new("cat");
+        let echoed = run_blocking_with_input(command, vec![b'z'; 1 << 20], Duration::from_secs(5)).unwrap();
+        assert_eq!(echoed.stdout.len(), 1 << 20, "a large input does not deadlock");
     }
 
     /// The slot is held while the command runs — and after a timeout, until

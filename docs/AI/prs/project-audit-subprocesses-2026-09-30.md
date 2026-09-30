@@ -46,3 +46,22 @@
 - `cargo test --lib` 683 件 (ランナーのテストは共通部品で足したもの)。clippy 0 件。
   - 途中で一度、コードサンドボックスの実行のテスト 3 件が落ちた。PA-99 のテストが 720p の動画を作ってエンコードしていた重さで、時間制限のあるテストが間に合わなかった。PA-99 のテストの素材を 320×240・10 秒に小さくし、全部を 2 回続けて通した。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_s11/clip.mkv` (SRT 字幕を持つ 4 秒の動画) を置くと、whisper の子はバックエンドの字幕の API から `provider=subtitles` の文字起こしを受け取り、索引は `ok`、写真の索引 (顔・CLIP のフレーム抽出を通る) も `ready`。フォルダは消した。
+
+## PA-159 (medium)・PA-263 (low): サムネイルの ImageMagick に時間の上限が無く、規約の小さな抜けがいくつか
+
+- PA-159: thumbnail.rs の `run_imagemagick` と `run_imagemagick_with_input` は `output()` / `wait_with_output()` で、時間の上限も kill も無かった。どちらも media_jobs の枠の中 (spawn_blocking) で走るので、固まった 1 本が枠を無期限に占めた。
+- PA-263: (1) env の読み方の検査 (common/env.rs のテスト) が `std::env::var_os` を見ておらず、documents.rs の `which` がそれで PATH を読んでいた。(2) yt-dlp の出力名は共通の `validate_component_name` を通さず、空・`.`/`..`・NUL だけを自前で見ていた (制御文字や長すぎる名前が通った)。(3) 高解像度化の ImageMagick の予備のデコーダは、ゲートの外で上限無しに同期で起動していた。(4) コメントが文書をパスで指している。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ImageMagick は `-limit memory 1GiB -limit map 2GiB -limit time 90` を付け、`process::run_blocking` (120 秒) で走らせる。標準入力に渡す版は、新しく足した `run_blocking_with_input` (入力は別スレッドで書く)。JxrDecApp と heif-thumbnailer も `run_blocking` | `common/thumbnail.rs`、`common/process.rs` |
+| files.rs のサムネイルの ffmpeg・ffprobe・ImageMagick も `run_blocking` (120 秒)。ImageMagick には同じ `-limit` | `api/files.rs` |
+| `run_blocking` の待ちは 1 ms から 50 ms まで倍々に伸ばす。50 ms 固定だと、数 ms で終わる呼び出しがどれも 50 ms かかり、テスト全体が 7 秒から 29 秒になった | `common/process.rs` |
+| (1) 検査に `var_os` を足し、`which` は `env::env_raw("PATH")` で読む。(2) yt-dlp の出力名は最後の要素を取ってから `validate_component_name`。(3) 予備のデコーダは `run_media_command_blocking` (ConvertImage のゲート、120 秒、blocking のスレッドから現在のランタイムでゲートを待つ)。(4) 今のコードには、文書をパスで指すコメントが残っていなかった | `common/env.rs`、`workers/rag_index_worker/documents.rs`、`ai_chat/operations.rs`、`workers/image_upscale_worker.rs` |
+
+policy.xml の硬化 (PA-154) は段 18 のまま。
+
+### 確認
+
+- `cargo test --lib` 683 件 (ランナーのテストに、1 MiB を標準入力に渡しても詰まらないことを足した)。clippy 0 件。`scripts/check-settings-registry.sh` は (a)〜(c) とも OK。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_s11t/` に置いた SVG (ImageMagick の経路) と PNG の両方にサムネイル (webp) ができた。フォルダは消した。

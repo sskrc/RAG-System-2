@@ -728,12 +728,14 @@ async fn resolve_ytdlp_destination(
     Ok((dest_dir, output_filename, dest_path))
 }
 
+/// The last component of what the model asked for, held to the one rule
+/// every created name follows (PA-263): this checked only empty, `.`/`..`
+/// and NUL, and let control characters and over-long names through.
 fn safe_ytdlp_output_filename(name: &str) -> Result<String, String> {
     let cleaned = name.trim().replace('\\', "/");
     let filename = cleaned.rsplit('/').next().unwrap_or("").trim().to_string();
-    if filename.is_empty() || matches!(filename.as_str(), "." | "..") || filename.contains('\0') {
-        return Err("有効な出力ファイル名を指定してください".to_string());
-    }
+    crate::common::names::validate_component_name(&filename)
+        .map_err(|_| "有効な出力ファイル名を指定してください".to_string())?;
     Ok(filename)
 }
 

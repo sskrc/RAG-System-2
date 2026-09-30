@@ -1,8 +1,8 @@
 use image::imageops::overlay;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 pub const THUMBNAIL_WEBP_QUALITY: u8 = 60;
 const HEIC_PRIMARY_CACHE_VERSION: &str = "heic-primary-v1";
@@ -43,10 +43,26 @@ pub fn thumbnail_negative_marker_is_current(marker: &Path) -> bool {
         .is_some_and(|age| age < THUMBNAIL_NEGATIVE_MARKER_TTL)
 }
 
+/// How long one external decoder may run on one file.
+const DECODER_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// ImageMagick's own resource ceilings, given before the file: past them it
+/// fails rather than growing without bound (PA-159). The time limit is its
+/// own; the runner's is the backstop.
+fn imagemagick_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
+    command
+}
+
+/// Run an ImageMagick conversion with a time limit: these run inside a
+/// media-job slot, and a wedged one held it forever (PA-159).
 fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
     let mut last_error = None;
     for program in ["magick", "convert"] {
-        match Command::new(program).args(args).output() {
+        let mut command = imagemagick_command(program);
+        command.args(args);
+        match crate::common::process::run_blocking(command, DECODER_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
                 return Ok(output.stdout)
             }
@@ -56,7 +72,7 @@ fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
                     String::from_utf8_lossy(&output.stderr).trim()
                 ));
             }
-            Err(error) => last_error = Some(format!("{program} failed to start: {error}")),
+            Err(error) => last_error = Some(format!("{program} {error}")),
         }
     }
 
@@ -65,29 +81,9 @@ fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
 
 fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
     for program in ["magick", "convert"] {
-        let mut command = Command::new(program);
+        let mut command = imagemagick_command(program);
         command.args(args);
-        command.stdin(Stdio::piped());
-        command.stdout(Stdio::piped());
-
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(_) => continue,
-        };
-
-        if let Some(mut stdin) = child.stdin.take() {
-            if stdin.write_all(input).is_err() {
-                let _ = child.kill();
-                let _ = child.wait();
-                continue;
-            }
-        } else {
-            let _ = child.kill();
-            let _ = child.wait();
-            continue;
-        }
-
-        match child.wait_with_output() {
+        match crate::common::process::run_blocking_with_input(command, input.to_vec(), DECODER_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
                 return Some(output.stdout)
             }
@@ -106,19 +102,19 @@ fn run_jxr_decoder(
 ) -> Result<(), String> {
     let alpha_decode = alpha_decode.to_string();
     let format_code = format_code.to_string();
-    let output = Command::new("JxrDecApp")
-        .args([
-            "-i",
-            source,
-            "-o",
-            output,
-            "-a",
-            alpha_decode.as_str(),
-            "-c",
-            format_code.as_str(),
-        ])
-        .output()
-        .map_err(|error| format!("JxrDecApp failed to start: {error}"))?;
+    let mut command = Command::new("JxrDecApp");
+    command.args([
+        "-i",
+        source,
+        "-o",
+        output,
+        "-a",
+        alpha_decode.as_str(),
+        "-c",
+        format_code.as_str(),
+    ]);
+    let output = crate::common::process::run_blocking(command, DECODER_LIMIT)
+        .map_err(|error| format!("JxrDecApp {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -160,9 +156,9 @@ pub fn write_heic_primary_png(
         .to_str()
         .ok_or_else(|| "HEIC output path is not valid UTF-8".to_string())?;
 
-    let thumbnailer_result = Command::new("heif-thumbnailer")
-        .args(heic_thumbnailer_args(source, output, max_edge))
-        .output();
+    let mut thumbnailer = Command::new("heif-thumbnailer");
+    thumbnailer.args(heic_thumbnailer_args(source, output, max_edge));
+    let thumbnailer_result = crate::common::process::run_blocking(thumbnailer, DECODER_LIMIT);
     let thumbnailer_error = match thumbnailer_result {
         Ok(command_output) if command_output.status.success() => {
             match std::fs::metadata(output_path) {
@@ -177,7 +173,7 @@ pub fn write_heic_primary_png(
             "heif-thumbnailer failed: {}",
             String::from_utf8_lossy(&command_output.stderr).trim()
         ),
-        Err(error) => format!("heif-thumbnailer failed to start: {error}"),
+        Err(error) => format!("heif-thumbnailer {error}"),
     };
     let _ = std::fs::remove_file(output_path);
 

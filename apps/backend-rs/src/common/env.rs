@@ -269,7 +269,7 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 // Built at runtime so this test's own source does not match.
-                let needle = format!("std::env::{}(", "var");
+                let needles = [format!("std::env::{}(", "var"), format!("std::env::{}(", "var_os")];
                 let mut in_tests = false;
                 for (n, line) in text.lines().enumerate() {
                     if line.trim_start().starts_with("#[cfg(test)]") {
@@ -277,7 +277,8 @@ mod tests {
                     }
                     // Tests read the old value only to put it back afterwards;
                     // they set it through `set_for_test`, which drops the cache.
-                    if in_tests || !line.contains(&needle) {
+                    // `var_os` too (PA-263): it is the same read, and was missed.
+                    if in_tests || !needles.iter().any(|needle| line.contains(needle.as_str())) {
                         continue;
                     }
                     hits.push(format!("{rel}:{}", n + 1));
