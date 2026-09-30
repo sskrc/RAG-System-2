@@ -15,11 +15,13 @@ interface TreeNode {
 }
 
 const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth }) => {
+    // The first two levels open. `depth` is only for this: the indent is
+    // `.vw-tree-children`, per level, so the node itself adds none.
     const [expanded, setExpanded] = useState(depth < 2);
     const hasChildren = node.children.length > 0;
 
     return (
-        <div style={{ marginLeft: depth * 16 }}>
+        <div>
             {/* An element name is the document's markup speaking, not the app, so it
                 takes a syntax role rather than `--text-primary`: a tag is the
                 keyword role, anything else the key/attribute one. `.vw-row` is
@@ -45,7 +47,9 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
             {expanded && hasChildren && (
                 <div className="vw-tree-children">
                     {node.children.map((child, i) => (
-                        <TreeNodeView key={i} node={child} depth={0} />
+                        // Every child used to get depth 0, so the whole tree
+                        // opened at once instead of two levels (PA-275).
+                        <TreeNodeView key={i} node={child} depth={depth + 1} />
                     ))}
                 </div>
             )}

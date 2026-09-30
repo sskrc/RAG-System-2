@@ -144,3 +144,15 @@ vase モードでレイヤーのコメントが無いファイルは、押出し
 - vitest `Code/__tests__/parquetSource.test.ts` 2 件: pyarrow で書いた 400 行・4 行グループの fixture を偽サーバーから読み、200〜299 行目が正しく、読んだのはファイルの半分未満 (probe・footer・1 行グループ) / 同じページの 2 回目は要求を出さない。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、400 万行・20 行グループ・152 MB の Parquet をプレビューした。要求は `bytes=0-0`・末尾の 512 KiB・最初の行グループの 3 列 (計 7.7 MB) の 5 回で、1 ページ目の 100 行が出た。次のページは同じ行グループなので要求が増えなかった。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-275 (low): UI ツリーのプレビューが子に depth=0 を渡し、全ノードを初期展開する
+
+XIB / storyboard / .ui / QML のツリーは「2 階層まで開く」(`depth < 2`) つもりだったが、子にいつも `depth={0}` を渡していたので、どの階層も 0 段目として全部開いた。字下げは `.vw-tree-children` が持っていて、`marginLeft: depth * 16` はいつも 0 だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 子に `depth + 1` を渡す。効いていなかった `marginLeft: depth * 16` は消した (残すと、深さを渡した途端に CSS の字下げと二重になる) | `Viewers/Specialized/UITreePreview.tsx` |
+
+### 確認
+
+- vitest `Specialized/__tests__/uiTreePreview.test.tsx` (react-dom/server で描く): 4 段の QML で、1・2 段目は開き、3 段目は閉じて見え、4 段目は描かれない。eslint・tsc (該当ファイル) はエラー 0 件。viewerColors / styleConventions のテストも通る。
