@@ -8,6 +8,7 @@
 import { STAGE } from '../../Common/viewerPalette';
 import { indexAt, rawValue, type Timescale, type VcdVar, type Wave } from './vcdParser';
 import { formatTimeIn, formatValue, niceStep, pickUnit, valueClass, type Radix } from './vcdFormat';
+import { tickValues } from '../../Common/ticks';
 import { WAVE } from './vcdPalette';
 
 export const RULER_H = 26;
@@ -200,13 +201,15 @@ export function drawWaves(ctx: CanvasRenderingContext2D, st: DrawState) {
     // Grid step: labels at least ~90 px apart.
     const step = niceStep(90 / k);
     const unit = pickUnit(st.timescale, step);
-    const first = Math.ceil(t0 / step) * step;
     const tEnd = t0 + w / k;
+    // Counted by index: past ~1.1e15 ticks `t += 0.1` no longer moves t and
+    // the three loops below hung the tab (PA-235).
+    const majors = tickValues(t0, tEnd, step);
 
     // Vertical grid through the rows.
     ctx.strokeStyle = STAGE.gridMinor;
     ctx.beginPath();
-    for (let t = first; t <= tEnd; t += step) {
+    for (const t of majors) {
         const x = Math.round((t - t0) * k) + 0.5;
         ctx.moveTo(x, RULER_H); ctx.lineTo(x, h);
     }
@@ -252,7 +255,7 @@ export function drawWaves(ctx: CanvasRenderingContext2D, st: DrawState) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.beginPath();
-    for (let t = first; t <= tEnd; t += step) {
+    for (const t of majors) {
         const x = Math.round((t - t0) * k) + 0.5;
         ctx.moveTo(x, RULER_H - 8); ctx.lineTo(x, RULER_H);
         ctx.fillText(formatTimeIn(t, unit), x + 3, RULER_H / 2 - 2);
@@ -260,7 +263,7 @@ export function drawWaves(ctx: CanvasRenderingContext2D, st: DrawState) {
     // Minor ticks at a fifth of the step.
     const minor = step / 5;
     if (minor * k >= 6) {
-        for (let t = Math.ceil(t0 / minor) * minor; t <= tEnd; t += minor) {
+        for (const t of tickValues(t0, tEnd, minor)) {
             const x = Math.round((t - t0) * k) + 0.5;
             ctx.moveTo(x, RULER_H - 4); ctx.lineTo(x, RULER_H);
         }

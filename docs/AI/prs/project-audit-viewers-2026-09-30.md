@@ -406,3 +406,16 @@ niceTicks は `for (x = ceil(lo/st)*st; x <= hi; x += st) out.push(x)` で目盛
 
 - vitest `vensim/__tests__/vensimDraw.test.ts` (新規) 2 件: 丸めが前と同じ (0〜100 を 4 つで 20 刻み、0〜1 を 100 で 0.01) / 時刻と値が 1e16 から 2 ずつしか動かない系列を `drawPanels` で描いて 1 秒未満で返り、文字の描画が 100 回未満 (前は `x += 0.5` が 1e16 で進まなかった)。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-235 (medium): VCD の時刻が 1.1e15 tick を超えると、ルーラーとグリッドのループが進まずタブが固まる
+
+drawWaves は縦のグリッド・ルーラー・副目盛りを `for (let t = first; t <= tEnd; t += step)` で回していた。step は `niceStep(90 / k)` で、k は 400 px/tick まで上がるので step は 0.5、副目盛りは 0.1 まで細かくなる。時刻が 1.1e15 を超えると 0.1 が ulp の半分を下回り、t が進まなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 3 つのループを共通の `tickValues(t0, tEnd, step)` (インデックスで数え、上限と前進の確認つき) で回す。主目盛りの一覧はグリッドとルーラーで共有する | `Viewers/Specialized/vcd/vcdDraw.ts` |
+
+### 確認
+
+- vitest `vcd/__tests__/vcd.test.ts` に 2 件: t0 = 1.2e15・k = 400 で `drawWaves` が 1 秒未満で返り、線は 1000 本未満 (前は副目盛りの `t += 0.1` が進まなかった) / 普通の表示 (0〜900、k = 1) では主目盛り 10 本 (ラベル 10 個)・副目盛り 46 本で、前と同じ数を描く。既存の 25 件も通る。
+- eslint・tsc (該当ファイル) 0 件。

@@ -5,7 +5,8 @@ import { VcdError, indexAt, parseTimescale, parseVcd, valueAt, varPath, type Vcd
 import {
     extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
 } from '../vcdFormat';
-import { segments } from '../vcdDraw';
+import { drawWaves, segments } from '../vcdDraw';
+import { countingContext } from '../../../Common/__tests__/fakeCanvas';
 
 const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
 
@@ -248,5 +249,30 @@ describe('segments', () => {
         const s = segments(f.waves.get('!')!, 0, 1000 / 200000, 1000);
         expect(s.length).toBeLessThan(10);
         expect(s[0].dense).toBe(true);
+    });
+});
+
+describe('ruler past 1.1e15 ticks (PA-235)', () => {
+    it('draws the grid, ruler and minor ticks at t = 1.2e15, fully zoomed in, and returns', () => {
+        // k = 400 px/tick: step 0.5, minor 0.1, and 1.2e15 + 0.1 === 1.2e15.
+        const { ctx, calls } = countingContext();
+        const t0 = performance.now();
+        drawWaves(ctx, {
+            w: 800, h: 300, t0: 1.2e15, k: 400, scrollTop: 0, rows: [], radix: 'hex',
+            cursor: null, selected: -1, timescale: null, endTime: 1.2e15 + 10,
+        });
+        expect(performance.now() - t0).toBeLessThan(1000);
+        expect(calls.get('moveTo') ?? 0).toBeLessThan(1000);
+    });
+
+    it('still draws every major and minor tick on an ordinary view', () => {
+        const { ctx, calls } = countingContext();
+        drawWaves(ctx, {
+            w: 900, h: 300, t0: 0, k: 1, scrollTop: 0, rows: [], radix: 'hex',
+            cursor: null, selected: -1, timescale: null, endTime: 900,
+        });
+        // step 100 (0..900: 10 majors, labelled), minor 20 (0..900: 46).
+        expect(calls.get('fillText')).toBe(10);
+        expect(calls.get('moveTo')).toBe(10 + 10 + 46 + 1);
     });
 });
