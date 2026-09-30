@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rag_photo_sync/models/server_identity.dart';
 import 'package:rag_photo_sync/state/app_state.dart';
@@ -46,6 +47,7 @@ void main() {
   group('AppState binds the destination to the server (PA-173)', () {
     Future<AppState> appWith(Map<String, Object> prefs) async {
       SharedPreferences.setMockInitialValues(prefs);
+      FlutterSecureStorage.setMockInitialValues({});
       final app = AppState();
       await app.loadSettings();
       return app;

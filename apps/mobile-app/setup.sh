@@ -85,7 +85,8 @@ if 'usesCleartextTraffic' not in text:
 # 自動バックアップ (Android 11 以前は allowBackup、12 以降のクラウドと
 # 端末間の移行は dataExtractionRules) にアプリのデータを載せない。
 # sync_state.json の asset id は端末ごとの MediaStore の連番で、
-# 別の端末では別の写真を指す (PA-174)。
+# 別の端末では別の写真を指す (PA-174)。セッションの Cookie を置く
+# flutter_secure_storage も、鍵が Keystore に残るので戻したものは読めない (PA-183)。
 text = text.replace('android:allowBackup="true"', 'android:allowBackup="false"')
 if 'android:allowBackup' not in text:
     text = text.replace('<application', '<application\n        android:allowBackup="false"', 1)

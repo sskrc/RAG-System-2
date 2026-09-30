@@ -5,6 +5,7 @@ import '../models/server_identity.dart';
 import '../services/api_client.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
+import '../services/session_store.dart';
 
 enum AuthStatus { loading, needsSetup, ready }
 
@@ -77,7 +78,7 @@ class AppState extends ChangeNotifier {
   Future<void> loadSettings() async {
     _prefs = await SharedPreferences.getInstance();
     serverUrl = _prefs.getString('serverUrl');
-    _sessionCookie = _prefs.getString('sessionCookie');
+    _sessionCookie = await SessionStore.read();
     destinationIno = _prefs.getInt('destinationIno');
     destinationPath = _prefs.getString('destinationPath') ?? '';
     wifiOnly = _prefs.getBool('wifiOnly') ?? true;
@@ -169,12 +170,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _persistServer() async {
     await _prefs.setString('serverUrl', serverUrl!);
-    final cookie = _sessionCookie;
-    if (cookie == null) {
-      await _prefs.remove('sessionCookie');
-    } else {
-      await _prefs.setString('sessionCookie', cookie);
-    }
+    await SessionStore.write(_sessionCookie);
   }
 
   /// 同期中に 401/403 を受けたときに呼ばれ、再ログイン画面へ戻す。
@@ -187,7 +183,7 @@ class AppState extends ChangeNotifier {
     _sessionCookie = null;
     api = null;
     username = null;
-    await _prefs.remove('sessionCookie');
+    await SessionStore.write(null);
     status = AuthStatus.needsSetup;
     notifyListeners();
   }

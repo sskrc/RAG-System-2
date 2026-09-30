@@ -9,6 +9,7 @@ import '../models/inode.dart';
 import '../models/server_identity.dart';
 import 'api_client.dart';
 import 'remote_folder.dart';
+import 'session_store.dart';
 import 'sync_store.dart';
 
 /// 同期の実行に必要な設定のスナップショット。
@@ -54,7 +55,7 @@ class SyncConfig {
     }
     return SyncConfig(
       serverUrl: serverUrl,
-      sessionCookie: prefs.getString('sessionCookie'),
+      sessionCookie: await SessionStore.read(),
       destinationIno: destinationIno,
       destinationServer: destinationServer,
       includeVideos: prefs.getBool('includeVideos') ?? false,

@@ -47,3 +47,16 @@ iOS の sync_state.json は iCloud のバックアップから外していない
 
 - `flutter analyze` 0 件。`flutter test` 42 件 (足したもの 6 件: origin の比べ方 (ポート・scheme・似たホスト・既定のポート・host の無い URL) / Cookie はサーバーの origin にだけ付く / API の要求には付く (偽のアダプタで見る) / 外部のダウンロードは要求を出す前に断る)。
 - 実機の WebView (外部のリンクのダウンロードがブラウザに渡ること、Cookie の属性) は確かめていない (この環境に端末が無い)。Android の実装 (flutter_inappwebview_android 1.1.3 の `MyCookieManager.setCookie`) が `; HttpOnly`・`; SameSite=Lax` を Cookie の文字列に足すことはソースで確かめた。
+
+## PA-183 (low): セッション Cookie を SharedPreferences に平文で置き、Android の自動バックアップにも載せていた
+
+| 何を変えたか | どこ |
+| --- | --- |
+| セッションは `SessionStore` (flutter_secure_storage 10.3.4: iOS は Keychain の `first_unlock_this_device` (ロック中のバックグラウンド同期でも読め、ほかの端末へは移らない)、Android は Keystore の鍵で暗号化) に置く。前の版が SharedPreferences に残したものは、最初に読んだときに移して消す。読めないとき (鍵が無いなど) はログアウトと同じ | `lib/services/session_store.dart`、`lib/state/app_state.dart`、`lib/services/sync_engine.dart` (バックグラウンドの同期も同じところから読む)、`pubspec.yaml`・`pubspec.lock` |
+| Android の自動バックアップからは、PA-174 でアプリのデータを全部外してある (`allowBackup="false"`・`dataExtractionRules`)。flutter_secure_storage は鍵が Keystore に残るので、戻したものは読めない (README が外すよう求めている)。setup.sh のコメントに足した | `setup.sh` |
+
+### 確認
+
+- `flutter analyze` 0 件。`flutter test` 45 件 (足したもの 3 件: セッションは secure storage に置かれ prefs には無い / 前の版の prefs のセッションが移って prefs から消える / null を書くとどちらからも消える。flutter_secure_storage の `setMockInitialValues` で見る)。
+- debug の APK をビルドし、プラグインを入れてもビルドが通ることを確かめた。
+- 実機での Keychain・Keystore への保存 (と、ロック中のバックグラウンドの同期で読めること) は確かめていない (この環境に端末が無い)。
