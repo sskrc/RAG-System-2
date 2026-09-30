@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
 
-use crate::workers::media_jobs::{self, MediaJobClass};
+use crate::workers::media_jobs::MediaJobClass;
 
 /// A probe is a header read; anything slower is a broken file.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -122,24 +122,21 @@ pub fn parse_probe(json: &Value) -> MediaProbe {
 
 /// Run ffprobe on `path`. `None` when it is not media ffprobe can read.
 pub async fn probe_media(path: &Path) -> Option<MediaProbe> {
-    let output = tokio::time::timeout(
-        PROBE_TIMEOUT,
-        Command::new("ffprobe")
-            .args([
-                "-v",
-                "quiet",
-                "-print_format",
-                "json",
-                "-show_format",
-                "-show_streams",
-                "-show_chapters",
-            ])
-            .arg(path)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut command = Command::new("ffprobe");
+    command
+        .args([
+            "-v",
+            "quiet",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            "-show_chapters",
+        ])
+        .arg(path);
+    // Killed at the limit: a timeout around `.output()` gave up waiting and
+    // left the ffprobe running (PA-249).
+    let output = crate::common::process::run(command, PROBE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         return None;
     }
@@ -181,22 +178,20 @@ pub async fn extract_frame_jpeg(
     class: MediaJobClass,
 ) -> Result<Vec<u8>, String> {
     let seek = clamp_seek(seconds, duration);
-    let _permit = media_jobs::acquire(class).await;
-    let output = tokio::time::timeout(
-        FRAME_TIMEOUT,
-        Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-            .args(["-ss", &format!("{seek:.3}")])
-            .arg("-i")
-            .arg(path)
-            .args(["-frames:v", "1", "-an", "-vf"])
-            .arg(bounded_scale_filter(max_edge.max(64)))
-            .args(["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"])
-            .output(),
-    )
-    .await
-    .map_err(|_| "ffmpeg timed out extracting a frame".to_string())?
-    .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+    let mut command = Command::new("ffmpeg");
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .args(["-ss", &format!("{seek:.3}")])
+        .arg("-i")
+        .arg(path)
+        .args(["-frames:v", "1", "-an", "-vf"])
+        .arg(bounded_scale_filter(max_edge.max(64)))
+        .args(["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]);
+    // The slot is held until ffmpeg is gone; the timeout used to free it
+    // first and leave ffmpeg running (PA-249).
+    let output = crate::common::process::run_media_command(command, FRAME_TIMEOUT, class)
+        .await
+        .map_err(|error| format!("ffmpeg {error}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {

@@ -930,8 +930,34 @@ async fn downscale_for_analysis(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     .map_err(|error| format!("downscale task failed: {error}"))?
 }
 
+/// A header read (ffprobe), killed if it hangs.
+async fn probe(command: Command) -> Result<std::process::Output, String> {
+    crate::common::process::run(command, PROBE_LIMIT)
+        .await
+        .map_err(|error| format!("ffprobe {error}"))
+}
+
+/// Frame extraction: at the media-job gate as index work, with a time limit,
+/// the slot held until ffmpeg is gone (PA-254).
+async fn extract(command: Command, limit: Duration) -> Result<std::process::Output, String> {
+    crate::common::process::run_media_command(
+        command,
+        limit,
+        crate::workers::media_jobs::MediaJobClass::Index,
+    )
+    .await
+    .map_err(|error| format!("ffmpeg {error}"))
+}
+
+const PROBE_LIMIT: Duration = Duration::from_secs(60);
+/// One seeked frame: well under a second normally.
+const FRAME_LIMIT: Duration = Duration::from_secs(120);
+/// Every keyframe of the video in one pass: 8.6 s for 31 minutes measured.
+const KEYFRAME_PASS_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let output = Command::new("ffprobe")
+    let mut command = Command::new("ffprobe");
+    command
         .args([
             "-v",
             "error",
@@ -940,10 +966,8 @@ async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
             "-of",
             "default=noprint_wrappers=1:nokey=1",
         ])
-        .arg(path)
-        .output()
-        .await
-        .map_err(|error| format!("ffprobe execution failed: {}", error))?;
+        .arg(path);
+    let output = probe(command).await?;
 
     if !output.status.success() {
         return Ok(None);
@@ -989,10 +1013,7 @@ async fn extract_video_frame(
         .arg("-i")
         .arg(path)
         .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-    let output = command
-        .output()
-        .await
-        .map_err(|error| format!("ffmpeg execution failed: {}", error))?;
+    let output = extract(command, FRAME_LIMIT).await?;
 
     if !output.status.success() || output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -1082,13 +1103,12 @@ async fn extract_keyframes_in_one_pass(
     path: &Path,
     max_fps: f64,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    let _permit =
-        crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index).await;
     let directory = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-video-frames")
         .map_err(|error| format!("failed to create a frame directory: {error}"))?;
     let pattern = directory.path().join("f_%06d.jpg");
     // `info`, because that is the level `showinfo` reports at.
-    let output = Command::new("ffmpeg")
+    let mut command = Command::new("ffmpeg");
+    command
         .args(["-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey"])
         .arg("-i")
         .arg(path)
@@ -1098,10 +1118,8 @@ async fn extract_keyframes_in_one_pass(
             "-vf", &format!("select=key,showinfo,scale={PHOTO_FRAME_EDGE}:-2"),
             "-q:v", "4",
         ])
-        .arg(&pattern)
-        .output()
-        .await
-        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+        .arg(&pattern);
+    let output = extract(command, KEYFRAME_PASS_LIMIT).await?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
         return Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3)));
@@ -1233,7 +1251,8 @@ fn last_lines(text: &str, count: usize) -> String {
 
 async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, String> {
     let timestamp = format!("{:.3}", frame_ms as f64 / 1000.0);
-    let output = Command::new("ffmpeg")
+    let mut command = Command::new("ffmpeg");
+    command
         .args(["-hide_banner", "-loglevel", "error", "-ss", timestamp.as_str()])
         .arg("-i")
         .arg(path)
@@ -1245,10 +1264,8 @@ async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, 
             "-f", "image2pipe",
             "-vcodec", "mjpeg",
             "-",
-        ])
-        .output()
-        .await
-        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+        ]);
+    let output = extract(command, FRAME_LIMIT).await?;
     if !output.status.success() || output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("ffmpeg failed to extract a frame: {}", last_lines(&stderr, 2)));
@@ -1260,17 +1277,16 @@ async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, 
 /// ffprobe cannot say, which is not the same as "no": the analysis then runs
 /// and fails on its own terms.
 async fn video_stream_present(path: &Path) -> Option<bool> {
-    let output = Command::new("ffprobe")
+    let mut command = Command::new("ffprobe");
+    command
         .args([
             "-v", "error",
             "-select_streams", "v",
             "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
             "-of", "csv=p=0",
         ])
-        .arg(path)
-        .output()
-        .await
-        .ok()?;
+        .arg(path);
+    let output = probe(command).await.ok()?;
     if !output.status.success() {
         return None;
     }

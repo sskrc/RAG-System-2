@@ -522,7 +522,11 @@ pub(super) async fn obtain_transcript(
     if probe.map(|probe| probe.subtitle_tracks > 0).unwrap_or(true) {
         progress.say("埋め込み字幕を探しています");
         if let Some(result) =
-            crate::common::subtitles::transcription_from_subtitles(&source.local_path, &source.name)
+            crate::common::subtitles::transcription_from_subtitles(
+                &source.local_path,
+                &source.name,
+                MediaJobClass::ConvertMedia,
+            )
                 .await
         {
             save_transcript(state, source, started_from, &result).await;

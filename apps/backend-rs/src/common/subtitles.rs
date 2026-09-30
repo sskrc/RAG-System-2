@@ -39,21 +39,16 @@ struct ProbeStream {
 /// language the person searching will use, and the index is not per-user;
 /// indexing whatever is there is both simpler and right more often.
 async fn first_text_subtitle(path: &Path) -> Option<(usize, String)> {
-    let output = tokio::time::timeout(
-        SUBTITLE_TIMEOUT,
-        Command::new("ffprobe")
-            .args([
-                "-v", "error",
-                "-select_streams", "s",
-                "-show_entries", "stream=codec_name:stream_tags=language",
-                "-of", "json",
-            ])
-            .arg(path)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut command = Command::new("ffprobe");
+    command
+        .args([
+            "-v", "error",
+            "-select_streams", "s",
+            "-show_entries", "stream=codec_name:stream_tags=language",
+            "-of", "json",
+        ])
+        .arg(path);
+    let output = crate::common::process::run(command, SUBTITLE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         return None;
     }
@@ -87,29 +82,30 @@ fn is_text_subtitle(codec_name: &str) -> bool {
 
 /// The subtitle track as a transcript, or `None` when the file has no text
 /// track and whisper has to do the work.
+///
+/// Takes one turn at the media-job gate as `class` for the probe and the
+/// remux together, and both children are killed at the limit rather than
+/// left running (PA-139).
 pub async fn transcription_from_subtitles(
     path: &Path,
     filename: &str,
+    class: crate::workers::media_jobs::MediaJobClass,
 ) -> Option<TranscriptionResult> {
+    let _slot = crate::common::process::media_gate().enter(class).await;
     let (index, language) = first_text_subtitle(path).await?;
-    let output = tokio::time::timeout(
-        SUBTITLE_TIMEOUT,
-        Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-            .arg("-i")
-            .arg(path)
-            .args([
-                "-map",
-                &format!("0:s:{index}"),
-                "-f",
-                "webvtt",
-                "-",
-            ])
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut command = Command::new("ffmpeg");
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .arg("-i")
+        .arg(path)
+        .args([
+            "-map",
+            &format!("0:s:{index}"),
+            "-f",
+            "webvtt",
+            "-",
+        ]);
+    let output = crate::common::process::run(command, SUBTITLE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         tracing::debug!(
             filename,

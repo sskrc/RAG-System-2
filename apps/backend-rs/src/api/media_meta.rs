@@ -392,9 +392,14 @@ pub async fn get_subtitles(
     else {
         return (StatusCode::NO_CONTENT, "").into_response();
     };
-    // Its ffmpeg runs are index work, behind conversions and previews.
-    let _permit = crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index).await;
-    match crate::common::subtitles::transcription_from_subtitles(&local_path, &visible.inode.name).await {
+    // Index work, behind conversions and previews; the slot is taken inside.
+    match crate::common::subtitles::transcription_from_subtitles(
+        &local_path,
+        &visible.inode.name,
+        crate::workers::media_jobs::MediaJobClass::Index,
+    )
+    .await
+    {
         Some(transcription) => (StatusCode::OK, Json(transcription)).into_response(),
         None => (StatusCode::NO_CONTENT, "").into_response(),
     }

@@ -28,3 +28,21 @@
 
 - `cargo test --lib` 683 件 (足したもの 6 件: `run` は期限を過ぎた子を kill して 5 秒未満で返り、ふつうの子の出力を集める / `run_blocking` も同じ / 枠は子が終わるまで、期限切れのときは kill の後まで持つ (数えるゲートを渡して見る) / ScratchPath は drop で消え、`keep` で残る / 本物の ffmpeg で 20 秒の動画を webm に変換し始め、書き始めたところでキャンセルすると、タスクが終わり、状態は Cancelled、途中の出力は無く、`pgrep` に ffmpeg が残っていない)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): 起動は変わらない。変換のキャンセルは共有 dev に書くことになるので、実機では単体テストの本物の ffmpeg で見た。
+
+## PA-139 (low)・PA-249 (low)・PA-254 (low): 字幕・メディアの調査・写真索引の ffmpeg / ffprobe がゲートも時間の上限も持たない
+
+- PA-139: 字幕の抽出 (ffprobe でトラックを探し、ffmpeg で webvtt に取り出す) は media_jobs のゲートを通らず、`tokio::time::timeout` で `.output()` を包んでいたので、時間切れでも子は走り続けた。
+- PA-249: media_probe.rs の ffprobe も同じで、フレームの抽出は枠を取ってから時間切れで枠を返し、ffmpeg を残した。
+- PA-254: 写真索引の顔検出用のフレーム抽出 (ffprobe と、最大 N 枚ぶんの ffmpeg) はゲートを通らず、時間の上限も無かった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 字幕は `transcription_from_subtitles(path, name, class)` がゲートで 1 回枠を取り、ffprobe と ffmpeg の両方を `process::run` (120 秒) で走らせる。クラスは呼び手が決める (バックエンドの API と索引の inline は Index、チャットは ConvertMedia)。API が外で取っていた枠は中へ移した (1 枠の構成で二重に取ると詰まる) | `common/subtitles.rs`、`api/media_meta.rs`、`ai_chat/media.rs`、`workers/rag_index_worker/ingestion.rs` |
+| `probe_media` の ffprobe は `process::run`、`extract_frame_jpeg` は `process::run_media_command` (枠は ffmpeg が終わるまで) | `common/media_probe.rs` |
+| 写真索引の ffmpeg / ffprobe は全部、`probe` (ffprobe、60 秒) と `extract` (ffmpeg、Index のゲート、1 フレーム 120 秒・キーフレームの 1 パス 30 分) を通す。キーフレームの 1 パスが先に取っていた枠は `extract` の中に移った | `workers/photo_index_worker.rs` |
+
+### 確認
+
+- `cargo test --lib` 683 件 (ランナーのテストは共通部品で足したもの)。clippy 0 件。
+  - 途中で一度、コードサンドボックスの実行のテスト 3 件が落ちた。PA-99 のテストが 720p の動画を作ってエンコードしていた重さで、時間制限のあるテストが間に合わなかった。PA-99 のテストの素材を 320×240・10 秒に小さくし、全部を 2 回続けて通した。
+- dev の実機 (release ビルドを入れて再起動): FUSE の `/_s11/clip.mkv` (SRT 字幕を持つ 4 秒の動画) を置くと、whisper の子はバックエンドの字幕の API から `provider=subtitles` の文字起こしを受け取り、索引は `ok`、写真の索引 (顔・CLIP のフレーム抽出を通る) も `ready`。フォルダは消した。

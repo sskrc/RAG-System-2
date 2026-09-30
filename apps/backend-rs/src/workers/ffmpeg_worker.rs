@@ -846,14 +846,15 @@ mod tests {
     use super::requires_single_frame_image_output;
 
     /// PA-99: cancelling a running conversion stops ffmpeg and removes what
-    /// it had written.
+    /// it had written. (A small source: the suite runs time-limited sandbox
+    /// tests alongside.)
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cancelled_conversion_stops_ffmpeg_and_removes_its_output() {
         let dir = std::env::temp_dir().join(format!("rag-convert-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("source.mp4");
         let made = std::process::Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=20"])
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=10"])
             .args(["-c:v", "mpeg4", "-q:v", "5"])
             .arg(&source)
             .status()
