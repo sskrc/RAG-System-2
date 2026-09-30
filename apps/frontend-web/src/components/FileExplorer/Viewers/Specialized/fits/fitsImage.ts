@@ -78,10 +78,25 @@ export interface DecodedPlane {
 
 export const SAMPLE_SIZE = 100_000;
 
+/**
+ * The smallest stride whose strided plane fits `budget` pixels. The pixel
+ * count only falls as the stride grows, so a binary search over
+ * [1, longest side] finds it in at most ~50 steps; counting up one by one
+ * took ~2 x 10^11 steps for a (truncated) 10^15 x 10^15 image (PA-205).
+ * Sides must be finite.
+ */
 export function strideFor(width: number, height: number, budget = MAX_DISPLAY_PIXELS): number {
-    let s = 1;
-    while (Math.ceil(width / s) * Math.ceil(height / s) > budget) s++;
-    return s;
+    const fits = (s: number) => Math.ceil(width / s) * Math.ceil(height / s) <= budget;
+    if (fits(1)) return 1;
+    let lo = 1; // does not fit
+    let hi = Math.max(1, width, height); // fits: at most one pixel per side
+    if (!Number.isFinite(hi)) throw new RangeError('image size is not finite');
+    while (hi - lo > 1) {
+        const mid = Math.floor(lo + (hi - lo) / 2);
+        if (fits(mid)) hi = mid;
+        else lo = mid;
+    }
+    return hi;
 }
 
 export function decodePlane(buf: ArrayBuffer, h: FitsHdu, plane = 0, budget = MAX_DISPLAY_PIXELS): DecodedPlane {

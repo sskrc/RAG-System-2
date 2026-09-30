@@ -13,6 +13,12 @@ export const BLOCK = 2880;
 export const CARD = 80;
 /** Stop walking after this many HDUs: a corrupt size field could otherwise loop for a long time. */
 export const MAX_HDUS = 1000;
+/**
+ * Largest NAXISn taken as an image axis (what a 32-bit FITS reader accepts).
+ * A larger one is a damaged header, not a picture: the HDU is kept for its
+ * header but not decoded (PA-205).
+ */
+export const MAX_AXIS = 2 ** 31 - 1;
 
 export type CardValue = string | number | boolean | null;
 
@@ -246,8 +252,9 @@ export function parseFits(buf: ArrayBuffer): FitsFile {
         }
 
         let kind: HduKind = 'unknown';
+        const oversized = naxis.some(n => n > MAX_AXIS) || !Number.isSafeInteger(dataBytes);
         if (xtension === 'PRIMARY' || xtension === 'IMAGE' || xtension === 'IUEIMAGE') {
-            kind = randomGroups ? 'unknown' : (dataBytes > 0 ? 'image' : 'empty');
+            kind = randomGroups || oversized ? 'unknown' : (dataBytes > 0 ? 'image' : 'empty');
         } else if (xtension === 'BINTABLE' || xtension === 'A3DTABLE') kind = 'bintable';
         else if (xtension === 'TABLE') kind = 'table';
 

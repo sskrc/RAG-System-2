@@ -383,3 +383,31 @@ describe('tables', () => {
         expect(readRows(buf, f.hdus[1], t, 0, 5)).toEqual([['12', '3.50', 'abc'], ['-4', '1.0E+2', 'xyz']]);
     });
 });
+
+describe('huge axes (PA-205)', () => {
+    it('finds the stride in a few steps for a 10^15 x 10^15 plane', () => {
+        // Counting up one by one needed about 2.4 x 10^11 steps here.
+        const t0 = performance.now();
+        const s = strideFor(1e15, 1e15);
+        expect(performance.now() - t0).toBeLessThan(50);
+        const pixels = (k: number) => Math.ceil(1e15 / k) ** 2;
+        expect(pixels(s)).toBeLessThanOrEqual(4096 * 4096);
+        expect(pixels(s - 1)).toBeGreaterThan(4096 * 4096);
+    });
+
+    it('returns the smallest stride that fits, as the old count did', () => {
+        for (const [w, h, budget] of [[10, 6, 20], [4096, 4096, 4096 * 4096], [4097, 4096, 4096 * 4096], [100_000, 3, 1000], [7, 7, 1]]) {
+            let slow = 1;
+            while (Math.ceil(w / slow) * Math.ceil(h / slow) > budget) slow++;
+            expect(strideFor(w, h, budget)).toBe(slow);
+        }
+    });
+
+    it('keeps an image HDU with an absurd axis as header only', () => {
+        // A truncated header claiming NAXIS1 = 10^12: dataBytes is finite, so it used to be an image.
+        const buf = concat([header([['SIMPLE', true], ['BITPIX', 8], ['NAXIS', 2], ['NAXIS1', 1e12], ['NAXIS2', 1]])]);
+        const file = parseFits(buf);
+        expect(file.hdus[0].kind).toBe('unknown');
+        expect(file.hdus[0].truncated).toBe(true);
+    });
+});

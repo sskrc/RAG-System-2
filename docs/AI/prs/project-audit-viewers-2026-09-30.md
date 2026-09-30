@@ -342,3 +342,17 @@ drawEntity は INSERT に出会うと `block.entities.forEach(drawEntity)` で�
 - vitest `Viewers/__tests__/dxfWalk.test.ts` 6 件: 同じブロックを 2 つの INSERT から置くと 2 回描く / 1 段 2 参照 × 30 段が 2 秒未満で上限以内に止まり truncated / 別のブロックを通じた自己参照は 1 周だけ / 2 万段の鎖が深さの上限で止まる (呼び出しのスタックで落ちない) / 最上位のエンティティは予算に数えない / dxf-parser が作った入れ子のブロックを walker で 2 本描く。翻訳のキーのテストも通る。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、正方形のブロックを 3 回置いた DXF (3 つの正方形と線が出る) と、30 段の倍々のブロックを持つ 3.6 KB の DXF (5 秒以内に開き、ページは応答し、警告が出る) を開いた。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-205 (medium): FITS の NAXISn が巨大な (途中で切れた) 画像で、strideFor の 1 ずつ増やすループが固まる
+
+parseFits は NAXISn を上限なしで受け取り (dataBytes が有限なら通す)、データが足りなければ truncated の画像として残した。strideFor は表示の予算に収まる間引きを `s++` で探したので、10^15 × 10^15 と書いたヘッダーでは約 2.4 × 10^11 回まわった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| strideFor は、間引きを増やすと画素数が減ることを使い、[1, 長い辺] の二分探索で最小の間引きを探す (50 回ほど)。結果は前の数え上げと同じ | `Viewers/Specialized/fits/fitsImage.ts` |
+| NAXISn が `MAX_AXIS` (2^31 − 1) を超えるか、データの大きさが安全な整数でない画像の HDU は、ヘッダーだけの `unknown` にする (画像としては開かない) | `Viewers/Specialized/fits/fitsParser.ts` |
+
+### 確認
+
+- vitest `fits/__tests__/fits.test.ts` に 3 件: 10^15 × 10^15 の間引きが 50 ms 未満で、予算に収まる最小の値 / 5 通りの大きさで前の数え上げと同じ値 / NAXIS1 = 10^12 の途中で切れたヘッダーは `unknown`。既存の 32 件も通る。
+- eslint・tsc (該当ファイル) 0 件。
