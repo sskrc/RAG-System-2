@@ -356,3 +356,25 @@ parseFits は NAXISn を上限なしで受け取り (dataBytes が有限なら�
 
 - vitest `fits/__tests__/fits.test.ts` に 3 件: 10^15 × 10^15 の間引きが 50 ms 未満で、予算に収まる最小の値 / 5 通りの大きさで前の数え上げと同じ値 / NAXIS1 = 10^12 の途中で切れたヘッダーは `unknown`。既存の 32 件も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v1: 目盛りと浮動小数のループ)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `tickValues(lo, hi, step, maxTicks)`: [lo, hi] の step の倍数を `first + i * step` のインデックスで数えて返す。数は `MAX_TICKS` (1000) で打ち切り、`first + step === first` (刻みがその値の浮動小数の間隔より細かい) なら目盛り 1 つだけにする。範囲か刻みが有限でなければ空 | `Viewers/Common/ticks.ts` (新規) |
+| `niceStep(raw, 'up' \| 'nearest')` と `niceTicks(lo, hi, count, rounding)`: 1-2-5 の刻みと、その目盛りと刻み。Touchstone の丸め (以上で最小) と Vensim の丸め (最も近い) の両方を持つ | 同上 |
+| テスト用の `countingContext()`: 何も描かずに呼び出しを名前ごとに数える 2D context。描画関数が返ることと、描いた量を確かめる | `Viewers/Common/__tests__/fakeCanvas.ts` (新規) |
+
+## PA-206 (medium): Touchstone の軸の値域が数 ulp しかないと、niceTicks の `v += step` が進まずタブが固まる
+
+niceTicks は `for (v = ceil(lo/step)*step; v <= hi + ε; v += step) out.push(v)` で目盛りを作っていた。刻みが v の ulp の半分より小さいと v が変わらず、終わらないまま配列を伸ばし続けた。x 軸は周波数の最小・最大をそのまま渡すので、2 点の周波数が 1 ulp 違うだけのファイル、y 軸は幅 1e-12 未満しか広げないので、dB が 6000 付近で 2 ulp 違うファイルで起きた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 自前の niceTicks を消し、共通の `niceTicks(...).ticks` (丸めは前と同じ `'up'`) を使う | `Viewers/Specialized/touchstone/plot.ts` |
+
+### 確認
+
+- vitest `Common/__tests__/ticks.test.ts` 7 件: 倍数と 0 への吸着 / 刻みと範囲が不正なら空 / 1e16 に 0.5、6000 に 1e-13 のように刻みが間隔より細かいと 1 つ / 数の打ち切り / 2 つの丸め方 / `niceTicks(0, 10, 5)` が前の Touchstone と同じ `[0, 2, …, 10]` / 5 つの大きさで幅 3 ulp の範囲が 20 ms 未満で返る。
+- vitest `touchstone/__tests__/touchstone.test.ts` に 1 件: 1e9 Hz の 2 点が 2 ulp 違い、dB が 6000 で 2 ulp 違う系列を `drawXYPlot` で描いて 1 秒未満で返り、文字の描画が 100 回未満 (前は x 軸の目盛りの配列が伸び続けた)。既存の 25 件も通る (前の niceTicks の値の確認は ticks.test.ts へ移した)。
+- eslint・tsc (該当ファイル) 0 件。

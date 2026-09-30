@@ -8,7 +8,8 @@ import { fromDbAngle, fromMagAngle, matInv, matMul, yToS, zToS } from '../comple
 import {
     createTraceCache, extractTrace, gammaToZ, groupDelay, nearestIndex, phaseDeg, returnLoss, stability2, unwrap, vswr,
 } from '../derived';
-import { fmtFreq, fmtNum, niceTicks } from '../plot';
+import { drawXYPlot, fmtFreq, fmtNum } from '../plot';
+import { countingContext } from '../../../Common/__tests__/fakeCanvas';
 import { traceStyle } from '../palette';
 
 // Fixtures are synthetic but follow the Touchstone 1.1 / 2.0 grammar: a
@@ -243,7 +244,6 @@ describe('formatting and palette', () => {
         expect(fmtNum(2.5, 4)).toBe('2.5');
         expect(fmtFreq(2.45e9)).toBe('2.45 GHz');
         expect(fmtFreq(100e6)).toBe('100 MHz');
-        expect(niceTicks(0, 10, 5)).toEqual([0, 2, 4, 6, 8, 10]);
     });
 
     it('gives every trace of an 8-port a distinct style', () => {
@@ -253,5 +253,28 @@ describe('formatting and palette', () => {
             seen.add(`${s.color}|${s.dash.join(',')}`);
         }
         expect(seen.size).toBe(64);
+    });
+});
+
+describe('axes a few ulps wide (PA-206)', () => {
+    it('draws two frequencies 1 ulp apart and dB values 2 ulps apart without stalling', () => {
+        const f0 = 1e9;
+        const f1 = f0 + 2 ** -22; // 1 ulp at 1e9
+        const y0 = 6000;
+        const y1 = y0 + 2 * 2 ** -40; // 2 ulps at 6000
+        const { ctx, calls } = countingContext();
+        const t0 = performance.now();
+        const geometry = drawXYPlot(ctx, 800, 400, {
+            freqs: new Float64Array([f0, f1]),
+            series: [{ id: 's21', y: new Float64Array([y0, y1]), color: '#fff', dash: [] }],
+            logX: false,
+            yLabel: 'dB',
+            xLabel: 'f',
+            hoverIndex: null,
+            pointer: null,
+        });
+        expect(performance.now() - t0).toBeLessThan(1000);
+        expect(geometry).not.toBeNull();
+        expect(calls.get('fillText') ?? 0).toBeLessThan(100);
     });
 });

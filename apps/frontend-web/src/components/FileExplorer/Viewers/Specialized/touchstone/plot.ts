@@ -3,6 +3,8 @@
 // axes, labels) takes STAGE.* and only the traces carry their own colours.
 
 import { STAGE } from '../../Common/viewerPalette';
+// Counted by index with a cap: `v += step` stalled on a range a few ulps wide (PA-206).
+import { niceTicks } from '../../Common/ticks';
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -41,17 +43,6 @@ export function timeUnit(maxAbs: number): { unit: string; mul: number } {
     if (maxAbs >= 1e-6) return { unit: 'µs', mul: 1e6 };
     if (maxAbs >= 1e-9) return { unit: 'ns', mul: 1e9 };
     return { unit: 'ps', mul: 1e12 };
-}
-
-export function niceTicks(lo: number, hi: number, count: number): number[] {
-    if (!(hi > lo)) return [lo];
-    const raw = (hi - lo) / Math.max(1, count);
-    const mag = 10 ** Math.floor(Math.log10(raw));
-    const r = raw / mag;
-    const step = (r > 5 ? 10 : r > 2 ? 5 : r > 1 ? 2 : 1) * mag;
-    const out: number[] = [];
-    for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
-    return out;
 }
 
 /* ───────────────────────── frequency plot ───────────────────────── */
@@ -130,7 +121,7 @@ export function drawXYPlot(ctx: CanvasRenderingContext2D, w: number, h: number, 
         const pad = (hi - lo) * 0.06;
         lo -= pad; hi += pad;
     }
-    const yTicks = niceTicks(lo, hi, Math.max(3, Math.floor((y1 - y0) / 44)));
+    const yTicks = niceTicks(lo, hi, Math.max(3, Math.floor((y1 - y0) / 44))).ticks;
     const Y = (v: number) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
     const yToV = (y: number) => lo + ((y1 - y) / (y1 - y0)) * (hi - lo);
 
@@ -162,7 +153,7 @@ export function drawXYPlot(ctx: CanvasRenderingContext2D, w: number, h: number, 
             }
         }
     } else {
-        const xt = niceTicks(fmin / div, fmax / div, Math.max(2, Math.floor((x1 - x0) / 80)));
+        const xt = niceTicks(fmin / div, fmax / div, Math.max(2, Math.floor((x1 - x0) / 80))).ticks;
         for (const t of xt) {
             const xx = Math.round(X(t * div)) + 0.5;
             if (xx < x0 - 1 || xx > x1 + 1) continue;
