@@ -85,3 +85,19 @@
 
 - eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` 57 件 (keep-loaded の読み直しが 1 回で置き換わり `loading` を立てない検査は共通部品のテスト)。
 - 実画面 (CDP で `/api/*` を模擬、SSE は偽物から流す): タイムラインを 600 枚まで読み、6 割の位置 (scrollTop 5821、見えている先頭は 1360 番) までスクロールして `assets_moved` を流すと、offset 0・200・400 の 3 本を取り直し、600 枚のまま scrollTop も見えている先頭も同じ。ずっと下の 1 枚をサーバーで消して `asset_deleted` を流すと、599 枚になってその 1 枚が消え、位置は変わらない。
+
+## PA-241 (medium): 検索欄は 1 打鍵ごと (IME の変換中の途中の文字も) に融合検索を投げ、取り消しもしない
+
+検索欄の onChange が毎回 `filterValues.query` を変え、そのたびに `POST {apiBase}/search` を送った。デバウンスも AbortController も無く、古い応答は捨てるだけだったので、CLIP のエンコードと埋め込みサーバーへの問い合わせは全部走った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 段 16 の共通部品の 2 つ目: `useImeAwareDebouncedInput(value, onCommit)`。入力欄には打った文字をすぐ出し、持ち主には最後の変更から 350 ms 後に渡す。変換中 (compositionstart〜compositionend、`isComposing` の input) は渡さず、変換の確定で予約する。Enter (変換の確定の Enter は `isImeComposing` で除く) ではすぐ渡す。持ち主の値が外から変わったら (条件のクリアなど) それを出し、待っていた編集は捨てる。`commitNow` は候補を選んだときなどに、待ちを捨ててすぐ渡す | `hooks/useImeAwareDebouncedInput.ts` |
+| 検索欄とカメラ欄をこのフックにした (カメラ欄も 1 打鍵ごとに同じ検索を送っていた)。カメラの候補は入力中の文字で絞る。カメラ欄の Escape / Enter は、変換中なら候補に使わない。「条件をクリア」は 2 つの欄を `commitNow('')` で空にする (待っていた編集がクリアの後に届かないように) | `components/Photos/PhotoFilterBar.tsx` |
+| 前の要求の取り消しは `usePagedPhotoQuery` がする (キーが変わると飛んでいる要求を abort する。PA-240 のコミットで一覧をフックにした) | `components/Photos/utils/usePagedPhotoQuery.ts` |
+
+### 確認
+
+- eslint・tsc (変えたファイルにエラー無し)。
+- 実画面 (CDP で `/api/*` を模擬): 検索欄に「c」「a」「t」を 80 ms 間隔で打つと、打った直後は要求 0 本、止まってから「cat」の 1 本。「cat」の応答を 1.5 秒遅らせ、その間に「s」を足すと「cat」の要求は abort され (模擬の側の応答が届かない)、「cats」だけが答える。`Input.imeSetComposition` で「ね」→「ねこ」と変換中にして 0.9 秒待っても要求は出ず (欄には「ねこ」が出ている)、「猫」で確定すると「猫」の 1 本。「x」を打って 50 ms 後に「条件をクリア」を押すと、要求はクリアの空の 1 本だけで、「x」の検索は出ず、欄は空になる。
+- vitest は無い (React の描画が要る。フックの形は CDP で見た)。

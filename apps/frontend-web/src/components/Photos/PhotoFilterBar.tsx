@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, Film, Image as ImageIcon, Images, MapPin, Search, Users, X } from 'lucide-react';
 
 import SelectMenu from '../common/SelectMenu';
+import { useImeAwareDebouncedInput } from '../../hooks/useImeAwareDebouncedInput';
+import { isImeComposing } from '../../utils/ime';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PhotoDatePicker from './PhotoDatePicker';
 import type { GpsBoundsValue } from './MapAreaPicker';
@@ -76,6 +78,13 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
     mediaType,
   } = values;
   const [cameraInputFocused, setCameraInputFocused] = useState(false);
+  // The two free-text fields each send a search, so they reach the owner
+  // only when the typing pauses and never mid-composition (PA-241). The
+  // owner's `query` / `camera` are the values searched for; the inputs show
+  // what is being typed.
+  const queryField = useImeAwareDebouncedInput(query, (next) => onChange({ query: next }));
+  const cameraField = useImeAwareDebouncedInput(camera, (next) => onChange({ camera: next }));
+  const cameraDraft = cameraField.input.value;
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const personPickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -133,13 +142,13 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   };
 
   const cameraSuggestions = useMemo(() => {
-    const needle = camera.trim().toLowerCase();
+    const needle = cameraDraft.trim().toLowerCase();
     if (!needle) return cameraOptions;
     return cameraOptions.filter((option) => option.search_text.toLowerCase().includes(needle));
-  }, [camera, cameraOptions]);
+  }, [cameraDraft, cameraOptions]);
   const showCameraSuggestions = cameraInputFocused;
   const selectCameraSuggestion = (option: PhotoCameraOption) => {
-    onChange({ camera: option.label });
+    cameraField.commitNow(option.label);
     setCameraInputFocused(false);
   };
 
@@ -151,8 +160,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           {/* 入口は 1 つ。内容・人物・場所・画像内の文字を同じ 1 本のクエリで
               引く (トグルは 2026-09-20 に撤去)。 */}
           <input
-            value={query}
-            onChange={(e) => onChange({ query: e.target.value })}
+            {...queryField.input}
             className="glass-input"
             style={{ paddingLeft: 'var(--space-9)' }}
             placeholder={t('photos.searchPlaceholder', 'Search photos')}
@@ -319,23 +327,27 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         </div>
         <div style={{ position: 'relative', minWidth: 0 }}>
           <input
-            value={camera}
+            {...cameraField.input}
             onChange={(e) => {
-              onChange({ camera: e.target.value });
+              cameraField.input.onChange(e);
               setCameraInputFocused(true);
             }}
             onFocus={() => setCameraInputFocused(true)}
             onBlur={() => setCameraInputFocused(false)}
             onKeyDown={(e) => {
+              // Escape cancels a conversion and Enter confirms one; neither is
+              // meant for the suggestions (PA-282).
+              if (isImeComposing(e)) return;
               if (e.key === 'Escape') {
                 setCameraInputFocused(false);
                 return;
               }
-              if (e.key === 'Enter' && camera.trim().length > 0 && showCameraSuggestions && cameraSuggestions.length > 0) {
+              if (e.key === 'Enter' && cameraDraft.trim().length > 0 && showCameraSuggestions && cameraSuggestions.length > 0) {
                 e.preventDefault();
-                onChange({ camera: cameraSuggestions[0].label });
-                setCameraInputFocused(false);
+                selectCameraSuggestion(cameraSuggestions[0]);
+                return;
               }
+              cameraField.input.onKeyDown(e);
             }}
             className="glass-input"
             placeholder={t('photos.cameraPlaceholder', 'Camera')}
@@ -454,19 +466,23 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || mediaType) && (
+          {(queryField.input.value || cameraDraft || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || mediaType) && (
             <button
-              onClick={() => onChange({
-                query: '',
-                camera: '',
-                gpsBounds: null,
-                dateFrom: '',
-                dateTo: '',
-                selectedPersonIds: [],
-                personMatch: 'any',
-                selectedClusterId: '',
-                mediaType: '',
-              })}
+              onClick={() => {
+                // Through the fields, so an edit still waiting for its pause
+                // is dropped instead of landing after the reset.
+                queryField.commitNow('');
+                cameraField.commitNow('');
+                onChange({
+                  gpsBounds: null,
+                  dateFrom: '',
+                  dateTo: '',
+                  selectedPersonIds: [],
+                  personMatch: 'any',
+                  selectedClusterId: '',
+                  mediaType: '',
+                });
+              }}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
               title={t('photos.buttons.clearFilters', 'Clear filters')}
