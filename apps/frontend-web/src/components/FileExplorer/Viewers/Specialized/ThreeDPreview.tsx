@@ -6,6 +6,7 @@ import { Box, RotateCcw } from 'lucide-react';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
+import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -33,22 +34,6 @@ const strip3mfNamespaces = (xml: string) => xml
     .replace(/\s+xmlns(?::[a-zA-Z0-9_-]+)?="[^"]*"/g, '') // remove xmlns
     .replace(/\s+([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)=/g, ' $2='); // remove prefix from attributes (e.g. p:pid -> pid)
 
-/** Parse 3MF 4×3 row-major transform string with Y/Z swap for Three.js */
-const parse3mfTransform = (s: string): THREE.Matrix4 => {
-    const v = s.trim().split(/\s+/).map(Number);
-    if (v.length !== 12) return new THREE.Matrix4();
-    // 3MF row-major: [m00 m01 m02 | m10 m11 m12 | m20 v21 m22 | tx ty tz]
-    // Three.js column-major with Y↔Z swap:
-    const m = new THREE.Matrix4();
-    m.set(
-        v[0], v[6], v[3], v[9],   // X row
-        v[2], v[8], v[5], v[11],  // Y row (was Z)
-        v[1], v[7], v[4], v[10],  // Z row (was Y)
-        0, 0, 0, 1
-    );
-    return m;
-};
-
 /** Parse "#RRGGBB" or "#RRGGBBAA" to THREE.Color */
 const parse3mfColor = (s: string): THREE.Color => new THREE.Color(s.substring(0, 7));
 
@@ -61,7 +46,6 @@ interface Obj3MF {
     mesh?: { verts: Element[]; tris: Element[] };
     components: { objectid: string; transform?: string }[];
 }
-interface BuildItem3MF { objectid: string; transform?: string }
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -82,6 +66,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     const [info, setInfo] = useState<{ vertices: number; faces: number; points: number; lines: number } | null>(null);
     const [fallbackThumbnail, setFallbackThumbnail] = useState(false);
     const [fallbackMessage, setFallbackMessage] = useState<string>('USDZ preview fallback (thumbnail)');
+    // A 3MF whose assembly hit the part limit: some components were left out.
+    const [assemblyLimited, setAssemblyLimited] = useState(false);
 
     const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
 
@@ -668,7 +654,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
 
                         const allMaterials = new Map<string, Mat3MF>();
                         const allObjects = new Map<string, Obj3MF>();
-                        const buildItems: BuildItem3MF[] = [];
+                        const buildItems: Mf3Reference[] = [];
 
                         // --- Bambu Studio Specific Parsing ---
                         const bambuColors: string[] = [];
@@ -877,41 +863,18 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             }
                         };
 
-                        const resolveObject = (objId: string, visited = new Set<string>()): THREE.Object3D | null => {
-                            if (visited.has(objId)) return null;
-                            visited.add(objId);
-                            const obj = allObjects.get(objId);
-                            if (!obj) return null;
-
-                            const g = new THREE.Group();
-                            const mesh = buildMeshFromObj(obj);
-                            if (mesh) { g.add(mesh); colorIdx++; }
-
-                            for (const comp of obj.components) {
-                                const child = resolveObject(comp.objectid, visited);
-                                if (child) {
-                                    if (comp.transform) child.applyMatrix4(parse3mfTransform(comp.transform));
-                                    g.add(child);
-                                }
-                            }
-                            return g.children.length > 0 ? g : null;
-                        };
-
-                        const rootGroup = new THREE.Group();
-                        if (buildItems.length > 0) {
-                            buildItems.forEach(item => {
-                                const resolved = resolveObject(item.objectid);
-                                if (resolved) {
-                                    if (item.transform) resolved.applyMatrix4(parse3mfTransform(item.transform));
-                                    rootGroup.add(resolved);
-                                }
-                            });
-                        } else {
-                            allObjects.forEach(obj => {
-                                const resolved = resolveObject(obj.id);
-                                if (resolved) rootGroup.add(resolved);
-                            });
-                        }
+                        // Repeats of one part share its geometry; cycles and
+                        // runaway nesting stop on the budget (threeMfAssembly.ts).
+                        const { root: rootGroup, truncated } = assemble3mf(
+                            allObjects,
+                            buildItems.length > 0 ? buildItems : [...allObjects.keys()].map(objectid => ({ objectid })),
+                            (obj) => {
+                                const mesh = buildMeshFromObj(obj);
+                                if (mesh) colorIdx++;
+                                return mesh;
+                            },
+                        );
+                        if (!disposed) setAssemblyLimited(truncated);
 
                         if (rootGroup.children.length === 0) throw new Error('No mesh data found in 3MF');
                         onModelLoaded(rootGroup);
@@ -1068,6 +1031,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             {info.faces > 0 && <span>◆ {info.faces.toLocaleString()} faces</span>}
                             {info.points > 0 && <span>● {info.points.toLocaleString()} points</span>}
                             {info.lines > 0 && <span>─ {info.lines.toLocaleString()} lines</span>}
+                            {assemblyLimited && <span className="vw-plate-warning">{t('preview.specialized.assemblyLimited')}</span>}
                         </div>
                     )}
 

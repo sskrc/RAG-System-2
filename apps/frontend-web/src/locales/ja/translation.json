@@ -468,6 +468,7 @@
             "officeInitializing": "Office プレビューを初期化中...",
             "loadingModel": "3Dモデルを読み込み中...",
             "resetView": "表示をリセット",
+            "assemblyLimited": "部品の参照が多すぎるため一部を省いています",
             "dragRotateScrollZoom": "ドラッグで回転 - スクロールでズーム",
             "dragRotateScrollZoomDot": "ドラッグで回転 • スクロールでズーム",
             "edgesHidden": "パフォーマンスのためエッジを非表示",

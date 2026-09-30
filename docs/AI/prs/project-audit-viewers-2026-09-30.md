@@ -378,3 +378,18 @@ niceTicks は `for (v = ceil(lo/step)*step; v <= hi + ε; v += step) out.push(v)
 - vitest `Common/__tests__/ticks.test.ts` 7 件: 倍数と 0 への吸着 / 刻みと範囲が不正なら空 / 1e16 に 0.5、6000 に 1e-13 のように刻みが間隔より細かいと 1 つ / 数の打ち切り / 2 つの丸め方 / `niceTicks(0, 10, 5)` が前の Touchstone と同じ `[0, 2, …, 10]` / 5 つの大きさで幅 3 ulp の範囲が 20 ms 未満で返る。
 - vitest `touchstone/__tests__/touchstone.test.ts` に 1 件: 1e9 Hz の 2 点が 2 ulp 違い、dB が 6000 で 2 ulp 違う系列を `drawXYPlot` で描いて 1 秒未満で返り、文字の描画が 100 回未満 (前は x 軸の目盛りの配列が伸び続けた)。既存の 25 件も通る (前の niceTicks の値の確認は ticks.test.ts へ移した)。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-236 (medium): 3MF の組立で同じ部品を 2 つのコンポーネントから使うと、2 つ目以降が描かれない
+
+resolveObject は循環よけの `visited` を再帰全体で共有し、兄弟の枝をまたいでも消さなかった (祖先の経路ではなく「一度でも訪れた」集合)。3MF は同じ objectid を別の transform で何度も参照すること (同じ部品の繰り返し) を認めているので、2 回目の参照は null になって黙って消えた。visited を祖先のスタックに変えるだけだと、1 段 2 参照 × 30 段で 2^30 個の複製になる。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 組立を `assemble3mf` に出した。オブジェクトは `ExpansionBudget` (5 万ノード・深さ 32) の `enter` で 1 回だけ組み、結果をメモする (祖先への参照は組まない)。最初の使用はその木そのもの、2 回目からは `clone()` (geometry と material は共有) で、複製はその大きさの分だけ予算から引く。transform は入れ物の Group に付け、組んだ木は単位行列のまま複製に使う | `Viewers/Specialized/threeMfAssembly.ts` (新規) |
+| `parse3mfTransform` もそこへ移した。ThreeDPreview は、組み立て以外 (XML の読み取り・メッシュと色・Bambu の色) を今のまま持ち、予算で切れたときは左下の情報に「部品の参照が多すぎるため一部を省いています」を出す (`preview.specialized.assemblyLimited` を足した) | `Viewers/Specialized/ThreeDPreview.tsx`、`locales/{ja,en}/translation.json` |
+
+### 確認
+
+- vitest `Viewers/__tests__/threeMfAssembly.test.ts` 5 件: 1 つの組立が同じボルトを x = 0 と 10 に使うと 2 つとも出て、geometry は同じもの / 3 回 × 2 か所で使ってもメッシュを組むのは 1 回ずつ / 1 段 2 参照 × 30 段が 5 秒未満 (実際は 0.3 秒) で truncated、ノード数は上限程度、メッシュは 1000 個より多く描く / 互いを含む 2 つは両方 1 回ずつ描いて `cyclic` / 無いオブジェクトへの参照は飛ばす。翻訳のキーのテストも通る。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、立方体を 3 か所に置く組立の 3MF (直す前は 1 個) を開くと立方体が 3 個 (24 vertices)、30 段の倍々の組立の 3MF は立方体 8192 個と警告を出し、ページは応答した (swiftshader では 8192 個の描画が遅く、スクリーンショットは時間切れ)。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

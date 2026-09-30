@@ -468,6 +468,7 @@
             "officeInitializing": "Initializing Office Preview...",
             "loadingModel": "Loading 3D Model...",
             "resetView": "Reset View",
+            "assemblyLimited": "Too many part references; some parts are left out",
             "dragRotateScrollZoom": "Drag to rotate - Scroll to zoom",
             "dragRotateScrollZoomDot": "Drag to rotate • Scroll to zoom",
             "edgesHidden": "edges hidden for performance",
