@@ -263,3 +263,18 @@ parseBinaryPlist は trailer の numObjects (u64) をそのままオフセット
 
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、64×48 の P6 (グラデーション)・16×16 の P1 (市松)・16×16 の XBM (×印) を開いた。canvas の大きさはどれも画像の大きさになり、画素を読むと P6 の (10,10) は (40,50,128)、P1 は白と黒、XBM は対角線が不透明の黒でそれ以外が透明だった。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-220 (medium): XPM のヘッダの色数をそのままループの回数にして、数十バイトのファイルでタブが止まる
+
+parseXpm はヘッダの ncolors を parseInt したまま `for (i = 1; i <= ncolors; i++)` の上限にし、無い行は `continue` で飛ばすだけだったので、`ncolors = 999999999999999999` は事実上終わらなかった。高さも同じで、行が足りないと `break` で抜けるため、描画の側が `pixels[y][x]` で undefined を読んで落ちた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 解析を `xpmParse.ts` に出した。色数は「ヘッダの後の文字列の数」、高さは「色の後の文字列の数」、幅は「いちばん長い画素の行 ÷ cpp」に `boundedCount` で切る (高さと幅は 32767 まで)。cpp は 1〜16 でなければ断る。幅か高さが 0 なら「No pixel data」で断る (描画の `createImageData(0, …)` が effect の中で投げていた) | `Viewers/Image/xpmParse.ts` (新規)、`XpmPreview.tsx` |
+| 短い行・空の行は透明の画素で埋めて場所を残すので、画素の行はいつも高さの数だけある | 同上 |
+
+### 確認
+
+- vitest `Image/__tests__/xpmParse.test.ts` 4 件: 小さな画像 / ncolors = 999999999999999999 を 100 ms 未満で断る / 幅と高さ 999999999 が実際の 3×2 になり、短い行は透明で埋まる / cpp = 0 を断る。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、8×8 の XPM (canvas が 8×8、(3,1) が #ffcc00) と ncolors = 999999999999999999 の XPM (すぐに「Invalid XPM format: No pixel data」) を開いた。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

@@ -4,6 +4,7 @@ import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
+import { parseXpm } from './xpmParse';
 
 interface XpmPreviewProps {
     fileUuid: string;
@@ -42,86 +43,6 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
         if (fit <= 1) return Math.max(0.1, fit);
         // Pixel art friendly: upscale by integer steps, but avoid extreme giant zoom.
         return Math.min(12, Math.max(1, Math.floor(fit)));
-    };
-
-    const parseXpm = (text: string) => {
-        const unescapeCString = (s: string) =>
-            s
-                .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-                .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)))
-                .replace(/\\n/g, '\n')
-                .replace(/\\r/g, '\r')
-                .replace(/\\t/g, '\t')
-                .replace(/\\"/g, '"')
-                .replace(/\\\\/g, '\\');
-
-        // Extract the array body if possible, but tolerate various declaration styles.
-        const start = text.indexOf('{');
-        const end = text.lastIndexOf('}');
-        const target = (start >= 0 && end > start) ? text.slice(start + 1, end) : text;
-
-        // Extract all C string literals in order.
-        const stringRegex = /"((?:\\.|[^"\\])*)"/g;
-        const lines: string[] = [];
-        let m: RegExpExecArray | null = null;
-        while ((m = stringRegex.exec(target)) !== null) {
-            lines.push(unescapeCString(m[1]));
-        }
-
-        if (lines.length === 0) {
-            throw new Error('Invalid XPM format: Missing array data');
-        }
-
-        if (lines.length < 1) {
-            throw new Error('Invalid XPM format: Empty data');
-        }
-
-        // Parse header: width height ncolors cpp
-        const header = lines[0].split(/\s+/).filter(s => s.length > 0);
-        if (header.length < 4) {
-            throw new Error('Invalid XPM format: Invalid header');
-        }
-
-        const width = parseInt(header[0], 10);
-        const height = parseInt(header[1], 10);
-        const ncolors = parseInt(header[2], 10);
-        const cpp = parseInt(header[3], 10);
-
-        if (isNaN(width) || isNaN(height) || isNaN(ncolors) || isNaN(cpp)) {
-            throw new Error('Invalid XPM format: Header values are not numbers');
-        }
-
-        // Parse colors
-        const colors: Record<string, string> = {};
-        for (let i = 1; i <= ncolors; i++) {
-            const line = lines[i];
-            if (!line) continue;
-            const key = line.substring(0, cpp);
-            // Look for "c #RRGGBB" or "c colorname" or "c None"
-            const colorMatch = line.substring(cpp).match(/(?:^|\s)c\s+(\S+)/i);
-            if (colorMatch) {
-                let color = colorMatch[1];
-                if (color.toLowerCase() === 'none') {
-                    color = 'transparent';
-                }
-                colors[key] = color;
-            }
-        }
-
-        // Parse pixels
-        const pixels: string[][] = [];
-        for (let y = 0; y < height; y++) {
-            const line = lines[ncolors + 1 + y];
-            if (!line) break;
-            const row: string[] = [];
-            for (let x = 0; x < width; x++) {
-                const key = line.substring(x * cpp, (x + 1) * cpp);
-                row.push(colors[key] || 'transparent');
-            }
-            pixels.push(row);
-        }
-
-        return { width, height, pixels, colors };
     };
 
     const renderXpm = useCallback(() => {
