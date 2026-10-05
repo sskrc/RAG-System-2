@@ -759,3 +759,16 @@ PA-210 のときは VectorPlotPreview が PA-274 の作業中だったので後�
 
 - vitest `utils/__tests__/webPublishable.test.ts` (新規) 1 件: html・HTM・フォルダは出し、.tsx・.md は出さない。`fileExtensions.test.ts` も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-322 (low): フォントのプレビューが「36px」「48px」の行をどちらも 32px で描く
+
+サイズの見本の 5 行は、型の段 (`--text-2`〜`--text-7`) で大きさを指定していた。段の一番上は `--text-7` (32px) なので、「36px」「48px」と書いた行はどちらも 32px だった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 見本の行は大きさの一覧 (12・16・24・36・48) から作り、それぞれその px で描く。ラベルも同じ値から出すので、名前と大きさがずれない。見本はアプリの UI ではなく中身なので、寸法の段の検査には `off-scale:` の理由を付けた | `Viewers/Specialized/FontPreview.tsx` |
+
+### 確認
+
+- 実画面: DejaVuSans.ttf を dev の Vite + /api/* の CDP 模擬で開き、5 行の計算後の font-size が 12・16・24・36・48px だった。
+- 寸法の段の検査 (`theme/__tests__`) 12 ファイルも通る。eslint・tsc (該当ファイル) 0 件。

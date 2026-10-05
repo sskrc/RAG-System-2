@@ -8,6 +8,9 @@ interface FontPreviewProps {
     shareToken?: string;
 }
 
+/** Sizes of the specimen rows, in px (also their labels). */
+const SPECIMEN_SIZES = [12, 16, 24, 36, 48];
+
 const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
@@ -72,11 +75,13 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
                     <section>
                         <h3 className="vw-section">{t('preview.specialized.sizes')}</h3>
                         <div className="vw-card" style={{ fontFamily, display: 'grid', gap: 'var(--space-6)' }}>
-                            <p style={{ fontSize: 'var(--text-2)' }}>12px: {sampleText}</p>
-                            <p style={{ fontSize: 'var(--text-4)' }}>16px: {sampleText}</p>
-                            <p style={{ fontSize: 'var(--text-6)' }}>24px: {sampleText}</p>
-                            <p style={{ fontSize: 'var(--text-7)' }}>36px: {sampleText}</p>
-                            <p style={{ fontSize: 'var(--text-7)' }}>48px: {sampleText}</p>
+                            {/* The specimen is drawn at the size each row names. The
+                                rows used the type scale, which tops out at 32px, so
+                                "36px" and "48px" both showed 32px (PA-322). */}
+                            {SPECIMEN_SIZES.map(size => (
+                                // off-scale: a font specimen, content rather than chrome; the label is the size.
+                                <p key={size} style={{ fontSize: `${size}px` }}>{size}px: {sampleText}</p>
+                            ))}
                         </div>
                     </section>
                 </div>
