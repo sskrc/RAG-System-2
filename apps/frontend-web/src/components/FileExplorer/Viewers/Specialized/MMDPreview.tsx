@@ -11,6 +11,7 @@ import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUti
 import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeThreeScene } from '../Common/disposeThreeScene';
 
 interface MMDPreviewProps {
     fileUuid: string;
@@ -129,13 +130,15 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 }
                 const audioLoader = new THREE.AudioLoader();
                 audioLoader.load(url, (buffer) => {
-                    const audio = new THREE.Audio(audioListenerRef.current!);
+                    URL.revokeObjectURL(url);
+                    // Closed while the file decoded: nothing to play it into.
+                    if (!audioListenerRef.current || !helperRef.current) return;
+                    const audio = new THREE.Audio(audioListenerRef.current);
                     audio.setBuffer(buffer);
                     audio.setLoop(loop);
                     audio.setVolume(volume);
                     audioRef.current = audio;
-                    helperRef.current?.add(audio, { delayTime: 0 });
-                    URL.revokeObjectURL(url);
+                    helperRef.current.add(audio, { delayTime: 0 });
                 });
             }
         } catch (err) {
@@ -163,6 +166,10 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         if (!container) return;
 
         let isDisposed = false;
+        // `setup` is async, so the listener it adds cannot be removed through
+        // a function it returns (the effect only ever saw the Promise): the
+        // old renderer stayed reachable from `window` after close (PA-232).
+        let removeResize: (() => void) | null = null;
 
         const setup = async () => {
             try {
@@ -304,10 +311,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                     renderer.setSize(container.clientWidth, container.clientHeight);
                 };
                 window.addEventListener('resize', handleResize);
-
-                return () => {
-                    window.removeEventListener('resize', handleResize);
-                };
+                removeResize = () => window.removeEventListener('resize', handleResize);
 
             } catch (err) {
                 setError(`Initialization error: ${err}`);
@@ -320,25 +324,26 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         return () => {
             isDisposed = true;
             cancelAnimationFrame(frameRef.current);
-            if (rendererRef.current) {
-                rendererRef.current.dispose();
-                if (rendererRef.current.domElement.parentNode === container) {
-                    container.removeChild(rendererRef.current.domElement);
-                }
+            removeResize?.();
+            // A dropped track loops until stopped; the AudioContext is three's
+            // shared one, so the nodes are disconnected rather than closed.
+            const audio = audioRef.current;
+            if (audio) {
+                if (audio.source) audio.stop();
+                audio.disconnect();
+                audio.gain.disconnect();
+                audioRef.current = null;
             }
-            if (sceneRef.current) {
-                sceneRef.current.traverse((object: any) => {
-                    if (object.geometry) object.geometry.dispose();
-                    if (object.material) {
-                        if (Array.isArray(object.material)) {
-                            object.material.forEach((material: any) => material.dispose());
-                        } else {
-                            object.material.dispose();
-                        }
-                    }
-                });
-            }
-            if (controlsRef.current) controlsRef.current.dispose();
+            audioListenerRef.current?.gain.disconnect();
+            audioListenerRef.current = null;
+            helperRef.current = null;
+            meshRef.current = null;
+            // Textures included (the toon and sphere maps live in material
+            // uniforms), and the WebGL context (disposeThreeScene.ts).
+            disposeThreeScene(sceneRef.current, rendererRef.current, controlsRef.current);
+            sceneRef.current = null;
+            rendererRef.current = null;
+            controlsRef.current = null;
         };
     }, [fileUuid, contentUrl, getMixer]);
 

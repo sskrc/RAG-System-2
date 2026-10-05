@@ -585,3 +585,20 @@ MMDPreview と CadPreview は PA-232・PA-272 で同じものに替える。
 - vitest `Common/__tests__/disposeThreeScene.test.ts` 3 件: 2 つのメッシュが共有する geometry と material・マップのテクスチャ・ShaderMaterial の uniform のテクスチャ・背景のテクスチャ・InstancedMesh が、それぞれちょうど 1 回 `dispose` を出し、renderer の `dispose`・`forceContextLoss`・canvas の `remove`・controls の `dispose` が 1 回ずつ呼ばれる / SkinnedMesh の skeleton が解放される / 何も無くても落ちない。
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬し、ページが作る WebGL のコンテキストを `getContext` の包みで記録した。.3ds・.vox・.gcode のプレビューをそれぞれ開いて閉じる (Escape) と、どのコンテキストも `isContextLost()` が true で canvas は外れていた。.bvec はテキストエディタでプレートを開き、編集に戻すと同じく失われた。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-232 (medium): MMD のプレビューを閉じても resize のリスナーと古い WebGLRenderer が残り、ドロップした音声が鳴り続ける
+
+シーンの組み立ては async の setup() の中にあり、最後に `window.addEventListener('resize', …)` して解除の関数を return していたが、呼び手は `setup();` で Promise を捨てていた。effect の後始末はリスナーを外さないので、閉じた後も `window` から古いレンダラー (コンテキストとテクスチャ) に届いた。ドロップした音声 (ループ再生) も止めず、後始末はテクスチャとコンテキストを解放しなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| setup はリスナーを外す関数を外側の変数に置き、後始末がそれを呼ぶ | `Viewers/Specialized/MMDPreview.tsx` |
+| 後始末で音声を止め (`stop`)、Audio と AudioListener のノードを切り離す (AudioContext は three の共有のものなので閉じない)。シーンは `disposeThreeScene` (トゥーンとスフィアのテクスチャは material の uniforms にあり、それも解放する。コンテキストも返す) | 同上 |
+| 閉じた後にデコードが終わった音声は再生しない (listener と helper を後始末で null にし、読み込みの完了で確かめる) | 同上 |
+
+物理 (Ammo のワールド) は WASM のヒープにあり、ここでは解放していない。
+
+### 確認
+
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、手で作った立方体 1 つの PMX を開いた。ページの初めに `window` の resize のリスナー・AudioBufferSourceNode の start / stop・WebGL のコンテキストを数える包みを入れた。開くとリスナーが 4 から 5 に、WAV を落として再生すると start が 1。Escape で閉じると、リスナーは 4 に戻り、stop が 1 になり、コンテキストは失われて canvas は外れた。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

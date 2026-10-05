@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 46 件 (critical 0 / high 3 / medium 16 / low 27)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 45 件 (critical 0 / high 3 / medium 15 / low 27)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -67,7 +67,7 @@
 | 14 | AI チャット | 15 | 🔶 PA-117・PA-118・PA-119・PA-308 済み |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
-| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
+| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
@@ -468,7 +468,7 @@ high:
 資源とその他:
 
 - [x] ✅ **PA-274** (low・M) `disposeThreeScene` を作り、ThreeDPreview・Vox・VectorPlot を置き換える。 **→ 2026-09-30**: そのとおり。Common/disposeThreeScene.ts に disposeThreeScene と disposeObject3D (テクスチャ・skeleton・インスタンスのバッファまで) を作り、ThreeDPreview・Vox・VectorPlot に加えて GCodeViewer も置き換えた。OrbitControls は import が返ったときに閉じていたら作らない ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
-- [ ] **PA-232** (medium・S) MMD の resize のリスナーを外し、音声を止め、disposeThreeScene を使う。
+- [x] ✅ **PA-232** (medium・S) MMD の resize のリスナーを外し、音声を止め、disposeThreeScene を使う。 **→ 2026-10-05**: そのとおり。リスナーを外す関数を setup の外に置いて後始末で呼び、音声は stop してノードを切り離し、シーンは disposeThreeScene で解放する。閉じた後に読み終わった音声は再生しない。Ammo の物理のワールドは解放していない ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [ ] **PA-272** (low・S) CadPreview の rAF を止め、disposeThreeScene を使う (StepPreview に任せることも考える)。
 - [ ] **PA-233** (medium・S) OBJ は、取得済みの本文を loader.parse に渡す。
 - [x] ✅ **PA-176** (medium・S) /libs/tsx-preview/* にだけ Access-Control-Allow-Origin: * を付ける (Caddy と vite に 1 行ずつ)。 **→ 2026-09-30**: そのとおり。Caddy の行は次のセットアップから、dev は Vite が付けるので今もう効いている ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
