@@ -6,7 +6,7 @@
 // tracked in a ref rather than state precisely so the state updates it makes
 // do not re-run its own effect and cancel the load.
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, animate as animateMotionValue, useMotionValue } from 'framer-motion';
 import { X, Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -68,7 +68,8 @@ interface ZoomablePreviewImageProps {
     ocrMetadataStatus?: OcrMetadataStatus;
     onRequestOcrMetadata?: () => void;
     rotationEnabled?: boolean;
-    onRotateCommit?: (deltaDegrees: number) => void;
+    /** False when the rotation was not taken (one is still in flight): the gesture settles back. */
+    onRotateCommit?: (deltaDegrees: number) => boolean | void;
     rotationDegrees?: number;
 }
 
@@ -281,10 +282,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const commitLiveRotation = useCallback(() => {
         const rawDelta = rotationMv.get();
         const snapped = Math.round(rawDelta / 90) * 90;
-        if (snapped !== 0 && onRotateCommit) {
-            // The rotationDegrees prop change re-bases the transient angle and
-            // animates the remainder, so keep the current live angle until then.
-            onRotateCommit(snapped);
+        // The rotationDegrees prop change re-bases the transient angle and
+        // animates the remainder, so keep the current live angle until then.
+        // A refused commit (PA-149) never changes the prop: settle back here.
+        if (snapped !== 0 && onRotateCommit && onRotateCommit(snapped) !== false) {
             return;
         }
         settleRotationTo(0, 1);
@@ -785,7 +786,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         },
     });
 
-    const handleWheelCapture = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    const handleWheelCapture = useCallback((event: WheelEvent) => {
         if (isZoomIgnoredTarget(event.target)) return;
 
         const isZoomGesture = event.shiftKey || event.ctrlKey;
@@ -824,7 +825,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         });
     }, [commitOffset, fitZoom, updateZoom]);
 
-    const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
+    const handleTouchStart = useCallback((event: TouchEvent) => {
         if (isZoomIgnoredTarget(event.target)) return;
 
         const container = containerRef.current;
@@ -881,8 +882,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         if (event.touches.length === 1 && !ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
             const touch = event.touches[0];
             if (touch) {
-                event.preventDefault();
-                // Let the outer preview still observe the gesture so horizontal swipe nav keeps working.
+                // No preventDefault: it was a no-op while React's listener was
+                // passive, and now that it would take effect it would also
+                // cancel the tap's click. Let the outer preview still observe
+                // the gesture so horizontal swipe nav keeps working.
                 startLongPress(touch.clientX, touch.clientY);
             }
         } else {
@@ -892,7 +895,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         touchGestureRef.current = null;
     }, [clearLongPressTimer, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, rotationDegrees, rotationEnabled, rotationMv, startLongPress, stopRotationAnimations]);
 
-    const handleTouchMove = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
+    const handleTouchMove = useCallback((event: TouchEvent) => {
         const interaction = touchGestureRef.current;
         if (isZoomIgnoredTarget(event.target)) return;
 
@@ -944,6 +947,32 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             y: interaction.startOffset.y + (interactionTouch.clientY - interaction.startPoint.y),
         });
     }, [cancelLongPressIfMoved, commitOffset, rotationEnabled, rotationMv, updateZoom]);
+
+    // The wheel and the first two touch events go on the element natively, with
+    // passive: false. React registers wheel, touchstart and touchmove at its
+    // root as passive listeners, so the preventDefault in these handlers was
+    // ignored: panning a zoomed image also scrolled the page behind it (PA-109,
+    // the same set-up as useGalleryZoom). Attached once; the handlers are read
+    // fresh on every event.
+    const onNativeWheel = useEffectEvent((event: WheelEvent) => handleWheelCapture(event));
+    const onNativeTouchStart = useEffectEvent((event: TouchEvent) => handleTouchStart(event));
+    const onNativeTouchMove = useEffectEvent((event: TouchEvent) => handleTouchMove(event));
+
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return undefined;
+        const wheel = (event: WheelEvent) => onNativeWheel(event);
+        const touchStart = (event: TouchEvent) => onNativeTouchStart(event);
+        const touchMove = (event: TouchEvent) => onNativeTouchMove(event);
+        container.addEventListener('wheel', wheel, { passive: false, capture: true });
+        container.addEventListener('touchstart', touchStart, { passive: false });
+        container.addEventListener('touchmove', touchMove, { passive: false });
+        return () => {
+            container.removeEventListener('wheel', wheel, { capture: true });
+            container.removeEventListener('touchstart', touchStart);
+            container.removeEventListener('touchmove', touchMove);
+        };
+    }, []);
 
     const handleTouchEnd = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
         if (event.touches.length < 2) {
@@ -1226,13 +1255,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     return (
         <div
             ref={containerRef}
-            onWheelCapture={handleWheelCapture}
             onPointerDown={handlePointerDown}
             onPointerMoveCapture={handlePointerMoveCapture}
             onPointerUpCapture={handlePointerUpCapture}
             onPointerCancel={handlePointerUpCapture}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
             onMouseDown={handleMouseDown}

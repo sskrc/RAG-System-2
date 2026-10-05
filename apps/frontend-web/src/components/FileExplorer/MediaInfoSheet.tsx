@@ -26,6 +26,7 @@ import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
 import { api } from '../../lib/api';
+import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { BREAKPOINT } from '../../theme/breakpoints';
@@ -203,42 +204,20 @@ interface MediaInfoSheetProps {
     ) => Promise<void>;
     onFaceUnassign?: (face: PreviewPhotoFace) => Promise<void>;
     loadFacePeople?: () => Promise<PreviewPhotoPerson[]>;
-    /** Session-local rotation (degrees) already applied client-side but not yet
-     * reflected in the fetched metadata; shifts the displayed Orientation. */
+    /** Session-local rotation (degrees) applied client-side; shifts the
+     * displayed Orientation. */
     sessionRotationDegrees?: number;
+    /**
+     * The photo's orientation before this session's rotations. The turns are
+     * added to this rather than to the orientation in `photoDetail`, which
+     * already includes them once the server has rotated the photo and the
+     * detail was fetched again (PA-148). Null: the detail had none, so the
+     * file's own tag (which the open preview does not re-read) is the base.
+     */
+    sessionRotationBaseOrientation?: string | null;
 }
 
 const faceThumbnailUrlById = (faceId: number) => api.fs(`photos/faces/${faceId}/thumbnail`);
-
-const ORIENTATION_DEGREES_BY_LABEL: Record<string, number> = {
-    'Horizontal (normal)': 0,
-    'Mirror horizontal': 0,
-    'Rotate 180': 180,
-    'Mirror vertical': 0,
-    'Mirror horizontal and rotate 270 CW': 270,
-    'Rotate 90 CW': 90,
-    'Mirror horizontal and rotate 90 CW': 90,
-    'Rotate 270 CW': 270,
-};
-
-const ORIENTATION_NUMERIC_DEGREES: Record<string, number> = {
-    '1': 0, '2': 0, '3': 180, '4': 0, '5': 270, '6': 90, '7': 90, '8': 270,
-};
-
-const ORIENTATION_LABEL_BY_DEGREES = ['Horizontal (normal)', 'Rotate 90 CW', 'Rotate 180', 'Rotate 270 CW'];
-
-const applySessionRotationToOrientation = (
-    base: string | null | undefined,
-    deltaDegrees: number,
-): string | null | undefined => {
-    if (!deltaDegrees) return base;
-    const trimmed = base?.trim() ?? '';
-    const baseDegrees = ORIENTATION_DEGREES_BY_LABEL[trimmed]
-        ?? ORIENTATION_NUMERIC_DEGREES[trimmed]
-        ?? 0;
-    const total = (((baseDegrees + deltaDegrees) % 360) + 360) % 360;
-    return ORIENTATION_LABEL_BY_DEGREES[Math.round(total / 90) % 4];
-};
 
 const asText = (value: unknown): string | null => {
     if (value == null) return null;
@@ -1219,6 +1198,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     onFaceUnassign,
     loadFacePeople,
     sessionRotationDegrees = 0,
+    sessionRotationBaseOrientation = null,
 }) => {
     const { t } = useTranslation();
     const [faceAction, setFaceAction] = useState<{
@@ -1293,8 +1273,9 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     const aperture = normalizeAperture(asset?.f_number || getTag(['FNumber', 'Aperture', 'ApertureValue']));
     const exposure = normalizeExposure(asset?.exposure_time || getTag(['ExposureTime', 'ShutterSpeed', 'ShutterSpeedValue']));
     const focalLength = normalizeFocalLength(asset?.focal_length || getTag(['FocalLength', 'FocalLengthIn35mmFormat']));
-    const orientation = applySessionRotationToOrientation(
+    const orientation = displayedOrientation(
         asset?.orientation || getTag(['Orientation']),
+        sessionRotationBaseOrientation || getTag(['Orientation']),
         sessionRotationDegrees,
     );
 

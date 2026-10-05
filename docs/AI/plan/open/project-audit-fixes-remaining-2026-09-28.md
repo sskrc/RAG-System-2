@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 16 件 (critical 0 / high 1 / medium 3 / low 12)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 13 件 (critical 0 / high 1 / medium 2 / low 10)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -65,7 +65,7 @@
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | 🔶 PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-129・PA-86 済み |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-19・PA-20・PA-88・PA-89・PA-64・PA-101・PA-142・PA-144・PA-65・PA-127・PA-125・PA-126・PA-305・PA-306・PA-309・PA-310・PA-311・PA-312・PA-313・PA-124・PA-123・PA-256 済み |
 | 14 | AI チャット | 15 | 🔶 PA-284・PA-195・PA-194・PA-246・PA-287・PA-198・PA-200・PA-250・PA-117・PA-118・PA-119・PA-308・PA-90・PA-135・PA-136 済み |
-| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145・PA-147・PA-259・PA-260・PA-289・PA-290・PA-291・PA-150・PA-151 済み |
+| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | ✅ 2026-10-05 |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-211・PA-214・PA-215・PA-216・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-233・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292・PA-319・PA-320 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
@@ -382,7 +382,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-105** (medium・S) フォルダの行・タイルへのドロップは、内部のドラッグのときだけ止める。OS からのファイルは、そのフォルダへのアップロードにする (FileList と FileGrid を共通のフックにする)。 **→ 2026-09-30**: そのとおり (共通のフックは `utils/useFolderDropTargets.ts`。OS のファイルの読み取りは `utils/droppedFiles.ts` に切り出した) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-108** (medium・S) `<ShareSection key={selectedFile.id}>` にし、古い応答を捨てる。 **→ 2026-09-30**: そのとおり (作成・削除の後の取り直しが重なるときのために、最新の要求の応答だけを使う) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-146** (low・S) URL からの復元に世代を持たせる。 **→ 2026-09-30**: そのとおり (手でフォルダを移ったときも世代を進める) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
-- [ ] **PA-109** (medium・M) ズーム中のホイールとタッチを passive:false で addEventListener する (useGalleryZoom.ts と同じ形)。
+- [x] ✅ **PA-109** (medium・M) ズーム中のホイールとタッチを passive:false で addEventListener する (useGalleryZoom.ts と同じ形)。 **→ 2026-10-05**: そのとおり (wheel は capture、touchstart / touchmove と一緒に要素へ passive: false で付ける。効いていなかった長押しの touchstart の preventDefault は、タップの click を消すので外した) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-243** (medium・S) 静かな再読込では途中経過で setFiles せず、終わってから 1 回だけ置き換える。 **→ 2026-10-05**: そのとおり (途中で切れたときは届いた分を使わずに JSON の一覧を取り直し、それも失敗したら今の一覧を残す) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-145** (low・S) 空のパスワードは保存しない (写真アルバムの共有と揃える)。 **→ 2026-09-30**: Web の画面で、欄が空なら password を null で送る (placeholder の「空で無効化」のとおり)。ファイルの共有の API は空のパスワードを今もそのまま保存する (この段の Rust の範囲の外) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-147** (low・S) ConfirmDialog に、onConfirm の Promise が解決するまでの busy の状態を足す。 **→ 2026-10-05**: そのとおり (待ちの間は取り消しと背景のクリックも効かない。削除の確認の 3 つの包みとも Promise を返せる) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
@@ -391,8 +391,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-289** (low・S) ショートカット一覧の ←/→ の誤った行を消す (根本は SHORTCUT_DEFINITIONS から生成する)。 **→ 2026-10-05**: 根本の方で直した: 設定画面のボタンは `?` と同じ、SHORTCUT_DEFINITIONS から作る一覧を開き、手書きの ShortcutsDialog を消した。漫画のページ送りの注記は ←/→ の行の文に足した ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-290** (low・S) ダッシュボードのタスク SSE を `useReconnectingEventSource` にする。 **→ 2026-10-05**: そのとおり (監査ログのビューアの再接続を `hooks/useReconnectingEventSource.ts` に切り出して両方で使う。待ちは倍々で最大 30 秒) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-291** (low・S) 外部サービスの設定は、入力中は trim せず、保存のときに 1 回だけ trim する。 **→ 2026-10-05**: そのとおり (`normalizeExternalServices` に `trim: false` を足して欄はそれで読み、保存のときに `externalServicesForSave` で 1 回だけ trim する) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
-- [ ] **PA-148** (low・S) 回転を始めた時点の向きを固定しておき、サーバーが反映したら手元の回転を足さない。
-- [ ] **PA-149** (low・S) 回転の isRotating のガードを rotateBy に移す。サーバー側も uuid ごとに直列にする。
+- [x] ✅ **PA-148** (low・S) 回転を始めた時点の向きを固定しておき、サーバーが反映したら手元の回転を足さない。 **→ 2026-10-05**: そのとおり (最初の回転の時点の向きを控え、情報欄は手元の回転をそれに足す。計算は `utils/photoOrientation.ts`) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
+- [x] ✅ **PA-149** (low・S) 回転の isRotating のガードを rotateBy に移す。サーバー側も uuid ごとに直列にする。 **→ 2026-10-05**: そのとおり (`rotateBy` は進行中なら断って false を返し、ピンチは 0 度に戻る。サーバーは uuid ごとの順番を取ってから EXIF を読んで書く) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-150** (low・S) 2 本目の rich metadata の取得 effect を消す。 **→ 2026-10-05**: そのとおり ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-151** (low・S) どこにも繋がっていない rAF のループを消す。 **→ 2026-10-05**: そのとおり (書き込み先の ref もどこにも付いていなかったので一緒に消した) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 

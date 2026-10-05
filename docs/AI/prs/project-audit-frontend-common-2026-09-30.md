@@ -325,3 +325,36 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
 
 - eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 写真のプレビューを開くと `metadata/rich` の要求は 1 回。開いて 3 秒後からの 2 秒間、ページ全体の requestAnimationFrame の呼び出しは 0 回。
+
+## PA-109 (medium): ズーム中の画像のパンで preventDefault が効かず、外のページまでスクロールする
+
+ホイールとタッチによるパン・ピンチは、React の onWheelCapture / onTouchStart / onTouchMove の中で `preventDefault()` を呼んでいた。React 19 はルートに wheel・touchstart・touchmove を passive で登録するので、この preventDefault は無視され、拡大した画像をホイールやタッチで動かすと後ろのページも動き、Ctrl+ホイールはページ全体を拡大した。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| wheel (capture)・touchstart・touchmove は、要素に `passive: false` で addEventListener する (useGalleryZoom.ts と同じ形)。登録は 1 回で、ハンドラは useEffectEvent で毎回新しいものを読む。touchend は React のまま | `FileExplorer/ZoomablePreviewImage.tsx` |
+| 拡大していない 1 本指の touchstart (OCR の長押し) の preventDefault は外した。今までは効いていなかった呼び出しで、効くようになるとタップの click まで消える | 同上 |
+
+### 確認
+
+- eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 1600×1200 の画像のプレビューを + で拡大し、ホイール (修飾なし) と Ctrl+ホイールと 2 本指のピンチを送ると、document で見た wheel 2 回と touchmove はどれも `defaultPrevented: true` (修正前の passive の登録では false)。
+
+## PA-148 (low)・PA-149 (low): 写真の詳細が取り直されると「向き」に回転が二重に足され、ピンチの回転は進行中の回転と重なる
+
+- PA-148: 情報欄の「向き」は、手元で回した角度 (`sessionRotationDegrees`) を、今表示している詳細の向きに足していた。写真ライブラリのプレビューは SSE の asset_changed で詳細を取り直すので、サーバーが向きを書き換えた後は、回転が二重に足された。
+- PA-149: 回転中に押せなくするガード (`isRotating`) はボタンと r / Shift+R の前にしか無く、ピンチの回転はそれを通らずに 2 本目の要求を送った。サーバーは EXIF の向きを読んで足して書くので、同じファイルの回転が同時に来ると、どちらも古い向きを読んで片方が消えた (同時の exiftool の書き込みが 500 になることもあった)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ガードを `rotateBy` に移した (ボタン・キー・ピンチのどれもここを通る)。進行中なら断って false を返し、ピンチはその場で 0 度に戻る。進行中の要求はファイルを切り替えたら手放し、遅れて失敗しても新しいファイルの角度を戻さない | `FileExplorer/FullPreviewOverlay.tsx` (後述)、`FileExplorer/ZoomablePreviewImage.tsx` (`onRotateCommit` が false なら戻す) |
+| このセッションの最初の回転の時点の向きを控え、情報欄は手元の回転をその向きに足す (取り直した詳細の向きには足さない)。向きの計算は `utils/photoOrientation.ts` に切り出した | `FileExplorer/FullPreviewOverlay.tsx` (後述)、`FileExplorer/MediaInfoSheet.tsx`、`FileExplorer/utils/photoOrientation.ts` (新設) |
+| サーバーの回転は、ファイル (uuid) ごとに順番を取ってから、EXIF の向きを読んで足して書く (保存した向きの更新まで) | `api/files.rs` |
+
+FullPreviewOverlay.tsx の変更 (`rotateBy` のガードと、向きの控え) は、別の作業 (PA-319、b311558) のコミットにファイルごと入ってしまった。このコミットはその残り (受け手の 3 ファイルとサーバー) で、b311558 だけでは MediaInfoSheet に無い prop を渡している。
+
+### 確認
+
+- `cargo test --lib` 748 件 (足したもの 1 件: 本物の JPEG に +90 度の回転を 3 つ同時に送ると、3 つとも 200 で、EXIF の向きは 8 (270 度)。順番を取る部分を外すと、200・500・500 で落ちることを確かめた)、`cargo clippy --lib --tests` 0 件。
+- vitest `utils/__tests__/photoOrientation.test.ts` 2 件 (取り直した詳細が回転済みでも、手元の回転は元の向きに足す / 回していなければ今の向き)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 写真のプレビューで回転の応答を 1.5 秒遅らせ、r を 2 回続けて押し、さらに 2 本指で 90 度ひねる。回転の要求は 1 回だけで、画像に残る回転は 1 回分 (ピンチの分は戻る)。終わってから r を押すと 2 回目が送られ、情報欄の向きは「Rotate 180」。

@@ -1985,6 +1985,25 @@ pub async fn rotate_image_file(
         return (StatusCode::NOT_FOUND, "Original file not found").into_response();
     };
 
+    // Read the tag, add, write it back: two rotations of one file at once both
+    // read the old orientation and one of them is lost. They take turns per
+    // file, held until the tag and the stored orientation are written. The web
+    // client sends one at a time, but two tabs, or a pinch right after a
+    // button, need not (PA-149).
+    let _rotation_turn = {
+        type Turns = parking_lot::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
+        static TURNS: std::sync::OnceLock<Turns> = std::sync::OnceLock::new();
+        let turn = {
+            let mut turns = TURNS.get_or_init(Default::default).lock();
+            // Forget the files nobody is rotating, so the map stays small.
+            turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+            turns
+                .entry(uuid.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        turn.lock_owned().await
+    };
     let delta_degrees = payload.delta_degrees;
     let task_read_path = read_path.clone();
     // Every pool in the group holds the same bytes, and `rebuild_worker`
@@ -4271,5 +4290,59 @@ mod served_type_tests {
             .body(())
             .unwrap();
         assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
+    }
+}
+
+#[cfg(test)]
+mod rotation_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state_with_pool};
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// PA-149: rotations of one file that arrive together each count. They
+    /// used to read the same old orientation, so all but one were lost.
+    #[tokio::test]
+    async fn rotations_sent_together_all_count() {
+        let (state, pool) = test_state_with_pool();
+        let mut photo = make_inode(2, ROOT_INODE, "photo.jpg", FileKind::File, 1000);
+        photo.file_uuid = Some("rotate-me".to_string());
+        state.metadata.save_inode(Arc::new(photo.clone())).unwrap();
+        state.metadata.link_child(ROOT_INODE, &photo.name, photo.id).unwrap();
+        let target = state.storage.allocate_write_paths("rotate-me").remove(0);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let jpeg = pool.join("source.jpg");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=32x16", "-frames:v", "1"])
+            .arg(&jpeg)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::fs::copy(&jpeg, &target).unwrap();
+
+        let rotate = || {
+            let state = state.clone();
+            async move {
+                rotate_image_file(
+                    as_user(1000),
+                    Path("rotate-me".to_string()),
+                    State(state),
+                    Json(RotateFileRequest { delta_degrees: 90 }),
+                )
+                .await
+                .into_response()
+                .status()
+            }
+        };
+        let statuses = tokio::join!(rotate(), rotate(), rotate());
+        assert_eq!(statuses, (StatusCode::OK, StatusCode::OK, StatusCode::OK));
+        // Three quarter turns: 270 degrees, EXIF orientation 8.
+        assert_eq!(crate::common::exif_orientation::read_orientation_numeric(&target), 8);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
