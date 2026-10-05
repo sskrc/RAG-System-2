@@ -185,3 +185,18 @@ systemctl start rag-backend
 ```
 
 起動時の写真の検索索引の照合 (`inos_missing_search_text`、1 回 2,000 件) が、行の無い資産の文書を全部作り直す (dev は 768 件なので 1 回で済む)。写しで、作り直した直後に 768 件全部が照合の対象になることを確かめた。
+
+## PA-329 (low): 写真のプレビュー・メディアの EXIF・写真の検索索引の購読が、取り残されても見回りを頼まない
+
+イベントのバスに取り残される (`Lagged`) と、3 つの購読はログを出して続けるだけだった。落ちたイベントが名指したファイルは、プレビューは 30 分ごとの見回りまで、EXIF の行と写真の検索索引は再起動まで (あるいはずっと) そのままだった。PA-64 で写真・サムネイル・RAG の購読に入れた `CatchUp` を、この 3 つにも使う。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| プレビュー: 取り残されたら、または作業の列があふれたら、見回りを頼む。見回りの待ちは `CatchUp::next_pass` にし、頼まれたら (キャッシュが消えたときと同じく) ライブラリの頭から歩き直す。上限で止まった見回りは 1 分後に続くので、端まで届く | `workers/photo_preview_worker.rs` |
+| メディアの EXIF: 取り残されたら、静かになってから全部のファイルを見て、派生の行が今の中身を表していないもの (行が無い・古い・字幕や説明が別の中身のもの・メディアでなくなったのに行が残るもの) を upsert として積む | `workers/media_metadata_event_worker.rs` (`catch_up_items`)、`stores/media_metadata.rs` (`MediaMetadataStore::describes`・`metadata_is_fresh` を `ensure_media_metadata` と共有) |
+| 写真の検索索引: 取り残されたら、静かになってから `CatchUp` のジョブを列に積む。ジョブは全部の字句文書を作り直し、消えた写真の行を捨て、公開済みの全部の写真の見える人を書き直し、未公開のベクトルを起動時と同じく積む。消えた写真の点は残す (写真に解決しないので何にも答えない) | `workers/photo_search_index_worker.rs` (`PhotoSearchIndexJob::CatchUp`・`TextScope::Everything`)、`stores/photo_store/search.rs` (`asset_inos_after`・`published_clip_inos_after`・`delete_orphan_search_text`) |
+
+### 確認
+
+- `cargo test --lib` (足したもの 2 件: EXIF の見回りが、新鮮なファイルとただの文書を除いた 4 種の古いファイルだけを積む / 索引の見回りが、作られなかった文書・届かなかった共有・消えた写真の行を直し、ベクトルを送り直さない)。全体 753 件が通り、clippy 0 件。
+- 実機でバスを取り残させる確認はしていない (数千ファイルの一括取り込みが要り、共有の dev には書かない)。

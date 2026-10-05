@@ -615,6 +615,45 @@ impl MediaMetadataStore {
         Ok(removed > 0)
     }
 
+    /// Whether the rows derived from `inode`'s content describe it as it is
+    /// now: for a media file, a fresh metadata row and no transcription or
+    /// caption of other content; for any other file, no rows at all. The
+    /// media event worker asks it of every file after dropped events, and
+    /// redoes the ones that answer no (PA-329).
+    pub fn describes(&self, inode: &Inode) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(file_uuid) = inode.file_uuid.as_deref() else {
+            return Ok(true);
+        };
+        if media_kind_for_name(&inode.name).is_none() {
+            let any_row: bool = self.reader().query_row(
+                "SELECT EXISTS (SELECT 1 FROM media_metadata WHERE blob_id = ?1)
+                     OR EXISTS (SELECT 1 FROM media_transcriptions WHERE blob_id = ?1)
+                     OR EXISTS (SELECT 1 FROM media_frame_captions WHERE blob_id = ?1)
+                     OR EXISTS (SELECT 1 FROM media_image_captions WHERE blob_id = ?1)",
+                params![file_uuid],
+                |row| row.get(0),
+            )?;
+            return Ok(!any_row);
+        }
+        let current = ContentFingerprint::of(inode);
+        let stale: bool = self.reader().query_row(
+            "SELECT EXISTS (SELECT 1 FROM media_transcriptions
+                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))
+                 OR EXISTS (SELECT 1 FROM media_frame_captions
+                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))
+                 OR EXISTS (SELECT 1 FROM media_image_captions
+                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))",
+            params![file_uuid, current.size as i64, current.mtime],
+            |row| row.get(0),
+        )?;
+        if stale {
+            return Ok(false);
+        }
+        Ok(self
+            .get_by_uuid(file_uuid)?
+            .is_some_and(|existing| metadata_is_fresh(&existing, inode)))
+    }
+
     pub fn get_transcription_by_ino(
         &self,
         ino: u64,
@@ -876,14 +915,7 @@ pub async fn ensure_media_metadata(
         crate::util::get_full_path(metadata_store, inode.id).unwrap_or_else(|_| inode.name.clone());
     let mime = derive_media_mime(&inode.name);
 
-    let is_fresh = |existing: &MediaMetadata| {
-        existing.ino == inode.id
-            && existing.size == inode.size
-            && existing.modified_at == modified_at
-            && existing.extension == extension
-            && existing.media_type == media_type
-            && existing.mime == mime
-    };
+    let is_fresh = |existing: &MediaMetadata| metadata_is_fresh(existing, inode);
     if let Some(existing) = store.get_by_uuid(&file_uuid)? {
         if is_fresh(&existing) {
             return Ok(Some(project_media_metadata(metadata_store, existing)));
@@ -953,6 +985,23 @@ pub async fn ensure_media_metadata(
     };
     store.upsert(&record)?;
     Ok(Some(record))
+}
+
+/// Whether `existing` was extracted from `inode` as it is now — the same
+/// size, mtime and kind of name — so [`ensure_media_metadata`] can skip the
+/// probe.
+fn metadata_is_fresh(existing: &MediaMetadata, inode: &Inode) -> bool {
+    let (Some(extension), Some(media_type)) =
+        (extension_lower(&inode.name), media_kind_for_name(&inode.name))
+    else {
+        return false;
+    };
+    existing.ino == inode.id
+        && existing.size == inode.size
+        && existing.modified_at == system_time_to_unix(inode.mtime)
+        && existing.extension == extension
+        && existing.media_type == media_type
+        && existing.mime == derive_media_mime(&inode.name)
 }
 
 #[derive(Default)]

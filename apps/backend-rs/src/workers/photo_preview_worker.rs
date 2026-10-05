@@ -3,6 +3,7 @@ use crate::common::metadata::MetadataStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::storage::Storage;
+use crate::workers::catch_up::{CatchUp, Wake};
 use crate::workers::media_jobs::MediaJobClass;
 use std::sync::Arc;
 use std::time::Duration;
@@ -284,16 +285,9 @@ pub async fn start_photo_preview_worker(
         reconcile_notify.clone(),
     ));
 
-    loop {
-        let event = match event_rx.recv().await {
-            Ok(event) => event,
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(skipped, "photo preview worker skipped lagged events");
-                continue;
-            }
-            Err(broadcast::error::RecvError::Closed) => break,
-        };
-
+    // A lag asks the reconcile loop for a walk of the library
+    // (PREVIEW_CATCH_UP).
+    while let Some(event) = PREVIEW_CATCH_UP.recv(&mut event_rx).await {
         match event {
             FsEvent::PhotoUpdate {
                 event:
@@ -309,7 +303,10 @@ pub async fn start_photo_preview_worker(
                     class: MediaJobClass::Preview,
                 };
                 if let Err(error) = work_tx.try_send(job) {
+                    // A drop like a lag: the walk finds it once the burst is
+                    // over.
                     tracing::warn!(asset_id, %error, "photo preview work queue is full; dropping event");
+                    PREVIEW_CATCH_UP.request();
                 }
             }
             FsEvent::PhotoUpdate {
@@ -344,6 +341,12 @@ pub async fn start_photo_preview_worker(
         }
     }
 }
+
+/// Dropped events of the preview worker; the pass that finds what they
+/// named is the reconcile walk (PA-329).
+static PREVIEW_CATCH_UP: CatchUp = CatchUp::new("photo preview worker");
+/// Quiet time on the bus before that walk.
+const PREVIEW_CATCH_UP_SETTLE: Duration = Duration::from_secs(60);
 
 /// Depth of the hand-off queue between the event bus and the bounded
 /// generation pool.
@@ -380,7 +383,8 @@ const RECONCILE_ERROR_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 /// nothing to say (photo-preview-cache-loss-2026-09-20.md). This is the same
 /// safety net the file-grid thumbnails have
 /// (`thumbnail_worker::start_thumbnail_reconcile_worker`): periodic, paged,
-/// and woken at once by `PhotoEvent::DerivativesInvalidated`.
+/// and woken at once by `PhotoEvent::DerivativesInvalidated`, or once the
+/// bus has dropped events and gone quiet (PA-329).
 async fn run_reconcile_loop(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     config_store: Arc<ConfigStore>,
@@ -398,12 +402,16 @@ async fn run_reconcile_loop(
     let mut delay = RECONCILE_FIRST_PASS_DELAY;
     loop {
         let woken = tokio::select! {
-            _ = tokio::time::sleep(delay) => false,
+            wake = PREVIEW_CATCH_UP.next_pass(delay, PREVIEW_CATCH_UP_SETTLE) => {
+                wake == Wake::Requested
+            }
             _ = notify.notified() => true,
         };
         if woken {
-            // The whole cache went; start over rather than from wherever the
-            // last pass stopped.
+            // The whole cache went, or events were dropped and the assets
+            // they named can be anywhere (new ones at the far end): start
+            // over rather than from wherever the last pass stopped. A capped
+            // pass is followed a minute later, so the walk reaches the end.
             cursor = 0;
         }
         let outcome = reconcile_pass(

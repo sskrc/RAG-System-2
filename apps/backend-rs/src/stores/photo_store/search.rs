@@ -590,6 +590,61 @@ impl PhotoStore {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(inos)
     }
+
+    /// Every asset after `after_ino`, a page at a time: the catch-up pass
+    /// rebuilds all documents (PA-329).
+    pub fn asset_inos_after(
+        &self,
+        after_ino: i64,
+        limit: i64,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.inos_after(
+            "SELECT ino FROM photo_assets WHERE ino > ?1 ORDER BY ino LIMIT ?2",
+            after_ino,
+            limit,
+        )
+    }
+
+    /// The assets with points in the collection, after `after_ino`: the
+    /// catch-up pass rewrites who may see them (PA-329).
+    pub fn published_clip_inos_after(
+        &self,
+        after_ino: i64,
+        limit: i64,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.inos_after(
+            "SELECT ino FROM photo_assets
+             WHERE clip_published_model IS NOT NULL AND ino > ?1
+             ORDER BY ino LIMIT ?2",
+            after_ino,
+            limit,
+        )
+    }
+
+    fn inos_after(
+        &self,
+        sql: &str,
+        after_ino: i64,
+        limit: i64,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(sql)?;
+        let inos = stmt
+            .query_map(params![after_ino, limit.max(1)], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(inos)
+    }
+
+    /// Drop the lexical rows of assets that are gone — what a dropped
+    /// `AssetDeleted` left (PA-329). Returns how many went.
+    pub fn delete_orphan_search_text(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let removed = conn.execute(
+            "DELETE FROM photo_search_fts WHERE rowid NOT IN (SELECT ino FROM photo_assets)",
+            [],
+        )?;
+        Ok(removed)
+    }
 }
 
 /// Chapter titles and subtitle-track names from an ffprobe dump.

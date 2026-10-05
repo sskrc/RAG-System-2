@@ -17,8 +17,10 @@
 
 use crate::api::ApiState;
 use crate::common::{photo_embedding, qdrant};
+use crate::workers::catch_up::CatchUp;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::mpsc;
 
 pub const PHOTO_SEARCH_INDEX_QUEUE_CAPACITY: usize = 8192;
@@ -27,6 +29,13 @@ pub const PHOTO_SEARCH_INDEX_QUEUE_CAPACITY: usize = 8192;
 /// install drains in a few passes, small enough that it cannot monopolise
 /// the queue ahead of live edits.
 const RECONCILE_BATCH: i64 = 2_000;
+
+/// Dropped events of [`follow_photo_events`]. The pass that redoes what they
+/// asked for is [`PhotoSearchIndexJob::CatchUp`] (PA-329).
+static SEARCH_INDEX_CATCH_UP: CatchUp = CatchUp::new("photo search index worker");
+/// Quiet time on the bus before that pass is queued, so an import that keeps
+/// lagging the bus is caught up once, after it.
+const SEARCH_INDEX_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub enum PhotoSearchIndexJob {
@@ -44,6 +53,9 @@ pub enum PhotoSearchIndexJob {
     Visibility { ino: i64 },
     /// Drop everything derived for an asset that no longer exists.
     Delete { ino: i64, file_uuid: String },
+    /// Events were dropped, and nothing says which (PA-329): redo what any
+    /// of them could have asked for, over the whole library.
+    CatchUp,
 }
 
 /// Assets whose lexical documents a change reaches.
@@ -58,6 +70,8 @@ pub enum TextScope {
         person_ids: Vec<i64>,
         cluster_ids: Vec<i64>,
     },
+    /// Every asset: the catch-up pass (PA-329).
+    Everything,
 }
 
 /// Assets a [`TextScope`] walk reads per page.
@@ -77,6 +91,7 @@ impl TextScope {
                 person_ids,
                 cluster_ids,
             } => store.asset_inos_for_people(person_ids, cluster_ids, after_ino, TEXT_SCOPE_PAGE),
+            TextScope::Everything => store.asset_inos_after(after_ino, TEXT_SCOPE_PAGE),
         }
     }
 }
@@ -198,6 +213,7 @@ pub async fn start_photo_search_index_worker(
     forget_marks_of_a_lost_collection(&state, &worker.index).await;
     reconcile(&state, &queue_tx).await;
     tokio::spawn(follow_photo_events(state.clone(), queue_tx.clone()));
+    tokio::spawn(queue_catch_up_passes(queue_tx.clone()));
     while let Some(job) = queue_rx.recv().await {
         if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
             tracing::warn!(?job, %error, "photo search index job failed");
@@ -286,7 +302,72 @@ async fn handle<I: PhotoVectorIndex>(
         PhotoSearchIndexJob::Delete { ino, file_uuid } => {
             forget(state, worker, ino, &file_uuid).await
         }
+        PhotoSearchIndexJob::CatchUp => catch_up(state, queue_tx, worker).await,
     }
+}
+
+/// Queue a [`PhotoSearchIndexJob::CatchUp`] each time the bus has dropped
+/// events and gone quiet again. Through the queue, so the pass runs between
+/// jobs like any other, never beside one.
+async fn queue_catch_up_passes(queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
+    loop {
+        SEARCH_INDEX_CATCH_UP
+            .requested(SEARCH_INDEX_CATCH_UP_SETTLE)
+            .await;
+        if queue_tx.send(PhotoSearchIndexJob::CatchUp).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// What the dropped events would have done, for every asset, since nothing
+/// says which assets they named: every lexical document is rebuilt (moves,
+/// people, new assets), the rows of gone assets dropped, the visibility of
+/// every published asset rewritten (owner and ACL changes), and the vectors
+/// still unpublished queued as at startup. A gone asset's points stay: they
+/// cannot resolve to an asset, so they answer nothing (see [`forget`]).
+async fn catch_up<I: PhotoVectorIndex>(
+    state: &Arc<ApiState>,
+    queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
+    worker: &WorkerState<I>,
+) -> Result<(), String> {
+    let rebuilt = rebuild_text_in(state, TextScope::Everything).await?;
+    let store = state.photo_store.clone();
+    let orphans = tokio::task::spawn_blocking(move || store.delete_orphan_search_text())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    let mut refreshed = 0;
+    let mut after_ino = 0;
+    loop {
+        let store = state.photo_store.clone();
+        let page = tokio::task::spawn_blocking(move || {
+            store.published_clip_inos_after(after_ino, TEXT_SCOPE_PAGE)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        let Some(&last) = page.last() else {
+            break;
+        };
+        after_ino = last;
+        for ino in page {
+            let (owner_uid, acl_principals) = visibility_payload(state, ino);
+            worker
+                .index
+                .set_visibility(ino, owner_uid, &acl_principals)
+                .await?;
+            refreshed += 1;
+        }
+    }
+    reconcile(state, queue_tx).await;
+    tracing::info!(
+        rebuilt,
+        orphans,
+        refreshed,
+        "photo search index caught up with the dropped events"
+    );
+    Ok(())
 }
 
 async fn publish_vector<I: PhotoVectorIndex>(
@@ -550,9 +631,10 @@ fn visibility_payload(state: &Arc<ApiState>, ino: i64) -> (u64, Vec<String>) {
 async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
     use crate::common::event::{FsEvent, PhotoEvent};
     let mut events = state.event_tx.subscribe();
-    loop {
-        match events.recv().await {
-            Ok(FsEvent::PhotoUpdate { event }) => match event {
+    // A lag asks for a catch-up pass (SEARCH_INDEX_CATCH_UP).
+    while let Some(event) = SEARCH_INDEX_CATCH_UP.recv(&mut events).await {
+        match event {
+            FsEvent::PhotoUpdate { event } => match event {
                 PhotoEvent::AssetChanged { asset_id, .. } => {
                     // Clip chains into Text, so this covers both halves.
                     let _ = queue_tx.try_send(PhotoSearchIndexJob::Clip { ino: asset_id });
@@ -601,14 +683,10 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
             // and chown included (`vfs::attr`); `AttributesChanged` is the
             // rest (times, plain xattrs, a new thumbnail) and never moves
             // who may read the file.
-            Ok(FsEvent::AclUpdated { ino, .. }) => {
+            FsEvent::AclUpdated { ino, .. } => {
                 let _ = queue_tx.try_send(PhotoSearchIndexJob::Visibility { ino: ino as i64 });
             }
-            Ok(_) => {}
-            // A slow consumer must not end the subscription: the missed
-            // events become work the next reconcile finds.
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            _ => {}
         }
     }
 }
@@ -874,6 +952,46 @@ mod tests {
         // An asset with no points has nothing to rewrite.
         seed_photo_asset(&state, 67, "unpublished.jpg", "image", None);
         refresh_visibility(&state, &worker, 67).await.unwrap();
+    }
+
+    /// PA-329: after a lag, one pass redoes what the dropped events asked
+    /// for — a document never built, a share never pushed to the points, the
+    /// row of an asset that went.
+    #[tokio::test]
+    async fn a_catch_up_pass_redoes_what_the_dropped_events_asked_for() {
+        let state = test_state();
+        seed_photo_asset(&state, 70, "shared.jpg", "image", None);
+        index(&state, 70, vec![0.3, 0.7], &[]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 70).await.unwrap();
+        seed_photo_asset(&state, 71, "new.jpg", "image", Some("松島"));
+
+        // The events that would have said so were dropped.
+        let mut acl = crate::common::inode::Acl::default();
+        acl.entries.insert(
+            "2000".to_string(),
+            [crate::common::inode::Permission::Read].into_iter().collect(),
+        );
+        let update = crate::common::metadata::InodeUpdate {
+            acl: Some(acl),
+            ..Default::default()
+        };
+        assert!(state.metadata.update_inode(70, &update).unwrap());
+        state.photo_store.delete_search_text(71).unwrap();
+        state.photo_store.update_search_text(99, "幽霊").unwrap();
+        assert!(state.photo_store.search_fts("松島", 10).unwrap().is_empty());
+
+        let (queue_tx, _queue_rx) = mpsc::channel(16);
+        handle(&state, &queue_tx, &mut worker, PhotoSearchIndexJob::CatchUp)
+            .await
+            .unwrap();
+
+        let principals =
+            worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone();
+        assert_eq!(principals, json!(["1000", "2000"]));
+        assert_eq!(state.photo_store.search_fts("松島", 10).unwrap(), vec![71]);
+        assert!(state.photo_store.search_fts("幽霊", 10).unwrap().is_empty());
+        assert_eq!(*worker.index.upserts.lock(), 1, "no vector is sent again");
     }
 
     /// PA-124 / PA-126: a moved folder's assets are found however its name
