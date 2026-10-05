@@ -368,6 +368,20 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
     }
 }
 
+/// Where `service` runs: the endpoint table as the rest of the backend reads
+/// it (the settings DB over the environment). OCR and face read the
+/// environment alone, so a row changed in the settings screen was not the
+/// one benchmarked (PA-135).
+fn ai_worker_url(state: &ApiState, service: &str) -> String {
+    let app = crate::api::config::resolve_app_config(state);
+    crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
+        .into_iter()
+        .find(|endpoint| endpoint.service == service)
+        .map(|endpoint| endpoint.url)
+        .or_else(|| crate::common::config::default_service_url(service))
+        .unwrap_or_default()
+}
+
 fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
@@ -390,17 +404,7 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
     };
     OcrBenchmarkConfig {
         enabled,
-        base_url: {
-            let config = crate::common::config::Config::load_from_env().ok();
-            crate::common::config::resolve_ai_endpoints(
-                config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-            )
-            .into_iter()
-            .find(|endpoint| endpoint.service == "yomitoku")
-            .map(|endpoint| endpoint.url)
-            .or_else(|| crate::common::config::default_service_url("yomitoku"))
-            .unwrap_or_default()
-        },
+        base_url: ai_worker_url(state, "yomitoku"),
         detail,
         sample_path: sample_path("benchmarks/OCR.jpg"),
     }
@@ -428,26 +432,13 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
     };
     FaceBenchmarkConfig {
         enabled,
-        base_url: {
-            let config = crate::common::config::Config::load_from_env().ok();
-            crate::common::config::resolve_ai_endpoints(
-                config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-            )
-            .into_iter()
-            .find(|endpoint| endpoint.service == "face")
-            .map(|endpoint| endpoint.url)
-            .or_else(|| crate::common::config::default_service_url("face"))
-            .unwrap_or_default()
-        },
+        base_url: ai_worker_url(state, "face"),
         detail,
         sample_path: sample_path("benchmarks/Face.jpg"),
     }
 }
 
-fn resolve_photo_embedding_config(
-    state: &ApiState,
-    config: Option<&Config>,
-) -> PhotoEmbeddingBenchmarkConfig {
+fn resolve_photo_embedding_config(state: &ApiState) -> PhotoEmbeddingBenchmarkConfig {
     let internal_token_ok = state
         .ai_internal_token
         .as_deref()
@@ -456,14 +447,7 @@ fn resolve_photo_embedding_config(
         .is_some();
     let app = crate::api::config::resolve_app_config(state);
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
-    let base_url = crate::common::config::resolve_ai_endpoints(
-        config.and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    )
-    .into_iter()
-    .find(|endpoint| endpoint.service == "clip")
-    .map(|endpoint| endpoint.url)
-    .or_else(|| crate::common::config::default_service_url("clip"))
-    .unwrap_or_default();
+    let base_url = ai_worker_url(state, "clip");
     let detail = if !internal_token_ok {
         "internal token is not configured".to_string()
     } else {
@@ -863,7 +847,19 @@ fn ai_worker_status_summary(payload: &Value) -> String {
     )
 }
 
-fn ai_worker_payload_is_ready(payload: &Value) -> bool {
+/// The part of an AI worker a benchmark needs loaded. OCR waited for the face
+/// model too and the other way round, so a worker with one of them off (or
+/// failing) failed both benchmarks after the full readiness timeout (PA-90).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WorkerPart {
+    Ocr,
+    Face,
+    /// The worker answering at all (the photo-embedding benchmark asks for
+    /// its own model).
+    Worker,
+}
+
+fn ai_worker_payload_is_ready(payload: &Value, part: WorkerPart) -> bool {
     let Some(obj) = payload.as_object() else {
         return false;
     };
@@ -875,54 +871,24 @@ fn ai_worker_payload_is_ready(payload: &Value) -> bool {
     {
         return false;
     }
-
-    let Some(ocr) = obj.get("ocr").and_then(Value::as_object) else {
-        return false;
+    let no_error = |section: &serde_json::Map<String, Value>| {
+        !section
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
     };
-    if ocr
-        .get("status")
-        .and_then(Value::as_str)
-        .map(|value| value != "ready")
-        .unwrap_or(true)
-    {
-        return false;
-    }
-    if !ocr.get("loaded").and_then(Value::as_bool).unwrap_or(false) {
-        return false;
-    }
-    if ocr
-        .get("error")
-        .and_then(Value::as_str)
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
-    {
-        return false;
-    }
-
-    let Some(face) = obj.get("face").and_then(Value::as_object) else {
-        return false;
+    let loaded = |section: &serde_json::Map<String, Value>| {
+        section.get("loaded").and_then(Value::as_bool).unwrap_or(false)
     };
-    if face
-        .get("provider")
-        .and_then(Value::as_str)
-        .map(|value| value == "disabled")
-        .unwrap_or(false)
-    {
-        return false;
+    match part {
+        WorkerPart::Worker => true,
+        WorkerPart::Ocr => obj.get("ocr").and_then(Value::as_object).is_some_and(|ocr| {
+            ocr.get("status").and_then(Value::as_str) == Some("ready") && loaded(ocr) && no_error(ocr)
+        }),
+        WorkerPart::Face => obj.get("face").and_then(Value::as_object).is_some_and(|face| {
+            face.get("provider").and_then(Value::as_str) != Some("disabled") && loaded(face) && no_error(face)
+        }),
     }
-    if !face.get("loaded").and_then(Value::as_bool).unwrap_or(false) {
-        return false;
-    }
-    if face
-        .get("error")
-        .and_then(Value::as_str)
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
-    {
-        return false;
-    }
-
-    true
 }
 
 async fn wait_for_ai_worker_ready(
@@ -930,6 +896,7 @@ async fn wait_for_ai_worker_ready(
     base_url: &str,
     token: &str,
     purpose: &str,
+    part: WorkerPart,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
@@ -973,7 +940,7 @@ async fn wait_for_ai_worker_ready(
                     })
                 });
 
-                if status.is_success() && ai_worker_payload_is_ready(&payload) {
+                if status.is_success() && ai_worker_payload_is_ready(&payload, part) {
                     tracing::info!(purpose, "AI worker is ready");
                     return Ok(());
                 }
@@ -1153,6 +1120,7 @@ async fn run_ocr_benchmark(
         &config.base_url,
         &token,
         "OCR benchmark",
+        WorkerPart::Ocr,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -1272,6 +1240,7 @@ async fn run_face_benchmark(
         &config.base_url,
         &token,
         "face benchmark",
+        WorkerPart::Face,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -1369,6 +1338,7 @@ async fn run_photo_embedding_benchmark(
         &base_url,
         &token,
         "photo embedding benchmark",
+        WorkerPart::Worker,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -1910,6 +1880,7 @@ mod tests {
             &format!("http://{}", addr),
             "test-token",
             "OCR benchmark",
+            WorkerPart::Ocr,
             Duration::from_secs(2),
             Duration::from_millis(10),
         )
@@ -1971,7 +1942,7 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
     let embedding = resolve_embedding_config(config);
     let ocr = resolve_ocr_config(state, config);
     let face = resolve_face_config(state, config);
-    let photo_embedding = resolve_photo_embedding_config(state, config);
+    let photo_embedding = resolve_photo_embedding_config(state);
     let image_upscale = resolve_image_upscale_config(config);
     let whisper = resolve_whisper_config();
     let snapshot = seed_snapshot(
@@ -2057,6 +2028,13 @@ fn load_persisted_benchmarks(state: &ApiState, signature: &str) -> Option<Startu
     Some(persisted.snapshot)
 }
 
+/// A run with a failed item is shown but not kept: kept, a passing failure
+/// (a worker still starting, a busy GPU) was reused as the result for seven
+/// days (PA-136).
+fn has_failed_item(snapshot: &StartupBenchmarksSnapshot) -> bool {
+    snapshot.items.iter().any(|item| item.enabled && item.status == "error")
+}
+
 fn persist_benchmarks(state: &ApiState, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
     let persisted = PersistedBenchmarks {
         signature: signature.to_string(),
@@ -2090,7 +2068,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
         .fetch_add(1, Ordering::SeqCst)
         + 1;
     let mode = startup_benchmarks_mode();
-    let signature = serde_json::to_string(&resolved.snapshot).unwrap_or_default();
+    // The workers' URLs too: a moved OCR / face / CLIP endpoint is measured
+    // again (PA-135).
+    let signature = serde_json::to_string(&(
+        &resolved.snapshot,
+        &resolved.ocr.base_url,
+        &resolved.face.base_url,
+        &resolved.photo_embedding.base_url,
+    ))
+    .unwrap_or_default();
 
     if mode == StartupBenchmarksMode::Off {
         let mut snapshot = resolved.snapshot.clone();
@@ -2252,8 +2238,58 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             return;
         }
         snapshot.status = "complete".to_string();
-        if publish_benchmark_snapshot(&state, run_id, &snapshot) {
+        if publish_benchmark_snapshot(&state, run_id, &snapshot) && !has_failed_item(&snapshot) {
             persist_benchmarks(&state, &signature, &snapshot);
         }
     });
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    use super::*;
+
+    /// PA-90: each benchmark waits for its own part of the worker; a face
+    /// model that is off no longer keeps OCR waiting, nor the other way.
+    #[test]
+    fn each_benchmark_waits_for_its_own_part() {
+        let payload = json!({
+            "status": "ok",
+            "ocr": {"status": "ready", "loaded": true},
+            "face": {"provider": "disabled", "loaded": false},
+        });
+        assert!(ai_worker_payload_is_ready(&payload, WorkerPart::Ocr));
+        assert!(!ai_worker_payload_is_ready(&payload, WorkerPart::Face));
+        assert!(ai_worker_payload_is_ready(&payload, WorkerPart::Worker));
+        let starting = json!({"status": "starting"});
+        assert!(!ai_worker_payload_is_ready(&starting, WorkerPart::Worker));
+    }
+
+    /// PA-135: the OCR / face / CLIP URLs come from the endpoint table as
+    /// saved in the settings, not the environment alone.
+    #[test]
+    fn worker_urls_come_from_the_settings_table() {
+        let state = crate::api::test_support::test_state();
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints = Some(
+            json!([
+                {"service": "yomitoku", "url": "http://ocr.example:7001", "group": "gpu1"},
+                {"service": "face", "url": "http://face.example:7002", "group": "gpu1"}
+            ])
+            .to_string(),
+        );
+        state.config_store.save(&config).unwrap();
+        assert_eq!(ai_worker_url(&state, "yomitoku"), "http://ocr.example:7001");
+        assert_eq!(ai_worker_url(&state, "face"), "http://face.example:7002");
+    }
+
+    /// PA-136: a run with a failed item is not kept for reuse.
+    #[test]
+    fn a_run_with_a_failure_is_not_kept() {
+        let item = |status: &str, enabled: bool| -> StartupBenchmarkItem {
+            serde_json::from_value(json!({"key": "ocr", "enabled": enabled, "status": status})).unwrap()
+        };
+        let snapshot = |items| StartupBenchmarksSnapshot { status: "complete".to_string(), items };
+        assert!(has_failed_item(&snapshot(vec![item("success", true), item("error", true)])));
+        assert!(!has_failed_item(&snapshot(vec![item("success", true), item("error", false)])));
+    }
 }
