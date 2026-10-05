@@ -101,7 +101,7 @@ const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends
 
 const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
     const { t } = useTranslation();
-    const parsed = useMemo(() => normalizeExternalServices(value), [value]);
+    const parsed = useMemo(() => normalizeExternalServices(value, { trim: false }), [value]);
 
     const update = useCallback(
         (patch: Partial<ExternalServicesConfig>) => {

@@ -7,6 +7,7 @@ import {
   parseBackendsMaybeString,
 } from '../types/config';
 import type { ShellConfig, UnifiedConfig } from '../types/config';
+import { externalServicesForSave } from '../config/externalServices';
 
 export interface GoogleDriveOAuthStartRequest {
   client_id: string;
@@ -85,6 +86,8 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
 
   await apiClient.post(api.setup(), {
     ...config,
+    // The form keeps what is typed, spaces included (PA-291); trim here, once.
+    external_services: externalServicesForSave(config.external_services),
     backends: JSON.stringify(processedBackends),
   });
 };
@@ -111,6 +114,8 @@ export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> =>
 
   await apiClient.patch(api.fs('config'), {
     ...config,
+    // The form keeps what is typed, spaces included (PA-291); trim here, once.
+    external_services: externalServicesForSave(config.external_services),
     backends: processedBackends,
   });
 };

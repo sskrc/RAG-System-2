@@ -4,6 +4,7 @@ import {
     EXTERNAL_SERVICE_IDS,
     externalServiceHost,
     externalServiceOrigin,
+    externalServicesForSave,
     formatTileUrl,
     normalizeExternalServices,
     resolveExternalService,
@@ -130,5 +131,18 @@ describe('URL helpers', () => {
         expect(formatTileUrl('https://t/{z}/{x}/{y}.png?r={z}', { z: 3, x: 1, y: 2 })).toBe(
             'https://t/3/1/2.png?r=3'
         );
+    });
+});
+
+describe('editing and saving (PA-291)', () => {
+    it('keeps the spaces being typed in the form, and trims them once on save', () => {
+        const typed = JSON.stringify({ ...DEFAULT_EXTERNAL_SERVICES, mapTileAttribution: '© OpenStreetMap ' });
+        expect(normalizeExternalServices(typed, { trim: false }).mapTileAttribution).toBe('© OpenStreetMap ');
+        expect(normalizeExternalServices(typed).mapTileAttribution).toBe('© OpenStreetMap');
+        expect(JSON.parse(externalServicesForSave(typed)).mapTileAttribution).toBe('© OpenStreetMap');
+    });
+
+    it('leaves an empty setting empty', () => {
+        expect(externalServicesForSave('')).toBe('');
     });
 });

@@ -296,3 +296,17 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
 
 - vitest `hooks/__tests__/useReconnectingEventSource.test.ts` 1 件 (待ち時間が倍々で増えて 30 秒で止まる)。eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): ダッシュボードで `tasks/events` を 2 回 503 にすると、0.9 秒・2.4 秒・5.4 秒とつなぎ直し、3 回目で受け取る (その後の切断は、つながった後なので 1.5 秒で戻る)。監査ログで `logs/events` を 1 回 502 にすると、`since_id=5` でつなぎ直し、新しい行 (id 6) が出て、次の接続は `since_id=6` になる。
+
+## PA-291 (low): 外部サービスの設定の入力欄が 1 打鍵ごとに前後の空白を削り、語の区切りの空白を打てない
+
+外部サービスの節は、設定の JSON を `normalizeExternalServices` で読み直して欄に出していた。これは各欄を trim するので、末尾に打った空白は次の描画で消え、地図の帰属表示などで語と語の間に空白を入れられなかった (「Tiles」の後の空白が消え、続けて打つと「Tilesby」になる)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `normalizeExternalServices(raw, { trim: false })` で、打っている途中の値をそのまま持てるようにした (既定は今までどおり trim する。ビューアが使うときは trim した値) | `config/externalServices.ts`、`components/Config/ExternalServicesSection.tsx` |
+| 保存 (設定画面の PATCH とセットアップの POST) のときに 1 回だけ各欄を trim する `externalServicesForSave`。空の設定は空のまま送る | `config/externalServices.ts`、`services/configService.ts` |
+
+### 確認
+
+- vitest `config/__tests__/externalServices.test.ts` に 2 件 (`trim: false` は末尾の空白を残し、既定と保存用は削る。空の設定は空のまま)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 管理者の設定画面で地図の帰属表示の欄に 1 文字ずつ「Tiles by me and you」と打つと、欄の値はそのまま。末尾に空白を足して保存すると、PATCH の `external_services` の `mapTileAttribution` は "Tiles by me and you"。

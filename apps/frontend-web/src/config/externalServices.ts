@@ -110,17 +110,31 @@ const isUsableUrl = (value: string): boolean => {
 // An explicitly blanked field turns that one service off, so `''` is a
 // meaningful value and must not fall back to the default. Only a missing or
 // non-string field does.
-const readString = (source: Record<string, unknown>, key: string, fallback: string): string => {
+const readString = (source: Record<string, unknown>, key: string, fallback: string, trim: boolean): string => {
     const value = source[key];
-    return typeof value === 'string' ? value.trim() : fallback;
+    if (typeof value !== 'string') return fallback;
+    return trim ? value.trim() : value;
 };
+
+export interface NormalizeExternalServicesOptions {
+    /**
+     * Default true. The settings form passes false so a field keeps what is
+     * being typed: trimming each keystroke ate the space before the next word
+     * of a map attribution (PA-291). The value is trimmed once on save
+     * (`externalServicesForSave`) and again whenever it is read for use.
+     */
+    trim?: boolean;
+}
 
 /**
  * Accepts the raw shell-config value, which is a JSON string on the wire (the
  * backend stores it the way it stores `ai_endpoints` and `backends`) but may
  * already be an object when it comes from a test or a cached response.
  */
-export const normalizeExternalServices = (raw: unknown): ExternalServicesConfig => {
+export const normalizeExternalServices = (
+    raw: unknown,
+    { trim = true }: NormalizeExternalServicesOptions = {}
+): ExternalServicesConfig => {
     let source: unknown = raw;
 
     if (typeof source === 'string') {
@@ -157,17 +171,26 @@ export const normalizeExternalServices = (raw: unknown): ExternalServicesConfig 
     return {
         enabled,
         services,
-        drawioUrl: readString(record, 'drawioUrl', DEFAULT_EXTERNAL_SERVICES.drawioUrl),
-        plantumlUrl: readString(record, 'plantumlUrl', DEFAULT_EXTERNAL_SERVICES.plantumlUrl),
-        mapTileUrl: readString(record, 'mapTileUrl', DEFAULT_EXTERNAL_SERVICES.mapTileUrl),
+        drawioUrl: readString(record, 'drawioUrl', DEFAULT_EXTERNAL_SERVICES.drawioUrl, trim),
+        plantumlUrl: readString(record, 'plantumlUrl', DEFAULT_EXTERNAL_SERVICES.plantumlUrl, trim),
+        mapTileUrl: readString(record, 'mapTileUrl', DEFAULT_EXTERNAL_SERVICES.mapTileUrl, trim),
         mapTileAttribution: readString(
             record,
             'mapTileAttribution',
-            DEFAULT_EXTERNAL_SERVICES.mapTileAttribution
+            DEFAULT_EXTERNAL_SERVICES.mapTileAttribution,
+            trim
         ),
-        soundfontUrl: readString(record, 'soundfontUrl', DEFAULT_EXTERNAL_SERVICES.soundfontUrl),
+        soundfontUrl: readString(record, 'soundfontUrl', DEFAULT_EXTERNAL_SERVICES.soundfontUrl, trim),
     };
 };
+
+/**
+ * The setting as it is stored: each field trimmed, once. An empty setting
+ * stays empty (the backend's default), rather than becoming the defaults
+ * spelled out.
+ */
+export const externalServicesForSave = (raw: string): string =>
+    raw.trim() ? JSON.stringify(normalizeExternalServices(raw)) : raw;
 
 export type ExternalServiceState =
     /** Cleared to call out; `url` is what the viewer should use. */
