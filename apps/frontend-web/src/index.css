@@ -3784,18 +3784,6 @@ input:checked+.slider:before {
   max-height: 360px;
 }
 
-.shortcuts-body {
-  padding: var(--space-7);
-}
-
-.shortcuts-row {
-  flex-direction: row;
-}
-
-.shortcuts-keys {
-  text-align: right;
-}
-
 .config-services-grid {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
 }
@@ -4033,18 +4021,6 @@ input:checked+.slider:before {
 
   .settings-ext-list {
     max-height: 300px;
-  }
-
-  .shortcuts-body {
-    padding: var(--space-5);
-  }
-
-  .shortcuts-row {
-    flex-direction: column;
-  }
-
-  .shortcuts-keys {
-    text-align: left;
   }
 
   .config-services-grid {

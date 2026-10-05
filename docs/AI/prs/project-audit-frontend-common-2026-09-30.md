@@ -262,3 +262,17 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
   - サイドバーの公開ページ `old#slug` のリンクは `/pages/old%23slug`、取り消しは `DELETE /api/fs/pages/old%23slug`。
   - 公開の欄で slug を `a#b` にすると「slug に使えるのは英数字と . _ - だけです」が出て、POST は送らない。`page-1` なら送る。
   - 共有の欄とサイドバーの公開ページのコピーは、execCommand に落ちてコピーでき、共有の欄にはチェックの印が出る。`document.execCommand` を false にすると、両方とも「クリップボードにコピーできませんでした」が出る。
+
+## PA-289 (low): 設定画面のショートカット一覧が、プレイヤーの ←/→ を「5 秒戻る / 進む」と案内している
+
+設定画面の「キーボードショートカット」は、`?` で開く一覧 (ショートカットのレジストリから作る) とは別の、手で書いた一覧 (ShortcutsDialog) を出していた。←/→ がプレイヤーでもファイル送りになった (2026-09-07) 後も、こちらは「5 秒戻る / 進む」のままだった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 設定画面のボタンは、`?` と同じ、レジストリから作る一覧を開く。手書きの ShortcutsDialog と、その専用の CSS (`.shortcuts-body` ほか) と訳 (`settings.shortcuts.title` / `description` / `groups` / `actions`) を消した | `components/Settings/Settings.tsx`、`Settings/ShortcutsDialog.tsx` (削除)、`index.css`、`locales/{ja,en}/translation.json` |
+| 手書きの一覧にだけあった「漫画のビューアの ←/→ はページ送り」は、←/→ の行の文に足した (漫画のビューアは同じ `preview.prev` / `preview.next` を引き受けるので、別の行にすると重複の検査に当たる) | `shortcuts/registry.ts`、`locales/{ja,en}/translation.json` |
+
+### 確認
+
+- vitest: theme・locales・shortcuts の 16 ファイル 170 件 (レジストリの重複の検査、訳のキーの検査を含む)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 非管理者で設定画面の「キーボードショートカット」を押すと、レジストリから作った一覧が開く。「5 秒」の行は無く、←/→ の行に漫画のページ送りの注記があり、プレイヤーの j / l (10 秒) の行がある。

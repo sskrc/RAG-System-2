@@ -2602,48 +2602,7 @@
             "imageUpscaleEnabledDesc": "画像高解像度化メニューの表示と高解像度化ツールを有効にします。"
         },
         "shortcuts": {
-            "button": "キーボードショートカット",
-            "title": "キーボードショートカット",
-            "description": "プレーヤーのキーは YouTube 準拠で、プレーヤーにフォーカスがある間だけ有効です。動画・音声ファイルを開くか、プレーヤーをクリックすると有効になります。",
-            "groups": {
-                "explorer": "ファイル一覧",
-                "preview": "プレビュー",
-                "player": "動画・音声プレーヤー",
-                "comic": "コミックビューア"
-            },
-            "actions": {
-                "moveSelection": "選択を移動",
-                "extendSelection": "選択範囲を拡張",
-                "selectAll": "すべて選択",
-                "previewOrAdd": "プレビューを開く / 選択に追加",
-                "open": "開く",
-                "rename": "名前を変更",
-                "trash": "ゴミ箱へ移動",
-                "deleteForever": "完全に削除",
-                "clipboard": "コピー / 切り取り / 貼り付け",
-                "search": "検索",
-                "viewMode": "グリッド表示 / リスト表示",
-                "goUp": "上の階層へ",
-                "history": "戻る / 進む",
-                "details": "詳細を表示",
-                "closePreview": "閉じる (フルスクリーン中はまず解除)",
-                "prevNextFile": "前 / 次のファイル",
-                "prevNextFileFromPlayer": "次 / 前のファイル (プレーヤー操作中も有効)",
-                "playPause": "再生 / 一時停止",
-                "save": "保存 (テキスト・drawio)",
-                "aiChat": "AI チャットの表示切替",
-                "seek10": "10 秒戻る / 進む",
-                "seek5": "5 秒戻る / 進む",
-                "volume": "音量を 5% 上げる / 下げる",
-                "mute": "ミュート切替",
-                "fullscreen": "フルスクリーン切替",
-                "subtitles": "字幕の表示切替",
-                "seekPercent": "先頭〜90% の位置へ移動",
-                "startEnd": "先頭 / 末尾へ移動",
-                "frameStep": "1 フレーム戻る / 進む",
-                "playbackRate": "再生速度を下げる / 上げる",
-                "turnPage": "ページを送る (綴じ方向に追従)"
-            }
+            "button": "キーボードショートカット"
         },
         "appearance": {
             "title": "外観",
@@ -3017,7 +2976,7 @@
             "previewPrevFile": "前のファイル",
             "previewStepFile": "前 / 次のファイル（プレイヤーにフォーカスがあっても有効）",
             "previewPrev": "前のファイル",
-            "previewStepFileArrows": "前 / 次のファイル（再生中でも常に有効）",
+            "previewStepFileArrows": "前 / 次のファイル（再生中でも常に有効。漫画のビューアではページ送り）",
             "previewTogglePlay": "再生 / 一時停止",
             "previewSave": "保存（テキスト / drawio）",
             "previewToggleAiChat": "AIチャットの開閉",

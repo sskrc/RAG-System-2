@@ -7,12 +7,12 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import i18n from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
-import ShortcutsDialog from './ShortcutsDialog';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
+import { useShortcutHelp } from '../../shortcuts';
 
 /**
  * Partial on purpose: the picker maps over THEME_PREFERENCES, which is derived
@@ -120,6 +120,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   // personal sections, which never needed it (PA-197).
   const isAdmin = Boolean(user?.is_admin);
   const shellConfig = useOptionalConfig()?.config ?? null;
+  // The list the `?` key opens, generated from the shortcut registry. This
+  // button had its own hand-written copy, which drifted: it still said the
+  // player's ←/→ seek 5 seconds after they became file navigation (PA-289).
+  const shortcutHelp = useShortcutHelp();
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -139,7 +143,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [smbStatus, setSmbStatus] = useState<{ enabled: boolean; username?: string; provisioned?: boolean; share?: string } | null>(null);
   const [smbModalOpen, setSmbModalOpen] = useState(false);
   const [smbCopiedAt, setSmbCopiedAt] = useState(0);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const settingsScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isMobile = useIsMobile();
@@ -483,7 +486,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             )}
             <button
               type="button"
-              onClick={() => setShortcutsOpen(true)}
+              onClick={() => shortcutHelp.open()}
               className="ui-secondary-action settings-quick-button"
             >
               <Keyboard size={16} />
@@ -646,7 +649,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         )}
       </div>
 
-      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {photoSettingsOpen && (
         <div

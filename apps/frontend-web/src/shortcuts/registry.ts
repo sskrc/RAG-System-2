@@ -361,7 +361,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['ArrowRight'],
         helpKeys: ['ArrowLeft', 'ArrowRight'],
         labelKey: 'shortcuts.keys.previewStepFileArrows',
-        fallback: '前 / 次のファイル（再生中でも常に有効）',
+        // ComicViewer takes these over for page turns (a second `preview` scope).
+        fallback: '前 / 次のファイル（再生中でも常に有効。漫画のビューアではページ送り）',
         // Holding the key steps through a folder.
         repeatable: true,
         whenFocused: 'controls',
