@@ -704,3 +704,17 @@ renderNote はノートの長さ (ファイルの tickOn / tickOff とテンポ�
 
 - vitest `lib/webutau/__tests__/TrackPlayer.test.ts` (新規) 3 件 (声のサンプルと WORLD は小さな偽物で、合成に渡したフレーム数を記録する): 1 時間のノートは (10 000 + 250) / 5 + 1 フレーム以下で 3 秒未満 / NaN の長さは合成しない / 500 ms のノートは前と同じ 111 フレーム。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-216 (medium): MusicXML の DAW タブで、長い音価のノートが 1 つあると MIDI の書き出しが数 GB の配列を作って止まる
+
+MusicXmlPlaybackService は `<duration>` を divisions で割って PPQ 480 を掛けるだけで、上限を見なかった。buildMidi は各イベントの deltaTime をそのまま midi-file の writeMidi に渡し、その writeVarInt は `i >>= 7` (符号付き 32 bit) で回るので、2^31 以上を渡すと i が負のまま終わらず、配列の長さの上限で RangeError になるまで push を続けた (1 音で約 1.9 秒・2.4 GB)。パートのノートは `notes.push(...parsePart(...))` で足していたので、ノートが多いパートでも RangeError になった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `<duration>` から出す tick と、書き出す deltaTime を、MIDI の可変長の最大 (0x0FFFFFFF) で切る (`1e300` のような値もそこで止まる) | `services/MusicXmlPlaybackService.ts` |
+| パートのノートは push(...) の展開ではなくループで足す | 同上 |
+
+### 確認
+
+- vitest `services/__tests__/MusicXmlPlaybackService.test.ts` (新規、jsdom) 2 件: `<duration>` が 4 473 925 (480 倍で 2^31 を超える) と `1e300` の楽譜が 1 秒未満で 1 KB 未満の MIDI になり、midi-file で読み戻した delta は 0x0FFFFFFF 以下 / 普通の 2 音の noteOn・noteOff の時刻 (0・480・480・1440) は前のまま。
+- eslint・tsc (該当ファイル) 0 件。

@@ -44,6 +44,13 @@ interface TimeSignatureEvent {
 }
 
 const PPQ = 480;
+/**
+ * Largest value a MIDI variable-length quantity holds (four bytes). midi-file
+ * does not check: past 2^31 its writer shifts a negative number forever and
+ * grows the output until V8 refuses the array length - seconds of a frozen tab
+ * and gigabytes of memory for one note with a huge <duration> (PA-216).
+ */
+const MAX_VLQ = 0x0fffffff;
 const DEFAULT_TEMPO = 120;
 
 const STEP_TO_SEMITONE: Record<string, number> = {
@@ -229,7 +236,7 @@ function durationToTicks(durationEl: Element | null, divisions: number): number 
     if (!durationEl) return 0;
     const duration = parseNumber(durationEl.textContent, 0);
     if (duration <= 0 || divisions <= 0) return 0;
-    return Math.round(duration / divisions * PPQ);
+    return Math.min(MAX_VLQ, Math.round(duration / divisions * PPQ));
 }
 
 function pitchToMidi(noteEl: Element, transposeSemitones: number, fallbackUnpitched?: number): number | null {
@@ -294,7 +301,9 @@ function toDeltaEvents(events: AbsoluteMidiEvent[]): MidiEvent[] {
     let previous = 0;
     return sortAbsoluteEvents(events).map(event => {
         const { absoluteTime, ...rest } = event;
-        const deltaTime = Math.max(0, absoluteTime - previous);
+        // A gap longer than a VLQ holds (the sum of many capped durations)
+        // is shortened: the file is broken there anyway.
+        const deltaTime = Math.min(MAX_VLQ, Math.max(0, absoluteTime - previous));
         previous = absoluteTime;
         return { ...rest, deltaTime } as MidiEvent;
     });
@@ -526,7 +535,9 @@ export class MusicXmlPlaybackService {
             const partEl = descendants(doc, 'part')
                 .find(candidate => candidate.getAttribute('id') === partInfo.id);
             if (!partEl) return;
-            notes.push(...parsePart(partEl, partInfo, partIndex, tempos, timeSignatures));
+            // A loop, not push(...): a part with more notes than fit as
+            // arguments threw RangeError.
+            for (const note of parsePart(partEl, partInfo, partIndex, tempos, timeSignatures)) notes.push(note);
         });
 
         if (notes.length === 0) {
