@@ -1066,7 +1066,7 @@ pub(super) async fn execute_edit_operation(
         }
         "write_file" => {
             let normalized = write_file_destination(args)?;
-            let content = field_str_any(args, &["content", "new_content", "text"]).unwrap_or("");
+            let content = file_content_arg(args);
             let overwrite = as_bool(args.get("overwrite")).unwrap_or(false);
             let existing = match resolve_inode_by_path(state, &normalized, uid).await {
                 Ok(inode) => Some(inode),

@@ -432,7 +432,7 @@ pub(super) fn render_numbered_lines(
     window: Option<LineWindow>,
     max_chars: usize,
 ) -> String {
-    let lines: Vec<&str> = text.lines().collect();
+    let lines = super::lines::lines(text);
     let total = lines.len();
     if total == 0 {
         return format!("read_file: {target} (0 行)\n\n(空ファイル)");
@@ -494,39 +494,6 @@ fn usize_arg_any(args: &Value, keys: &[&str]) -> Result<Option<usize>, String> {
     Ok(None)
 }
 
-fn split_lines_keepends(text: &str) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut start = 0usize;
-    let bytes = text.as_bytes();
-    let mut index = 0usize;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'\n' => {
-                lines.push(text[start..=index].to_string());
-                index += 1;
-                start = index;
-            }
-            b'\r' if index + 1 < bytes.len() && bytes[index + 1] == b'\n' => {
-                lines.push(text[start..index + 2].to_string());
-                index += 2;
-                start = index;
-            }
-            b'\r' => {
-                lines.push(text[start..=index].to_string());
-                index += 1;
-                start = index;
-            }
-            _ => {
-                index += 1;
-            }
-        }
-    }
-    if start < text.len() {
-        lines.push(text[start..].to_string());
-    }
-    lines
-}
-
 fn preferred_newline(text: &str) -> &'static str {
     let crlf_count = text.matches("\r\n").count();
     let lf_count = text.matches('\n').count();
@@ -555,7 +522,8 @@ pub(super) fn replace_line_range(
         );
     }
     let newline = preferred_newline(text);
-    let lines = split_lines_keepends(text);
+    // The lines read_file numbered: a lone `\r` does not end one (PA-118).
+    let lines = super::lines::lines_with_endings(text);
     if lines.is_empty() && start_line != 1 {
         return Err("空ファイルに対しては start_line=1 のみ指定できます".to_string());
     }
@@ -567,20 +535,21 @@ pub(super) fn replace_line_range(
     }
 
     let mut replacement_text = replacement.to_string();
+    // The replaced lines' own ending stays: before the lines after them, and
+    // also on the last line of a file that ended with a newline, which the
+    // replacement used to take away (PA-119).
+    let replaced_had_ending = lines
+        .get(end_line - 1)
+        .is_some_and(|line| line.ends_with('\n'));
     if !replacement_text.is_empty()
         && !replacement_text.ends_with('\n')
-        && !replacement_text.ends_with('\r')
-        && end_line < lines.len()
+        && (end_line < lines.len() || replaced_had_ending)
     {
         replacement_text.push_str(newline);
     }
-    let replacement_lines = if replacement_text.is_empty() {
-        Vec::new()
-    } else {
-        split_lines_keepends(&replacement_text)
-    };
+    let replacement_lines = super::lines::lines_with_endings(&replacement_text);
     if lines.is_empty() {
-        return Ok(replacement_lines.join(""));
+        return Ok(replacement_lines.concat());
     }
 
     let start_index = start_line - 1;
@@ -590,7 +559,7 @@ pub(super) fn replace_line_range(
         out.push_str(line);
     }
     for line in replacement_lines {
-        out.push_str(&line);
+        out.push_str(line);
     }
     for line in &lines[end_index..] {
         out.push_str(line);
@@ -609,7 +578,7 @@ fn assert_expected_lines_text(
     if expected.trim().is_empty() {
         return Ok(());
     }
-    let lines = split_lines_keepends(text);
+    let lines = super::lines::lines_with_endings(text);
     if start_line < 1 || end_line > lines.len().max(1) {
         return Ok(()); // 範囲エラーは replace_line_range 側で報告する
     }
@@ -1813,6 +1782,16 @@ pub(super) fn field_str_any<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a s
     keys.iter().find_map(|key| field_str(value, key))
 }
 
+/// A file's new content, exactly as the model gave it (the first of the
+/// usual names that is a string). `field_str` trims, which took away a first
+/// line's indent, leading blank lines and the final newline (PA-119).
+pub(super) fn file_content_arg(args: &Value) -> &str {
+    ["content", "new_content", "text"]
+        .iter()
+        .find_map(|key| args.get(*key).and_then(Value::as_str))
+        .unwrap_or("")
+}
+
 pub(super) fn parse_match_mode(value: Option<&Value>) -> bool {
     matches!(
         value
@@ -1855,5 +1834,42 @@ mod read_capped_tests {
         let err = read_capped(&path, 99).await.unwrap_err();
         assert!(err.contains("100 bytes"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod line_rule_tests {
+    use super::*;
+
+    /// PA-117: a SEARCH found only loosely (here at another indent) whose
+    /// REPLACE ends with a newline, like the SEARCH, adds no blank line.
+    #[test]
+    fn a_loose_match_does_not_add_a_blank_line() {
+        let text = "fn main() {\n        let a = 1;\n        let b = 2;\n}\n";
+        let blocks = vec![("let a = 1;\nlet b = 2;\n".to_string(), "let a = 10;\nlet b = 20;\n".to_string())];
+        let outcome = apply_edit_replace_blocks(text, &blocks, false).unwrap();
+        assert_eq!(outcome.text, "fn main() {\n        let a = 10;\n        let b = 20;\n}\n");
+    }
+
+    /// PA-118: edit_file_lines takes the line numbers read_file shows, also
+    /// in a file with a lone `\r` in a line.
+    #[test]
+    fn edit_lines_numbers_lines_as_read_file_does() {
+        let text = "one\ntwo\rstill two\nthree\n";
+        let shown = render_numbered_lines("/f.txt", text, None, 10_000);
+        assert!(shown.contains("  3| three"), "{shown}");
+        let edited = replace_line_range(text, 3, 3, "THREE").unwrap();
+        assert_eq!(edited, "one\ntwo\rstill two\nTHREE\n");
+    }
+
+    /// PA-119: replacing the last line keeps the file's final newline, and
+    /// the new content of write_file is not trimmed.
+    #[test]
+    fn the_final_newline_and_the_first_indent_stay() {
+        assert_eq!(replace_line_range("a\nb\n", 2, 2, "B").unwrap(), "a\nB\n");
+        assert_eq!(replace_line_range("a\nb", 2, 2, "B").unwrap(), "a\nB", "none was there");
+        let args = serde_json::json!({"content": "    indented\n\nlast\n"});
+        assert_eq!(file_content_arg(&args), "    indented\n\nlast\n");
+        assert_eq!(file_content_arg(&serde_json::json!({})), "");
     }
 }

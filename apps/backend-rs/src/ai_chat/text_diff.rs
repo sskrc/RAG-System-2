@@ -19,22 +19,35 @@ enum Op {
     Insert,
 }
 
-fn lines(text: &str) -> Vec<&str> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut out: Vec<&str> = text
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .collect();
-    if text.ends_with('\n') {
-        out.pop();
+/// Marks the last line of a text that does not end with a newline, so it
+/// differs from the same line with one: a change of only the final newline
+/// showed as no change at all (PA-119). Shown as git does, with
+/// `\ No newline at end of file` after the line.
+const NO_EOL: &str = "\u{0}no-eol";
+
+/// The lines read_file numbers (PA-118), the last one marked if the text
+/// has no final newline.
+fn lines(text: &str) -> Vec<std::borrow::Cow<'_, str>> {
+    let mut out: Vec<std::borrow::Cow<'_, str>> =
+        super::lines::lines(text).into_iter().map(std::borrow::Cow::Borrowed).collect();
+    if !text.is_empty() && !text.ends_with('\n') {
+        if let Some(last) = out.last_mut() {
+            *last = std::borrow::Cow::Owned(format!("{last}{NO_EOL}"));
+        }
     }
     out
 }
 
+/// A diff line for `line`, with the no-newline note when it carries the mark.
+fn diff_line(prefix: char, line: &str) -> String {
+    match line.strip_suffix(NO_EOL) {
+        Some(bare) => format!("{prefix}{bare}\n\\ No newline at end of file"),
+        None => format!("{prefix}{line}"),
+    }
+}
+
 /// Edit script for the middle part: `(op, old_index, new_index)`.
-fn middle_ops(old: &[&str], new: &[&str]) -> Vec<Op> {
+fn middle_ops(old: &[std::borrow::Cow<'_, str>], new: &[std::borrow::Cow<'_, str>]) -> Vec<Op> {
     if old.len() > LCS_LIMIT || new.len() > LCS_LIMIT {
         let mut ops = vec![Op::Delete; old.len()];
         ops.extend(std::iter::repeat_n(Op::Insert, new.len()));
@@ -151,9 +164,9 @@ pub(super) fn unified_diff(old: &str, new: &str, context: usize, max_lines: usiz
         ));
         for (op, oi, ni) in slice {
             out.push(match op {
-                Op::Keep => format!(" {}", old_lines[*oi]),
-                Op::Delete => format!("-{}", old_lines[*oi]),
-                Op::Insert => format!("+{}", new_lines[*ni]),
+                Op::Keep => diff_line(' ', &old_lines[*oi]),
+                Op::Delete => diff_line('-', &old_lines[*oi]),
+                Op::Insert => diff_line('+', &new_lines[*ni]),
             });
         }
     }
@@ -175,6 +188,15 @@ pub(super) fn change_counts(old: &str, new: &str) -> (usize, usize) {
 
 #[cfg(test)]
 mod tests {
+    /// PA-119: a change of only the final newline shows in the card.
+    #[test]
+    fn a_dropped_final_newline_is_shown() {
+        let diff = unified_diff("a\nb\n", "a\nb", 1, 50);
+        assert!(diff.contains("-b\n+b\n\\ No newline at end of file"), "{diff}");
+        assert_eq!(change_counts("a\nb\n", "a\nb"), (1, 1));
+        assert!(unified_diff("a\nb", "a\nb", 1, 50).is_empty());
+    }
+
     use super::*;
 
     #[test]

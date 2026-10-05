@@ -50,34 +50,15 @@ struct FileLine<'a> {
 }
 
 fn file_lines(text: &str) -> Vec<FileLine<'_>> {
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    for (index, ch) in text.char_indices() {
-        if ch == '\n' {
-            let mut end = index;
-            if end > start && text.as_bytes()[end - 1] == b'\r' {
-                end -= 1;
-            }
-            out.push(FileLine {
-                start,
-                end,
-                text: &text[start..end],
-            });
-            start = index + 1;
-        }
-    }
-    if start < text.len() {
-        let mut end = text.len();
-        if end > start && text.as_bytes()[end - 1] == b'\r' {
-            end -= 1;
-        }
-        out.push(FileLine {
+    // The lines read_file numbers (PA-118).
+    super::lines::line_spans(text)
+        .into_iter()
+        .map(|(start, end, _)| FileLine {
             start,
             end,
             text: &text[start..end],
-        });
-    }
-    out
+        })
+        .collect()
 }
 
 fn search_lines(search: &str) -> Vec<&str> {
@@ -258,6 +239,24 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
     if needle.is_empty() || needle.iter().all(|line| line.trim().is_empty()) {
         return None;
     }
+    // A loose hit ends where its last line's text does, before the line
+    // ending, which the file keeps. A REPLACE ending in a newline, as its
+    // SEARCH did, would add a second one: a blank line after every such
+    // edit (PA-117).
+    let replace = if search.ends_with('\n') {
+        replace
+            .strip_suffix('\n')
+            .map(|bare| bare.strip_suffix('\r').unwrap_or(bare))
+            .unwrap_or(replace)
+    } else {
+        replace
+    };
+    let loose = |mut hit: Located| {
+        if hit.replacement.is_none() {
+            hit.replacement = Some(replace.to_string());
+        }
+        hit
+    };
 
     // 2. indentation: same lines at a different depth.
     let needle_indent = common_indent(needle.iter().copied());
@@ -280,7 +279,7 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
         if window_indent != needle_indent {
             hit.replacement = Some(reindent(replace, &needle_indent, &window_indent));
         }
-        indentation_hits.push(hit);
+        indentation_hits.push(loose(hit));
     }
     if !indentation_hits.is_empty() {
         return Some(Hits {
@@ -300,7 +299,7 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
             strategy: "line_trimmed",
             matches: trimmed
                 .into_iter()
-                .map(|(first, last)| located_from_window(&file, first, last))
+                .map(|(first, last)| loose(located_from_window(&file, first, last)))
                 .collect(),
         });
     }
@@ -317,7 +316,7 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
             strategy: "whitespace",
             matches: collapsed
                 .into_iter()
-                .map(|(first, last)| located_from_window(&file, first, last))
+                .map(|(first, last)| loose(located_from_window(&file, first, last)))
                 .collect(),
         });
     }
@@ -345,7 +344,7 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
                     strategy: "anchor",
                     matches: anchored
                         .into_iter()
-                        .map(|(first, last)| located_from_window(&file, first, last))
+                        .map(|(first, last)| loose(located_from_window(&file, first, last)))
                         .collect(),
                 });
             }

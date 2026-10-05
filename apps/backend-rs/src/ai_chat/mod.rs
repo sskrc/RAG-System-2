@@ -410,6 +410,7 @@ mod events;
 mod fs_helpers;
 mod grep_tool;
 mod language;
+mod lines;
 mod live_turns;
 mod loop_guard;
 mod mcp;

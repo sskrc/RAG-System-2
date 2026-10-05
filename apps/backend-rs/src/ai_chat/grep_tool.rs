@@ -154,7 +154,7 @@ pub(super) fn scan_text(
     if budget == 0 {
         return 0;
     }
-    let lines: Vec<&str> = text.lines().collect();
+    let lines = super::lines::lines(text);
     let mut added = 0usize;
     for (index, line) in lines.iter().enumerate() {
         if !regex.is_match(line) {

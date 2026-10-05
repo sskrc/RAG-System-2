@@ -554,9 +554,7 @@ pub(super) async fn dispatch_tool(
                     return Err("write access denied".to_string());
                 }
             }
-            let new_text = field_str_any(&call.arguments, &["content", "new_content", "text"])
-                .unwrap_or("")
-                .to_string();
+            let new_text = file_content_arg(&call.arguments).to_string();
             let (parent, name) = virtual_parent_and_name(&normalized_target);
             let summary = format!("ファイルを書き込みます: {normalized_target}");
             // The approval writes where this card says, whichever argument
