@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 14 件 (critical 0 / high 2 / medium 4 / low 8)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 22 件 (critical 0 / high 2 / medium 5 / low 15)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -62,12 +62,12 @@
 | 9 | ワーカーの失敗・SKIP を空の成功にしない | 22 | ✅ 2026-09-29 |
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ✅ 2026-09-30 |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ✅ 2026-09-30 |
-| 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ✅ 2026-09-30 |
+| 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | 🔶 PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-129・PA-86 済み |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-19・PA-20・PA-88・PA-89・PA-64・PA-101・PA-142・PA-144・PA-65・PA-127・PA-125・PA-126・PA-305・PA-306・PA-309・PA-310・PA-311・PA-312・PA-313・PA-124・PA-123 済み |
 | 14 | AI チャット | 15 | 🔶 PA-284・PA-195・PA-198・PA-200・PA-250・PA-117・PA-118・PA-119・PA-308・PA-90・PA-135・PA-136 済み |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145・PA-147・PA-259・PA-260・PA-289・PA-290・PA-291・PA-150・PA-151 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
-| 17 | ビューア | 49 | ✅ 2026-10-05 |
+| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-211・PA-214・PA-215・PA-216・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-233・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
@@ -298,6 +298,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-128** (low・S) インラインのまま開いた読み取りハンドルは、実体化されたら実ファイルを開き直して読む。 **→ 2026-09-30**: そのとおり (読み取りで inode がもうインラインでなければ、そのハンドルに実ファイルを開いて付け、以後は普通のハンドルとして読む) ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [x] ✅ **PA-129** (low・S) 開いたままのハンドルの大きさを、周期タイマで行に書く (または、文書の記述を「FUSE の stat か close まで」に直す)。 **→ 2026-09-30**: 周期のほう。0.5 秒ごとの見回りが、1 秒以上書いていない開いたハンドルの大きさを `update_inode` (大きさと時刻だけ) で書く。行へ大きさを書く 3 か所は 1 つのロックで順に書く。dev で、開いたまま止めたハンドルの大きさが 1.5 秒で一覧に出た ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
 - [x] ✅ **PA-86** (medium・L) MetadataStore に列ごとの更新 (set_content_meta / set_acl / set_mode / set_owner / set_xattr / set_times) を足し、update_content_metadata・replace_file_contents・apply_acl_update・xattr 系から移す。save_inode は新規作成の専用にしていく (呼び出しは 66 か所)。 **→ 2026-09-30**: 規模 L なので [inode-column-updates-2026-09-30.md](../done/inode-column-updates-2026-09-30.md) に切り出した。 **→ 2026-09-30**: 6 つの関数ではなく、変える列だけを持つ `InodeUpdate` を 1 つのトランザクションで当てる `update_inode` にした。VFS (書き込みの記録・chmod・chown・utimens・setattr・link・xattr) と API とバックエンド (ACL の更新・回転・PROPPATCH・中身の置き換え・実体化) を移し、`save_inode` は作る所 (と WebDAV の COPY) だけに残して、ソースを読むテストで増やさない ([project-audit-storage-backends-2026-09-30.md](../../prs/project-audit-storage-backends-2026-09-30.md))
+- [ ] **PA-323** (low・S) FUSE のマウントの計測を起動時に呼ぶか、使われない計測と `fuse_performance` を消す。
 
 ## 段 13. 写真の検索と索引 (バックエンド)
 
@@ -350,6 +351,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-90** (medium・S) 起動時のベンチの待機を、部品ごとにする。 **→ 2026-10-05**: そのとおり (`WorkerPart`: OCR は OCR、顔は顔、写真の埋め込みはワーカーの応答だけを待つ) ([project-audit-ai-chat-2026-09-30.md](../../prs/project-audit-ai-chat-2026-09-30.md))
 - [x] ✅ **PA-135** (low・S) OCR と顔のベンチの接続先を DB のエンドポイントの表から決め、URL を署名に入れる。 **→ 2026-10-05**: そのとおり (OCR・顔・CLIP の接続先は設定の表から引き、3 つの URL を再利用の署名に入れた) ([project-audit-ai-chat-2026-09-30.md](../../prs/project-audit-ai-chat-2026-09-30.md))
 - [x] ✅ **PA-136** (low・S) 失敗を含むベンチの結果は保存しない (再利用しない)。 **→ 2026-10-05**: そのとおり (有効な項目に失敗があれば表示だけして保存しない) ([project-audit-ai-chat-2026-09-30.md](../../prs/project-audit-ai-chat-2026-09-30.md))
+- [ ] **PA-321** (low・S) yt-dlp のダウンロードは `urls` / `queries` の全部を承認待ちの操作に入れる (または、2 つ目以降を断ってモデルに伝える)。
 
 ## 段 15. フロントの共通の約束
 
@@ -484,6 +486,11 @@ high:
 - [x] ✅ **PA-275** (low・S) UI ツリーの子に depth+1 を渡す。 **→ 2026-09-30**: そのとおり (いつも 0 だった marginLeft: depth * 16 は、CSS の字下げと二重にならないように消した) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-276** (low・S) Gaussian cube の作り物の表示を消す (本対応はスライスの表示)。 **→ 2026-09-30**: そのとおり (ヘッダーから分かること (タイトル・コメント・格子・原子の数) だけを出す。解析を cubeHeader.ts に分けて整数と 0 でない軸を確かめ、3D LUT は解析の失敗にした。スライスの表示は残り) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-292** (low・S) MIDI のポリフォニー分割で元の EOT を外し、メタイベントでランニングステータスを更新しない。 **→ 2026-09-30**: そのとおり (EOT は書き出しで並べ替えから外し、最後に 1 つ、元の EOT の時刻で書く。sysex もランニングステータスを更新しない) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
+- [ ] **PA-319** (medium・S) プレビューの動画のページへの振り分けを、登録表がその拡張子を持たないときだけにする (`ts` は本文で MPEG-TS かを見る)。
+- [ ] **PA-320** (low・S) 「Web に公開」を .tsx に出さない (公開ページが描けるものだけ)。
+- [ ] **PA-322** (low・S) フォントのプレビューの 36px / 48px の行をその大きさで描く。
+- [ ] **PA-325** (low・S) Vensim の式の解析と変換で、平らな和・積を繰り返しで扱い、深い入れ子だけに再帰を使う。
+- [ ] **PA-326** (low・M) 大きな MIDI の note-on / note-off の突き合わせを線形にする (ライブラリの前に自前で解析するか、ライブラリに修正を当てる)。
 
 ## 段 18. 構築スクリプトと公開面
 
@@ -515,6 +522,7 @@ high:
 - [x] ✅ **PA-295** (low・S) 5 つの設定の書き込み先を直し、上の検査スクリプトを置く。 **→ 2026-09-30**: そのとおり。4 件は ca → cb、LLAMA_CPP_LIBRARY_PATH は c → cb。検査は scripts/check-settings-registry.sh に (e) 読む側の env ファイルに書かれるか・(f) 文書の設定名 を足した (CI の registry ジョブで落ちる)。(e) で同じ型の APP_PUBLIC_URL も見つけて cb にした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-302** (low・S) FS_OIDC_ADMIN_ROLES の既定を $OIDC_ADMIN_GROUP にする。 **→ 2026-09-30**: そのとおり。説明に「別名にするなら両方を書く」を足した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-314** (medium・S) `install_rust` は、cargo があっても rustup で入れた toolchain なら `rustup update stable` する。Cargo.toml に `rust-version` を書き、足りない toolchain では最初に分かる形で止める (clippy もこの値より新しい API を提案しなくなる)。 **→ 2026-10-05**: そのとおり。rust-version は 1.93 (ロックした依存の最大、sevenz-rust2 0.22.2)。1.93 で check --lib --bins が通り、1.92 は cargo が最初に fs@0.1.0 の名前で止めることを確かめた。install_rust は更新の後に rustc を rust-version と比べ、足りなければビルドの前に止める ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
+- [ ] **PA-324** (low・S) `AI_WORKER_MODEL_IDLE_TIMEOUT` をバックエンドが ai-worker に送る設定に入れる (設定表に 1 行)。使われない `DEFAULT_AI_GPU_CONCURRENCY` を消す。
 
 ## 段 19. モバイルアプリ
 
