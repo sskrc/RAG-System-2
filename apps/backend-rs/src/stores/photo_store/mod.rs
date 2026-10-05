@@ -805,6 +805,34 @@ mod tests {
         assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
     }
 
+    /// PA-123: `_` and `%` in what was typed are matched as themselves.
+    /// Escaped without an ESCAPE clause, `IMG_0001` matched nothing.
+    #[test]
+    fn underscores_and_percents_in_a_search_match_themselves() {
+        let fx = fixture();
+        let mut underscored = test_asset_upsert("uuid-u", 81, "IMG_0001.jpg");
+        underscored.camera_model = Some("X_T5".to_string());
+        fx.seed(underscored).unwrap();
+        let mut plain = test_asset_upsert("uuid-p", 82, "IMGx0001.jpg");
+        plain.camera_model = Some("XyT5".to_string());
+        fx.seed(plain).unwrap();
+        let inos = |query: PhotoAssetQuery| -> Vec<i64> {
+            fx.store
+                .list_assets(PhotoAssetQuery { limit: 10, ..query })
+                .unwrap()
+                .into_iter()
+                .map(|asset| asset.id)
+                .collect()
+        };
+        assert_eq!(inos(PhotoAssetQuery { q: Some("IMG_0001".to_string()), ..Default::default() }), vec![81]);
+        assert_eq!(inos(PhotoAssetQuery { cameras: vec!["X_T".to_string()], ..Default::default() }), vec![81]);
+        assert!(inos(PhotoAssetQuery { q: Some("0%".to_string()), ..Default::default() }).is_empty());
+        let named = fx.store.create_person("a_b".to_string(), Vec::new(), Vec::new()).unwrap();
+        fx.store.create_person("axb".to_string(), Vec::new(), Vec::new()).unwrap();
+        let found: Vec<i64> = fx.store.resolve_people("_b").unwrap().into_iter().map(|p| p.id).collect();
+        assert_eq!(found, vec![named.id]);
+    }
+
     #[test]
     fn restricting_to_a_candidate_set_still_applies_the_other_filters() {
         let fx = fixture();

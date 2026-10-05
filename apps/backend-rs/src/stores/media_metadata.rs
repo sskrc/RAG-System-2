@@ -1301,8 +1301,11 @@ fn clean_optional(value: Option<String>) -> Option<String> {
 }
 
 /// `%value%` for `LIKE … ESCAPE '\\'`, with the value's own `%`, `_` and
-/// `\\` taken literally.
-fn escaped_like_pattern(value: &str) -> String {
+/// `\\` taken literally. Every `LIKE` over text a person typed uses this and
+/// [`LIKE_ESCAPE`], here and in the photo store: escaped without the
+/// `ESCAPE` clause, `IMG_0001` matched nothing, and unescaped, `_` matched
+/// any character (PA-123).
+pub(crate) fn escaped_like_pattern(value: &str) -> String {
     let mut pattern = String::from("%");
     for c in value.chars() {
         if matches!(c, '%' | '_' | '\\') {
@@ -1313,6 +1316,10 @@ fn escaped_like_pattern(value: &str) -> String {
     pattern.push('%');
     pattern
 }
+
+/// The clause that makes `\` the escape of [`escaped_like_pattern`]. SQLite
+/// has no default escape character.
+pub(crate) const LIKE_ESCAPE: &str = " ESCAPE '\\'";
 
 /// The text query, when SQL can narrow by it without losing a match the
 /// exact Rust test would keep: one ASCII word (SQLite's LIKE folds ASCII
@@ -1331,10 +1338,6 @@ fn resolve_directory(metadata_store: &dyn MetadataStore, path: &str) -> Option<u
         ino = metadata_store.lookup(ino, component).ok().flatten()?;
     }
     Some(ino)
-}
-
-fn like_pattern(value: &str) -> String {
-    format!("%{}%", value.trim())
 }
 
 fn normalize_dir_prefixes(values: Vec<String>) -> Vec<String> {
@@ -1383,9 +1386,10 @@ fn append_text_match_group(
             }
             sql.push_str(column);
             sql.push_str(" LIKE ?");
+            sql.push_str(LIKE_ESCAPE);
         }
         sql.push(')');
-        let pattern = like_pattern(value);
+        let pattern = escaped_like_pattern(value.trim());
         for _ in columns {
             params.push(Box::new(pattern.clone()));
         }
@@ -1739,6 +1743,22 @@ mod tests {
             .unwrap();
         assert_eq!(camera_all.len(), 1);
         assert_eq!(camera_all[0].file_uuid, "file-1");
+
+        // `_` and `%` are characters, not wildcards (PA-123): "Z_" is not
+        // the Nikon's "Z8".
+        for literal in ["Z_", "Z%"] {
+            let found = store
+                .search(
+                    &inode_store,
+                    MediaMetadataQuery {
+                        cameras: vec![literal.to_string()],
+                        limit: 20,
+                        ..MediaMetadataQuery::default()
+                    },
+                )
+                .unwrap();
+            assert!(found.is_empty(), "{literal}");
+        }
 
         let place_any = store
             .search(

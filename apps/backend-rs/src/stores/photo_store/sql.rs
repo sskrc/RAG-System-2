@@ -35,6 +35,7 @@ pub(super) fn append_text_match_group(
             }
             sql.push_str(column);
             sql.push_str(" LIKE ?");
+            sql.push_str(LIKE_ESCAPE);
         }
         sql.push(')');
         let pattern = like_pattern(value);
@@ -91,6 +92,10 @@ pub(super) fn clean_optional(value: Option<String>) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// `%value%` with the value taken literally; goes with [`LIKE_ESCAPE`]
+/// after every `LIKE ?` it is bound to (PA-123).
 pub(super) fn like_pattern(value: &str) -> String {
-    format!("%{}%", value.replace('%', "\\%").replace('_', "\\_"))
+    crate::stores::media_metadata::escaped_like_pattern(value)
 }
+
+pub(super) use crate::stores::media_metadata::LIKE_ESCAPE;

@@ -570,11 +570,23 @@ impl PhotoStore {
 
         let mut cluster_keys = query.cluster_keys;
         if let Some(q) = clean_optional(query.q) {
-            sql.push_str(
-                " AND (filename LIKE ? OR virtual_path LIKE ? OR place_label LIKE ? OR full_address LIKE ? OR postal_code LIKE ? OR camera_make LIKE ? OR camera_model LIKE ? OR lens_model LIKE ?)",
-            );
+            let columns = [
+                "filename",
+                "virtual_path",
+                "place_label",
+                "full_address",
+                "postal_code",
+                "camera_make",
+                "camera_model",
+                "lens_model",
+            ];
+            let matches: Vec<String> = columns
+                .iter()
+                .map(|column| format!("{column} LIKE ?{LIKE_ESCAPE}"))
+                .collect();
+            sql.push_str(&format!(" AND ({})", matches.join(" OR ")));
             let pattern = like_pattern(&q);
-            for _ in 0..8 {
+            for _ in columns {
                 params.push(Box::new(pattern.clone()));
             }
             cluster_keys.extend(extract_face_keys(&q));

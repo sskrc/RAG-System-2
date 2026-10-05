@@ -376,8 +376,8 @@ impl PhotoStore {
             SELECT id
             FROM photo_people
             WHERE normalized_name = ?1
-               OR normalized_name LIKE ?2
-               OR aliases LIKE ?2
+               OR normalized_name LIKE ?2 ESCAPE '\'
+               OR aliases LIKE ?2 ESCAPE '\'
             ORDER BY CASE WHEN normalized_name = ?1 THEN 0 ELSE 1 END, display_name COLLATE NOCASE
             LIMIT 20
             "#,
