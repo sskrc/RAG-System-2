@@ -8,6 +8,7 @@ import {
     readBodyUpTo,
     rewriteHtmlReferences,
     type InlinedAsset,
+    withDataUrlType,
 } from '../inlineHtmlAssets';
 
 const upper = (reference: string) => reference.toUpperCase();
@@ -106,6 +107,24 @@ describe('inlineHtmlAssets', () => {
         });
         expect(out).toBe('<img src="data:image/png;base64,AAAA"><img src="https://example.com/x.png">');
         expect(fetched).toEqual(['/api/fs/files/doc/relative?path=logo.png']);
+    });
+
+    // PA-193: the app serves a user's scripts as text; the preview embeds
+    // them as scripts again (a module script refuses any other type).
+    it('embeds a script as a script whatever type it was served as', async () => {
+        const html = '<script type="module" src="app.mjs"></script><img src="a.png">';
+        const out = await inlineHtmlAssets({
+            html,
+            resolveUrl,
+            fetchAsset: async (url) =>
+                url.endsWith('app.mjs')
+                    ? asset('data:text/plain;charset=utf-8;base64,ZXhwb3J0IHt9', 9)
+                    : asset('data:image/png;base64,AAAA', 3),
+        });
+        expect(out).toBe(
+            '<script type="module" src="data:text/javascript;charset=utf-8;base64,ZXhwb3J0IHt9"></script><img src="data:image/png;base64,AAAA">'
+        );
+        expect(withDataUrlType('data:;base64,AA', 'text/javascript')).toBe('data:text/javascript;base64,AA');
     });
 
     it('follows a stylesheet own url() one level, relative to the stylesheet', async () => {

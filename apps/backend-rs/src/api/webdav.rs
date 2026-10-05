@@ -1343,7 +1343,10 @@ async fn handle_get(
         Ok(meta) => meta.len(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let content_type = crate::common::media_types::content_type_for_name(&inode.name);
+    // Scripts as text, as on every route of the app's origin (PA-193).
+    let content_type = crate::api::files::served_content_type(
+        &crate::common::media_types::content_type_for_name(&inode.name),
+    );
 
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     match crate::common::http::parse_byte_range(range, file_size) {

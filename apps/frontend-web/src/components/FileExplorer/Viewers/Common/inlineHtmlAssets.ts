@@ -153,6 +153,16 @@ const DEFAULT_MAX_ASSETS = 200;
 const looksLikeStylesheet = (reference: string, contentType?: string) =>
     /\.css(\?|#|$)/i.test(reference) || (contentType || '').includes('text/css');
 
+const looksLikeScript = (reference: string) => /\.(m?js|cjs)(\?|#|$)/i.test(reference);
+
+/**
+ * The same `data:` URL with another media type. The app serves a user's
+ * scripts as text so its own origin never runs them (PA-193); in the preview
+ * they are scripts again, and a module script refuses any other type.
+ */
+export const withDataUrlType = (dataUrl: string, mediaType: string) =>
+    dataUrl.replace(/^data:[^;,]*/i, `data:${mediaType}`);
+
 /**
  * `html` with every reference it makes replaced by a `data:` URL, as far as the
  * budget allows. References that cannot be resolved or fetched are left as
@@ -206,7 +216,10 @@ export const inlineHtmlAssets = async ({
             continue;
         }
 
-        replacements.set(reference, asset.dataUrl);
+        replacements.set(
+            reference,
+            looksLikeScript(reference) ? withDataUrlType(asset.dataUrl, 'text/javascript') : asset.dataUrl
+        );
     }
 
     return rewriteHtmlReferences(html, (reference) => replacements.get(reference) ?? reference);

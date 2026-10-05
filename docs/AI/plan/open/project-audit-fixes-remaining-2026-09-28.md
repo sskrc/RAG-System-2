@@ -83,7 +83,7 @@
 
 **共通部品**: 段 4 の前半で作った (DOMPurify・`sanitizeSvgElement`・Netron のパッチ・`buildMailSrcDoc`)。
 
-- [ ] (PA-193 の残り) 本文 API がユーザーの .js / .mjs をスクリプトとして読める型で返す点を見直す。HTML プレビューの埋め込み (fetchInlineAsset は応答の型をそのまま data: URL に使う) と PA-38・PA-189 の作業の中で、互換を確かめてから決める。
+- [x] ✅ (PA-193 の残り) 本文 API がユーザーの .js / .mjs をスクリプトとして読める型で返す点を見直す。HTML プレビューの埋め込み (fetchInlineAsset は応答の型をそのまま data: URL に使う) と PA-38・PA-189 の作業の中で、互換を確かめてから決める。 **→ 2026-10-05**: アプリのオリジンの本文の経路 (本文・アーカイブ・WebDAV の GET) はスクリプトの型を text/plain で返す (nosniff で走らない)。公開ページはそのまま。HTML プレビューの埋め込みは `.js` / `.mjs` / `.cjs` を `data:text/javascript` で埋め直すので、プレビューの中では今までどおり走る ([project-audit-untrusted-content-2026-09-29.md](../../prs/project-audit-untrusted-content-2026-09-29.md))
 - [x] ✅ **PA-38** (high・M) /relative の解決に「基準ファイルの所有者 (共有なら共有の作成者) からも見えること」を 2 人目の主体として課す。srcDoc の先頭に connect-src 'none' などの CSP meta を差す (PA-175 の `buildMailSrcDoc` と同じ作りでよい)。段 17 の PA-189 と同じ PR。 **→ 2026-09-29**: `resolve_relative_inode` は渡された全員 (閲覧者と、基準ファイルの所有者) から各段が見えることを求める。共有は作成者のまま (共有のルートに閉じている)。srcDoc の先頭 (doctype の直後) に CSP の meta を差し、connect / img / media / form をネットワークに出さない。作者と閲覧者が同じとき・フレームの移動は塞げないので PA-315 として残した ([project-audit-untrusted-content-2026-09-29.md](../../prs/project-audit-untrusted-content-2026-09-29.md))
 - [ ] **PA-315** (low・M) 閲覧者が自分で置いた HTML の埋め込み。スクリプトを含む文書では、`..` で基準のフォルダの外へ出る参照を埋め込まないか、スクリプトを既定で止めて「スクリプトを実行」を押したときだけ動かす (どちらにするかは着手のときに決める)。
 - [ ] (任意) SPA の応答に `script-src 'self'` の CSP を付ける。上の XSS を弱める長期の対策。foliate の blob: と Netron の srcdoc は CSP だけでは塞げないので、個別の修正の代わりにはならない。

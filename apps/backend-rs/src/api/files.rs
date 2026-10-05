@@ -241,6 +241,28 @@ pub(crate) fn guard_user_content_with(
     }
 }
 
+/// The type a user's file is served as on the app's own origin. Scripts go
+/// out as text: with `nosniff` a browser then refuses to run them, so no page
+/// of this origin can load a user's `.js` as a script — which is also what a
+/// `script-src 'self'` policy would otherwise let through (PA-193). Published
+/// pages, on their own sandboxed policy, still serve scripts as scripts.
+pub(crate) fn served_content_type(mime_type: &str) -> String {
+    let base = mime_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let script = matches!(
+        base.as_str(),
+        "text/javascript"
+            | "application/javascript"
+            | "application/x-javascript"
+            | "text/ecmascript"
+            | "application/ecmascript"
+    );
+    if script {
+        "text/plain; charset=utf-8".to_string()
+    } else {
+        utf8_content_type(mime_type)
+    }
+}
+
 fn utf8_content_type(mime_type: &str) -> String {
     if mime_type.starts_with("text/")
         || mime_type == "application/json"
@@ -1137,7 +1159,7 @@ pub async fn get_file_content_impl(
                         }
                         let limited = file.take(content_length);
                         let stream = ReaderStream::new(limited);
-                        let content_type = utf8_content_type(&mime_type);
+                        let content_type = served_content_type(&mime_type);
                         let builder = axum::response::Response::builder()
                             .status(StatusCode::PARTIAL_CONTENT)
                             .header(
@@ -1163,7 +1185,7 @@ pub async fn get_file_content_impl(
         match File::open(&path).await {
             Ok(file) => {
                 let stream = ReaderStream::new(file);
-                let content_type = utf8_content_type(&mime_type);
+                let content_type = served_content_type(&mime_type);
                 let builder = axum::response::Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Length", file_size.to_string())
@@ -3677,8 +3699,9 @@ pub async fn get_archive_file_content(
 
     match res {
         Ok(Ok(data)) => {
-            let mime =
-                crate::common::media_types::content_type_for_name(&target_path_for_mime);
+            let mime = served_content_type(&crate::common::media_types::content_type_for_name(
+                &target_path_for_mime,
+            ));
             // Also reached anonymously through a public share's
             // /archive/extract, so an HTML entry inside a zip is exactly the
             // stored-XSS case the guard exists for.
@@ -4225,5 +4248,28 @@ mod batch_copy_tests {
         let path = state.storage.get_read_path(copy.file_uuid.as_deref().unwrap()).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"copy me");
         let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod served_type_tests {
+    use super::*;
+
+    /// PA-193: a user's script is served as text on the app's origin, with
+    /// `nosniff`, so no page of the origin can run it; other types keep
+    /// their own.
+    #[test]
+    fn scripts_are_served_as_text() {
+        for mime in ["text/javascript", "application/javascript", "application/x-javascript; charset=utf-8"] {
+            assert_eq!(served_content_type(mime), "text/plain; charset=utf-8", "{mime}");
+        }
+        assert_eq!(served_content_type("text/css"), "text/css; charset=utf-8");
+        assert_eq!(served_content_type("image/png"), "image/png");
+        let mjs = crate::common::media_types::content_type_for_name("app.mjs");
+        assert_eq!(served_content_type(&mjs), "text/plain; charset=utf-8", "{mjs}");
+        let response = guard_user_content(axum::response::Response::builder(), &served_content_type("text/javascript"))
+            .body(())
+            .unwrap();
+        assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
     }
 }

@@ -36,3 +36,17 @@
 | 開いた直後 (編集の表示) | 0 回 | — |
 | プレートに切り替え | 1 回 | `logo.png` は `data:image/png` で出る。`fetch` は失敗し、`connect-src` と `img-src` の違反が 1 件ずつ |
 | 分割にして 1 行目に書き足す | 1 回のまま (キャッシュ) | 書き足した本文で描き直され、同じ結果 |
+
+## PA-193 の残り: 本文の API がユーザーの .js / .mjs をスクリプトの型で返す
+
+本文の API はユーザーのファイルを拡張子の型で返すので、`.js` / `.mjs` は `text/javascript` だった。アプリのオリジンのページなら `<script src>` でユーザーのスクリプトを読み込んで走らせられ、将来 `script-src 'self'` の CSP を入れても、ユーザーがアップロードしたファイルが「自分のオリジンのスクリプト」として通ってしまう。段 4 で「HTML プレビューの埋め込みとの互換を確かめてから決める」とした項目。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| アプリのオリジンの本文の経路 (ファイルの本文の全体と Range・アーカイブの中のファイル・WebDAV の GET) は、スクリプトの型 (`text/javascript`・`application/javascript` など) を `text/plain; charset=utf-8` で返す (`served_content_type`)。`nosniff` は前から付いているので、ブラウザはこれをスクリプトとして走らせない。公開ページ (`/pages`、自分の sandbox の方針で配る) は今までどおりスクリプトの型で返す | `api/files.rs`、`api/webdav.rs` |
+| HTML プレビューの埋め込みは、`.js` / `.mjs` / `.cjs` の参照を、返った型に関係なく `data:text/javascript` で埋める (`withDataUrlType`)。module のスクリプトは JavaScript の型でないと走らない | `Viewers/Common/inlineHtmlAssets.ts` |
+
+### 確認
+
+- `cargo test --lib` 742 件 (足したもの 1 件: スクリプトの 3 つの型と `.mjs` の型が text/plain になり、ほかの型はそのまま、`nosniff` が付く)。clippy 0 件。
+- vitest `inlineHtmlAssets.test.ts` 21 件 (足したもの 1 件: text/plain で返った `app.mjs` が `data:text/javascript` で埋まり、画像はそのまま)。eslint・tsc 0 件。
