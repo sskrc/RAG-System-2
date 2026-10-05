@@ -356,3 +356,25 @@ ai-worker.env はセットアップが書くので、dev に効くのは次の d
 - `build_frontend` (pnpm は dist を作るだけの偽物): 初回はビルドして bundle・site・`current`・木の dist のリンクを作る。木を入れ替えて同じソースならビルドせず (「up to date; skipping」)、新しい site に付け替える。ソースを変えるとビルドし直す。同じ木での 2 回目 (dist がリンク) もリンクの先を消さない。site は常に 1 つで、public/ のファイルは木とハードリンク。
 - 生成した本番の Caddyfile の root が `/var/lib/rag-system/frontend/current` になり、caddy 2.11.4 で Valid。
 - `write_systemd_services` (本番) が書いたユニット 7 つを、参照する実行ファイルを偽物で置いた一時ディレクトリで `systemd-analyze verify` (ホストの systemd 255): 指摘なし。ExecStart は `/var/lib/rag-system/backend-target/release/…` と `/var/lib/rag-system/ai-worker-venv/bin/python`、AI サービスの作業ディレクトリは `/var/lib/rag-system/ai-worker-runtime`。`bash -n` (ホスト側とコンテナ側)。本物のセットアップでのビルド・入れ替えは通していない。
+
+## PA-178 (low): AI サービス (yomitoku / face / clip)・whisper・埋め込みサーバー・索引ワーカーがコンテナの root で動き、利用者がアップロードしたファイルを root で解析していた
+
+| 何を変えたか | どこ |
+| --- | --- |
+| これら 6 つのユニット (rag-yomitoku・rag-face・rag-clip・rag-whisper・rag-llama-embedding・rag-index-worker) に `User=rag-ai` / `Group=rag-ai` と、あれば `SupplementaryGroups=video render` を付けた。rag-backend (FUSE のマウントと ACL を持つ) は root のまま | `async-setup.sh` (コンテナ側 `write_systemd_services`・`ai_service_user_lines`) |
+| `ensure_ai_service_user`: システム利用者 rag-ai (HOME は `/var/lib/rag-ai`、0750) を作る。root で動いていた間に落としたモデル (`/root/.cache/huggingface`・`/root/.insightface`、dev で 2.7GB) は 1 回だけ HOME に移す (切り替えで落とし直さない)。書く場所 (`$RAG_CONTAINER_DATA_DIR/tmp/index`・`tmp/whisper`・`logs/native`) を rag-ai のものにする。バックエンドと共有する `/run/rag-system/native-backends/{llama,whisper}` は tmpfiles.d で rag-ai のものとして作る (起動のたびにも作られる) | 同上 |
+| LXD の GPU デバイスを `mode=0666` で足す。LXD は既定で /dev/dri/* を root:root 0660 で作るので、root でないサービスは AMD / Intel の Vulkan・VA-API を使えなくなる (/dev/nvidia* は前から 0666) | `async-setup.sh` (ホスト側 `ensure_lxd_gpu_device`) |
+
+計画の StateDirectory= の代わりに、HOME を持つシステム利用者にした: 6 つのユニットが同じ HOME (モデルのキャッシュ・LibreOffice のプロファイル) と同じ作業ディレクトリを共有するため (StateDirectory はユニットごとの持ち物になる)。どのプロセスも、ファイルは HTTP でバックエンドから受け取り、データベースもストレージのプールも開かないこと (アップロードのパスを受け取る口も無いこと) を、コードで確かめてから切り替えた。
+
+効くのは次のセットアップから (dev も同じ。dev の AI サービスも同じユニットで動き、/root のモデルのキャッシュは /var/lib/rag-ai に移る)。
+
+### 確認
+
+使い捨ての LXD コンテナ (rag-setup-test-b、ubuntu:26.04、dev とは別。確認の後に消した) で、コンテナ側のスクリプトの関数を root で回した。
+
+- `ensure_ai_service_user`: rag-ai (システム利用者) ができ、/root に置いたモデルのキャッシュ 2 つが /var/lib/rag-ai に移って rag-ai のものになり、root のものだった tmp/index の残りや logs/native のログも rag-ai のものになる。/run/rag-system/native-backends は root:rag-ai 0775、その下の llama・whisper は rag-ai。
+- `write_systemd_services` (本番) が書いた 6 つのユニットに User=rag-ai・Group=rag-ai・SupplementaryGroups=video render が入り、`systemd-analyze verify` は指摘なし。
+- 実行ファイルを、本物と同じ所に書く偽物に置き換えてユニットを起動した: rag-whisper・rag-yomitoku・rag-index-worker・rag-llama-embedding は rag-ai で動き (rag-backend は root のまま)、HOME は /var/lib/rag-ai。tmp/whisper・tmp/index・/run/rag-system/native-backends/whisper・HOME の .cache・logs/native/whisper-cpp のログに書け、/etc/rag-system/backend.env (0600) と /root は読めない。
+- 別の使い捨てのコンテナで、GPU デバイスを `id=nvidia.com/gpu=all mode=0666` (dev と同じ CDI の指定) と、id 無しの両方で足し、/dev/dri の card1・renderD128 が 0666 になることを見た。
+- 本物のモデルでの推論・GPU での推論は通していない (次の dev のセットアップで確かめる)。

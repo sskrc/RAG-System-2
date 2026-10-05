@@ -535,10 +535,14 @@ ensure_lxd_gpu_device() {
     lxc config device remove "$LXD_CONTAINER_NAME" "$device_name" >/dev/null 2>&1 || true
   fi
 
+  # mode=0666: the AI services, whisper and the embedding server run as the
+  # rag-ai user (PA-178), and LXD creates /dev/dri/* as root:root 0660 by
+  # default, which would leave Vulkan / VA-API on AMD and Intel to root only
+  # (/dev/nvidia* is 0666 either way).
   if [[ -n "$device_id" ]]; then
-    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical id="$device_id" >/dev/null
+    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical id="$device_id" mode=0666 >/dev/null
   else
-    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical >/dev/null
+    lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical mode=0666 >/dev/null
   fi
 }
 
@@ -3614,8 +3618,63 @@ EOF
   systemctl reload caddy || systemctl restart caddy
 }
 
+# The processes that parse files the users uploaded (OCR / face / CLIP, the
+# whisper service, the embedding server and the index worker) run as this
+# user instead of root (PA-178). None of them opens a database or the storage
+# pool: files reach them over HTTP. What they write is their HOME (model
+# caches, LibreOffice's profile), $RAG_CONTAINER_DATA_DIR/tmp/{index,whisper},
+# logs/native and /run/rag-system/native-backends.
+RAG_AI_USER=rag-ai
+RAG_AI_HOME=/var/lib/rag-ai
+
+ensure_ai_service_user() {
+  if ! id "$RAG_AI_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "$RAG_AI_HOME" --shell /usr/sbin/nologin "$RAG_AI_USER"
+  fi
+  install -d -m 0750 -o "$RAG_AI_USER" -g "$RAG_AI_USER" "$RAG_AI_HOME"
+  # Model caches downloaded while the services ran as root move over once,
+  # so the switch does not download them again (several GB).
+  local cache
+  for cache in .cache/huggingface .insightface; do
+    if [[ -d "/root/$cache" && ! -e "$RAG_AI_HOME/$cache" ]]; then
+      log "Moving /root/$cache to $RAG_AI_HOME/$cache"
+      mkdir -p "$(dirname "$RAG_AI_HOME/$cache")"
+      mv "/root/$cache" "$RAG_AI_HOME/$cache"
+    fi
+  done
+  chown -R "$RAG_AI_USER:$RAG_AI_USER" "$RAG_AI_HOME"
+  local dir
+  for dir in tmp/index tmp/whisper logs/native; do
+    mkdir -p "$RAG_CONTAINER_DATA_DIR/$dir"
+    chown -R "$RAG_AI_USER:$RAG_AI_USER" "$RAG_CONTAINER_DATA_DIR/$dir"
+  done
+  # Backend-selection state the backend (root) shares with these processes.
+  cat >/etc/tmpfiles.d/rag-system.conf <<EOF
+d /run/rag-system 0755 root root -
+d /run/rag-system/native-backends 0775 root ${RAG_AI_USER} -
+d /run/rag-system/native-backends/llama 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
+d /run/rag-system/native-backends/whisper 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
+EOF
+  systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
+}
+
+# User= lines for those units. The GPU nodes are 0666 (ensure_lxd_gpu_device);
+# video / render are added for devices passed in some other way.
+ai_service_user_lines() {
+  local groups="" group
+  for group in video render; do
+    getent group "$group" >/dev/null 2>&1 && groups+="${groups:+ }$group"
+  done
+  printf 'User=%s\nGroup=%s\n' "$RAG_AI_USER" "$RAG_AI_USER"
+  [[ -n "$groups" ]] && printf 'SupplementaryGroups=%s\n' "$groups"
+  return 0
+}
+
 write_systemd_services() {
   log "Writing systemd services"
+  ensure_ai_service_user
+  local ai_user_lines
+  ai_user_lines="$(ai_service_user_lines)"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
   local llama_embedding_exec
@@ -3667,6 +3726,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+${ai_user_lines}
 WorkingDirectory=/opt/rag-system/apps/backend-rs
 EnvironmentFile=/etc/rag-system/backend.env
 ExecStart=${llama_embedding_exec} --host ${LLAMA_CPP_EMBEDDING_SERVER_HOST} --port ${LLAMA_CPP_EMBEDDING_SERVER_PORT} --embedding --pooling cls --no-ui --parallel 1 -m ${AI_EMBEDDING_NATIVE_MODEL} -c ${AI_EMBEDDING_NATIVE_CONTEXT} -b ${AI_EMBEDDING_NATIVE_BATCH} -ub ${AI_EMBEDDING_NATIVE_UBATCH} -t ${AI_EMBEDDING_NATIVE_THREADS} --threads-batch ${AI_EMBEDDING_NATIVE_THREADS} -ngl ${AI_EMBEDDING_NATIVE_GPU_LAYERS}
@@ -3706,6 +3766,7 @@ Wants=${rag_index_wants}
 
 [Service]
 Type=simple
+${ai_user_lines}
 WorkingDirectory=${rag_index_workdir}
 EnvironmentFile=/etc/rag-system/backend.env
 ExecStart=${rag_index_exec}
@@ -3736,6 +3797,7 @@ Wants=${rag_ai_wants}
 
 [Service]
 Type=simple
+${ai_user_lines}
 WorkingDirectory=${ai_workdir}
 EnvironmentFile=/etc/rag-system/ai-worker.env
 Environment=AI_WORKER_MODE=${ai_service}
@@ -3743,8 +3805,9 @@ Environment=AI_WORKER_SERVICE_PORT=${ai_port}
 ExecStart=${ai_exec}
 Restart=always
 RestartSec=5
-# Hardening: model caches live under the service user's HOME (~/.cache,
-# ~/.insightface), so HOME stays writable; the rest of the system does not.
+# Hardening: model caches live under the service user's HOME (/var/lib/rag-ai:
+# ~/.cache, ~/.insightface), so HOME stays writable; the rest of the system
+# does not.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
@@ -3763,6 +3826,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+${ai_user_lines}
 WorkingDirectory=${rag_index_workdir}
 EnvironmentFile=/etc/rag-system/backend.env
 Environment=WHISPER_SERVICE_PORT=8604
