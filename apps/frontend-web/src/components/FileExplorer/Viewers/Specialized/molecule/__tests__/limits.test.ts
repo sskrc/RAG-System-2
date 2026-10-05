@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { entryMolecule, newAtom } from '../model';
 import { perceiveBonds, resolveBonds } from '../bonds';
+import { cellVectors, fracToCart, parseSymop } from '../cif';
 import { parseMoleculeText } from '../parse';
 
 const pdbAtom = (serial: number, x: number) =>
@@ -78,5 +79,76 @@ describe('bond perception budget (PA-208)', () => {
         const { bonds, capped } = perceiveBonds({ atoms });
         expect(capped).toBe(false);
         expect(bonds.length).toBe(3 * 29 * 30 * 30);
+    });
+});
+
+describe('CIF symmetry operators (PA-209)', () => {
+    const cif = (ops: string[], atoms: string[], cell = [10, 10, 10, 90, 90, 90]) => [
+        'data_t',
+        `_cell_length_a ${cell[0]}`, `_cell_length_b ${cell[1]}`, `_cell_length_c ${cell[2]}`,
+        `_cell_angle_alpha ${cell[3]}`, `_cell_angle_beta ${cell[4]}`, `_cell_angle_gamma ${cell[5]}`,
+        'loop_', '_symmetry_equiv_pos_as_xyz', ...ops.map(o => `'${o}'`),
+        'loop_', '_atom_site_label', '_atom_site_type_symbol', '_atom_site_fract_x', '_atom_site_fract_y', '_atom_site_fract_z',
+        ...atoms,
+    ].join('\n');
+    const packedOf = (text: string) => {
+        const file = parseMoleculeText(text, 'cif');
+        const cell = file.entries.find(e => e.variant === 'cell');
+        return cell ? entryMolecule(cell) : null;
+    };
+
+    it('stops reading operators at 192 and packs quickly', () => {
+        // 20 000 translations to distinct sites 25 Å apart in a 1000 Å cell:
+        // atoms x ops² / 2 = 2 x 10^9 comparisons before.
+        const ops = Array.from({ length: 20_000 }, (_, i) => `x+${i % 40}/40,y+${Math.floor(i / 40) % 40}/40,z+${Math.floor(i / 1600)}/40`);
+        const atoms = Array.from({ length: 10 }, (_, i) => `C${i} C 0.00${i} 0.5 0.5`);
+        const [packed, ms] = timed(() => packedOf(cif(ops, atoms, [1000, 1000, 1000, 90, 90, 90])));
+        expect(ms).toBeLessThan(1500);
+        expect(packed!.atoms).toHaveLength(10 * 192);
+    });
+
+    it('merges images that land on one site, across the cell boundary too', () => {
+        const ops = ['x,y,z', '-x,-y,-z', 'x+1/2,y,z'];
+        // At the origin: the inversion maps it onto itself. At x = 0.001 the
+        // inverted image is at 0.999, 0.02 Å away through the boundary.
+        const packed = packedOf(cif(ops, ['O1 O 0 0 0', 'O2 O 0.001 0 0']));
+        // O1: (0,0,0) and (0.5,0,0). O2: itself (its inverse coincides) and the +1/2 image.
+        expect(packed!.atoms).toHaveLength(4);
+    });
+
+    it('finds the same duplicates as comparing every pair, in skewed cells', () => {
+        // The old all-pairs check as the reference, over random triclinic
+        // cells and atoms near special positions.
+        let seed = 7;
+        const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+        const ops = ['x,y,z', '-x,-y,-z', '-x,y+1/2,-z+1/2', 'x,-y+1/2,z+1/2', 'y,x,-z', '-y,-x,z', 'x+1/2,y+1/2,z', '-x+1/2,-y+1/2,-z'];
+        const mats = ops.map(o => parseSymop(o)!);
+        const wrap = (t: number) => { const w = t - Math.floor(t); return w > 0.9999 ? 0 : w; };
+        for (let trial = 0; trial < 40; trial++) {
+            const cell = [2 + rand() * 6, 2 + rand() * 6, 2 + rand() * 6, 60 + rand() * 60, 60 + rand() * 60, 60 + rand() * 60];
+            const box = { origin: [0, 0, 0] as [number, number, number], ...cellVectors(cell[0], cell[1], cell[2], cell[3], cell[4], cell[5]) };
+            const atoms = Array.from({ length: 6 }, () => [0, 1, 2].map(() => +((rand() < 0.5 ? Math.round(rand() * 4) / 4 : rand()) + (rand() - 0.5) * 0.02).toFixed(6)));
+            let expected = 0;
+            for (const f of atoms) {
+                const seen: number[][] = [];
+                for (const m of mats) {
+                    const g = [0, 1, 2].map(k => wrap(m[k][0] * f[0] + m[k][1] * f[1] + m[k][2] * f[2] + m[k][3]));
+                    const dup = seen.some(h => {
+                        const c = fracToCart(box, [0, 1, 2].map(k => g[k] - h[k] - Math.round(g[k] - h[k])) as [number, number, number]);
+                        return c[0] ** 2 + c[1] ** 2 + c[2] ** 2 < 0.25;
+                    });
+                    if (!dup) { seen.push(g); expected++; }
+                }
+            }
+            const packed = packedOf(cif(ops, atoms.map((f, i) => `A${i} C ${f.join(' ')}`), cell));
+            expect(packed!.atoms.length).toBe(expected);
+        }
+    });
+
+    it('keeps the packing of a real cell the same', () => {
+        // The P21/c fixture of molecule.test.ts, restated: 3 atoms x 4 operators, none special.
+        const ops = ['x, y, z', '-x, y+1/2, -z+1/2', '-x, -y, -z', 'x, -y+1/2, z+1/2'];
+        const packed = packedOf(cif(ops, ['O1 O 0.1 0.2 0.3', 'H1 H 0.28 0.2 0.3', 'H2 H 0.06 0.35 0.3'], [5, 6, 7, 90, 100, 90]));
+        expect(packed!.atoms).toHaveLength(12);
     });
 });

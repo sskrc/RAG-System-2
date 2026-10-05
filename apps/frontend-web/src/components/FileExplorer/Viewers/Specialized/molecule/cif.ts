@@ -276,6 +276,34 @@ function mmcifModels(l: CifLoop, budget: number) {
 
 const RAD = Math.PI / 180;
 
+/**
+ * Most operators a space group has (192, Fm-3m and the other F-centred cubic
+ * groups). A longer list is not a space group; the rest is not read (PA-209).
+ */
+export const MAX_SYMOPS = 192;
+/** Two images of an atom closer than this (Å) are one site. */
+const DUP_DIST = 0.5;
+
+const cross = (u: [number, number, number], v: [number, number, number]): [number, number, number] =>
+    [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+const norm = (u: [number, number, number]) => Math.hypot(u[0], u[1], u[2]);
+
+/**
+ * Cells per fractional axis for a grid whose cells are at least `dist` Å
+ * wide in every direction: along axis i a displacement of `dist` changes the
+ * fractional coordinate by at most dist * |b_i*| (the reciprocal vector).
+ * 1 for a degenerate cell, at most 1024.
+ */
+export function cellGrid(cell: CellBox, dist: number): [number, number, number] {
+    const bc = cross(cell.b, cell.c);
+    const volume = Math.abs(cell.a[0] * bc[0] + cell.a[1] * bc[1] + cell.a[2] * bc[2]);
+    const recip = [norm(bc), norm(cross(cell.c, cell.a)), norm(cross(cell.a, cell.b))].map(v => v / volume);
+    return recip.map(r => {
+        const n = Math.floor(1 / (dist * r));
+        return Number.isFinite(n) ? Math.max(1, Math.min(1024, n)) : 1;
+    }) as [number, number, number];
+}
+
 /** Cell edge vectors from lengths (Å) and angles (degrees): a on x, b in the xy plane. */
 export function cellVectors(a: number, b: number, c: number, alpha: number, beta: number, gamma: number) {
     const ca = Math.cos(alpha * RAD), cb = Math.cos(beta * RAD), cg = Math.cos(gamma * RAD), sg = Math.sin(gamma * RAD);
@@ -370,30 +398,51 @@ function smallMolecule(block: CifBlock, l: CifLoop): { asym: Molecule; packed?: 
     if (!opsLoop) return { asym };
     const oc = colOf(opsLoop, '_space_group_symop_operation_xyz', '_symmetry_equiv_pos_as_xyz');
     const ops: number[][][] = [];
-    for (let r = 0; r * opsLoop.tags.length < opsLoop.values.length; r++) {
+    for (let r = 0; r * opsLoop.tags.length < opsLoop.values.length && ops.length < MAX_SYMOPS; r++) {
         const m = parseSymop(opsLoop.values[r * opsLoop.tags.length + oc]);
         if (m) ops.push(m);
     }
     if (ops.length <= 1 || atoms.length * ops.length > 200_000) return { asym };
     const packed: Atom[] = [];
     const wrap = (t: number) => { const w = t - Math.floor(t); return w > 0.9999 ? 0 : w; };
+    // Images closer than DUP_DIST are the same site. They are looked up in a
+    // grid over fractional space whose cells are at least DUP_DIST wide in
+    // every direction, so a duplicate is in the image's own cell or a
+    // neighbour: comparing each image with every earlier one cost
+    // atoms x operators² (PA-209).
+    const grid = cellGrid(cell, DUP_DIST);
+    const at = (t: number, n: number) => Math.min(n - 1, Math.floor(t * n));
+    const keyOf = (i: number, j: number, k: number) => (i * grid[1] + j) * grid[2] + k;
+    const near: number[] = [];
+    const zeroOrigin: CellBox = { ...cell, origin: [0, 0, 0] };
     for (let i = 0; i < atoms.length; i++) {
         // Special positions map onto themselves under several operators;
         // only images of the same asymmetric atom can coincide.
         const seen: [number, number, number][] = [];
+        const buckets = new Map<number, number[]>();
         for (const m of ops) {
             const f = frac[i];
             const g: [number, number, number] = [0, 1, 2].map(k => wrap(m[k][0] * f[0] + m[k][1] * f[1] + m[k][2] * f[2] + m[k][3])) as [number, number, number];
+            const gi = at(g[0], grid[0]), gj = at(g[1], grid[1]), gk = at(g[2], grid[2]);
+            near.length = 0;
+            for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (let dk = -1; dk <= 1; dk++) {
+                const key = keyOf((gi + di + grid[0]) % grid[0], (gj + dj + grid[1]) % grid[1], (gk + dk + grid[2]) % grid[2]);
+                if (!near.includes(key)) near.push(key);
+            }
             // Same site from two operators: compare in Å with periodic wrap.
             let dup = false;
-            for (let s = 0; s < seen.length; s++) {
-                const h = seen[s];
-                let d = [g[0] - h[0], g[1] - h[1], g[2] - h[2]];
-                d = d.map(t => t - Math.round(t));
-                const cart = fracToCart({ ...cell, origin: [0, 0, 0] }, d as [number, number, number]);
-                if (cart[0] * cart[0] + cart[1] * cart[1] + cart[2] * cart[2] < 0.25) { dup = true; break; }
+            search: for (const key of near) {
+                for (const s of buckets.get(key) ?? []) {
+                    const h = seen[s];
+                    const d = [g[0] - h[0], g[1] - h[1], g[2] - h[2]].map(t => t - Math.round(t)) as [number, number, number];
+                    const cart = fracToCart(zeroOrigin, d);
+                    if (cart[0] * cart[0] + cart[1] * cart[1] + cart[2] * cart[2] < DUP_DIST * DUP_DIST) { dup = true; break search; }
+                }
             }
             if (dup) continue;
+            const own = keyOf(gi, gj, gk);
+            const bucket = buckets.get(own);
+            if (bucket) bucket.push(seen.length); else buckets.set(own, [seen.length]);
             seen.push(g);
             const [x, y, z] = fracToCart(cell, g);
             packed.push({ ...atoms[i], x, y, z, serial: packed.length + 1 });
