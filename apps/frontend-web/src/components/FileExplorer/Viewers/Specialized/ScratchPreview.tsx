@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2, Save } from 'lucide-react';
+import { AlertCircle, Loader2, Maximize2, Minimize2, Save } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
-import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
+import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
+import { EDITOR_LAYOUT_WIDTH, editorScale } from './scratchLayout';
 import { api, apiFetch } from '../../../../lib/api';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
@@ -13,14 +15,21 @@ import { api, apiFetch } from '../../../../lib/api';
 // and global CSS, so it cannot be mounted in this tree). editor.html and this
 // component talk over postMessage:
 //   host -> editor: scratch:load {buffer,name} | scratch:save {requestId} |
-//                   scratch:saved | scratch:mode {mode}
+//                   scratch:saved | scratch:mode {mode} | scratch:stage-size {size}
 //   editor -> host: scratch:ready | scratch:loaded | scratch:load-error |
 //                   scratch:changed {changed} | scratch:save-data {buffer} |
-//                   scratch:save-error | scratch:save-shortcut (Ctrl+S)
+//                   scratch:save-error | scratch:save-shortcut (Ctrl+S) |
+//                   scratch:layout {stageSize,minWidth}
 // Saving serialises the VM to .sb3 and PUTs the bytes to the file endpoint.
+//
+// scratch-gui cannot lay out narrower than 1024px (856 with the small stage),
+// so on a smaller box the editor is drawn at its minimum size and the iframe
+// is scaled down from OUTSIDE. Scaling the element rather than the page inside
+// it keeps the editor's own coordinates untouched, which is what lets a block
+// dragged by a finger stay under it (mobile-viewer-ui-2026-10-05.md).
 
 const EDITOR_URL = '/libs/scratch/editor.html';
-// Below this the full editor (min 1024px) would only scroll: start in player mode.
+// Below this the editor would only show shrunk: start in player mode.
 const EDITOR_MIN_WIDTH = 900;
 
 type Mode = 'editor' | 'player';
@@ -54,6 +63,12 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
     const iframeRef = useRef<HTMLIFrameElement>(null);
+    const paperRef = useRef<HTMLDivElement>(null);
+    const paper = useElementSize(paperRef);
+    const isFullscreen = useIsFullscreen(() => rootRef.current);
+    const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled === true;
+    const [editorLayoutWidth, setEditorLayoutWidth] = useState(EDITOR_LAYOUT_WIDTH);
+    const stageSizeRequested = useRef(false);
 
     // The initial mode is decided once from the measured width; the iframe is
     // not mounted until the width is known so the editor never flashes.
@@ -190,6 +205,9 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 case 'scratch:save-shortcut':
                     if (!readOnly && dirtyRef.current) void save();
                     break;
+                case 'scratch:layout':
+                    if (typeof msg.minWidth === 'number' && msg.minWidth > 0) setEditorLayoutWidth(msg.minWidth);
+                    break;
                 default:
                     break;
             }
@@ -202,6 +220,29 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
         setMode(next);
         postToEditor({ type: 'scratch:mode', mode: next });
     };
+
+    // The first time the editor is shown in a box narrower than the large
+    // stage's layout, switch scratch-gui to its small stage, which lays out in
+    // 856px and so needs less shrinking. Only once: the reader can switch back
+    // with the GUI's own stage-size buttons, and that choice is theirs.
+    useEffect(() => {
+        if (stageSizeRequested.current || mode !== 'editor' || status !== 'ready') return;
+        if (paper.width <= 0 || paper.width >= EDITOR_LAYOUT_WIDTH) return;
+        stageSizeRequested.current = true;
+        postToEditor({ type: 'scratch:stage-size', size: 'small' });
+    }, [mode, status, paper.width, postToEditor]);
+
+    const scale = mode === 'editor' ? editorScale(paper, editorLayoutWidth) : 1;
+    const iframeBox: React.CSSProperties = scale < 1
+        ? {
+            left: 0,
+            top: 0,
+            width: `${paper.width / scale}px`,
+            height: `${paper.height / scale}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: '0 0',
+        }
+        : { inset: 0, width: '100%', height: '100%' };
 
     const locale = (i18n.language || 'en').toLowerCase().startsWith('ja') ? 'ja' : 'en';
     const iframeSrc = initialMode ? `${EDITOR_URL}?locale=${locale}&mode=${initialMode}` : null;
@@ -238,14 +279,33 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                             // theme through the status tokens.
                             color: saveError ? 'var(--danger)' : (dirty && !saving ? 'var(--warning)' : 'var(--text-muted)'),
                             minWidth: 0,
-                            flex: '1 1 auto',
+                            // A short basis, like the bar's title: on a phone
+                            // the status ellipsises (its full text is the
+                            // tooltip) rather than pushing the bar to two rows.
+                            flex: '1 1 4em',
                         }}
                     >
                         {statusText}
                     </span>
                 )}
-                {!readOnly && (
+                {(canFullscreen || !readOnly) && (
                     <div className="vw-bar-actions">
+                        {/* A phone in landscape gives the editor ~250px of height
+                            under the overlay's header; fullscreen hands it the
+                            whole screen. iPhone Safari has no element
+                            fullscreen, and there the button is not shown. */}
+                        {canFullscreen && narrow && (
+                            <button
+                                type="button"
+                                onClick={() => toggleFullscreenFor(rootRef.current)}
+                                className={`ui-tab-btn${isFullscreen ? ' is-active' : ''}`}
+                                title={t(isFullscreen ? 'preview.scratch.exitFullscreen' : 'preview.scratch.fullscreen')}
+                                aria-label={t(isFullscreen ? 'preview.scratch.exitFullscreen' : 'preview.scratch.fullscreen')}
+                            >
+                                {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                            </button>
+                        )}
+                        {!readOnly && (
                         <button
                             type="button"
                             onClick={() => { void save(); }}
@@ -266,6 +326,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                             {t('preview.scratch.save')}
                         </button>
+                        )}
                     </div>
                 )}
             </div>
@@ -275,14 +336,16 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 `data-theme="light"` pins the subtree to the light palette
                 instead of inventing a second one, which is also what keeps the
                 status pane below legible over it in either app theme. */}
-            <div data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+            {/* `overflow: hidden`: a scaled iframe keeps its unscaled layout box,
+                which would otherwise make this area scroll. */}
+            <div ref={paperRef} data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
                 {iframeSrc && (
                     // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content. remaining.md 21.
                     <iframe
                         ref={iframeRef}
                         title={filename}
                         src={iframeSrc}
-                        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none', display: 'block' }}
+                        style={{ position: 'absolute', ...iframeBox, border: 'none', display: 'block' }}
                         allow="autoplay; fullscreen; camera; microphone"
                         allowFullScreen
                     />

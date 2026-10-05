@@ -689,7 +689,9 @@
             "loading": "Loading the Scratch editor…",
             "loadFailed": "Could not load the project",
             "saveFailed": "Save failed",
-            "shortcutHint": "Ctrl+S saves"
+            "shortcutHint": "Ctrl+S saves",
+            "fullscreen": "Fill the screen",
+            "exitFullscreen": "Exit full screen"
         },
         "vensim": {
             "diagram": "Diagram",
