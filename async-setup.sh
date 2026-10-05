@@ -2352,6 +2352,8 @@ realesrgan_models_present() (
   [[ ${#param_files[@]} -gt 0 && ${#bin_files[@]} -gt 0 ]]
 )
 
+REALESRGAN_ZIP_SHA256=e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
+
 install_realesrgan_native() {
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
 
@@ -2371,6 +2373,12 @@ install_realesrgan_native() {
   curl -fsSL \
     "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" \
     -o "$archive"
+  # The backend executes the binary inside, so the download is pinned to the
+  # release asset's hash (PA-181; the binary in it is sha256 22c2296a…cdbda9).
+  if ! printf '%s  %s\n' "$REALESRGAN_ZIP_SHA256" "$archive" | sha256sum --check --quiet --status -; then
+    rm -rf "$tmpdir"
+    die "realesrgan-ncnn-vulkan のアーカイブの sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
+  fi
   python3 /opt/rag-system/scripts/setup/extract_realesrgan.py "$archive" "$binary" "$model_dir"
   chmod +x "$binary"
   [[ -x "$binary" ]] || die "realesrgan-ncnn-vulkan binary was not installed at $binary"

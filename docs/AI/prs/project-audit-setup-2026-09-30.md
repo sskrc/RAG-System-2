@@ -161,3 +161,16 @@ bash だけが読むファイル (コンテナの /root/rag-dev.env、ホスト�
 - `write_backend_env` を一時ディレクトリに向けて回し、改行・`'`・`"`・`$5`・`${HOME}`・`` `id` ``・`\n`・末尾の `\`・前後の空白・`;` と `#`・空・タブを含む値を書いた。それを `bash` の `source` と、ホストの systemd 255 の `systemd-run --user -p EnvironmentFile=…` の両方で読み、どちらも元の値と一致した。前の `@Q` の形を同じく systemd で読むと、改行と `'` を含む値が壊れる (不具合の再現)。
 - `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK (`env_line` で書いた RAG_DATA_DIR・FS_OIDC_* を、書かれる名前として拾う)。`bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
 - dev のコンテナの systemd 259 では試していない (共有の dev にユニットを作らないため)。
+
+## PA-181 (low): realesrgan-ncnn-vulkan の zip をハッシュで確かめずに取得し、中のバイナリをバックエンド (root) から実行していた
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 取得した zip を固定の sha256 (`REALESRGAN_ZIP_SHA256`、v0.2.5.0 の realesrgan-ncnn-vulkan-20220424-ubuntu.zip) で確かめ、一致しなければ展開せずに止める | `async-setup.sh` (`install_realesrgan_native`) |
+
+ハッシュは 2026-10-05 にリリースから取った zip で計った。GitHub の API はこの古い資産に digest を持たないので、中のバイナリの sha256 (22c2296a…cdbda9) が dev に以前から入っているもの (`/srv/rag-data/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan`) と一致することで、取得したものが前と同じだと確かめた。dev は既に入っているので、この取得は走らない (次に入れ直すときから効く)。
+
+### 確認
+
+- コンテナ側の `install_realesrgan_native` を一時ディレクトリに向けて回した: 本物の取得で展開でき、バイナリの sha256 が上と一致する。固定値を別の値に書き換えた写しでは「sha256 が固定値と一致しません」で止まり、バイナリは置かれない。
+- `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
