@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
 
-use crate::workers::media_jobs::{self, MediaJobClass};
+use crate::workers::media_jobs::MediaJobClass;
 
 /// whisper.cpp wants 16 kHz mono; every audio path normalizes to it.
 pub const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
@@ -201,6 +201,9 @@ pub async fn transcribe_via_whisper_service(
 /// The whisper service would accept the video itself, but it may sit on
 /// another machine: 30 minutes of speech is tens of megabytes as FLAC and
 /// can be gigabytes as the video it came in.
+/// Longest an audio extraction may run (a few minutes for an hour of audio).
+const EXTRACTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 pub async fn extract_audio_for_transcription(
     source: &Path,
     target: &Path,
@@ -221,9 +224,9 @@ pub async fn extract_audio_for_transcription(
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
         .args(["-c:a", "flac"])
         .arg(target);
-    let _permit = media_jobs::acquire(class).await;
-    let output = command
-        .output()
+    // With the gate held until ffmpeg is gone, and killed if it hangs, like
+    // every other media command (common::process).
+    let output = crate::common::process::run_media_command(command, EXTRACTION_TIMEOUT, class)
         .await
         .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
     if !output.status.success() {

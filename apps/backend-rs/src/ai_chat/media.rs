@@ -83,6 +83,20 @@ pub(super) fn media_kind_of(name: &str, mime: Option<&str>) -> Option<MediaKind>
     }
 }
 
+/// Audio or video by what ffprobe found in the file: a video stream (not
+/// cover art), else an audio stream. `None` when it found neither, or could
+/// not read the file as media at all.
+pub(super) fn media_kind_from_probe(probe: Option<&MediaProbe>) -> Option<MediaKind> {
+    let probe = probe?;
+    if probe.has_video() {
+        Some(MediaKind::Video)
+    } else if probe.audio_codec.is_some() {
+        Some(MediaKind::Audio)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum MediaOrigin {
     /// A file in the user's storage.
@@ -547,8 +561,9 @@ pub(super) async fn obtain_transcript(
     }
     let duration = probe.and_then(|probe| probe.duration);
     let max_seconds = transcribe_max_seconds();
-    if duration.map(|duration| duration <= max_seconds).unwrap_or(true) {
-        let result = run_whisper(state, &app.ai_endpoints, source, None, duration, progress).await?;
+    if let Some(duration) = duration.filter(|duration| *duration <= max_seconds) {
+        let (result, _) =
+            run_whisper(state, &app.ai_endpoints, source, None, Some(duration), progress).await?;
         save_transcript(state, source, started_from, &result).await;
         return Ok(Transcript {
             result,
@@ -556,33 +571,71 @@ pub(super) async fn obtain_transcript(
             section: None,
         });
     }
-    let duration = duration.unwrap_or(max_seconds);
-    let Some((start, end)) = requested else {
-        return Err(format!(
-            "{} は長さが {} あり、まとめて文字起こしできる上限 ({}) を超えています。start と end で読みたい区間を指定してください (1 回 {} まで)",
-            source.name,
-            format_clock(duration),
-            format_clock(max_seconds),
-            format_clock(max_seconds)
-        ));
+
+    // Too long to transcribe whole, or of unknown length (a recording made
+    // in the browser has none in its header, and the whole of it went to
+    // Whisper whatever the cap, PA-250): one section of the cap at a time,
+    // on fixed boundaries, kept for the next page (PA-200).
+    let start = match (requested, duration) {
+        (Some((start, _)), _) => start.max(0.0),
+        (None, None) => 0.0,
+        (None, Some(duration)) => {
+            return Err(format!(
+                "{} は長さが {} あり、まとめて文字起こしできる上限 ({}) を超えています。start と end で読みたい区間を指定してください (1 回 {} まで)",
+                source.name,
+                format_clock(duration),
+                format_clock(max_seconds),
+                format_clock(max_seconds)
+            ));
+        }
     };
-    let end = end.min(start + max_seconds).min(duration);
-    if end <= start {
+    if duration.is_some_and(|duration| start >= duration) {
         return Err("指定の区間はファイルの長さの外です".to_string());
     }
-    let result = run_whisper(
+    let index = (start / max_seconds).floor() as u64;
+    let section_start = index as f64 * max_seconds;
+    let mut section_end = section_start + max_seconds;
+    if let Some(duration) = duration {
+        section_end = section_end.min(duration);
+    }
+    let content_key = match (&source.origin, started_from) {
+        (MediaOrigin::Storage { .. }, Some(fingerprint)) => {
+            format!("{}:{}:{}", source.flight_key(), fingerprint.size, fingerprint.mtime)
+        }
+        _ => source.flight_key(),
+    };
+    let key = (content_key, index);
+    if let Some(result) = cached_section(&key) {
+        return Ok(Transcript {
+            result,
+            origin: TranscriptOrigin::Whisper,
+            section: Some((section_start, section_end)),
+        });
+    }
+    let (result, extracted) = run_whisper(
         state,
         &app.ai_endpoints,
         source,
-        Some((start, end)),
-        Some(end - start),
+        Some((section_start, section_end)),
+        Some(section_end - section_start),
         progress,
     )
     .await?;
+    // The first section of a file of unknown length came out shorter than
+    // the cap: it was the whole file, and is kept like one.
+    if index == 0 && duration.is_none() && extracted.is_some_and(|seconds| seconds < max_seconds - 1.0) {
+        save_transcript(state, source, started_from, &result).await;
+        return Ok(Transcript {
+            result,
+            origin: TranscriptOrigin::Whisper,
+            section: None,
+        });
+    }
+    keep_section(key, &result);
     Ok(Transcript {
         result,
         origin: TranscriptOrigin::Whisper,
-        section: Some((start, end)),
+        section: Some((section_start, section_end)),
     })
 }
 
@@ -673,6 +726,9 @@ async fn whisper_busy(state: &ApiState, whisper: &AiEndpoint) -> bool {
 /// exactly as the batch scheduler does around its whisper stage: the chat
 /// model in the same group is evicted for the duration and reloads on the
 /// next step, which costs seconds, where sharing the device risks an OOM.
+/// The transcript of `source` (of `section` only, when given), and how many
+/// seconds of audio the extraction gave — less than asked for when the file
+/// ended sooner.
 async fn run_whisper(
     state: &Arc<ApiState>,
     endpoints_spec: &str,
@@ -680,7 +736,7 @@ async fn run_whisper(
     section: Option<(f64, f64)>,
     audio_seconds: Option<f64>,
     progress: &Progress,
-) -> Result<TranscriptionResult, String> {
+) -> Result<(TranscriptionResult, Option<f64>), String> {
     let endpoints = resolve_ai_endpoints(Some(endpoints_spec));
     let whisper = endpoints_for_service(&endpoints, "whisper")
         .into_iter()
@@ -702,6 +758,7 @@ async fn run_whisper(
         MediaJobClass::ConvertMedia,
     )
     .await?;
+    let extracted_seconds = probe_media(scratch.path()).await.and_then(|probe| probe.duration);
 
     let claim = GroupClaim::raise(state, &whisper.group);
     claim.wait_for_batch(progress).await;
@@ -752,10 +809,44 @@ async fn run_whisper(
         "chat transcription finished"
     );
     let result = outcome?;
-    Ok(match section {
+    let result = match section {
         Some((start, _)) => result.shifted(start),
         None => result,
-    })
+    };
+    Ok((result, extracted_seconds))
+}
+
+/// Sections of files too long to transcribe whole (or of unknown length),
+/// kept for a while: reading such a file page by page transcribed the same
+/// hour again for every page (PA-200). A section starts at a multiple of the
+/// cap, so every page inside it finds it. Keyed by the content, not the name.
+type SectionCache = std::sync::Mutex<HashMap<(String, u64), (Instant, TranscriptionResult)>>;
+
+fn section_cache() -> &'static SectionCache {
+    static CACHE: std::sync::OnceLock<SectionCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// How long a transcribed section is kept, and how many at most.
+const SECTION_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+const SECTION_CACHE_ENTRIES: usize = 32;
+
+fn cached_section(key: &(String, u64)) -> Option<TranscriptionResult> {
+    let mut cache = section_cache().lock().ok()?;
+    cache.retain(|_, (at, _)| at.elapsed() < SECTION_CACHE_TTL);
+    cache.get(key).map(|(_, result)| result.clone())
+}
+
+fn keep_section(key: (String, u64), result: &TranscriptionResult) {
+    let Ok(mut cache) = section_cache().lock() else {
+        return;
+    };
+    if cache.len() >= SECTION_CACHE_ENTRIES && !cache.contains_key(&key) {
+        if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(key, _)| key.clone()) {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(key, (Instant::now(), result.clone()));
 }
 
 /// What `media_transcript` shows of a transcript.
@@ -976,6 +1067,23 @@ pub(super) async fn media_transcript_impl(
                     format_clock(next)
                 ));
             }
+        }
+    }
+
+    // The section transcribed ends before what was asked for (and before
+    // the file does): say where the next one starts.
+    if let Some((_, section_end)) = transcript.section {
+        let page_full = rendered.as_ref().is_some_and(|rendered| rendered.next_start.is_some());
+        let more_asked = end.is_none_or(|end| end > section_end + 0.5);
+        let more_in_file = duration.is_none_or(|duration| section_end + 0.5 < duration);
+        if !page_full && more_asked && more_in_file {
+            lines.push(String::new());
+            lines.push(format!(
+                "(一度に文字起こしできるのは {} までなので、ここまでは {} までの区間です。続きは start={} で読んでください)",
+                format_clock(transcribe_max_seconds()),
+                format_clock(section_end),
+                format_clock(section_end)
+            ));
         }
     }
 
@@ -1432,8 +1540,12 @@ pub(super) async fn media_overview(
     local_path: &Path,
     display_path: &str,
 ) -> Option<String> {
-    let kind = media_kind_of(&inode.name, None)?;
+    // The extension only says it may be: `.ts` is TypeScript as often as an
+    // MPEG transport stream, `go.mod` and a device tree's `.dts` are text.
+    // It is media when ffprobe finds a stream to play (PA-198).
+    media_kind_of(&inode.name, None)?;
     let probe = probe_media(local_path).await;
+    let kind = media_kind_from_probe(probe.as_ref())?;
     let mut lines = vec![format!("{display_path}: {}", describe_media(kind, probe.as_ref()))];
     let chapters = chapter_lines(probe.as_ref(), 20);
     if !chapters.is_empty() {
@@ -1622,5 +1734,143 @@ mod tests {
             transcript_sidecar(Path::new("/pool/ai-chat-attachments/s/abc")),
             PathBuf::from("/pool/ai-chat-attachments/s/abc.transcript.json")
         );
+    }
+}
+
+#[cfg(test)]
+mod media_overview_tests {
+    use super::*;
+
+    /// A whisper service that answers one chunk per second of the audio it
+    /// is sent, and counts the transcriptions.
+    async fn fake_whisper(calls: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> String {
+        use axum::routing::{get, post};
+        let app = axum::Router::new()
+            .route(
+                "/api/ai/transcribe",
+                post(move |mut multipart: axum::extract::Multipart| {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let mut bytes = Vec::new();
+                        while let Ok(Some(field)) = multipart.next_field().await {
+                            bytes = field.bytes().await.unwrap_or_default().to_vec();
+                        }
+                        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "fake-whisper").unwrap();
+                        let audio = dir.path().join("audio.flac");
+                        std::fs::write(&audio, &bytes).unwrap();
+                        let seconds = probe_media(&audio).await.and_then(|probe| probe.duration).unwrap_or(0.0);
+                        let chunks: Vec<Value> = (0..seconds.round() as usize)
+                            .map(|n| json!({"text": format!("s{n}"), "start": n as f64, "end": n as f64 + 1.0}))
+                            .collect();
+                        axum::Json(json!({"text": "spoken", "chunks": chunks}))
+                    }
+                }),
+            )
+            .route("/api/ai/status", get(|| async { axum::Json(json!({})) }))
+            .route("/api/ai/unload", post(|| async { "" }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}")
+    }
+
+    fn sine(path: &Path, seconds: u32, piped_webm: bool) {
+        let mut command = std::process::Command::new("ffmpeg");
+        command.args(["-v", "quiet", "-f", "lavfi", "-i", &format!("sine=frequency=440:duration={seconds}")]);
+        if piped_webm {
+            // Written to a pipe, a WebM has no duration in its header, like a
+            // recording made in the browser.
+            command.args(["-c:a", "libopus", "-f", "webm", "pipe:1"]);
+            let output = command.output().unwrap();
+            std::fs::write(path, output.stdout).unwrap();
+        } else {
+            command.arg("-y").arg(path);
+            assert!(command.status().unwrap().success());
+        }
+    }
+
+    /// PA-200 / PA-250: a file longer than the cap is transcribed a fixed
+    /// section at a time and each section is reused by the pages inside it;
+    /// one whose length is unknown gets at most the cap, and is kept whole
+    /// when it turns out shorter.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn long_files_go_a_section_at_a_time() {
+        crate::common::env::set_for_test("AI_CHAT_TRANSCRIBE_MAX_SECONDS", Some("2"));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let whisper = fake_whisper(calls.clone()).await;
+        let state = crate::api::test_support::test_state();
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints =
+            Some(json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string());
+        config.whisper_transcription_enabled = Some(true);
+        state.config_store.save(&config).unwrap();
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa200").unwrap();
+        let source = |name: &str, path: PathBuf| MediaSource {
+            target: format!("attachment:{name}"),
+            name: name.to_string(),
+            local_path: path,
+            kind: MediaKind::Audio,
+            origin: MediaOrigin::Attachment { id: name.to_string() },
+        };
+        let count = || calls.load(std::sync::atomic::Ordering::SeqCst);
+
+        // 5 seconds, cap 2: sections [0,2) [2,4) [4,5).
+        let long = dir.path().join("long.wav");
+        sine(&long, 5, false);
+        let long = source("long", long);
+        let probe = probe_media(&long.local_path).await;
+        let first = obtain_transcript(&state, &long, probe.as_ref(), Some((0.5, 1.5)), &Progress::Silent).await.unwrap();
+        assert_eq!(first.section, Some((0.0, 2.0)));
+        let again = obtain_transcript(&state, &long, probe.as_ref(), Some((1.0, 2.0)), &Progress::Silent).await.unwrap();
+        assert_eq!((again.section, count()), (Some((0.0, 2.0)), 1), "the next page reuses the section");
+        let later = obtain_transcript(&state, &long, probe.as_ref(), Some((4.2, 5.0)), &Progress::Silent).await.unwrap();
+        assert_eq!((later.section, count()), (Some((4.0, 5.0)), 2));
+        assert!(later.result.chunks.iter().all(|chunk| chunk.start >= 4.0), "{:?}", later.result.chunks);
+
+        // Unknown length, longer than the cap: the first 2 seconds only.
+        let unknown = dir.path().join("rec.webm");
+        sine(&unknown, 3, true);
+        let unknown = source("rec", unknown);
+        let probe = probe_media(&unknown.local_path).await;
+        assert!(probe.as_ref().and_then(|probe| probe.duration).is_none(), "the recording has no length");
+        let part = obtain_transcript(&state, &unknown, probe.as_ref(), None, &Progress::Silent).await.unwrap();
+        assert_eq!(part.section, Some((0.0, 2.0)));
+        assert!(part.result.chunks.len() <= 2, "{:?}", part.result.chunks);
+
+        // Unknown length, shorter than the cap: that was all of it, kept.
+        crate::common::env::set_for_test("AI_CHAT_TRANSCRIBE_MAX_SECONDS", Some("10"));
+        let short = dir.path().join("memo.webm");
+        sine(&short, 3, true);
+        let short = source("memo", short);
+        let probe = probe_media(&short.local_path).await;
+        let whole = obtain_transcript(&state, &short, probe.as_ref(), None, &Progress::Silent).await.unwrap();
+        assert_eq!(whole.section, None);
+        let stored = obtain_transcript(&state, &short, probe.as_ref(), None, &Progress::Silent).await.unwrap();
+        assert!(matches!(stored.origin, TranscriptOrigin::Stored));
+        crate::common::env::set_for_test("AI_CHAT_TRANSCRIBE_MAX_SECONDS", None);
+    }
+
+    /// PA-198: a file is described as audio / video only when ffprobe finds
+    /// a stream in it — TypeScript in a `.ts` file is read as text.
+    #[tokio::test]
+    async fn only_a_file_with_a_stream_is_media() {
+        let state = crate::api::test_support::test_state();
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa198").unwrap();
+        let source = dir.path().join("app.ts");
+        std::fs::write(&source, "export const answer: number = 42;\n").unwrap();
+        let inode = crate::api::test_support::make_inode(30, 1, "app.ts", FileKind::File, 1000);
+        assert!(media_overview(&state, &inode, &source, "/app.ts").await.is_none());
+
+        let wav = dir.path().join("tone.wav");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "quiet", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-y"])
+            .arg(&wav)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let inode = crate::api::test_support::make_inode(31, 1, "tone.wav", FileKind::File, 1000);
+        let overview = media_overview(&state, &inode, &wav, "/tone.wav").await.expect("audio");
+        assert!(overview.contains("音声"), "{overview}");
     }
 }
