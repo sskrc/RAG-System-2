@@ -383,6 +383,9 @@
 ## 完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)
 #AI_WORKER_IDLE_RESTART_SECONDS = "600"
 
+## 読み込んだモデルをこの秒数使わなかったら外して (V)RAM を返す (0 以下=外さない)
+#AI_WORKER_MODEL_IDLE_TIMEOUT = "120"
+
 ## アンロード後の RSS がこの MB を超えていたら自己再起動 (0=無効)
 #AI_WORKER_MAX_IDLE_RSS_MB = "2048"
 

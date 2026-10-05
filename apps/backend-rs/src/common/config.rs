@@ -17,8 +17,6 @@ pub fn clamp_photo_preview_video_crf(value: u8) -> u8 {
 pub const DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED: bool = true;
 pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
 pub const DEFAULT_AI_INDEX_BATCH_SIZE: u64 = 128;
-/// 0 = auto: one slot per detected GPU.
-pub const DEFAULT_AI_GPU_CONCURRENCY: u64 = 0;
 /// Default resource group for AI endpoints. Groups are admin-defined labels
 /// (gpu1, remote1, ...); endpoints sharing a group never run concurrently.
 pub const DEFAULT_AI_ENDPOINT_GROUP: &str = "gpu1";

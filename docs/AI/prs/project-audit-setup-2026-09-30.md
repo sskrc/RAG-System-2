@@ -317,3 +317,21 @@ internal_caller_check の前提は変わらない (見直した結果、直す�
 - そのコンテナで、上の全体設定 + `{http.request.remote.host}` を返すサイト + X-Forwarded-For を返す裏のサーバーを動かし、ホストから LXD の proxy デバイス (ホストのブリッジのアドレスで待ち受け) 越しに読んだ: `proxy_protocol=true` では remote・X-Forwarded-For ともホストのアドレス (10.172.186.1)、`false` では 127.0.0.1 (直す前)。コンテナの中からヘッダ無しで繋いでも動く。許していない送信元から PROXY ヘッダ (203.0.113.9 を名乗る) を送っても無視され、実際の送信元になる。
 - ホスト側の `configure_lxd_proxies` を、`lxc` を偽物にして回した: コンテナの Caddyfile が PROXY ヘッダを読めない間はどのデバイスも `proxy_protocol=false`、読めるようになると app・auth・ai が true、smb はいつも false。
 - `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
+
+## PA-324 (low): ai-worker のモデルを外すまでの秒数 (AI_WORKER_MODEL_IDLE_TIMEOUT) は、いつも既定の 120 秒だった
+
+ai-worker の `model_idle_timeout_seconds` は `int_config("AI_WORKER_MODEL_IDLE_TIMEOUT", 120)` で、バックエンドから受け取る設定 (`/api/v1/internal/ai/worker-config`) か、ai-worker の既定値の表からしか読まない。バックエンドはこれを送らず、既定値の表にも無く、設定表にも無かったので、変える手段が無かった。あわせて、`common/config.rs` の `DEFAULT_AI_GPU_CONCURRENCY` はどこからも使われていなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 設定表に `AI_WORKER_MODEL_IDLE_TIMEOUT` (書き込み先 ca、既定 120) を足した。ai-worker.env に書かれる | `async-setup.sh` の settings_table、`docs/settings-reference.toml` |
+| ai-worker の既定値の表 (`DEFAULT_REMOTE_CONFIG`) に、env から読んだ値を入れる (`AI_OCR_DEVICE` と同じ形)。バックエンドの設定はこのキーを持たないので上書きしない。読めない値は `int_config` が既定の 120 にする | `apps/ai-worker/ai_worker_common.py` |
+| 使われていない `DEFAULT_AI_GPU_CONCURRENCY` を消した | `apps/backend-rs/src/common/config.rs` |
+
+ai-worker.env はセットアップが書くので、dev に効くのは次の dev のセットアップから。
+
+### 確認
+
+- dev の ai-worker の venv の python で `ai_worker_common` を読み込み (サービスには触れていない)、env 無し → 120、`AI_WORKER_MODEL_IDLE_TIMEOUT=300` → 300、`abc` → 120 になり、バックエンドから設定を受け取った後 (このキーを持たない) も同じ値のままであることを見た。
+- `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK (ai-worker が env で読むようになった名前が、表と ai-worker.env にある)。
+- `cargo clippy --lib --tests` 0 件。`cargo test --lib` は 751 件のうち 1 件 (`api::shares` のソースを走査するテスト) が落ちたが、別の作業中の未コミットの shares.rs によるもので、この変更 (定数を 1 つ消しただけ) とは関係ない。
