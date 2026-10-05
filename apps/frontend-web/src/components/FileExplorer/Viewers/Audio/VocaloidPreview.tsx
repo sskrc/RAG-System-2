@@ -14,6 +14,7 @@ import { formatMediaTime } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { useOwnedAudioContext } from '../Common/useOwnedAudioContext';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -135,7 +136,9 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     const [keyHeight, setKeyHeight] = useState(14);
     const [tickWidth, setTickWidth] = useState(0.15); // px per millisecond
 
-    const audioCtxRef = useRef<AudioContext | null>(null);
+    // Closed on unmount; `audio.signal()` aborts the setup of a preview closed
+    // while it was still loading (PA-214).
+    const audio = useOwnedAudioContext();
     const worldSynthRef = useRef<WorldSynth | null>(null);
     const voicebankRef = useRef<Voicebank | null>(null);
     const trackPlayerRef = useRef<TrackPlayer | null>(null);
@@ -150,6 +153,12 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     const playStateRef = useRef<{ baseTime: number; ctxBase: number; buffering: boolean } | null>(null);
     const synthesisQueueRef = useRef<{ trackIndex: number; noteIndex: number; priority: number }[]>([]);
     const isSynthesizingRef = useRef(false);
+    // One token per loaded file, dropped when the file goes away. A synthesis
+    // loop belongs to the token it started with and stops as soon as that is
+    // not the current one: before, a loop still awaiting a note when the file
+    // changed woke up to the next file's queue and kept rendering it with the
+    // old file's notes (PA-214).
+    const synthRunRef = useRef<object | null>(null);
     const synthesisProgressRef = useRef<NoteStatus[][]>([]);
     const autoScrollRef = useRef(true);
     const keyHeightRef = useRef(14);
@@ -179,7 +188,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
 
     /** Schedules a single rendered note relative to the running transport. */
     const scheduleNote = useCallback((tIdx: number, nIdx: number, entry: RenderedNote) => {
-        const ctx = audioCtxRef.current;
+        const ctx = audio.current();
         const st = playStateRef.current;
         const times = noteTimesRef.current[tIdx]?.[nIdx];
         if (!ctx || !st || !times) return;
@@ -196,13 +205,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             source.start(ctx.currentTime, offset);
         }
         activeSourcesRef.current.push({ trackIndex: tIdx, node: source });
-    }, []);
+    }, [audio]);
 
     // Drains the queue one task per tick. Written as a loop rather than a
     // self-rescheduling setTimeout chain so the callback can be memoised: the
     // React Compiler bails on a useCallback that refers to its own binding.
-    const processSynthesisQueue = useCallback(async (data: UfDataDocument) => {
-        while (isSynthesizingRef.current && synthesisQueueRef.current.length > 0) {
+    const processSynthesisQueue = useCallback(async (data: UfDataDocument, run: object) => {
+        while (run === synthRunRef.current && isSynthesizingRef.current && synthesisQueueRef.current.length > 0) {
             const task = synthesisQueueRef.current.shift()!;
             const key = `${task.trackIndex}_${task.noteIndex}`;
 
@@ -227,6 +236,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         console.warn(`VocaloidPreview: render failed for "${note.lyric}"`, e);
                     }
                 }
+                if (run !== synthRunRef.current) return;
 
                 renderedNotesRef.current.set(key, entry);
                 setNoteStatus(task.trackIndex, task.noteIndex, entry === 'failed' ? 'failed' : 'ready');
@@ -234,7 +244,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 // If we're playing and this note is (over)due, let it join immediately
                 if (isPlayingRef.current && !playStateRef.current?.buffering && entry !== 'failed' && entry !== 'rest') {
                     const st = playStateRef.current;
-                    const ctx = audioCtxRef.current;
+                    const ctx = audio.current();
                     if (st && ctx) {
                         const now = st.baseTime + (ctx.currentTime - st.ctxBase);
                         if (times && times.start >= now && times.start < now + 0.6 && trackEnabledRef.current[task.trackIndex]) {
@@ -246,8 +256,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
 
             await new Promise(resolve => setTimeout(resolve, 5));
         }
-        isSynthesizingRef.current = false;
-    }, [setNoteStatus, scheduleNote]);
+        if (run === synthRunRef.current) isSynthesizingRef.current = false;
+    }, [setNoteStatus, scheduleNote, audio]);
 
     const startSynthesisLoop = useCallback((startPosMs: number, data: UfDataDocument, enabled: boolean[]) => {
         if (!data) return;
@@ -277,9 +287,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         newQueue.sort((a, b) => b.priority - a.priority);
         synthesisQueueRef.current = newQueue;
 
-        if (!isSynthesizingRef.current) {
+        const run = synthRunRef.current;
+        if (run && !isSynthesizingRef.current) {
             isSynthesizingRef.current = true;
-            processSynthesisQueue(data);
+            processSynthesisQueue(data, run);
         }
     }, [processSynthesisQueue]);
 
@@ -318,6 +329,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     // declaration is a hazard the next edit can turn into a crash.
     useEffect(() => {
         let cancelled = false;
+        synthRunRef.current = {};
         const fail = (stage: 'file' | 'synth', e: unknown) => {
             console.error('VocaloidPreview Init Error', e);
             if (cancelled) return;
@@ -421,24 +433,19 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             }
 
             try {
-                if (!audioCtxRef.current) {
-                    audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-                }
-
-                if (!worldSynthRef.current) {
-                    worldSynthRef.current = new WorldSynth(audioCtxRef.current!);
-                    await worldSynthRef.current.init();
-                }
-
-                if (!voicebankRef.current) {
-                    voicebankRef.current = new Voicebank('/voice/rei', worldSynthRef.current!);
-                    await voicebankRef.current.loadOtoFromUrl('/voice/rei/oto.ini');
-                }
-
-                if (!trackPlayerRef.current) {
-                    trackPlayerRef.current = new TrackPlayer(voicebankRef.current!, worldSynthRef.current!);
-                }
-
+                // Built per mount: they hold the context, which the previous
+                // mount (StrictMode, or another file) has closed.
+                const ctx = audio.acquire();
+                if (!ctx || cancelled) return;
+                const worldSynth = new WorldSynth(ctx);
+                await worldSynth.init();
+                if (cancelled) return;
+                const voicebank = new Voicebank('/voice/rei', worldSynth);
+                await voicebank.loadOtoFromUrl('/voice/rei/oto.ini');
+                if (cancelled) return;
+                worldSynthRef.current = worldSynth;
+                voicebankRef.current = voicebank;
+                trackPlayerRef.current = new TrackPlayer(voicebank, worldSynth);
             } catch (e) {
                 fail('synth', e);
                 return;
@@ -454,13 +461,18 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         return () => {
             cancelled = true;
             stopPlayback();
+            synthRunRef.current = null;
             isSynthesizingRef.current = false;
             synthesisQueueRef.current = [];
+            renderedNotesRef.current = new Map();
+            worldSynthRef.current = null;
+            voicebankRef.current = null;
+            trackPlayerRef.current = null;
         };
-    }, [fileUuid, filename, shareToken, startSynthesisLoop, stopPlayback]);
+    }, [fileUuid, filename, shareToken, startSynthesisLoop, stopPlayback, audio]);
 
     const scheduleNotesFrom = useCallback((startTimeSec: number, data: UfDataDocument, enabled: boolean[], targetTrackIdx?: number) => {
-        const ctx = audioCtxRef.current;
+        const ctx = audio.current();
         if (!ctx || !data || !playStateRef.current) return;
 
         data.project.tracks.forEach((track, tIdx) => {
@@ -480,7 +492,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 scheduleNote(tIdx, nIdx, entry);
             });
         });
-    }, [scheduleNote]);
+    }, [scheduleNote, audio]);
 
     /** True when every enabled-track note starting within the window has been processed. */
     const isRangeReady = useCallback((fromSec: number, aheadSec: number, data: UfDataDocument) => {
@@ -499,7 +511,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     }, []);
 
     const startPlayback = (startTimeInSeconds?: number) => {
-        const ctx = audioCtxRef.current;
+        const ctx = audio.current();
         if (!ctx || !ufData) return;
         if (ctx.state === 'suspended') ctx.resume();
 
@@ -515,8 +527,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         if (transportTimerRef.current) clearInterval(transportTimerRef.current);
         transportTimerRef.current = window.setInterval(() => {
             const st = playStateRef.current;
-            if (!st || !audioCtxRef.current) return;
-            const actx = audioCtxRef.current;
+            const actx = audio.current();
+            if (!st || !actx) return;
             const synthesisBusy = isSynthesizingRef.current || synthesisQueueRef.current.length > 0;
 
             if (st.buffering) {
@@ -912,7 +924,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                         if (isPlaying && playStateRef.current) {
                                             if (isNowEnabled) {
                                                 const st = playStateRef.current;
-                                                const actx = audioCtxRef.current!;
+                                                const actx = audio.current()!;
                                                 const now = st.buffering ? st.baseTime : st.baseTime + (actx.currentTime - st.ctxBase);
                                                 scheduleNotesFrom(now, ufData, next, idx);
                                             } else {

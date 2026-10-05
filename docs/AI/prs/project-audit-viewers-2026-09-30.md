@@ -645,3 +645,24 @@ obj の経路は `mtllib` の行を探すために `apiFetch(url)` で OBJ 全�
 
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、`mtllib cube.mtl` を持つ立方体の OBJ を開いた。OBJ の本文の取得は 1 回だけで、MTL は兄弟のファイルとして 1 回取得され、立方体は MTL の赤 (Kd 0.9 0.1 0.1) で描かれた (36 vertices・12 faces)。`mtllib` の無い OBJ も取得 1 回で描かれた。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## 共通部品 (v1: AudioContext の持ち主)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `useOwnedAudioContext()`: そのコンポーネントが持つ AudioContext。`acquire()` で初めて作り、アンマウントで close し、`signal()` を abort する。アンマウントの後の `acquire()` は null を返すので、読み込み中に閉じたプレビューの非同期の準備は次の await で止まれる。StrictMode の再マウントでは最初の context を閉じ、次の `acquire()` で新しいものを作る | `Viewers/Common/useOwnedAudioContext.ts` (新規) |
+
+## PA-214 (medium): VocaloidPreview がアンマウントしても AudioContext を閉じず、読み込み中に閉じると歌声合成を裏で続ける
+
+init は AudioContext・WorldSynth・Voicebank・TrackPlayer を作るが、クリーンアップは再生を止めてキューを空にするだけで、AudioContext.close() がどこにも無かった。プレビューはファイルごとにマウントし直すので、歌声のファイルを開くたびに context が 1 つずつ残った。合成のループは `isSynthesizingRef` だけを見ていたので、ファイルが替わると、1 音を待っていた前のループが新しいファイルのキューで目を覚まし、前のファイルの音符で合成を続けた (同じ `trackIdx_noteIdx` のキーで結果を書いた)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| AudioContext は `useOwnedAudioContext` から取る (閉じるのはフック)。WorldSynth・Voicebank・TrackPlayer はマウントごとに作り直し (前の context に結び付いているので)、await のたびに取り消しを見る。クリーンアップでそれらと合成済みの音を捨てる | `Viewers/Audio/VocaloidPreview.tsx` |
+| 合成のループは、始めたときのファイルの印 (`synthRunRef`、ファイルが替わるかアンマウントで捨てる) が今のものである間だけ回る。1 音の合成を待つ間に印が替わったら結果を書かずに抜ける | 同上 |
+
+### 確認
+
+- vitest `Common/__tests__/useOwnedAudioContext.test.tsx` 3 件 (jsdom、AudioContext は数える偽物): 1 つ作り、アンマウントで close と abort、その後の acquire は null / StrictMode の再マウントで最初の context は閉じ、2 つ目は開いたまま、アンマウントで両方閉じる / 求めなければ作らない。
+- 実画面: 300 音の UST を dev の Vite + /api/* の CDP 模擬で開き、合成の途中で Esc で閉じた。ページの AudioContext は `closed` になり、合成のループの 5 ms の待ちの回数は閉じた後に増えなかった (閉じる前の 8 秒で 15 回、閉じた後 5.5 秒で 0 回)。
+- eslint・tsc (該当ファイル) 0 件 (VocaloidPreview の `any` の警告 1 件は前から)。
