@@ -1,6 +1,6 @@
 # 文書と画面の文章の書き直し (2026-10-05)
 
-調査: [text-style-audit-2026-10-05.md](../../research/open/text-style-audit-2026-10-05.md)。見つけたことの一覧と行番号はそちらにある。
+調査: [text-style-audit-2026-10-05.md](../../research/done/text-style-audit-2026-10-05.md)。見つけたことの一覧と行番号はそちらにある。
 ここには、2 つの規範のどこをどの文章に当てるかと、段ごとの進捗だけを書く。
 
 ## どの文章にどの規則を当てるか
@@ -43,10 +43,10 @@
 | 段 | 対象 | 状態 |
 | --- | --- | --- |
 | 1 | `README.md`、`docs/architecture.md` | ✅ |
-| 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` |✅ |
+| 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` | ✅ |
 | 3 | `docs/ai-features.md` | ✅ |
 | 4 | `docs/AI_Chat.md` | ✅ |
 | 5 | `docs/frontend-preview.md` | ✅ |
-| 6 | `apps/mobile-app/README.md`、`apps/frontend-web/README.md` (雛形の置き換え)、`apps/frontend-web/preview-runtime/README.md` (コードと合わない記述) |✅ |
-| 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) |✅ |
-| 8 | 翻訳を通さない画面の文字列 (`Settings.tsx`・`EnableSmbModal.tsx`・`MediaInfoPanel.tsx` など、説明文に当たるもの) |✅ |
+| 6 | `apps/mobile-app/README.md`、`apps/frontend-web/README.md` (雛形の置き換え)、`apps/frontend-web/preview-runtime/README.md` (コードと合わない記述) | ✅ |
+| 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) | ✅ |
+| 8 | 翻訳を通さない画面の文字列 (`Settings.tsx`・`EnableSmbModal.tsx`・`MediaInfoPanel.tsx` など、説明文に当たるもの) | ✅ |

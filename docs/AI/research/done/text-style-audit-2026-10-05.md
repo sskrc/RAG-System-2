@@ -1,7 +1,7 @@
 # 文書と画面の文章の点検 (2026-10-05)
 
 利用者向けの文書と、画面に出る日本語の文章を、次の 2 つの文章規範に照らして点検した結果。
-直し方はここには書かない ([text-style-rewrite-2026-10-05.md](../../plan/open/text-style-rewrite-2026-10-05.md))。
+直し方はここには書かない ([text-style-rewrite-2026-10-05.md](../../plan/done/text-style-rewrite-2026-10-05.md))。
 
 - 認知リズムの規範 (cognitive-rhythm-writing): https://gist.github.com/k16shikano/eb2929f13ed19c97188393d297be8432 (版 `a3b1e26b`)
 - 日本語技術文書の規範 (japanese-tech-writing。前者が「併用する規範」として指定): https://gist.github.com/k16shikano/fd287c3133457c4fd8f5601d34aa817d (版 `8f2d5761`)
