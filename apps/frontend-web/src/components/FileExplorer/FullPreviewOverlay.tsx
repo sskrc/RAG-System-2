@@ -23,6 +23,8 @@ import ErrorBoundary from '../common/ErrorBoundary';
 import ZoomablePreviewImage, { type OcrMetadataStatus } from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
 import { loadPreviewText, needsPreviewText, type PreviewText } from './utils/previewText';
+import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from './utils/mpegTsSniff';
+import { fetchHead } from '../../lib/rangeBuffer';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
@@ -175,7 +177,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
     const actualFilename = file?.name || filename || 'File';
     const photoApiBasePath = photoApiBase.replace(/\/$/, '');
-    const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename)) || isVideoFile(actualFilename);
     const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
@@ -188,6 +189,27 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // matches, so switching files reads as "not loaded yet" without a reset.
     const [rawText, setRawText] = useState<{ key: string; result: PreviewText | { kind: 'error' } } | null>(null);
     const [localRichMetadata, setLocalRichMetadata] = useState<PreviewRichMetadata | null>(null);
+    const finalRichMetadata = richMetadata || localRichMetadata;
+    // findViewer indexes by extension, but the memo still matters: it also
+    // keeps the returned object identity stable across renders.
+    const matchedViewer = React.useMemo(
+        () => findViewer(actualFilename, finalRichMetadata),
+        [actualFilename, finalRichMetadata]
+    );
+    // `.ts` is TypeScript and MPEG-TS at once: the first packets decide
+    // (mpegTsSniff.ts). Until they are in, it is neither.
+    const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}\u0000${shareSubPath ?? ''}`;
+    const sniffsVideo = isVideoFile(actualFilename) && isTextFile(actualFilename);
+    const [videoSniff, setVideoSniff] = useState<{ key: string; video: boolean } | null>(null);
+    const sniffedVideo = sniffsVideo ? (videoSniff?.key === contentKey ? videoSniff.video : null) : null;
+    const showsAsVideo = isVideoFile(actualFilename) && (!sniffsVideo || sniffedVideo === true);
+    // The video page is for what the generic player plays. A video extension
+    // that has a viewer of its own (swf, .dv, flv / m2ts / mts, an audio-only
+    // webm) goes to that viewer: the page used to take every video extension
+    // before the registry was asked (PA-319).
+    const hasDedicatedViewer = Boolean(matchedViewer && matchedViewer.id !== 'video-native');
+    const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename))
+        || (showsAsVideo && !hasDedicatedViewer);
     const [localOcrMetadata, setLocalOcrMetadata] = useState<PreviewOcrMetadata | null>(null);
     const [localOcrMetadataStatus, setLocalOcrMetadataStatus] = useState<OcrMetadataStatus>('idle');
     const [localPhotoDetail, setLocalPhotoDetail] = useState<PreviewPhotoDetail | null>(null);
@@ -215,6 +237,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
     const [isRotating, setIsRotating] = useState(false);
     const [rotationDegrees, setRotationDegrees] = useState(0);
+    // The photo's orientation when this session's first rotation was made.
+    // The info sheet adds the session's turns to this, not to the orientation
+    // it is showing now: once the server has rotated the photo, a refreshed
+    // detail already includes them, and adding them again doubled the turn
+    // (PA-148).
+    const [rotationBaseOrientation, setRotationBaseOrientation] = useState<string | null>(null);
     const neutralPreviewUrlRef = useRef<string | null>(null);
     const sessionRotatedRef = useRef(false);
     const photoDetailLoadKeyRef = useRef<string | null>(null);
@@ -279,6 +307,20 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         return api.fs(`files/${actualFileUuid}${sub ? '/' + sub : ''}`);
     }, [actualFileUuid, isPhysicalStorage, shareToken]);
 
+    // A `.ts`: read its first packets once per file (PA-319).
+    useEffect(() => {
+        if (!sniffsVideo || (!actualFileUuid && !shareToken)) return;
+        if (videoSniff?.key === contentKey) return;
+        const controller = new AbortController();
+        void fetchHead(resolveUrl('content'), MPEG_TS_SNIFF_BYTES, { signal: controller.signal })
+            .then(head => setVideoSniff({ key: contentKey, video: isMpegTsHead(head.bytes) }))
+            .catch(() => {
+                // Unreadable: the text path reports the error properly.
+                if (!controller.signal.aborted) setVideoSniff({ key: contentKey, video: false });
+            });
+        return () => controller.abort();
+    }, [actualFileUuid, contentKey, resolveUrl, shareToken, sniffsVideo, videoSniff?.key]);
+
     const getCurrentMediaEl = useCallback(() =>
         sidebarAudioRef?.current || sidebarVideoRef?.current, [sidebarAudioRef, sidebarVideoRef]);
 
@@ -292,25 +334,51 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // bytes) and the delta is sent to the server in the background, which rewrites
     // the original's EXIF tag and regenerates derivatives. Nothing is refetched in
     // this session — the next natural load simply shows the server-side data.
-    const rotateBy = useCallback(async (deltaDegrees: number) => {
+    //
+    // One rotation at a time, whichever control asks: the buttons, r / Shift+R
+    // and the pinch gesture all come through here. The guard used to sit in
+    // front of the buttons and keys only, so a pinch could send a second
+    // request while the first was in flight (PA-149). Returns whether the
+    // rotation was taken, so the gesture can settle back when it was not.
+    const rotationInFlightRef = useRef<string | null>(null);
+    // The detail as of the last render, for rotateBy (defined before it).
+    const finalPhotoDetailRef = useRef<PreviewPhotoDetail | null | undefined>(null);
+    const rotateBy = useCallback((deltaDegrees: number): boolean => {
         const uuid = actualFileUuid?.trim();
-        if (!uuid || uuid === 'root' || isShareMode) return;
+        if (!uuid || uuid === 'root' || isShareMode) return false;
+        if (rotationInFlightRef.current === uuid) return false;
+        rotationInFlightRef.current = uuid;
+        if (!sessionRotatedRef.current) {
+            // The info sheet counts this session's turns from the orientation
+            // the photo had before them (PA-148).
+            setRotationBaseOrientation(finalPhotoDetailRef.current?.asset?.orientation ?? null);
+        }
         sessionRotatedRef.current = true;
         setRotationDegrees((prev) => (((prev + deltaDegrees) % 360) + 360) % 360);
         setIsRotating(true);
-        try {
-            await apiFetch(api.fs(`files/${encodeURIComponent(uuid)}/rotate`), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ delta_degrees: deltaDegrees }),
-                credentials: 'include',
-            });
-        } catch (e) {
-            console.error('Failed to rotate image:', e);
-            setRotationDegrees((prev) => (((prev - deltaDegrees) % 360) + 360) % 360);
-        } finally {
-            setIsRotating(false);
-        }
+        void (async () => {
+            try {
+                await apiFetch(api.fs(`files/${encodeURIComponent(uuid)}/rotate`), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ delta_degrees: deltaDegrees }),
+                    credentials: 'include',
+                });
+            } catch (e) {
+                console.error('Failed to rotate image:', e);
+                // Only while the same file is open: the reset on a file change
+                // clears the ref.
+                if (rotationInFlightRef.current === uuid) {
+                    setRotationDegrees((prev) => (((prev - deltaDegrees) % 360) + 360) % 360);
+                }
+            } finally {
+                if (rotationInFlightRef.current === uuid) {
+                    rotationInFlightRef.current = null;
+                    setIsRotating(false);
+                }
+            }
+        })();
+        return true;
     }, [actualFileUuid, isShareMode]);
 
     const requestOcrMetadata = useCallback(() => {
@@ -400,6 +468,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setShowOriginalPreview(false);
         setRotationDegrees(0);
         setIsRotating(false);
+        setRotationBaseOrientation(null);
+        rotationInFlightRef.current = null;
         sessionRotatedRef.current = false;
         neutralPreviewUrlRef.current = null;
     }, [actualFileUuid]);
@@ -599,12 +669,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // The toolbar buttons are disabled mid-flight; the keys decline to match,
         // so holding `r` cannot stack rotate requests on the server.
         'preview.rotateRight': () => {
-            if (!rotationEnabled || isRotating) return false;
-            void rotateBy(90);
+            if (!rotationEnabled || !rotateBy(90)) return false;
         },
         'preview.rotateLeft': () => {
-            if (!rotationEnabled || isRotating) return false;
-            void rotateBy(-90);
+            if (!rotationEnabled || !rotateBy(-90)) return false;
         },
         'preview.toggleInfo': () => handleToggleInlineInfo(),
         'preview.download': () => triggerDownload(),
@@ -748,12 +816,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // `setEditContent` exactly as the editor's edits reach it.
     const wantsRawText = React.useMemo(
         () => {
+            // A `.ts` that is not a transport stream is source text.
+            if (sniffsVideo) return sniffedVideo === false;
             const viewer = findViewer(actualFilename, richMetadata);
             return needsPreviewText(actualFilename, Boolean(viewer), Boolean(viewer?.acceptsText));
         },
-        [actualFilename, richMetadata]
+        [actualFilename, richMetadata, sniffsVideo, sniffedVideo]
     );
-    const rawTextKey = `${actualFileUuid}\u0000${shareToken ?? ''}\u0000${shareSubPath ?? ''}`;
+    const rawTextKey = contentKey;
     const rawTextLoadedKey = rawText?.key;
     useEffect(() => {
         if (!wantsRawText) return;
@@ -786,17 +856,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         void saveCurrentContent();
     };
 
-    const finalRichMetadata = richMetadata || localRichMetadata;
-    // findViewer indexes by extension, but the memo still matters: it also
-    // keeps the returned object identity stable across renders.
-    const matchedViewer = React.useMemo(
-        () => findViewer(actualFilename, finalRichMetadata),
-        [actualFilename, finalRichMetadata]
-    );
     const finalOcrMetadata = localOcrMetadata;
     const finalPhotoDetail = actionPhotoDetail?.fileUuid === lookupPhotoFileUuid
         ? actionPhotoDetail.detail
         : (photoDetail ?? localPhotoDetail);
+    useEffect(() => {
+        finalPhotoDetailRef.current = finalPhotoDetail;
+    }, [finalPhotoDetail]);
     const filePreviewUrls = file as (Inode & { preview_url?: string | null; thumbnail_url?: string | null }) | undefined;
     const photoPreviewUrl = finalPhotoDetail?.asset?.preview_url || filePreviewUrls?.preview_url || null;
     const photoPreviewPosterUrl = finalPhotoDetail?.asset?.thumbnail_url || filePreviewUrls?.thumbnail_url || null;
@@ -812,7 +878,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const canLoadHeicHighQuality = isHeicImage
         && photoHeicHighQualityEnabled
         && Boolean(photoHighQualityUrl);
-    const canLoadOriginalPreview = isVideoFile(actualFilename)
+    const canLoadOriginalPreview = showsAsVideo
         || isBrowserViewableImage(actualFilename)
         || canLoadHeicHighQuality;
     const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
@@ -855,7 +921,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         width: finalPhotoDetail?.asset?.width ?? null,
         height: finalPhotoDetail?.asset?.height ?? null,
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
-        mediaType: finalPhotoDetail?.asset?.media_type || (isVideoFile(actualFilename) ? 'video' : (isImageFile(actualFilename) ? 'image' : null)),
+        mediaType: finalPhotoDetail?.asset?.media_type || (showsAsVideo ? 'video' : (isImageFile(actualFilename) ? 'image' : null)),
     };
     const previewStorageMode = file?.storage_mode;
     const mediaInfoFaceThumbnailUrl = shareToken
@@ -976,7 +1042,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const currentEditContent = editContent !== undefined ? editContent : localEditContent;
     const rawTextResult = rawText?.key === rawTextKey ? rawText.result : null;
     const rawTextPending = wantsRawText && Boolean(actualFileUuid || shareToken) && !rawTextResult;
-    const currentPreviewLoading = Boolean(previewLoading) || rawTextPending;
+    const videoSniffPending = sniffsVideo && sniffedVideo === null && Boolean(actualFileUuid || shareToken);
+    const currentPreviewLoading = Boolean(previewLoading) || rawTextPending || videoSniffPending;
     // The head decided binary: there is no text, and BinaryPreview reads its
     // own head. It is decided once per file, so an edit can never flip an
     // open editor into the hex view; the live-content test stays where it
@@ -1657,7 +1724,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                         type="button"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            void rotateBy(-90);
+                                                            rotateBy(-90);
                                                         }}
                                                         disabled={isRotating}
                                                         title={t('preview.rotate.left', 'Rotate left 90°')}
@@ -1684,7 +1751,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                         type="button"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            void rotateBy(90);
+                                                            rotateBy(90);
                                                         }}
                                                         disabled={isRotating}
                                                         title={t('preview.rotate.right', 'Rotate right 90°')}
@@ -1724,6 +1791,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 onFaceUnassign={isShareMode ? undefined : handleFaceUnassign}
                                                 loadFacePeople={isShareMode ? undefined : loadFacePeople}
                                                 sessionRotationDegrees={rotationDegrees}
+                                                sessionRotationBaseOrientation={rotationBaseOrientation}
                                             />
                                         </section>
                                     )}
@@ -1908,7 +1976,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 );
                                             }
 
-                                            if (isVideoFile(actualFilename)) {
+                                            if (showsAsVideo) {
                                                 if (sidebarVideoRef?.current) {
                                                     return null;
                                                 }
