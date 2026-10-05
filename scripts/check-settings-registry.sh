@@ -170,7 +170,8 @@ done <"$tmp/unresolved"
 # (RAG_DATA_DIR・FS_OIDC_* など) も「書かれる」に数える。
 env_writer_literals() {
   sed -n "/^$1() {/,/^}/p" "$setup_sh" |
-    grep -oE "(printf '|^)[A-Z][A-Z0-9_]*=" | sed "s/^printf '//; s/=\$//"
+    grep -oE "(printf '|^|env_line )[A-Z][A-Z0-9_]*( |=)" |
+    sed "s/^printf '//; s/^env_line //; s/[ =]\$//"
 }
 {
   awk -F'\t' '$2 ~ /b/ { print $1 }' "$tmp/table-rows"

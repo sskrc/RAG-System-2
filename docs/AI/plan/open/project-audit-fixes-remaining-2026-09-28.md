@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 72 件 (critical 0 / high 3 / medium 25 / low 44)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 71 件 (critical 0 / high 3 / medium 24 / low 44)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-262・PA-261・PA-41・PA-105 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-162・PA-294・PA-166・PA-248・PA-295・PA-302 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | ⬜ |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -502,7 +502,7 @@ high:
 - [x] ✅ **PA-163** (medium・S) Caddy に /api/google-drive* を足す (経路の配列化で)。 **→ 2026-09-30**: そのとおり。経路の表 (CADDY_PROXY_ROUTES) と vite.config.ts の server.proxy は scripts/check-proxy-routes.sh が CI で突き合わせる ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [ ] **PA-168** (medium・M) ビルドの成果物と状態 (cargo の target・venv・dist) を /opt/rag-system の外に出し、展開はステージングにしてから入れ替える。
 - [ ] **PA-178** (low・M) AI サービスの 3 種・whisper・埋め込みサーバー・index worker を、専用のユーザーで動かす (User= と StateDirectory)。
-- [ ] **PA-165** (medium・S) env ファイルの書き出しを、systemd と bash のどちらでも同じ意味になる quote の関数に通す。
+- [x] ✅ **PA-165** (medium・S) env ファイルの書き出しを、systemd と bash のどちらでも同じ意味になる quote の関数に通す。 **→ 2026-09-30**: そのとおり。env_quote は二重引用符と 4 つのエスケープ (\ " \$ `) だけを使う (systemd と bash がどちらもこれだけを読む)。bash だけが読むファイルは今のまま ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-162** (medium・S) AI ノードでは FS_INTERNAL_API_TOKEN を生成も保存もしない。既に書かれたものは警告して空にする。 **→ 2026-09-30**: そのとおり。AI ノードは FS_AI_INTERNAL_API_TOKEN 以外の秘密を作らず、FS_INTERNAL_API_TOKEN に限らず写してきた秘密 (FS_COOKIE_KEY など) も空にして警告する。止めるのはトークンが設定にもコンテナの写しにも無いときだけ ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-294** (low・S) rag-deploy.toml.example の AI ノードの手順を FS_AI_INTERNAL_API_TOKEN に直す。 **→ 2026-09-30**: そのとおり。ほかの秘密は写さないことも書いた。setup.md の「置くと止まる」も直した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-166** (high・M) 生成した秘密をコンテナ側にも保存し、読み戻せるようにする。完了メッセージを「秘密のファイルは保管が必要」に直す。.env から .toml に切り替えても秘密を引き継ぐ。 **→ 2026-09-30**: そのとおり。写しは $RAG_CONTAINER_DATA_DIR/system/setup-secrets.env (0600、値は base64。ホスト側は source せずに読む)。.env→.toml は同じ名前の .env から引き継ぐ。設定ファイル本体に書いた秘密はサイドカーに写さないようにした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))

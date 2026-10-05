@@ -143,3 +143,21 @@ compose と Caddyfile はセットアップが書くので、dev に効くのは
 ### 確認
 
 HEAD の木に、作業中の docs/ai-features.md (AI_WORKER_URLS を消したもの) を重ねて回し、終了コード 0 で「注意 (f) … AI_WORKER_URLS」が出ることを見た。
+
+## PA-165 (medium): backend.env / ai-worker.env を bash の `${var@Q}` で書いていたので、改行や ' を含む値が systemd で壊れて渡った
+
+`write_backend_env` と `write_ai_env` は `printf '%s=%s\n' "$name" "${!name@Q}"` で書いていた。これを読むのは rag-backend・rag-index-worker・rag-whisper・rag-llama-embedding・rag-yomitoku・rag-face・rag-clip の `EnvironmentFile=` で、systemd は `$'…'` や `'\''` の連結を解釈しない。改行を含む値は `$'line1nline2'` に、`'` を含む値は `it''s a "quote"'` のようになって渡った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `env_quote` (値を二重引用符で囲み、`\`・`"`・`$`・`` ` `` の 4 つだけをエスケープする) と `env_line NAME 値` を足した。systemd の EnvironmentFile と bash の source は、二重引用符の中でこの 4 つだけをエスケープとして読み、ほかの `\` と改行はそのまま値に入るので、どちらでも同じ値になる | `async-setup.sh` (コンテナ側) |
+| backend.env と ai-worker.env の全行 (表の設定・RAG_DATA_DIR・FS_ENV_DEFAULTED・MALLOC_ARENA_MAX・状態ディレクトリ・FS_OIDC_*) を `env_line` で書く | 同上 (`write_backend_env`・`write_ai_env`) |
+| 設定表の検査 (e) が env ファイルに直に書かれる名前を拾うとき、`env_line NAME` も読む | `scripts/check-settings-registry.sh` |
+
+bash だけが読むファイル (コンテナの /root/rag-dev.env、ホストの秘密ファイル) は今のまま (`@Q` / `%q`)。env ファイルはセットアップが書くので、dev に効くのは次の dev のセットアップから。
+
+### 確認
+
+- `write_backend_env` を一時ディレクトリに向けて回し、改行・`'`・`"`・`$5`・`${HOME}`・`` `id` ``・`\n`・末尾の `\`・前後の空白・`;` と `#`・空・タブを含む値を書いた。それを `bash` の `source` と、ホストの systemd 255 の `systemd-run --user -p EnvironmentFile=…` の両方で読み、どちらも元の値と一致した。前の `@Q` の形を同じく systemd で読むと、改行と `'` を含む値が壊れる (不具合の再現)。
+- `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK (`env_line` で書いた RAG_DATA_DIR・FS_OIDC_* を、書かれる名前として拾う)。`bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
+- dev のコンテナの systemd 259 では試していない (共有の dev にユニットを作らないため)。
