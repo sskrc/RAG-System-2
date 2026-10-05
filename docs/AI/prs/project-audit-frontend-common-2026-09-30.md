@@ -174,3 +174,23 @@ MoveToModal は GET /files (`files::list_files`) の結果からフォルダを�
 
 - eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` と `utils/__tests__/ime.test.ts` の 61 件。
 - 実画面 (CDP で `/api/*` を模擬し、POST・PATCH は手元で答えるか落とす): 変換の確定の Enter は `keyCode: 229` の keydown で送った (ページには `Enter:229` として届く)。アルバムの選択モーダルに「旅行」と打ってその Enter を送ると要求は 0 本、続けて普通の Enter を 2 回送ると `POST /albums` は 1 本 (作成の応答は 0.6 秒遅らせた)。人物名「アリス」は確定の Enter で 0 本、普通の Enter で `PATCH /people/1` が 1 本。グループ名「家族」は確定の Enter と変換を取り消す Escape (229) で 0 本、名前の欄もフォルダも開いたまま、普通の Enter で `PATCH /person-groups/5`。チャットの入力欄「こんにちは」は確定の Enter で送らず (POST 0 本、欄の文字は残る)、普通の Enter で送信を始める (`POST /ai/chat/sessions`、模擬の側で落とした)。
+
+## PA-108 (medium)・PA-145 (low): サイドバーの共有リンク一覧が前のファイルのまま出て、空のパスワードで鍵付きの共有ができる
+
+- PA-108: ShareSection は file.id が変わると取り直したが、応答がどのファイル宛てかを見ずに setShares し、読み込み中も一覧が空のときしか隠さなかった。ファイルを切り替えると、前のファイルの共有一覧 (コピー・削除のボタン付き) がそのまま出て、遅れた応答が後から上書きもした。
+- PA-145: パスワード保護をオンにして空欄のまま作ると `password: ""` を送り、ファイルの共有の API はそれをそのままハッシュにした。共有には鍵の印が付き、パスワード画面も出るのに、空のまま誰でも開けた。欄の placeholder は「空で無効化」と案内している (写真アルバムの共有は、サーバーが空を捨てている)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| サイドバーは `<ShareSection key={selectedFile.id}>` にし、ファイルが変わったら作り直す (前のファイルの一覧は残らない) | `FileExplorer/FileDetailsSidebar.tsx` |
+| 取り直しに通し番号を持たせ、新しい要求が出た後に届いた応答は捨てる (作成・削除の直後の取り直しが重なったとき) | `Sidebar/ShareSection.tsx` |
+| パスワード欄が空なら `password: null` を送る (placeholder のとおり、パスワード無しの共有になる) | `Sidebar/ShareSection.tsx` |
+
+ファイルの共有の API (`api/shares.rs` の作成) は、空のパスワードを今もそのまま保存する。このコミットでは Web の画面だけを直した。
+
+### 確認
+
+- eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す):
+  - a.txt の共有一覧の応答を 1.5 秒遅らせ、a.txt を選んで 0.4 秒後に b.txt (共有なし) を選ぶと、a.txt の応答が届いた後も、b.txt のサイドバーに a.txt の共有は出ない。a.txt を選び直すと出る。
+  - 共有の作成でパスワード保護をオンにし、欄を空のまま作ると、送る本文は `{"password":null,...}`。

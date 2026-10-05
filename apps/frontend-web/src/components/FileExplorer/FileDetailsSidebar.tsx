@@ -548,7 +548,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                             </div>
                                         )}
 
-                                    {allowSharing && <ShareSection file={selectedFile} />}
+                                    {allowSharing && <ShareSection key={selectedFile.id} file={selectedFile} />}
 
                                     {/* Web公開リストは表示のみ（作成はモーダルで実施） */}
                                     {allowPublishing && isWebPublishable(selectedFile) && publishedPages && publishedPages.length > 0 && (

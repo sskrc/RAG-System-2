@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 66 件 (critical 0 / high 3 / medium 21 / low 42)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 64 件 (critical 0 / high 3 / medium 20 / low 41)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -65,7 +65,7 @@
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ✅ 2026-09-30 |
 | 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-19・PA-20・PA-88・PA-89・PA-64・PA-305・PA-306・PA-309・PA-310・PA-311・PA-312・PA-313 済み |
 | 14 | AI チャット | 15 | 🔶 PA-308 済み |
-| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105 済み |
+| 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-145 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-181・PA-248・PA-295・PA-302 済み |
@@ -378,11 +378,11 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-261** (low・S) ComicViewer の window のリスナーをやめ、shortcuts の registry に登録する。 **→ 2026-09-30**: そのとおり (2 つ目の preview スコープで `preview.prev` / `preview.next` を引き受ける。サイドバーでは登録しない) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-41** (high・M) MoveToModal を、children API で開いたときに子を取る木に作り替える。GET /files (list_files) は他で使われていないので消す。 **→ 2026-09-30**: そのとおり (開いた階層だけを children API で最後のページまで読む。隠しフォルダは「隠しファイルを表示」に従う。`list_inodes` はストアのトレイトに残した) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [x] ✅ **PA-105** (medium・S) フォルダの行・タイルへのドロップは、内部のドラッグのときだけ止める。OS からのファイルは、そのフォルダへのアップロードにする (FileList と FileGrid を共通のフックにする)。 **→ 2026-09-30**: そのとおり (共通のフックは `utils/useFolderDropTargets.ts`。OS のファイルの読み取りは `utils/droppedFiles.ts` に切り出した) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
-- [ ] **PA-108** (medium・S) `<ShareSection key={selectedFile.id}>` にし、古い応答を捨てる。
+- [x] ✅ **PA-108** (medium・S) `<ShareSection key={selectedFile.id}>` にし、古い応答を捨てる。 **→ 2026-09-30**: そのとおり (作成・削除の後の取り直しが重なるときのために、最新の要求の応答だけを使う) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [ ] **PA-146** (low・S) URL からの復元に世代を持たせる。
 - [ ] **PA-109** (medium・M) ズーム中のホイールとタッチを passive:false で addEventListener する (useGalleryZoom.ts と同じ形)。
 - [ ] **PA-243** (medium・S) 静かな再読込では途中経過で setFiles せず、終わってから 1 回だけ置き換える。
-- [ ] **PA-145** (low・S) 空のパスワードは保存しない (写真アルバムの共有と揃える)。
+- [x] ✅ **PA-145** (low・S) 空のパスワードは保存しない (写真アルバムの共有と揃える)。 **→ 2026-09-30**: Web の画面で、欄が空なら password を null で送る (placeholder の「空で無効化」のとおり)。ファイルの共有の API は空のパスワードを今もそのまま保存する (この段の Rust の範囲の外) ([project-audit-frontend-common-2026-09-30.md](../../prs/project-audit-frontend-common-2026-09-30.md))
 - [ ] **PA-147** (low・S) ConfirmDialog に、onConfirm の Promise が解決するまでの busy の状態を足す。
 - [ ] **PA-259** (low・S) slug を [A-Za-z0-9._-] に絞る。フロントの URL の組み立てを 1 つの builder にし、encodeURIComponent する。
 - [ ] **PA-260** (low・S) コピーの 4 か所を copyTextToClipboard に置き換え、失敗したら失敗と出す。

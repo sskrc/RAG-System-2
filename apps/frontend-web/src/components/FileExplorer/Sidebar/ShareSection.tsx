@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { api, apiClient } from '../../../lib/api';
 import { Copy, Trash2, Check, Lock as LockIcon, Calendar, ExternalLink, Pencil, Images } from 'lucide-react';
@@ -54,20 +54,29 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     };
 
 
+    // Only the newest request may set the list. A reply that arrives after a
+    // newer fetch (a quick reload after create/delete) is dropped; switching
+    // files remounts this section (key={file.id}), so a reply for the
+    // previous file never lands here (PA-108).
+    const sharesRequestRef = useRef(0);
+
     const fetchShares = useEventCallback(async () => {
+        const request = ++sharesRequestRef.current;
         setLoading(true);
         try {
             const res = await apiClient.get(api.fs(`files/${file.id}/shares`));
+            if (request !== sharesRequestRef.current) return;
             if (Array.isArray(res.data)) {
                 setShares(res.data);
             } else {
                 setShares([]);
             }
         } catch (e) {
+            if (request !== sharesRequestRef.current) return;
             console.error('Failed to fetch shares:', e);
             setShares([]);
         } finally {
-            setLoading(false);
+            if (request === sharesRequestRef.current) setLoading(false);
         }
     });
 
@@ -93,7 +102,10 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
             const expires_in_seconds = expiryDays ? (expiryDays * 24 * 60 * 60) : null;
             const isDirectory = file.kind === 'Directory';
             const res = await apiClient.post(api.fs(`files/${file.id}/shares`), {
-                password: usePassword ? password : null,
+                // An empty field means no password, as its placeholder says.
+                // Sent as "", it was stored as a password anyone could type:
+                // the share showed a lock and opened for everybody (PA-145).
+                password: usePassword && password ? password : null,
                 expires_in_seconds,
                 allow_write: isDirectory ? allowWrite : false,
                 allow_photo_mode: isDirectory ? allowPhotoMode : false
