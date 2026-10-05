@@ -1,6 +1,8 @@
 # アーキテクチャ
 
-システム全体の構成と、各コンポーネントの役割を説明します。
+中心は backend-rs という 1 つの Rust のプロセスで、ファイルシステム・HTTP API・バックグラウンドの仕事をまとめて持ちます。
+GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋め込み・LLM) だけは、それぞれ別のプロセスに分けてあります。
+別のプロセスにしてあるので、アンロードしてもメモリが減らないとき (Python の ai-worker、whisper-server) はプロセスごと終わらせて OS に返せます。埋め込み以外のモデルは、GPU のある別のマシンへ移すこともできます。
 
 ## コンポーネント一覧
 
@@ -34,10 +36,10 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 | --- | --- |
 | files / upload | メタデータ取得、コンテンツ入出力、チャンクアップロード、サムネイル、アーカイブ閲覧、ACL、一括操作 |
 | media-metadata | ffprobe / exiftool による詳細メタデータ、OCR 結果、文字起こし結果、メタデータ検索 |
-| photos | アセット・統合検索 (画像ベクトル・テキスト・字句索引の融合)・アルバム・人物と人物グループ・顔クラスタ (統合/分割/割当)・類似グループ・カメラ / 場所 / フォルダの絞り込み・索引の設定・SSE イベント |
+| photos | アセット・統合検索 (画像ベクトル・テキスト・字句インデックスの融合)・アルバム・人物と人物グループ・顔クラスタ (統合/分割/割当)・類似グループ・カメラ / 場所 / フォルダの絞り込み・インデックスの設定・SSE イベント |
 | convert | ffmpeg 変換ジョブ (開始・状態・キャンセル・ダウンロード) |
-| ai | AI チャット (SSE ストリーミング、セッション、添付)、承認待ち操作の実行、AI ステータス、アップスケール、要約・文字起こし |
-| media-jobs | ffmpeg / ImageMagick の実行枠 (索引ワーカーも内部 API で借りる) |
+| ai | AI チャット (SSE ストリーミング、セッション、添付)、確認待ち操作の実行、AI ステータス、画像の高解像度化、要約・文字起こし |
+| media-jobs | ffmpeg / ImageMagick の実行枠 (インデックスワーカーも内部 API で借りる) |
 | editor collab | テキスト共同編集の WebSocket と保存 |
 | shares / pages | 共有リンク (内部 + 公開 API)、Web 公開ページ |
 | wopi | Collabora Online 連携 (WOPI プロトコル + `cool.html` プロキシ) |
@@ -47,18 +49,26 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 
 ### 3. バックグラウンドワーカー
 
-SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 方式) とファイルシステムイベントを起点に動作します。クラッシュや強制再起動でもタスクは失われず、リース期限切れで自動的に再配布されます。`rag_index_worker` は内部 HTTP API (claim/complete/fail/heartbeat など) 経由でキューへアクセスする別プロセスです。AI の推論 (Ollama・OCR・顔・画像埋め込み・文字起こし) は別のノードに置けます (`RAG_NODE_ROLE=ai`、[setup.md](setup.md#ai-専用ノード-ai-サービスの分離ホスティング))。GPU の排他は AI エンドポイントの**グループ**単位で、エンドポイント表の行ごとに `group` (既定 `gpu1`、`openai` 行は `cloud`) を持ち、1 つのグループでは同時に 1 つのバッチしか動きません (`queue_slots` のスロット)。索引ワーカーと写真索引ワーカーは、使うエンドポイントのグループのスロットを取ってから動きます ([ai-features.md](ai-features.md#エンドポイントとグループ))。
+ワーカーは、ファイルシステムのイベントと、SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 方式) を起点に動きます。
+タスクは、取り出したワーカーがリースを持っている間だけそのワーカーのものです。ワーカーが落ちたり強制再起動されたりしても、リースの期限が切れたタスクはキューに戻って配り直されるので、失われません。
+`rag_index_worker` は別プロセスで、キューには内部 HTTP API (claim/complete/fail/heartbeat など) を通して触ります。
+
+AI の推論 (Ollama・OCR・顔・画像埋め込み・文字起こし) は別のノードに置けます (`RAG_NODE_ROLE=ai`、[setup.md](setup.md#ai-専用ノード-ai-サービスの分離ホスティング))。
+
+GPU の取り合いは、AI エンドポイントのグループ単位で調停します。
+エンドポイント表の行ごとに `group` (既定 `gpu1`、`openai` 行は `cloud`) があり、1 つのグループでは同時に 1 つのバッチしか動きません (`queue_slots` のスロット)。
+インデックスワーカーと写真インデックスワーカーは、使うエンドポイントのグループのスロットを取ってから動きます ([ai-features.md](ai-features.md#エンドポイントとグループ))。
 
 | ワーカー | 役割 |
 | --- | --- |
 | thumbnail_worker | WebP サムネイル生成 (画像は image クレートか ImageMagick。ImageMagick には拡張子から決めた形式を明示して渡す。APNG・AVIF は ImageMagick で読めなければ ffmpeg。HEIC は heif-thumbnailer、JXR は JxrDecApp、SVG は rsvg-convert (標準入力から)、動画のポスターと音声のカバーアートは ffmpeg、実行ファイルは埋め込みアイコン) |
-| ffmpeg_worker | メディア変換ジョブ。ffmpeg / ImageMagick の仕事はすべて 1 つの実行枠 (`FS_MEDIA_JOB_SLOTS`、既定は CPU 数の半分を 2〜8 に収めた数) を優先度の順 (変換 > サムネイル > プレビュー > 索引の抽出) に分け合う |
-| image_upscale_worker | Real-ESRGAN によるアップスケール (x4plus / anime / animevideo) |
+| ffmpeg_worker | メディア変換ジョブ。ffmpeg / ImageMagick の仕事はすべて 1 つの実行枠 (`FS_MEDIA_JOB_SLOTS`、既定は CPU 数の半分を 2〜8 に収めた数) を優先度の順 (変換 > サムネイル > プレビュー > インデックスの抽出) に分け合う |
+| image_upscale_worker | Real-ESRGAN による画像の高解像度化 (アップスケール。x4plus / anime / animevideo) |
 | media_metadata_event_worker | 写真ライブラリの対象 (画像と動画) のメタデータ・EXIF 抽出 (動画は ffprobe、画像は exiftool) |
 | photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出と画像ベクトル)、プレビュー生成、類似グループ化 |
-| photo_search_index_worker | 写真検索の索引: 画像ベクトルを Qdrant の `photo_clip_v1` に公開し、字句索引 (FTS5 の `photo_search_fts`) を作り直す |
+| photo_search_index_worker | 写真検索のインデックス: 画像ベクトルを Qdrant の `photo_clip_v1` に登録し、字句インデックス (FTS5 の `photo_search_fts`) を作り直す |
 | rebuild_worker | ストレージプールのミラー: FUSE / SMB で書いたコピーを他のプールへ写す (イベントと定期の見回り) |
-| rag_event_worker / rag_reconcile_worker | ファイルイベントから RAG の索引・削除・改名のタスクを積む / 索引されていないファイルを 30 分ごとに最大 200 件積み直す |
+| rag_event_worker / rag_reconcile_worker | ファイルイベントから RAG のインデックス・削除・改名のタスクを積む / インデックスされていないファイルを 30 分ごとに最大 200 件積み直す |
 | rag_index_worker | RAG インデックス ([ai-features.md](ai-features.md) 参照)。別プロセス (systemd サービス) として動作 |
 
 ### 4. ネイティブバイナリ管理
@@ -66,8 +76,8 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 [apps/backend-rs/src/common/native_binaries.rs](../apps/backend-rs/src/common/native_binaries.rs) が `native-stack/` 配下のプレビルドバイナリを GPU に合わせて選択します。
 `native-stack/` 自体は git 管理外で、GitHub Releases + Hugging Face から取得します ([native-stack-distribution.md](native-stack-distribution.md) 参照)。
 
-- **whisper.cpp** (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
-- **llama.cpp** (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
+- whisper.cpp (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
+- llama.cpp (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
 ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `$RAG_DATA_DIR/tools` に取得します。
 yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れ、`rag-ytdlp-update.timer` が毎日 `pip install -U yt-dlp` で更新します。
@@ -84,17 +94,29 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
                      └→ Qdrant / SearXNG
 ```
 
-内部 API (`/api/v1/internal*`, `/api/ai*`) への直接のアクセスは Caddy が 404 にし (ブラウザは `/api/fs/*` 経由で使う)、Caddy は `X-Internal-Token` と利用者を名乗るヘッダを取り除きます。サービス間は `X-Internal-Token` で認証し、バックエンドはプロキシ経由のリクエストや、ループバック・プライベートアドレス以外からのトークンを受け付けません。トークンは 2 本に分かれていて、`FS_INTERNAL_API_TOKEN` (ワーカー用。`X-User-ID` を自由に選べる) は同一ホスト内にとどめ、分離 AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。後者はバックエンド側では `GET /api/v1/internal/ai/worker-config` にしか通らず uid も選べないので、AI ノードが侵害されても他ユーザーのファイルには届きません。
+内部 API (`/api/v1/internal*`, `/api/ai*`) への直接のアクセスは Caddy が 404 にし (ブラウザは `/api/fs/*` 経由で使う)、Caddy は `X-Internal-Token` と利用者を名乗るヘッダを取り除きます。
+サービス間の呼び出しは `X-Internal-Token` で認証します。バックエンドは、プロキシを経由したリクエストや、ループバック・プライベートアドレス以外から来たトークンを受け付けません。
 
-本番の構成では、アプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。ファイルの中身から差し込まれたスクリプト (XSS) を止めるためです。値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) とバックエンドの同じ名前の定数の 2 か所にあり、テストで一致を見ています。別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。STEP のビューアがメッシュ化に使う worker (`/assets/stepImport.worker-*`) にだけは、`'unsafe-eval'` を足した CSP を付けます (CAD カーネルの糊が eval を使うため。worker にはそのスクリプトの CSP が効くので、ページでは eval は動きません)。開発モード (Vite) では付けません。
+トークンは 2 本あります。
+ワーカー用の `FS_INTERNAL_API_TOKEN` は `X-User-ID` を自由に選べるので、持っていればどのユーザーとしてでもファイルを読み書きできます。これを同じホストの外に出さないために、分離した AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。
+`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` だけで、uid も選べません。AI ノードが侵害されても、このトークンではユーザーのファイルを読み書きできません。
+
+このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。
+値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) と、バックエンドの同じ名前の定数の 2 か所にあり、テストで一致を確かめています。開発モード (Vite) では付けません。
+
+この CSP と違う扱いをするページが 3 種類あります。
+
+- 別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。
+- 読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。
+- STEP のビューアがメッシュ化に使う worker (`/assets/stepImport.worker-*`) にだけは、`'unsafe-eval'` を足した CSP を付けます。CAD カーネルの糊のコードが eval を使うためです。worker には worker のスクリプトと一緒に返した CSP が適用されるので、ページの側では eval は動きません。
 
 ## 認証
 
-- **Web UI**: Authentik への OIDC ログイン。セッションは暗号化された Cookie に保存し、管理者権限は OIDC のロールクレーム (`FS_OIDC_ADMIN_ROLES`) から判定します。WebDAV / SMB / FUSE では NSS のグループ所属から判定します ([sharing.md](sharing.md#smb-ネットワーク共有))
-- **WebDAV**: Basic 認証を Authentik の LDAP アウトポストへの bind で検証します
-- **SMB** (`FS_SMB_ENABLED=true` 時): NTLMv2 は事前共有ハッシュが必要なため、backend が WebDAV 認証成功時と設定ページの有効化ダイアログで `smbpasswd` により Samba (tdbsam) へ同期します。ユーザー名・パスワードは Web と同一です
-- **POSIX マッピング**: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([sssd-config/](../sssd-config/))
-- **認証無効時** (`auth_enabled=false`): 全リクエストが固定 UID (`FS_NO_AUTH_UID`、デフォルト 1000。0 は拒否) の管理者として扱われます
+- Web UI: Authentik への OIDC ログイン。セッションは暗号化された Cookie に保存し、管理者権限は OIDC のロールクレーム (`FS_OIDC_ADMIN_ROLES`) から判定します。WebDAV / SMB / FUSE では NSS のグループ所属から判定します ([sharing.md](sharing.md#smb-ネットワーク共有))
+- WebDAV: Basic 認証を Authentik の LDAP アウトポストへの bind で検証します
+- SMB (`FS_SMB_ENABLED=true` 時): NTLMv2 は Samba の側にパスワードのハッシュが無いと検証できないため、backend が WebDAV 認証の成功時と設定ページの有効化ダイアログで `smbpasswd` を使って Samba (tdbsam) へ同期します。ユーザー名・パスワードは Web と同じです ([sharing.md](sharing.md#smb-ネットワーク共有))
+- POSIX への対応付け: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([sssd-config/](../sssd-config/))
+- 認証を無効にしたとき (`auth_enabled=false`): 全リクエストが固定 UID (`FS_NO_AUTH_UID`、デフォルト 1000。0 は拒否) の管理者として扱われます
 
 ## Office (Collabora) 連携
 
@@ -109,6 +131,6 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 起動時に各コンポーネントの性能を自動計測し、ダッシュボードに表示します ([benchmarks/](../benchmarks/) のサンプルメディアを使用)。
 
 - ストレージプールの I/O 性能 (オンラインの各プールに 512 MB のファイルを書いて、シーケンシャル読み書き・ランダム読み取り・レイテンシ)
-- AI モデルのレイテンシ: Ollama のチャット LLM (OpenAI 互換の行は死活だけで測らない)、BGE-M3 埋め込み、whisper.cpp 文字起こし、Real-ESRGAN アップスケール、ai-worker の OCR・顔認識・画像検索のクエリ埋め込み (埋め込み・OCR・顔・クエリ埋め込みは 1 回捨ててから測る)
+- AI モデルのレイテンシ: Ollama のチャット LLM (OpenAI 互換の行は死活だけで測らない)、BGE-M3 埋め込み、whisper.cpp 文字起こし、Real-ESRGAN の高解像度化、ai-worker の OCR・顔認識・画像検索のクエリ埋め込み (埋め込み・OCR・顔・クエリ埋め込みは 1 回捨ててから測る)
 
 `GET /api/fs/ai/status` (内部 API の `/api/v1/internal/ai/status`) では、チャット LLM (`chat_backend`: 既定のチャットの行を実際に確かめた結果) / Ollama (バージョン付き) / OpenAI 互換 / Qdrant / ai-worker (OCR のサービス) の死活とレイテンシ、埋め込みと文字起こしが使うバイナリ・デバイス・モデル (設定から解決したもので、実際には呼ばない)、ベンチマークの結果、MCP の状態を返します。
