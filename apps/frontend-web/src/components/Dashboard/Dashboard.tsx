@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api, apiClient, publishedPagePath, publishedPageUrl } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -390,11 +391,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return () => clearInterval(interval);
     }, []);
 
-    // SSE for Real-time Task Updates
+    // Real-time task updates. The first status is fetched up front to avoid
+    // the stream's 2 s delay.
     useEffect(() => {
         if (!isAdmin) return;
-
-        // Initial fetch to avoid the 2s SSE delay
         const fetchInitialStatus = async () => {
             try {
                 const res = await apiClient.get(api.fs('tasks/status'));
@@ -404,11 +404,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             }
         };
         fetchInitialStatus();
+    }, [isAdmin]);
 
-        console.log('Connecting to Task SSE...');
-        const eventSource = new EventSource(api.fs('tasks/events'), { withCredentials: true });
-
-        eventSource.onmessage = (event) => {
+    // The stream reconnects after a drop (with back-off): it used to close on
+    // its first error and leave the queue view stale until a reload (PA-290).
+    useReconnectingEventSource({
+        enabled: isAdmin,
+        url: () => api.fs('tasks/events'),
+        onMessage: (event) => {
             try {
                 const data = JSON.parse(event.data);
                 if (data.error) {
@@ -421,19 +424,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             } catch (e) {
                 console.error('Failed to parse SSE data:', e);
             }
-        };
-
-        eventSource.onerror = (err) => {
-            console.error('SSE Connection failed:', err);
+        },
+        onDisconnect: () => {
             setServiceStatus(prev => ({ ...prev, rust: false, rustError: 'SSE Disconnected' }));
-            eventSource.close();
-        };
-
-        return () => {
-            console.log('Closing Task SSE...');
-            eventSource.close();
-        };
-    }, [isAdmin]);
+        },
+    });
 
     // [Problem 13] Optimized Tiered Polling
     useEffect(() => {

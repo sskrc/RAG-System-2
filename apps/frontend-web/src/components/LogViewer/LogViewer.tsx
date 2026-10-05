@@ -4,6 +4,7 @@ import { api, apiClient } from '../../lib/api';
 import { RefreshCw, Clock, User, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
 import OverlayScrollbar from '../common/OverlayScrollbar';
+import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 
 interface AuditEntry {
     id: number;
@@ -90,69 +91,50 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         setLoading(false);
     };
 
-    // The mount effect below must run exactly once (it owns the SSE connection),
-    // but fetchLogs is re-created on every render. An effect event lets the
-    // one-shot effect call the latest closure without listing it as a dependency.
+    // The mount effect below must run exactly once, but fetchLogs is re-created
+    // on every render. An effect event lets the one-shot effect call the latest
+    // closure without listing it as a dependency.
     const fetchInitialLogs = useEffectEvent(() => fetchLogs(true));
 
+    // The stream starts once the first page is in, so `since_id` picks up
+    // exactly where it ends; a reconnect resumes from the newest entry seen.
+    const [streamReady, setStreamReady] = useState(false);
     useEffect(() => {
-        let es: EventSource | null = null;
-        let reconnectTimer: number | null = null;
-        let stopped = false;
-
-        const connect = () => {
-            if (stopped) return;
-            const sinceId = lastIdRef.current;
-            const url = sinceId
-                ? api.fs(`logs/events?since_id=${sinceId}`)
-                : api.fs('logs/events');
-            es = new EventSource(url, { withCredentials: true });
-
-            es.onmessage = (ev) => {
-                try {
-                    const incoming = JSON.parse(ev.data) as AuditEntry[];
-                    if (!Array.isArray(incoming) || incoming.length === 0) return;
-
-                    const maxId = Math.max(...incoming.map(l => l.id));
-                    if (lastIdRef.current === null || maxId > lastIdRef.current) {
-                        lastIdRef.current = maxId;
-                    }
-
-                    setLogs(prev => {
-                        const seen = new Set<number>();
-                        const merged: AuditEntry[] = [];
-                        for (const item of [...incoming, ...prev]) {
-                            if (seen.has(item.id)) continue;
-                            seen.add(item.id);
-                            merged.push(item);
-                            if (merged.length >= 200) break;
-                        }
-                        return merged;
-                    });
-                } catch (err) {
-                    console.error('Failed to parse log SSE payload:', err);
-                }
-            };
-
-            es.onerror = () => {
-                es?.close();
-                es = null;
-                if (!stopped) {
-                    reconnectTimer = window.setTimeout(connect, 1500);
-                }
-            };
-        };
-
-        fetchInitialLogs().finally(connect);
-
-        return () => {
-            stopped = true;
-            if (reconnectTimer !== null) {
-                window.clearTimeout(reconnectTimer);
-            }
-            es?.close();
-        };
+        void fetchInitialLogs().finally(() => setStreamReady(true));
     }, []);
+
+    useReconnectingEventSource({
+        enabled: streamReady,
+        url: () => {
+            const sinceId = lastIdRef.current;
+            return sinceId ? api.fs(`logs/events?since_id=${sinceId}`) : api.fs('logs/events');
+        },
+        onMessage: (ev) => {
+            try {
+                const incoming = JSON.parse(ev.data) as AuditEntry[];
+                if (!Array.isArray(incoming) || incoming.length === 0) return;
+
+                const maxId = Math.max(...incoming.map(l => l.id));
+                if (lastIdRef.current === null || maxId > lastIdRef.current) {
+                    lastIdRef.current = maxId;
+                }
+
+                setLogs(prev => {
+                    const seen = new Set<number>();
+                    const merged: AuditEntry[] = [];
+                    for (const item of [...incoming, ...prev]) {
+                        if (seen.has(item.id)) continue;
+                        seen.add(item.id);
+                        merged.push(item);
+                        if (merged.length >= 200) break;
+                    }
+                    return merged;
+                });
+            } catch (err) {
+                console.error('Failed to parse log SSE payload:', err);
+            }
+        },
+    });
 
     const formatTime = (ts: any) => {
         // Handle { secs_since_epoch: n, nanos_since_epoch: n } or primitive number

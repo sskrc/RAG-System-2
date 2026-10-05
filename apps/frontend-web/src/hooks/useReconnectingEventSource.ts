@@ -1,0 +1,78 @@
+import { useEffect, useEffectEvent } from 'react';
+
+interface ReconnectingEventSourceOptions {
+    /**
+     * Built again for every connection, so a reconnect can carry a cursor
+     * (the audit log's `since_id`). `null` means "do not connect now".
+     */
+    url: () => string | null;
+    onMessage: (event: MessageEvent) => void;
+    /** A connection opened (the first one, or one after a drop). */
+    onOpen?: () => void;
+    /** A connection dropped; another one follows after the back-off. */
+    onDisconnect?: () => void;
+    /** Off: no connection, and an open one is closed. */
+    enabled?: boolean;
+    /** First retry delay; it doubles per failure in a row, up to `maxRetryMs`. */
+    retryMs?: number;
+    maxRetryMs?: number;
+}
+
+/** Delay before reconnect attempt `failures` (1-based). */
+export const reconnectDelayMs = (failures: number, retryMs: number, maxRetryMs: number) =>
+    Math.min(retryMs * 2 ** Math.max(0, failures - 1), maxRetryMs);
+
+/**
+ * An EventSource that comes back after it drops.
+ *
+ * The browser's own retry stops for good on an HTTP error, and code that
+ * closes the source in `onerror` (to reconnect with a fresh cursor) has to
+ * schedule the retry itself. The audit log viewer did; the dashboard's task
+ * stream closed on its first error and never reopened, so the queue view went
+ * stale until a reload (PA-290). Both use this now.
+ */
+export function useReconnectingEventSource(options: ReconnectingEventSourceOptions) {
+    const { enabled = true, retryMs = 1500, maxRetryMs = 30_000 } = options;
+
+    const buildUrl = useEffectEvent(() => options.url());
+    const handleMessage = useEffectEvent((event: MessageEvent) => options.onMessage(event));
+    const handleOpen = useEffectEvent(() => options.onOpen?.());
+    const handleDisconnect = useEffectEvent(() => options.onDisconnect?.());
+
+    useEffect(() => {
+        if (!enabled) return undefined;
+        let source: EventSource | null = null;
+        let timer: number | null = null;
+        let failures = 0;
+        let stopped = false;
+
+        const connect = () => {
+            timer = null;
+            if (stopped) return;
+            const url = buildUrl();
+            if (!url) return;
+            source = new EventSource(url, { withCredentials: true });
+            source.onopen = () => {
+                failures = 0;
+                handleOpen();
+            };
+            source.onmessage = (event) => handleMessage(event);
+            source.onerror = () => {
+                source?.close();
+                source = null;
+                if (stopped) return;
+                failures += 1;
+                handleDisconnect();
+                timer = window.setTimeout(connect, reconnectDelayMs(failures, retryMs, maxRetryMs));
+            };
+        };
+
+        connect();
+
+        return () => {
+            stopped = true;
+            if (timer !== null) window.clearTimeout(timer);
+            source?.close();
+        };
+    }, [enabled, retryMs, maxRetryMs]);
+}

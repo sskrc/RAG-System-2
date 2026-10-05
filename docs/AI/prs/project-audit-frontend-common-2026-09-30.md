@@ -276,3 +276,23 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
 
 - vitest: theme・locales・shortcuts の 16 ファイル 170 件 (レジストリの重複の検査、訳のキーの検査を含む)。eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 非管理者で設定画面の「キーボードショートカット」を押すと、レジストリから作った一覧が開く。「5 秒」の行は無く、←/→ の行に漫画のページ送りの注記があり、プレイヤーの j / l (10 秒) の行がある。
+
+## 共通部品 (SSE の再接続)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `useReconnectingEventSource({ url, onMessage, onOpen, onDisconnect, enabled, retryMs, maxRetryMs })`: 切れたら閉じて、待ってからつなぎ直す EventSource。URL は接続のたびに作り直す (監査ログの `since_id` のようなカーソルを載せられる)。待ちは 1.5 秒から倍々で最大 30 秒、つながったら戻す。監査ログのビューアにあった再接続の実装を切り出した | `hooks/useReconnectingEventSource.ts` |
+
+## PA-290 (low): ダッシュボードのタスクの SSE が 1 回のエラーで閉じたまま、キューの表示が止まる
+
+ダッシュボードの `tasks/events` は onerror で close するだけで、つなぎ直さなかった。バックエンドの再起動やプロキシの一瞬の切断の後、キューの監視はリロードするまで古い内容のままだった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| タスクの SSE は `useReconnectingEventSource` にする。切れている間は今までどおり「SSE Disconnected」を出す | `components/Dashboard/Dashboard.tsx` |
+| 監査ログのビューアも同じフックにする (最初のページを読んでから、`since_id` 付きでつなぐ) | `components/LogViewer/LogViewer.tsx` |
+
+### 確認
+
+- vitest `hooks/__tests__/useReconnectingEventSource.test.ts` 1 件 (待ち時間が倍々で増えて 30 秒で止まる)。eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): ダッシュボードで `tasks/events` を 2 回 503 にすると、0.9 秒・2.4 秒・5.4 秒とつなぎ直し、3 回目で受け取る (その後の切断は、つながった後なので 1.5 秒で戻る)。監査ログで `logs/events` を 1 回 502 にすると、`since_id=5` でつなぎ直し、新しい行 (id 6) が出て、次の接続は `since_id=6` になる。
