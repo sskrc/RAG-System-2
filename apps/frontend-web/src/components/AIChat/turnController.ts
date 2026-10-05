@@ -9,6 +9,10 @@
  * on the server (PA-195). Work that awaits now takes a stamp of the view it
  * started in and draws only while that view is still the one shown.
  *
+ * It also holds, per conversation, the server-side clean-up a next message
+ * has to wait for: a turn that was stopped winding down, an edit's truncate
+ * (PA-194).
+ *
  * Plain object, no React: the component keeps one per mount.
  */
 
@@ -54,6 +58,17 @@ export interface ChatTurnController {
     finish(turn: ChatTurn): boolean;
     /** Stop reading the current turn (stop, edit, unmount). Returns it, if any. */
     leave(): ChatTurn | null;
+    /**
+     * Server-side work on `sessionId` that the next message must wait for:
+     * a stopped turn winding down, an edit's truncate. Sending before it is
+     * done is refused (409), or lands before the truncate (PA-194).
+     */
+    settle(sessionId: string, work: Promise<unknown>): void;
+    /**
+     * True once nothing is settling for `sessionId`; false when that takes
+     * longer than `timeoutMs`.
+     */
+    settled(sessionId: string, timeoutMs: number): Promise<boolean>;
 }
 
 interface TurnEntry extends ChatTurn {
@@ -63,6 +78,7 @@ interface TurnEntry extends ChatTurn {
 export const createTurnController = (): ChatTurnController => {
     let view: ViewStamp = { sessionId: null, generation: 0 };
     let turn: TurnEntry | null = null;
+    const settling = new Map<string, Promise<void>>();
 
     const isShowing = (stamp: ViewStamp) =>
         stamp.generation === view.generation && stamp.sessionId === view.sessionId;
@@ -111,5 +127,25 @@ export const createTurnController = (): ChatTurnController => {
             return true;
         },
         leave,
+        settle(sessionId, work) {
+            const done = Promise.all([settling.get(sessionId), work.catch(() => undefined)]).then(() => undefined);
+            settling.set(sessionId, done);
+            void done.then(() => {
+                if (settling.get(sessionId) === done) settling.delete(sessionId);
+            });
+        },
+        async settled(sessionId, timeoutMs) {
+            const pending = settling.get(sessionId);
+            if (!pending) return true;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<boolean>((resolve) => {
+                timer = setTimeout(() => resolve(false), timeoutMs);
+            });
+            try {
+                return await Promise.race([pending.then(() => true), timeout]);
+            } finally {
+                clearTimeout(timer);
+            }
+        },
     };
 };

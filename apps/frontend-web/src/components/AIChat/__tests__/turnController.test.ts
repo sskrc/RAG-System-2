@@ -77,4 +77,32 @@ describe('createTurnController', () => {
         const turn = turns.begin('A');
         expect(turns.isLive(turn)).toBe(false);
     });
+
+    describe('settled (PA-194)', () => {
+        const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+        it('is true at once when nothing is settling, and per conversation', async () => {
+            const turns = createTurnController();
+            expect(await turns.settled('A', 10)).toBe(true);
+            turns.settle('A', new Promise(() => {}));
+            expect(await turns.settled('B', 10)).toBe(true);
+        });
+
+        it('waits for the stop and the truncate of a conversation, however they end', async () => {
+            const turns = createTurnController();
+            const order: string[] = [];
+            turns.settle('A', later(15).then(() => { order.push('stopped'); }));
+            turns.settle('A', later(30).then(() => { order.push('truncated'); throw new Error('500'); }));
+            expect(await turns.settled('A', 1000)).toBe(true);
+            order.push('sent');
+            expect(order).toEqual(['stopped', 'truncated', 'sent']);
+            expect(await turns.settled('A', 1)).toBe(true);
+        });
+
+        it('gives up after the timeout while the server is still busy', async () => {
+            const turns = createTurnController();
+            turns.settle('A', new Promise(() => {}));
+            expect(await turns.settled('A', 20)).toBe(false);
+        });
+    });
 });

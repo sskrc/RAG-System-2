@@ -215,3 +215,23 @@ export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAtt
             : attachment.previewUrl,
     };
 };
+
+/**
+ * The composer's attachments after the server refused a message (PA-194):
+ * what was sent comes back in front of anything attached since. Sending
+ * revoked an image's object URL, so it previews from its data URL.
+ */
+export const attachmentsBackInComposer = (
+    sent: ChatAttachment[],
+    current: ChatAttachment[],
+): ChatAttachment[] => {
+    const present = new Set(current.map((attachment) => attachment.id));
+    const back = sent
+        .filter((attachment) => !present.has(attachment.id))
+        .map((attachment) => (
+            attachment.kind === 'image' && attachment.dataUrl
+                ? { ...attachment, previewUrl: attachment.dataUrl }
+                : attachment
+        ));
+    return back.length === 0 ? current : [...back, ...current];
+};

@@ -7,7 +7,8 @@
  * and the calls that reach them.
  */
 
-import { api, apiClient, apiFetch } from '../../lib/api';
+import { api, apiClient, apiFetch, errorStatus, isApiError } from '../../lib/api';
+import { readChatEvents } from './chatStream';
 import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
 
 export type StoredMessageRole = 'user' | 'assistant' | 'system';
@@ -120,6 +121,65 @@ export const searchChatSessions = async (
 /** Drop `fromSeq` and everything after it: editing or retrying a message. */
 export const truncateChatSession = async (id: string, fromSeq: number): Promise<void> => {
     await apiClient.post(api.chatSessionTruncate(id), { from_seq: fromSeq });
+};
+
+/**
+ * Stop the caller's running turn in a conversation (PA-194). The server keeps
+ * what had streamed as the answer, marked stopped. True when a turn was
+ * stopped; false when none of the caller's was running (it had ended, or
+ * the request failed).
+ *
+ * The request goes out before this returns its promise, so a caller that
+ * aborts its own reading right after has still told the server first.
+ */
+export const stopChatTurn = async (sessionId: string): Promise<boolean> => {
+    try {
+        await apiFetch(api.fs('ai/chat/stop'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId }),
+        });
+        return true;
+    } catch (error) {
+        if (errorStatus(error) !== 404) console.warn('Failed to stop the turn:', error);
+        return false;
+    }
+};
+
+/**
+ * Resolves once the conversation has no turn running: the turn's stream is
+ * followed to its end (204 when there is none). Never rejects.
+ */
+export const waitForTurnToEnd = async (sessionId: string, signal?: AbortSignal): Promise<void> => {
+    try {
+        const response = await apiFetch(api.chatSessionStream(sessionId), {
+            headers: { Accept: 'text/event-stream' },
+            signal,
+        });
+        if (response.status === 204) return;
+        await readChatEvents(response.body, () => undefined);
+    } catch {
+        // Gone, cut off or given up on: the next request finds out.
+    }
+};
+
+/**
+ * The server refused a message because the conversation is still answering
+ * the previous one (PA-194). Nothing was written: the message can be sent
+ * again once that turn ends.
+ */
+export const isTurnInProgress = (error: unknown): boolean =>
+    isApiError(error) && error.status === 409 && error.code === 'turn_in_progress';
+
+/**
+ * The number (seq) the server gave the visible message at `index`, if it is
+ * a user message. For an edit made before the turn's `session` event told
+ * the screen the number.
+ */
+export const fetchUserMessageSeq = async (sessionId: string, index: number): Promise<number | undefined> => {
+    const detail = await fetchChatSession(sessionId);
+    const message = hydrateStoredMessages(detail.messages, '')[index];
+    return message?.role === 'user' ? message.seq : undefined;
 };
 
 /**

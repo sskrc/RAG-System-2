@@ -40,6 +40,7 @@ import {
     MAX_TOTAL_TEXT_ATTACHMENT_BYTES,
     TEXT_ATTACHMENT_EXTENSIONS,
     attachmentIdForFile,
+    attachmentsBackInComposer,
     fileExtension,
     formatBytes,
     formatDuration,
@@ -57,10 +58,14 @@ import {
     fetchAttachmentDataUrl,
     fetchChatSession,
     fetchChatUploadStatus,
+    fetchUserMessageSeq,
     hasRunningTurn,
     hydrateStoredMessages,
+    isTurnInProgress,
+    stopChatTurn,
     truncateChatSession,
     uploadChatMedia,
+    waitForTurnToEnd,
 } from './chatSessionsApi';
 import type { ChatSessionDetail } from './chatSessionsApi';
 import { useChatSessions } from './useChatSessions';
@@ -86,6 +91,16 @@ import {
 import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
 import type { ChatTurn, ViewStamp } from './turnController';
+
+/**
+ * How long a message waits for the server to finish with a turn this screen
+ * stopped (or an edit's truncate) before it is handed back as "still
+ * answering" (PA-194). A stopped turn usually ends within a second; one
+ * still waiting for the GPU does not stop until it has it.
+ */
+const SEND_SETTLE_WAIT_MS = 15_000;
+/** How long the screen follows a stopped turn to see it end. */
+const STOPPED_TURN_WAIT_MS = 120_000;
 
 /** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
 interface ChatModelOption {
@@ -1183,37 +1198,46 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const sendOperationFollowUp = async (origin: OperationOrigin, systemFollowUp: string) => {
         const sessionId = origin.sessionId;
         if (!sessionId) return;
-        for (let running = turns.current(); running?.sessionId === sessionId; running = turns.current()) {
-            await running.ended;
-        }
-        if (turns.isShowing(origin)) {
-            await handleSend({
-                attachments: [],
-                requestText: buildOperationResumeRequestText(),
-                clearComposer: false,
-                suppressUserBubble: true,
-                systemFollowUp,
-                origin,
-            });
-            return;
-        }
-        try {
-            const response = await apiFetch(api.fs('ai/chat'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-                body: chatRequestBody({
-                    text: buildOperationResumeRequestText(),
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            // Another tab's turn held the conversation (409): wait for it
+            // once, then try again (PA-194).
+            if (attempt > 0) await waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS));
+            for (let running = turns.current(); running?.sessionId === sessionId; running = turns.current()) {
+                await running.ended;
+            }
+            if (turns.isShowing(origin)) {
+                const outcome = await handleSend({
                     attachments: [],
-                    sessionId,
+                    requestText: buildOperationResumeRequestText(),
+                    clearComposer: false,
+                    suppressUserBubble: true,
                     systemFollowUp,
-                    hidden: true,
-                    modelId: origin.modelId,
-                }),
-            });
-            // Read to the end: a turn whose reader leaves is stored as stopped.
-            await readChatEvents(response.body, () => undefined);
-        } catch (error) {
-            console.warn('Failed to send the outcome of an operation:', error);
+                    origin,
+                });
+                if (outcome !== 'refused') return;
+                continue;
+            }
+            try {
+                const response = await apiFetch(api.fs('ai/chat'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+                    body: chatRequestBody({
+                        text: buildOperationResumeRequestText(),
+                        attachments: [],
+                        sessionId,
+                        systemFollowUp,
+                        hidden: true,
+                        modelId: origin.modelId,
+                    }),
+                });
+                // Read to the end: a turn whose reader leaves is stored as stopped.
+                await readChatEvents(response.body, () => undefined);
+                return;
+            } catch (error) {
+                if (isTurnInProgress(error)) continue;
+                console.warn('Failed to send the outcome of an operation:', error);
+                return;
+            }
         }
     };
 
@@ -1600,9 +1624,28 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         processFiles(files);
     };
 
+    /**
+     * Stop the turn on the server. Aborting only the reading left it running
+     * there, holding the conversation (the next message got 409) and writing
+     * the rest of the answer (PA-194). The request goes out before the
+     * caller lets go of the reading. The next message waits for the turn to
+     * wind down; the returned promise says when it has.
+     */
+    const stopServerTurn = (sessionId: string): Promise<void> => {
+        const ended = stopChatTurn(sessionId).then((stopped) => (
+            stopped ? waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS)) : undefined
+        ));
+        turns.settle(sessionId, ended);
+        return ended;
+    };
+
     const handleStopGeneration = () => {
-        // A joined turn is only left, not stopped: it answers on the server.
-        if (!turns.leave()) return;
+        // A joined turn too: stop means the answer stops, whichever tab
+        // asked. The server keeps what streamed, marked stopped.
+        const running = turns.current();
+        if (!running) return;
+        void stopServerTurn(running.sessionId);
+        turns.leave();
         setLoading(false);
         updateLastAssistantMessage((message) => ({
             ...message,
@@ -1680,7 +1723,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (message.role !== 'user') return;
         const view = turns.view();
 
-        if (turns.leave()) setLoading(false);
+        // Stopped on the server first: still running, the turn would refuse
+        // the edited message (409) and write its rows after the truncate
+        // (PA-194).
+        const running = turns.current();
+        const runningEnded = running ? stopServerTurn(running.sessionId) : null;
+        if (running) {
+            turns.leave();
+            setLoading(false);
+        }
 
         clearAttachments();
         // An attachment that came back with the conversation has a URL but no
@@ -1707,10 +1758,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         // and everything after it there as well, or the next turn would be
         // answered against a history the user has already walked back.
         const sessionId = view.sessionId;
-        if (sessionId && typeof message.seq === 'number') {
-            void truncateChatSession(sessionId, message.seq).catch((error) => {
-                console.warn('Failed to truncate the conversation:', error);
-            });
+        if (sessionId) {
+            turns.settle(sessionId, (async () => {
+                let seq = message.seq;
+                if (seq === undefined) {
+                    // Edited before the turn's `session` event numbered the
+                    // rows: the stopped turn still writes them as it winds
+                    // down, so wait for that and find the message there.
+                    if (runningEnded) await runningEnded;
+                    seq = await fetchUserMessageSeq(sessionId, messageIndex).catch(() => undefined);
+                }
+                if (seq === undefined) return;
+                await truncateChatSession(sessionId, seq).catch((error) => {
+                    console.warn('Failed to truncate the conversation:', error);
+                });
+            })());
         }
         setInput(message.content || '');
         setExpandedDetails((prev) => new Set(Array.from(prev).filter((index) => index < messageIndex)));
@@ -1822,6 +1884,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             ? `${existingAssistantContent}${existingAssistantContent.endsWith('\n') ? '' : '\n'}`
             : '';
 
+        const initialAssistantMsg: Message = { role: 'assistant', content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
+
         if (clearComposer) {
             setInput('');
             clearAttachments();
@@ -1842,13 +1906,45 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 return prev;
             });
         } else {
-            const initialAssistantMsg: Message = { role: 'assistant', content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
             setMessages(prev => [...prev, userMsg, initialAssistantMsg]);
         }
         const turn: ChatTurn = turns.begin(sessionId, { content: nextStreamingContent });
         setLoading(true);
 
+        // The conversation is still answering an earlier message, and the
+        // server wrote nothing of this one: the bubbles go, and the message
+        // goes back into the composer with the reason. It used to read
+        // "failed to connect" and the message was gone (PA-194).
+        const giveBack = () => {
+            if (suppressUserBubble) {
+                updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
+            } else {
+                setMessages((prev) => prev.filter((message) => message !== userMsg && message !== initialAssistantMsg));
+            }
+            if (clearComposer) {
+                setInput((current) => (current.trim() ? `${currentInput}\n${current}` : currentInput));
+                setAttachments((current) => attachmentsBackInComposer(currentAttachments, current));
+                // Sending stopped the polls of transcriptions still running.
+                currentAttachments.forEach((attachment) => {
+                    if (attachment.uploadId && attachment.transcriptState === 'running') {
+                        pollUploadTranscript(attachment.id, attachment.uploadId);
+                    }
+                });
+                showComposerNotice(t('chat.errors.turnInProgress'));
+            }
+            // An operation's follow-up says nothing here: its sender waits for
+            // the turn and tries again.
+        };
+
         try {
+            // A turn this screen stopped, or an edit's truncate, may still be
+            // settling on the server; this message goes after it.
+            if (!(await turns.settled(sessionId, SEND_SETTLE_WAIT_MS))) {
+                if (!turns.isLive(turn)) return;
+                giveBack();
+                return 'refused';
+            }
+            if (!turns.isLive(turn)) return;
             const response = await apiFetch(api.fs('ai/chat'), {
                 method: 'POST',
                 headers: {
@@ -1881,6 +1977,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             // Stopped, edited away or left for another conversation: whoever
             // ended the turn has drawn the bubble already.
             if (!turns.isLive(turn)) return;
+            if (isTurnInProgress(err)) {
+                giveBack();
+                return 'refused';
+            }
             // apiFetch reports an abort as ApiError(kind='canceled'), not as
             // an AbortError: a stop or an edit while the request was still
             // going out read as a failed connection, and the edit wrote that

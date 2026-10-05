@@ -5,7 +5,7 @@
 
 ## PA-194 (high・L) 段 1: サーバーのターンを止める
 
-停止ボタンと生成中の編集は、ブラウザの fetch を止めるだけでサーバーに何も伝えず、サーバーのターンは最後まで走った。その間に同じ会話へ送ると 409 になり、画面は「AI サービスへの接続に失敗しました」と出して送った文を捨てた。規模が L なので方針は [chat-turn-stop-2026-09-30.md](../plan/open/chat-turn-stop-2026-09-30.md) に切り出した。この段はサーバー側。
+停止ボタンと生成中の編集は、ブラウザの fetch を止めるだけでサーバーに何も伝えず、サーバーのターンは最後まで走った。その間に同じ会話へ送ると 409 になり、画面は「AI サービスへの接続に失敗しました」と出して送った文を捨てた。規模が L なので方針は [chat-turn-stop-2026-09-30.md](../plan/done/chat-turn-stop-2026-09-30.md) に切り出した。この段はサーバー側。
 
 | 何を変えたか | どこ |
 | --- | --- |
@@ -113,3 +113,21 @@ handleSend の catch は中断を `AbortError` の名前でしか見分けてい
 
 - vitest: `turnController.test.ts` 6 件 (切り替えの後に届いた結果は、今出ている会話を変えない / A → B → A の A は最初の A と別の画面 / 切り替えで読んでいたターンは中断され、`ended` が決まり、もう描かれない / 遅れて終わった前のターンの `finish` は今のターンを終わらせない / 停止・編集の `leave` / 画面に無い会話のターンは描かれない)、`chatMessages.test.ts` に `updateOperationCard` の 2 件 (位置ではなく operation で見つける / 同じ位置にほかの操作のカードがある会話には触らない)。AIChat の vitest 57 件が通る。eslint・tsc 0 件。
 - 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): 会話 A で「実行」を押し (応答は 2.5 秒後)、待つ間に B を開く。直す前は、B に「実行しました」・`clip.mp4` のカード・A 向けの続きの本文が出て、B の質問を編集すると `sessions/A/truncate` が呼ばれた。直した後は、B は変わらず、続きは `session_id: A`・`hidden_user_message: true` で 1 回送られ、B の編集は `sessions/B/truncate` を呼ぶ。A に留まったときは、カードが「実行しました」になり、ファイルのカードと続きの本文が A に出る。実行を待つ間に A で次の質問を送ったときは、続きはそのターンが終わるまで送られず、終わってから送られて、走っていた返答は「接続に失敗」で上書きされない。
+
+## PA-194 (high・L) 段 2: 画面の側 — 停止と生成中の編集をサーバーに伝え、409 は送った文を入力欄に返す
+
+段 1 でサーバーに停止の API (`POST /ai/chat/stop`) と 409 の JSON (`turn_in_progress`) ができた。画面は停止・生成中の編集で fetch を止めるだけで、409 を「接続に失敗しました」と出して送った文を捨てていた。方針は [chat-turn-stop-2026-09-30.md](../plan/done/chat-turn-stop-2026-09-30.md) (段 2 も済んだので done へ移した)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 停止ボタンは、読み手を離す前に `stopChatTurn` (`POST /ai/chat/stop {session_id}`。204 は止めた、404 は走っていない) を送る。後から入ったターン (ほかのタブが送ったもの) も止める。止めた会話は、ターンが終わるまで (`waitForTurnToEnd`: 会話のストリームを終わりまで読む。204 なら走っていない) ターンコントローラの `settle` に積み、次の送信はそれを最大 15 秒待ってから送る | `components/AIChat/AIChat.tsx` (`stopServerTurn`)、`components/AIChat/chatSessionsApi.ts`、`components/AIChat/turnController.ts` (`settle`・`settled`) |
+| 生成中の編集も、まず止めてから読み手を離し、truncate はその後。サーバーがまだ行の番号を返していなかった (`session` イベントの前の) 編集は、止めたターンが終わるのを待ってから会話を読み直し、同じ位置の質問の番号で truncate する (`fetchUserMessageSeq`)。この truncate も `settle` に積むので、次の送信が truncate より先に届かない | `components/AIChat/AIChat.tsx`、`components/AIChat/chatSessionsApi.ts` |
+| 409 の `turn_in_progress` (と、待っても片付かなかったとき) は接続の失敗と分け (`isTurnInProgress`)、吹き出しを消し、送った文と添付を入力欄に戻し (`attachmentsBackInComposer`。画像は送るときに object URL を捨てたので data URL で出す。文字起こし中の録音は問い合わせを再開する)、「この会話はまだ前の返答を書いています。終わってからもう一度送信してください。」を出す。承認の続きが 409 になったときは、ターンの終わりを待って 1 回だけ送り直す | `components/AIChat/AIChat.tsx`、`components/AIChat/chatAttachments.ts` |
+| 文言 `chat.errors.turnInProgress` (ja・en) | `locales/{ja,en}/translation.json` (PA-315 のコミット 0682be2 に一緒に入った) |
+| 画面を離れる (アンマウント) だけでは止めない。読むのをやめるだけで、ターンはサーバーで続き、戻れば入り直せる | `components/AIChat/AIChat.tsx` |
+
+### 確認
+
+- vitest: `turnController.test.ts` に `settled` の 3 件 (何も無ければすぐ / 停止と truncate の両方を、失敗しても待つ / 片付かなければ時間で諦める)、`chatSessionsApi.test.ts` に 2 件 (409 の `turn_in_progress` だけを見分ける / stop はその会話を送り、404 は「走っていない」)、`chatAttachments.test.ts` に `attachmentsBackInComposer` の 2 件。AIChat の vitest 64 件が通る。eslint・tsc 0 件。
+- 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): (a) 返答の途中で停止 → `POST /ai/chat/stop` (会話 A) が読み手の中断と同じ時点かそれより先に出て、流れた本文は残る。すぐ次を送ると、止めた会話のストリーム (`.../stream`、204) を見てから送り、答えが出る。(b) 送信が 409 `turn_in_progress` のとき、吹き出しは増えず、入力欄に「third question」と添付の `note.txt` が戻り、上の文言が出る。「接続に失敗」は出ない。(c) 生成中に質問を編集 → stop が中断と truncate より先に出て、truncate は `from_seq` 5 (session イベントの番号)、入力欄に質問が戻る。(d) session イベントの前に編集 → post > stop > stream > truncate の順で、truncate は読み直した会話の同じ位置の質問の番号 (9)。(e) 返答の途中で設定のタブへ移る → チャットはアンマウントされ、読むのはやめるが stop は送らない。
+- サーバーと通しては動かしていない (共有の dev でチャットを走らせると会話の行を書くため)。サーバーの停止は段 1 の単体テストで見ている。

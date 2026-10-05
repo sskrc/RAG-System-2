@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { hydrateStoredMessage, hydrateStoredMessages } from '../chatSessionsApi';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../lib/api';
+import {
+    hydrateStoredMessage,
+    hydrateStoredMessages,
+    isTurnInProgress,
+    stopChatTurn,
+} from '../chatSessionsApi';
 import type { StoredMessage } from '../chatSessionsApi';
 
 const row = (overrides: Partial<StoredMessage>): StoredMessage => ({
@@ -106,5 +112,32 @@ describe('hydrateStoredMessages', () => {
             'stopped',
         );
         expect(thread.map((message) => message.content)).toEqual(['hi', 'done']);
+    });
+});
+
+describe('a turn still running (PA-194)', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('tells the server refusing a second turn apart from a failed connection', () => {
+        const refused = new ApiError({ kind: 'client', status: 409, code: 'turn_in_progress', message: 'This conversation is already answering' });
+        expect(isTurnInProgress(refused)).toBe(true);
+        expect(isTurnInProgress(new ApiError({ kind: 'client', status: 409, code: 'conflict', message: 'x' }))).toBe(false);
+        expect(isTurnInProgress(new ApiError({ kind: 'network', message: 'Failed to fetch' }))).toBe(false);
+        expect(isTurnInProgress(new Error('409'))).toBe(false);
+    });
+
+    it('stops the conversation it is given, and reads 404 as nothing to stop', async () => {
+        const fetch = vi.fn()
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response('', { status: 404 }));
+        vi.stubGlobal('fetch', fetch);
+        expect(await stopChatTurn('session-1')).toBe(true);
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toBe('/api/fs/ai/chat/stop');
+        expect(init.method).toBe('POST');
+        expect(JSON.parse(init.body)).toEqual({ session_id: 'session-1' });
+        expect(await stopChatTurn('session-1')).toBe(false);
     });
 });
