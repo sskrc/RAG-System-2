@@ -335,3 +335,24 @@ ai-worker.env はセットアップが書くので、dev に効くのは次の d
 - dev の ai-worker の venv の python で `ai_worker_common` を読み込み (サービスには触れていない)、env 無し → 120、`AI_WORKER_MODEL_IDLE_TIMEOUT=300` → 300、`abc` → 120 になり、バックエンドから設定を受け取った後 (このキーを持たない) も同じ値のままであることを見た。
 - `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK (ai-worker が env で読むようになった名前が、表と ai-worker.env にある)。
 - `cargo clippy --lib --tests` 0 件。`cargo test --lib` は 751 件のうち 1 件 (`api::shares` のソースを走査するテスト) が落ちたが、別の作業中の未コミットの shares.rs によるもので、この変更 (定数を 1 つ消しただけ) とは関係ない。
+
+## PA-168 (medium): 本番の再セットアップは /opt/rag-system を丸ごと消してから展開したので、フロントのビルドの skip と ai-worker の venv の印が一度も効かず、その間フロントは 404、サービスは実体を失った
+
+`unpack_repo` は `rm -rf /opt/rag-system` のあと tar を展開した。cargo の target・ai-worker の venv とその印・フロントの dist はどれも木の中にあったので、毎回消えて、毎回フルビルドになった。消してから作り直すまでの間、Caddy の配信先 (dist) とユニットの実行ファイル (target/release/…) は無かった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ビルドの成果物と状態を木の外 (`/var/lib/rag-system`) に置く: cargo は `CARGO_TARGET_DIR=/var/lib/rag-system/backend-target` (AI ノードの whisper_service も)、ai-worker の venv は `/var/lib/rag-system/ai-worker-venv` で印も同じ所、AI サービスの作業ディレクトリは `/var/lib/rag-system/ai-worker-runtime` (dev と同じ形)。本番のユニットの ExecStart はそれらを指す | `async-setup.sh` (コンテナ側 `build_backend`・`install_ai_worker`・`write_systemd_services`) |
+| フロントは、vite の出力を `/var/lib/rag-system/frontend/bundle` に保ち (印が合えば作り直さない)、そこに public/ を合わせた新しい site ディレクトリを作ってから、Caddy の root の `current` を 1 回の rename で付け替える (public/ は木からハードリンク)。古い site は消す。バックエンドの /share のページは木の `apps/frontend-web/dist/index.html` を読むので、木の dist は `current` へのリンクにする | 同上 (`build_frontend`・`write_caddyfile`) |
+| 展開は `/opt/rag-system.unpack` にしてから入れ替える。native-stack (約 9GB) は、アーカイブの native-stack.manifest.json が今の木と同じなら展開せず、今の木から移す (入れ替えにディスクが 2 倍要らない。印が変わったときだけ展開し直す)。/opt/rag-system がまだマウントポイント (dev のソースのマウント) なら止める (入れ替えるとホストのリポジトリを消すことになる) | 同上 (`unpack_repo`) |
+
+この変更の後の最初のセットアップでは、置き場所が変わるので、cargo のフルビルド・venv の入れ直し・フロントのビルドが 1 回ずつ走る (古い木の中の target・.venv・dist は、木の入れ替えと一緒に消える)。dev はビルドを /var/lib/rag-system/dev の下で別にしているので、dev に効くのは展開の入れ替えとマウントポイントの確認だけ。
+
+### 確認
+
+コンテナ側のスクリプトを、/opt/rag-system・/var/lib/rag-system・/etc・/root を一時ディレクトリに向けた写しで読み込んで回した。
+
+- `unpack_repo`: 初回は全部を展開する。native-stack の manifest が同じアーカイブでは、native-stack を展開せずに今の木から移し (同じ inode)、ほかのソースは新しくなる。manifest が変わると native-stack も展開し直す。どの回も `/opt/rag-system.unpack`・`.previous` は残らない。
+- `build_frontend` (pnpm は dist を作るだけの偽物): 初回はビルドして bundle・site・`current`・木の dist のリンクを作る。木を入れ替えて同じソースならビルドせず (「up to date; skipping」)、新しい site に付け替える。ソースを変えるとビルドし直す。同じ木での 2 回目 (dist がリンク) もリンクの先を消さない。site は常に 1 つで、public/ のファイルは木とハードリンク。
+- 生成した本番の Caddyfile の root が `/var/lib/rag-system/frontend/current` になり、caddy 2.11.4 で Valid。
+- `write_systemd_services` (本番) が書いたユニット 7 つを、参照する実行ファイルを偽物で置いた一時ディレクトリで `systemd-analyze verify` (ホストの systemd 255): 指摘なし。ExecStart は `/var/lib/rag-system/backend-target/release/…` と `/var/lib/rag-system/ai-worker-venv/bin/python`、AI サービスの作業ディレクトリは `/var/lib/rag-system/ai-worker-runtime`。`bash -n` (ホスト側とコンテナ側)。本物のセットアップでのビルド・入れ替えは通していない。

@@ -1988,19 +1988,55 @@ install_frontend_toolchain() {
   fi
 }
 
+# Build outputs and state live outside the source tree (PA-168): the tree is
+# replaced on every setup, and with it the cargo target, the ai-worker venv and
+# the frontend build used to go, so every setup rebuilt everything while the
+# services and the site had nothing to run from.
+RAG_STATE_DIR=/var/lib/rag-system
+BACKEND_TARGET_DIR=$RAG_STATE_DIR/backend-target
+AI_WORKER_VENV=$RAG_STATE_DIR/ai-worker-venv
+AI_WORKER_RUNTIME_DIR=$RAG_STATE_DIR/ai-worker-runtime
+FRONTEND_STATE_DIR=$RAG_STATE_DIR/frontend
+
 wait_for_repo_archive() {
   while [[ ! -s /root/rag-system.tar.gz ]]; do
     sleep 1
   done
 }
 
+# Unpack into a staging tree and swap it in (PA-168). Running services keep the
+# old tree's files open until they restart, and their binaries, venv and the
+# published frontend are outside the tree, so nothing they use disappears.
 unpack_repo() {
   log "Waiting for repository archive"
   wait_for_repo_archive
-  log "Unpacking application into /opt/rag-system"
-  rm -rf /opt/rag-system
-  mkdir -p /opt/rag-system /var/lib/rag-system/files "$FS_MOUNT_POINT" /etc/rag-system
-  tar -xzf /root/rag-system.tar.gz -C /opt/rag-system
+  mkdir -p /var/lib/rag-system/files "$FS_MOUNT_POINT" /etc/rag-system
+  # A dev setup removes its host source mount before this point; swapping a
+  # tree that is still the host's repository would delete the repository.
+  if mountpoint -q /opt/rag-system; then
+    die "/opt/rag-system is a mount point (the dev source mount?); not replacing it"
+  fi
+  local archive=/root/rag-system.tar.gz staging=/opt/rag-system.unpack previous=/opt/rag-system.previous
+  rm -rf "$staging" "$previous"
+  mkdir -p "$staging"
+  # native-stack (about 9 GB) is unpacked again only when its manifest
+  # changed; otherwise the current copy moves into the new tree, so the swap
+  # does not need the disk twice.
+  if [[ -d /opt/rag-system/native-stack ]] &&
+    tar -xzf "$archive" -C "$staging" ./native-stack.manifest.json 2>/dev/null &&
+    cmp -s "$staging/native-stack.manifest.json" /opt/rag-system/native-stack.manifest.json; then
+    log "Unpacking application into $staging (native-stack unchanged, kept)"
+    tar -xzf "$archive" -C "$staging" --exclude=./native-stack
+    mv /opt/rag-system/native-stack "$staging/native-stack"
+  else
+    log "Unpacking application into $staging"
+    tar -xzf "$archive" -C "$staging"
+  fi
+  if [[ -e /opt/rag-system ]]; then
+    mv /opt/rag-system "$previous"
+  fi
+  mv "$staging" /opt/rag-system
+  rm -rf "$previous"
 }
 
 prepare_data_dirs() {
@@ -2429,7 +2465,7 @@ build_backend() {
     # shellcheck disable=SC1091
     source "$HOME/.cargo/env"
     cd /opt/rag-system/apps/backend-rs
-    cargo build --release --bin whisper_service
+    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bin whisper_service
     return 0
   fi
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
@@ -2442,7 +2478,7 @@ build_backend() {
   # shellcheck disable=SC1091
   source "$HOME/.cargo/env"
   cd /opt/rag-system/apps/backend-rs
-  cargo build --release --bins
+  CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bins
 }
 
 build_frontend() {
@@ -2465,19 +2501,43 @@ build_frontend() {
   build_hash="$(find src preview-runtime index.html vite.config.ts package.json pnpm-lock.yaml tsconfig*.json \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
   build_marker=/var/lib/rag-system/frontend-build.sha256
-  if [[ -f dist/index.html && -n "$build_hash" && "$build_hash" == "$(cat "$build_marker" 2>/dev/null || true)" ]]; then
+  # The bundle is kept outside the source tree (PA-168), so an unchanged
+  # frontend is not rebuilt after the tree is replaced.
+  local bundle="$FRONTEND_STATE_DIR/bundle"
+  mkdir -p "$FRONTEND_STATE_DIR"
+  if [[ -f "$bundle/index.html" && -n "$build_hash" && "$build_hash" == "$(cat "$build_marker" 2>/dev/null || true)" ]]; then
     log "Frontend build is up to date; skipping pnpm install/build"
   else
+    # dist may be the link to the published site left by an earlier run on
+    # this tree; vite must not empty that.
+    [[ -L dist ]] && rm -f dist
     pnpm install --frozen-lockfile
     pnpm build
+    rm -rf "$bundle.new" "$bundle.old"
+    cp -a dist "$bundle.new"
+    [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
+    mv "$bundle.new" "$bundle"
+    rm -rf "$bundle.old"
     printf '%s\n' "$build_hash" >"$build_marker"
   fi
-  # vite.config.ts sets copyPublicDir=false; expose public/ through dist/ with
-  # hard links (instant, no second copy on disk). Falls back to a copy when the
-  # two live on different filesystems.
+  # Publish the bundle plus public/ (vite.config.ts sets copyPublicDir=false)
+  # as a new site directory, then point "current" (Caddy's root) at it in one
+  # rename, so the site never disappears while it is replaced. public/ is
+  # hard-linked from the tree (instant, no second copy on disk); a copy when
+  # the two live on different filesystems.
+  local site
+  site="$(mktemp -d "$FRONTEND_STATE_DIR/site.XXXXXX")"
+  chmod 0755 "$site"
+  cp -al "$bundle/." "$site/" 2>/dev/null || cp -a "$bundle/." "$site/"
   if [[ -d public ]]; then
-    cp -al public/. dist/ 2>/dev/null || cp -a public/. dist/
+    cp -al public/. "$site/" 2>/dev/null || cp -a public/. "$site/"
   fi
+  ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new"
+  mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"
+  find "$FRONTEND_STATE_DIR" -mindepth 1 -maxdepth 1 -name 'site.*' ! -path "$site" -exec rm -rf {} +
+  # The backend reads index.html for its /share pages from the tree.
+  rm -rf dist
+  ln -s "$FRONTEND_STATE_DIR/current" dist
 }
 
 install_ai_worker() {
@@ -2492,6 +2552,7 @@ install_ai_worker() {
   fi
   log "Installing native AI Worker Python environment"
   cd /opt/rag-system/apps/ai-worker
+  local venv="$AI_WORKER_VENV"
   # Rebuild the venv from scratch when the requirements change: pip treats an
   # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
   # unpinned requirement, so an in-place install would keep a stale build
@@ -2505,16 +2566,18 @@ install_ai_worker() {
     /opt/rag-system/apps/ai-worker/requirements-torch-cpu.txt \
     /opt/rag-system/apps/ai-worker/requirements-torch-cu126.txt \
     | sha256sum | awk '{print $1}')"
-  marker=/opt/rag-system/apps/ai-worker/.venv-requirements.sha256
-  if [[ -x .venv/bin/python && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
+  # The venv and its marker are outside the source tree (PA-168), so a new
+  # tree with the same requirements keeps the venv.
+  marker=$RAG_STATE_DIR/ai-worker-requirements.sha256
+  if [[ -x "$venv/bin/python" && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
     log "AI Worker venv is up to date; skipping reinstall"
     return
   fi
-  rm -rf .venv
-  python3 -m venv .venv
-  .venv/bin/python -m pip install --upgrade pip wheel setuptools
-  .venv/bin/python /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
-    --python .venv/bin/python \
+  rm -rf "$venv"
+  python3 -m venv "$venv"
+  "$venv/bin/python" -m pip install --upgrade pip wheel setuptools
+  "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+    --python "$venv/bin/python" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
   printf '%s\n' "$req_hash" >"$marker"
 }
@@ -3483,7 +3546,7 @@ EOF
 $(cat <<EOF
 
     handle {
-        root * /opt/rag-system/apps/frontend-web/dist
+        root * ${FRONTEND_STATE_DIR}/current
         try_files {path} /index.html
         file_server
     }
@@ -3576,17 +3639,18 @@ write_systemd_services() {
     rag_index_exec="/var/lib/rag-system/dev/backend-target/release/rag_index_worker"
     whisper_service_exec="/var/lib/rag-system/dev/backend-target/release/whisper_service"
   else
-    backend_exec="/opt/rag-system/apps/backend-rs/target/release/fs"
-    ai_workdir="/opt/rag-system/apps/ai-worker"
-    ai_exec="/opt/rag-system/apps/ai-worker/.venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
+    backend_exec="$BACKEND_TARGET_DIR/release/fs"
+    ai_workdir="$AI_WORKER_RUNTIME_DIR"
+    ai_exec="$AI_WORKER_VENV/bin/python /opt/rag-system/apps/ai-worker/main.py"
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
-    rag_index_exec="/opt/rag-system/apps/backend-rs/target/release/rag_index_worker"
-    whisper_service_exec="/opt/rag-system/apps/backend-rs/target/release/whisper_service"
+    rag_index_exec="$BACKEND_TARGET_DIR/release/rag_index_worker"
+    whisper_service_exec="$BACKEND_TARGET_DIR/release/whisper_service"
+    mkdir -p "$AI_WORKER_RUNTIME_DIR"
   fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     llama_embedding_exec="/var/lib/rag-system/dev/backend-target/release/llama-native-launcher"
   else
-    llama_embedding_exec="/opt/rag-system/apps/backend-rs/target/release/llama-native-launcher"
+    llama_embedding_exec="$BACKEND_TARGET_DIR/release/llama-native-launcher"
   fi
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノード: バックエンド系ユニットは書かない (残骸があれば止める)
