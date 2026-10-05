@@ -508,3 +508,17 @@ perceiveBonds の空間ハッシュが O(n) なのは原子が散らばってい
 
 - vitest `molecule/__tests__/limits.test.ts` に 2 件: 60 000 原子がすべて同じ座標の PDB で、結合推定が 2 秒未満で打ち切られて `capped` になる (直す前は約 18 億回の比較) / 30 × 30 × 30 の格子 (1.5 Å 間隔) は打ち切られず、結合は 78 300 本。既存の `molecule.test.ts` の 6 万原子の格子の検査も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-228 (medium): Vensim のシミュレーションが式の大きさを数えず、20 KB の .mdl でメインスレッドが数分止まる
+
+runSim の打ち切りは `nsteps * n > 3e7 || nsteps > 2e6` (n は変数の数) だけで、各ステップで評価する式の大きさは数えなかった。変数を少なくして 1 本の式を大きくすれば、仕事はいくらでも増えた。しかもスライダーを動かすたびに走り直す。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ステップのループに経過時間の見張りを入れた。16 ステップごとに時計を読み、2 秒 (`SIM_TIME_BUDGET_MS`、引数で変えられる) を過ぎたらそこで止める。そこまでの結果は残し (グラフと表はその範囲を出す)、エラーに「simulation stopped after 2 s at t = … (of …) … increase TIME STEP」を出す | `Viewers/Specialized/vensim/mdlSim.ts` |
+
+### 確認
+
+- vitest `vensim/__tests__/mdlSim.test.ts` 2 件: 小さなモデルは最後まで走って 11 行・エラー無し / 変数 4 つで 100 万ステップ、流量が 3000 項の和のモデルを RK4・予算 200 ms で走らせると 2 秒未満で返り、「stopped after」とそこまでの行が残る。予算 200 ms で 544 行だったので、見張りが無ければ RK4 で約 6 分かかる。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、同じ形の 39 KB の .mdl を開くと約 2 秒で「simulation stopped after 2 s at t = 24975 (of 1000000)…」が出て、ページは応答した。小さなモデルは 11 行で 0.4 ms。
+- eslint・tsc (該当ファイル) 0 件。

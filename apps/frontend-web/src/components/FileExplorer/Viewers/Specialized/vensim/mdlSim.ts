@@ -388,9 +388,23 @@ function ctlValue(sim: CompiledSim, over: Map<string, number>, c: Ctx, key: stri
 
 export interface RunOutcome { results: SimResults | null; error: string | null }
 
-export function runSim(sim: CompiledSim, over: Map<string, number>, method: IntegrationMethod): RunOutcome {
+/**
+ * Wall-clock budget for one run. The step ceiling below counts steps x
+ * variables but not the size of the equations each step evaluates, so a few
+ * variables with one huge expression passed it and a 20 KB model held the
+ * main thread for minutes - and runs again on every slider move (PA-228).
+ */
+export const SIM_TIME_BUDGET_MS = 2000;
+/** Steps between clock reads; one read per step would cost small models more than their equations. */
+const WATCH_EVERY = 16;
+
+export function runSim(
+    sim: CompiledSim, over: Map<string, number>, method: IntegrationMethod,
+    timeBudgetMs: number = SIM_TIME_BUDGET_MS,
+): RunOutcome {
     if (sim.errors.length) return { results: null, error: null };
     const t0s = performance.now();
+    const deadline = t0s + timeBudgetMs;
     const n = sim.n;
     const v = new Float64Array(n);
     const c: Ctx = { v, t: 0, dt: 1, t0: 0 };
@@ -422,7 +436,11 @@ export function runSim(sim: CompiledSim, over: Map<string, number>, method: Inte
     const rk = method === 'rk4';
     const k1 = new Float64Array(rk ? ns : 0), k2 = new Float64Array(rk ? ns : 0), k3 = new Float64Array(rk ? ns : 0), k4 = new Float64Array(rk ? ns : 0), v0 = new Float64Array(rk ? ns : 0);
     let bad = -1;
+    let stoppedAt = -1;
     for (let i = 1; i <= nsteps; i++) {
+        // Stop with what has been computed so far; the graphs show the part
+        // that ran and the error says where it stopped.
+        if (i % WATCH_EVERY === 0 && performance.now() > deadline) { stoppedAt = i - 1; break; }
         if (!rk) {
             for (let j = 0; j < ns; j++) rates[j] = stocks[j].fRate!(c);
             for (let j = 0; j < ns; j++) v[stocks[j].idx] += rates[j] * dt;
@@ -445,7 +463,9 @@ export function runSim(sim: CompiledSim, over: Map<string, number>, method: Inte
         if (bad < 0) { for (let j = 0; j < ns; j++) if (!Number.isFinite(v[stocks[j].idx])) { bad = i; break; } }
     }
     const results: SimResults = { n, nsave: row, data, times, t0, tf, dt, sp, ms: performance.now() - t0s, badStep: bad };
-    const error = bad >= 0 ? `values diverged (NaN / ∞) at t = ${t0 + bad * dt}; reduce TIME STEP or check divisions by zero` : null;
+    const error = bad >= 0 ? `values diverged (NaN / ∞) at t = ${t0 + bad * dt}; reduce TIME STEP or check divisions by zero`
+        : stoppedAt >= 0 ? `simulation stopped after ${(timeBudgetMs / 1000).toLocaleString()} s at t = ${t0 + stoppedAt * dt} (of ${tf}); the equations are too heavy for this many steps - increase TIME STEP`
+            : null;
     return { results, error };
 }
 
