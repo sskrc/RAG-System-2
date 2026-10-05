@@ -572,7 +572,8 @@ impl GoogleDriveBackend {
             sanitize_filename(drive_id),
             uuid::Uuid::new_v4()
         ));
-        if let Err(error) = self.client.download_file(drive_id, &temp) {
+        let size = file.size.as_deref().and_then(|size| size.parse().ok());
+        if let Err(error) = self.client.download_file(drive_id, &temp, size) {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
@@ -1050,6 +1051,39 @@ impl StorageBackend for GoogleDriveBackend {
     }
 }
 
+/// Budget for a metadata round trip (lookups, listings, renames). A Drive
+/// that has not answered by then is better reported than waited on.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
+/// Content transfers get this much plus one second per
+/// `TRANSFER_MIN_BYTES_PER_SECOND`, so a large file is not cut off at a
+/// metadata-sized budget.
+const TRANSFER_TIMEOUT_FLOOR: Duration = Duration::from_secs(120);
+const TRANSFER_MIN_BYTES_PER_SECOND: u64 = 1024 * 1024;
+
+fn transfer_timeout(bytes: u64) -> Duration {
+    TRANSFER_TIMEOUT_FLOOR + Duration::from_secs(bytes / TRANSFER_MIN_BYTES_PER_SECOND)
+}
+
+/// Runs a Drive round trip without holding up the async runtime.
+///
+/// The client is blocking (the StorageBackend trait is synchronous), and the
+/// trait is reached from async handlers through `state.metadata` — any of the
+/// handlers' store calls may land on a gdrive inode. On the multi-threaded
+/// runtime, `block_in_place` first hands this worker's other tasks to another
+/// thread, so a slow Drive holds up the one request that waits for it rather
+/// than a worker of the whole runtime (remaining.md W-4). Elsewhere (FUSE
+/// threads, `spawn_blocking`, a current-thread runtime in tests) the call just
+/// runs: there is no runtime worker to free, and `block_in_place` panics on a
+/// current-thread runtime.
+fn off_runtime<T>(round_trip: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(round_trip)
+        }
+        _ => round_trip(),
+    }
+}
+
 impl GoogleDriveClient {
     fn new(
         client_id: String,
@@ -1063,11 +1097,12 @@ impl GoogleDriveClient {
             http: Client::builder()
                 // This is a blocking client behind the synchronous
                 // StorageBackend trait, so every call occupies its caller's
-                // thread. Bound the connect phase too, so an unreachable
-                // endpoint fails fast instead of holding the thread for the
-                // full request budget.
+                // thread (see `off_runtime`). Bound the connect phase too, so
+                // an unreachable endpoint fails fast instead of holding the
+                // thread for the full request budget. Content transfers set
+                // their own, size-based budget (`transfer_timeout`).
                 .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(120))
+                .timeout(METADATA_TIMEOUT)
                 .build()?,
             client_id,
             client_secret,
@@ -1078,36 +1113,38 @@ impl GoogleDriveClient {
     }
 
     fn access_token(&self) -> Result<String, BoxError> {
-        {
-            let token = self.token.lock();
-            if let Some(cached) = token.as_ref() {
-                if cached.expires_at > Instant::now() + Duration::from_secs(60) {
-                    return Ok(cached.access_token.clone());
+        off_runtime(|| {
+            {
+                let token = self.token.lock();
+                if let Some(cached) = token.as_ref() {
+                    if cached.expires_at > Instant::now() + Duration::from_secs(60) {
+                        return Ok(cached.access_token.clone());
+                    }
                 }
             }
-        }
 
-        let resp = self
-            .http
-            .post(&self.endpoints.token)
-            .form(&[
-                ("client_id", self.client_id.as_str()),
-                ("client_secret", self.client_secret.as_str()),
-                ("refresh_token", self.refresh_token.as_str()),
-                ("grant_type", "refresh_token"),
-            ])
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google OAuth token refresh failed: {}", resp.status()).into());
-        }
-        let token_resp: TokenResponse = resp.json()?;
-        let expires_in = token_resp.expires_in.unwrap_or(3600);
-        let cached = CachedToken {
-            access_token: token_resp.access_token.clone(),
-            expires_at: Instant::now() + Duration::from_secs(expires_in),
-        };
-        *self.token.lock() = Some(cached);
-        Ok(token_resp.access_token)
+            let resp = self
+                .http
+                .post(&self.endpoints.token)
+                .form(&[
+                    ("client_id", self.client_id.as_str()),
+                    ("client_secret", self.client_secret.as_str()),
+                    ("refresh_token", self.refresh_token.as_str()),
+                    ("grant_type", "refresh_token"),
+                ])
+                .send()?;
+            if !resp.status().is_success() {
+                return Err(format!("Google OAuth token refresh failed: {}", resp.status()).into());
+            }
+            let token_resp: TokenResponse = resp.json()?;
+            let expires_in = token_resp.expires_in.unwrap_or(3600);
+            let cached = CachedToken {
+                access_token: token_resp.access_token.clone(),
+                expires_at: Instant::now() + Duration::from_secs(expires_in),
+            };
+            *self.token.lock() = Some(cached);
+            Ok(token_resp.access_token)
+        })
     }
 
     fn supports_all_drives_params(&self) -> Vec<(&'static str, String)> {
@@ -1127,88 +1164,94 @@ impl GoogleDriveClient {
     }
 
     fn get_file(&self, file_id: &str) -> Result<DriveFile, BoxError> {
-        let url = format!("{}/files/{}", self.endpoints.api, file_id);
-        let mut params = self.supports_all_drives_params();
-        params.push((
-            "fields",
-            DRIVE_FILE_FIELDS.to_string(),
-        ));
-        let resp = self
-            .http
-            .get(url)
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive files.get failed: {}", resp.status()).into());
-        }
-        Ok(resp.json()?)
-    }
-
-    fn list_children(&self, parent_id: &str) -> Result<Vec<DriveFile>, BoxError> {
-        let mut all = Vec::new();
-        let mut page_token: Option<String> = None;
-
-        loop {
-            let mut params = self.list_params();
-            params.push(("pageSize", "1000".to_string()));
+        off_runtime(|| {
+            let url = format!("{}/files/{}", self.endpoints.api, file_id);
+            let mut params = self.supports_all_drives_params();
             params.push((
                 "fields",
-                format!("nextPageToken,files({DRIVE_FILE_FIELDS})"),
+                DRIVE_FILE_FIELDS.to_string(),
             ));
-            params.push((
-                "q",
-                format!(
-                    "'{}' in parents and trashed = false",
-                    escape_drive_query(parent_id)
-                ),
-            ));
-            if let Some(token) = &page_token {
-                params.push(("pageToken", token.clone()));
-            }
-
             let resp = self
                 .http
-                .get(format!("{}/files", self.endpoints.api))
+                .get(url)
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .send()?;
             if !resp.status().is_success() {
-                return Err(format!("Google Drive files.list failed: {}", resp.status()).into());
+                return Err(format!("Google Drive files.get failed: {}", resp.status()).into());
             }
-            let page: ListFilesResponse = resp.json()?;
-            all.extend(page.files);
-            page_token = page.next_page_token;
-            if page_token.is_none() {
-                break;
-            }
-        }
+            Ok(resp.json()?)
+        })
+    }
 
-        Ok(all)
+    fn list_children(&self, parent_id: &str) -> Result<Vec<DriveFile>, BoxError> {
+        off_runtime(|| {
+            let mut all = Vec::new();
+            let mut page_token: Option<String> = None;
+
+            loop {
+                let mut params = self.list_params();
+                params.push(("pageSize", "1000".to_string()));
+                params.push((
+                    "fields",
+                    format!("nextPageToken,files({DRIVE_FILE_FIELDS})"),
+                ));
+                params.push((
+                    "q",
+                    format!(
+                        "'{}' in parents and trashed = false",
+                        escape_drive_query(parent_id)
+                    ),
+                ));
+                if let Some(token) = &page_token {
+                    params.push(("pageToken", token.clone()));
+                }
+
+                let resp = self
+                    .http
+                    .get(format!("{}/files", self.endpoints.api))
+                    .bearer_auth(self.access_token()?)
+                    .query(&params)
+                    .send()?;
+                if !resp.status().is_success() {
+                    return Err(format!("Google Drive files.list failed: {}", resp.status()).into());
+                }
+                let page: ListFilesResponse = resp.json()?;
+                all.extend(page.files);
+                page_token = page.next_page_token;
+                if page_token.is_none() {
+                    break;
+                }
+            }
+
+            Ok(all)
+        })
     }
 
     fn create_folder(&self, name: &str, parent_id: &str) -> Result<DriveFile, BoxError> {
-        let metadata = json!({
-            "name": name,
-            "mimeType": GOOGLE_FOLDER_MIME,
-            "parents": [parent_id],
-        });
-        let mut params = self.supports_all_drives_params();
-        params.push((
-            "fields",
-            DRIVE_FILE_FIELDS.to_string(),
-        ));
-        let resp = self
-            .http
-            .post(format!("{}/files", self.endpoints.api))
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .json(&metadata)
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive folder create failed: {}", resp.status()).into());
-        }
-        Ok(resp.json()?)
+        off_runtime(|| {
+            let metadata = json!({
+                "name": name,
+                "mimeType": GOOGLE_FOLDER_MIME,
+                "parents": [parent_id],
+            });
+            let mut params = self.supports_all_drives_params();
+            params.push((
+                "fields",
+                DRIVE_FILE_FIELDS.to_string(),
+            ));
+            let resp = self
+                .http
+                .post(format!("{}/files", self.endpoints.api))
+                .bearer_auth(self.access_token()?)
+                .query(&params)
+                .json(&metadata)
+                .send()?;
+            if !resp.status().is_success() {
+                return Err(format!("Google Drive folder create failed: {}", resp.status()).into());
+            }
+            Ok(resp.json()?)
+        })
     }
 
     fn create_empty_file(&self, name: &str, parent_id: &str) -> Result<DriveFile, BoxError> {
@@ -1235,42 +1278,44 @@ impl GoogleDriveClient {
         parent_id: &str,
         data: &[u8],
     ) -> Result<DriveFile, BoxError> {
-        let boundary = format!("rag-system-{}", uuid::Uuid::new_v4());
-        let metadata = json!({
-            "name": name,
-            "parents": [parent_id],
-        })
-        .to_string();
-        let mut body = Vec::new();
-        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
-        body.extend_from_slice(b"Content-Type: application/json; charset=UTF-8\r\n\r\n");
-        body.extend_from_slice(metadata.as_bytes());
-        body.extend_from_slice(format!("\r\n--{}\r\n", boundary).as_bytes());
-        body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
-        body.extend_from_slice(data);
-        body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+        off_runtime(|| {
+            let boundary = format!("rag-system-{}", uuid::Uuid::new_v4());
+            let metadata = json!({
+                "name": name,
+                "parents": [parent_id],
+            })
+            .to_string();
+            let mut body = Vec::new();
+            body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+            body.extend_from_slice(b"Content-Type: application/json; charset=UTF-8\r\n\r\n");
+            body.extend_from_slice(metadata.as_bytes());
+            body.extend_from_slice(format!("\r\n--{}\r\n", boundary).as_bytes());
+            body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+            body.extend_from_slice(data);
+            body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
 
-        let mut params = self.supports_all_drives_params();
-        params.push(("uploadType", "multipart".to_string()));
-        params.push((
-            "fields",
-            DRIVE_FILE_FIELDS.to_string(),
-        ));
-        let resp = self
-            .http
-            .post(format!("{}/files", self.endpoints.upload))
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                format!("multipart/related; boundary={}", boundary),
-            )
-            .body(body)
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive file create failed: {}", resp.status()).into());
-        }
-        Ok(resp.json()?)
+            let mut params = self.supports_all_drives_params();
+            params.push(("uploadType", "multipart".to_string()));
+            params.push((
+                "fields",
+                DRIVE_FILE_FIELDS.to_string(),
+            ));
+            let resp = self
+                .http
+                .post(format!("{}/files", self.endpoints.upload))
+                .bearer_auth(self.access_token()?)
+                .query(&params)
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    format!("multipart/related; boundary={}", boundary),
+                )
+                .body(body)
+                .send()?;
+            if !resp.status().is_success() {
+                return Err(format!("Google Drive file create failed: {}", resp.status()).into());
+            }
+            Ok(resp.json()?)
+        })
     }
 
     fn update_metadata(
@@ -1279,57 +1324,69 @@ impl GoogleDriveClient {
         name: &str,
         parent_id: Option<&str>,
     ) -> Result<DriveFile, BoxError> {
-        let current = self.get_file(file_id)?;
-        let mut params = self.supports_all_drives_params();
-        params.push((
-            "fields",
-            DRIVE_FILE_FIELDS.to_string(),
-        ));
-        if let Some(parent_id) = parent_id {
-            let current_parents = current.parents.unwrap_or_default();
-            if !current_parents.iter().any(|p| p == parent_id) {
-                params.push(("addParents", parent_id.to_string()));
-                if !current_parents.is_empty() {
-                    params.push(("removeParents", current_parents.join(",")));
+        off_runtime(|| {
+            let current = self.get_file(file_id)?;
+            let mut params = self.supports_all_drives_params();
+            params.push((
+                "fields",
+                DRIVE_FILE_FIELDS.to_string(),
+            ));
+            if let Some(parent_id) = parent_id {
+                let current_parents = current.parents.unwrap_or_default();
+                if !current_parents.iter().any(|p| p == parent_id) {
+                    params.push(("addParents", parent_id.to_string()));
+                    if !current_parents.is_empty() {
+                        params.push(("removeParents", current_parents.join(",")));
+                    }
                 }
             }
-        }
 
-        let metadata = json!({ "name": name });
-        let resp = self
-            .http
-            .patch(format!("{}/files/{}", self.endpoints.api, file_id))
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .json(&metadata)
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive metadata update failed: {}", resp.status()).into());
-        }
-        Ok(resp.json()?)
+            let metadata = json!({ "name": name });
+            let resp = self
+                .http
+                .patch(format!("{}/files/{}", self.endpoints.api, file_id))
+                .bearer_auth(self.access_token()?)
+                .query(&params)
+                .json(&metadata)
+                .send()?;
+            if !resp.status().is_success() {
+                return Err(format!("Google Drive metadata update failed: {}", resp.status()).into());
+            }
+            Ok(resp.json()?)
+        })
     }
 
-    fn download_file(&self, file_id: &str, target: &PathBuf) -> Result<(), BoxError> {
-        let mut params = self.supports_all_drives_params();
-        params.push(("alt", "media".to_string()));
-        let mut resp = self
-            .http
-            .get(format!("{}/files/{}", self.endpoints.api, file_id))
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .send()?;
-        if resp.status() == StatusCode::BAD_REQUEST {
-            return Err("Google Workspace-native files must be exported before download".into());
-        }
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive download failed: {}", resp.status()).into());
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut out = fs::File::create(target)?;
-        std::io::copy(&mut resp, &mut out)?;
-        Ok(())
+    /// `size` is Drive's size of the content, when known; it sets how long
+    /// the transfer may take.
+    fn download_file(
+        &self,
+        file_id: &str,
+        target: &PathBuf,
+        size: Option<u64>,
+    ) -> Result<(), BoxError> {
+        off_runtime(|| {
+            let mut params = self.supports_all_drives_params();
+            params.push(("alt", "media".to_string()));
+            let mut resp = self
+                .http
+                .get(format!("{}/files/{}", self.endpoints.api, file_id))
+                .bearer_auth(self.access_token()?)
+                .query(&params)
+                .timeout(transfer_timeout(size.unwrap_or(0)))
+                .send()?;
+            if resp.status() == StatusCode::BAD_REQUEST {
+                return Err("Google Workspace-native files must be exported before download".into());
+            }
+            if !resp.status().is_success() {
+                return Err(format!("Google Drive download failed: {}", resp.status()).into());
+            }
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out = fs::File::create(target)?;
+            std::io::copy(&mut resp, &mut out)?;
+            Ok(())
+        })
     }
 
     fn upload_media_from_path(&self, file_id: &str, path: &Path) -> Result<DriveFile, BoxError> {
@@ -1339,61 +1396,68 @@ impl GoogleDriveClient {
     /// Replaces the content of `file_id` with all of `file`, and returns
     /// Drive's metadata of the new content.
     fn upload_media_from_file(&self, file_id: &str, file: &fs::File) -> Result<DriveFile, BoxError> {
-        let size = file.metadata()?.len();
-        let body = ReadFromStart {
-            file: file.try_clone()?,
-            position: 0,
-        };
-        let mut params = self.supports_all_drives_params();
-        params.push(("uploadType", "media".to_string()));
-        params.push(("fields", DRIVE_FILE_FIELDS.to_string()));
-        let resp = self
-            .http
-            .patch(format!("{}/files/{}", self.endpoints.upload, file_id))
-            .bearer_auth(self.access_token()?)
-            .query(&params)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .header(reqwest::header::CONTENT_LENGTH, size)
-            .body(reqwest::blocking::Body::sized(body, size))
-            .send()?;
-        if !resp.status().is_success() {
-            return Err(format!("Google Drive media upload failed: {}", resp.status()).into());
-        }
-        Ok(resp.json()?)
+        off_runtime(|| {
+            let size = file.metadata()?.len();
+            let body = ReadFromStart {
+                file: file.try_clone()?,
+                position: 0,
+            };
+            let mut params = self.supports_all_drives_params();
+            params.push(("uploadType", "media".to_string()));
+            params.push(("fields", DRIVE_FILE_FIELDS.to_string()));
+            let resp = self
+                .http
+                .patch(format!("{}/files/{}", self.endpoints.upload, file_id))
+                .bearer_auth(self.access_token()?)
+                .query(&params)
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .header(reqwest::header::CONTENT_LENGTH, size)
+                .timeout(transfer_timeout(size))
+                .body(reqwest::blocking::Body::sized(body, size))
+                .send()?;
+            if !resp.status().is_success() {
+                return Err(format!("Google Drive media upload failed: {}", resp.status()).into());
+            }
+            Ok(resp.json()?)
+        })
     }
 
     fn delete_file(&self, file_id: &str) -> Result<(), BoxError> {
-        let resp = self
-            .http
-            .delete(format!("{}/files/{}", self.endpoints.api, file_id))
-            .bearer_auth(self.access_token()?)
-            .query(&self.supports_all_drives_params())
-            .send()?;
-        if !resp.status().is_success() && resp.status() != StatusCode::NOT_FOUND {
-            return Err(format!("Google Drive delete failed: {}", resp.status()).into());
-        }
-        Ok(())
+        off_runtime(|| {
+            let resp = self
+                .http
+                .delete(format!("{}/files/{}", self.endpoints.api, file_id))
+                .bearer_auth(self.access_token()?)
+                .query(&self.supports_all_drives_params())
+                .send()?;
+            if !resp.status().is_success() && resp.status() != StatusCode::NOT_FOUND {
+                return Err(format!("Google Drive delete failed: {}", resp.status()).into());
+            }
+            Ok(())
+        })
     }
 
     fn get_about(&self) -> Result<Option<(u64, u64)>, BoxError> {
-        let resp = self
-            .http
-            .get(format!("{}/about", self.endpoints.api))
-            .bearer_auth(self.access_token()?)
-            .query(&[("fields", "storageQuota(limit,usage)")])
-            .send()?;
-        if !resp.status().is_success() {
-            return Ok(None);
-        }
-        let about: AboutResponse = resp.json()?;
-        let Some(quota) = about.storage_quota else {
-            return Ok(None);
-        };
-        let Some(limit) = quota.limit.and_then(|v| v.parse::<u64>().ok()) else {
-            return Ok(None);
-        };
-        let usage = quota.usage.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        Ok(Some((limit, usage)))
+        off_runtime(|| {
+            let resp = self
+                .http
+                .get(format!("{}/about", self.endpoints.api))
+                .bearer_auth(self.access_token()?)
+                .query(&[("fields", "storageQuota(limit,usage)")])
+                .send()?;
+            if !resp.status().is_success() {
+                return Ok(None);
+            }
+            let about: AboutResponse = resp.json()?;
+            let Some(quota) = about.storage_quota else {
+                return Ok(None);
+            };
+            let Some(limit) = quota.limit.and_then(|v| v.parse::<u64>().ok()) else {
+                return Ok(None);
+            };
+            let usage = quota.usage.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            Ok(Some((limit, usage)))
+        })
     }
 }
 
@@ -1780,6 +1844,8 @@ mod tests {
         files: parking_lot::Mutex<HashMap<String, FakeFile>>,
         downloads: std::sync::atomic::AtomicUsize,
         uploads: parking_lot::Mutex<Vec<(String, Vec<u8>)>>,
+        /// How long files.get takes to answer.
+        delay_ms: std::sync::atomic::AtomicU64,
     }
 
     #[derive(Clone)]
@@ -1838,6 +1904,10 @@ mod tests {
                 UrlPath(id): UrlPath<String>,
                 Query(query): Query<HashMap<String, String>>,
             ) -> axum::response::Response {
+                let delay = drive.delay_ms.load(Ordering::SeqCst);
+                if delay > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
                 let Some(file) = drive.files.lock().get(&id).cloned() else {
                     return Status::NOT_FOUND.into_response();
                 };
@@ -1973,6 +2043,55 @@ mod tests {
         // for Drive's current content.
         assert_eq!(read_all(&backend, ino), "NEW");
         assert_eq!(drive.downloads(), 2);
+    }
+
+    /// W-4: a Drive that takes its time holds up the request waiting on it,
+    /// not the runtime. With one worker thread, the timer below cannot fire
+    /// until Drive answers unless the lookup gives its worker up.
+    #[test]
+    fn a_slow_drive_does_not_hold_up_the_runtime() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("slow", &["mounted"], false, b"x");
+        drive.delay_ms.store(1500, Ordering::SeqCst);
+        let backend = Arc::new(backend);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (lookup, timer) = runtime.block_on(async move {
+            let started = Instant::now();
+            let lookup = tokio::spawn(async move {
+                assert!(backend.get_inode_by_uuid("slow").unwrap().is_some());
+                started.elapsed()
+            });
+            let timer = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                started.elapsed()
+            });
+            (lookup.await.unwrap(), timer.await.unwrap())
+        });
+        assert!(lookup >= Duration::from_millis(1500), "{lookup:?}");
+        assert!(timer < Duration::from_millis(1000), "the timer waited for Drive: {timer:?}");
+    }
+
+    /// `block_in_place` panics on a current-thread runtime (tests, small
+    /// tools); there the round trip simply runs.
+    #[test]
+    fn off_runtime_runs_in_place_where_it_cannot_hand_off() {
+        assert_eq!(off_runtime(|| 1), 1);
+        let current = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        assert_eq!(current.block_on(async { off_runtime(|| 2) }), 2);
+        let multi = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        assert_eq!(multi.block_on(async { tokio::spawn(async { off_runtime(|| 3) }).await }).unwrap(), 3);
+        assert_eq!(
+            multi.block_on(async { tokio::task::spawn_blocking(|| off_runtime(|| 4)).await }).unwrap(),
+            4
+        );
     }
 
     /// PA-75: truncating a file that is not cached keeps its first bytes;

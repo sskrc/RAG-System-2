@@ -25,3 +25,38 @@ ZIP の一覧 (`archive/list`) と ROM の判定は、エントリごとに `by_
 ## W-21: 閉じた
 
 clippy は 09-29 に 0 件にしてあり、残りの `unwrap()` の数は監査の PA-28 (要求の経路にある unwrap を洗う) に任せていた。PA-28 は 09-29〜30 に済んだので、remaining.md から消した。
+
+## W-22: 何も取れない claim で writer を取らない
+
+アイドルの dev で、backend の writer の取得は 120 秒に 340 回 (170 回/分) あった。同じ時間帯の 60 秒で、metadata.db と system_config.db のどの表も行数も `updated_at` の最大も変わらなかったので、ほぼ全部が何も取れない claim だった。
+`claim_up_to` (`stores/task_queue_store.rs`) は、取れる行が無くても `BEGIN IMMEDIATE` を取り、期限切れの lease を返す UPDATE などを 3 本流していた。RAG ワーカーの長ポーリング (20 秒の間に 5 秒ごとに 2 回) と、写真の索引ワーカー (5 秒ごとに 3 本) がこれを払い続けていた。
+
+- 前の計画の案 (モデルの 3 キューも長ポーリングに入れる) は採らず、根で止めた: `claim_has_work` が reader で「期日の来た pending の行」「期限切れの lease」「子の残っていない waiting の親」のどれかがあるかを見て、どれも無ければ writer を取らずに空を返す。後片付けの 2 つはキューに関係なく見るので、別のキューを待つ消費者でも今までどおり片付く。
+- 確かめた直後に入ったタスクは、enqueue が `claim_or_wait` を起こすので取りこぼさない (前と同じ)。
+
+検証:
+
+- 単体テスト 2 本: writer を別の手が持ったままでも、空のキューの claim はすぐ返る (前は writer を待った) / キュー A の期限切れの lease を、キュー B の claim でも pending に戻す。`task_queue` の 23 本が通る。
+- dev (release ビルドを入れて backend を再起動): アイドルの writer の取得は 120 秒に **340 回 → 1 回**。
+
+## 8 の前半: 既定値を 1 か所に
+
+既定値の文字列が `common/app_config.rs`・`bootstrap/setup.rs`・`types/config.ts`・async-setup.sh の 4 か所に複製されていた。見ると、モデル名だけでなく setup.rs の初期設定の画面の既定値 (約 30 個) が全部手で写してあった。
+
+- setup.rs の `get_setup_defaults` は、環境変数で決まらないものを `AppConfig::default()` から取る。
+- ワーカーの複製 2 つ (写真の索引ワーカーのアイドルの猶予 30 秒・RAG ワーカーの画像の最大画素数) は `common/config.rs` の定数 `DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS`・`DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS` にし、`AppConfig::default()` もそれを使う。
+- TS と async-setup.sh は Rust から読めないので、`common/app_config.rs` のテストが `AppConfig::default()` の各スカラーの項目を、設定表の `NAME` / `FS_NAME` の行と `defaultUnifiedConfig` の値に突き合わせる。前の計画の案 (段 18 の bash の検査スクリプト) は、Rust の既定値を読めないので採らなかった。わざと違う `auth_enabled` (アプリは「OIDC がまだ無い」で false、セットアップは authentik があるので true) は、理由を付けて外した。設定表の空の既定は「設定しない = アプリの既定」なので比べない。
+
+検証: テストが通る (設定表とフォームのそれぞれで 35 項目以上を比べる。比べた数がそれを下回ると、読み方が壊れたとみなして落ちる)。今は 3 か所とも一致していた。`ai_endpoints` を設定表の空と比べて落ちたのを見て、空の扱いを決めた。
+
+## W-4: Google Drive のブロッキング HTTP がランタイムを止める
+
+gdrive のバックエンドは `reqwest::blocking` で、同期の StorageBackend トレイトの裏にある。API の非同期のハンドラはストアを同期で呼ぶので、gdrive の inode に届いた呼び出しは tokio のワーカーのスレッドで Drive の往復を待っていた (timeout 120 秒。ワーカー数 = コア数なので、詰まった Drive への要求がコア数あればランタイムが止まる)。
+
+- 前の計画の案 (gdrive に触れうるハンドラを `spawn_blocking` に包む) は採らなかった。呼び出し側は 246 か所あり、どれが gdrive に届くかは inode しだい。代わりに、ブロックする側で印を付けた: `GoogleDriveClient` の Drive に行くメソッド 10 個を `off_runtime` で包む。マルチスレッドのランタイムの上では `tokio::task::block_in_place` で、そのワーカーの他のタスクを別のスレッドに渡してから往復する。FUSE のスレッド・`spawn_blocking`・current_thread のランタイム (`block_in_place` は panic する) では、その場で走る。
+- timeout: メタデータの往復は 30 秒。中身の転送 (ダウンロードとアップロード) は 120 秒 + 1 MiB ごとに 1 秒 (前は転送にも一律 120 秒で、大きいファイルは途中で切れた)。ダウンロードの大きさは、`cached_copy` が持っている Drive のメタデータから渡す。
+
+検証:
+
+- 単体テスト 2 本: ワーカー 1 本のマルチスレッドのランタイムで、偽の Drive の files.get が 1.5 秒かかる間に、別のタスクの 50 ms のタイマーが 1 秒以内に終わる (`block_in_place` を外すと落ちる。デバッグビルドの reqwest は、非同期の文脈の中で使うと panic する) / `off_runtime` はランタイムの外・current_thread・マルチスレッドのワーカー・`spawn_blocking` のどれでも値を返す。gdrive の既存の 8 本も通る。
+- `cargo test --lib` 765 件、`cargo clippy --all-targets -D warnings` 0 件。dev には gdrive のバックエンドが無いので、実際の Drive では確かめていない。

@@ -39,7 +39,7 @@ pub(super) const DELETE_QUEUE_NAME: &str = "tasks:rag_delete";
 /// Renames / moves land here instead of on the index queue: updating the
 /// stored name and path needs no GPU stage (remaining.md 2 / 5).
 pub(super) const REPATH_QUEUE_NAME: &str = "tasks:rag_repath";
-pub(super) const DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS: u64 = 1_572_864;
+pub(super) use crate::common::config::DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS;
 pub(super) const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS: u64 = 30;

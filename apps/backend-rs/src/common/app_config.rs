@@ -1,5 +1,6 @@
 use crate::common::config::{
     default_ai_endpoints_json, default_external_services_json, DEFAULT_AI_INDEX_BATCH_SIZE,
+    DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS, DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
     DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
     DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
     DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
@@ -100,8 +101,8 @@ impl Default for AppConfig {
             ai_embedding_device: "auto".to_string(),
             ai_index_device_policy: "auto".to_string(),
             ai_index_require_idle: true,
-            ai_index_idle_grace_seconds: 30,
-            ai_index_max_image_pixels: 1572864,
+            ai_index_idle_grace_seconds: DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS,
+            ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
             ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ai_index_batch_size: DEFAULT_AI_INDEX_BATCH_SIZE,
             ai_endpoints: default_ai_endpoints_json(),
@@ -124,5 +125,130 @@ impl Default for AppConfig {
             oidc_redirect_url: None,
             backends: vec![],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppConfig;
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+
+    /// Fields whose default is meant to differ, with the reason.
+    const DIFFERS_ON_PURPOSE: &[(&str, &str)] = &[
+        // The app's own default is "no OIDC configured yet"; a deployment
+        // made by async-setup.sh always has authentik, so its table says true.
+        ("auth_enabled", "setup table"),
+    ];
+
+    /// `AppConfig::default()` as plain strings, scalar fields only.
+    fn rust_defaults() -> BTreeMap<String, String> {
+        let Value::Object(fields) = serde_json::to_value(AppConfig::default()).unwrap() else {
+            panic!("AppConfig is not an object");
+        };
+        fields
+            .into_iter()
+            .filter_map(|(name, value)| {
+                let text = match value {
+                    Value::Bool(flag) => flag.to_string(),
+                    Value::Number(number) => number.to_string(),
+                    Value::String(text) => text,
+                    _ => return None,
+                };
+                Some((name, text))
+            })
+            .collect()
+    }
+
+    fn repo_file(relative: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    fn differs_on_purpose(field: &str, place: &str) -> bool {
+        DIFFERS_ON_PURPOSE.iter().any(|(name, at)| *name == field && *at == place)
+    }
+
+    /// The defaults used to be written out by hand in four places and drifted
+    /// (remaining.md 8). `bootstrap/setup.rs` now reads `AppConfig::default()`;
+    /// the settings table in async-setup.sh and the web form's
+    /// `defaultUnifiedConfig` cannot, so they are held to it here.
+    #[test]
+    fn the_setup_table_and_the_web_form_use_the_same_defaults() {
+        let rust = rust_defaults();
+
+        // async-setup.sh: `NAME|flags|default|description`, NAME = FIELD or FS_FIELD.
+        let script = repo_file("../../async-setup.sh");
+        let table: BTreeMap<&str, &str> = script
+            .lines()
+            .filter_map(|line| {
+                let mut columns = line.splitn(4, '|');
+                let name = columns.next()?;
+                let flags = columns.next()?;
+                let default = columns.next()?;
+                columns.next()?;
+                let is_name = !name.is_empty()
+                    && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+                (is_name && flags.chars().all(|c| c.is_ascii_lowercase())).then_some((name, default))
+            })
+            .collect();
+
+        // types/config.ts: the `defaultUnifiedConfig` object literal.
+        let form = repo_file("../frontend-web/src/types/config.ts");
+        let start = form
+            .find("export const defaultUnifiedConfig")
+            .expect("defaultUnifiedConfig not found");
+        let body = &form[start..];
+        let body = &body[..body.find("\n});").expect("end of defaultUnifiedConfig")];
+        let mut web: BTreeMap<&str, String> = BTreeMap::new();
+        for line in body.lines() {
+            let Some((name, value)) = line.trim().split_once(": ") else { continue };
+            let value = value.trim_end_matches(',');
+            // `lang || 'ja'` falls back to the literal.
+            let value = value.rsplit("|| ").next().unwrap_or(value);
+            let literal = if let Some(text) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+                text.to_string()
+            } else if value == "true" || value == "false" {
+                value.to_string()
+            } else if let Ok(product) = value
+                .split(" * ")
+                .map(|factor| factor.parse::<u64>())
+                .product::<Result<u64, _>>()
+            {
+                product.to_string()
+            } else {
+                continue;
+            };
+            web.insert(name, literal);
+        }
+
+        let mut compared = (0, 0);
+        let mut mismatches = Vec::new();
+        for (field, expected) in &rust {
+            let upper = field.to_ascii_uppercase();
+            let row = table
+                .get(upper.as_str())
+                .or_else(|| table.get(format!("FS_{upper}").as_str()));
+            // `!code` / `!secret` rows are computed by the script, and an empty
+            // default leaves the variable unset, which is the app's own default.
+            if let Some(default) =
+                row.filter(|default| !default.is_empty() && !default.starts_with('!'))
+            {
+                compared.0 += 1;
+                if *default != expected && !differs_on_purpose(field, "setup table") {
+                    mismatches.push(format!("async-setup.sh {field}: {default:?} != {expected:?}"));
+                }
+            }
+            if let Some(value) = web.get(field.as_str()) {
+                compared.1 += 1;
+                if value != expected && !differs_on_purpose(field, "web form") {
+                    mismatches.push(format!("types/config.ts {field}: {value:?} != {expected:?}"));
+                }
+            }
+        }
+        assert!(mismatches.is_empty(), "defaults differ from AppConfig::default():\n{}", mismatches.join("\n"));
+        // The parsers above must keep finding the rows; a silent zero would pass.
+        assert!(compared.0 >= 35, "only {} setup-table rows compared", compared.0);
+        assert!(compared.1 >= 35, "only {} web-form fields compared", compared.1);
     }
 }

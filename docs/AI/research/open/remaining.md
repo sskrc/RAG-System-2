@@ -21,10 +21,10 @@
 
 | 節 | 項目 |
 | --- | --- |
-| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
+| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
-| [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-22](#w-22-rag-ワーカーの毎周の-claim) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
+| [AI / RAG](#ai--rag) | [8](#-8-しきい値の調整余地-score_threshold) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) ・ [37](#37-dev-の-tmp-に-vite-の-ssr-キャッシュが残る) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [W-26](#w-26-入れ子のスクロール領域は従来型スクロールバーのまま) ・ [35](#-35-実機で見ていないフロントの修正) |
 
@@ -97,29 +97,6 @@ p50・p90・p99) で見える。**残りはその数字を見てから決める�
   基準と変わらない。段 10 で reader / spawn_blocking に移した読み取り (queue_status・メディアの検索など) は、
   重い書き手の無いこの条件では数字に出ない。残る問いは写真の全再索引を重ねたときで、使い捨ての dev が要る。
 
-## W-4. Google Drive バックエンドがブロッキング HTTP を async ハンドラから叩く
-
-**場所** [storage/google_drive_backend.rs:6](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L6)
-(`use reqwest::blocking::Client;`) / [:714-723](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L714-L723)
-
-`MetadataStore` トレイトは全同期。`GoogleDriveBackend` はそれを実装し、
-[main.rs:476-](../../../../apps/backend-rs/src/main.rs#L476) で `RoutingMetadataStore` の backend list に入る
-= **`state.metadata` の一部になる**。
-
-一方 API の 291 個の `async fn` ハンドラはストアを同期呼び出ししている
-(`state.metadata.` / `state.photo_store.` の呼び出しは 246 箇所、うち `spawn_blocking` は 13)。
-つまり gdrive 配下の inode に対する `lookup` / `readdir` / `get_inode` は、
-**tokio のワーカースレッド上で同期の Google Drive API 往復をそのまま待つ**。
-
-タイムアウトは `connect_timeout` 10 秒 / `timeout` **120 秒**。
-`tokio::runtime::Runtime::new()` ([main.rs:642](../../../../apps/backend-rs/src/main.rs#L642)) は
-ワーカー数 = CPU コア数なので、4 コア機なら **Drive が詰まった 4 リクエストでランタイム全停止**する。
-
-- 方向: `reqwest` の `blocking` feature を落とし、gdrive クライアントを async にして
-  バックエンド境界を `async_trait` にする。移行が重いなら、少なくとも gdrive に触れうる
-  ハンドラを `spawn_blocking` に包み、`timeout` を 120 秒から現実的な値に下げる。
-- 参考: `blocking` feature を必要としているのはこの 1 ファイルだけ (2 箇所)。
-
 ---
 
 ## セキュリティ
@@ -151,21 +128,19 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 ## AI / RAG
 
-## [~] 8. 既定値・しきい値の調整余地 (モデル / score_threshold)
+## [~] 8. しきい値の調整余地 (score_threshold)
 
-**残り (実機材と実データでの判断が要る)**:
+既定値の複製 (前半) は 2026-10-05 に片付けた: `bootstrap/setup.rs` は `AppConfig::default()` から読み、
+TS の `types/config.ts` と async-setup.sh の設定表は `common/app_config.rs` のテストが突き合わせる。
 
-- ✅ (2026-09-21) ビジョン既定は `llava:7b` をやめ、チャット既定と同じ `gemma4:e4b` 1 行にした
-  (日本語も画像も 1 モデルで足りる。`vision-model-fallback-2026-09-21.md`)。
-  残るのは既定値の文字列が
-  [`common/app_config.rs`](../../../../apps/backend-rs/src/common/app_config.rs)、
-  [`bootstrap/setup.rs`](../../../../apps/backend-rs/src/bootstrap/setup.rs)、
-  [`frontend-web/src/types/config.ts`](../../../../apps/frontend-web/src/types/config.ts)、
-  `async-setup.sh` の 4 箇所に複製されていること。1 箇所にまとめる手は入れていない。
+**残り (実データと利用者の判定が要る)**:
+
 - Qdrant に `score_threshold` が無く常に `limit` 件返る (`grep -rn score_threshold` が 0 件)。
   加点 ([`"filename" => 0.18` など](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1103)) は
   手調整の定数で dense_score 0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
   実データで効果を測らないと閾値は決められない。
+- 2026-10-05: 判定済みのクエリ集 (どの文書が当たりか) は、利用者の文書と探す目的を知らないと作れないので、
+  エージェントだけでは進めない ([research-open-backlog-remaining-2026-10-05.md](../../plan/open/research-open-backlog-remaining-2026-10-05.md) の「決めたこと」)。
 
 ---
 
@@ -190,15 +165,6 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 - 捨ててよいなら: `sudo rm -rf apps/backend-rs/branding.__root_backup`
 - 残すなら: 作業ツリー外へ退避する (`sudo mv` で構わない)。ディレクトリ自体が root 所有なので
   どちらにせよ `sudo` が要る
-
-## W-22. RAG ワーカーの毎周の claim
-
-2026-09-19 の効率化 ([prs](../../prs/efficiency-fixes-2026-09-19.md) 段 4) でアイドル時の writer トランザクションは 351/分 → 96/分 になった。
-その後、アイドル時は delete / repath / index の 3 キューを **1 回の長ポーリング (20 秒)** で待つようになった
-([rag_index_worker/mod.rs](../../../../apps/backend-rs/src/workers/rag_index_worker/mod.rs) の末尾。W-21 の頃の修正)。
-残っているのは、1 周ごとに delete / repath / index を 1 回ずつと、モデルの 3 キュー (ollama / yomitoku / whisper) を
-`dispatch_stages` が 1 回ずつ claim すること。96/分 は長ポーリングの前の数字なので、今の値は測り直していない (2026-09-29)。
-モデルの 3 キューも長ポーリングに入れるなら、ステージ主導バッチ (1 モデルずつ) の意味論を崩さない設計が要る。
 
 ## W-24. FsEvent fan-out の dispatcher 化
 
@@ -546,7 +512,6 @@ cd / && rm -rf /mnt/rag/_t
 2. **[W-1 の残り] inode の LRU キャッシュか、カーネルキャッシュの能動的無効化** —
    前者は全書き込み経路の無効化漏れ、後者は `inval_entry` のデッドロックが論点で、
    どちらも実マウントでの検証が前提。
-3. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
 CI は既にあるので ([ci.yml](../../../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。

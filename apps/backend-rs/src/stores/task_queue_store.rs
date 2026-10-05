@@ -223,6 +223,9 @@ impl TaskQueueStore {
             return Ok(Vec::new());
         }
         let now = now_epoch();
+        if !self.claim_has_work(queues, now)? {
+            return Ok(Vec::new());
+        }
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
 
@@ -282,6 +285,39 @@ impl TaskQueueStore {
         }
         tx.commit()?;
         Ok(claimed)
+    }
+
+    /// Whether a claim on `queues` has anything to do: a pending row that is
+    /// due, or one of the clean-ups the empty path runs (an expired lease, a
+    /// parent left waiting with no child). Read on a reader, so an idle
+    /// consumer no longer pays a writer transaction per poll; on an idle dev
+    /// that was nearly all of the 170 writer acquisitions a minute
+    /// (remaining.md W-22). A task enqueued just after this check is not
+    /// missed: the enqueue wakes `claim_or_wait`, which claims again.
+    fn claim_has_work(&self, queues: &[String], now: i64) -> Result<bool, rusqlite::Error> {
+        let conn = self.reader();
+        let mut due = conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM task_queue
+                            WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2)",
+        )?;
+        for queue in queues {
+            if due.query_row(params![queue, now], |row| row.get::<_, bool>(0))? {
+                return Ok(true);
+            }
+        }
+        drop(due);
+        let mut cleanup = conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM task_queue
+                            WHERE status = 'running' AND lease_expires_at < ?1)
+                 OR EXISTS(SELECT 1 FROM task_queue AS parent
+                            WHERE parent.status = 'waiting'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM task_queue child
+                                  WHERE child.parent_id = parent.id
+                                    AND child.status IN ('pending', 'running', 'waiting')
+                              ))",
+        )?;
+        cleanup.query_row(params![now], |row| row.get::<_, bool>(0))
     }
 
     /// The claim itself: oldest pending rows of the first queue that has any,
@@ -1240,6 +1276,47 @@ mod tests {
             .unwrap();
         assert!(reclaimed.is_some());
         assert_eq!(reclaimed.unwrap().id, "a");
+    }
+
+    /// An idle poll must not queue behind the writer (remaining.md W-22):
+    /// with the writer held elsewhere, a claim on an empty queue still
+    /// returns at once.
+    #[test]
+    fn an_empty_claim_does_not_take_the_writer() {
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        let held = store.writer();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let claimer = Arc::clone(&store);
+        std::thread::spawn(move || {
+            let claimed = claimer.claim(&["tasks:rag_index".to_string()], "w1", 60);
+            let _ = sender.send(claimed.map(|task| task.is_none()));
+        });
+        let outcome = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        drop(held);
+        assert_eq!(outcome.expect("the empty claim waited for the writer"), Ok(true));
+    }
+
+    /// The clean-ups the empty path runs are not tied to the queue being
+    /// polled: an expired lease in one queue is still given back when only
+    /// another queue is being claimed.
+    #[test]
+    fn a_claim_on_another_queue_still_returns_an_expired_lease() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        store
+            .enqueue("tasks:rag_index", &make_task("a", "rag_index"))
+            .unwrap();
+        assert!(store
+            .claim(&["tasks:rag_index".to_string()], "w1", 0)
+            .unwrap()
+            .is_some());
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+
+        assert!(store
+            .claim(&["tasks:ollama".to_string()], "w2", 60)
+            .unwrap()
+            .is_none());
+        let (_, _, status) = store.peek("a").unwrap().unwrap();
+        assert_eq!(status, "pending");
     }
 
     #[test]

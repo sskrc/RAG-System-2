@@ -1,7 +1,7 @@
+use crate::common::app_config::AppConfig;
 use crate::common::config::{
-    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
-    DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
+    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use axum::{
     extract::{Multipart, Path as AxumPath, State},
@@ -366,76 +366,111 @@ async fn get_setup_defaults() -> impl IntoResponse {
         .as_deref()
         .is_some_and(|value| !value.trim().is_empty());
 
+    // Anything the environment leaves unset comes from the one place that
+    // defines it, not from a second hand-copied list (remaining.md 8).
+    let defaults = AppConfig::default();
     Json(SetupDefaultsResponse {
         mount_point: cfg.mount_point,
         auth_enabled: cfg.auth_enabled.unwrap_or(has_oidc_env_config),
-        allow_sharing: cfg.allow_sharing.unwrap_or(true),
-        allow_publishing: cfg.allow_publishing.unwrap_or(true),
-        photo_explorer_enabled: cfg.photo_explorer_enabled.unwrap_or(true),
-        photo_face_detection_enabled: cfg.photo_face_detection_enabled.unwrap_or(true),
+        allow_sharing: cfg.allow_sharing.unwrap_or(defaults.allow_sharing),
+        allow_publishing: cfg.allow_publishing.unwrap_or(defaults.allow_publishing),
+        photo_explorer_enabled: cfg
+            .photo_explorer_enabled
+            .unwrap_or(defaults.photo_explorer_enabled),
+        photo_face_detection_enabled: cfg
+            .photo_face_detection_enabled
+            .unwrap_or(defaults.photo_face_detection_enabled),
         photo_derivative_generation_enabled: cfg
             .photo_derivative_generation_enabled
-            .unwrap_or(true),
+            .unwrap_or(defaults.photo_derivative_generation_enabled),
         photo_heic_high_quality_enabled: cfg
             .photo_heic_high_quality_enabled
-            .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED),
-        photo_similarity_detection_enabled: cfg.photo_similarity_detection_enabled.unwrap_or(true),
-        photo_semantic_search_enabled: cfg.photo_semantic_search_enabled.unwrap_or(true),
-        photo_video_analysis_enabled: cfg.photo_video_analysis_enabled.unwrap_or(true),
-        media_conversion_enabled: cfg.media_conversion_enabled.unwrap_or(true),
-        image_upscale_enabled: cfg.image_upscale_enabled.unwrap_or(true),
-        ai_chat_full_access_enabled: cfg.ai_chat_full_access_enabled.unwrap_or(true),
-        code_sandbox_enabled: cfg.code_sandbox_enabled.unwrap_or(false),
+            .unwrap_or(defaults.photo_heic_high_quality_enabled),
+        photo_similarity_detection_enabled: cfg
+            .photo_similarity_detection_enabled
+            .unwrap_or(defaults.photo_similarity_detection_enabled),
+        photo_semantic_search_enabled: cfg
+            .photo_semantic_search_enabled
+            .unwrap_or(defaults.photo_semantic_search_enabled),
+        photo_video_analysis_enabled: cfg
+            .photo_video_analysis_enabled
+            .unwrap_or(defaults.photo_video_analysis_enabled),
+        media_conversion_enabled: cfg
+            .media_conversion_enabled
+            .unwrap_or(defaults.media_conversion_enabled),
+        image_upscale_enabled: cfg
+            .image_upscale_enabled
+            .unwrap_or(defaults.image_upscale_enabled),
+        ai_chat_full_access_enabled: cfg
+            .ai_chat_full_access_enabled
+            .unwrap_or(defaults.ai_chat_full_access_enabled),
+        code_sandbox_enabled: cfg
+            .code_sandbox_enabled
+            .unwrap_or(defaults.code_sandbox_enabled),
         api_port: cfg.api_port.unwrap_or(3000),
-        ai_processing_enabled: cfg.ai_processing_enabled.unwrap_or(true),
-        image_ai_processing_enabled: cfg.image_ai_processing_enabled.unwrap_or(true),
-        yomitoku_ocr_enabled: cfg.yomitoku_ocr_enabled.unwrap_or(true),
-        whisper_transcription_enabled: cfg.whisper_transcription_enabled.unwrap_or(true),
-        ai_chat_provider: cfg.ai_chat_provider.unwrap_or_else(|| "ollama".to_string()),
+        ai_processing_enabled: cfg
+            .ai_processing_enabled
+            .unwrap_or(defaults.ai_processing_enabled),
+        image_ai_processing_enabled: cfg
+            .image_ai_processing_enabled
+            .unwrap_or(defaults.image_ai_processing_enabled),
+        yomitoku_ocr_enabled: cfg
+            .yomitoku_ocr_enabled
+            .unwrap_or(defaults.yomitoku_ocr_enabled),
+        whisper_transcription_enabled: cfg
+            .whisper_transcription_enabled
+            .unwrap_or(defaults.whisper_transcription_enabled),
+        ai_chat_provider: cfg.ai_chat_provider.unwrap_or(defaults.ai_chat_provider),
         ai_caption_provider: cfg
             .ai_caption_provider
-            .unwrap_or_else(|| "ollama".to_string()),
+            .unwrap_or(defaults.ai_caption_provider),
         ai_embedding_provider: cfg
             .ai_embedding_provider
-            .unwrap_or_else(|| "flagembedding".to_string()),
+            .unwrap_or(defaults.ai_embedding_provider),
         ai_embedding_model: cfg
             .ai_embedding_model
-            .unwrap_or_else(|| "BAAI/bge-m3".to_string()),
+            .unwrap_or(defaults.ai_embedding_model),
         ai_embedding_device: cfg
             .ai_embedding_device
-            .unwrap_or_else(|| "auto".to_string()),
+            .unwrap_or(defaults.ai_embedding_device),
         ai_index_device_policy: cfg
             .ai_index_device_policy
-            .unwrap_or_else(|| "auto".to_string()),
-        ai_index_require_idle: cfg.ai_index_require_idle.unwrap_or(true),
-        ai_index_idle_grace_seconds: cfg.ai_index_idle_grace_seconds.unwrap_or(30),
-        ai_index_max_image_pixels: cfg.ai_index_max_image_pixels.unwrap_or(1_572_864),
+            .unwrap_or(defaults.ai_index_device_policy),
+        ai_index_require_idle: cfg
+            .ai_index_require_idle
+            .unwrap_or(defaults.ai_index_require_idle),
+        ai_index_idle_grace_seconds: cfg
+            .ai_index_idle_grace_seconds
+            .unwrap_or(defaults.ai_index_idle_grace_seconds),
+        ai_index_max_image_pixels: cfg
+            .ai_index_max_image_pixels
+            .unwrap_or(defaults.ai_index_max_image_pixels),
         ai_index_video_frame_interval_seconds: cfg
             .ai_index_video_frame_interval_seconds
             .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS),
-        ollama_chat_model: cfg
-            .ollama_chat_model
-            .unwrap_or_else(|| "gemma4:e4b".to_string()),
-        ollama_vision_model: cfg.ollama_vision_model.unwrap_or_default(),
-        openai_chat_model: cfg.openai_chat_model.unwrap_or_default(),
-        openai_vision_model: cfg.openai_vision_model.unwrap_or_default(),
+            .unwrap_or(defaults.ai_index_video_frame_interval_seconds),
+        ollama_chat_model: cfg.ollama_chat_model.unwrap_or(defaults.ollama_chat_model),
+        ollama_vision_model: cfg
+            .ollama_vision_model
+            .unwrap_or(defaults.ollama_vision_model),
+        openai_chat_model: cfg.openai_chat_model.unwrap_or(defaults.openai_chat_model),
+        openai_vision_model: cfg
+            .openai_vision_model
+            .unwrap_or(defaults.openai_vision_model),
         openai_temperature: cfg
             .openai_temperature
-            .unwrap_or_else(default_openai_temperature),
+            .unwrap_or(defaults.openai_temperature),
         photo_preview_max_edge: cfg
             .photo_preview_max_edge
-            .unwrap_or(DEFAULT_PHOTO_PREVIEW_MAX_EDGE),
+            .unwrap_or(defaults.photo_preview_max_edge),
         photo_preview_webp_quality: cfg
             .photo_preview_webp_quality
-            .unwrap_or(DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY),
+            .unwrap_or(defaults.photo_preview_webp_quality),
         photo_preview_video_crf: cfg
             .photo_preview_video_crf
-            .unwrap_or(DEFAULT_PHOTO_PREVIEW_VIDEO_CRF),
-        default_language: cfg.default_language.unwrap_or_else(|| "ja".to_string()),
-        instance_name: cfg
-            .instance_name
-            .unwrap_or_else(|| "RAG-System".to_string()),
+            .unwrap_or(defaults.photo_preview_video_crf),
+        default_language: cfg.default_language.unwrap_or(defaults.default_language),
+        instance_name: cfg.instance_name.unwrap_or(defaults.instance_name),
         audit_level: cfg
             .audit_level
             .as_deref()

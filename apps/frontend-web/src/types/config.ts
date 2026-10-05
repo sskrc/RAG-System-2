@@ -172,6 +172,9 @@ const browserOrigin = () => (
     : 'http://127.0.0.1:3000'
 );
 
+// The backend's AppConfig::default() is the source of these values; a Rust
+// test (common/app_config.rs) fails when a literal here drifts from it
+// (remaining.md 8).
 export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   mount_point: '/mnt/rag',
   auth_enabled: false,

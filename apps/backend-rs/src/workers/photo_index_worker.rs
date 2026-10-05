@@ -440,7 +440,9 @@ fn index_block_reason(
     }
 
     if let Some(last_busy_end) = last_busy_end.as_ref() {
-        let grace = Duration::from_secs(config.ai_index_idle_grace_seconds.unwrap_or(30));
+        let grace = Duration::from_secs(config
+                .ai_index_idle_grace_seconds
+                .unwrap_or(crate::common::config::DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS));
         let elapsed = last_busy_end.elapsed();
         if elapsed < grace {
             return Some(format!("backend_grace={}s", (grace - elapsed).as_secs()));
