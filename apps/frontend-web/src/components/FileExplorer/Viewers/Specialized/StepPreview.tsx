@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Box, RotateCcw } from 'lucide-react';
-import occtImportJs, { type OcctImportInstance, type OcctMesh } from 'occt-import-js';
-import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
+import { importStep, type StepMesh } from './stepImport';
 import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
@@ -24,30 +23,15 @@ interface MeshStats {
     edgesShown: boolean;
 }
 
-let occtPromise: Promise<OcctImportInstance> | null = null;
-
-const loadOcct = () => {
-    if (!occtPromise) {
-        occtPromise = occtImportJs({
-            locateFile: (path) => path.endsWith('.wasm') ? occtWasmUrl : path,
-        });
-    }
-    return occtPromise;
-};
-
-const buildMeshObject = (meshData: OcctMesh, showEdges: boolean) => {
+const buildMeshObject = (meshData: StepMesh, showEdges: boolean) => {
     const geometry = new THREE.BufferGeometry();
-    const positionArray = Float32Array.from(meshData.attributes.position.array);
-    geometry.setAttribute('position', new THREE.BufferAttribute(positionArray, 3));
+    geometry.setAttribute('position', new THREE.BufferAttribute(meshData.position, 3));
 
-    const indexArray = Uint32Array.from(meshData.index.array);
+    const indexArray = meshData.index;
     geometry.setIndex(new THREE.BufferAttribute(indexArray, 1));
 
-    if (meshData.attributes.normal) {
-        geometry.setAttribute(
-            'normal',
-            new THREE.BufferAttribute(Float32Array.from(meshData.attributes.normal.array), 3)
-        );
+    if (meshData.normal) {
+        geometry.setAttribute('normal', new THREE.BufferAttribute(meshData.normal, 3));
     } else {
         geometry.computeVertexNormals();
     }
@@ -70,7 +54,7 @@ const buildMeshObject = (meshData: OcctMesh, showEdges: boolean) => {
         }),
     ];
 
-    const faceColors = meshData.brep_faces || [];
+    const faceColors = meshData.brepFaces;
     if (faceColors.length > 0) {
         for (const faceColor of faceColors) {
             const color = faceColor.color
@@ -157,7 +141,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
     const modelRef = useRef<THREE.Object3D | null>(null);
     const frameRef = useRef<number>(0);
     const [loading, setLoading] = useState(true);
-    const [status, setStatus] = useState('Initializing CAD kernel...');
+    const [status, setStatus] = useState('Downloading STEP file...');
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<MeshStats | null>(null);
 
@@ -259,35 +243,29 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
             try {
                 setLoading(true);
                 setError(null);
-                setStatus('Initializing CAD kernel...');
-
-                const occt = await loadOcct();
-                if (disposed) return;
-
                 setStatus('Downloading STEP file...');
                 const res = await apiFetch(resolveUrl(), { signal: abortController.signal });
                 const buffer = await res.arrayBuffer();
                 if (disposed) return;
 
+                // The CAD kernel itself loads in the worker, with the first file.
                 setStatus('Meshing STEP geometry...');
-                await new Promise((resolve) => window.setTimeout(resolve, 0));
-
-                const result = occt.ReadStepFile(new Uint8Array(buffer), null);
+                const meshes = await importStep(buffer);
                 if (disposed) return;
 
-                if (!result.success || !result.meshes || result.meshes.length === 0) {
+                if (meshes.length === 0) {
                     throw new Error('STEP import did not produce mesh geometry.');
                 }
 
-                const totalFaces = result.meshes.reduce((sum, mesh) => sum + Math.floor(mesh.index.array.length / 3), 0);
+                const totalFaces = meshes.reduce((sum, mesh) => sum + Math.floor(mesh.index.length / 3), 0);
                 const showEdges = totalFaces <= 150000;
 
                 const root = new THREE.Group();
                 root.name = filename;
 
                 let vertices = 0;
-                for (const meshData of result.meshes) {
-                    vertices += meshData.attributes.position.array.length / 3;
+                for (const meshData of meshes) {
+                    vertices += meshData.position.length / 3;
                     root.add(buildMeshObject(meshData, showEdges));
                 }
 
@@ -302,7 +280,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                 setStats({
                     vertices: Math.floor(vertices),
                     faces: totalFaces,
-                    meshes: result.meshes.length,
+                    meshes: meshes.length,
                     edgesShown: showEdges,
                 });
                 setLoading(false);

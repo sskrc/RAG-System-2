@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
@@ -363,10 +363,21 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         draw();
     }, [draw]);
 
-    const handleWheel = useCallback((e: React.WheelEvent) => {
+    // Listened for on the canvas itself, not through `onWheel`: React attaches
+    // that passive, so `preventDefault()` in it did nothing but log "Unable to
+    // preventDefault inside passive event listener" on every notch.
+    const handleWheel = useEffectEvent((e: WheelEvent) => {
         e.preventDefault();
         zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
-    }, [zoomAt]);
+    });
+    // The canvas is not rendered while an error is shown.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const listener = (e: WheelEvent) => handleWheel(e);
+        canvas.addEventListener('wheel', listener, { passive: false });
+        return () => canvas.removeEventListener('wheel', listener);
+    }, [error]);
 
     const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -434,7 +445,6 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             )}
             <canvas
                 ref={canvasRef}
-                onWheel={handleWheel}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}

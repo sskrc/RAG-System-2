@@ -1,6 +1,6 @@
 # research/open に残っているものの進め方 (2026-09-29)
 
-> **2026-10-05 に分けた。** 済んだ段 A と段 B の 4 件 (36・W-25・W-21・W-23) をこの文書に残し、残り (段 B の 17・W-26、段 C〜G) は [research-open-backlog-remaining-2026-10-05.md](../open/research-open-backlog-remaining-2026-10-05.md) に移した。残りの直し方は、そちらの「決めたこと」で一部を改めた。
+> **2026-10-05 に分けた。** 済んだ段 A と段 B の 4 件 (36・W-25・W-21・W-23) をこの文書に残し、残り (段 B の 17・W-26、段 C〜G) は [research-open-backlog-remaining-2026-10-05.md](research-open-backlog-remaining-2026-10-05.md) に移した。残りの直し方は、そちらの「決めたこと」で一部を改めた。
 
 調査: [remaining.md](../../research/open/remaining.md) (常設の残課題表)・[project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md) (全体監査 PA-n)。
 監査の直し方は、既にある [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) (段 4〜21) にある。
@@ -108,4 +108,4 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 
 ## 段 C〜G
 
-[research-open-backlog-remaining-2026-10-05.md](../open/research-open-backlog-remaining-2026-10-05.md) へ移した。
+[research-open-backlog-remaining-2026-10-05.md](research-open-backlog-remaining-2026-10-05.md) へ移した。

@@ -288,7 +288,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             {isUtaformatixSupported(selectedFile.name) && (
                                                                 <button
                                                                     className="ui-menu-row"
-                                                                    onClick={onOpenUtaformatix}
+                                                                    onClick={() => {
+                                                                        setMidiOptionsOpen(false);
+                                                                        onOpenUtaformatix();
+                                                                    }}
                                                                 >
                                                                     <Music size={14} />
                                                                     {t('sidebar.utaformatix')}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useEffectEvent, useState, useMemo, useCallback, useRef } from 'react';
 import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -275,10 +275,13 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     const resetView = useCallback(() => setView(null), []);
     useEffect(() => { setView(null); }, [stack, mode, side]);
 
-    const onWheel = useCallback((e: React.WheelEvent) => {
+    // Listened for on the stage itself, not through `onWheel`: React attaches
+    // that passive, so `preventDefault()` in it did nothing but log "Unable to
+    // preventDefault inside passive event listener" on every notch.
+    const onWheel = useEffectEvent((e: WheelEvent) => {
         if (!box) return;
         e.preventDefault();
-        const rect = e.currentTarget.getBoundingClientRect();
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
         // Anchor on the pointer so the board zooms where you are looking.
         const fx = (e.clientX - rect.left) / rect.width;
         const fy = (e.clientY - rect.top) / rect.height;
@@ -287,7 +290,15 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
         const nw = w * k;
         const nh = h * k;
         setView([x + (w - nw) * fx, y + (h - nh) * fy, nw, nh]);
-    }, [box]);
+    });
+    // The stage is rendered once the stack is (the states before return early).
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!stage) return;
+        const listener = (e: WheelEvent) => onWheel(e);
+        stage.addEventListener('wheel', listener, { passive: false });
+        return () => stage.removeEventListener('wheel', listener);
+    }, [stack]);
 
     const onPointerDown = useCallback((e: React.PointerEvent) => {
         if (!box) return;
@@ -416,7 +427,6 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 ref={stageRef}
                 className="vw-stage vw-stage--grab"
                 style={{ padding: 'var(--space-10)', touchAction: 'none' }}
-                onWheel={onWheel}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={endDrag}

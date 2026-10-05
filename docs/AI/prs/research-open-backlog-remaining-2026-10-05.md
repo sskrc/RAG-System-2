@@ -1,6 +1,6 @@
 # research/open の残り — 修正 (2026-10-05)
 
-計画: [research-open-backlog-remaining-2026-10-05.md](../plan/open/research-open-backlog-remaining-2026-10-05.md)。
+計画: [research-open-backlog-remaining-2026-10-05.md](../plan/done/research-open-backlog-remaining-2026-10-05.md)。
 項目ごとに、直したら下に足していく。
 
 ## 文書: 計画を分け、直し方を改めた
@@ -205,3 +205,28 @@ dev の実画面を headless Chrome で、390×844・DPR 3・タッチで開い�
 
 詳細シートだけ、四隅ちょうどの点がシートではなく `main.app-main` に当たった。シートに `.glass` の角丸 `var(--radius-4)` (16px) と 1px の枠が残っていて、画面の縁を枠が回り、四隅で下のページの余白が透けていた (同じくモバイルで画面の端に付く `.sidebar-drawer` は `border-radius: 0` にしている)。`.sidebar-info.mobile-full-sidebar` で角丸と枠を外した。直した後、ダーク・ライトとも四隅から 1px の点までシートに当たる。テーマのテスト 13 ファイル 139 件が通る。
 
+
+CI は 03fa9676 で 4 つのジョブとも通った (この日の朝からはじめて)。
+
+## 35 の残り: react-hooks の修正 (24f5fc96) を実際に動かした (と、途中で見つけた 4 件)
+
+24f5fc96 の 37 ファイルを全部、ブラウザで開いて確かめた。remaining.md に書いてあったコミット `06de005` は無いハッシュで、37 ファイルは正しかった。`PrivateAppShell`・`LogViewer`・`Settings`・`SetupWizard`・`SharedView`・`XpmPreview`・`MidiDAWPlayer`・`FileExplorer`・`FileDetailsSidebar` の 9 ファイルは、この日のほかの確認の途中で開いた。残りの 28 ファイルは、本番ビルドを本番と同じヘッダ (CSP 付き) で 127.0.0.1 から返し、/api を CDP で全部模擬して開いた。サンプル (STEP・DjVu・Gerber・PMX・xschem・Unity・ONNX・UST/VSQX・MusicXML など) は手で作った。直した振る舞いを 1 つずつ動かした。例えば:
+
+- ファイルを替えたときに状態が最初のコミットで戻ること: オーディオの表示、STEP・3D・MMD のシーン、xschem の生テキストの表示
+- 開き直したときに初期値に戻ること: 変換・Utaformatix・移動のダイアログ、日付の選択
+- 1 回の操作で取得や作り直しが 2 回起きないこと: 音量・物理演算・レイヤーの切り替え、ポーリングの間隔
+- 遅れて届いたデータで表示が替わること: 写真の詳細、リッチメタデータ、顔のサムネイル
+
+**24f5fc96 が起こした不具合は 0 件。** 別の不具合が 4 件見つかったので直した (計画の E-1〜E-4)。
+
+| | 見つけたこと | 直したこと | 確かめたこと |
+| --- | --- | --- | --- |
+| E-1 | STEP (`.stp` `.step`) が本番の CSP の下で開けない。occt-import-js の embind の糊が `new Function` を使う。段 H の CSP で入った退行で、CSP の確認では STEP を開いていなかった | STEP の読み込みを専用の worker (`stepImport.worker.ts`) に移した。Caddy はその worker のスクリプト (`/assets/stepImport.worker-*`) にだけ、`'unsafe-eval'` を足した CSP (`STEP_WORKER_CONTENT_SECURITY_POLICY`) を付け、ページの CSP からは外す。worker にはそのスクリプトの応答の CSP が効く (ページの CSP ではない) ことを Chrome で先に確かめた。メッシュは型付き配列で、コピーせずに渡す。worker は最後のファイルから 1 分で終わり、CAD カーネルの wasm のヒープを返す | 本番ビルドで cone (1,012 頂点・1,318 面) と cube (24・12) が CSP 無しのときと同じに描かれる。壊れたファイルはエラーになる。CSP の違反と例外は 0。worker は使用中 1 本、65 秒の後に 0 本、次のファイルで 1 本。`caddy adapt` で規則が読めること。`stepImportWorker.test.ts` で、worker の名前・Caddy の規則・足すのが `'unsafe-eval'` だけであることを結んだ |
+| E-2 | 詳細の「その他のオプション」→「Utaformatix で変換」だけが、メニューを閉じずにダイアログを開いていた (閉じた後もメニューが残る) | ほかの項目と同じく、メニューを閉じてから開く | 閉じた後にメニューの行が無い。開き直すと既定の `.vsqx` に戻る |
+| E-3 | MMD の `initAmmo` は、`window.Ammo` があれば済んだとみなしていた。この Emscripten の作りでは、工場関数を呼んだ時点で全局がモジュールになり、バインディングのクラスも揃う。だが、wasm が届いて初期化されるまでは使えない。その間に次のモデルを開くと、物理演算の初期化が失敗する (スクリプトはあるが初期化前の状態を作ると「not a constructor」になった)。スクリプトの読み込み中なら 2 本目のスクリプトを足していた | `loadAmmo`: モジュールに 1 つの Promise にした (`DjvuPreview` の `loadDjvu` と同じ形) | ammo の wasm を 4 秒止めている間に次のモデルへ移ると、wasm が届いた後に物理演算 ON で描かれた。スクリプトは 1 本、例外は 0 |
+| E-4 | `GerberViewer`・`DxfPreview`・`GeoMapPreview` は React の `onWheel` の中で `preventDefault()` を呼んでいた。React はホイールを passive で付けるので効かず、1 回ごとに「Unable to preventDefault inside passive event listener」が出ていた | `NiftiPreview` などと同じく、`useEffectEvent` と要素への `{ passive: false }` のリスナーにした (要素が後から出る Gerber・Dxf・GeoMap は、出たときに付け直す) | 3 つともホイールで表示が変わり、警告は 0 |
+
+確かめて、不具合ではないと分かったもの:
+
+- **MMD の最初の 1 回の「Failed to fetch」** 確認の台本で、ページで最初に開いた MMD のモデルの取得が `net::ERR_ABORTED` (レンダラが取り消し) で失敗した。CDP の横取りを外しても、`AbortSignal.any` を外しても起きる。Ammo を先に初期化しておくと起きない。原因は台本の Chrome の `--use-angle=swiftshader` (CPU の GL) だった。Ammo の wasm の初期化の直後に WebGL の準備が 2.4 秒かかり、その後の取得が取り消される。同じ台本でも、実 GPU (RTX 2060 の Vulkan) と SwiftShader の Vulkan では 3 回とも起きない。アプリは直さない
+- **壊れた DjVu** DjVu.js の `loadDocument` は失敗すると解決しない。そのため、こちらの「読み込み中」の表示は DOM に残る。ただし画面には DjVu.js 自身のエラーの窓 ("DjVu file is corrupted") が上に出て、読み込み中の表示は見えない。利用者に見える振る舞いは正しいので直さない

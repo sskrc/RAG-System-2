@@ -13,6 +13,36 @@ import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
 
+let ammoPromise: Promise<void> | null = null;
+
+/**
+ * Ammo.js (the physics), once for the page. The script sets `window.Ammo` to a
+ * factory, and the factory's promise replaces it with the instance once the
+ * wasm is ready - so in between, `window.Ammo` is there but not usable, and a
+ * model opened then failed with "btDefaultCollisionConfiguration is not a
+ * constructor" (or, while the script was still loading, added a second one).
+ * Every model waits on the one load instead.
+ */
+const loadAmmo = (): Promise<void> => {
+    if (!ammoPromise) {
+        ammoPromise = new Promise<void>((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = '/libs/ammo/ammo.wasm.js';
+            script.async = true;
+            script.onload = () => {
+                (window as any).Ammo().then((Ammo: any) => {
+                    (window as any).Ammo = Ammo;
+                    resolve();
+                });
+            };
+            script.onerror = () => reject(new Error('Failed to load Ammo.js'));
+            document.head.appendChild(script);
+        });
+        ammoPromise.catch(() => { ammoPromise = null; });
+    }
+    return ammoPromise;
+};
+
 interface MMDPreviewProps {
     fileUuid: string;
     filename: string;
@@ -42,23 +72,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
     const isPlayingRef = useRef(false);
     const loopRef = useRef(true);
 
-    // Initialize Ammo.js
-    const initAmmo = async () => {
-        if ((window as any).Ammo) return;
-        return new Promise<void>((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = '/libs/ammo/ammo.wasm.js';
-            script.async = true;
-            script.onload = () => {
-                (window as any).Ammo().then((Ammo: any) => {
-                    (window as any).Ammo = Ammo;
-                    resolve();
-                });
-            };
-            script.onerror = () => reject(new Error('Failed to load Ammo.js'));
-            document.head.appendChild(script);
-        });
-    };
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -176,7 +189,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 setLoading(true);
                 setError(null);
 
-                await initAmmo();
+                await loadAmmo();
 
                 if (isDisposed) return;
 

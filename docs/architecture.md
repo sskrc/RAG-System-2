@@ -86,7 +86,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 
 内部 API (`/api/v1/internal*`, `/api/ai*`) への直接のアクセスは Caddy が 404 にし (ブラウザは `/api/fs/*` 経由で使う)、Caddy は `X-Internal-Token` と利用者を名乗るヘッダを取り除きます。サービス間は `X-Internal-Token` で認証し、バックエンドはプロキシ経由のリクエストや、ループバック・プライベートアドレス以外からのトークンを受け付けません。トークンは 2 本に分かれていて、`FS_INTERNAL_API_TOKEN` (ワーカー用。`X-User-ID` を自由に選べる) は同一ホスト内にとどめ、分離 AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。後者はバックエンド側では `GET /api/v1/internal/ai/worker-config` にしか通らず uid も選べないので、AI ノードが侵害されても他ユーザーのファイルには届きません。
 
-本番の構成では、アプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。ファイルの中身から差し込まれたスクリプト (XSS) を止めるためです。値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) とバックエンドの同じ名前の定数の 2 か所にあり、テストで一致を見ています。別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。開発モード (Vite) では付けません。
+本番の構成では、アプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。ファイルの中身から差し込まれたスクリプト (XSS) を止めるためです。値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) とバックエンドの同じ名前の定数の 2 か所にあり、テストで一致を見ています。別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。STEP のビューアがメッシュ化に使う worker (`/assets/stepImport.worker-*`) にだけは、`'unsafe-eval'` を足した CSP を付けます (CAD カーネルの糊が eval を使うため。worker にはそのスクリプトの CSP が効くので、ページでは eval は動きません)。開発モード (Vite) では付けません。
 
 ## 認証
 

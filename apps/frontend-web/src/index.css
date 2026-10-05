@@ -2227,7 +2227,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   z-index: 2000;
   background: var(--bg-color);
   /* Edge to edge, so not the card's corners and frame from `.glass`: the
-     rounded corners left the page showing through (remaining.md 35). */
+     rounded corners left the page showing through. */
   border: none;
   border-radius: 0;
   padding-top: env(safe-area-inset-top);

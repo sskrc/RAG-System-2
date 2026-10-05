@@ -3510,6 +3510,10 @@ SPA_CONTENT_SECURITY_POLICY="script-src 'self' 'wasm-unsafe-eval'; worker-src 's
 # the reader's own document, inline scripts and all, so not the app's policy but
 # always a sandbox (an opaque origin, whoever frames it).
 PREVIEW_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts allow-popups"
+# The worker the STEP viewer meshes in (stepImport.worker.ts): the CAD kernel's
+# glue builds functions with eval. A worker runs under its own script's policy,
+# not the page's, so eval is allowed there and nowhere else.
+STEP_WORKER_CONTENT_SECURITY_POLICY="script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'"
 
 write_caddyfile() {
   local gateway_block="" global_options
@@ -3564,11 +3568,12 @@ $(cat <<EOF
         root * ${FRONTEND_STATE_DIR}/current
         try_files {path} /index.html
         # Pages that are separate apps (v86, EmulatorJS, Scratch, Netron) bring
-        # their own scripts and are left as they are; the preview frame has a
-        # policy of its own.
-        @app_page not path /preview-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/*
+        # their own scripts and are left as they are; the preview frame and the
+        # STEP worker have policies of their own.
+        @app_page not path /preview-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/* /assets/stepImport.worker-*
         header @app_page Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
         header /preview-frame.html Content-Security-Policy "${PREVIEW_FRAME_CONTENT_SECURITY_POLICY}"
+        header /assets/stepImport.worker-* Content-Security-Policy "${STEP_WORKER_CONTENT_SECURITY_POLICY}"
         file_server
     }
 EOF

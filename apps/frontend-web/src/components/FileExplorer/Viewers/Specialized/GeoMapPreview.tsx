@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
@@ -991,7 +991,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         });
     };
 
-    const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    // Listened for on the viewport itself, not through `onWheel`: React
+    // attaches that passive, so `preventDefault()` in it did nothing but log
+    // "Unable to preventDefault inside passive event listener" on every notch.
+    const handleWheel = useEffectEvent((event: WheelEvent) => {
         if (!documentData?.bounds || viewMode !== 'map') return;
         event.preventDefault();
         const wheelDelta = Math.max(-0.6, Math.min(0.6, -event.deltaY / 360));
@@ -999,7 +1002,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             ? (wheelDelta < 0 ? -0.08 : 0.08)
             : wheelDelta;
         zoomBy(normalizedDelta, { clientX: event.clientX, clientY: event.clientY });
-    };
+    });
+    useEffect(() => {
+        if (!viewportNode) return;
+        const listener = (event: WheelEvent) => handleWheel(event);
+        viewportNode.addEventListener('wheel', listener, { passive: false });
+        return () => viewportNode.removeEventListener('wheel', listener);
+    }, [viewportNode]);
 
     const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
         if (!documentData?.bounds || viewMode !== 'map') return;
@@ -1240,7 +1249,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 onPointerMove={handlePointerMove}
                 onPointerUp={clearDrag}
                 onPointerCancel={clearDrag}
-                onWheel={handleWheel}
                 onDoubleClick={handleDoubleClick}
                 /* The basemap is the file's own pixels, so the rectangle it
                    occupies is a media stage. `.vw-stage` brings the fixed

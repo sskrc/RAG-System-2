@@ -179,7 +179,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | --- | --- | --- |
 | 3D モデル | `glb` `gltf` `obj` `fbx` `stl` `ply` `3ds` `3mf` `usdz` `dae` `pcd` `xyz` `vtk` `wrl` `vrm` | Three.js による表示。回転/ズーム (OrbitControls)、自動回転、グリッド、同フォルダのテクスチャ自動解決 |
 | X3D | `x3d` | x3dom による表示 |
-| CAD (STEP) | `stp` `step` | **OpenCASCADE (WebAssembly)** でメッシュ化して 3D 表示 |
+| CAD (STEP) | `stp` `step` | **OpenCASCADE (WebAssembly)** でメッシュ化して 3D 表示 (メッシュ化は Web Worker の中。ページのスレッドを止めず、eval を要する CAD カーネルの糊をページの CSP の外に置く) |
 | CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / スプライン / 文字 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
 | MagicaVoxel | `vox` | ボクセルモデルを **3D 表示** (パレット色・複数モデル対応、自動回転) |
 | MMD | `pmx` `pmd` | MMD モデル表示。開いたモデルに `vmd` (モーション)・`vpd` (ポーズ)・音声をドロップすると、**VMD モーション再生・音声同期**。物理演算トグル |

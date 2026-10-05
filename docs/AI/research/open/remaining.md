@@ -25,7 +25,7 @@
 | [AI / RAG](#ai--rag) | [8](#-8-しきい値の調整余地-score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
-| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [35](#-35-実機で見ていないフロントの修正) |
+| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) |
 
 
 ## 対象と規模 (2026-09-15 実測)
@@ -89,7 +89,7 @@ TS の `types/config.ts` と async-setup.sh の設定表は `common/app_config.r
   手調整の定数で dense_score 0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
   実データで効果を測らないと閾値は決められない。
 - 2026-10-05: 判定済みのクエリ集 (どの文書が当たりか) は、利用者の文書と探す目的を知らないと作れないので、
-  エージェントだけでは進めない ([research-open-backlog-remaining-2026-10-05.md](../../plan/open/research-open-backlog-remaining-2026-10-05.md) の「決めたこと」)。
+  エージェントだけでは進めない ([research-open-backlog-remaining-2026-10-05.md](../../plan/done/research-open-backlog-remaining-2026-10-05.md) の「決めたこと」)。
 
 ---
 
@@ -327,42 +327,6 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 - レンジスライダーの `outline: 'none'` 3 箇所 → thumb にリングを付けて**解消**
 - 正方形アイコンボタン → ビューア 11 ファイルが `.ui-icon-button` 系を使用。
   `:disabled` と `.is-active` もクラス側に入った
-
-## [~] 35. 実機で見ていないフロントの修正
-
-> 2026-09-17: dev を `FS_AUTH_ENABLED = false` で起動すれば **headless Chrome から実画面に入れる**
-> ことが分かり、この項目の前提が変わった。light テーマの実描画とモバイル幅は撮って確認済み
-> ([prs/light-theme-refinement-2026-09-17.md](../../prs/light-theme-refinement-2026-09-17.md))。
-> 残っているのは、テストデータが要るもの (共有リンク・13 ビューア) だけ。
-
-型・lint・テスト・`pnpm build` (LXD コンテナ内)・headless Chrome での部分検証までは通っているが、
-実インスタンスで描画を見ていない。**本番**は authentik SSO の後ろにあり、ヘッドレスからログイン
-できないため、コンポーネント単体を esbuild で iife バンドルして CDP で見る方式も併用している。
-
-- [x] 共有リンクでの 11 ビューアと `.ipynb` (2026-10-05、本番ビルド・CSP 付き・/api は CDP で模擬)。
-      psd (8 ビット) / xcf / xbm / xpm / netpbm (ppm) / tga / torrent / url / font / ipynb は共有の URL から読んで描いた。
-      dds と sqlite は共有の `thumbnail` と `sqlite/tables` に正しく問い合わせた (模擬で答えていないので、絵と表は見ていない)。
-      途中で、ag-psd が読めない PSD (チャンネルあたり 16 ビットの RLE) は「読み込みに失敗」とだけ出ていたのを見つけ、
-      サーバーが描いたサムネイルに切り替えて注意を出すようにした
-      ([research-open-backlog-remaining-2026-10-05.md](../../prs/research-open-backlog-remaining-2026-10-05.md))
-- [x] light テーマの実描画: サイドバー / ダッシュボード / 写真ビュー / AIChat / ログ / 設定を
-      1600×1000 と 420×860 の両方で撮影し、実 DOM のコントラストと実ポインタのホバーを測った
-      (2026-09-17)
-- [x] z-index 修正 (commit `32a5f196`) のモバイル幅での確認 (2026-10-05、dev の実画面を 390×844・タッチで、
-      /api は CDP で模擬)。3 つとも重なりの順は設計どおり: 写真ビューの選択ツールバー (z 800) はドロワーを
-      開くとスクリム (z 900) の下に沈む / エクスプローラのモバイル詳細シート (z 2000) は画面と同じ大きさで、
-      下のツールバーも隠す / ドラッグゴースト (z 1200) は指の座標に出て、選択ツールバーの上に描かれる。
-      どの要素の祖先にも containing block を作るものは無かった。
-      ただ、詳細シートに `.glass` の角丸 (16px) と枠が残っていて、四隅の数 px で下のページが透けていた。
-      シートでは角丸と枠を外した (`index.css` の `.sidebar-info.mobile-full-sidebar`)。直した後は四隅の 1px までシートに当たる
-- [ ] react-hooks 修正 (commit `24f5fc96`、37 ファイル) のブラウザでの実行時確認。
-      lint / tsc / vitest と 2 視点の反証レビューまでで、実際に開いて動かしてはいない。
-      **2026-10-05**: 特に挙げていた `PrivateAppShell` の photos タブ無効時の URL 修復は確かめた
-      (dev の実画面、/api は CDP で模擬。`/photos` を直接開くと `/explorer` に置き換わり履歴は増えない /
-      `/dashboard` から pushState + popstate で `/photos` に来ても `/explorer` に置き換わり履歴は増えない /
-      例外なし)。ほかに、この日の確認の途中で開いて例外が出なかったもの: `LogViewer` (管理者の模擬)・`Settings`・
-      `SetupWizard` (シェルの設定を `setup_required` で模擬)・`SharedView` と `XpmPreview` (共有リンク)・
-      `MidiDAWPlayer` (音色を読んで再生)・`FileExplorer` と `FileDetailsSidebar` (z-index の確認)。残りの 28 ファイルは見ていない
 
 ---
 
