@@ -31,7 +31,7 @@
     "asn1js": "^3.0.10",
     "axios": "^1.18.0",
     "buffer": "^6.0.3",
-    "dompurify": "^3.4.8",
+    "dompurify": "^3.4.16",
     "dwv": "^0.36.3",
     "dxf-parser": "^1.1.2",
     "encoding-japanese": "^1.0.30",
@@ -57,7 +57,7 @@
     "mediainfo.js": "^0.3.7",
     "mermaid": "^11.16.1",
     "midi-file": "^1.2.4",
-    "monaco-editor": "0.55.1",
+    "monaco-editor": "0.57.0",
     "mpegts.js": "^1.8.0",
     "occt-import-js": "^0.0.23",
     "opensheetmusicdisplay": "^1.9.7",
@@ -80,13 +80,13 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "shpjs": "^6.2.0",
-    "smol-toml": "^1.6.0",
+    "smol-toml": "^1.9.0",
     "stream-browserify": "^3.0.0",
     "sucrase": "^3.35.1",
     "three": "^0.183.1",
     "tone": "^15.1.22",
     "util": "^0.12.5",
-    "uuid": "^8.3.2",
+    "uuid": "^14.0.0",
     "webtorrent": "^2.8.5",
     "whats-that-gerber": "4.2.7",
     "x3dom": "^1.8.3",
@@ -115,7 +115,27 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.48.0",
     "vite": "^7.3.1",
-    "vitest": "^5.0.0",
+    "vitest": "^5.0.3",
     "wabt": "^1.0.39"
+  },
+  "pnpm": {
+    "overrides": {
+      "opensheetmusicdisplay>gl": "-",
+      "@excalidraw/excalidraw>sass": "-",
+      "@excalidraw/excalidraw>nanoid": "^3.3.18",
+      "@excalidraw/mermaid-to-excalidraw>nanoid": "^5.1.16",
+      "chevrotain>lodash-es": "^4.18.0",
+      "@chevrotain/cst-dts-gen>lodash-es": "^4.18.0",
+      "@chevrotain/gast>lodash-es": "^4.18.0",
+      "tinyglobby>picomatch": "^4.0.4",
+      "bittorrent-tracker>ws": "^8.21.0",
+      "@thaunknown/simple-websocket>ws": "^8.21.0",
+      "socks>ip-address": "^10.7.1"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-2p57-rm9w-gvfp"
+      ]
+    }
   }
 }

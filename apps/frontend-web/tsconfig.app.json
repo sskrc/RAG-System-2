@@ -15,6 +15,13 @@
     "skipLibCheck": true,
     /* Bundler mode */
     "moduleResolution": "bundler",
+    /* @monaco-editor/react and y-monaco take their types from this path,
+       which monaco-editor 0.56+ no longer exports (vite.config.ts aliases it
+       for the runtime). Unmapped, their Monaco types silently become `any`. */
+    "paths": {
+      "monaco-editor/esm/vs/editor/editor.api": ["./node_modules/monaco-editor/esm/vs/editor/editor.api.d.ts"],
+      "monaco-editor/esm/vs/editor/editor.api.js": ["./node_modules/monaco-editor/esm/vs/editor/editor.api.d.ts"]
+    },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",

@@ -91,3 +91,39 @@ gdrive のバックエンドは `reqwest::blocking` で、同期の StorageBacke
   - inode のキャッシュで削れるのは、TTL が切れた後の 1 回のうち `get_inode` の 16 µs (3 分の 1 ほど)。書き込みの経路のどれかが無効化を漏らすと古い ACL を返すので、釣り合わない。
   - カーネルのキャッシュを FsEvent から無効化して TTL を上げる案は、認証ありの構成では非公開の inode を TTL 0 で返す (PA-132) ので、効くのは公開のファイルと無認証の構成だけ。`inval_entry` のデッドロックの危険と釣り合わない。
 - remaining.md から W-1 と W-24 を消し、数字と理由を「問題ではないと判断したもの」に残した (同じ木を繰り返し `stat` する使い方で実害が出たら測り直す)。
+
+## 17: フロントの依存の脆弱性 (`pnpm audit --prod` 67 件 → 2 件、high 以上は 0)
+
+前の計画の案 (dompurify・ws・engine.io を overrides で上げる) より広く見直した。
+
+| もの | 経路 | 直し方 |
+| --- | --- | --- |
+| dompurify 3.4.8 | 直接 | ^3.4.16 |
+| smol-toml 1.6.0 | 直接 | ^1.9.0 (TOML の木表示は前と同じ) |
+| uuid 8.3.2 | 直接 (utaformatix-core の `v4` だけ) | ^14.0.0 (mermaid が既に使っている版にそろえ、複製は増えない) |
+| dompurify 3.2.7 | monaco-editor 0.55.1 | Monaco を 0.57.0 に上げた。Monaco の ESM は npm の dompurify を import せず、同梱のコピー (`esm/vs/base/browser/dompurify/`) を使うので、overrides では動くコードが変わらない。0.57.0 の同梱は 3.4.15 |
+| tar・brace-expansion・ip-address・http-cache-semantics | opensheetmusicdisplay > gl > node-gyp | `"opensheetmusicdisplay>gl": "-"` で外した。gl は OSMD の optional 依存 (Node で描くとき用のネイティブのアドオン) で、ブラウザの版は import しない |
+| braces (修正版なし) | @excalidraw/excalidraw > sass > chokidar | `"@excalidraw/excalidraw>sass": "-"`。excalidraw の dist は sass も chokidar も import しない |
+| nanoid 3.3.3 / 4.0.2 | excalidraw / mermaid-to-excalidraw | ^3.3.18 / ^5.1.16 (4→5 は `nanoid()` だけを使うことを確かめた) |
+| lodash-es・picomatch・ws・ip-address | chevrotain (親 3 つ)・tinyglobby・bittorrent-tracker と simple-websocket・socks | 同じメジャーの直った版に overrides |
+
+残った 2 件:
+
+- **ip 2.0.1 (high、修正版なし)**: webtorrent > load-ip-set > ip-set > ip。アプリは webtorrent を `dist/webtorrent.min.js` (ビルド済み) で import し、そのソースマップに ip 系は無く、browser フィールドも `load-ip-set: false`。ip-set が使うのは `cidrSubnet` と `toLong` だけで、問題の `isPublic` は使わない。`pnpm.auditConfig.ignoreGhsas` で除外し、理由は ci.yml のコメントに書いた。
+- **dompurify 3.4.15 (low)**: monaco-editor 0.57.0 (最新) が npm の dompurify を 3.4.15 に固定している。上のとおり動くのは同梱のコピーで、IN_PLACE を使わないので当たらない。CI は high 以上を見る。
+
+これで `pnpm audit --prod --audit-level high` は 0 件になったので、CI の pnpm audit の `continue-on-error` を外した (新しく入った脆弱性で落ちる)。
+
+Monaco 0.56 から `exports` が `"./*": "./esm/vs/*.js"` になり、`monaco-editor/esm/vs/...` の書き方が解決しない (入れた直後、dev の依存の走査・vitest・本番ビルドが落ちた。共有の dev では約 7 分 Monaco が開けなかった):
+
+- `lib/monacoLoader.ts` の worker の import を `monaco-editor/editor/editor.worker?worker` などに (指すファイルは同じ)。`editorTextNormalization.test.ts` と型の宣言も同じ。
+- y-monaco 0.1.6 (最新) は `monaco-editor/esm/vs/editor/editor.api.js` を import するので、vite.config.ts で同じファイルへの別名を足した (Monaco の実体は 1 つのまま)。`tsconfig.app.json` の `paths` にも足した (無いと @monaco-editor/react と y-monaco の Monaco の型が黙って `any` になる)。
+
+検証: vitest 115 ファイル 1,239 件 (Monaco の BOM と改行の規則を見る editorTextNormalization の 13 件も 0.57.0 で通る)、tsc 0、eslint 0 エラー / 207 警告 (前と同じ)、本番ビルド (リポジトリの外へ) が通る。ソースマップ付きのビルドで、どのチャンクにも ip・sass・chokidar・gl・tar・ws などが入っていないこと、Monaco の editor.api が 1 つだけであることを見た。dev の実画面 (/api は CDP で模擬) で、Monaco (.ts・.json。worker・入力・波線・y-monaco)・TOML・Excalidraw (nanoid の 2 つの版で id が作られる)・MusicXML・torrent・utaformatix の変換 (`crypto.randomUUID` の無い平文 HTTP で uuid v4) を前後で比べた。
+
+既知のまま (今回の変更とは関係ない): dev で Monaco の JSON に「Could not create web worker(s)」が時々出る (0.55.1 でも出ていた)。torrent は平文 HTTP では `crypto.subtle` が無いので開けない。Excalidraw の mermaid のクラス図・ER 図の変換は「DOM Node ... not found」で失敗する (変更前は確かめていない)。
+
+## 37: vitest の一時ディレクトリの漏れ
+
+dev の `/tmp` (tmpfs) の `<乱数 21 文字>/{client,ssr}` は、`pnpm test` を 1 回回すごとに 1 つ増えていた (248 → 249)。vitest 5.0.0 の本体 (`Vitest`) の `_tmpDir` が消されない不具合で、プロジェクトごとの方 (`clearTmpDir`) だけが消えていた。5.0.3 で `Vitest._clearTmpDir()` が入ったので上げた。2 回回して 249 → 249。
+溜まっている 249 個 (`/tmp` 全体で 533 MB) は残っている。消すのは自動モードの分類器が拒否したので、ユーザーの判断に残した。

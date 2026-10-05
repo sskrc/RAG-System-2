@@ -249,6 +249,13 @@ export default defineConfig(({ mode }) => {
         '@cornerstonejs/codec-charls/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecCharlsDecodeWasm.ts', import.meta.url)),
         '@cornerstonejs/codec-openjpeg/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjpegDecodeWasm.ts', import.meta.url)),
         '@cornerstonejs/codec-openjph/wasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjphWasm.ts', import.meta.url)),
+        // y-monaco 0.1.6 (the latest) imports this path. Since monaco-editor
+        // 0.56 the package's `exports` map serves `monaco-editor/<x>` from
+        // esm/vs/<x>.js, so the old spelling no longer resolves and the build
+        // fails. Same file as the `monaco-editor` entry re-exports, so y-monaco
+        // still binds to the one Monaco instance. tsconfig.app.json maps the
+        // same path for the types.
+        'monaco-editor/esm/vs/editor/editor.api.js': 'monaco-editor/editor/editor.api.js',
         'path': 'path-browserify',
         'stream': 'stream-browserify',
         'util': 'util/',

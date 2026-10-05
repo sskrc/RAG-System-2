@@ -1,6 +1,6 @@
 // Monaco ships no types for its internal modules. Only what
 // editorTextNormalization.test.ts uses.
-declare module 'monaco-editor/esm/vs/editor/common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js' {
+declare module 'monaco-editor/editor/common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js' {
     interface TextBuffer {
         getLinesContent(): string[];
         getEOL(): string;

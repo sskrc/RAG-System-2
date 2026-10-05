@@ -3,7 +3,7 @@
 # - frontend: pnpm lint / pnpm test / tsc -b
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
-# - audit   : cargo audit / pnpm audit --prod (remaining.md 17 の既知脆弱性を潰すまで non-fatal)
+# - audit   : cargo audit / pnpm audit --prod (どちらも失敗扱い。修正版の無いものだけ理由付きで除外)
 # - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             本番の Caddy と dev の Vite の中継の経路の突き合わせも
@@ -118,7 +118,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: pnpm audit --prod (non-fatal)
-        continue-on-error: true
+      - name: pnpm audit --prod
+        # high 以上を 0 件にしてあるので、これも失敗させる (remaining.md 17)。
+        # package.json の pnpm.auditConfig.ignoreGhsas で除外しているのは 1 件だけ:
+        # GHSA-2p57-rm9w-gvfp (ip の isPublic)。修正版が無く、webtorrent の Node 側
+        # (load-ip-set) からしか届かない。ブラウザのバンドルは dist/webtorrent.min.js
+        # で、browser フィールドも load-ip-set: false。ip-set は isPublic を使わない。
         working-directory: apps/frontend-web
         run: pnpm audit --prod --audit-level high

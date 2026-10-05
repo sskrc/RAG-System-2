@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // Monaco's own buffer builder: what `model.setValue` / `createModel` run on a
 // file's text. Imported from the ESM build so the test holds the version the
 // app ships, not a copy of the rule.
-import { PieceTreeTextBufferBuilder } from 'monaco-editor/esm/vs/editor/common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js';
+import { PieceTreeTextBufferBuilder } from 'monaco-editor/editor/common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js';
 import cases from './editorTextNormalization.json';
 
 /** `DefaultEndOfLine.LF` (monaco's model.ts); what an editor model defaults to. */
