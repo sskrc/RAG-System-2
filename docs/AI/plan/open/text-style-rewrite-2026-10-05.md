@@ -46,7 +46,7 @@
 | 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` |✅ |
 | 3 | `docs/ai-features.md` | ✅ |
 | 4 | `docs/AI_Chat.md` | |
-| 5 | `docs/frontend-preview.md` | |
+| 5 | `docs/frontend-preview.md` | ✅ |
 | 6 | `apps/mobile-app/README.md`、`apps/frontend-web/README.md` (雛形の置き換え)、`apps/frontend-web/preview-runtime/README.md` (コードと合わない記述) | |
 | 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) | |
 | 8 | 翻訳を通さない画面の文字列 (`Settings.tsx`・`EnableSmbModal.tsx`・`MediaInfoPanel.tsx` など、説明文に当たるもの) | |
