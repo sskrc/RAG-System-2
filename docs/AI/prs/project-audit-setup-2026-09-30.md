@@ -250,3 +250,21 @@ dev のコンテナ (rustc 1.98.1) では、次の dev のセットアップで 
 - HEAD の写しを、ホストに入れた 1.93 の toolchain で `cargo +1.93 check --lib --bins --locked`: 通る (言語機能も 1.93 で足りる)。1.92 では、コンパイルを始める前に「fs@0.1.0 requires rustc 1.93」で止まる。入れた 1.92 / 1.93 の toolchain は消した。
 - dev のコンテナで `cargo clippy --all-targets --no-deps`: `incompatible_msrv` は 0 件 (ほかに出た警告 3 件は、別の作業中のファイル transcription.rs・media.rs のもの)。
 - `install_rust` を、偽の rustc / cargo / rustup だけが見える PATH で回した: 1.80 + rustup → `rustup update stable` を呼んで通る。1.80 で rustup 無し → 案内を出して止まる。1.95 で rustup の更新が失敗 → 警告を出して通る。1.93.0 → 通る。1.92.9 → 止まる。
+
+## PA-179 (low) の途中: 秘密がコンテナ内の誰でも読めるファイルや展開済みアーカイブに残った
+
+compose (Authentik の初期トークンと PostgreSQL のパスワード) と SearXNG の settings.yml (secret_key) は 0644 で書かれ、リポジトリのアーカイブには rag-deploy.toml・rag-dev.toml・`*.secrets.env` が入った (展開するとホストの利用者の uid のまま、つまりコンテナの一般ユーザーのものになる)。確認の途中で、SearXNG の settings.yml が本物の secret_key ごと git で管理されていることも見つかっていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| アーカイブから `rag-*.toml`・`rag-*.env*` (rag-dev.env.bak も)・`*.secrets.env` と、引数で渡した設定ファイルとそのサイドカーを外す (例のテンプレート rag-deploy.toml.example は入る) | `async-setup.sh` (`build_and_push_payload_archive`) |
+| SearXNG の設定は、ソースの木の外の `/etc/rag-system/searxng/settings.yml` に書く (dev はリポジトリを /opt/rag-system に重ねてマウントするので、木の中に置くとリポジトリのファイルが使われ、それがコミットされていた)。compose と settings.yml は `install -m 0600` で作ってから書く (SearXNG の entrypoint が設定のディレクトリを自分の利用者に chown するので、0600 でも読める) | `async-setup.sh` (`write_support_compose`) |
+| `deploy/support-services/searxng/core-config/` を .gitignore に足した | `.gitignore` |
+
+残り: コミットされている `deploy/support-services/searxng/core-config/settings.yml` を追跡から外す (`git rm --cached`)。ヘルパーは並べたパスを `git add` し直すので外せず、ファイルは SearXNG の uid 977 のもの (このユーザーでは消せない) で、今の dev の SearXNG がバインドマウント越しに読んでいるので消すこともしない。dev は次のセットアップから `/etc/rag-system/searxng` の設定 (rag-dev.secrets.env の SEARXNG_SECRET) を使うので、コミットされた鍵はそこで使われなくなる (作り直しに当たる)。
+
+### 確認
+
+- `write_support_compose` を一時ディレクトリに向けて回し、settings.yml と compose が 0600、compose の SearXNG のボリュームが `/etc/rag-system/searxng` を指し、`docker compose config` が通ることを見た。前回の 0644 のファイルがあっても 0600 で作り直す。
+- 小さな偽のリポジトリで `build_and_push_payload_archive` を回し (`lxc` は偽物)、アーカイブには `apps/x.txt`・`rag-deploy.toml.example`・`sub/notes.toml` だけが入り、rag-dev.toml・rag-deploy.toml・`*.secrets.env`・rag-*.env・rag-dev.env.bak・引数の my-config.toml とそのサイドカーは入らないことを見た。
+- `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。

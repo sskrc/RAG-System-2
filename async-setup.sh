@@ -1237,7 +1237,16 @@ build_and_push_payload_archive() {
   # Skip local scratch, test, and build artifacts that are not needed inside LXD.
   # apps/mobile-app is the Flutter client; it is built on dev machines, never
   # inside LXD, so it never needs to reach the container.
+  # The config files and their generated secrets stay on the host too: the
+  # container gets the values through /root/rag-dev.env, and an unpacked copy
+  # kept the host user's uid, i.e. a user inside the container (PA-179).
+  local config_name="${CONFIG_FILE##*/}"
   tar -C "$SCRIPT_DIR" \
+    --exclude='rag-*.toml' \
+    --exclude='rag-*.env*' \
+    --exclude='*.secrets.env' \
+    --exclude="$config_name" \
+    --exclude="${config_name%.toml}.secrets.env" \
     --exclude='apps/mobile-app' \
     --exclude='*/.git' \
     --exclude='*/.code' \
@@ -1253,8 +1262,6 @@ build_and_push_payload_archive() {
     --exclude='node_modules' \
     --exclude='target' \
     --exclude='dist' \
-    --exclude='rag-deploy.env' \
-    --exclude='rag-dev.env' \
     --exclude='setup-run*.log' \
     --exclude='setup-*.log' \
     --exclude='参考資料' \
@@ -1974,11 +1981,19 @@ write_support_compose() {
   authentik_data_volume="$RAG_CONTAINER_DATA_DIR/identity/data:/data"
   authentik_certs_volume="$RAG_CONTAINER_DATA_DIR/identity/certs:/certs"
   authentik_templates_volume="$RAG_CONTAINER_DATA_DIR/identity/templates:/templates"
-  searxng_config_dir="/opt/rag-system/deploy/support-services/searxng/core-config"
+  # The generated SearXNG settings carry secret_key, so they live outside the
+  # source tree (a dev setup bind-mounts the repository over /opt/rag-system,
+  # and a generated copy once ended up committed) and are readable by root
+  # only; SearXNG's entrypoint chowns its config directory to its own user
+  # (PA-179).
+  searxng_config_dir="/etc/rag-system/searxng"
   local wopi_origin
   wopi_origin="$(url_scheme "$FS_WOPI_CALLBACK_URL")://$(url_hostport "$FS_WOPI_CALLBACK_URL")"
   searxng_settings_path="$searxng_config_dir/settings.yml"
   mkdir -p "$searxng_config_dir"
+  # Both files hold secrets (secret_key; the Authentik and PostgreSQL passwords),
+  # so each is created 0600 before it is written.
+  install -m 0600 /dev/null "$searxng_settings_path"
   cat >"$searxng_settings_path" <<EOF
 use_default_settings: true
 
@@ -2007,6 +2022,7 @@ server:
 valkey:
   url: "valkey://valkey:6379/0"
 EOF
+  install -m 0600 /dev/null /opt/rag-system/deploy/support-services/docker-compose.yml
   cat >/opt/rag-system/deploy/support-services/docker-compose.yml <<EOF
 services:
   qdrant:
