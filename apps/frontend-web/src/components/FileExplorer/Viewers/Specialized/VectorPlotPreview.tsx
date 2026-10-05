@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Activity, Info, Box } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
+import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 
 interface VectorPlotPreviewProps {
     value: string;
@@ -46,6 +47,10 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
         }
         return value.trim().split(/\s+/).map(Number).filter(n => !isNaN(n));
     }, [value, vectors]);
+    // Not spread into Math.min / Math.max: a long bval file has more values
+    // than fit as arguments (PA-210). Computed once, not once per bar.
+    const magMin = useMemo(() => arrayMin(magnitudes), [magnitudes]);
+    const magMax = useMemo(() => arrayMax(magnitudes), [magnitudes]);
 
     const ext = filename.split('.').pop()?.toLowerCase();
 
@@ -174,9 +179,9 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                             <span className="vw-kv-key">{t('preview.vector.entries')}:</span>
                             <span className="vw-kv-value">{vectors.length > 0 ? vectors.length : magnitudes.length}</span>
                             <span className="vw-kv-key">{t('preview.vector.minMag')}:</span>
-                            <span className="vw-kv-value">{magnitudes.length ? Math.min(...magnitudes).toFixed(3) : '-'}</span>
+                            <span className="vw-kv-value">{magnitudes.length ? magMin.toFixed(3) : '-'}</span>
                             <span className="vw-kv-key">{t('preview.vector.maxMag')}:</span>
-                            <span className="vw-kv-value">{magnitudes.length ? Math.max(...magnitudes).toFixed(3) : '-'}</span>
+                            <span className="vw-kv-value">{magnitudes.length ? magMax.toFixed(3) : '-'}</span>
                         </div>
                     </div>
 
@@ -236,7 +241,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                         <div className="vw-card-label">{t('preview.vector.magnitudes')}</div>
                         <div style={{ width: '100%', height: '120px', display: 'flex', alignItems: 'flex-end', gap: 'var(--space-1)' }}>
                             {magnitudes.slice(0, 500).map((v, i) => {
-                                const max = Math.max(...magnitudes) || 1;
+                                const max = magMax || 1;
                                 const h = (v / max) * 100;
                                 return (
                                     // The bar's hue is the magnitude itself, a 200-260deg

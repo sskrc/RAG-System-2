@@ -718,3 +718,16 @@ MusicXmlPlaybackService は `<duration>` を divisions で割って PPQ 480 を�
 
 - vitest `services/__tests__/MusicXmlPlaybackService.test.ts` (新規、jsdom) 2 件: `<duration>` が 4 473 925 (480 倍で 2^31 を超える) と `1e300` の楽譜が 1 秒未満で 1 KB 未満の MIDI になり、midi-file で読み戻した delta は 0x0FFFFFFF 以下 / 普通の 2 音の noteOn・noteOff の時刻 (0・480・480・1440) は前のまま。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-210 の続き: VectorPlotPreview の最小・最大も arrayMin / arrayMax にした
+
+PA-210 のときは VectorPlotPreview が PA-274 の作業中だったので後に回した。統計の最小・最大と棒グラフの高さの基準を `Math.min(...magnitudes)` / `Math.max(...magnitudes)` で出していた (棒グラフは 500 本の棒ごとに全体を展開し直していた)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 最小・最大は useMemo で 1 回だけ arrayMin / arrayMax で出し、統計と 500 本の棒で使う | `Viewers/Specialized/VectorPlotPreview.tsx` |
+
+### 確認
+
+- 実画面: 20 万個の数の .bval を dev の Vite + /api/* の CDP 模擬で開き、プレートの表示で最小・最大 (0.000 / 5196.152) と棒グラフが出た。
+- eslint・tsc (該当ファイル) 0 件。
