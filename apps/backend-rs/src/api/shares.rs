@@ -118,7 +118,9 @@ pub async fn create_share(
         .as_secs();
 
     let expires_at = payload.expires_in_seconds.map(|secs| now + secs);
-    let requested_password = payload.password;
+    // An empty password is no password, as for album shares: stored, it
+    // asked visitors for a password nobody can type (PA-145).
+    let requested_password = payload.password.filter(|password| !password.is_empty());
     let password_hash = requested_password
         .as_deref()
         .map(crate::common::util::hash_password);
@@ -4554,5 +4556,39 @@ mod public_disclosure_tests {
         for leak in ["/home/alice", "acl", "xattrs", "user.secret", "owner_uid"] {
             assert!(!text.contains(leak), "{leak} leaked: {text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod empty_password_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// PA-145: a file share created with an empty password has none, as an
+    /// album share does; it used to store the hash of "".
+    #[tokio::test]
+    async fn an_empty_password_is_no_password() {
+        let state = test_state();
+        state.metadata.save_inode(Arc::new(make_inode(40, ROOT_INODE, "doc.txt", FileKind::File, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "doc.txt", 40).unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        // The caller, as the auth middleware leaves it (lower case: the
+        // header is only ever written in share_scope).
+        headers.insert(axum::http::HeaderName::from_static("x-user-id"), "1000".parse().unwrap());
+        let request = CreateShareRequest {
+            password: Some(String::new()),
+            expires_in_seconds: None,
+            allow_write: None,
+            allow_photo_mode: None,
+        };
+        create_share(State(state.clone()), Path(40), headers, Json(request))
+            .await
+            .map_err(|(status, message)| format!("{status} {message}"))
+            .unwrap();
+        let shares = state.metadata.list_shares_for_inode(40).unwrap();
+        assert_eq!(shares.len(), 1);
+        assert!(shares[0].password_hash.is_none());
     }
 }

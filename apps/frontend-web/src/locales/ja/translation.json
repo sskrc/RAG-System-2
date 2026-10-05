@@ -2845,7 +2845,9 @@
             "dropToUpload": "ここにドロップしてアップロード",
             "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
             "uploadFailed": "{{count}} 件のファイルをアップロードできませんでした",
-            "uploadFailedItem": "アップロードに失敗しました"
+            "uploadFailedItem": "アップロードに失敗しました",
+            "deleteFailed": "{{count}} 件のファイルを削除できませんでした",
+            "deleteFailedItem": "削除に失敗しました"
         },
         "table": {
             "name": "名前",

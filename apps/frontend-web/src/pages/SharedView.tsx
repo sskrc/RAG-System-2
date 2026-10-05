@@ -454,17 +454,28 @@ const SharedView: React.FC = () => {
         if (!info?.allow_write || items.length === 0) return;
         setDeleteConfirmOpen(false);
         setWriteBusy(true);
+        // Each item on its own, as uploads are (PA-258): one refused delete
+        // used to throw out of the loop, leave the rest, say nothing and not
+        // even re-read the folder (PA-327).
+        const failures: string[] = [];
         try {
             for (const item of items) {
-                await apiClient.delete(api.public(`shares/${token}/files`), {
-                    params: { uuid: String(item.file_uuid || '') },
-                });
+                try {
+                    await apiClient.delete(api.public(`shares/${token}/files`), {
+                        params: { uuid: String(item.file_uuid || '') },
+                    });
+                } catch (e) {
+                    failures.push(`${item.name}: ${errorMessage(e, t('shared.actions.deleteFailedItem'))}`);
+                }
             }
             setItemsToDelete([]);
             setSelectedFiles([]);
             refreshCurrentDirectory();
         } finally {
             setWriteBusy(false);
+        }
+        if (failures.length > 0) {
+            alert(`${t('shared.actions.deleteFailed', { count: failures.length })}\n${failures.join('\n')}`);
         }
     };
 

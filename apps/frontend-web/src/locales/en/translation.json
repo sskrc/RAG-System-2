@@ -2845,7 +2845,9 @@
             "dropToUpload": "Drop files to upload",
             "downloadSelectedFailed": "Failed to download selected items",
             "uploadFailed": "{{count}} file(s) could not be uploaded",
-            "uploadFailedItem": "Upload failed"
+            "uploadFailedItem": "Upload failed",
+            "deleteFailed": "{{count}} file(s) could not be deleted",
+            "deleteFailedItem": "Delete failed"
         },
         "table": {
             "name": "Name",
