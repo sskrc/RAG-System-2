@@ -7,18 +7,21 @@
 ## ビューアの選ばれかた
 
 ファイルを開くと、拡張子とメタデータに基づいて次の優先順位でビューアが選択されます
-(実装: `apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx`、ビューア登録は `Viewers/Registry.tsx`)。
+(実装: `apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx`、ビューア登録は `Viewers/Registry.tsx`、拡張子の表は `utils/fileExtensions.ts`)。
 
-1. 一般的な画像・動画 → インラインメディアページ (ズーム可能画像 / 動画プレイヤー + メディア情報シート)
-2. 専用ビューアのレジストリ (PSD、3D、DICOM、EPUB など形式ごとの専用ビューア)
+1. 一般的な画像と、動画の拡張子 (63 種) → インラインメディアページ (ズーム可能画像 / 動画プレイヤー + メディア情報シート)
+2. 専用ビューアのレジストリ (PSD、3D、DICOM、EPUB など形式ごとの専用ビューア)。拡張子だけでは決まらないもの (`.xml` の楽譜、`.meta` の TensorFlow / Unity、`.gb` の GenBank / Game Boy など) は中身を見て振り分けます
 3. アーカイブ (zip 内が Gerber なら基板ビューア、ROM ならエミュレータ)
 4. ROM ファイル → ブラウザ内エミュレータ
 5. テキストファイル → コードエディタ (Monaco)
 6. バイナリファイル → HEX ダンプ + 逆アセンブラ
-7. フォールバック (内容からテキスト/バイナリを自動判定)
+7. ブラウザで再生できない音声 → サムネイル・メディア情報・ダウンロード
+8. フォールバック (内容からテキスト/バイナリを自動判定)
 
-5 と 7 の判定に読むのは先頭 64 KiB だけ (Range)。先頭がバイナリなら、拡張子がテキストでも HEX ダンプにする。
-テキストは 8 MiB まで読み、超えたら先頭 8 MiB を読み取り専用で出す (実装: `FileExplorer/utils/previewText.ts`)。
+1 が先なので、動画の拡張子と重なる `ts` (TypeScript) `swf` `dv` と、音声だけの `webm` も今は動画プレイヤーで開きます (専用ビューアには届かない)。
+
+5 と 8 の判定に読むのは先頭 64 KiB だけ (Range)。先頭がバイナリなら、拡張子がテキストでも HEX ダンプにする。
+テキストは 8 MiB まで読み、超えたら先頭 8 MiB を読み取り専用で出す。UTF-8 でないテキスト (Shift_JIS / EUC-JP) も読み取り専用で出す (実装: `FileExplorer/utils/previewText.ts`)。
 
 サイドバーにも縮小版のプレビューが表示され、多くのビューアがコンパクトモードで再利用されます。
 
@@ -34,7 +37,7 @@
 
 - ホイール / ピンチで最大 16 倍までズーム、ドラッグでパン
 - スクロールで **メディア情報シート** を表示 — EXIF (カメラのメーカー・機種、ISO、F 値)、GPS 位置情報 (緯度経度・高度)、解像度、**顔タグ** (写真 AI が検出した人物)
-- **OCR 領域選択** — 画像を長押しすると OCR 済みの段落・表・図の領域が表示され、タップでテキストをコピーできます
+- **OCR 領域選択** — 画像を長押しすると OCR 済みの段落・表・図の領域が表示され、領域をタップして選び、もう一度タップでコピーできます (図は画像としてコピー。回転表示中は使えない)
 - システムは低解像度のプレビュー (WebP サムネイル・派生プレビュー) を自動生成し、まず低解像度版を表示してからメニューでオリジナルを読み込めます。ブラウザが直接表示できない RAW 形式などもサーバー生成サムネイルで表示されます
 
 ### 専用画像ビューア
@@ -42,7 +45,7 @@
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | Photoshop | `psd` `psb` | クライアント側でレイヤー合成。**レイヤーツリー** の表示/非表示切替 (クリッピングレイヤー対応)、PNG としてダウンロード |
-| GIMP | `xcf` | レイヤーツリー付き合成表示 |
+| GIMP | `xcf` | レイヤーツリー付き合成表示、PNG としてダウンロード |
 | ゲームテクスチャ | `dds` `tga` | クライアントデコード表示 |
 | Netpbm / X11 | `pbm` `pgm` `ppm` `pnm` `xbm` `xpm` | クライアントデコード表示 |
 | ペイント / デザイン | `kra` (Krita) `ora` (OpenRaster) `clip` (Clip Studio) `sketch` `xd` `procreate` | ファイルに埋め込まれた**統合プレビュー画像**を抽出して表示、PNG ダウンロード |
@@ -55,20 +58,22 @@
 
 ## 動画
 
-ブラウザ再生対応: `mp4` `webm` `ogg` `ogv` `mov` `mkv` `m4v` (ブラウザのコーデック対応をランタイム判定)
-それ以外にも `avi` `flv` `ts` `wmv` `264` `265` など 60 以上の動画拡張子を認識し、非対応形式にはダウンロード / 形式変換を案内します。
+ブラウザ再生対応: `mp4` `webm` `ogv` `mov` `mkv` `m4v` (`.ogg` は音声プレイヤーで開く)
+それ以外にも `avi` `flv` `wmv` `264` `265` など、あわせて 63 の動画拡張子を認識し、インラインの動画プレイヤーで開きます。形式変換はサイドバーのメニューから行えます。
 
 - フルスクリーン再生、ポスター画像表示
 - **文字起こしパネル** (後述) をトグル表示
 - 低解像度の派生プレビュー動画を優先再生し、メニューからオリジナルに切替可能
+
+`m2ts` `mts` `flv` 用に mpegts.js のプレイヤーもありますが、上の選ばれかたの 1 が先に取るため、今はフルプレビューでは使われません。
 
 
 ---
 
 ## 音声
 
-ブラウザ再生対応: `mp3` `wav` `ogg` `m4a` `flac` `aac` + 音声のみの `webm`
-それ以外にも `aiff` `ape` `dsf` `opus` `wma` など約 60 の音声拡張子を認識します。
+ブラウザ再生対応: `mp3` `wav` `ogg` `m4a` `flac` `aac`
+それ以外にも `aiff` `ape` `dsf` `opus` `wma` など、あわせて 56 の音声拡張子を認識します。ブラウザで再生できない形式は、サムネイル・メディア情報とダウンロードを出します (再生はしない)。
 
 ![音声プレイヤー](./assets/Audio.png)
 
@@ -88,13 +93,13 @@
 
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
-| MIDI | `mid` `midi` | サウンドフォント (WebAudioFont) による再生、トラック別カラーの**ピアノロール表示**、トラックごとのミュート/ソロ、軽量再生モード |
-| 楽譜 (MusicXML) | `xml` `musicxml` `mxl` | OpenSheetMusicDisplay による**五線譜レンダリング** + ソース表示タブ。MIDI プレイヤーと再生位置を連携 |
-| ボーカロイド / UTAU | `vsqx` `vpr` `vsq` `ust` `ustx` `ccs` `svp` `s5p` `dv` `ppsf` `tssln` `ufdata` | プロジェクトを共通形式 (UfData) に変換し、**WORLD (WebAssembly) + UTAU 音源でブラウザ内歌声合成**して再生。ピアノロールと歌詞を表示し、ノート単位の合成進捗を表示 |
-| トラッカー / チップチューン | `mod` `xm` `s3m` `it` `mptm` `mtm` `med` `okt` `669` `umx` など約 25 形式 | **libopenmpt (WebAssembly)** によるブラウザ内再生。シーク、Order/Pattern/Row 表示、ソングメッセージ表示 |
-| プレイリスト | `m3u` `m3u8` `pls` `cue` | トラック一覧表示。同フォルダの音声ファイルを自動解決して**その場で連続再生** (CUE はトラック位置へシーク) |
+| MIDI | `mid` `midi` | サウンドフォント (WebAudioFont。音色は外部のサービスから読む) による再生、トラック別カラーの**ピアノロール表示**、トラックごとのミュート/ソロ、軽量再生モード |
+| 楽譜 (MusicXML) | `xml` `musicxml` `mxl` | OpenSheetMusicDisplay による**五線譜レンダリング**、MIDI プレイヤー (DAW) タブ、編集・保存できるソースタブ。`.xml` は楽譜のときだけここに来る |
+| ボーカロイド / UTAU | `vsqx` `vpr` `vsq` `ust` `ustx` `ccs` `svp` `s5p` `dv` `ppsf` `tssln` `ufdata` | プロジェクトを共通形式 (UfData) に変換し、**WORLD (WebAssembly) + 同梱の UTAU 音源 1 つでブラウザ内歌声合成**して再生。ピアノロールと歌詞を表示し、ノート単位の合成進捗を表示 (`.dv` は今は動画プレイヤーで開く) |
+| トラッカー / チップチューン | `mod` `xm` `s3m` `it` `mptm` `mtm` `med` `okt` `669` `umx` など 27 形式 | **libopenmpt (WebAssembly)** によるブラウザ内再生。シーク、Order/Pattern/Row 表示、ソングメッセージ表示 |
+| プレイリスト | `m3u` `m3u8` `pls` `cue` | トラック一覧表示。同フォルダの音声ファイルを自動解決して**その場で連続再生** (CUE はトラック位置へシーク)。HLS の `m3u8` は hls.js で再生 |
 
-Utaformatix 変換モーダルから、上記のボーカロイド系形式と MIDI / MusicXML の相互変換 (歌詞変換・音素マッピングプリセット付き) もできます。
+Utaformatix 変換モーダルから、上記のボーカロイド系形式と MIDI / MusicXML の相互変換 (歌詞変換・音素マッピングプリセット付き) もできます (`ppsf` `tssln` は読み込みだけで、書き出し先には選べない)。
 
 ![Midi再生](./assets/midi.png)
 
@@ -102,10 +107,12 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 ## Office 文書・PDF
 
-対応拡張子:
-`doc` `docx` `docm` `dotx` `dotm` `xls` `xlsx` `xlsm` `xltx` `xltm` `xlsb` `ppt` `pptx` `pptm` `potx` `potm` `ppsx` `odt` `ods` `odp` `odf` `odg` `ott` `ots` `otp` `rtf` `csv` `pdf`
+Office 文書の拡張子:
+`doc` `docx` `docm` `dotx` `dotm` `xls` `xlsx` `xlsm` `xltx` `xltm` `xlsb` `ppt` `pptx` `pptm` `potx` `potm` `ppsx` `pps` `odt` `ods` `odp` `odf` `odg` `ott` `ots` `otp` `fodt` `fods` `fodp` `vsd` `vsdx` `wpd` `rtf` `csv`
 
 **Collabora Online (WOPI)** により、表示だけでなく**そのままブラウザで編集**できます。共有リンク経由では読み取り専用になります。
+
+PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集はできない)。
 
 ![オフィス](./assets/xlsx.png)
 
@@ -113,10 +120,10 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 ## テキスト・コード
 
-`txt` `md` `rs` `py` `js` `ts` `tsx` `json` `yml` `toml` `sh` `css` `html` `go` `rb` `c` `cpp` `sql` `xml` `log` `php` `ps1` `kt` `cs` `java` `tex` `diff` `patch` など約 90 の拡張子に対応。
+`txt` `md` `rs` `py` `js` `tsx` `json` `yml` `toml` `sh` `css` `html` `go` `rb` `c` `cpp` `sql` `xml` `log` `php` `ps1` `kt` `cs` `java` `tex` `diff` `patch` など約 100 の拡張子に対応 (`ts` は上の選ばれかたの 1 のため今は動画プレイヤーで開く)。
 
 - **Monaco Editor** (VS Code と同じエディタ) による構文ハイライト付きの表示・**編集**
-- **リアルタイム共同編集** — Yjs (CRDT) + WebSocket により、複数人で同じファイルを同時編集できます。接続中のピア数を表示
+- **リアルタイム共同編集** — Yjs (CRDT) + WebSocket により、複数人で同じファイルを同時編集できます
 - 「編集 / プレビュー / 分割」の表示モード切替 (分割比はドラッグで変更可能)
 
 プレビュータブは拡張子ごとに専用表示になります:
@@ -124,20 +131,22 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 | 形式 | プレビュー内容 |
 | --- | --- |
 | Markdown (`md` など) | レンダリング表示 (Mermaid 図・KaTeX 数式対応) |
-| HTML / MHTML | iframe でそのまま実行 |
+| HTML | サンドボックスの iframe で表示 (スクリプトは動くが、CSP で外部の読み込みと通信を止める。相対パスで参照しているファイルは埋め込んで出す) |
 | TSX / JSX | **Sucrase でその場でコンパイルして React コンポーネントをライブ実行** |
-| CSV | テーブル表示 |
+| CSV (中身から判定) | テーブル表示。拡張子の無い・言語の決まらないテキストで、フィールドの数が揃った複数のレコードのときだけ (`.csv` は Collabora で開く) |
 | JSON / JSON5 / YAML / TOML / INI / XML | 折りたたみ可能な構造ツリー |
-| LaTeX (`tex`) | 数式レンダリング |
+| LaTeX (`tex`) | 本文と数式のレンダリング (数式は KaTeX) |
 | `diff` `patch` | 色付き差分表示 |
-| Jupyter (`ipynb`) | セル + 実行結果 (outputs) の表示 |
 | JSON Lines (`jsonl` `ndjson`) | レコードをテーブル表示 (列は自動検出) |
 | Graphviz (`dot` `gv`) | **Graphviz (WebAssembly)** でグラフをレンダリング |
 | AsciiDoc (`adoc` `asciidoc`) | asciidoctor.js によるレンダリング表示 |
-| 字幕 / 歌詞 (`srt` `vtt` `ass` `ssa` `lrc`) | タイムコード付きのキュー一覧表示 (話者名対応) |
-| Unity (`unity` `prefab` `asset` など) | Unity YAML の構造ツリー / シェーダーグラフ表示 |
+| Mermaid (`mmd`) / PlantUML (`puml` `plantuml` `pu`) | 図のレンダリング (PlantUML は外部の描画サーバー。既定は plantuml.com で、管理画面の外部サービスで変えられる) |
+| 字幕 / 歌詞 (`srt` `vtt` `ass` `ssa` `lrc`) | タイムコード付きのキュー一覧表示 (話者名は ASS / SSA の Name 欄) |
+| Unity (`unity` `prefab` `asset` など) | Unity YAML の構造ツリー / シェーダーグラフ表示。`.meta` は YAML ならここ、それ以外は Netron |
 | osu! 譜面 (`osu`) / StepMania (`dwi`) | 曲情報・難易度などのメタデータ表示 |
-| UI 定義 (`qml` `xib` `storyboard` など) | UI 構造ツリー |
+| UI 定義 (`qml` `xib` `storyboard` `ui` `dialog`) | UI 構造ツリー (2 階層まで開いた状態で表示) |
+| 拡散 MRI の勾配 (`bval` `bvec`) | 勾配方向の 3D プロット |
+| Gaussian cube (`cube`) | ヘッダー (タイトル・格子・原子の数) だけを表示。ボリュームは描かない |
 
 ![Midi再生](./assets/MD.png)
 
@@ -147,14 +156,18 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
-| バイナリ | `bin` `exe` `so` `dll` `elf` `o` `class` など + 内容から自動判定 | 仮想スクロール対応の **HEX ダンプ** + **Capstone による逆アセンブラ** タブ |
-| SQLite | `db` `sqlite` `sqlite3` | テーブル一覧と内容をテーブル表示 (サーバー API 経由) |
-| MLモデル | `onnx` `tflite` `safetensors` `gguf` `pt` `pth` `h5` `pb` など約 60 パターン | ローカル同梱の **Netron** でモデルのグラフ構造を可視化 |
-| Parquet | `parquet` | hyparquet によるテーブル表示 (100 行ごとのページング) |
+| バイナリ | `bin` `exe` `so` `dll` `elf` `o` `class` など + 内容から自動判定 | 仮想スクロール対応の **HEX ダンプ**。実行ファイル (`exe` `dll` `so` `dylib` `elf` `o` `obj` `out` か、PE / ELF / Mach-O の先頭) には **Capstone による x86 / x86-64 の逆アセンブラ** タブ、WebAssembly には WABT によるテキスト表示タブが付く |
+| SQLite | `db` `sqlite` `sqlite3` | テーブル一覧と内容 (先頭 100 行) をテーブル表示 (サーバー API 経由) |
+| MLモデル | `onnx` `tflite` `safetensors` `gguf` `pt` `pth` `h5` `pb` など約 70 パターン | ローカル同梱の **Netron** でモデルのグラフ構造を可視化 |
+| Parquet | `parquet` | hyparquet によるテーブル表示 (100 行ごとのページング。Range で要る列だけを読む) |
 | 証明書 | `pem` `crt` `cer` `der` `csr` | X.509 証明書 / CSR のフィールド表示 (サブジェクト、発行者、有効期間、SAN、期限切れ警告)。マルチブロック PEM 対応 |
-| メール | `eml` `mbox` | ヘッダ・本文 (HTML はサンドボックス表示)・**添付ファイルのダウンロード**。mbox はメッセージ一覧から選択 |
+| メール | `eml` `mbox` / `msg` (Outlook) | ヘッダ・本文 (HTML はサンドボックス表示)・**添付ファイルのダウンロード**。mbox はメッセージ一覧から選択 |
 | カレンダー | `ics` | 予定一覧 (日時・場所・主催者・繰り返し) |
-| 連絡先 | `vcf` `vcard` | 連絡先カード表示 (電話・メール・住所リンク) |
+| 連絡先 | `vcf` `vcard` | 連絡先カード表示 (電話・メールはリンク) |
+| Web アーカイブ | `mht` `mhtml` | サンドボックスで表示 (スクリプトは取り除く) |
+| HTTP Archive | `har` | リクエスト一覧とタイミングのウォーターフォール、エントリごとのヘッダ |
+| プロパティリスト | `plist` | XML とバイナリ (bplist) の構造ツリー |
+| gzip | `gz` `svgz` | ブラウザで展開し、中身に合うプレビューで表示 (`.tar.gz` はアーカイブ) |
 
 ![Netron](./assets/NETRON.png)
 
@@ -164,14 +177,18 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
-| 3D モデル | `glb` `gltf` `obj` `fbx` `stl` `ply` `3ds` `3mf` `usdz` `x3d` `dae` | Three.js による表示。回転/ズーム (OrbitControls)、自動回転、グリッド、同フォルダのテクスチャ自動解決 |
+| 3D モデル | `glb` `gltf` `obj` `fbx` `stl` `ply` `3ds` `3mf` `usdz` `dae` `pcd` `xyz` `vtk` `wrl` `vrm` | Three.js による表示。回転/ズーム (OrbitControls)、自動回転、グリッド、同フォルダのテクスチャ自動解決 |
+| X3D | `x3d` | x3dom による表示 |
 | CAD (STEP) | `stp` `step` | **OpenCASCADE (WebAssembly)** でメッシュ化して 3D 表示 |
-| CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
+| CAD (DXF) | `dxf` | 2D 図面ビューア (LINE / POLYLINE / 円弧 / 楕円 / スプライン / 文字 / ブロック参照など)。パン・ズーム、レイヤー色対応 |
 | MagicaVoxel | `vox` | ボクセルモデルを **3D 表示** (パレット色・複数モデル対応、自動回転) |
-| MMD | `pmx` `pmd` (+ `vmd` モーション、`vpd` ポーズ) | MMD モデル表示、**VMD モーション再生・音声同期・物理演算トグル** |
+| MMD | `pmx` `pmd` | MMD モデル表示。開いたモデルに `vmd` (モーション)・`vpd` (ポーズ)・音声をドロップすると、**VMD モーション再生・音声同期**。物理演算トグル |
 | G-code | `gcode` `gc` `nc` `ngc` | 3D プリンタのツールパスを**レイヤー別に 3D 表示** (レイヤースライダー付き) |
 | Gerber | 基板データの zip | **PCB のレイヤー合成表示**、レイヤーごとの表示切替 |
-| DICOM | `dcm` | 医用画像ビューア (dwv) — ウィンドウ調整などのツール付き |
+| KiCad / EAGLE / xschem | `kicad_pcb` `kicad_sch` `kicad_sym` `kicad_mod` `kicad_pro` `kicad_prl` / `sch` `sym` `lib` `net` `brd` `lbr` | 基板・回路図・シンボル・フットプリント・ネットリストの表示。`sch` などの共有の拡張子は中身を見てツールを決め、分からなければテキストで出す |
+| GDSII | `gds` `gds2` `gdsii` | IC レイアウトの 2D 表示と、層を押し出した 3D 表示 |
+| Vensim | `mdl` | システムダイナミクスのモデル図と、ブラウザ内のシミュレーション (スライダーで定数を変える) |
+| DICOM | `dcm` | 医用画像ビューア (dwv) で表示 (表示だけで、ウィンドウ調整などのツールは無い) |
 
 ![3D再生](./assets/3D.png)
 
@@ -200,11 +217,11 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
-| アーカイブ | `zip` `tar` `tar.gz` `tgz` `tar.bz2` `7z` `rar` `lzh` `lha` `cab` `ace` `osz` など | 展開せずに**中身をフォルダ階層でブラウズ**。個別ファイルの取り出しも可能 |
+| アーカイブ | `zip` `tar` `tar.gz` `tgz` `tar.bz2` `tbz2` `bz2` `7z` `rar` `lzh` `lha` `cab` `ace` `osz` | 展開せずに**中身をフォルダ階層でブラウズ** (中のファイルを 1 つずつ取り出す操作は無い) |
 | コミック | `cbz` `cbr` `cb7` | **ページ送りコミックビューア**。見開き表示、右→左/左→右の読み方向切替、サムネイル一覧、ページの先読み |
-| Flash | `swf` | **Ruffle (WebAssembly)** によるブラウザ内再生 |
-| ゲーム ROM | `nes` `sfc` `gb` `gbc` `gba` `n64` `z64` `gen` `sms` `gg` `ws` `ngp` など | **EmulatorJS によるブラウザ内実行**。ゲームパッド対応。zip はアーケード (MAME) として起動可能 |
-| ディスクイメージ | `img` `iso` `vhd` `vmdk` `vdi` `qcow2` | **v86 (x86 エミュレータ) で OS をブラウザ内起動** (ISO は CD-ROM として、フロッピーイメージは FDA として)。起動できるのは raw だけ。先頭を見て、可変長 VHD・VMDK・VDI・qcow は起動せずに形式名と `qemu-img convert -O raw` を出す |
+| Flash | `swf` | **Ruffle (WebAssembly)** のビューアがあるが、上の選ばれかたの 1 のため今はフルプレビューでは動画プレイヤーで開く |
+| ゲーム ROM | `nes` `sfc` `smc` `gb` `gbc` `gba` `n64` `z64` `gen` `smd` `sms` `gg` `ws` `wsc` `ngp` `ngpc` `pbp` | **EmulatorJS によるブラウザ内実行**。ゲームパッド対応。zip の中のゲーム機の ROM は自動で判別し、アーケード (MAME) としての起動はサイドバーのメニューから |
+| ディスクイメージ | `img` `iso` `vhd` `vmdk` `vdi` `qcow2` | **v86 (x86 エミュレータ) で OS をブラウザ内起動** (ISO は CD-ROM として、フロッピーイメージは FDA として)。起動できるのは raw だけ。先頭を見て、可変長 VHD・VHDX・VMDK・VDI・qcow は起動せずに形式名と `qemu-img convert -O raw` を出す |
 
 ---
 
@@ -213,12 +230,16 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 | 形式 | 拡張子 | 機能 |
 | --- | --- | --- |
 | 電子書籍 | `epub` | 目次 (nav / NCX) 付きの読書ビュー、章送り |
-| GPS / 地図 | `gpx` `kml` `kmz` `geojson` `topojson` `shp` `fit` | 地図上にトラック・ルート・ウェイポイント・ポリゴンを描画。Shapefile は GeoJSON に変換、Garmin FIT はアクティビティのトラックを表示 |
+| 電子書籍 (その他) | `mobi` `azw` `azw3` `fb2` `fbz` `fb2.zip` | foliate-js によるページ送りの読書ビュー |
+| DjVu | `djvu` `djv` | djvu.js による文書ビューア |
+| Excalidraw | `excalidraw` | 図を読み取り専用で表示 |
+| GPS / 地図 | `gpx` `kml` `kmz` `geojson` `topojson` `shp` `fit` | 地図上にトラック・ルート・ウェイポイント・ポリゴンを描画 (地図タイルは外部のサービス)。Shapefile は GeoJSON に変換、Garmin FIT はアクティビティのトラックを表示 |
 | Torrent | `torrent` | WebTorrent によるブラウザ内ダウンロード/シード、進捗・速度表示 |
-| Scratch | `sb` `sb2` `sb3` | TurboWarp 埋め込みでプロジェクトを実行 |
-| draw.io | `drawio` | diagrams.net 埋め込みで表示・**編集・保存** |
-| フォント | `woff` `woff2` `otf` `ttf` `ttc` `fon` | 英数字・記号・ひらがなのサンプルをサイズ別 (12〜48px) に表示 |
+| Scratch | `sb` `sb2` `sb3` | 公式の Scratch 3 エディタ (scratch-gui) を埋め込み、プロジェクトの実行・編集・`.sb3` への保存 |
+| draw.io | `drawio` | diagrams.net (外部のサービス) の埋め込みで表示・**編集・保存** (共有リンクでは読み取り専用) |
+| フォント | `woff` `woff2` `otf` `ttf` `ttc` `fon` | 英数字・記号・ひらがなのサンプルと、サイズ別 (12〜32 px) のサンプルを表示 |
 | ショートカット | `url` | リンク先の表示と外部オープン |
+| トレース | `traceevents` | トレースイベント (Chrome の trace JSON) の先頭 100 件を、時刻順のフローで表示 |
 
 ![GPX表示](./assets/GPX.png)
 
@@ -226,12 +247,12 @@ Utaformatix 変換モーダルから、上記のボーカロイド系形式と M
 
 ## プレビューに付属する共通機能
 
-- **サムネイル / 低解像度プレビュー** — サーバーが WebP サムネイルと派生プレビュー (画像: WebP、動画: WebM/MP4) を自動生成。一覧・プレビューはまず軽量版を表示し、必要に応じてオリジナルを読み込みます
+- **サムネイル / 低解像度プレビュー** — サーバーが WebP サムネイルと派生プレビュー (画像: WebP、動画: WebM) を自動生成。一覧・プレビューはまず軽量版を表示し、必要に応じてオリジナルを読み込みます
 - **AI 要約** — サイドバーにファイルの AI 生成要約を表示
 - **AI チャット** — プレビュー画面からそのままファイルについて AI に質問できます
-- **共有** — ファイル/フォルダごとに共有リンクを発行 (パスワード・有効期限・書き込み可否・フォトギャラリーモード)。共有ページでも同じプレビューが動作します → 詳細は [sharing.md](sharing.md)
+- **共有** — ファイル/フォルダごとに共有リンクを発行 (パスワード・有効期限。フォルダでは書き込み可否・フォトギャラリーモードも)。共有ページでも同じプレビューが動作します → 詳細は [sharing.md](sharing.md)
 - **画像アップスケール** — `jpg` `png` `webp` `heic` などを Real-ESRGAN で高解像度化 (モデル選択可)
 - **メディア変換** — ffmpeg による動画/音声の形式変換 (複数ファイルの一括変換対応)
-- **Web 公開** — `html` `htm` `tsx` とディレクトリを Web ページとして公開
+- **Web 公開** — `html` `htm` のファイルとフォルダを Web ページとして公開 → [sharing.md](sharing.md#web-公開-pages)
 - **ダウンロード** — 全ビューアのヘッダーからダウンロード可能。共有側では選択ファイルの ZIP 一括ダウンロードに対応
-- **ナビゲーション** — 矢印キー / モバイルのスワイプで前後のファイルへ移動。未保存の編集がある場合は確認モーダルを表示
+- **ナビゲーション** — 矢印キー / モバイルのスワイプで前後のファイルへ移動。未保存の編集がある場合は確認を出します

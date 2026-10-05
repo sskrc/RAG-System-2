@@ -34,8 +34,8 @@
 
 ### コンテナ内
 
-1. **bootstrap** — 基本パッケージ、タイムゾーン、NVIDIA CUDA toolkit、Docker、データディレクトリ
-2. **workers** (並列) — サポートサービス起動、Authentik 設定、SSSD 設定、フロントエンドビルド、env ファイル生成、Caddyfile、systemd ユニット登録
+1. **bootstrap** — 基本パッケージ、yt-dlp (専用 venv と更新タイマー)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
+2. **workers** — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
 ## Docker サポートサービス
 
@@ -52,13 +52,18 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 
 | ユニット | 内容 |
 | --- | --- |
-| rag-llama-embedding.service | llama.cpp 埋め込みサーバー (BGE-M3)。`/v1/models` で readiness 判定 |
+| rag-llama-embedding.service | llama.cpp 埋め込みサーバー (BGE-M3、既定ポート 6900)。`llama-native-launcher` が GPU に合うプレビルドの `llama-server` を選んで起動する。`/v1/models` で readiness 判定 |
 | rag-backend.service | Rust バックエンド (`fs` バイナリ)。FUSE のマウント/アンマウントも担当 |
 | rag-index-worker.service | RAG インデックスワーカー |
-| rag-ai-worker.service | Python AI ワーカー (venv + FastAPI) |
+| rag-yomitoku.service / rag-face.service / rag-clip.service | Python の AI サービス (venv + FastAPI。同じ ai-worker を `AI_WORKER_MODE` で切り替え、OCR は 8601、顔認識は 8602、画像埋め込みは 8603)。`INSTALL_AI_YOMITOKU` / `INSTALL_AI_FACE` / `INSTALL_AI_CLIP` (既定は `INSTALL_AI_WORKER` の値、true) で個別に有効化 |
+| rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ、8604。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
+| rag-ytdlp-update.timer | 毎日 04:00 (最大 30 分ずらす) に専用 venv の yt-dlp を `pip install -U` で更新 |
 | caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当 |
-| ollama.service | (任意、`INSTALL_OLLAMA=true`) チャット・ビジョンモデル |
+| ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。ユニットは Ollama のインストーラが作り、セットアップは待ち受けアドレスなどの drop-in だけを書く |
+| sssd / smbd | sssd は Authentik の LDAP を NSS に見せる。smbd は `FS_SMB_ENABLED=true` のときだけ有効 |
+
+AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、AI サービスのユニットと caddy (ゲートウェイ)・rag-ytdlp-update.timer だけを置きます。
 
 ## 認証の自動設定
 

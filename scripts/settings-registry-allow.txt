@@ -43,13 +43,4 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @setup-time apps/ai-worker/install_worker_requirements.py   # セットアップ中にコンテナの環境 (/root/rag-dev.env) で走る venv の構築。ai-worker.env とは関係ない
 @env-exempt FS_INTERNAL_API_TOKEN   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない (remaining.md 12)
 
-# --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)
-@doc-stale docs/AI_Chat.md AI_AGENT_NATIVE_TOOLS            # PA-299 (段 20) で消す
-@doc-stale docs/AI_Chat.md AI_AGENT_RAW_TEXT_CHARS          # PA-299
-@doc-stale docs/AI_Chat.md AI_AGENT_STREAM_PROGRESS_TEXT    # PA-299
-@doc-stale docs/AI_Chat.md AI_AGENT_STREAM_TOKEN_CHARS      # PA-299
-@doc-stale docs/AI_Chat.md AI_EDIT_TOOL_MAX_WRITE_BYTES     # PA-299
-@doc-stale docs/AI_Chat.md AI_FILE_TOOL_MAX_READ_BYTES      # PA-299
-@doc-stale docs/AI_Chat.md AI_YTDLP_INFO_TIMEOUT_SECONDS    # PA-299
-@doc-stale docs/AI_Chat.md AI_YTDLP_TIMEOUT_SECONDS         # PA-299
-@doc-stale docs/ai-features.md AI_WORKER_URLS               # PA-298 (段 20) で消す
+# --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)。今は無い
