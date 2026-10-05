@@ -20,7 +20,7 @@ PA-107 は、監査のときの前半の経路が e6f06a8 で消えたので、�
 (どちらも [research-open-backlog-2026-09-29.md](../../plan/open/research-open-backlog-2026-09-29.md) の段 A)。
 同日、clippy の警告を 0 にする作業 (remaining.md W-21) で見つけた 1 件を PA-314 として足した (手でコードと依存の rust-version を読んで確かめた)。
 同日、HTML プレビューの PA-38・PA-189 を直して本文から消し、PA-38 の修正で塞げなかった分を PA-315 として足した。
-同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134・PA-203 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220・PA-267・PA-223・PA-224・PA-226・PA-225・PA-187・PA-230・PA-205・PA-206・PA-236・PA-229・PA-235・PA-227・PA-176・PA-247・PA-207・PA-237・PA-208・PA-228・PA-209・PA-210・PA-274 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-262・PA-261・PA-41・PA-105・PA-282・PA-108・PA-145・PA-146・PA-243 を直した。段 16 の PA-238・PA-277・PA-240・PA-281・PA-278・PA-239・PA-241・PA-279・PA-280・PA-283・PA-255 を直した。段 18 の PA-295・PA-248・PA-302・PA-162・PA-294・PA-166・PA-297・PA-163・PA-156・PA-165・PA-181・PA-180・PA-296 を直した。段 13 の PA-19・PA-20・PA-309・PA-89・PA-64 を直した。段 19 の PA-157・PA-173・PA-174・PA-158・PA-171・PA-183・PA-172・PA-184・PA-182 を直した。段 14 の PA-117・PA-118・PA-119 を直した。段 20 の PA-298・PA-299・PA-300・PA-301・PA-304 を直した。
+同日、共同編集の PA-186 (critical)・PA-34・PA-217・PA-40・PA-190・PA-107・PA-212・PA-82・PA-133・PA-79 を直して本文から消し、PA-107 で残した分を PA-316 として足して、それも直した。PA-81 も直し、段 5 は全部済んだ。段 6 の PA-8・PA-42・PA-307・PA-27・PA-68・PA-6・PA-67・PA-130・PA-132・PA-48 を直し、段 6 は全部済んだ。段 7 の PA-58・PA-18・PA-55・PA-22・PA-56・PA-57・PA-60・PA-204・PA-25・PA-59・PA-122 を直し、段 7 は全部済んだ。段 8 の PA-77・PA-30・PA-45・PA-44・PA-80・PA-78・PA-7・PA-26・PA-69・PA-66・PA-10・PA-111・PA-112・PA-11 を直し、段 8 は全部済んだ。PA-11 と同じ日に出す段 15 の PA-242 も直した。段 9 の PA-85・PA-24・PA-61・PA-62・PA-63・PA-121・PA-170・PA-95・PA-94・PA-36・PA-71・PA-140・PA-35・PA-97・PA-93・PA-138・PA-37・PA-91・PA-92・PA-257・PA-143・PA-169 を直し、段 9 は全部済んだ。PA-91 の実機確認で見つけた 1 件を PA-317 として足して、それも直した (索引完了のイベントが全ユニットの要約をつないだ文字列をそのまま運んでいた。手でコードと実機のイベントを見て確かめた)。段 10 の PA-28・PA-131・PA-12・PA-13・PA-46・PA-253・PA-32・PA-16・PA-15・PA-115・PA-84・PA-47・PA-43・PA-49・PA-50・PA-110・PA-120・PA-202 を直した。PA-201 の下調べで見つけた 1 件を PA-318 として足して、それも直した (テストの一時 DB が消されず、dev の tmpfs に 11GB 溜まっていた。手で数えて確かめた)。PA-201・PA-102・PA-116・PA-87 を直した (段 10 で残るのは段 12 の後の PA-202 だけ)。段 11 の PA-99・PA-139・PA-249・PA-254・PA-159・PA-263・PA-104・PA-96・PA-103・PA-53・PA-199・PA-252・PA-251・PA-141・PA-134・PA-203 を直した。段 12 の PA-76・PA-73・PA-74・PA-75・PA-31・PA-100・PA-98・PA-72・PA-70・PA-128・PA-86・PA-129 を直した。段 17 の PA-264・PA-192・PA-191・PA-268・PA-269・PA-270・PA-271・PA-273・PA-188・PA-275・PA-276・PA-292・PA-221・PA-218・PA-265・PA-266・PA-219・PA-220・PA-267・PA-223・PA-224・PA-226・PA-225・PA-187・PA-230・PA-205・PA-206・PA-236・PA-229・PA-235・PA-227・PA-176・PA-247・PA-207・PA-237・PA-208・PA-228・PA-209・PA-210・PA-274 を直した。段 15 の PA-293・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-262・PA-261・PA-41・PA-105・PA-282・PA-108・PA-145・PA-146・PA-243 を直した。段 16 の PA-238・PA-277・PA-240・PA-281・PA-278・PA-239・PA-241・PA-279・PA-280・PA-283・PA-255 を直した。段 18 の PA-295・PA-248・PA-302・PA-162・PA-294・PA-166・PA-297・PA-163・PA-156・PA-165・PA-181・PA-180・PA-296 を直した。段 13 の PA-19・PA-20・PA-309・PA-89・PA-64・PA-101・PA-142・PA-144 を直した。段 19 の PA-157・PA-173・PA-174・PA-158・PA-171・PA-183・PA-172・PA-184・PA-182 を直した。段 14 の PA-117・PA-118・PA-119 を直した。段 20 の PA-298・PA-299・PA-300・PA-301・PA-304 を直した。
 残りの修正の方針は [project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md)。
 
 ID (`PA-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (remaining.md と同じ規約)。
@@ -31,8 +31,8 @@ ID (`PA-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | (PA-186 は 2026-09-29 に直した) |
 | high | 3 | 認可の抜け、書き込みの非原子性によるデータ消失、プロセスごと落ちる panic、ワーカーが手動修正や索引を上書きする。2 回目では、普通のファイルでタブが固まるビューア (地図 PA-192・G-code PA-191)、非管理者が設定画面を開けない (PA-197)、承認の実行中に会話を切り替えると元の会話がサーバー上で切り詰められる (PA-195) |
-| medium | 18 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
-| low | 29 | 小さな不具合 |
+| medium | 17 | 端のケースの誤動作、資源リーク、async 文脈での同期処理、細工したファイルでタブが固まるビューア |
+| low | 27 | 小さな不具合 |
 
 severity の基準:
 
@@ -178,7 +178,7 @@ executePendingOperation は POST /ai/operations/execute を await したあと�
 
 **起きること**: 会話 A で AI が動画ダウンロード (yt_dlp_download) の承認を求める → 「実行」を押す → 数分かかるので会話 B を開いて読む → ダウンロードが終わると B の最後の返答の下に A 向けの続き (『ダウンロードしました…』) が流れ込み、B の途中のツールカードが『実行しました』に変わり、ダウンロードしたファイルのカードも B に出る。おかしな返答を直そうと B の最後の質問を編集して送り直すと、truncate は A に対して B の seq で実行され、A の会話の後半 (承認のやり取りを含む) がサーバーから消える。B は切り詰められないので、B もリロードで編集前の文と答えが戻る。
 
-## medium (18 件)
+## medium (17 件)
 
 ### PA-65. ACL・所有者を変えても写真ベクトルの可視性 payload が更新されず、共有された相手の意味検索に出ない
 
@@ -191,14 +191,6 @@ publish_vector は公開した時点の inode から owner_uid / acl_principals 
 場所: [startup_benchmarks.rs:827](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L827)
 
 OCR ベンチも顔ベンチも同じ wait_for_ai_worker_ready → ai_worker_payload_is_ready を使っている。この関数は ocr.status=="ready"・loaded と、face.provider!="disabled"・loaded の両方がそろわないと ready と見なさない。
-
-### PA-101. サムネイルワーカーが Renamed を無視するため、一時名で書いてから rename するファイルにサムネが付かない
-
-場所: [thumbnail_worker.rs:265](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L265)
-
-start_thumbnail_worker が見るのは FileCreated / FileModified / FileDeleted だけ。書き込み完了時点の名前が一時名 (rsync の .name.XXXXXX、ブラウザの .crdownload / .part、Syncthing や rclone の .tmp / .partial など) だと拡張子が非対応なので、generate_for_inode はキャッシュを消して Ok(false) で戻る (ネガティブマーカーも書かない)。
-
-**再検証 (2026-09-26)**: 恒久的に付かないわけではない。回収パス (start_thumbnail_reconcile_worker。起動 120 秒後から 30 分ごと、1 回 5000 inode まで) が拾うので、小さなツリーでは 30 分ほど遅れて付く。大きなツリーでは PA-142 (カーソルが再起動で 0 に戻る) と重なって実質付かない。
 
 ### PA-164. LXD proxy デバイスを経由すると全クライアントの送信元が 127.0.0.1 になり、パスワード付き共有の「クライアント別」試行上限が全員で共通になる (1 人で全閲覧者を締め出せる)
 
@@ -298,7 +290,7 @@ obj 経路は mtllib 行を探すために apiFetch(url) で OBJ 全体を text 
 
 **起きること**: 1.93 より前の stable の時期にセットアップしたホストで `./async-setup.sh` をやり直すと、バックエンド (AI ノードでは whisper サービス) のビルドが失敗する。エラーは依存の側から出るので、`rustup update` が要ることが分かりにくい。dev (`rag-system-dev`) は 1.98.1 なので起きていない。
 
-## low (29 件)
+## low (27 件)
 
 | ID | 場所 | 内容 |
 | --- | --- | --- |
@@ -310,8 +302,6 @@ obj 経路は mtllib 行を探すために apiFetch(url) で OBJ 全体を text 
 | PA-135 | [startup_benchmarks.rs:369](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L369) | OCR / 顔ベンチの接続先を DB のエンドポイント表ではなく環境変数から実行時に解決している。署名にも URL が入らない — 実害 (接続先が管理画面の表ではなく env から決まる) は本当。ただし「std::env::var の規約違反」は言い過ぎで、common/env.rs の検査テストは config.rs を許可リストに入れている。 |
 | PA-136 | [startup_benchmarks.rs:1765](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1765) | 一時的に失敗したベンチ結果が「complete」として保存され、再起動をまたいで 7 日間再利用される |
 | PA-137 | [text_tokens.rs:98](../../../../apps/backend-rs/src/common/text_tokens.rs#L98) | 写真の語彙索引 (FTS) は漢字 1 文字のクエリ (犬・猫・海など) で文中の出現に一致しない |
-| PA-142 | [thumbnail_worker.rs:323](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L323) | サムネイル回収パスのカーソルが再起動で 0 に戻るため、大きなツリーでは新しいファイルまで届かない (検証で medium → low) |
-| PA-144 | [thumbnail_worker.rs:145](../../../../apps/backend-rs/src/workers/thumbnail_worker.rs#L145) | 更新イベントで既存のサムネイルを生成前に消すため、ゲート待ちの間は一覧から消える |
 | PA-178 | [async-setup.sh:3276](../../../../async-setup.sh#L3276) | AI サービス (yomitoku / face / clip)・whisper・埋め込みサーバー・index worker のユニットに User= が無く、信頼できないファイルを解析するプロセスがすべてコンテナの root で動く |
 | PA-179 | [async-setup.sh:1776](../../../../async-setup.sh#L1776) | 秘密がコンテナ内の誰でも読めるファイルや展開済みアーカイブに残る (compose の Authentik ブートストラップトークン、tar に紛れる rag-deploy.toml / *.secrets.env) — 確認の途中で、deploy/support-services/searxng/core-config/settings.yml に本物の secret_key が入ったまま git 管理されていることも見つかった。本番はセットアップ時にこのファイルを上書きするので影響は小さい。 |
 | PA-147 | [FileDetailsSidebar.tsx:759](../../../../apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L759) | 公開ページ削除の確認ダイアログを連打すると、成功後に失敗 alert が出る (非管理者) — 起こるのは非管理者のときだけ (管理者の経路は 404 を返さない)。 |

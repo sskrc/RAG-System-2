@@ -781,6 +781,9 @@ pub(crate) async fn remove_cached_photo_heic_high_quality(
 pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage) {
     let mut dirs = storage.derivative_dirs("photo-previews");
     dirs.extend(storage.derivative_dirs("photo-heic-high-quality"));
+    // The thumbnail worker writes beside the old thumbnail and renames over
+    // it (PA-144); a restart between the two leaves the temp file.
+    dirs.extend(storage.derivative_dirs("thumbnails"));
     dirs.push(fallback_photo_preview_base_dir());
     dirs.push(fallback_photo_heic_high_quality_base_dir());
 

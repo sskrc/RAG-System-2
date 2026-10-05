@@ -101,6 +101,33 @@ async fn refresh_zip_metadata(
     }
 }
 
+/// Put `data` at `path` in one step: written beside it under a temporary
+/// name, then renamed over it, so a reader sees the old file or the new one
+/// and never a half-written one. The temporary name is the one the startup
+/// sweep of derivative directories removes (`.<name>.<uuid>.tmp`).
+async fn replace_file(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
+    let written = async {
+        tokio::fs::write(&temp, data).await?;
+        tokio::fs::rename(&temp, path).await
+    }
+    .await;
+    if written.is_err() {
+        let _ = tokio::fs::remove_file(&temp).await;
+    }
+    written
+}
+
+/// The part of a name the thumbnail type is decided by.
+fn thumbnail_ext(name: &str) -> String {
+    name.rsplit('.').next().unwrap_or("").to_lowercase()
+}
+
 /// Generate the thumbnail for one inode. `Ok(true)` when a thumbnail was
 /// written; `Ok(false)` when there was nothing to do — not a file, not a
 /// thumbnail-able type, or a type the decoders produce nothing for (audio
@@ -127,7 +154,7 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     }
 
-    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    let ext = thumbnail_ext(&inode.name);
     let Some(read_path) = storage.get_read_path(uuid) else {
         tracing::warn!(uuid, "thumbnail worker: read path not found");
         return Ok(false);
@@ -143,12 +170,14 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     }
 
-    remove_cached_thumbnails(&storage, uuid).await;
     let thumb_paths = storage.get_thumbnail_paths(uuid);
     if thumb_paths.is_empty() {
         return Ok(false);
     }
 
+    // The old thumbnail stays until the new one replaces it. Removed first,
+    // it was gone from every listing for as long as the generation waited
+    // at the media-job gate (PA-144).
     let _permit = media_jobs::acquire(class).await;
     let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
     else {
@@ -157,6 +186,8 @@ pub(crate) async fn generate_for_inode(
             uuid,
             "thumbnail worker: generation returned nothing"
         );
+        // Whatever is cached was made from other content.
+        remove_cached_thumbnails(&storage, uuid).await;
         for path in &thumb_paths {
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
@@ -171,11 +202,15 @@ pub(crate) async fn generate_for_inode(
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        tokio::fs::write(path, &thumb_data).await?;
+        replace_file(path, &thumb_data).await?;
+        let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
         if matches!(ext.as_str(), "heic" | "heif") {
-            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-            tokio::fs::write(marker, b"").await?;
+            tokio::fs::write(heic_marker, b"").await?;
+        } else {
+            let _ = tokio::fs::remove_file(heic_marker).await;
         }
+        let negative = crate::common::thumbnail::thumbnail_negative_marker_path(path);
+        let _ = tokio::fs::remove_file(negative).await;
     }
 
     // Tell listing clients the thumbnail exists now. A file shows up in a
@@ -253,20 +288,20 @@ pub async fn start_thumbnail_worker(
     }
 
     while let Some(event) = THUMBNAIL_CATCH_UP.recv(&mut event_rx).await {
-        let ino = match event {
-            FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => ino,
-            FsEvent::FileDeleted {
-                file_uuid: Some(uuid),
-                ..
-            } => {
-                // Thumbnails are keyed by uuid: only remove them once no
-                // inode (hard link) refers to that content any more.
-                if !crate::util::uuid_still_referenced(metadata.as_ref(), &uuid) {
-                    remove_cached_thumbnails(&storage, &uuid).await;
-                }
-                continue;
+        if let FsEvent::FileDeleted {
+            file_uuid: Some(uuid),
+            ..
+        } = &event
+        {
+            // Thumbnails are keyed by uuid: only remove them once no
+            // inode (hard link) refers to that content any more.
+            if !crate::util::uuid_still_referenced(metadata.as_ref(), uuid) {
+                remove_cached_thumbnails(&storage, uuid).await;
             }
-            _ => continue,
+            continue;
+        }
+        let Some(ino) = ino_to_regenerate(&event) else {
+            continue;
         };
 
         if let Err(error) = work_tx.try_send(ino) {
@@ -276,6 +311,25 @@ pub async fn start_thumbnail_worker(
             tracing::warn!(ino, %error, "thumbnail worker work queue is full; dropping event");
             THUMBNAIL_CATCH_UP.request();
         }
+    }
+}
+
+/// The inode whose thumbnail an event may have changed.
+fn ino_to_regenerate(event: &FsEvent) -> Option<u64> {
+    match event {
+        FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => Some(*ino),
+        // A file written under a temporary name (rsync's `.name.XXXXXX`, a
+        // browser's `.crdownload`, Syncthing's `.tmp`) gets the extension
+        // that makes it an image only now, after the write events, which saw
+        // a type without thumbnails (PA-101). Under the same extension the
+        // thumbnail, keyed by content, still holds.
+        FsEvent::Renamed {
+            ino,
+            old_name,
+            new_name,
+            ..
+        } if thumbnail_ext(old_name) != thumbnail_ext(new_name) => Some(*ino),
+        _ => None,
     }
 }
 
@@ -322,10 +376,14 @@ pub async fn start_thumbnail_reconcile_worker(
     let mut wake = THUMBNAIL_CATCH_UP
         .next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE)
         .await;
-    let mut cursor = 0u64;
+    let mut cursor = load_reconcile_cursor(metadata.as_ref());
     loop {
         let outcome = match wake {
-            Wake::Period => reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await,
+            Wake::Period => {
+                let outcome = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
+                save_reconcile_cursor(metadata.as_ref(), cursor);
+                outcome
+            }
             // The files the dropped events named can be anywhere in the tree
             // (new ones at its far end), and a pass only looks at the next
             // window of it. So after a drop, walk all of it once (PA-64).
@@ -342,6 +400,30 @@ pub async fn start_thumbnail_reconcile_worker(
         wake = THUMBNAIL_CATCH_UP
             .next_pass(RECONCILE_PASS_INTERVAL, CATCH_UP_SETTLE)
             .await;
+    }
+}
+
+/// Where the periodic passes have got to, across restarts.
+///
+/// A pass looks at the next 5,000 inodes from here. Kept in memory only, the
+/// walk started from the first inode on every start, and on a tree larger
+/// than the passes between two restarts could cover it never reached the
+/// newest files at all (PA-142).
+const RECONCILE_CURSOR_KEY: &str = "thumbnail_reconcile_cursor";
+
+fn load_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync)) -> u64 {
+    metadata
+        .get_system_param(RECONCILE_CURSOR_KEY)
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+fn save_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync), cursor: u64) {
+    if let Err(error) = metadata.set_system_param(RECONCILE_CURSOR_KEY.to_string(), cursor.to_string())
+    {
+        tracing::warn!(%error, "thumbnail reconcile could not save its cursor");
     }
 }
 
@@ -454,7 +536,7 @@ fn needs_thumbnail(
     if uuid.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
-    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    let ext = thumbnail_ext(&inode.name);
     if ext == "zip" || !crate::api::files::is_thumbnail_supported_ext(&ext) {
         return false;
     }
@@ -466,4 +548,85 @@ fn needs_thumbnail(
                     &crate::common::thumbnail::thumbnail_negative_marker_path(path),
                 )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::make_inode;
+
+    fn renamed(old_name: &str, new_name: &str) -> FsEvent {
+        FsEvent::Renamed {
+            ino: 7,
+            old_parent_ino: 1,
+            new_parent_ino: 1,
+            old_name: old_name.to_string(),
+            new_name: new_name.to_string(),
+        }
+    }
+
+    /// PA-101: a rename that gives a file another type regenerates its
+    /// thumbnail; one that keeps the type does not.
+    #[test]
+    fn a_rename_to_another_type_regenerates_the_thumbnail() {
+        assert_eq!(ino_to_regenerate(&renamed("photo.jpg.crdownload", "photo.jpg")), Some(7));
+        assert_eq!(ino_to_regenerate(&renamed(".photo.jpg.Xa81", "photo.jpg")), Some(7));
+        assert_eq!(ino_to_regenerate(&renamed("photo.JPG", "holiday.jpg")), None);
+        assert_eq!(ino_to_regenerate(&FsEvent::FileModified { ino: 3, parent_ino: 1 }), Some(3));
+    }
+
+    /// PA-142: the periodic passes resume where they stopped.
+    #[test]
+    fn the_reconcile_cursor_survives_a_restart() {
+        let (_state, metadata) = crate::api::test_support::test_state_for_workers();
+        assert_eq!(load_reconcile_cursor(metadata.as_ref()), 0);
+        save_reconcile_cursor(metadata.as_ref(), 12_345);
+        assert_eq!(load_reconcile_cursor(metadata.as_ref()), 12_345);
+    }
+
+    /// PA-144: the old thumbnail is replaced, not removed first, and the
+    /// replacement leaves no temp file behind and drops a stale negative
+    /// marker.
+    #[tokio::test]
+    async fn a_new_thumbnail_replaces_the_old_one_in_place() {
+        let pool = std::env::temp_dir().join(format!("rag-test-thumb-{}", uuid::Uuid::new_v4()));
+        let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
+            path: pool.to_string_lossy().into_owned(),
+            group: "default".to_string(),
+        }]);
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let metadata: Arc<dyn MetadataStore + Send + Sync> = Arc::new(
+            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap(),
+        );
+        let mut inode = make_inode(10, 1, "a.png", FileKind::File, 1000);
+        let image = image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        std::fs::write(pool.join("uuid-10"), png.get_ref()).unwrap();
+        inode.size = png.get_ref().len() as u64;
+        metadata.save_inode(Arc::new(inode)).unwrap();
+        metadata.link_child(1, "a.png", 10).unwrap();
+
+        let thumb = storage.get_thumbnail_paths("uuid-10").remove(0);
+        std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+        std::fs::write(&thumb, b"old").unwrap();
+        let negative = crate::common::thumbnail::thumbnail_negative_marker_path(&thumb);
+        std::fs::write(&negative, b"").unwrap();
+
+        let (event_tx, _rx) = broadcast::channel(4);
+        let written =
+            generate_for_inode(metadata, storage, &event_tx, 10, MediaJobClass::Thumbnail)
+                .await
+                .unwrap();
+        assert!(written);
+        let new = std::fs::read(&thumb).unwrap();
+        assert_ne!(new, b"old");
+        assert!(!negative.exists());
+        let left: Vec<String> = std::fs::read_dir(thumb.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, vec!["uuid-10.webp".to_string()], "no temp file is left");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 }
