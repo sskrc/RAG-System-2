@@ -10,7 +10,8 @@ import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isVideoFile, isAudioFile, isImageFile, isPotentiallyRom, isMidiFile, isModelFile, isWebPublishable, isUpscaleableImageFile } from '../../utils/fileUtils';
-import { api, apiClient, errorMessage } from '../../lib/api';
+import { api, apiClient, errorMessage, publishedPagePath, publishedPageUrl } from '../../lib/api';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -598,7 +599,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             </div>
                                                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                                 <a
-                                                                    href={`/pages/${p.slug}`}
+                                                                    href={publishedPagePath(p.slug)}
                                                                     target="_blank"
                                                                     rel="noreferrer"
                                                                     className="ui-pill-action"
@@ -607,7 +608,13 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     <ExternalLink size={12} />
                                                                 </a>
                                                                 <button
-                                                                    onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/pages/${p.slug}`)}
+                                                                    onClick={() => {
+                                                                        // Over plain HTTP navigator.clipboard is missing and
+                                                                        // the click did nothing at all (PA-260).
+                                                                        void copyTextToClipboard(publishedPageUrl(p.slug)).then((copied) => {
+                                                                            if (!copied) window.alert(t('common.clipboardFailed'));
+                                                                        });
+                                                                    }}
                                                                     className="ui-pill-action"
                                                                     title={t('common.copy')}
                                                                 >
@@ -756,7 +763,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                 onConfirm={async () => {
                     if (!publishSlugToDelete) return;
                     try {
-                        await apiClient.delete(api.fs(`pages/${publishSlugToDelete}`));
+                        await apiClient.delete(api.page(publishSlugToDelete));
                         refreshPublished();
                     } catch (e) {
                         const detail = errorMessage(e, '');

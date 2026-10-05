@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { api, apiClient } from '../../../lib/api';
+import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Copy, Trash2, Check, Lock as LockIcon, Calendar, ExternalLink, Pencil, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -148,27 +149,15 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         }
     };
 
-    const copyToClipboard = (token: string) => {
-        try {
-            const url = `${window.location.origin}/share/${token}`;
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(url);
-                setCopying(token);
-                setTimeout(() => setCopying(null), 2000);
-            } else {
-                // Fallback for non-secure contexts
-                const textArea = document.createElement("textarea");
-                textArea.value = url;
-                document.body.appendChild(textArea);
-                textArea.select();
-                document.execCommand('copy');
-                document.body.removeChild(textArea);
-                setCopying(token);
-                setTimeout(() => setCopying(null), 2000);
-            }
-        } catch (err) {
-            console.error('Failed to copy: ', err);
+    const copyToClipboard = async (token: string) => {
+        // copyTextToClipboard falls back when navigator.clipboard is missing
+        // (plain HTTP) and says whether anything was copied (PA-260).
+        if (!(await copyTextToClipboard(`${window.location.origin}/share/${token}`))) {
+            alert(t('common.clipboardFailed'));
+            return;
         }
+        setCopying(token);
+        setTimeout(() => setCopying(null), 2000);
     };
 
     // In modal, we only care about the freshly created link; skip pre-existing list.
@@ -226,7 +215,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     {`${window.location.origin}/share/${lastCreatedToken}`}
                                 </span>
                                 <button
-                                    onClick={() => copyToClipboard(lastCreatedToken)}
+                                    onClick={() => void copyToClipboard(lastCreatedToken)}
                                     style={{
                                         background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
@@ -418,7 +407,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     {`${window.location.origin}/share/${lastCreatedToken}`}
                                 </span>
                                 <button
-                                    onClick={() => copyToClipboard(lastCreatedToken)}
+                                    onClick={() => void copyToClipboard(lastCreatedToken)}
                                     style={{
                                         background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
@@ -635,7 +624,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                                 <ExternalLink size={12} />
                                                             </a>
                                                             <button
-                                                                onClick={() => copyToClipboard(token)}
+                                                                onClick={() => void copyToClipboard(token)}
                                                                 className={`ui-pill-action${copying === token ? ' is-done' : ''}`}
                                                                 title={String(t('sidebar.copyToClipboard'))}
                                                             >

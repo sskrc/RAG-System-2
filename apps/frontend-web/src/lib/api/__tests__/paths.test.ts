@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { api, fsPath, publicPath, setupPath } from '../paths';
+import { api, fsPath, isValidPageSlug, publicPath, publishedPagePath, publishedPageUrl, setupPath } from '../paths';
 
 describe('path roots', () => {
     it('pins the three wire prefixes', () => {
@@ -50,5 +50,21 @@ describe('query', () => {
 
     it('encodes values', () => {
         expect(api.query({ path: 'a b/c&d' })).toBe('?path=a+b%2Fc%26d');
+    });
+});
+
+describe('published pages', () => {
+    it('encode the slug in the link and in the DELETE path (PA-259)', () => {
+        expect(publishedPagePath('my-page')).toBe('/pages/my-page');
+        expect(publishedPagePath('a#b')).toBe('/pages/a%23b');
+        expect(publishedPageUrl('a?b', 'https://x.example')).toBe('https://x.example/pages/a%3Fb');
+        expect(api.page('a#b')).toBe('/api/fs/pages/a%23b');
+    });
+
+    it('accept only the slugs the server does', () => {
+        for (const ok of ['my-page', 'My_page-1.0', 'a']) expect(isValidPageSlug(ok)).toBe(true);
+        for (const bad of ['', '.', '..', 'a#b', 'a?b', '50%', 'a b', 'a/b', 'x'.repeat(129)]) {
+            expect(isValidPageSlug(bad)).toBe(false);
+        }
     });
 });

@@ -41,6 +41,21 @@ export const fsPath = (suffix = '') => join(FS_ROOT, suffix);
 export const publicPath = (suffix = '') => join(PUBLIC_ROOT, suffix);
 export const setupPath = (suffix = '') => join(SETUP_ROOT, suffix);
 
+/**
+ * Where a published page is served: the link a visitor opens, not an API
+ * call. The slug is encoded here and in `api.page`: links and the DELETE path
+ * used to splice it in raw, so a slug with `#` or `?` opened nothing and
+ * unpublished a different page (PA-259). New slugs are limited to
+ * `[A-Za-z0-9._-]`; the encoding covers the ones made before that.
+ */
+export const publishedPagePath = (slug: string) => `/pages/${encodeURIComponent(slug)}`;
+export const publishedPageUrl = (slug: string, origin = window.location.origin) =>
+    `${origin}${publishedPagePath(slug)}`;
+
+/** Slugs the server accepts for a new page (api/pages.rs). */
+export const isValidPageSlug = (slug: string) =>
+    /^[A-Za-z0-9._-]{1,128}$/.test(slug) && slug !== '.' && slug !== '..';
+
 export const api = {
     fs: fsPath,
     public: publicPath,
@@ -84,6 +99,9 @@ export const api = {
     config: () => fsPath('config'),
     publicShellConfig: () => publicPath('config/shell'),
     publicLanguage: () => publicPath('config/language'),
+
+    /** A published page by slug: DELETE unpublishes it. */
+    page: (slug: string) => fsPath(`pages/${encodeURIComponent(slug)}`),
 
     share: (token: string, suffix = '') =>
         join(publicPath(`shares/${encodeURIComponent(token)}`), suffix),

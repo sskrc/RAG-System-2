@@ -150,4 +150,22 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // navigator.clipboard does not exist over plain HTTP (the dev instance and
+    // LAN installs are not a secure context). Direct calls copied nothing and
+    // still showed the check mark (PA-260). utils/clipboard.ts falls back and
+    // reports whether anything was copied.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/utils/clipboard.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          property: 'clipboard',
+          message:
+            'Use copyTextToClipboard (or copyBlobToClipboard) from utils/clipboard.ts: navigator.clipboard is undefined outside a secure context. Show a failure when it returns false.',
+        },
+      ],
+    },
+  },
 ])

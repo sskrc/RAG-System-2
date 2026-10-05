@@ -100,8 +100,24 @@ pub async fn publish_page(
 
     let uid = extract_uid(&headers);
 
-    if payload.slug.trim().is_empty() || payload.slug.contains(' ') || payload.slug.contains('/') {
-        return (StatusCode::BAD_REQUEST, "Invalid slug").into_response();
+    // The slug is a URL path segment (`/pages/<slug>/`), part of a cookie name
+    // and the DELETE route's parameter, so only characters that need no
+    // escaping in any of them. `a#b` reached DELETE as `a` (another page),
+    // and `?` or `%` made the page unreachable (PA-259).
+    let slug_is_valid = !payload.slug.is_empty()
+        && payload.slug.len() <= 128
+        && payload.slug != "."
+        && payload.slug != ".."
+        && payload
+            .slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !slug_is_valid {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Invalid slug: use letters, digits, '.', '_' and '-'",
+        )
+            .into_response();
     }
 
     let inode = match state.metadata.get_inode(payload.inode_id) {
@@ -750,6 +766,16 @@ mod tests {
         assert_eq!(publish(&state, 1000, "bob", 4).await, StatusCode::FORBIDDEN);
         assert_eq!(publish(&state, 1000, "shared-to-me", 7).await, StatusCode::FORBIDDEN);
         assert_eq!(publish(&state, 1000, "mine", 3).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_slug_is_only_letters_digits_dot_underscore_and_dash() {
+        let state = test_state();
+        seed(&state);
+        for bad in ["a#b", "a?b", "50%", "a b", "a/b", " mine", "..", ".", ""] {
+            assert_eq!(publish(&state, 1000, bad, 3).await, StatusCode::BAD_REQUEST, "{bad:?}");
+        }
+        assert_eq!(publish(&state, 1000, "My_page-1.0", 3).await, StatusCode::OK);
     }
 
     #[tokio::test]

@@ -17,7 +17,8 @@ import {
     Trash2,
     Zap
 } from 'lucide-react';
-import { api, apiClient } from '../../lib/api';
+import { api, apiClient, publishedPagePath, publishedPageUrl } from '../../lib/api';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -310,15 +311,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const hasObjectBackend = config?.has_object_backend !== false;
     const aiHardwareDevice = status?.models?.chat?.device || status?.models?.caption?.device || status?.models?.embedding?.device;
 
-    const copyPublishedUrl = (slug: string) => {
-        const url = `${window.location.origin}/pages/${slug}`;
-        navigator.clipboard?.writeText(url);
+    // navigator.clipboard is missing over plain HTTP: these copied nothing
+    // and still showed the check mark (PA-260).
+    const copyPublishedUrl = async (slug: string) => {
+        if (!(await copyTextToClipboard(publishedPageUrl(slug)))) {
+            alert(t('common.clipboardFailed'));
+            return;
+        }
         setCopiedSlug(slug);
         setTimeout(() => setCopiedSlug(null), 1500);
     };
-    const copyShareUrl = (token: string) => {
-        const url = `${window.location.origin}/share/${token}`;
-        navigator.clipboard?.writeText(url);
+    const copyShareUrl = async (token: string) => {
+        if (!(await copyTextToClipboard(`${window.location.origin}/share/${token}`))) {
+            alert(t('common.clipboardFailed'));
+            return;
+        }
         setCopiedToken(token);
         setTimeout(() => setCopiedToken(null), 1500);
     };
@@ -1796,7 +1803,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{publishedPagesError}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPages.map((p) => {
-                                const url = `/pages/${p.slug}`;
+                                const url = publishedPagePath(p.slug);
                                 return (
                                     <div key={p.slug} style={{
                                         display: 'grid',
@@ -1839,7 +1846,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 <ExternalLink size={12} />
                                             </a>
                                             <button
-                                                onClick={() => copyPublishedUrl(p.slug)}
+                                                onClick={() => void copyPublishedUrl(p.slug)}
                                                 className={`ui-pill-action${copiedSlug === p.slug ? ' is-done' : ''}`}
                                                 title={t('dashboard.published.copy')}
                                             >
@@ -1935,7 +1942,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 <ExternalLink size={12} />
                                             </a>
                                             <button
-                                                onClick={() => copyShareUrl(s.token)}
+                                                onClick={() => void copyShareUrl(s.token)}
                                                 className={`ui-pill-action${copiedToken === s.token ? ' is-done' : ''}`}
                                                 title={t('dashboard.shares.copy', 'Copy')}
                                             >
@@ -1980,7 +1987,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 onConfirm={async () => {
                     if (!publishToDelete) return;
                     try {
-                        await apiClient.delete(api.fs(`pages/${publishToDelete}`));
+                        await apiClient.delete(api.page(publishToDelete));
                         setPublishedPages(prev => prev.filter(x => x.slug !== publishToDelete));
                     } finally {
                         setPublishToDelete(null);

@@ -236,3 +236,29 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
 
 - eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): サイドバーの公開ページの削除で、DELETE の応答を 1 秒遅らせ (2 回目は 404)、確認のボタンを 80 ms おきに 3 回押す。押している間ボタンは無効で、DELETE は 1 回だけ、alert は出ず、ダイアログは閉じる。
+
+## 共通部品 (クリップボード)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| クリップボードの入口は `copyTextToClipboard` (と画像の `copyBlobToClipboard`) だけにする。どちらも前からあり、navigator.clipboard が無ければ execCommand に落として、コピーできたかを返す。ESLint の `no-restricted-properties` で `.clipboard` を禁じ、utils/clipboard.ts だけを外す。直に呼んでいた 7 か所 (下の 5 か所と、写真のアルバムの共有・Vensim の CSV のコピー) を置き換えた | `utils/clipboard.ts` (既存)、`eslint.config.js` |
+
+## PA-259 (low)・PA-260 (low): 公開ページの slug が URL に生のまま入り、「コピー」が平文 HTTP で何もコピーしない
+
+- PA-259: 公開ページの slug は `#` `?` `%` などを許すのに、フロントはそれをエンコードせずにリンクと DELETE のパスへ埋め込んでいた。そのページは開けず取り消しもできず、`a#b` の DELETE は `a` に届いて別のページを消せた。
+- PA-260: 公開ページ・共有リンクの「コピー」のボタン (ダッシュボードの 2 つ・公開の欄・共有の欄・サイドバーの公開ページ) は navigator.clipboard を直に呼んでいた。平文 HTTP (dev や LAN の運用) では navigator.clipboard が無いので、何もコピーせずにチェックの印だけを出した (サイドバーのものは何も起きなかった)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 新しい slug は `[A-Za-z0-9._-]` の 1〜128 文字だけ (`.` と `..` は除く)。それ以外は 400 | `api/pages.rs` |
+| 公開ページのリンクは `publishedPagePath` / `publishedPageUrl`、取り消しの API は `api.page(slug)` で作り、どれも slug を encodeURIComponent する (前からある変わった slug のページも開け、消せる)。サーバーと同じ検査の `isValidPageSlug` で、公開の前に知らせる | `lib/api/paths.ts`、`FileExplorer/Sidebar/PublishSection.tsx`、`FileExplorer/FileDetailsSidebar.tsx`、`Dashboard/Dashboard.tsx`、`locales/{ja,en}/translation.json` |
+| コピーは `copyTextToClipboard` にし、false なら「クリップボードにコピーできませんでした」を出してチェックの印を出さない | `Dashboard/Dashboard.tsx`、`FileExplorer/Sidebar/PublishSection.tsx`、`FileExplorer/Sidebar/ShareSection.tsx`、`FileExplorer/FileDetailsSidebar.tsx`、`Photos/AlbumShareModal.tsx`、`Viewers/Specialized/VensimPreview.tsx` |
+
+### 確認
+
+- `cargo test --lib` 741 件 (足したもの 1 件: `a#b`・`a?b`・`50%`・空白・`/`・前の空白・`..`・`.`・空は 400、`My_page-1.0` は 200)、`cargo clippy --lib --tests` 0 件。
+- vitest `lib/api/__tests__/paths.test.ts` に 2 件 (リンクと DELETE のパスのエンコード、`isValidPageSlug` がサーバーと同じものを通す)。eslint は src 全体でこのルールの違反 0 件 (ルールが `navigator.clipboard` を捕まえることは標準入力の断片で確かめた)。tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す。dev は平文 HTTP で `isSecureContext` は false、navigator.clipboard は undefined):
+  - サイドバーの公開ページ `old#slug` のリンクは `/pages/old%23slug`、取り消しは `DELETE /api/fs/pages/old%23slug`。
+  - 公開の欄で slug を `a#b` にすると「slug に使えるのは英数字と . _ - だけです」が出て、POST は送らない。`page-1` なら送る。
+  - 共有の欄とサイドバーの公開ページのコピーは、execCommand に落ちてコピーでき、共有の欄にはチェックの印が出る。`document.execCommand` を false にすると、両方とも「クリップボードにコピーできませんでした」が出る。

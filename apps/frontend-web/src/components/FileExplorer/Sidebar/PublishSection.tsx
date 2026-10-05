@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { api, apiClient, errorMessage } from '../../../lib/api';
+import { api, apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl } from '../../../lib/api';
+import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -81,6 +82,10 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             alert(t('publish.slugRequired'));
             return;
         }
+        if (!isValidPageSlug(normalizedSlug)) {
+            alert(t('publish.slugInvalid'));
+            return;
+        }
         setCreating(true);
         try {
             await apiClient.post(api.fs('pages'), {
@@ -111,7 +116,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     const confirmDelete = async () => {
         if (!slugToDelete) return;
         try {
-            await apiClient.delete(api.fs(`pages/${slugToDelete}`));
+            await apiClient.delete(api.page(slugToDelete));
             window.dispatchEvent(new CustomEvent('published-updated', { detail: { fileId: file.id } }));
             fetchEntries();
             if (lastCreatedSlug === slugToDelete) setLastCreatedSlug(null);
@@ -123,9 +128,13 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         }
     };
 
-    const copyUrl = (slug: string) => {
-        const url = `${window.location.origin}/pages/${slug}`;
-        navigator.clipboard?.writeText(url);
+    const copyUrl = async (slug: string) => {
+        // navigator.clipboard is missing over plain HTTP; the check mark used
+        // to show anyway (PA-260).
+        if (!(await copyTextToClipboard(publishedPageUrl(slug)))) {
+            alert(t('common.clipboardFailed'));
+            return;
+        }
         setCopying(slug);
         setTimeout(() => setCopying(null), 1500);
     };
@@ -175,10 +184,10 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 overflow: 'hidden'
                             }}>
                                 <span className="ui-text-ellipsis" style={{ flex: 1, padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)' }}>
-                                    {`${window.location.origin}/pages/${lastCreatedSlug}`}
+                                    {publishedPageUrl(lastCreatedSlug)}
                                 </span>
                                 <button
-                                    onClick={() => copyUrl(lastCreatedSlug)}
+                                    onClick={() => void copyUrl(lastCreatedSlug)}
                                     style={{
                                         background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
@@ -197,7 +206,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     </span>
                                 </button>
                                 <a
-                                    href={`/pages/${lastCreatedSlug}`}
+                                    href={publishedPagePath(lastCreatedSlug)}
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{
@@ -378,7 +387,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <a
-                                        href={`/pages/${p.slug}`}
+                                        href={publishedPagePath(p.slug)}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="ui-pill-action"
@@ -387,7 +396,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         <ExternalLink size={12} />
                                     </a>
                                     <button
-                                        onClick={() => copyUrl(p.slug)}
+                                        onClick={() => void copyUrl(p.slug)}
                                         className={`ui-pill-action${copying === p.slug ? ' is-done' : ''}`}
                                         title={String(t('common.copy'))}
                                     >

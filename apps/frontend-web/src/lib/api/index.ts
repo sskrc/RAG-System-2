@@ -1,4 +1,4 @@
-export { api, fsPath, publicPath, setupPath } from './paths';
+export { api, fsPath, isValidPageSlug, publicPath, publishedPagePath, publishedPageUrl, setupPath } from './paths';
 export { buildUploadForm } from './uploadForm';
 export type { UploadFormFields } from './uploadForm';
 export {

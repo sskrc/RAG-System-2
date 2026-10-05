@@ -10,6 +10,7 @@ import { decodeMdl, exprText, looksLikeMdl, norm, parseMDL, type GraphDef, type 
 import { compileModel, runSim, SeriesCache, type CompiledSim, type IntegrationMethod } from './vensim/mdlSim';
 import { C, diagramBBox, drawDiagram, drawPanels, fmt, graphPanels, hitTest, niceTicks, SERIES_COLORS, type ChartPanel } from './vensim/vensimDraw';
 import { apiFetch } from '../../../../lib/api';
+import { copyTextToClipboard } from '../../../../utils/clipboard';
 
 // Vensim .mdl viewer + in-browser simulator (SyntheSim style sliders).
 // Everything is parsed and integrated on the client; the backend only serves the file.
@@ -622,7 +623,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     <select value={tableStride} onChange={e => setTableStride(+e.target.value)} className="vw-field" style={{ textAlign: 'left' }}>
                         {[1, 2, 5, 10, 20].map(n => <option key={n} value={n}>{n === 1 ? t('preview.vensim.allRows') : t('preview.vensim.everyNRows', { count: n })}</option>)}
                     </select>
-                    <button className="ui-tab-btn" onClick={() => { navigator.clipboard.writeText(tableCSV()).then(() => setFlash(t('preview.vensim.copied')), () => setFlash(t('preview.vensim.copyFailed'))); }}>{t('preview.vensim.copyCsv')}</button>
+                    <button className="ui-tab-btn" onClick={() => { void copyTextToClipboard(tableCSV()).then((copied) => setFlash(t(copied ? 'preview.vensim.copied' : 'preview.vensim.copyFailed'))); }}>{t('preview.vensim.copyCsv')}</button>
                     <button className="ui-tab-btn" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tableCSV()], { type: 'text/csv' })); a.download = filename.replace(/\.mdl$/i, '') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>{t('preview.vensim.downloadCsv')}</button>
                 </div>
                 <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', padding: '0 var(--space-5) var(--space-5)' }}>

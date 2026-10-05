@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
 import { readError } from './photoShared';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import type { PhotoAlbum } from './AlbumsView';
 
 interface AlbumShare {
@@ -32,19 +33,9 @@ interface AlbumShareModalProps {
   onClose: () => void;
 }
 
+// The callers show their own error when this throws.
 const copyText = async (value: string) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
-  const input = document.createElement('textarea');
-  input.value = value;
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.appendChild(input);
-  input.select();
-  document.execCommand('copy');
-  input.remove();
+  if (!(await copyTextToClipboard(value))) throw new Error('copy failed');
 };
 
 const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
