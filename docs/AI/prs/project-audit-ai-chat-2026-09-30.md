@@ -146,3 +146,19 @@ handleSend の catch は中断を `AbortError` の名前でしか見分けてい
 
 - vitest: `chatSessionsApi.test.ts` に 1 件 (preview が保存したバイト数より短いときだけ印を付ける。かな 512 文字 = 1536 バイトの全文には付けない)、`chatAttachments.test.ts` に 3 件 (全文を取り直す / 読めなければ preview を truncated で / 全文のテキストは取りに行かず、画像は取り直し、録音は戻さない)。AIChat の vitest 68 件が通る。eslint・tsc 0 件。
 - 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): 1799 文字のテキスト添付 (preview 512 文字) のある質問を編集して送ると、添付の取得 > truncate > 送信 の順で、送った本文は 1799 文字・`truncated: false`。添付の取得が 404 のときは 512 文字・`truncated: true`。
+
+## PA-287 (low): 変換ジョブの行が、ウィジェットが片付けた後や会話を開き直したときに「Pending · 0%」に戻る
+
+チャットの変換ジョブの行は、転送ウィジェットの一覧で見つからないと「Pending · 0%」と描いた。PA-196 からウィジェットは成功したジョブを 3 秒後に消すので、終わった変換がその時点で未着手の表示に戻った。開き直した会話のジョブは一覧に無いので、全部が未着手に見えた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `useConversionJobRows`: ウィジェットの一覧で終わった (Completed・Failed・Cancelled) ジョブの最後の状態を覚え、一覧から消えてもその状態で描く (レンダー中の補正で、一覧が変わるたびに記録する) | `components/AIChat/useConversionJobRows.ts` |
+| 会話を開いたら、その会話のジョブをサーバーに 1 回ずつ問う (`GET /convert/jobs/:id`)。まだ走っていればウィジェットに渡して見張らせ、終わっていれば覚え、404・403 (段 15 の PA-245 と同じく、二度と答えが変わらない) なら「サーバーに記録がありません」と描く。通信の失敗は次に開いたときに問い直す。問い合わせ中は「確認中…」 | 同上、`components/AIChat/AIChat.tsx` (`restoreConversation`・`renderFfmpegJobs`)、`locales/{ja,en}/translation.json` |
+
+終わったジョブはウィジェットに戻さない (開き直すたびに「完了」や失敗の警告がウィジェットに出て、保存しない変換は自動のダウンロードがもう一度走るため)。
+
+### 確認
+
+- vitest: `useConversionJobRows.test.tsx` 3 件 (jsdom で偽のウィジェットの下に描く: 終わったジョブはウィジェットが消した後も Completed 100% / 開き直した会話のジョブは 1 回だけ問い、終わったものは覚え、走っているものはウィジェットに渡し、404 は「記録なし」、通信の失敗は次に問い直す / トレースからジョブの id を集める)。AIChat の vitest 71 件が通る。eslint・tsc 0 件。
+- 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): 開き直した会話の 2 件の行が「Completed · 100%」と「サーバーに記録がありません」。このターンで始めた変換は「Running · 30%」→「Completed · 100%」になり、ウィジェットの「タスクが完了しました」が消えた後も「Completed · 100%」のまま。

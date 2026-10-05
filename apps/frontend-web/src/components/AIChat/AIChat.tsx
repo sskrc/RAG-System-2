@@ -91,6 +91,7 @@ import {
 } from './chatMessages';
 import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
+import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
 
 /**
@@ -125,7 +126,10 @@ interface ChatInterfaceProps {
 
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
     const { t, i18n } = useTranslation();
-    const { registerJob, jobs: conversionJobs } = useConversion();
+    const { registerJob } = useConversion();
+    // Conversion job rows keep their last state after the transfer widget
+    // lets a job go (PA-287).
+    const conversionRows = useConversionJobRows();
     const { config: shellConfig } = useConfig();
     const { jobs: imageUpscaleJobs, registerJob: registerImageUpscaleJob } = useImageUpscale();
     const [messages, setMessages] = useState<Message[]>([]);
@@ -427,6 +431,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     : undefined,
             }));
         registerImageUpscaleJobs(restored);
+        conversionRows.lookUp(conversionJobIdsIn(restored));
         setMessages(restored);
         // The gauge starts from where this conversation left off
         // rather than from nothing (chat-context-gauge-2026-09-22.md).
@@ -2897,9 +2902,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', width: '100%', minWidth: 0 }}>
                     {trace.jobs.map((job) => {
                         const jobId = String(job.job_id || job.id || '');
-                        const tracked = conversionJobs.find((item) => item.id === jobId);
-                        const status = tracked ? getStatusString(tracked.status) : 'Pending';
-                        const progress = Math.max(0, Math.min(100, tracked?.progress ?? 0));
+                        const row = conversionRows.rowFor(jobId);
+                        const status = row.kind === 'known' ? row.status : '';
+                        const progress = row.kind === 'known' ? row.progress : 0;
                         const failed = status === 'Failed' || status === 'Cancelled';
                         const complete = status === 'Completed';
                         return (
@@ -2922,16 +2927,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         {job.source_path || job.source_label || t('chat.progress.ffmpegJob')}
                                     </span>
                                     <span style={{ whiteSpace: 'nowrap' }}>
-                                        {status} · {Math.round(progress)}%
+                                        {row.kind === 'known'
+                                            ? `${status} · ${Math.round(progress)}%`
+                                            : row.kind === 'gone'
+                                                ? t('chat.progress.jobGone')
+                                                : t('chat.progress.jobChecking')}
                                     </span>
                                 </div>
                                 <div className="ai-tool-progress-track">
                                     <div
                                         style={{
-                                            width: `${complete ? 100 : progress}%`,
+                                            width: `${complete || row.kind === 'gone' ? 100 : progress}%`,
                                             height: '100%',
                                             borderRadius: 'var(--radius-pill)',
-                                            background: failed ? 'var(--danger-solid)' : complete ? 'var(--success-solid)' : 'var(--info-solid)',
+                                            background: failed
+                                                ? 'var(--danger-solid)'
+                                                : complete
+                                                    ? 'var(--success-solid)'
+                                                    : row.kind === 'gone'
+                                                        ? 'var(--border-strong)'
+                                                        : 'var(--info-solid)',
                                             transition: 'width var(--duration-base) var(--ease-standard)',
                                         }}
                                     />

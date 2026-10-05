@@ -2279,6 +2279,8 @@
             "completed": "Completed",
             "failed": "Failed",
             "ffmpegJob": "Conversion job",
+            "jobGone": "No longer on the server",
+            "jobChecking": "Checking…",
             "savedFiles": "Saved {{count}} file",
             "savedFiles_plural": "Saved {{count}} files"
         },
