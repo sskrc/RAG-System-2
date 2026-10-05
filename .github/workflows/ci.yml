@@ -43,6 +43,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/backend-rs
+      - name: ffmpeg (テストが見本の音声・動画を作る)
+        # 実行時にはセットアップが入れるが、ランナーには無い。ffmpeg で見本を作るテスト
+        # (チャットのメディア・写真の回転・字幕・変換の取り消し) が NotFound で落ちていた。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: cargo test --lib
         run: cargo test --lib --locked
       - name: cargo check --bins
