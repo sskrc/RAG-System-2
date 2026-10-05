@@ -29,6 +29,11 @@ pub struct ArchiveEntry {
     pub size: u64,
     pub is_dir: bool,
     pub last_modified: Option<String>,
+    /// The entry's content needs a password. Only ZIP sets it: its name, size
+    /// and date are still listed from the central directory, but extracting
+    /// it is refused (remaining.md W-27).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -634,6 +639,27 @@ fn emulator_system_for_rom_ext(ext: &str) -> Option<&'static str> {
     }
 }
 
+/// Lists a ZIP from its central directory without decrypting anything:
+/// `by_index` refuses an encrypted entry, which used to fail the whole listing
+/// (remaining.md W-27). `by_index_raw` reads the same name, size and date.
+fn list_zip_entries<R: std::io::Read + std::io::Seek>(
+    reader: R,
+) -> Result<Vec<ArchiveEntry>, String> {
+    let mut archive = zip::ZipArchive::new(reader).map_err(|e| e.to_string())?;
+    let mut entries = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
+        entries.push(ArchiveEntry {
+            name: file.name().to_string(),
+            size: file.size(),
+            is_dir: file.is_dir(),
+            last_modified: file.last_modified().map(|d| d.to_string()),
+            encrypted: file.encrypted(),
+        });
+    }
+    Ok(entries)
+}
+
 fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionResponse, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
@@ -642,7 +668,8 @@ fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionRespon
     let mut standard_rom_candidates: Vec<(String, &'static str, u64)> = Vec::new();
 
     for i in 0..archive.len() {
-        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        // Raw: an encrypted entry must not fail the detection (remaining.md W-27).
+        let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
         if entry.is_dir() {
             continue;
         }
@@ -651,6 +678,10 @@ fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionRespon
         let size = entry.size();
 
         file_count += 1;
+        // The emulator unpacks the ZIP itself and has no password to give it.
+        if entry.encrypted() {
+            continue;
+        }
         if let Some(ext) = file_extension_lower(&name) {
             if let Some(system) = emulator_system_for_rom_ext(&ext) {
                 standard_rom_candidates.push((name.clone(), system, size));
@@ -744,6 +775,68 @@ mod rom_detection_tests {
 
         assert!(!detection.is_mame_rom);
         assert_eq!(detection.system.as_deref(), Some("mgba"));
+    }
+
+    /// A ZIP with one ZipCrypto entry next to a plain one (remaining.md W-27).
+    fn zip_with_encrypted_entry(encrypted_name: &str) -> Vec<u8> {
+        use zip::unstable::write::FileOptionsExt;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("readme.txt", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"plain").unwrap();
+        let locked = SimpleFileOptions::default()
+            .with_deprecated_encryption(b"secret")
+            .unwrap();
+        zip.start_file(encrypted_name, locked).unwrap();
+        zip.write_all(b"locked content").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn an_encrypted_entry_is_listed_and_marked() {
+        let bytes = zip_with_encrypted_entry("secret.txt");
+        let entries = list_zip_entries(std::io::Cursor::new(bytes)).unwrap();
+        let summary: Vec<(&str, u64, bool)> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.size, e.encrypted))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![("readme.txt", 5, false), ("secret.txt", 14, true)]
+        );
+        // Only the encrypted entry carries the flag on the wire.
+        let json = serde_json::to_value(&entries).unwrap();
+        assert!(json[0].get("encrypted").is_none());
+        assert_eq!(json[1]["encrypted"], true);
+    }
+
+    #[test]
+    fn extracting_an_encrypted_entry_reports_the_password() {
+        // The extract handler maps exactly this error to 422.
+        let bytes = zip_with_encrypted_entry("secret.txt");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        match archive.by_name("secret.txt") {
+            Err(zip::result::ZipError::UnsupportedArchive(reason)) => {
+                assert_eq!(reason, zip::result::ZipError::PASSWORD_REQUIRED)
+            }
+            Err(other) => panic!("unexpected error: {other}"),
+            Ok(_) => panic!("an encrypted entry opened without a password"),
+        };
+    }
+
+    #[test]
+    fn an_encrypted_rom_is_not_offered_to_the_emulator() {
+        let path = std::env::temp_dir().join(format!(
+            "rag-rom-detect-locked-{}-{}.zip",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, zip_with_encrypted_entry("game.gba")).unwrap();
+        let detection = detect_rom_from_zip_path(&path);
+        let _ = std::fs::remove_file(&path);
+
+        let detection = detection.unwrap();
+        assert_eq!(detection.system.as_deref(), None, "{}", detection.reason);
     }
 }
 
@@ -1259,16 +1352,7 @@ pub async fn list_archive_contents(
         let mut entries = Vec::new();
 
         if is_zip_container(&filename) {
-            let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-            for i in 0..archive.len() {
-                let file = archive.by_index(i).map_err(|e| e.to_string())?;
-                entries.push(ArchiveEntry {
-                    name: file.name().to_string(),
-                    size: file.size(),
-                    is_dir: file.is_dir(),
-                    last_modified: file.last_modified().map(|d| d.to_string()),
-                });
-            }
+            entries = list_zip_entries(file)?;
         } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
             let tar = flate2::read::GzDecoder::new(file);
             let mut archive = tar::Archive::new(tar);
@@ -1280,6 +1364,7 @@ pub async fn list_archive_contents(
                     size: entry.size(),
                     is_dir: entry.header().entry_type().is_dir(),
                     last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".tar") {
@@ -1292,6 +1377,7 @@ pub async fn list_archive_contents(
                     size: entry.size(),
                     is_dir: entry.header().entry_type().is_dir(),
                     last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
@@ -1305,6 +1391,7 @@ pub async fn list_archive_contents(
                     size: header.original_size,
                     is_dir: header.is_directory(),
                     last_modified: Some(header.last_modified.to_string()),
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
@@ -1320,6 +1407,7 @@ pub async fn list_archive_contents(
                     size: entry.unpacked_size,
                     is_dir: entry.is_directory(),
                     last_modified: None,
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
@@ -1333,6 +1421,7 @@ pub async fn list_archive_contents(
                     size: entry.size(),
                     is_dir: entry.is_directory(),
                     last_modified: None,
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".tar.bz2")
@@ -1349,6 +1438,7 @@ pub async fn list_archive_contents(
                     size: entry.size(),
                     is_dir: entry.header().entry_type().is_dir(),
                     last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                    encrypted: false,
                 });
             }
         } else if filename.ends_with(".cab") {
@@ -1360,6 +1450,7 @@ pub async fn list_archive_contents(
                         size: file.uncompressed_size() as u64,
                         is_dir: false,
                         last_modified: None,
+                        encrypted: false,
                     });
                 }
             }
@@ -2607,6 +2698,7 @@ fn archive_extract_max_bytes() -> u64 {
 }
 
 const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
+const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
 
 /// Read an archive entry into memory, refusing both entries whose declared
 /// size exceeds `limit` and streams that turn out larger than declared.
@@ -3669,6 +3761,11 @@ pub async fn get_archive_file_content(
                 Err(zip::result::ZipError::FileNotFound) => {
                     return Err(format!("FILE_NOT_FOUND: {}", target_path))
                 }
+                Err(zip::result::ZipError::UnsupportedArchive(reason))
+                    if reason == zip::result::ZipError::PASSWORD_REQUIRED =>
+                {
+                    return Err(ARCHIVE_ENTRY_ENCRYPTED.to_string())
+                }
                 Err(e) => return Err(e.to_string()),
             };
             let declared = entry.size();
@@ -3744,6 +3841,12 @@ pub async fn get_archive_file_content(
         Ok(Err(e)) => {
             if e.starts_with("FILE_NOT_FOUND:") {
                 (StatusCode::NOT_FOUND, e).into_response()
+            } else if e == ARCHIVE_ENTRY_ENCRYPTED {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Archive entry is encrypted; opening it needs a password",
+                )
+                    .into_response()
             } else if e == ARCHIVE_ENTRY_TOO_LARGE {
                 (
                     StatusCode::PAYLOAD_TOO_LARGE,

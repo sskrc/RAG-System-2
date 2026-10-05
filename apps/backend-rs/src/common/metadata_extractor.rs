@@ -209,11 +209,11 @@ fn gerber_entries(names: impl IntoIterator<Item = String>) -> Option<Vec<String>
 
 fn scan_zip_for_gerber(path: &Path) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
-    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let archive = zip::ZipArchive::new(file).ok()?;
 
-    let names: Vec<String> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().map(|e| e.name().to_string()))
-        .collect();
+    // From the central directory: `by_index` skips an encrypted entry
+    // (remaining.md W-27), and only the names are needed here.
+    let names: Vec<String> = archive.file_names().map(str::to_string).collect();
 
     let gerber_files = gerber_entries(names)?;
 

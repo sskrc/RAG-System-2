@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp } from 'lucide-react';
+import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
 import StatusPane from '../../common/StatusPane';
 
@@ -9,6 +9,8 @@ export interface ArchiveEntry {
     is_dir: boolean;
     size: number;
     last_modified: string;
+    /** Only ZIP sets it: listed from the central directory, but opening it needs a password. */
+    encrypted?: boolean;
 }
 
 interface ArchiveViewerProps {
@@ -197,6 +199,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}
                                             {entry.name}
+                                            {entry.encrypted && (
+                                                <Lock size={14} aria-label={t('preview.archive.encrypted')} style={{ color: 'var(--text-muted)' }}>
+                                                    <title>{t('preview.archive.encrypted')}</title>
+                                                </Lock>
+                                            )}
                                         </td>
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right' }}>{entry.is_dir ? '--' : formatSize(entry.size)}</td>
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right', color: 'var(--text-muted)' }}>{entry.last_modified}</td>

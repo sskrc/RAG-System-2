@@ -429,7 +429,8 @@
             "name": "Name",
             "size": "Size",
             "modified": "Modified",
-            "emptyFolder": "This folder is empty."
+            "emptyFolder": "This folder is empty.",
+            "encrypted": "Encrypted with a password (cannot be opened)"
         },
         "image": {
             "tgaLoading": "Loading TGA...",

@@ -149,35 +149,22 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
         }
     };
 
-    let mut names = Vec::new();
+    // Names come from the central directory; reading an encrypted part below
+    // fails per part with a warning (remaining.md W-27).
+    let entry_names = || archive.file_names().map(str::to_string);
+    let mut names: Vec<String> = Vec::new();
     if ext == "docx" {
-        for index in 0..archive.len() {
-            if let Ok(file) = archive.by_index(index) {
-                let name = file.name().to_string();
-                if name == "word/document.xml" || docx_part_pattern().is_match(&name) {
-                    names.push(name);
-                }
-            }
-        }
+        names.extend(
+            entry_names()
+                .filter(|name| name == "word/document.xml" || docx_part_pattern().is_match(name)),
+        );
     } else if ext == "pptx" {
-        for index in 0..archive.len() {
-            if let Ok(file) = archive.by_index(index) {
-                let name = file.name().to_string();
-                if pptx_slide_pattern().is_match(&name) {
-                    names.push(name);
-                }
-            }
-        }
+        names.extend(entry_names().filter(|name| pptx_slide_pattern().is_match(name)));
         names.sort();
     } else if ext == "xlsx" {
-        for index in 0..archive.len() {
-            if let Ok(file) = archive.by_index(index) {
-                let name = file.name().to_string();
-                if name == "xl/sharedStrings.xml" || xlsx_sheet_pattern().is_match(&name) {
-                    names.push(name);
-                }
-            }
-        }
+        names.extend(entry_names().filter(|name| {
+            name == "xl/sharedStrings.xml" || xlsx_sheet_pattern().is_match(name)
+        }));
     } else if matches!(ext, "odt" | "ods" | "odp") {
         names.push("content.xml".to_string());
     }

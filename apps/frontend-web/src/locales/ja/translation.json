@@ -429,7 +429,8 @@
             "name": "名前",
             "size": "サイズ",
             "modified": "更新日時",
-            "emptyFolder": "空のフォルダです。"
+            "emptyFolder": "空のフォルダです。",
+            "encrypted": "パスワードで暗号化されています (開けません)"
         },
         "image": {
             "tgaLoading": "TGAを読み込み中...",

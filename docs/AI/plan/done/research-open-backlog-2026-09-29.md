@@ -1,7 +1,9 @@
 # research/open に残っているものの進め方 (2026-09-29)
 
+> **2026-10-05 に分けた。** 済んだ段 A と段 B の 4 件 (36・W-25・W-21・W-23) をこの文書に残し、残り (段 B の 17・W-26、段 C〜G) は [research-open-backlog-remaining-2026-10-05.md](../open/research-open-backlog-remaining-2026-10-05.md) に移した。残りの直し方は、そちらの「決めたこと」で一部を改めた。
+
 調査: [remaining.md](../../research/open/remaining.md) (常設の残課題表)・[project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md) (全体監査 PA-n)。
-監査の直し方は、既にある [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) (段 4〜21) にある。
+監査の直し方は、既にある [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) (段 4〜21) にある。
 
 この文書で決めるのは 2 つ。
 
@@ -69,12 +71,12 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 | 段 | 内容 | 件数 | 状態 |
 | --- | --- | --- | --- |
 | A | 記録を今のコードに合わせる | 5 | ✅ 2026-09-29 |
-| B | 小さく独立したもの | 6 | 🔶 36・W-25・W-21・W-23 済み |
-| C | 測ってから決めるもの | 3 | ⬜ |
-| D | 設計の変更 (着手のときに別の plan に切り出す) | 4 | ⬜ |
-| E | 実機での確認 | 7 | ⬜ |
+| B | 小さく独立したもの | 6 | 36・W-25・W-21・W-23 は ✅。17・W-26 は残りの文書へ |
+| C | 測ってから決めるもの | 3 | 残りの文書へ |
+| D | 設計の変更 (着手のときに別の plan に切り出す) | 4 | 残りの文書へ |
+| E | 実機での確認 | 7 | 残りの文書へ |
 | F | 監査の計画 (段 4〜21) | 件数は監査の計画の冒頭 | 監査の計画の進捗表で追う (2026-09-29 に段 4 の PA-38・PA-189、段 5 の PA-186・PA-34・PA-217・PA-40) |
-| G | 記録 | — | ⬜ |
+| G | 記録 | — | 残りの文書へ |
 
 規模: S = 1 か所・数十行、M = 数か所・テスト込み、L = 設計の変更。
 
@@ -102,61 +104,8 @@ PA-n の直し方はここに書き写さない。監査の計画の段番号 (�
 - [x] ✅ **W-25** (S) CJK の強調。`GrowiMarkdownPreview` の remarkPlugins に `remark-cjk-friendly` を足す (AI チャット・Markdown エディタ・ipynb はどれもこの 1 本を通る)。`**「…」**と` が強調になることを vitest で固定する。gfm の打ち消し線 (`~~`) にも同じ穴があれば、同じ作者の gfm 用のプラグインも足す。 **→ 2026-09-29**: `remark-cjk-friendly` と `remark-cjk-friendly-gfm-strikethrough` (2.3.1) を足し、remark の並びを `remarkPipeline.ts` に出した。dev のチャットの回答 72 件 (`**` を含むもの) のうち 22 件・36 か所が閉じていなかった ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
 - [x] ✅ **W-21** (M) clippy。測り直す → `cargo clippy --fix` で機械的に直せるものを直す → 残り (`too_many_arguments` など) は、直すか、理由を書いて allow する → CI の clippy を fatal にし、ci.yml のコメントを W-21 とファイル名だけに直す。`unwrap()` の数は、監査の段 10 の PA-28 (VirtualFS の unwrap を洗う) に任せ、ここでは数えない。 **→ 2026-09-29**: `clippy --fix` で 44 件、手で 36 件を直し、`too_many_arguments` 41・`result_large_err` 9 は Cargo.toml の `[lints.clippy]` で理由付きで切った。`clippy --all-targets -D warnings` は 0 件で、CI の clippy を失敗扱いにした ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
 - [x] ✅ **W-23** (S) Cargo.lock の重複。直接依存の rand を 0.8 → 0.10 に上げる (`thread_rng` → `rng`、`gen_range` → `random_range`)。sha1・hmac・digest は `cargo tree -d` で親を確かめ、直接依存を上げれば消えるものだけ消す。上流が RC に依存していて消せないものは、理由を書いて残す。 **→ 2026-09-29**: 上の見立ては違った。rand 0.8 は cookie・jsonwebtoken・rsa・oauth2 も使うので、直接依存を 0.10 に上げると、今は 1 つしかコンパイルされていない rand が 2 つになる (0.10.2 は Cargo.lock にあるだけでビルドされない)。上げない。sha1・hmac・digest の新しい版は zip の `aes-crypto` だけが引いていたので、それを外して 15 パッケージを落とした。途中で見つけた「暗号化された ZIP は一覧ごと失敗する」を remaining.md W-27 に足した ([research-open-backlog-small-fixes-2026-09-29.md](../../prs/research-open-backlog-small-fixes-2026-09-29.md))
-- [ ] **17** (M) フロントの推移依存の脆弱性。`pnpm audit --prod` を測り直す → `pnpm.overrides` で dompurify (monaco-editor の下) と ws・engine.io (webtorrent の下) を上げる → Monaco と torrent のビューアを CDP で開いて確かめる → 上流待ちだけが残ったら、理由を書く。CI の `continue-on-error` は、0 にできたときだけ外す。 **途中 (2026-09-29)**: Monaco を CDN ではなくこのビルドから読むようにした (`lib/monacoLoader.ts`)。pnpm audit と overrides はまだ
-- [ ] **W-26** (M) 入れ子のスクロール領域 (決めること 5)。モーダルの本文・ビューアのスクロール枠に `.ui-oscroll` と `OverlayScrollbar` を入れる。`overflow: auto / scroll` を書いた要素に `.ui-oscroll` を求めるテストを `styleConventions.test.ts` に足す (例外は直前の行に理由。textarea とアプリが所有しない iframe の中身)。狭い画面と広い画面で撮って確かめる。
+- 17・W-26 は残りの文書へ移した。
 
-## 段 C. 測ってから決めるもの
+## 段 C〜G
 
-- [ ] **4** (M) 共有 writer の待ち。使い捨ての dev で、数千枚の写真の全再索引と、FUSE の unlink のループ (remaining.md の「VFS の回帰確認」) を重ね、unlink の p99 と `database.writer_wait` を並べる。監査の段 10 の前に 1 回 (基準)、後に 1 回。段 10 と段 7 (PA-25・PA-84・PA-43・PA-87・PA-47・PA-202) が spawn_blocking と reader への移動をするので、その後に残る重い書き手だけを直す (大きなトランザクションを分ける)。p99 が問題にならなければ、数字を書いて閉じる。
-- [ ] **W-22** (S) アイドル時の writer のトランザクション数を、dev の `GET /system/stats` で測り直す (読むだけ)。モデルの 3 キューも 1 回の長ポーリングに入れる価値があるかを、その数字で決める。入れるなら、ステージ主導のバッチ (1 モデルずつ) の意味を崩さないこと。
-- [ ] **8** (M) 検索の既定値。
-  - 後半 (決めること 6): 文書の判定済みクエリを 20 本作り、`search_rag` の P@10 と recall@10 を測る。それから Qdrant の `score_threshold` と加点 (`"filename" => 0.18` など) を決める。リランカは閾値で足りないときだけ考える。
-  - 前半 (既定モデル名の 4 か所): Rust は `app_config.rs` の定数 1 つを `bootstrap/setup.rs` からも読む。TS の `types/config.ts` と async-setup.sh の設定表は、監査の段 18 の検査スクリプト (env 名と設定表の突き合わせ) に「既定値が設定表と一致する」を足して固定する。段 18 と同じ PR。
-
-## 段 D. 設計の変更
-
-どれも規模が大きいので、着手のときに別の plan に切り出し、ここには結果だけを書く (監査の計画の規模 L と同じ扱い)。
-
-- [ ] **28** (L) `AIChat.tsx` を 3,000 行より小さくする。監査の段 14 の共通部品「ターンコントローラ」(1 ターン分の状態を 1 つにまとめる。PA-195・PA-194 の前提) を切り出すのと同じ作業にする。切り出す先は、状態と副作用ごとにフックへ分ける。段 14 と同時。
-- [ ] **W-24** (L) FsEvent の dispatcher。inode を 1 回だけ解決し、`Arc<Inode>` 付きのイベントを配る。監査の段 13 の PA-64 (Lagged を受けたら差分スキャン) の後。PA-64 で作る共通部品を、dispatcher の受け口にする。
-- [ ] **W-1** (L) FUSE のメタデータ。カーネルのキャッシュを FsEvent から能動的に無効化して TTL の既定を上げるか、inode の write-through キャッシュを置く。監査の段 8 (blob の置き換え・名前を外す部品) と段 12 の PA-86 (列ごとの更新) の後にする。書き込みの経路が固まってからでないと、無効化の漏れを数え切れない。`inval_entry` のデッドロックは、使い捨ての dev の実マウントで確かめる。
-- [ ] **W-4** (M か L) gdrive のブロッキング HTTP (決めること 2)。段 12 と同時。
-
-## 段 E. 実機での確認
-
-コードの問題ではなく、確かめる作業。書き込みの要るものは使い捨ての dev でやる。
-
-- [ ] **E-0** (M) 使い捨ての dev を作る (決めること 3)。async-setup.sh の新規セットアップで作り、AI のネイティブスタックは入れない。監査の段 18 の「新規と再セットアップの 2 回」にもこの台を使う。 **延期 (2026-09-29)**: 作らなかった。ホストの空きが 90 GB (使用率 90%) で、今の dev のデータだけで 80 GB を超える (`/srv/rag-data` 39 GB・`/var/lib/rag-system` 43 GB) のでコピーはできず、新規セットアップは別のコンテナ名でもリポジトリの設定ファイル (`upsert_env "$CONFIG_FILE" LXD_CONTAINER_NAME`) と dev のポートを書き換えるので、共有の dev を壊しうる。代わりに、監査の段 5 と同じく「単体テスト + 共有の dev に自分で作って消す一時ファイル (FUSE) + /api を CDP で模擬した実画面」で確かめる。新規インストールでしか確かめられないもの (段 18・8-4・ミラー同期) は、ディスクを空けてから (ユーザーの作業が要る)。
-- [ ] **8-4** systemd のハードニング: 再セットアップの後に、全サービスが起動する。監査の段 18 (PA-168・PA-178 でユニットが変わる) の後。
-- [ ] **5-5** セッション Cookie の期限と世代: デプロイの直後に全員が再ログインになる。
-- [ ] **5-8** WOPI の共有 (`share_`) の経路: パスワード付きの共有を Collabora で開き、長く編集して保存する。監査の段 5 の PA-81 と段 8 の PA-80 の後 (先に確かめると、直した後にやり直しになる)。
-- [ ] **ミラー同期**: 2 プール 1 グループで、FUSE 越しに `cp` して両プールに同じ実体ができる / 片方を消しても読める。監査の段 12 (PA-31・PA-100・PA-98) の後。
-- [ ] **7-1** X3D: PA-231 で外部の取得を止めたので、「同じフォルダのテクスチャは出る・外部の URL は出ない」を確かめる。
-- [ ] **35** フロントの実画面: 共有リンクでの 11 ビューア (psd / xcf / xbm / xpm / netpbm / dds / tga / torrent / url / sqlite / font) と `.ipynb`、z-index の修正 (eb8d514) のモバイル幅、react-hooks の修正 (06de005) の実行時 (特に PrivateAppShell の photos タブが無効のときの URL の修復)。z-index と react-hooks は共有の dev の無認証の画面を CDP で見る。共有リンクは使い捨ての dev で作る。
-
-## 段 F. 監査の計画
-
-[project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) の段 4〜21。進捗はそちらの表で追い、ここには書かない。この文書の項目と組になるもの:
-
-| 監査の段 | 組になるこの文書の項目 |
-| --- | --- |
-| 段 5 (共同編集) | 段 E の 5-8 は PA-81 の後 |
-| 段 6〜8 (認可・上書き) | 段 E-0 を先に作る |
-| 段 8・段 12 の PA-86 | 段 D の W-1 はその後 |
-| 段 10 (プロセスを止めない) | 段 C の 4 の計測を前後に |
-| 段 12 (ストレージ) | 段 D の W-4 と同じ PR。段 E のミラー同期はその後 |
-| 段 13 の PA-64 | 段 D の W-24 はその後 |
-| 段 14 (AI チャット) | 段 D の 28 と同時 |
-| 段 18 (構築スクリプト) | 段 C の 8 の前半と同じ PR。段 E-0 の台を使う。段 E の 8-4 はその後 |
-
-## そのまま置いておくもの
-
-- **10・33** (140 桁を超える行) は ⏸ のまま。「長さそのものを目的に着手しない」判断は remaining.md にある。
-- remaining.md の「仕様として確定した制限」と「問題ではないと判断したもの」は、直す対象ではない。
-
-## 段 G. 記録
-
-- [ ] 段ごとに prs を 1 つ書く (`prs/research-open-backlog-<段の slug>-YYYY-MM-DD.md`)。段 D は、切り出した plan の側に prs を書く。
-- [ ] remaining.md から、直した節と閉じた節を消す。remaining.md は常設なので移さない。
-- [ ] 監査の調査の本文が空になったら research/done/ へ移す (監査の計画の段 21)。
-- [ ] 進捗表が全部 ✅ になったら、この文書を plan/done/ へ移す。一部だけ済んだ状態で区切るときは、規約どおり `research-open-backlog-remaining-YYYY-MM-DD.md` に分ける。
+[research-open-backlog-remaining-2026-10-05.md](../open/research-open-backlog-remaining-2026-10-05.md) へ移した。
