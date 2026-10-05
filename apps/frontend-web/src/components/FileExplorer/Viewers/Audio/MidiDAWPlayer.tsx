@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Midi } from '@tonejs/midi';
+import { parseMidiLinear } from './parseMidiLinear';
 import * as Tone from 'tone';
 import { Square, Music, Volume2, Layers } from 'lucide-react';
 import VerticalResetSlider from './VerticalResetSlider';
@@ -959,8 +959,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }
                 }
 
-                /* Parse with Tone.js Midi */
-                const midi = new Midi(buf);
+                /* Parse into a Tone.js Midi, pairing notes in linear time (PA-326) */
+                const midi = parseMidiLinear(buf);
 
                 // The ppq and tempo map come from the header's own division word:
                 // for an SMPTE file @tonejs/midi leaves ppq undefined, and every

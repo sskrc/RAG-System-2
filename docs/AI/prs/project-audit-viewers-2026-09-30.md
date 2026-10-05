@@ -789,3 +789,21 @@ PA-210 のときは VectorPlotPreview が PA-274 の作業中だったので後�
 
 - vitest `vensim/__tests__/flatExpr.test.ts` (新規) 3 件: 5000 項の和の流量で 1 ステップ後のストックが手で計算した値に合う (直す前は `inflow: Maximum call stack size exceeded`) / 3000 個の積と 3000 個の AND の連なりも計算できる / ストックの INTEG に直接 3000 個の変数を足すと、すべて流量と判定される。PA-228 の `mdlSim.test.ts` と `vensimDraw.test.ts` も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-326 (low・M): 15 万音ほどの MIDI を開くのに 15 秒を超える
+
+MidiDAWPlayer は `new Midi(buffer)` (@tonejs/midi) で読んでいた。その Track は、note-on ごとに `noteOns.shift()` と、トラックの全 note-off への `findIndex` + `splice` で相手を探すので、トラックの音数の 2 乗になる。CPU の 43% がこのループだった (PA-213 の確認のときのプロファイル)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `parseMidiLinear(buffer)`: ライブラリのコンストラクタの手順 (midi-file で読む、絶対時刻、[プログラム, チャンネル] ごとのトラックの分割、format 1 の空の先頭トラックを落とす) をなぞり、Header と Track はライブラリのものを使う。Track には音以外のイベントだけを渡し、音は note-off を音高ごとの列に並べて 1 回ずつ前から読んで対にし、`addNote` で足す。対の決め方は同じ (各 note-on に、同じ音高の未使用の note-off のうち時刻がそれ以上で最初のもの)。チャンネルも同じく最後の note-on のもの | `Viewers/Audio/parseMidiLinear.ts` (新規) |
+| MidiDAWPlayer は `new Midi(buf)` の代わりにこれを使う | `Viewers/Audio/MidiDAWPlayer.tsx` |
+
+ライブラリの内部の手順 (2.0.28 の splitTracks など) を写したので、@tonejs/midi を上げるときは比較のテストを見る。トラックが 1 本も無い format 1 のファイルは、ライブラリだと例外になるが、こちらは空の曲になる。
+
+### 確認
+
+- vitest `Audio/__tests__/parseMidiLinear.test.ts` (新規) 3 件: 同じ音高の重なり・note-on より前の note-off・相手の無い note-on・速度 0 の note-on・チャンネル違いとトラックの途中のプログラム変更 (トラックの分割) を含むファイルで、`toJSON()` がライブラリと同じ / format 1 で空の指揮トラックを落とす / 15 万音が 3 秒未満 (実際は 0.45 秒)。
+- node で PA-213 の 15 万音の MIDI (1.2 MB) を比べた: ライブラリ 15.7 秒、parseMidiLinear 0.21 秒で、`toJSON()` は同じ。
+- 実画面: 同じファイルを dev の Vite + /api/* の CDP 模擬で開き、ダブルクリックから「0:00 / 78:07」が出るまで 1.5 秒 (前は 15 秒以上)。
+- eslint・tsc (該当ファイル) 0 件 (MidiDAWPlayer の `any` の警告 10 件は前から)。
