@@ -156,9 +156,14 @@
 }
 
 /**
- * The tab strip inside a bar. It keeps its width in the wide layout and drops
- * to its own full-width row once the bar has wrapped, rather than squeezing
- * its buttons to nothing.
+ * The tab strip inside a bar. It keeps its width, and on a wrapping bar it
+ * stays on the title's row for as long as the row has room.
+ *
+ * It used to drop to a full-width row of its own (`order: 5; width: 100%`)
+ * whenever the bar wrapped, which made every narrow bar two rows tall - 75px
+ * for Scratch's two tabs and a save button on a 390px phone - even where
+ * everything fit on one. The bar now breaks only when the controls do not fit
+ * beside a title that has already shrunk (`.vw-bar--wrap .vw-bar-title`).
  */
 .vw-bar-tabs {
   display: flex;
@@ -166,9 +171,11 @@
   min-width: 0;
 }
 
-.vw-bar--wrap .vw-bar-tabs {
-  order: 5;
-  width: 100%;
+/* Line breaking reads an item's basis, not how far it could shrink, so a
+   long filename at `auto` would claim a row to itself. A short basis lets
+   the title ellipsise first and the controls wrap only after that. */
+.vw-bar--wrap .vw-bar-title {
+  flex-basis: 6em;
 }
 
 /**
