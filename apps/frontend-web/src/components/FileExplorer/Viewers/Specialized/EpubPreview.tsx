@@ -486,22 +486,12 @@ const renderChapterHtml = async (
     `;
     head.prepend(readerStyle);
 
+    // The link bridge (public/epub-bridge.js). A file, not inline: the
+    // chapter is a srcdoc, which inherits the app's CSP, and that allows no
+    // inline script (spa-csp-2026-10-05.md). Absolute, so a <base> in the
+    // book cannot point it elsewhere.
     const bridge = doc.createElement('script');
-    bridge.textContent = `
-        document.addEventListener('click', function (event) {
-            var target = event.target && event.target.closest ? event.target.closest('a[data-epub-target]') : null;
-            if (!target) return;
-            event.preventDefault();
-            parent.postMessage({ type: 'epub:navigate', href: target.getAttribute('data-epub-target') }, '*');
-        });
-        window.addEventListener('message', function (event) {
-            if (!event.data || event.data.type !== 'epub:scroll') return;
-            var id = String(event.data.hash || '');
-            var escaped = window.CSS && CSS.escape ? CSS.escape(id) : id.replace(/["\\\\]/g, '\\\\$&');
-            var target = document.getElementById(id) || document.querySelector('[name="' + escaped + '"]');
-            if (target && target.scrollIntoView) target.scrollIntoView();
-        });
-    `;
+    bridge.src = new URL('/epub-bridge.js', window.location.origin).href;
     doc.body.appendChild(bridge);
 
     return `<!doctype html>\n${doc.documentElement.outerHTML}`;

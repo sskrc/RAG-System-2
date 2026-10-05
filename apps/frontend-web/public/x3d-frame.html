@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <!-- The X3D preview's frame (X3dPreview.tsx, x3d-frame.js). Sandboxed, so an
+       opaque origin. Its own scripts and styles come from this server (x3dom);
+       a texture the model names must already be bytes the viewer embedded
+       (blob:/data:), never an off-origin fetch x3dom would make for an
+       `ImageTexture url="http://..."` (PA-231). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; media-src blob: data:; connect-src blob: data:" />
+  <link rel="stylesheet" href="/x3dom/x3dom.css" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+    x3d { width: 100%; height: 100%; display: block; border: none; }
+  </style>
+  <script src="/x3dom/x3dom.js"></script>
+  <script src="/x3d-frame.js"></script>
+</head>
+<body></body>
+</html>

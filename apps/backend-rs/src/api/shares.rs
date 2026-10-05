@@ -741,6 +741,14 @@ fn build_share_page_html(
     inject_into_head(&html, &meta)
 }
 
+/// The app's pages may run scripts from this server only, so a script injected
+/// into the page does not run (spa-csp-2026-10-05.md). Caddy sends it with the
+/// app's other pages (async-setup.sh `SPA_CONTENT_SECURITY_POLICY`); this is
+/// the copy for the /share page, which the backend serves itself. A test holds
+/// the two together.
+pub(crate) const SPA_CONTENT_SECURITY_POLICY: &str =
+    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
+
 fn load_frontend_index_html() -> Result<String, std::io::Error> {
     const CANDIDATES: [&str; 5] = [
         "../frontend-web/dist/index.html",
@@ -1622,6 +1630,10 @@ pub async fn serve_public_share_page(
     axum::response::Response::builder()
         .status(StatusCode::OK)
         .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(
+            axum::http::header::CONTENT_SECURITY_POLICY,
+            SPA_CONTENT_SECURITY_POLICY,
+        )
         .body(axum::body::Body::from(html))
         .unwrap()
 }
@@ -4590,5 +4602,41 @@ mod empty_password_tests {
         let shares = state.metadata.list_shares_for_inode(40).unwrap();
         assert_eq!(shares.len(), 1);
         assert!(shares[0].password_hash.is_none());
+    }
+}
+
+#[cfg(test)]
+mod content_security_policy_tests {
+    use super::SPA_CONTENT_SECURITY_POLICY;
+
+    /// The /share page and every other page of the app must carry the same
+    /// policy; the others get theirs from the Caddyfile async-setup.sh writes.
+    #[test]
+    fn the_share_page_and_caddy_send_the_same_policy() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh");
+        let script = std::fs::read_to_string(&path).unwrap();
+        let line = script
+            .lines()
+            .find_map(|line| line.strip_prefix("SPA_CONTENT_SECURITY_POLICY="))
+            .expect("async-setup.sh defines SPA_CONTENT_SECURITY_POLICY");
+        assert_eq!(line.trim_matches('"'), SPA_CONTENT_SECURITY_POLICY);
+        // And the Caddyfile actually uses it.
+        assert!(script.contains(r#"Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}""#));
+    }
+
+    /// The point of the policy: no inline script, nothing from elsewhere.
+    #[test]
+    fn the_policy_allows_scripts_from_this_server_only() {
+        let script_src = SPA_CONTENT_SECURITY_POLICY
+            .split(';')
+            .map(str::trim)
+            .find(|directive| directive.starts_with("script-src "))
+            .unwrap();
+        for source in script_src.split_whitespace().skip(1) {
+            assert!(
+                ["'self'", "'wasm-unsafe-eval'"].contains(&source),
+                "script-src allows {source}"
+            );
+        }
     }
 }

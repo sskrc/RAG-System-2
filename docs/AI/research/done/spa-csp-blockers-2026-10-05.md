@@ -4,7 +4,7 @@
 `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付けられるかを、コードを読んで調べた。
 ビルドも実機の確認もしていない (読み取りだけ。`dist/` は 2026-09-19 のビルドで、`src/` はそれより新しいので、`src/` と `node_modules` の grep で補った)。
 
-直し方は [spa-csp-2026-10-05.md](../../plan/open/spa-csp-2026-10-05.md)。
+直し方は [spa-csp-2026-10-05.md](../../plan/done/spa-csp-2026-10-05.md)。2026-10-05 に全部直した (prs は research-open-backlog-remaining-2026-10-05.md の段 H)。
 
 ## 結論
 

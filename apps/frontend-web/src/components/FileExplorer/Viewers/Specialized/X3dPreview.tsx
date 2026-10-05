@@ -105,114 +105,26 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shar
             iframe.style.width = '100%';
             iframe.style.height = '100%';
             iframe.style.border = 'none';
+            // Shows through the frame's page until the scene arrives with the
+            // same colour (x3d-frame.js), so there is no white flash.
+            iframe.style.background = STAGE.ground;
             // allow-scripts only: the frame is an opaque origin and can neither
             // read the parent's DOM nor call the API with the viewer's session.
+            // Its page (public/x3d-frame.html) is a file rather than a srcdoc:
+            // a srcdoc would inherit the app's CSP, which allows no inline
+            // script (spa-csp-2026-10-05.md). It carries its own CSP keeping
+            // textures to the bytes embedded above (PA-231).
             iframe.setAttribute('sandbox', 'allow-scripts');
-            // The frame's own scripts/styles come from the app origin (x3dom),
-            // so allow that; textures the model names must resolve to bytes we
-            // already hold (blob:/data:), never an off-origin fetch x3dom would
-            // make for an `ImageTexture url="http://..."`.
-            const appOrigin = window.location.origin;
-            const csp = [
-                "default-src 'none'",
-                `script-src ${appOrigin} 'unsafe-inline'`,
-                `style-src ${appOrigin} 'unsafe-inline'`,
-                'img-src blob: data:',
-                'media-src blob: data:',
-                'connect-src blob: data:',
-            ].join('; ');
-            const srcdoc = `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <link rel="stylesheet" href="/x3dom/x3dom.css" />
-  <style>
-    /* The frame is a sandboxed opaque origin, so a custom property declared
-       out in the app does not resolve in here at all. viewerPalette's STAGE
-       carries the same value as --media-ground as a plain string, which is how
-       the floor inside the frame and the .vw-stage around it stay in step. */
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: ${STAGE.ground}; }
-    x3d { width: 100%; height: 100%; display: block; border: none; }
-  </style>
-  <script src="/x3dom/x3dom.js"></script>
-  <script>
-    // Invert wheel zoom by patching x3dom's internal wheel handler.
-    (function () {
-      function patchWheel() {
-        var rt = window.x3dom;
-        if (!rt || !rt.canvases || !rt.canvases.length) return false;
-        var patchedAny = false;
-        for (var i = 0; i < rt.canvases.length; i++) {
-          var c = rt.canvases[i];
-          if (!c || !c.doc || typeof c.doc.onMouseWheel !== 'function' || c.doc.__wheelInvertedPatched) continue;
-          (function (docObj, origFn) {
-            docObj.onMouseWheel = function (evt) {
-              var e = evt || {};
-              var proxied = new Proxy(e, {
-                get: function (target, prop) {
-                  if (prop === 'deltaY' || prop === 'detail' || prop === 'wheelDelta' || prop === 'wheelDeltaY') {
-                    var v = Number(target[prop] || 0);
-                    return -v;
-                  }
-                  return target[prop];
-                }
-              });
-              return origFn.call(this, proxied);
-            };
-          })(c.doc, c.doc.onMouseWheel);
-          c.doc.__wheelInvertedPatched = true;
-          patchedAny = true;
-        }
-        return patchedAny;
-      }
-
-      var tries = 0;
-      var timer = setInterval(function () {
-        tries++;
-        var done = patchWheel();
-        if (done || tries > 120) clearInterval(timer);
-      }, 50);
-    })();
-
-    // Receive the X3D document from the parent and mount it. Only the parent
-    // window may drive this frame.
-    window.addEventListener('message', function (event) {
-      if (event.source !== window.parent) return;
-      var data = event.data || {};
-      if (data.type !== 'x3d:load' || typeof data.xml !== 'string') return;
-      // Always load X3D through Inline URL to preserve XML semantics
-      // (self-closing tags break if treated as HTML). The blob is created in
-      // this frame's own origin so x3dom can fetch it.
-      var url = URL.createObjectURL(new Blob([data.xml], { type: 'model/x3d+xml' }));
-      var x3d = document.createElement('x3d');
-      x3d.setAttribute('style', 'width:100%;height:100%;border:none;');
-      var scene = document.createElement('scene');
-      var inline = document.createElement('inline');
-      inline.setAttribute('url', '"' + url + '"');
-      scene.appendChild(inline);
-      x3d.appendChild(scene);
-      document.body.innerHTML = '';
-      document.body.appendChild(x3d);
-      if (window.x3dom && typeof window.x3dom.reload === 'function') window.x3dom.reload();
-    });
-    window.addEventListener('load', function () {
-      window.parent.postMessage({ type: 'x3d:ready' }, '*');
-    });
-  </script>
-</head>
-<body></body>
-</html>`;
             const xmlForFrame = xmlText;
             messageHandler = (event: MessageEvent) => {
                 if (event.source !== iframe.contentWindow) return;
                 if (event.data?.type !== 'x3d:ready') return;
                 // Opaque origin: '*' is the only usable target; the payload is
                 // the viewer's own document, not a secret.
-                iframe.contentWindow?.postMessage({ type: 'x3d:load', xml: xmlForFrame }, '*');
+                iframe.contentWindow?.postMessage({ type: 'x3d:load', xml: xmlForFrame, ground: STAGE.ground }, '*');
             };
             window.addEventListener('message', messageHandler);
-            iframe.srcdoc = srcdoc;
+            iframe.src = '/x3d-frame.html';
             host.appendChild(iframe);
             console.info('[X3dPreview] sandboxed iframe renderer injected');
         };

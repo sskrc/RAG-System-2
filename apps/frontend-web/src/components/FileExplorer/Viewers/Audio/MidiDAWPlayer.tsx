@@ -34,6 +34,7 @@ import {
     timingBasis,
     wafNoteDuration,
 } from './midiTiming';
+import { parseWafPreset } from './wafPreset';
 import {
     type PinchStart,
     type PinchView,
@@ -151,7 +152,7 @@ const TOTAL_KEYS = 128;
 const SCHEDULE_AHEAD_SEC = 0.2;
 const LOOKAHEAD_MS = 25;
 /* Ceiling for a soundfont file that neither loads nor errors. A missing file
-   fails fast through the script's onerror, so this only covers a hung CDN. */
+   fails fast with its status, so this only covers a hung CDN. */
 const PRESET_TIMEOUT_MS = 15000;
 
 /* Loads one WebAudioFont preset file and resolves to the decoded preset, or
@@ -161,7 +162,12 @@ const PRESET_TIMEOUT_MS = 15000;
    no error handler, and waitLoad() waits for *every* queued file, so a
    single 404 (the old kit-style drum name) used to hold all instruments in
    the timeout and drop every track to the synth voice
-   (midi-player-timing-2026-09-20.md). */
+   (midi-player-timing-2026-09-20.md).
+
+   The file is fetched and read as data (wafPreset.ts), not run as a
+   `<script>`: that ran the soundfont host's code in the app's origin and
+   needed the host in the page's CSP (spa-csp-2026-10-05.md). The player only
+   looks the preset up as `window[varName]`, so it goes there. */
 interface WafPreset {
     zones: { buffer?: AudioBuffer }[];
 }
@@ -173,22 +179,20 @@ interface WafPlayerLike {
 async function loadWafPreset(player: WafPlayerLike, rawCtx: AudioContext, url: string, varName: string): Promise<WafPreset | null> {
     const globals = window as unknown as Record<string, WafPreset | undefined>;
     if (!globals[varName]) {
-        const fetched = await new Promise<boolean>((resolve) => {
-            const script = document.createElement('script');
-            let timer: ReturnType<typeof setTimeout> | null = null;
-            const settle = (ok: boolean) => {
-                if (timer !== null) clearTimeout(timer);
-                script.onload = null;
-                script.onerror = null;
-                resolve(ok);
-            };
-            timer = setTimeout(() => settle(false), PRESET_TIMEOUT_MS);
-            script.onload = () => settle(true);
-            script.onerror = () => settle(false);
-            script.src = url;
-            document.head.appendChild(script);
-        });
-        if (!fetched) return null;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PRESET_TIMEOUT_MS);
+        let parsed: WafPreset | null = null;
+        try {
+            // eslint-disable-next-line no-restricted-globals -- a file on the soundfont host, not an API request: apiFetch would take its 401 for our session ending
+            const response = await fetch(url, { signal: controller.signal, credentials: 'omit' });
+            if (response.ok) parsed = parseWafPreset(await response.text(), varName) as WafPreset | null;
+        } catch {
+            parsed = null;
+        } finally {
+            clearTimeout(timer);
+        }
+        if (!parsed) return null;
+        globals[varName] = parsed;
     }
     const preset = globals[varName];
     if (!preset?.zones?.length) return null;

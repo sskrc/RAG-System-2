@@ -3501,6 +3501,16 @@ caddy_global_options() {
 EOF
 }
 
+# The app's pages may run scripts from this server only, so a script injected
+# into the page (an XSS) does not run (spa-csp-2026-10-05.md). The backend sends
+# the same value with the /share page (api/shares.rs SPA_CONTENT_SECURITY_POLICY);
+# a test there holds the two together.
+SPA_CONTENT_SECURITY_POLICY="script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+# The page the HTML "Run scripts" and .tsx previews run in (public/preview-frame.js):
+# the reader's own document, inline scripts and all, so not the app's policy but
+# always a sandbox (an opaque origin, whoever frames it).
+PREVIEW_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts allow-popups"
+
 write_caddyfile() {
   local gateway_block="" global_options
   # die inside $(...) only ends the subshell, and run_timed_step runs this
@@ -3553,6 +3563,12 @@ $(cat <<EOF
     handle {
         root * ${FRONTEND_STATE_DIR}/current
         try_files {path} /index.html
+        # Pages that are separate apps (v86, EmulatorJS, Scratch, Netron) bring
+        # their own scripts and are left as they are; the preview frame has a
+        # policy of its own.
+        @app_page not path /preview-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/*
+        header @app_page Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
+        header /preview-frame.html Content-Security-Policy "${PREVIEW_FRAME_CONTENT_SECURITY_POLICY}"
         file_server
     }
 EOF

@@ -41,6 +41,7 @@ import { looksLikeCsv } from './csvDetection';
 import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
 import { inlineHtmlAssets, readBodyUpTo, type InlinedAsset } from '../Common/inlineHtmlAssets';
+import ScriptedPreviewFrame from '../Common/ScriptedPreviewFrame';
 import { withPreviewCsp } from '../../../../utils/htmlPreviewSrcDoc';
 import { apiFetchOptional } from '../../../../lib/api';
 import { schemeOfTheme, useTheme } from '../../../../theme';
@@ -752,26 +753,37 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                     </button>
                 </div>
             )}
-            <iframe
-                // A new sandbox takes effect on a new frame.
-                key={htmlScriptsRun ? 'scripts' : 'static'}
-                title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
-                // Preview untrusted HTML in an opaque-origin sandbox: without
-                // `allow-same-origin` its scripts (when the reader runs them)
-                // cannot touch the app's cookies/localStorage or make
-                // authenticated same-origin requests. The srcDoc also carries a
-                // CSP that shuts the network, because the embedded files are
-                // the reader's (htmlPreviewSrcDoc.ts, PA-38).
-                sandbox={htmlScriptsRun ? 'allow-scripts allow-popups' : 'allow-popups'}
-                srcDoc={htmlSrcDoc}
-                // The document in here draws its own page, so the frame around it
-                // is PAPER: pinned to the light theme rather than following the
-                // chrome. `data-theme` is matched at any depth, including on the
-                // element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
-                // resolves white whichever theme the app is in.
-                className="vw-paper-frame vw-paper-frame--fill"
-                data-theme="light"
-            />
+            {/* Preview untrusted HTML in an opaque-origin sandbox: without
+                `allow-same-origin` its scripts (when the reader runs them)
+                cannot touch the app's cookies/localStorage or make
+                authenticated same-origin requests. The document also carries
+                a CSP that shuts the network, because the embedded files are
+                the reader's (htmlPreviewSrcDoc.ts, PA-38).
+
+                The document in here draws its own page, so the frame around it
+                is PAPER: pinned to the light theme rather than following the
+                chrome. `data-theme` is matched at any depth, including on the
+                element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
+                resolves white whichever theme the app is in. */}
+            {htmlScriptsRun ? (
+                // Scripts run from a page of its own: a srcDoc would inherit
+                // the app's CSP, which allows no inline script.
+                <ScriptedPreviewFrame
+                    title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+                    sandbox="allow-scripts allow-popups"
+                    html={htmlSrcDoc}
+                    className="vw-paper-frame vw-paper-frame--fill"
+                    data-theme="light"
+                />
+            ) : (
+                <iframe
+                    title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+                    sandbox="allow-popups"
+                    srcDoc={htmlSrcDoc}
+                    className="vw-paper-frame vw-paper-frame--fill"
+                    data-theme="light"
+                />
+            )}
         </div>
     ) : isMarkdown ? (
         // A rendered markdown document is a page we lay out ourselves, which
@@ -799,10 +811,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             </div>
         </div>
     ) : isTsx ? (
-        <iframe
+        <ScriptedPreviewFrame
             title={t('preview.tsxPreview', { defaultValue: 'TSX Preview' })}
             sandbox="allow-scripts allow-popups"
-            srcDoc={tsxPreviewContent}
+            html={tsxPreviewContent}
             className="vw-paper-frame vw-paper-frame--fill"
             data-theme="light"
         />

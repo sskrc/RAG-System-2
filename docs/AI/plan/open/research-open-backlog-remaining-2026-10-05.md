@@ -1,8 +1,8 @@
 # research/open に残っているものの進め方 — 残り (2026-10-05)
 
 元の計画: [research-open-backlog-2026-09-29.md](../done/research-open-backlog-2026-09-29.md) (段 A と段 B の 4 件は済んだので、そちらは done に移した)。
-調査: [remaining.md](../../research/open/remaining.md)・[project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md)・[spa-csp-blockers-2026-10-05.md](../../research/open/spa-csp-blockers-2026-10-05.md)。
-SPA の CSP の段は [spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) で追う (直し方はこの文書の「決めたこと」で改めた)。
+調査: [remaining.md](../../research/open/remaining.md)・[project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md)・[spa-csp-blockers-2026-10-05.md](../../research/done/spa-csp-blockers-2026-10-05.md)。
+SPA の CSP の段は [spa-csp-2026-10-05.md](../done/spa-csp-2026-10-05.md) で追う (直し方はこの文書の「決めたこと」で改めた)。
 
 ## 今の状態 (2026-10-05 に今のコードと照らし合わせた)
 
@@ -56,12 +56,12 @@ SPA の CSP の段は [spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) で追う (
 
 - [ ] **35 の z-index と react-hooks** 共有の dev の無認証の画面を CDP で見る (読むだけ)。
 - [ ] **35 の共有リンクの 11 ビューアと `.ipynb`** /api を CDP で模擬して、共有のページで開く (共有を作らない)。
-- [ ] **7-1 X3D** SPA の CSP の X3D の作り直しと一緒に、同じフォルダのテクスチャが出て、外の URL は出ないことを確かめる。
+- [x] ✅ **7-1 X3D** SPA の CSP の X3D の作り直しと一緒に、同じフォルダのテクスチャが出て、外の URL は出ないことを確かめる。 **→ 2026-10-05**: 本番ビルドで、同じフォルダの `tex.png` は相対パスの API (`files/<uuid>/relative?path=tex.png`) で読まれて埋め込まれ、`http://example.com/ext.png` への要求は 0 件。シーンは描かれた (canvas あり)
 - 5-5・5-8・8-4・ミラー同期: デプロイ、Collabora での長い編集、再セットアップ、2 つのプールが要る。共有の dev ではできないので残す (ユーザーの作業か、使い捨ての環境)。
 
 ### 段 H (SPA の CSP)
 
-[spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) の段 1〜5 を、上の「決めたこと」の直し方でやる。進捗はそちらで追う。
+[spa-csp-2026-10-05.md](../done/spa-csp-2026-10-05.md) の段 1〜5 を、上の「決めたこと」の直し方でやる。進捗はそちらで追う。 **→ 2026-10-05**: 段 1〜5 を済ませ、計画と調査を done に移した。本番ビルドを本番と同じヘッダで返して、CSP の違反が出ないこと (HTML のプレビューの文書自身の CSP が外への通信を止めたものだけ。それは意図どおり) を確かめた
 
 ### そのほか
 
@@ -94,6 +94,6 @@ SPA の CSP の段は [spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) で追う (
 | W-24 | 測って閉じた | ✅ 2026-10-05 |
 | W-1 | 測って閉じた | ✅ 2026-10-05 |
 | 28 | AIChat.tsx の描画を出す | ✅ 2026-10-05 |
-| H | SPA の CSP (spa-csp-2026-10-05.md) | ⬜ |
+| H | SPA の CSP (spa-csp-2026-10-05.md) | ✅ 2026-10-05 |
 | E | 35・7-1 の確認 | ⬜ |
 | 8 後半・4・5-5・5-8・8-4・ミラー・PA-303・W-19 | 行わない / ユーザーの作業 | — |

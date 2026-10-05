@@ -127,3 +127,45 @@ Monaco 0.56 から `exports` が `"./*": "./esm/vs/*.js"` になり、`monaco-ed
 
 dev の `/tmp` (tmpfs) の `<乱数 21 文字>/{client,ssr}` は、`pnpm test` を 1 回回すごとに 1 つ増えていた (248 → 249)。vitest 5.0.0 の本体 (`Vitest`) の `_tmpDir` が消されない不具合で、プロジェクトごとの方 (`clearTmpDir`) だけが消えていた。5.0.3 で `Vitest._clearTmpDir()` が入ったので上げた。2 回回して 249 → 249。
 溜まっている 249 個 (`/tmp` 全体で 533 MB) は残っている。消すのは自動モードの分類器が拒否したので、ユーザーの判断に残した。
+
+## 段 H: SPA に `script-src` の CSP を付けた (spa-csp-2026-10-05.md)
+
+本番の構成で、アプリのページ (共有の `/share` も) に `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付けた。ファイルの中身から差し込まれたスクリプト (XSS) がアプリのオリジンで動かないようにする、個別の修正 (段 4) とは別の層。
+
+調査 (spa-csp-blockers-2026-10-05.md) で、そのまま付けると壊れると分かっていたものを先に直した。直し方は計画の推奨から改めた (計画の「改めた直し方」)。
+
+| 壊れるもの | 直し方 |
+| --- | --- |
+| `index.html` のテーマの初期化 (インライン) | `public/theme-init.js` にし、`<head>` で同期のスクリプトとして読む。`themeBootstrap.test.ts` は表をこのファイルから読み、index.html にインラインのスクリプトが無いことも見る |
+| HTML の「スクリプトを実行」・TSX のプレビュー (`srcdoc` は親の CSP を受け継ぐ) | `public/preview-frame.html` を `src` で開き、文書を postMessage で渡す (`ScriptedPreviewFrame.tsx`)。そのページは自分を開いた親から、同じオリジンで送られた文書だけを受け取り、`document.write` でその文書になる。Caddy はこのページにだけ `sandbox allow-scripts allow-popups` を付ける (誰が開いても不透明なオリジン)。スクリプトを止めた表示は `srcdoc` のまま |
+| X3D (`srcdoc` の中のインラインのスクリプト) | フレームを `public/x3d-frame.html` + `x3d-frame.js` のページにした。テクスチャを embed 済みのものに限る CSP (PA-231) はページの meta に書いた。舞台の色は読み込みのメッセージで渡す |
+| EPUB のリンクの橋渡し (インライン) | `public/epub-bridge.js` にし、章の `srcdoc` から絶対 URL で読む |
+| MIDI の音色 (外の配信元の `<script>`) | `fetch` してデータとして読む (`wafPreset.ts`)。配信元のスクリプトをアプリのオリジンで走らせること自体が無くなった |
+
+- ヘッダは async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy の本番のフロントエンドの `handle`) と、バックエンドの `api/shares.rs` の同じ名前の定数 (`/share` のページ) の 2 か所。shares.rs のテストが、2 つの値の一致・Caddyfile で使っていること・script-src が `'self'` と `'wasm-unsafe-eval'` だけであることを見る。
+- 外したもの: 別のアプリのページとその下 (`/v86.html`・`/lib/v86/*`・`/emulator.html`・`/emulatorjs/*`・`/libs/scratch/*`・`/netron/*`) と、自分の CSP を持つ `/preview-frame.html`。
+- dev (Vite) では付けない (計画の決めたこと)。
+- 同じ作業で、remaining.md の実機確認 7-1 (X3D の外部テクスチャ) も確かめた (下)。
+
+検証:
+
+- 単体: shares.rs のテスト 2 本 (上)、`wafPreset.test.ts` 5 本 (書き方の揺れ・`//` のコメントの中の引用符・プロトタイプに届く鍵を捨てる・壊れたものは null・1.5 MB の文字列)。音色の実際のファイル 8 つ (JCLive・FluidR3・SoundBlasterOld・GeneralUserGS・SBLive のドラム) を読んだ結果が、ファイルを実行した結果と同じだった。`themeBootstrap.test.ts` は 6 本。vitest 115 ファイル 1,239 件、tsc 0、eslint 0 エラー、`cargo clippy --all-targets -D warnings` 0 件。
+- ブラウザ: 本番ビルドを、本番と同じヘッダで返して headless Chrome で開いた (/api は CDP で模擬、外への要求は止め、音色の配信元だけ手元の写しで答えた)。共有の dev のコンテナの中での配信は、17 の作業のときに分類器が拒否したので、ホストの 127.0.0.1 だけで返す使い捨てのサーバー (Caddyfile と同じ規則。CSP の値は async-setup.sh から読む) にした。Caddyfile の `handle` そのものは、コンテナの caddy 2.6.2 の `caddy adapt` で通ることを見た。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| アプリの読み込み・テーマ | 違反なし。`theme-init.js` が読まれ、light を覚えた状態では `readystatechange` (interactive) の時点で `data-theme` が light |
+| HTML の「スクリプトを実行」 | 止めた表示は `srcdoc` + `allow-popups`。押すと `/preview-frame.html` (`allow-scripts allow-popups`) に替わり、文書の中のスクリプトが動いた。フレームの `self.origin` は `null`。違反は、文書自身の CSP (`connect-src 'none'`) が `example.com` への fetch を止めたものだけ (意図どおり) |
+| TSX のプレビュー | `/preview-frame.html` の中で React のコンポーネントが描かれた (不透明なオリジン)。違反なし |
+| X3D (と 7-1) | `/x3d-frame.html` でシーンが描かれた。同じフォルダのテクスチャは相対パスの API で読まれ、`http://example.com/ext.png` への要求は 0 件。違反なし |
+| EPUB のリンク | 橋渡しの `epub-bridge.js` が `'self'` から読まれ、リンクで次の章の `#sec` へ移った (`srcdoc` が 2 章になり、スクロールした)。違反なし |
+| MIDI の音色 | `fetch` で読み、ピアノとドラム 2 つの全部のゾーンが復号された。`<script>` は 0 個。再生で Tone.js の `blob:` のワーカーが動いた。違反なし |
+| Monaco (.ts) | editor・ts・html の各ワーカー (と `blob:` のワーカー) が動いた。違反なし |
+| Markdown (mermaid)・Excalidraw・MusicXML・PNG・SVG・PDF | 違反なし |
+| `.ai` (`blob:` の PDF の iframe、調査の 9) | CSP があっても無くても、中は同じ `<embed type="application/pdf">`。違反なし → `object-src 'none'` のままでよい |
+| Ruffle (.swf)・chiptune3 (.mod) | Ruffle の JS と wasm、chiptune3 の AudioWorklet が読まれた。違反なし |
+| `/share` のページ | CSP 付きで、共有した HTML のプレビューと「スクリプトを実行」が動いた。違反は上の HTML と同じ意図どおりの 1 件だけ |
+| 別のアプリのページ | `/v86.html` などにはヘッダが付かない |
+
+- djvu・ammo (MMD)・dwv は、見本のファイルを作れないので開いていない。コードを読んで、eval と `new Function` が無いことだけを見た (Ruffle の `new Function` は Flash の ExternalInterface のときだけで、止まる方が安全)。
+- 確かめていないこと: EPUB の橋渡しは、インラインだったときは章の文字と同時に動いたが、ファイルにしたので、文字が出てからスクリプトが読み込まれるまで (2 章目からはキャッシュから) の短い間は、本の中のリンクを押しても何も起きない理屈になる。もう 1 回押せば動く。実際に起きるかは見ていない。なお、検証の途中で EPUB のリンクが「動かない」ように見えた回があったが、親の側では `srcdoc` が 2 章に替わっていて、CSP の有無にかかわらず、フレームが作り直されたのを検証用のスクリプトが追えていなかっただけだった。

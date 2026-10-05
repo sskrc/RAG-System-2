@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, THEMES, THEME_STORAGE_KEY } from '../theme';
 
 /**
- * index.html carries a hand-written copy of the theme table.
+ * public/theme-init.js carries a hand-written copy of the theme table.
  *
  * It has to: the script stamps `data-theme` before the module graph loads,
  * which is the only way a light-theme user avoids a flash of the dark shell,
@@ -18,7 +18,8 @@ import { DEFAULT_THEME, THEMES, THEME_STORAGE_KEY } from '../theme';
  * has theme.test.ts.
  */
 
-const html = readFileSync(fileURLToPath(new URL('../../../index.html', import.meta.url)), 'utf8');
+const html = readFileSync(fileURLToPath(new URL('../../../public/theme-init.js', import.meta.url)), 'utf8');
+const indexHtml = readFileSync(fileURLToPath(new URL('../../../index.html', import.meta.url)), 'utf8');
 
 /** `var NAME = 'value';` */
 const literal = (name: string): string | null =>
@@ -59,5 +60,14 @@ describe('pre-paint theme bootstrap', () => {
 
     it('stamps the attribute the token blocks key off', () => {
         expect(html).toMatch(/document\.documentElement\.dataset\.theme\s*=/);
+    });
+
+    it('is loaded by index.html in <head> as a plain blocking script', () => {
+        // A module or deferred script would run after the first paint, and an
+        // inline one would need the CSP to allow inline scripts
+        // (spa-csp-2026-10-05.md).
+        const head = indexHtml.slice(0, indexHtml.indexOf('</head>'));
+        expect(head).toMatch(/<script src="\/theme-init\.js"><\/script>/);
+        expect(indexHtml).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
     });
 });
