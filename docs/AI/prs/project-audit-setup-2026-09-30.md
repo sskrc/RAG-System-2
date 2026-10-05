@@ -268,3 +268,27 @@ compose (Authentik の初期トークンと PostgreSQL のパスワード) と S
 - `write_support_compose` を一時ディレクトリに向けて回し、settings.yml と compose が 0600、compose の SearXNG のボリュームが `/etc/rag-system/searxng` を指し、`docker compose config` が通ることを見た。前回の 0644 のファイルがあっても 0600 で作り直す。
 - 小さな偽のリポジトリで `build_and_push_payload_archive` を回し (`lxc` は偽物)、アーカイブには `apps/x.txt`・`rag-deploy.toml.example`・`sub/notes.toml` だけが入り、rag-dev.toml・rag-deploy.toml・`*.secrets.env`・rag-*.env・rag-dev.env.bak・引数の my-config.toml とそのサイドカーは入らないことを見た。
 - `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
+
+## PA-154 (high) の途中: ImageMagick のポリシーを硬くする
+
+サムネイル・写真のプレビュー・高解像度化は、利用者がアップロードしたファイルをコンテナの root の ImageMagick に渡す。パッケージの policy.xml はコーダを何も絞らず (`@*` と URL / HTTP(S) のデリゲートだけが none)、ImageMagick は拡張子が知らない形式なら中身で形式を選ぶ。
+
+確かめて分かったこと (調査では「テキストの秘密を読み出すところまでは実証できていない」とされていた): Ubuntu 26.04 の ImageMagick 7.1.2-18 で、`<image xlink:href="text:/root/secret.txt">` を持つ SVG をサムネイルと同じ引数で描くと、/root/secret.txt の文字 (`TOKEN=hunter2`) がそのまま画像に描かれた。`<image xlink:href="/srv/rag-data/files/…png">` なら他の利用者の画像が描き込まれ、この SVG は名前が `.heic` でも SVG として描かれた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `write_imagemagick_policy`: コンテナの `/etc/ImageMagick-7/policy.xml` (あれば -6 も) を書く。コーダは既定で全部 none にし、サムネイル・プレビュー・高解像度化が読む形式 (JPEG・GIF・BMP・ICO/CUR・TIFF・HEIC/HEIF/AVIF・JXL・JPEG 2000・PSD/PSB・XCF・XPM・XBM・PNM 系・EXR・DDS・TGA・HDR・カメラの RAW・EPS/PS) を読みだけ、出力の PNG と WebP を読み書きで許す。TEXT・MSL・MVG・SVG/MSVG・EPHEMERAL・URL 系・INLINE・MPC/MIFF・PDF/XPS は、上の一覧を広げても戻らないよう最後にもう一度 none と書く。資源の上限はパッケージの値 (memory・map・area・disk・width・height) に time 120 秒と list-length 1024 を足した。`@*` と URL 系のデリゲートは none のまま | `async-setup.sh` (コンテナ側、基本パッケージの直後) |
+
+SVG は、この ImageMagick では内部で MVG に変換して描く (librsvg ではない) ので、計画どおり MVG を切ると SVG も描けない。SVG のサムネイルと写真のプレビューは、ImageMagick ではない描き手 (例: rsvg-convert) に移すまで作られない (ビューアの SVG の表示はブラウザが描くので変わらない)。
+
+残り (Rust、この段の担当の外): 呼び出し側で形式を明示する (`heic:{path}[0]`・`psd:`・`eps:` など)。許した形式の間では今も中身で形式が選ばれ、たとえば EPS の中身を `.psd` の名前で置くと Ghostscript が走る。SVG を別の描き手に移すのも同じ側。
+
+ポリシーはセットアップが書くので、dev に効くのは次の dev のセットアップから。
+
+### 確認
+
+ホストで捨てる ubuntu:26.04 のコンテナに imagemagick (7.1.2-18、dev と同じ)・heif-thumbnailer・libheif-plugin-libde265・ghostscript を入れ、サムネイルと同じ引数 (`-limit … <file>[0] -auto-orient -thumbnail 512x512> png:-`) で回した (コンテナと取得したイメージは消した)。
+
+- パッケージのポリシー: 上の 2 つの SVG が、秘密の文字と他の利用者の画像をサムネイルに描いた (直す前の穴)。
+- 新しいポリシー: JPEG・GIF・WebP・BMP・TIFF・ICO・XPM・XBM・PNM 4 種・PAM・EXR・DDS・TGA・PSD・JPEG 2000・AVIF・HEIC・HDR・EPS のサンプルと、thumbnail.rs の WebP の書き出し (`png:-` → `webp:-`) は前と同じく通る。SVG は通らない (上のとおり)。悪意のあるファイル (SVG の text: / ファイル参照、`.heic` の名前の SVG、MSL、MVG) はすべて断り、`text:`・`msl:`・`mvg:`・`svg:`・`inline:`・`pdf:` を明示しても「not allowed by the security policy」で止まる。`ephemeral:` は読むだけで、ファイルを消さない。
+- `write_imagemagick_policy` を一時ディレクトリに向けて回し、書かれたファイルが試したポリシーと同じであることを見た。`bash -n`。

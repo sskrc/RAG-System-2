@@ -1766,6 +1766,46 @@ install_base_packages() {
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
+# ImageMagick のポリシー (PA-154)。サムネイル・プレビュー・高解像度化は、利用者が
+# アップロードしたファイルを root の ImageMagick に渡す。パッケージの既定はコーダを
+# 何も絞らないので、拡張子が .heic でも中身が SVG なら SVG として描かれ、
+# <image href="text:/root/..."> で root だけが読めるファイルの文字がサムネイルに
+# 描き込まれた。コーダは既定で全部切り、呼び手が読む形式と、出力の PNG / WebP だけを
+# 許す。SVG は ImageMagick の中で MVG を通るので、TEXT・MSL・MVG と一緒に切る
+# (SVG のサムネイルは、ImageMagick ではない描き手に移すまで作られない)。
+write_imagemagick_policy() {
+  local dir
+  for dir in /etc/ImageMagick-7 /etc/ImageMagick-6; do
+    [[ -d "$dir" ]] || continue
+    log "Writing the ImageMagick security policy ($dir/policy.xml)"
+    cat >"$dir/policy.xml" <<'POLICY'
+<policymap>
+  <policy domain="Undefined" rights="none"/>
+  <!-- Resource limits (the packaged values, plus a time limit). -->
+  <policy domain="resource" name="memory" value="1024MiB"/>
+  <policy domain="resource" name="map" value="2048MiB"/>
+  <policy domain="resource" name="area" value="256MP"/>
+  <policy domain="resource" name="disk" value="2GiB"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="time" value="120"/>
+  <policy domain="resource" name="list-length" value="1024"/>
+  <!-- No indirect reads (@file) and no network. -->
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="delegate" rights="none" pattern="{URL,HTTP,HTTPS,FTP}"/>
+  <!-- Every coder is off unless listed: only what the thumbnail, preview and
+       upscale code reads, plus PNG / WebP for their output. -->
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{PNG,PNG8,PNG24,PNG32,PNG48,PNG64,PNG00,WEBP}"/>
+  <policy domain="coder" rights="read" pattern="{JPEG,JPG,JPE,JFIF,PJPEG,GIF,GIF87,BMP,BMP2,BMP3,DIB,ICO,ICON,CUR,TIFF,TIF,TIFF64,PTIF,HEIC,HEIF,AVIF,JXL,JP2,J2C,J2K,JPC,JPT,JPM,PSD,PSB,XCF,XPM,PM,XBM,PNM,PBM,PGM,PPM,PAM,PFM,EXR,DDS,DXT1,DXT5,TGA,ICB,VDA,VST,HDR,DNG,ARW,CR2,CR3,NEF,ORF,RAF,RW2,EPS,EPI,EPSF,PS}"/>
+  <!-- Named again so that widening the list above cannot turn them back on:
+       they read other files or run scripts (SVG goes through MVG here). -->
+  <policy domain="coder" rights="none" pattern="{TEXT,TXT,MSL,MVG,MSVG,SVG,SVGZ,EPHEMERAL,URL,HTTP,HTTPS,FTP,INLINE,MPC,MIFF,CACHE,PDF,XPS}"/>
+</policymap>
+POLICY
+  done
+}
+
 # yt-dlp は apt ではなく pip で入れる。apt 版はディストリのリリースに追従するだけで
 # YouTube 側の仕様変更に間に合わないため、専用 venv に入れて systemd timer で
 # 毎日 `pip install -U yt-dlp` を回す。backend は PATH 上の `yt-dlp` を起動するので
@@ -3684,6 +3724,7 @@ bootstrap_container() {
   (run_timed_step "Unpacking repository" unpack_repo) &
   repo_unpack_pid="$!"
   run_timed_step "Installing base packages" install_base_packages
+  run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
   run_timed_step "Installing yt-dlp (pip venv + daily update timer)" install_yt_dlp
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
