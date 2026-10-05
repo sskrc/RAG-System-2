@@ -25,6 +25,13 @@ export type RenderResult = RenderedNote | 'rest' | null;
 const FRAME_PERIOD = 5.0; // ms
 const MAX_LEAD_MS = 250;
 const TRAIL_MORA_MS = 260; // trailing morae of a multi-mora note ("あい") get at most this
+/**
+ * Longest note rendered; a longer one sings this long and then rests. The
+ * frame arrays are totalFrames x specSize doubles, twice (~3.3 MB per second
+ * at 44.1 kHz), so a note as long as the file said - one tick count can make
+ * it hours - allocated gigabytes and held the main thread (PA-215).
+ */
+export const MAX_NOTE_MS = 10_000;
 
 interface MoraAnalysis {
     fs: number;
@@ -124,12 +131,14 @@ export class TrackPlayer {
     }
 
     async renderNote(req: NoteRequest): Promise<RenderResult> {
-        const renderKey = `${req.lyric}|${req.prevVowel ?? ''}_${req.note}_${Math.round(req.lengthMs)}`;
+        const lengthMs = Math.min(req.lengthMs, MAX_NOTE_MS);
+        const renderKey = `${req.lyric}|${req.prevVowel ?? ''}_${req.note}_${Math.round(lengthMs)}`;
         if (this.renderCache.has(renderKey)) return this.renderCache.get(renderKey)!;
 
         const { morae, isRest } = lyricToMorae(req.lyric, req.prevVowel ?? null);
         if (isRest) return 'rest';
-        if (morae.length === 0 || req.lengthMs < 15) return null;
+        // `!(>=)` also turns a NaN length away.
+        if (morae.length === 0 || !(lengthMs >= 15)) return null;
 
         // Resolve analyses (falling back to the sustained vowel: "きゃ" -> "あ")
         const analyses: MoraAnalysis[] = [];
@@ -153,15 +162,15 @@ export class TrackPlayer {
 
         // Duration split: the first mora sustains, trailing morae are short
         const n = usable.length;
-        const per = req.lengthMs / n;
+        const per = lengthMs / n;
         const durs = new Array<number>(n).fill(per);
         if (n > 1 && per > TRAIL_MORA_MS) {
             durs.fill(TRAIL_MORA_MS);
-            durs[0] = req.lengthMs - TRAIL_MORA_MS * (n - 1);
+            durs[0] = lengthMs - TRAIL_MORA_MS * (n - 1);
         }
 
         const leadMs = Math.min(usable[0].preutteranceMs, MAX_LEAD_MS);
-        const totalFrames = Math.max(2, Math.floor((leadMs + req.lengthMs) / FRAME_PERIOD) + 1);
+        const totalFrames = Math.max(2, Math.floor((leadMs + lengthMs) / FRAME_PERIOD) + 1);
 
         const f0 = new Float64Array(totalFrames);
         const spec = new Float64Array(totalFrames * specSize);

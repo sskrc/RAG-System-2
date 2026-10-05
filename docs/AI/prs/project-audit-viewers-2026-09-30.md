@@ -691,3 +691,16 @@ NiftiPreview は、ファイルが替わったときの状態の戻しを effect
 - `lib/__tests__/rangeBuffer.test.ts` の fetchHead のテスト (PA-188) が、Range で先頭だけを取ること・Range を無視するサーバーでも上限で止まることを見ている。pcap・edf・touchstone・locales の既存のテストも通る。
 - 実画面: dev の Vite + /api/* の CDP 模擬で、5 パケットの pcap (要求は `bytes=0-268435455` の 1 回、206 で 344 バイト) と 32×32×16 の .nii.gz (後ろに 4 MiB の 0) を開き、どちらも前と同じに表示された。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-215 (medium): 歌声プレビューのノートの長さに上限がなく、長いノート 1 つで数 GB の配列を確保する
+
+renderNote はノートの長さ (ファイルの tickOn / tickOff とテンポから出す) から 5 ms 1 フレームの totalFrames を出し、totalFrames × specSize の Float64Array を spec と aper の 2 本確保していた。声のサンプルは 44.1 kHz で specSize = 1025 なので 1 秒あたり約 3.3 MB、1 時間のノートで 11.8 GB になり、メインスレッドを長く塞ぐかタブが落ちた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 合成するノートの長さを `MAX_NOTE_MS` (10 秒) で切る (それより長いノートは 10 秒歌って休む)。キャッシュのキーも切った長さで作る。長さが NaN のノートは合成しない | `lib/webutau/TrackPlayer.ts` |
+
+### 確認
+
+- vitest `lib/webutau/__tests__/TrackPlayer.test.ts` (新規) 3 件 (声のサンプルと WORLD は小さな偽物で、合成に渡したフレーム数を記録する): 1 時間のノートは (10 000 + 250) / 5 + 1 フレーム以下で 3 秒未満 / NaN の長さは合成しない / 500 ms のノートは前と同じ 111 フレーム。
+- eslint・tsc (該当ファイル) 0 件。
