@@ -53,6 +53,9 @@
 ## ホスト側データディレクトリ (空=LXDストレージに保存)
 #RAG_DATA_DIR = ""
 
+## true のときだけ、コンテナの既存のデータのマウント (rag-data) を外す・別のディレクトリに差し替える。RAG_DATA_DIR が空になった・変わったのに false なら止まる (設定の取り違えで、空のデータディレクトリのまま全サービスが作り直されるのを防ぐ)
+#ALLOW_DATA_MOUNT_CHANGE = "false"
+
 ## コンテナ内のデータディレクトリ
 #RAG_CONTAINER_DATA_DIR = "/srv/rag-data"
 

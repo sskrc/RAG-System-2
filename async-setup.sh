@@ -175,6 +175,7 @@ ENABLE_GPU|h|auto|GPUパススルー (auto/none/1/GPU UUID/JSON指定)
 DEV_SOURCE_DIR|h|$SCRIPT_DIR|devモードでコンテナにマウントするリポジトリのパス
 DEV_FRONTEND_PORT|c|5173|devモードの Vite dev サーバポート
 RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージに保存)
+ALLOW_DATA_MOUNT_CHANGE|h|false|true のときだけ、コンテナの既存のデータのマウント (rag-data) を外す・別のディレクトリに差し替える。RAG_DATA_DIR が空になった・変わったのに false なら止まる (設定の取り違えで、空のデータディレクトリのまま全サービスが作り直されるのを防ぐ)
 RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
 RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
 AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで /ollama /yomitoku /face /clip /whisper を X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
@@ -921,16 +922,37 @@ read_container_secret_copy() {
   done < <(lxc exec -T "$LXD_CONTAINER_NAME" -- cat "$(container_secrets_file)" 2>/dev/null || true)
 }
 
+# rag-deploy.toml と rag-deploy.env が両方あるなら止める (PA-167)。TOML があれば .env は
+# 読まれないので、.env で運用していたところに .toml を置くと、.env の RAG_DATA_DIR が
+# 黙って消え、データのマウントが外れた。止める前に、.env にある自動生成の秘密を
+# TOML のサイドカーへ移す (PA-166: .env を別名にした後も、同じ秘密で続けられる)。
+check_single_config_format() {
+  [[ "$CONFIG_FILE" == *.toml ]] || return 0
+  local legacy="${CONFIG_FILE%.toml}.env" target name value moved=""
+  [[ -f "$legacy" ]] || return 0
+  target="$(host_secrets_file)"
+  while read -r name; do
+    if [[ -f "$target" ]] && grep -q "^${name}=." "$target"; then
+      continue
+    fi
+    value="$(read_env_value "$legacy" "$name" 2>/dev/null || true)"
+    [[ -n "$value" ]] || continue
+    set_host_secret "$target" "$name" "$value"
+    moved+="${moved:+ }$name"
+  done < <(settings_secret_names)
+  die "$CONFIG_FILE と $legacy が両方あります。$CONFIG_FILE が使われ、$legacy の設定 (RAG_DATA_DIR など) は読まれません。必要な設定を $CONFIG_FILE に移し、$legacy を別名 (例: $legacy.bak) にしてから再実行してください。${moved:+$legacy の自動生成の秘密 ($moved) は $target に移しました。}"
+}
+
 # 秘密をそろえる (PA-162・PA-166)。コンテナとデータのマウントの後に呼ぶ。
 #  1. このノードの役割で持たない秘密は、書いてあっても使わない (空にする)。
 #     ホストの秘密ファイルにあれば消し、設定ファイル本体にあれば警告する
 #  2. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
-#  3. .toml に切り替えた後なら、同じ名前の .env に残る値を引き継ぐ
-#  4. それでも無いものだけを作る (AI ノードでは作らない: メインノードから写す)
-#  5. 2〜4 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
+#  3. それでも無いものだけを作る (AI ノードでは作らない: メインノードから写す)
+#  4. 2〜3 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
+# .env から .toml に切り替えたときの秘密は check_single_config_format が移す。
 # コンテナの写しは、コンテナ側のインストールスクリプトが毎回書き直す。
 resolve_setup_secrets() {
-  local target name value copy b64 sibling_env length
+  local target name value copy b64 length
   local -a keep=() filled=()
   target="$(host_secrets_file)"
   mapfile -t keep < <(role_secret_names)
@@ -948,18 +970,12 @@ resolve_setup_secrets() {
   done < <(settings_secret_names)
 
   copy="$(read_container_secret_copy)"
-  sibling_env=""
-  if [[ "$CONFIG_FILE" == *.toml && -f "${CONFIG_FILE%.toml}.env" ]]; then
-    sibling_env="${CONFIG_FILE%.toml}.env"
-  fi
 
   for name in "${keep[@]}"; do
     [[ -z "${!name:-}" ]] || continue
     b64="$(awk -F'\t' -v key="$name" '$1 == key { print $2; exit }' <<<"$copy")"
     if [[ -n "$b64" ]] && value="$(printf '%s' "$b64" | base64 -d 2>/dev/null)" && [[ -n "$value" ]]; then
       log "Read back $name from the container copy ($(container_secrets_file))"
-    elif [[ -n "$sibling_env" ]] && value="$(read_env_value "$sibling_env" "$name" 2>/dev/null)" && [[ -n "$value" ]]; then
-      log "Carried $name over from $sibling_env"
     elif [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
       continue
     else
@@ -1142,9 +1158,18 @@ wait_for_lxd_container_ready() {
 }
 
 configure_lxd_data_mount() {
+  # 既存のデータのマウントを外す・差し替えるのは、明示したときだけ (PA-167)。
+  # 設定から RAG_DATA_DIR が消えた (rag-deploy.env で運用中に rag-deploy.toml を
+  # 置いた、など) だけで外すと、空のデータディレクトリで全サービスが作り直された。
+  local existing_source existing_path
+  existing_source="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data source 2>/dev/null || true)"
+  existing_path="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data path 2>/dev/null || true)"
+
   if [[ "${RAG_DATA_DIR_HOST_MOUNT:-false}" != "true" ]]; then
-    if lxc config device get "$LXD_CONTAINER_NAME" rag-data source >/dev/null 2>&1; then
-      log "Removing host data mount; data will be kept inside LXD at $RAG_CONTAINER_DATA_DIR"
+    if [[ -n "$existing_source" ]]; then
+      [[ "${ALLOW_DATA_MOUNT_CHANGE:-false}" == "true" ]] ||
+        die "コンテナ $LXD_CONTAINER_NAME はホストの $existing_source をデータ ($existing_path) としてマウントしていますが、$CONFIG_FILE に RAG_DATA_DIR がありません。外すと、空のデータディレクトリで全サービスが作り直されます。続けるなら RAG_DATA_DIR = \"$existing_source\" を書いてください。本当に外すときだけ ALLOW_DATA_MOUNT_CHANGE = true"
+      log "Removing host data mount (ALLOW_DATA_MOUNT_CHANGE=true); data will be kept inside LXD at $RAG_CONTAINER_DATA_DIR"
       lxc config device remove "$LXD_CONTAINER_NAME" rag-data >/dev/null
     fi
     return
@@ -1154,15 +1179,14 @@ configure_lxd_data_mount() {
     die "Unable to create RAG_DATA_DIR '$RAG_DATA_DIR'. Create it manually and make it writable, for example: sudo mkdir -p '$RAG_DATA_DIR' && sudo chown \$(whoami) '$RAG_DATA_DIR'"
   fi
 
-  local existing_source existing_path
-  existing_source="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data source 2>/dev/null || true)"
-  existing_path="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data path 2>/dev/null || true)"
   if [[ -n "$existing_source" || -n "$existing_path" ]]; then
     if [[ "$existing_source" == "$RAG_DATA_DIR" && "$existing_path" == "$RAG_CONTAINER_DATA_DIR" ]]; then
       log "Using existing RAG data mount: $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR"
       return
     fi
-    log "Replacing existing RAG data mount: $existing_source -> $existing_path"
+    [[ "${ALLOW_DATA_MOUNT_CHANGE:-false}" == "true" ]] ||
+      die "コンテナ $LXD_CONTAINER_NAME のデータのマウントは $existing_source -> $existing_path ですが、設定は $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR です。差し替えるとサービスは新しいディレクトリのデータで動きます。設定の誤りなら直してください。本当に差し替えるときだけ ALLOW_DATA_MOUNT_CHANGE = true"
+    log "Replacing existing RAG data mount (ALLOW_DATA_MOUNT_CHANGE=true): $existing_source -> $existing_path"
     lxc config device remove "$LXD_CONTAINER_NAME" rag-data >/dev/null
   fi
 
@@ -4027,6 +4051,7 @@ main() {
   setup_started_ns="$(now_ns)"
 
   run_timed_step "Validating setup inputs" ensure_config
+  run_timed_step "Checking for a second config file" check_single_config_format
   run_timed_step "Checking required tools" require_tools
   run_timed_step "Loading configuration" source_config
   run_timed_step "Ensuring native-stack assets" ensure_native_stack_assets

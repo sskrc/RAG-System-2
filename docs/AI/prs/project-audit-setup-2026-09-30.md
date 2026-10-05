@@ -216,3 +216,19 @@ bash だけが読むファイル (コンテナの /root/rag-dev.env、ホスト�
 - `--dev` で、運用者の `rag-deploy.toml` (PUBLIC_BIND_ADDRESS・CONTAINER_TIMEZONE・数値の APP_SERVICE_PORT と、最後に `[env]`) がある: 既存の 3 行は書き換え、残りは `[dev]` に足し、`[env]` は RAG_NATIVE_BACKEND だけのまま。公開 URL はその PUBLIC_BIND_ADDRESS から作る。
 - `rag-deploy.env` だけがある: 本番は `rag-deploy.env`、dev は `rag-dev.env` を選ぶ (前と同じ)。
 - `bash -n`。README と setup.md の書き方 (`rag-dev.toml` / `rag-deploy.toml`、「無ければ .env」) は、この動きと合う。
+
+## PA-167 (medium): 設定から RAG_DATA_DIR が消えると、確認なしでホストのデータのマウントを外し、空のデータディレクトリで全サービスを作り直した
+
+`configure_lxd_data_mount` は、RAG_DATA_DIR が空なら既存の rag-data ディスクデバイスをログ 1 行だけで外し、別のディレクトリなら黙って差し替えた。rag-deploy.env で運用中に rag-deploy.toml を置くと、TOML が優先されて .env の RAG_DATA_DIR が読まれなくなり、これが起きた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 既存のマウントを外す・差し替えるのは `ALLOW_DATA_MOUNT_CHANGE = true` のときだけにした。そうでなければ、今のマウント元と設定を並べて止める (外れる場合は、書くべき `RAG_DATA_DIR` を示す)。設定表に ALLOW_DATA_MOUNT_CHANGE (h、既定 false) を足した | `async-setup.sh` (`configure_lxd_data_mount`・settings_table)、`docs/settings-reference.toml` |
+| `X.toml` と `X.env` が両方あれば止める (`check_single_config_format`、設定ファイルの準備の直後)。止める前に、.env にある自動生成の秘密を TOML のサイドカーへ移す (サイドカーに無いものだけ)。メッセージは、設定を TOML に移して .env を別名にするよう案内し、移した秘密の名前を出す | 同上 |
+| PA-166 で `resolve_setup_secrets` に入れた「同じ名前の .env から秘密を引き継ぐ」は、上の停止の前に移すことにしたので消した (両方あるときは止まり、.env を別名にした後はもう読めないため) | 同上 |
+
+### 確認
+
+- 一時ディレクトリで `check_single_config_format`: rag-deploy.toml と rag-deploy.env (RAG_DATA_DIR と秘密 2 つ) があると止まり、秘密 2 つがサイドカー (0600) に移る。.env を別名にすると通り、秘密の手順 (偽の `lxc`) はサイドカーの値をそのまま使う。
+- `lxc` を呼び出しを記録する偽物にして `configure_lxd_data_mount`: マウントがあって RAG_DATA_DIR が空 → 止まり、デバイスに触れない。同じで ALLOW_DATA_MOUNT_CHANGE=true → 外す。RAG_DATA_DIR が別のディレクトリ → 止まる。同じディレクトリ → そのまま使う。マウントが無い → 足す。
+- `scripts/check-settings-registry.sh` は (a)〜(c)・(e)・(f) とも OK。`bash -n`。
