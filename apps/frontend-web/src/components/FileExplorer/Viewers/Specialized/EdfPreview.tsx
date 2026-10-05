@@ -7,7 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import {
     EdfError, formatClock, formatDate, gapsInWindow, openEdf, prettyUnit, startSecondOfDay,
     type EdfFile, type EdfSignal,
@@ -43,6 +43,8 @@ const DEFAULT_VISIBLE = 40;
 const MAX_WINDOW_SAMPLES = 12_000_000;
 /** Rows in the annotation list; the markers on the traces are not capped. */
 const MAX_LIST = 1500;
+/** Bytes of a recording read at most; the records after that are not shown. */
+const MAX_EDF_BYTES = 256 * 1024 * 1024;
 /** Each gain step is √2, so two steps double the amplitude. */
 const gainFactor = (exp: number) => Math.SQRT2 ** exp;
 
@@ -50,6 +52,8 @@ interface Loaded {
     file: EdfFile;
     /** Auto-scale half range per signal index. */
     scales: Map<number, number>;
+    /** Only the head of the file was read (MAX_EDF_BYTES). */
+    headOnly: boolean;
 }
 
 function fallbackHalf(sig: EdfSignal): number {
@@ -103,14 +107,15 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const buf = await res.arrayBuffer();
+                // Only the head is downloaded; the records after it are not
+                // shown. The whole file used to be read first (PA-211).
+                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_EDF_BYTES);
                 if (cancelled) return;
-                const file = openEdf(buf);
+                const file = openEdf(head.buffer);
                 const first = Math.min(10, file.duration || 10);
                 const scales = computeScales(file, file.dataSignals, file.recordStarts[0] ?? 0, first, NO_FILTERS);
                 if (cancelled) return;
-                setResult({ key: loadKey, loaded: { file, scales } });
+                setResult({ key: loadKey, loaded: { file, scales, headOnly: head.truncated } });
                 setHidden(new Set(file.dataSignals.slice(DEFAULT_VISIBLE).map(s => s.index)));
                 setChanGain(new Map());
                 setGainExp(0);
@@ -266,7 +271,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
         if (!file) return;
         const next = new Map(loaded!.scales);
         for (const [k, v] of computeScales(file, visible, tView, span, filters)) next.set(k, v);
-        setResult({ key: loadKey, loaded: { file, scales: next } });
+        setResult({ key: loadKey, loaded: { ...loaded!, scales: next } });
         setGainExp(0);
         setChanGain(new Map());
     };
@@ -511,7 +516,8 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                     )}
                     {file && !noData && (file.header.truncated || file.header.plus === 'D') && !compact && (
                         <div className="vw-note vw-note--ruled-top">
-                            {file.header.truncated && <span>{t('preview.edf.truncated')} </span>}
+                            {/* Cut by us when only the head was read, not by the file. */}
+                            {file.header.truncated && <span>{loaded?.headOnly ? t('preview.edf.headOnly', { mb: MAX_EDF_BYTES / 1048576 }) : t('preview.edf.truncated')} </span>}
                             {file.header.plus === 'D' && <span>{t('preview.edf.discontinuous')}</span>}
                         </div>
                     )}

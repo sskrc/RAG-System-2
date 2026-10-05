@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 27 件 (critical 0 / high 3 / medium 7 / low 17)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 26 件 (critical 0 / high 3 / medium 6 / low 17)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -67,7 +67,7 @@
 | 14 | AI チャット | 15 | 🔶 PA-284・PA-198・PA-200・PA-250・PA-117・PA-118・PA-119・PA-308・PA-90・PA-135・PA-136 済み |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145・PA-147・PA-259・PA-260・PA-289 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
-| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-214・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-233・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
+| 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-211・PA-214・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-233・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
 | 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
@@ -448,7 +448,7 @@ high:
 - [x] ✅ **PA-209** (medium・S) CIF の対称操作を 192 で打ち切り、重複の判定を丸めた座標のキーにする。 **→ 2026-09-30**: そのとおり。丸めた座標のキーは、どの方向にも 0.5 Å 以上の幅の格子 (`cellGrid`) の升で、同じか隣の升だけを前と同じ距離で比べる (結果は前の総当たりと同じ) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-210** (medium・S) FASTQ の品質タブを arrayMax にする。 **→ 2026-09-30**: そのとおり。arrayMax / arrayMin は utils/arrayExtent.ts (services からも使うため)。同じ型の HarPreview・FitsPreview・MusicXmlPlaybackService も置き換えた。VectorPlotPreview は PA-274 の作業中だったので後のコミットで置き換える ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-213** (medium・S) MIDI の曲の長さを arrayMax にする (またはループの中で数える)。 **→ 2026-10-05**: そのとおり (arrayMax)。15 万ノートの MIDI で曲の長さが出ることを実画面で確かめた ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
-- [ ] **PA-211** (medium・M) pcap・FASTQ・NIfTI・EDF・Touchstone・分子を fetchHead にする。NIfTI の gzip はストリームで展開し、上限で止める。
+- [x] ✅ **PA-211** (medium・M) pcap・FASTQ・NIfTI・EDF・Touchstone・分子を fetchHead にする。NIfTI の gzip はストリームで展開し、上限で止める。 **→ 2026-10-05**: そのとおり。pcap・EDF・配列は先頭 256 MB、Touchstone と分子は前からの上限で fetchHead。NIfTI はストリームで読み、ヘッダーが言う大きさで止める (nifti/fetchNifti.ts)。先頭だけを読んだときは「先頭だけを読んだ」と表示する (i18n のキー 2 つは別の作業のコミット dbc72ec に先に入った) ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [x] ✅ **PA-214** (medium・S) VocaloidPreview を useOwnedAudioContext にし、合成のキューを世代で止める。 **→ 2026-10-05**: そのとおり。世代は数ではなく、ファイルごとの印のオブジェクト (`synthRunRef`) にした (クリーンアップで ref を読むと hooks の lint が止めるため)。WorldSynth などはマウントごとに作り直す ([project-audit-viewers-2026-09-30.md](../../prs/project-audit-viewers-2026-09-30.md))
 - [ ] **PA-215** (medium・S) 歌声合成のノートの長さに上限を入れる。
 - [ ] **PA-216** (medium・S) MusicXML の duration と deltaTime を VLQ の上限で切る。notes.push(...) のスプレッドもループにする。

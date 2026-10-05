@@ -666,3 +666,28 @@ init は AudioContext・WorldSynth・Voicebank・TrackPlayer を作るが、ク�
 - vitest `Common/__tests__/useOwnedAudioContext.test.tsx` 3 件 (jsdom、AudioContext は数える偽物): 1 つ作り、アンマウントで close と abort、その後の acquire は null / StrictMode の再マウントで最初の context は閉じ、2 つ目は開いたまま、アンマウントで両方閉じる / 求めなければ作らない。
 - 実画面: 300 音の UST を dev の Vite + /api/* の CDP 模擬で開き、合成の途中で Esc で閉じた。ページの AudioContext は `closed` になり、合成のループの 5 ms の待ちの回数は閉じた後に増えなかった (閉じる前の 8 秒で 15 回、閉じた後 5.5 秒で 0 回)。
 - eslint・tsc (該当ファイル) 0 件 (VocaloidPreview の `any` の警告 1 件は前から)。
+
+## PA-211 (medium): pcap・FASTQ・NIfTI・EDF・Touchstone・分子のビューアが、ファイル全体を落としてから上限を当てる
+
+どのビューアも「大きいファイルは頭だけ見せる」ための上限 (Touchstone 64 MB、分子 96 MB、pcap 50 万パケット、配列 2000 万レコード、NIfTI 1 GB) を持っていたが、`await res.arrayBuffer()` でファイル全体を受け取った後に当てていたので、通信量にもメモリにも効かなかった。数 GB のキャプチャやリードを開くとタブのメモリを使い切った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| Touchstone は `fetchHead(url, 64 MB)`、分子は `fetchHead(url, LIMITS.maxBytes)` で先頭だけを読む。分子の `parseMoleculeBytes` は「先頭だけ」を受け取り、最後の行を捨てて truncated にする | `TouchstonePreview.tsx`、`MoleculePreview.tsx`、`molecule/parse.ts` |
+| pcap は先頭 256 MB を読む。切ったのがこちらなら「途中で切れています」ではなく「先頭 256 MB だけを読み込みました」と出し、ファイルの大きさは本当の大きさ (Content-Range) を出す | `PcapPreview.tsx`、`locales/{ja,en}` (`preview.pcap.truncatedHead`) |
+| EDF は先頭 256 MB を読み、切ったのがこちらなら「先頭 256 MB だけを読み込みました。それより後の記録は表示しません」と出す | `EdfPreview.tsx`、`locales/{ja,en}` (`preview.edf.headOnly`) |
+| FASTA / FASTQ / GenBank は先頭 256 MB を読む。`parseSequenceFile(bytes, limits, headOnly)` は、切れ目にかかった最後のレコードを捨て (それしか無ければ残す)、`unterminated` の警告を出さず、統計が先頭の分だけだという既存の注記 (stoppedEarly) を出す | `SequencePreview.tsx`、`sequence/parse.ts` |
+| NIfTI は本文をストリームで読み、.gz はその場で展開する。ヘッダーが入った時点でボリュームの必要な大きさ (vox_offset + データ) を出し (`niftiByteLength`)、上限を超えればそこで断り、足りたら読むのをやめる。圧縮前と展開後を両方持つことも無くなった | `nifti/fetchNifti.ts` (新規)、`nifti/niftiParser.ts`、`NiftiPreview.tsx` |
+
+訳の 2 つのキー (`preview.pcap.truncatedHead`・`preview.edf.headOnly`) は、作業中に同じファイルを触っていた別の作業のコミット (dbc72ec) に一緒に入った。
+
+NiftiPreview は、ファイルが替わったときの状態の戻しを effect からレンダー中の補正に移した (読み込みを関数に出したら、React compiler の lint が effect の中の同期の setState を見るようになった)。
+
+### 確認
+
+- vitest `nifti/__tests__/fetchNifti.test.ts` (新規) 5 件 (`fakeRangeServer` で本文を 16 KiB ずつ流す): 後ろに 8 MiB の余りがある .nii はボリュームの分 + 1 チャンクまでしか読まない / .nii.gz を展開して読める / 4096³ と書いたヘッダーは、生でも gzip でも 2 チャンク以内で TOO_LARGE / 上限を超える展開は InflateTooLargeError / NIfTI でない 16 MiB は最初のチャンクで NOT_NIFTI。
+- vitest `sequence/__tests__/parse.test.ts` に 3 件: FASTQ の 7 件目の品質の行の途中で切った先頭は 6 件・警告なし・stoppedEarly (同じバイトをファイル全体として読むと unterminated) / FASTA は切れた最後のレコードを捨て、1 件しか無ければ残す / 全体を読むときは前のまま。
+- vitest `molecule/__tests__/limits.test.ts` に 1 件: ATOM 行の途中で切った先頭は 2 原子・truncated。
+- `lib/__tests__/rangeBuffer.test.ts` の fetchHead のテスト (PA-188) が、Range で先頭だけを取ること・Range を無視するサーバーでも上限で止まることを見ている。pcap・edf・touchstone・locales の既存のテストも通る。
+- 実画面: dev の Vite + /api/* の CDP 模擬で、5 パケットの pcap (要求は `bytes=0-268435455` の 1 回、206 で 344 バイト) と 32×32×16 の .nii.gz (後ろに 4 MiB の 0) を開き、どちらも前と同じに表示された。
+- eslint・tsc (該当ファイル) 0 件。

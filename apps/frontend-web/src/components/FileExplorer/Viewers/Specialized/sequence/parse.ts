@@ -262,7 +262,16 @@ interface Ctx {
     residuesCut: boolean;
     stoppedEarly: boolean;
     warnings: Map<ParseWarning['code'], number>;
+    /** `b` is the head of a longer file: the last record may be cut anywhere. */
+    headOnly: boolean;
 }
+
+/**
+ * The record the input ended in the middle of, when the input is only the
+ * head of the file: dropped rather than shown at a wrong length or warned
+ * about as malformed. Kept when it is the only one there is.
+ */
+const dropCutRecord = (ctx: Ctx) => ctx.headOnly && ctx.stats.recordCount > 0;
 
 const warn = (ctx: Ctx, code: ParseWarning['code']) => ctx.warnings.set(code, (ctx.warnings.get(code) ?? 0) + 1);
 
@@ -328,7 +337,7 @@ function parseFasta(ctx: Ctx) {
         }
         rb.add(b, from, to);
     });
-    if (rb) finish(ctx, rb, id, desc);
+    if (rb && !dropCutRecord(ctx)) finish(ctx, rb, id, desc);
     if (!sawHeader && !ctx.records.length) throw new SequenceParseError('NO_RECORDS');
 }
 
@@ -419,8 +428,8 @@ function parseFastq(ctx: Ctx) {
             state = 'header';
         }
     });
-    if (rb) {
-        warn(ctx, 'unterminated');
+    if (rb && !dropCutRecord(ctx)) {
+        if (!ctx.headOnly) warn(ctx, 'unterminated');
         closeRecord();
     }
     if (malformedFirst && !stats.recordCount) throw new SequenceParseError('NOT_SEQUENCE');
@@ -597,8 +606,8 @@ function parseGenbank(ctx: Ctx) {
             if (q) q.value += q.joiner + body.trim();
         }
     });
-    if (rb) {
-        warn(ctx, 'unterminated');
+    if (rb && !dropCutRecord(ctx)) {
+        if (!ctx.headOnly) warn(ctx, 'unterminated');
         closeRecord();
     }
     if (!stats.recordCount) throw new SequenceParseError('NO_RECORDS');
@@ -608,13 +617,14 @@ function parseGenbank(ctx: Ctx) {
 // Entry point
 // ---------------------------------------------------------------------------
 
-export function parseSequenceFile(bytes: Uint8Array, limits: ParseLimits = DEFAULT_LIMITS): ParsedFile {
+/** `headOnly`: `bytes` is the head of a longer file (the statistics then cover a prefix). */
+export function parseSequenceFile(bytes: Uint8Array, limits: ParseLimits = DEFAULT_LIMITS, headOnly = false): ParsedFile {
     checkBytes(bytes);
     const format = sniffFormat(bytes);
     if (!format) throw new SequenceParseError('NOT_SEQUENCE');
     const ctx: Ctx = {
         b: bytes, limits, stats: new StatsAccumulator(), records: [], heldResidues: 0,
-        recordsCut: false, residuesCut: false, stoppedEarly: false, warnings: new Map(),
+        recordsCut: false, residuesCut: false, stoppedEarly: headOnly, warnings: new Map(), headOnly,
     };
     if (format === 'fasta') parseFasta(ctx);
     else if (format === 'fastq') parseFastq(ctx);

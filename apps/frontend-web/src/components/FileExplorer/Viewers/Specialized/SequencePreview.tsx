@@ -5,9 +5,9 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
-import { SequenceParseError, parseSequenceFile, type Feature, type ParseWarning, type ParsedFile, type SeqRecord } from './sequence/parse';
+import { DEFAULT_LIMITS, SequenceParseError, parseSequenceFile, type Feature, type ParseWarning, type ParsedFile, type SeqRecord } from './sequence/parse';
 import {
     bytesToString, extractSpans, findMotif, reverseComplement, translationTrack, type Alphabet, type Frame, type MotifResult,
 } from './sequence/seqOps';
@@ -78,6 +78,8 @@ function useElementBox<T extends HTMLElement>(ref: React.RefObject<T | null>) {
  * MAX_SCROLL the scrollbar is scaled and rows are positioned relative to it.
  */
 const MAX_SCROLL = 8_000_000;
+/** Bytes of a sequence file read at most; statistics cover the records in them. */
+const MAX_SEQUENCE_BYTES = 256 * 1024 * 1024;
 function virtualRows(count: number, rowH: number, scrollTop: number, viewH: number, overscan = 4) {
     const total = count * rowH;
     const height = Math.min(total, MAX_SCROLL);
@@ -879,13 +881,15 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
         let cancelled = false;
         (async () => {
             try {
-                const bytes = initialBytes
-                    ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
+                // Only the head of a big file is downloaded; the statistics
+                // then cover a prefix. The whole file used to be read first (PA-211).
+                const head = initialBytes ? null : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_SEQUENCE_BYTES);
+                const bytes = initialBytes ?? head!.bytes;
                 if (cancelled) return;
                 // Let the loading pane paint before a long synchronous parse.
                 await new Promise(r => setTimeout(r, 0));
                 if (cancelled) return;
-                const file = parseSequenceFile(bytes);
+                const file = parseSequenceFile(bytes, DEFAULT_LIMITS, head?.truncated ?? false);
                 if (!cancelled) setLoad({ key: loadKey, file });
             } catch (e) {
                 if (cancelled) return;

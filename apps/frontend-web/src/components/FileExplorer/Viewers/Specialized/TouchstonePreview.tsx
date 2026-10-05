@@ -5,7 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import { MAX_PORTS, parseTouchstone, type DataFormat, type Touchstone } from './touchstone/parser';
 import {
     createTraceCache, gammaToZ, nearestIndex, returnLoss, stability2, vswr, type TraceCache,
@@ -98,11 +98,12 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
         const key = `${fileUuid}|${shareToken ?? ''}`;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const buf = await res.arrayBuffer();
+                // Only the head is downloaded: the cap used to be applied after
+                // the whole file was already in memory (PA-211).
+                const read = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_BYTES);
                 if (cancelled) return;
-                const bytesTruncated = buf.byteLength > MAX_BYTES;
-                const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, MAX_BYTES));
+                const bytesTruncated = read.truncated;
+                const bytes = read.bytes;
                 // A NUL in the head means binary content under a Touchstone name.
                 const head = bytes.subarray(0, 4096);
                 if (head.includes(0)) throw new Error('NOT_TOUCHSTONE');

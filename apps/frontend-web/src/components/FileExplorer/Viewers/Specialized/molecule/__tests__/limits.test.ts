@@ -152,3 +152,16 @@ describe('CIF symmetry operators (PA-209)', () => {
         expect(packed!.atoms).toHaveLength(12);
     });
 });
+
+describe('head of a longer molecule file (PA-211)', () => {
+    it('marks a head as truncated and does not parse half a line', async () => {
+        const { parseMoleculeBytes } = await import('../parse');
+        const text = [pdbAtom(1, 0), pdbAtom(2, 1), pdbAtom(3, 2)].join('\n') + '\n';
+        // Cut inside the third ATOM line.
+        const head = new TextEncoder().encode(text).slice(0, 81 * 2 + 30);
+        const file = parseMoleculeBytes(head.buffer, 'x.pdb', true);
+        expect(file.truncated).toBe(true);
+        expect(entryMolecule(file.entries[0]).atoms).toHaveLength(2);
+        expect(parseMoleculeBytes(new TextEncoder().encode(text).buffer, 'x.pdb').truncated).toBe(false);
+    });
+});

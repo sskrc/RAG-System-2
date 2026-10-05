@@ -89,12 +89,13 @@ export function parseMoleculeText(text: string, ext: string, truncatedBytes = fa
     return file;
 }
 
-export function parseMoleculeBytes(buf: ArrayBuffer, filename: string): MoleculeFile {
+/** `headOnly`: `buf` is the head of a longer file (the caller read only that much). */
+export function parseMoleculeBytes(buf: ArrayBuffer, filename: string, headOnly = false): MoleculeFile {
     const bytes = new Uint8Array(buf);
     const ext = extOf(filename);
     if (isMsfPdb(bytes)) throw new MoleculeError('notPdb');
     if (hasNul(bytes)) throw new MoleculeError(ext === 'pdb' ? 'notPdb' : 'binary');
-    const cut = bytes.length > LIMITS.maxBytes;
+    const cut = headOnly || bytes.length > LIMITS.maxBytes;
     let text = new TextDecoder('utf-8').decode(cut ? bytes.subarray(0, LIMITS.maxBytes) : bytes);
     if (cut) {
         // Do not hand a parser half a line.

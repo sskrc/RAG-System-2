@@ -268,8 +268,11 @@ const swapInPlace = (bytes: Uint8Array, size: number) => {
  * The returned `data` is a view on `bytes` when the file is native-endian and
  * aligned, otherwise a converted copy.
  */
-export function loadNifti(bytes: Uint8Array): NiftiVolume {
-    const header = parseNiftiHeader(bytes);
+/**
+ * Where the voxels are and how many bytes they take, from the header alone.
+ * Throws what loadNifti would for a header it cannot show.
+ */
+function niftiLayout(header: NiftiHeader) {
     const info = DATATYPES[header.datatype];
     if (!info) throw new NiftiError('UNSUPPORTED_DTYPE', String(header.datatype));
     const { dim } = header;
@@ -289,6 +292,26 @@ export function loadNifti(bytes: Uint8Array): NiftiVolume {
     // / 544 (NIfTI-2) but some writers use exactly the header size.
     const minOffset = header.version === 1 ? 348 : 540;
     const offset = Math.max(Math.floor(header.voxOffset), minOffset);
+    return { info, nx, ny, nz, nvol, nvox, dataBytes, offset };
+}
+
+/**
+ * How many bytes of the (inflated) file the volume needs: vox_offset plus the
+ * voxel data. null while `bytes` is too short to hold the header. Lets the
+ * loader stop reading there, and refuse an oversized volume after its first
+ * few hundred bytes instead of after downloading it (PA-211).
+ */
+export function niftiByteLength(bytes: Uint8Array): number | null {
+    if (bytes.byteLength < 4) return null;
+    const sniff = sniffNifti(bytes);
+    if (sniff && bytes.byteLength < (sniff.version === 1 ? 348 : 540)) return null;
+    const { offset, dataBytes } = niftiLayout(parseNiftiHeader(bytes));
+    return offset + dataBytes;
+}
+
+export function loadNifti(bytes: Uint8Array): NiftiVolume {
+    const header = parseNiftiHeader(bytes);
+    const { info, nx, ny, nz, nvol, nvox, dataBytes, offset } = niftiLayout(header);
     if (offset + dataBytes > bytes.byteLength) {
         throw new NiftiError('TRUNCATED', `${bytes.byteLength} < ${offset + dataBytes}`);
     }

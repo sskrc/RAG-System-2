@@ -6,12 +6,12 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
 import {
     INTENT_NAMES, NiftiError, XFORM_NAMES, loadNifti, spatialUnit, temporalUnit, voxelColor, voxelValue,
     type NiftiVolume,
 } from './nifti/niftiParser';
-import { AbortedError, InflateTooLargeError, MAX_INFLATED_BYTES, gunzipCapped, isGzip } from './nifti/gzip';
+import { AbortedError, InflateTooLargeError, MAX_INFLATED_BYTES } from './nifti/gzip';
+import { fetchNiftiBytes } from './nifti/fetchNifti';
 import {
     VIEWS, applyAffine, colToVoxel, extractSlice, fitSlice, orientationOf, rowToVoxel, sliceGeometry,
     voxelSpacing, voxelToCol, voxelToRow, voxelToWorld,
@@ -270,25 +270,27 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
     const [singleView, setSingleView] = useState<ViewName>('axial');
     const windowStartRef = useRef<{ lo: number; hi: number } | null>(null);
 
-    useEffect(() => {
-        let cancelled = false;
+    // Another file: back to the fetch phase in this render, not in the effect.
+    const loadKey = `${fileUuid}\u0000${shareToken ?? ''}`;
+    const [loadedKey, setLoadedKey] = useState(loadKey);
+    if (loadedKey !== loadKey) {
+        setLoadedKey(loadKey);
         setPhase({ kind: 'fetch' });
         setError(null);
         setLoaded(null);
+    }
+
+    useEffect(() => {
+        let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                let bytes: Uint8Array = new Uint8Array(await res.arrayBuffer());
+                // Streamed, inflated on the way, and read only as far as the
+                // header says the volume reaches (fetchNifti.ts).
+                const bytes = await fetchNiftiBytes(buildContentUrl(fileUuid, shareToken), {
+                    isCancelled: () => cancelled,
+                    onInflate: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
+                });
                 if (cancelled) return;
-                if (isGzip(bytes)) {
-                    setPhase({ kind: 'inflate', mb: 0 });
-                    bytes = await gunzipCapped(bytes, {
-                        isCancelled: () => cancelled,
-                        onProgress: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
-                    });
-                    if (cancelled) return;
-                }
                 setPhase({ kind: 'parse' });
                 await new Promise(r => setTimeout(r, 0));
                 if (cancelled) return;

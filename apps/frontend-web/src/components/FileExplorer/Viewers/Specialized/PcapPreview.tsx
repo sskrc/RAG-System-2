@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import { BREAKPOINT } from '../../../../theme/breakpoints';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import { CaptureError, linktypeName, MAX_PACKETS, parseCapture } from './pcap/capture';
 import type { Field, Layer } from './pcap/dissect';
 import { evalFilter, FilterError, parseFilter, type FilterNode } from './pcap/filter';
@@ -29,7 +29,10 @@ interface PcapPreviewProps {
     compact?: boolean;
 }
 
-type Loaded = { key: string; session: CaptureSession } | { key: string; error: string };
+type Loaded = { key: string; session: CaptureSession; headOnly: boolean } | { key: string; error: string };
+
+/** Bytes of a capture read at most; the packets after that are not listed. */
+const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 
 const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
     const { t } = useTranslation();
@@ -41,12 +44,17 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const buf = await res.arrayBuffer();
+                // Only the head is downloaded: MAX_PACKETS used to be applied
+                // after a multi-GB capture was already in memory (PA-211).
+                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_CAPTURE_BYTES);
                 if (cancelled) return;
-                const bytes = new Uint8Array(buf);
-                const cap = parseCapture(bytes);
-                if (!cancelled) setLoaded({ key, session: new CaptureSession(cap, bytes) });
+                const cap = parseCapture(head.bytes);
+                if (head.truncated) {
+                    // The cut is ours, not the file's: say so, and show the real size.
+                    if (cap.truncated === 'cut') cap.truncated = null;
+                    if (head.totalBytes !== null) cap.totalBytes = head.totalBytes;
+                }
+                if (!cancelled) setLoaded({ key, session: new CaptureSession(cap, head.bytes), headOnly: head.truncated });
             } catch (e) {
                 if (cancelled) return;
                 setLoaded({ key, error: e instanceof CaptureError ? e.code : e instanceof Error ? e.message : String(e) });
@@ -63,7 +71,7 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
                     : current.error;
         return <StatusPane tone="error">{msg}</StatusPane>;
     }
-    return <PcapView key={key} session={current.session} filename={filename} compact={compact} />;
+    return <PcapView key={key} session={current.session} headOnly={current.headOnly} filename={filename} compact={compact} />;
 };
 
 // ───────────────────────── helpers ─────────────────────────
@@ -102,9 +110,9 @@ interface FilterRun { node: FilterNode; visible: Int32Array | null; progress: nu
 
 // ───────────────────────── main view ─────────────────────────
 
-interface ViewProps { session: CaptureSession; filename: string; compact: boolean }
+interface ViewProps { session: CaptureSession; headOnly: boolean; filename: string; compact: boolean }
 
-const PcapView: React.FC<ViewProps> = ({ session, filename, compact }) => {
+const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact }) => {
     const { t } = useTranslation();
     const cap = session.cap;
     const rootRef = useRef<HTMLDivElement>(null);
@@ -498,6 +506,7 @@ const PcapView: React.FC<ViewProps> = ({ session, filename, compact }) => {
     const notes: string[] = [];
     if (cap.truncated === 'limit') notes.push(t('preview.pcap.truncatedLimit', { n: fmtInt(MAX_PACKETS) }));
     if (cap.truncated === 'cut') notes.push(t('preview.pcap.truncatedCut'));
+    if (headOnly) notes.push(t('preview.pcap.truncatedHead', { mb: MAX_CAPTURE_BYTES / 1048576 }));
 
     const tabItems = [
         { key: 'packets' as Tab, label: t('preview.pcap.tabPackets') },

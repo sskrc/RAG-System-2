@@ -193,3 +193,34 @@ describe('GenBank', () => {
         expect(r.records[0].length).toBe(0);
     });
 });
+
+describe('head of a longer file (PA-211)', () => {
+    const fastq = (n: number) => Array.from({ length: n }, (_, i) => `@r${i}\nACGTACGTAC\n+\nIIIIIIIIII\n`).join('');
+
+    it('drops the FASTQ record the cut went through, without warnings', () => {
+        const whole = enc(fastq(10));
+        // Cut in the middle of the 7th record's quality line.
+        const cut = whole.subarray(0, 6 * 28 + 20);
+        const f = parseSequenceFile(cut, undefined, true);
+        expect(f.records).toHaveLength(6);
+        expect(f.warnings).toEqual([]);
+        expect(f.stoppedEarly).toBe(true);
+        // The same bytes as a whole file: the last record is unterminated.
+        expect(parseSequenceFile(cut).warnings.map(w => w.code)).toContain('unterminated');
+    });
+
+    it('drops the cut FASTA record, but keeps a single one', () => {
+        const fasta = enc('>a\nACGTACGT\n>b\nACGTACGT\n>c\nACGTAC');
+        const f = parseSequenceFile(fasta, undefined, true);
+        expect(f.records.map(r => r.id)).toEqual(['a', 'b']);
+        const one = parseSequenceFile(enc('>chr1\nACGTACGTACGT'), undefined, true);
+        expect(one.records.map(r => r.id)).toEqual(['chr1']);
+        expect(one.stoppedEarly).toBe(true);
+    });
+
+    it('reads a whole file as before', () => {
+        const f = parseSequenceFile(enc(fastq(3)));
+        expect(f.records).toHaveLength(3);
+        expect(f.stoppedEarly).toBe(false);
+    });
+});

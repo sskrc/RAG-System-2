@@ -8,8 +8,8 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
-import { apiFetch } from '../../../../lib/api';
-import { entryMolecule, MoleculeError, type Bond, type Molecule, type MoleculeFile, type MoleculeFormat } from './molecule/model';
+import { fetchHead } from '../../../../lib/rangeBuffer';
+import { entryMolecule, LIMITS, MoleculeError, type Bond, type Molecule, type MoleculeFile, type MoleculeFormat } from './molecule/model';
 import { parseMoleculeBytes } from './molecule/parse';
 import { resolveBonds } from './molecule/bonds';
 import { hillFormula, summarize } from './molecule/summary';
@@ -112,10 +112,10 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const buf = await res.arrayBuffer();
+                // Only LIMITS.maxBytes of the file is read (PA-211).
+                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), LIMITS.maxBytes);
                 if (cancelled) return;
-                const parsed = parseMoleculeBytes(buf, filename);
+                const parsed = parseMoleculeBytes(head.buffer, filename, head.truncated);
                 if (cancelled) return;
                 fitPendingRef.current = true;
                 setFile(parsed);
