@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Compass } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeThreeScene } from '../Common/disposeThreeScene';
 import StatusPane from '../../../common/StatusPane';
 
 interface CadPreviewProps {
@@ -73,8 +74,12 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         );
         scene.add(wire);
 
+        // The frame id is kept so the cleanup can stop the loop: it used to
+        // run on after unmount, drawing every frame with a disposed renderer
+        // (PA-272).
+        let frame = 0;
         const animate = () => {
-            requestAnimationFrame(animate);
+            frame = requestAnimationFrame(animate);
             mesh.rotation.y += 0.005;
             wire.rotation.y += 0.005;
             renderer.render(scene, camera);
@@ -92,9 +97,10 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         window.addEventListener('resize', handleResize);
 
         return () => {
+            cancelAnimationFrame(frame);
             window.removeEventListener('resize', handleResize);
-            renderer.dispose();
-            container.removeChild(renderer.domElement);
+            // The box, its edges and the grid, and the WebGL context.
+            disposeThreeScene(scene, renderer);
         };
     }, []);
 

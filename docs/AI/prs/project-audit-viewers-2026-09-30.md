@@ -617,3 +617,18 @@ MMDPreview と CadPreview は PA-232・PA-272 で同じものに替える。
 - `arrayMax` の 200 万要素のテストは `utils/__tests__/arrayExtent.test.ts` (PA-210)。
 - eslint・tsc (該当ファイル) 0 件 (MidiDAWPlayer の `any` の警告 10 件は前から)。
 - 見つけたこと: 同じファイルは開くまでに十数秒かかる。CPU プロファイルでは 43% が @tonejs/midi の Track の構築 (`_loop_1`、note on と off の組み合わせ) で、ライブラリの中の二乗の処理。この項目とは別に報告した。
+
+## PA-272 (low): CadPreview の requestAnimationFrame を止めず、閉じた後も捨てたレンダラーで毎フレーム描き続ける
+
+CadPreview (テキストエディタのプレートで .stp / .step に出る置き台の立方体) は `requestAnimationFrame(animate)` の id を持たず、後始末は `renderer.dispose()` と canvas を外すだけだった。閉じた後もループが回り、捨てたレンダラーで描画を出し続けた。コンテキストも GC まで残った。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| フレームの id を持ち、後始末で `cancelAnimationFrame` する。シーン (立方体・辺・グリッド) とコンテキストは `disposeThreeScene` で返す | `Viewers/Specialized/CadPreview.tsx` |
+
+STEP の本当の表示は StepPreview がしているので、こちらを StepPreview に任せることも考えたが、CadPreview はエディタの中の文字列 (`value`) から描く作りで、StepPreview はファイルの uuid から取得する。差し替えは表示の作りを変える話なので、ここでは後始末だけを直した。
+
+### 確認
+
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、`part.step.gz` (GzipPreview がテキストエディタで開く) のプレートを出した。ページの初めに WebGL の `drawArrays` / `drawElements` / `clear` を数える包みを入れた。Escape で閉じた時点で 104 回、その 1.5 秒後も 104 回のまま (ループが止まった) で、コンテキストは失われて canvas は外れた。
+- eslint・tsc (該当ファイル) 0 件。
