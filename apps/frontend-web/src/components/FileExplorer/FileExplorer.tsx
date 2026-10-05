@@ -451,6 +451,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         pageVisible: isPageVisible,
     });
     const isUrlRestoreInProgressRef = useRef(false);
+    // Bumped by every URL restore and by every folder change made by hand; a
+    // restore that finds it moved on stops (PA-146).
+    const urlRestoreGenerationRef = useRef(0);
     const hasUrlStateHydratedRef = useRef(false);
     const preserveSelectionForInoRef = useRef<number | null>(null);
     const currentInoRef = useRef(1);
@@ -1243,6 +1246,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const handleNavigate = (ino: number, name: string, options: FolderNavigateOptions = {}) => {
         if (ino === currentInoRef.current) return;
 
+        urlRestoreGenerationRef.current += 1;
         cancelPendingSingleClick();
         pendingRevealSelectionIdRef.current = null;
         pendingUploadRevealIdsRef.current = null;
@@ -1470,7 +1474,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         let cancelled = false;
         hasUrlStateHydratedRef.current = true;
 
-        const restoreDirectoryFromInode = async (directory: Inode, seedHistory = false) => {
+        // A restore is stale once a newer one started (another back / forward)
+        // or the user navigated by hand: its late awaits must not move the
+        // explorer to the folder of an older URL (PA-146).
+        const isStale = (generation: number) => cancelled || generation !== urlRestoreGenerationRef.current;
+
+        const restoreDirectoryFromInode = async (directory: Inode, generation: number, seedHistory = false) => {
             if (directory.kind !== 'Directory') {
                 return false;
             }
@@ -1489,15 +1498,15 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         getDirectoryUrl(getDirectoryTokenForUrl(directory)),
                     );
                 }
-                if (!cancelled) setPathStack(nextPathStack);
+                if (!isStale(generation)) setPathStack(nextPathStack);
             } catch (pathError) {
                 console.warn('Failed to restore directory path from URL:', pathError);
-                if (!cancelled) {
+                if (!isStale(generation)) {
                     setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
                 }
             }
 
-            if (cancelled) return true;
+            if (isStale(generation)) return true;
             setCurrentIno(directory.id);
             setFullPreviewFile(null);
             setForceEmulatorActive(false);
@@ -1506,9 +1515,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return true;
         };
 
-        const restoreFileFromInode = async (file: Inode, openPreview: boolean, seedHistory = false) => {
+        const restoreFileFromInode = async (file: Inode, generation: number, openPreview: boolean, seedHistory = false) => {
             if (file.kind === 'Directory') {
-                return restoreDirectoryFromInode(file, seedHistory);
+                return restoreDirectoryFromInode(file, generation, seedHistory);
             }
 
             const parentIno = file.parent_id || 1;
@@ -1530,13 +1539,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     }
                     seedInitialFolderHistory(nextPathStack, fileUrl);
                 }
-                if (!cancelled) setPathStack(nextPathStack);
+                if (!isStale(generation)) setPathStack(nextPathStack);
             } catch (pathError) {
                 console.warn('Failed to restore file path from URL:', pathError);
-                if (!cancelled) setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
+                if (!isStale(generation)) setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
             }
 
-            if (cancelled) return true;
+            if (isStale(generation)) return true;
             setCurrentIno(parentIno);
             setFullPreviewFile(null);
             setForceEmulatorActive(false);
@@ -1558,6 +1567,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 return;
             }
 
+            // Even the synchronous "back to the root" below must stop an older
+            // restore that is still awaiting.
+            const generation = ++urlRestoreGenerationRef.current;
             const fileToken = getFileUuidFromUrl();
             const dirToken = getDirTokenFromUrl();
             const previewRequested = getPreviewOpenFromUrl();
@@ -1577,43 +1589,43 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             try {
                 if (fileToken) {
                     const file = await resolveInodeFromToken(fileToken);
-                    if (cancelled) return;
+                    if (isStale(generation)) return;
 
-                    const restored = await restoreFileFromInode(file, previewRequested, source === 'initial');
+                    const restored = await restoreFileFromInode(file, generation, previewRequested, source === 'initial');
                     if (restored) return;
                 }
 
                 if (dirToken) {
                     const directory = await resolveInodeFromToken(dirToken);
-                    if (cancelled) return;
+                    if (isStale(generation)) return;
 
-                    const restored = await restoreDirectoryFromInode(directory, source === 'initial');
+                    const restored = await restoreDirectoryFromInode(directory, generation, source === 'initial');
                     if (restored) return;
-                    if (!cancelled) setDirTokenInUrl(null);
+                    if (!isStale(generation)) setDirTokenInUrl(null);
                 }
             } catch (err) {
                 console.warn('Failed to restore explorer state from URL:', err);
                 if (fileToken) {
-                    if (!cancelled) setFileUuidInUrl(null);
+                    if (!isStale(generation)) setFileUuidInUrl(null);
                     if (dirToken) {
                         try {
                             const directory = await resolveInodeFromToken(dirToken);
-                            if (!cancelled) {
-                                const restored = await restoreDirectoryFromInode(directory, source === 'initial');
+                            if (!isStale(generation)) {
+                                const restored = await restoreDirectoryFromInode(directory, generation, source === 'initial');
                                 if (!restored) {
                                     setDirTokenInUrl(null);
                                 }
                             }
                         } catch (dirErr) {
                             console.warn('Failed to restore directory from URL:', dirErr);
-                            if (!cancelled) setDirTokenInUrl(null);
+                            if (!isStale(generation)) setDirTokenInUrl(null);
                         }
                     }
                 } else if (dirToken) {
-                    if (!cancelled) setDirTokenInUrl(null);
+                    if (!isStale(generation)) setDirTokenInUrl(null);
                 }
             } finally {
-                isUrlRestoreInProgressRef.current = false;
+                if (generation === urlRestoreGenerationRef.current) isUrlRestoreInProgressRef.current = false;
             }
         };
 

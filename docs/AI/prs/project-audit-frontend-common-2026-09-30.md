@@ -194,3 +194,16 @@ MoveToModal は GET /files (`files::list_files`) の結果からフォルダを�
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す):
   - a.txt の共有一覧の応答を 1.5 秒遅らせ、a.txt を選んで 0.4 秒後に b.txt (共有なし) を選ぶと、a.txt の応答が届いた後も、b.txt のサイドバーに a.txt の共有は出ない。a.txt を選び直すと出る。
   - 共有の作成でパスワード保護をオンにし、欄を空のまま作ると、送る本文は `{"password":null,...}`。
+
+## PA-146 (low): 続けて「戻る」を押すと、古い URL の復元が新しく表示したフォルダを上書きする
+
+URL からの復元 (`restoreExplorerStateFromUrl`) は、フォルダの解決とパンくずの組み立てを await してから `setCurrentIno` する。見ていたのは effect の `cancelled` (アンマウント) だけだったので、戻るを 2 回続けたり、戻った直後にフォルダをクリックしたりすると、先に始まった復元が後から終わり、新しい表示のフォルダを古い URL のフォルダで上書きした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 復元のたびに世代を 1 つ進め、手でフォルダを移ったとき (`handleNavigate`) も進める。復元は await の後で世代が自分のものか確かめ、違えば何もしない (パンくず・今のフォルダ・URL の書き換え・プレビューのどれも)。ルートへ戻る同期の経路も世代を進めるので、待っている古い復元を止める。「復元中」の印も、最後の復元が終わったときだけ下ろす | `FileExplorer/FileExplorer.tsx` |
+
+### 確認
+
+- eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): ルート → Alpha → Beta と開き、Alpha の解決 (`metadata/uuid/…`) だけを 1.5 秒遅らせて、戻るを 0.15 秒あけて 2 回押す。Alpha の解決は 2 回目の戻るの 1.35 秒後に返るが、表示はルート (root.txt) のまま、URL もルートのまま。
