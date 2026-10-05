@@ -715,6 +715,7 @@ fn main() {
     let api_sweep_storage = storage.clone();
     let api_mirror_metadata = metadata_store.clone();
     let api_mirror_storage = storage.clone();
+    let fuse_benchmark_storage = storage.clone();
     let api_mirror_rx = event_tx.subscribe();
 
     std::thread::spawn(move || {
@@ -849,6 +850,19 @@ fn main() {
         event_tx,
         audit_level,
     );
+
+    // The dashboard's "FUSE system performance": measured once the mount is
+    // up. Nothing ran it, so the panel stayed empty (PA-323).
+    {
+        let mountpoint = mountpoint.clone();
+        std::thread::spawn(move || {
+            if fs::storage::wait_for_fuse_mount(&mountpoint, std::time::Duration::from_secs(60)) {
+                fuse_benchmark_storage.benchmark_fuse_mount(&mountpoint);
+            } else {
+                tracing::warn!(mountpoint, "FUSE mount not seen within 60 s; not benchmarking it");
+            }
+        });
+    }
 
     tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(

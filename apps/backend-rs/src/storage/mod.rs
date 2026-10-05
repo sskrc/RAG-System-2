@@ -973,6 +973,25 @@ impl Storage {
     }
 }
 
+/// Whether `mountpoint` is a FUSE mount, polling until `limit` passes.
+pub fn wait_for_fuse_mount(mountpoint: &str, limit: Duration) -> bool {
+    const FUSE_SUPER_MAGIC: i64 = 0x6573_5546;
+    let Ok(path) = CString::new(mountpoint) else {
+        return false;
+    };
+    let deadline = Instant::now() + limit;
+    loop {
+        let mut stats: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(path.as_ptr(), &mut stats) } == 0 && stats.f_type as i64 == FUSE_SUPER_MAGIC {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// The id in `pool`'s identity file, if it has one.
 fn read_pool_id(pool: &str) -> Option<String> {
     let id = std::fs::read_to_string(Path::new(pool).join(POOL_ID_FILE)).ok()?;
@@ -1014,5 +1033,19 @@ mod face_crop_tests {
         // Nothing left to remove is not an error.
         storage.remove_photo_face_thumbnails("uuid-1").await;
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod fuse_wait_tests {
+    /// A plain directory is not a FUSE mount: the wait gives up at its limit.
+    #[test]
+    fn a_plain_directory_is_not_taken_for_the_mount() {
+        let started = std::time::Instant::now();
+        assert!(!super::wait_for_fuse_mount(
+            std::env::temp_dir().to_str().unwrap(),
+            std::time::Duration::from_millis(300)
+        ));
+        assert!(started.elapsed() >= std::time::Duration::from_millis(300));
     }
 }

@@ -151,3 +151,16 @@ PA-86 はこれで全部の段が入った ([inode-column-updates-2026-09-30.md]
 
 - `cargo test --lib` 711 件 (足したもの 1 件: 2 秒前に書いて止まったハンドルの大きさは見回りで行に入り、ハンドルの保留は消える / たった今書いたハンドルは次の回)。clippy 0 件。
 - dev の実機 (release ビルドを入れて再起動): FUSE の `/_s12/growing.bin` を開いたまま 251,000 バイト書いて止めると、Web の一覧 (`/api/fs/metadata/{ino}/children`) は 1.5 秒後に 251,000 を出した (前は閉じるまで 0)。フォルダは消した。
+
+## PA-323 (low): FUSE のマウントの計測がどこからも呼ばれず、ダッシュボードの「FUSE システムパフォーマンス」が常に空
+
+`Storage::benchmark_fuse_mount` (FUSE を通した順次の読み書き・ランダム読み・遅延の計測) はあったが、呼ぶ所が無く、ストレージの状態の `fuse_performance` は常に null だった。docs/backends.md は「FUSE マウント自体もベンチマークされます」と書いていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| マウントの前に別のスレッドを立て、マウントポイントが FUSE になるのを待ってから (statfs の FUSE の magic、60 秒まで) 1 回計測する。計測のファイル (`.noscan_benchmark_*`) は終わりに消える | `main.rs`、`storage/mod.rs` (`wait_for_fuse_mount`) |
+
+### 確認
+
+- `cargo test --lib` (足したもの 1 件: ただのディレクトリは FUSE のマウントと見なさず、期限で諦める)。clippy 0 件。全体の実行では、負荷の高い間にコードの実行のテスト 3 件が時間切れで落ち、単独では 11 件とも通った。
+- dev の実機 (release ビルドを入れて再起動): 起動から 1 秒ほどで「FUSE performance」のログが出て、`/api/fs/system/stats` の `storage.fuse_performance` に値が入り (順次の書き込み 352 MiB/s・読み 540 MiB/s)、`/mnt/rag` に計測のファイルは残っていない。
