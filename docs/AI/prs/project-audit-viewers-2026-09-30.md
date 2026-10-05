@@ -746,3 +746,16 @@ PA-210 のときは VectorPlotPreview が PA-274 の作業中だったので後�
 - vitest `utils/__tests__/mpegTsSniff.test.ts` (新規) 3 件: 188・192・204 バイトのパケットの列は MPEG-TS / `G` で始まる TypeScript はそうでない / 2 パケット未満は MPEG-TS と言わない。
 - 実画面: dev の Vite + /api/* の CDP 模擬で、TypeScript の `app.ts` はテキストエディタにコードが出た (要求は 612 バイトの判定と、本文の 64 KiB)。ffmpeg で作った MPEG-TS の `clip.ts` と `clip.mp4` は前と同じ動画のページ。`clip.flv` は動画のページではなく登録表の mpegts.js のプレーヤーに届いた (ハーネスでは mpegts.js の worker の要求を模擬できないので、再生は NetworkError になる)。音声だけの webm は、豊富なメタデータを模擬していないので画面では見ていない (登録表の `audio-analysis` が一致すれば専用のビューアに行く)。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-320 (low): 「Web に公開」が .tsx にも出るが、公開ページは .tsx をダウンロードとして返す
+
+`isWebPublishable` は html・htm・tsx とフォルダに「Web に公開」を出していた。公開ページはファイルのバイトを名前から決めた型で返すので、.tsx は application/octet-stream になり、開くとページではなくダウンロードになった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 公開できるのは html・htm とフォルダだけにした | `utils/fileUtils.ts` |
+
+### 確認
+
+- vitest `utils/__tests__/webPublishable.test.ts` (新規) 1 件: html・HTM・フォルダは出し、.tsx・.md は出さない。`fileExtensions.test.ts` も通る。
+- eslint・tsc (該当ファイル) 0 件。

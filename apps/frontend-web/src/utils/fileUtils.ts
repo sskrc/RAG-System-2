@@ -173,11 +173,16 @@ export const isIpynbFile = (name: string) => hasKind(name, 'ipynb');
 
 export const isUrlFile = (name: string) => hasKind(name, 'url');
 
+/**
+ * What "Publish to Web" is offered for: what the published page renders. A
+ * page serves the file's bytes with the type its name gives, so a `.tsx` went
+ * out as application/octet-stream - a download, not a page (PA-320).
+ */
 export const isWebPublishable = (file: { name: string, kind?: string }) => {
     if (!file?.name) return false;
     if (file.kind === 'Directory') return true;
     const ext = extensionOf(file.name);
-    return ['html', 'htm', 'tsx'].includes(ext);
+    return ['html', 'htm'].includes(ext);
 };
 
 export const isX3dFile = (name: string) => hasKind(name, 'x3d');
