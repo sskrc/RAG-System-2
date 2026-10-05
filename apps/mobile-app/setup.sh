@@ -167,7 +167,7 @@ PY
 
 flutter pub get
 
-# アプリアイコンを Web フロントの favicon デザインで生成 (assets/icon/*.png ->
+# アプリアイコンを assets/icon/*.png から生成する (->
 # android/ios の各解像度)。flutter create で android/ios が再生成された直後に
 # 実行する必要がある。
 dart run flutter_launcher_icons

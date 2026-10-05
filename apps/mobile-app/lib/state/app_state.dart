@@ -68,7 +68,7 @@ class AppState extends ChangeNotifier {
       _applyUserInfo(info);
       status = AuthStatus.ready;
     } catch (_) {
-      // セッション失効 (backend 再起動で Cookie 鍵が変わる) など → 再ログインへ
+      // セッション失効 (FS_SESSION_MAX_AGE_SECONDS 超え・FS_SESSION_GENERATION の変更) や、サーバーに届かないとき → 再ログインへ
       status = AuthStatus.needsSetup;
     }
     notifyListeners();

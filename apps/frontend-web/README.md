@@ -1,73 +1,52 @@
-# React + TypeScript + Vite
+# frontend-web
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+RAG System の Web UI。React 19・TypeScript・Vite で書いた SPA で、ファイルエクスプローラーとプレビュー、写真ビュー、AI チャット、ダッシュボード、ログ、設定の画面を持つ。
+100 種類を超えるファイル形式をブラウザの中で開くので、npm の依存のほかに、WASM などのランタイムを `public/` に置いて URL で読み込む。対応する形式と各ビューアの機能は [docs/frontend-preview.md](../../docs/frontend-preview.md) にある。
 
-Currently, two official plugins are available:
+## 動かし方
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+パッケージマネージャは pnpm で、版は `package.json` の `packageManager` (`pnpm@10.30.1`) に合わせる。`node_modules` は開発用の LXD コンテナ `rag-system-dev` の root が入れたもので、ホストのユーザーは書き込めない。そのため、`node_modules` に書き込むコマンドはコンテナの中で動かす。コンテナは `./async-setup.sh --dev` が作り、リポジトリを `/opt/rag-system` にマウントして、`package.json` の版の pnpm を入れる。
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnpm test'
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+| コマンド | 中身 | 動かす場所 |
+| --- | --- | --- |
+| `pnpm dev` | Vite の開発サーバー | コンテナ。開発モードでは `rag-frontend-dev.service` が `127.0.0.1:5173` (既定) で常駐させる |
+| `pnpm build` | `tsc -b && vite build` | コンテナ (`tsc -b` が `node_modules/.tmp/` に書く) |
+| `pnpm test` | `vitest run` | コンテナ (vitest が `node_modules/.vite/` に結果を書く) |
+| `node_modules/.bin/eslint .` | `pnpm lint` と同じ | ホストでもよい |
+| `node_modules/.bin/tsc -p tsconfig.app.json --noEmit` | 型検査だけ | ホストでもよい |
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+開発モードでは、Caddy がページを Vite の開発サーバーへ中継するので、ソースの変更はビルドし直さずに画面に出る。Vite の開発サーバーは `/api/fs` などのバックエンドの経路を `INTERNAL_BACKEND_URL` (既定 `http://127.0.0.1:3000`) へ中継し、`/api/fs` は `/api/v1/internal` に書き換える (`vite.config.ts` の `server.proxy`)。
+本番で同じ中継をするのは Caddy で、その経路表 (`async-setup.sh` の `CADDY_PROXY_ROUTES`) と Vite の表が食い違うと、片方の環境でだけ API が届かなくなる。経路を足すときは両方に足す。`scripts/check-proxy-routes.sh` が 2 つの表を突き合わせる。
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+本番では、`async-setup.sh` が `pnpm install --frozen-lockfile` と `pnpm build` を動かし、ビルドの結果と `public/` を `/var/lib/rag-system/frontend/current` に並べて、Caddy がそこを配る。`vite build` は `public/` を `dist/` にコピーしない (`copyPublicDir: false`) ので、`dist/` だけではランタイムが足りない。
+
+## `public/` のランタイム
+
+- v86・netron・chiptune3・ammo.js などのランタイムは `public/` の下 (`public/lib/v86/`・`public/netron/`・`public/libs/` など) に置き、git で管理する
+- 大きい 3 つ (`public/emulatorjs/`・`public/libs/ruffle/`・`public/libs/scratch/gui/`) は git に入れない。リポジトリ直下の `web-assets.manifest.json` に版と sha256 があり、`scripts/web-assets-dist.sh ensure` が GitHub Releases から取得して展開する。`async-setup.sh` はセットアップのたびにこれを呼ぶ。手順は [docs/native-stack-distribution.md](../../docs/native-stack-distribution.md)
+- `/libs/tsx-preview/` は `public/` には無く、`vite.config.ts` が `node_modules` から作る ([preview-runtime/README.md](preview-runtime/README.md))
+
+## `src/` の中身
+
+入口は `main.tsx` → `App.tsx`。共有リンクと Web 公開のページ (`/share/`・`/pages/`) なら `pages/SharedView.tsx` を、それ以外なら `PrivateAppShell.tsx` を開く。`PrivateAppShell.tsx` は URL の先頭のパス (`/explorer`・`/photos`・`/chat` など) でタブを決める。
+
+| ディレクトリ | 中身 |
+| --- | --- |
+| `components/` | 画面ごとの部品。`FileExplorer/` (一覧とプレビュー。ビューアは `FileExplorer/Viewers/`、どの拡張子をどのビューアで開くかの表は `Viewers/Registry.tsx`)、`Photos/`、`AIChat/`、`Dashboard/`、`LogViewer/`、`Settings/`、`Markdown/`、共通部品の `common/` |
+| `pages/` | 共有リンクと Web 公開のページ |
+| `contexts/` | アップロード・変換・高解像度化のジョブと設定を、画面をまたいで持つ React のコンテキスト |
+| `hooks/` | 共通のフック (API の読み込み、ファイルの変更の監視、パンとズームなど) |
+| `lib/` | `api/` (バックエンドの API クライアントとパス)、Monaco の読み込み、歌声合成のファイル変換 (`utaformatix-core/`・`webutau/`) |
+| `libs/mmd/` | MMD (MikuMikuDance) のモデルの読み込みと描画 |
+| `services/` | 変換・高解像度化・設定の API 呼び出しと、楽譜 (MusicXML) の再生・歌声合成ファイルの変換 |
+| `shortcuts/` | キーボードショートカットのディスパッチャ。ショートカットを足すときは `registry.ts` の表に 1 行足す |
+| `theme/` | ライト/ダークのテーマの切り替えと、配色の決まりを確かめるテスト |
+| `config/` | ビューアが外部のサービス (draw.io・PlantUML・地図タイル・音色データ) を呼んでよいかと、その URL |
+| `locales/` | `ja` と `en` の `translation.json`。コードが使うキーが両方にあることと、両方のキーが揃っていることを `translationKeys.test.ts` が確かめる |
+| `utils/`・`types/`・`shims/` | 小さな関数、型、Node 向けのパッケージをブラウザで動かすための差し替え |
+
+スタイルは `index.css`・`viewers.css`・`widgets.css`・`markdown.css` にある。テストは各ディレクトリの `__tests__/` に置き、vitest は Node の環境で動かす (`vitest.config.ts`)。

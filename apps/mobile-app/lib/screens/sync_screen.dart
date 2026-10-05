@@ -145,7 +145,7 @@ class SyncScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '同期済みの写真は端末内の履歴と、サーバー上の同名ファイル (409) 判定で自動的にスキップされます。'
+            '同期済みの写真は、端末内の履歴と、サーバー上の同じ名前・同じ大きさのファイルに照らして、送り直しません。'
             'アップロード済みの写真は「写真を選んでアップロード」画面でチェックマーク付きで表示されます。',
             style: theme.textTheme.bodySmall,
           ),

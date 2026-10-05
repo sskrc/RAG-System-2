@@ -34,9 +34,9 @@ flutter:
   assets:
     - assets/icon/
 
-# アプリアイコンを Web フロントの favicon (apps/frontend-web/public/default-favicon.svg)
-# と同じ配色/デザインで生成する。favicon を変更したら assets/icon/*.png を再書き出し
-# (headless Chrome でのスクリーンショット等) してから `dart run flutter_launcher_icons` を再実行する。
+# アプリアイコンを assets/icon/*.png (紺の地にティールのリングと紫のドット) から生成する。
+# Web の favicon (apps/frontend-web/public/default-favicon.svg) とは別の絵。絵を変えたら
+# assets/icon/*.png を書き出し直して (headless Chrome でのスクリーンショット等) から `dart run flutter_launcher_icons` を再実行する。
 flutter_launcher_icons:
   android: true
   ios: true
