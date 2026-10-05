@@ -2161,6 +2161,11 @@ pub struct PublicPhotoAssetResponse {
     pub preview_url: String,
     pub high_quality_url: Option<String>,
     pub share_path: String,
+    /// As in the owner's search: the moment of a video its picture matched.
+    /// The share's search computed it and dropped it here, so the gallery
+    /// showed no time badge and played from the start (PA-256).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_frame_ms: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -2344,6 +2349,20 @@ fn public_photo_asset_response(
         high_quality_url,
         share_path,
         asset,
+        match_frame_ms: None,
+    }
+}
+
+/// One row of a shared gallery's search: the asset as the share shows it,
+/// and the moment of a video the search matched (PA-256).
+fn public_search_hit(
+    token: &str,
+    root: &SharePhotoScope,
+    row: crate::api::photos::search_unified::RankedAsset,
+) -> PublicPhotoAssetResponse {
+    PublicPhotoAssetResponse {
+        match_frame_ms: row.match_frame_ms,
+        ..public_photo_asset_response(token, root, row.asset)
     }
 }
 
@@ -2861,7 +2880,7 @@ pub async fn search_public_photo_assets(
         assets: page
             .assets
             .into_iter()
-            .map(|row| public_photo_asset_response(&token, &root, row.asset))
+            .map(|row| public_search_hit(&token, &root, row))
             .collect(),
         resolved_people,
         cluster_keys,
@@ -4461,6 +4480,31 @@ mod public_disclosure_tests {
         assert_eq!(response.share_path, "2026/a.jpg");
         let json = serde_json::to_string(&response).unwrap();
         assert!(!json.contains("/home/alice"), "{json}");
+    }
+
+    /// PA-256: a shared gallery's search hands on the moment a video
+    /// matched, as the owner's does; a listing carries no such key.
+    #[test]
+    fn a_shared_search_hit_keeps_the_moment_the_video_matched() {
+        let root = SharePhotoScope::Directory {
+            virtual_path: "/home/alice/trips".to_string(),
+        };
+        let mut video = asset_at("/home/alice/trips/clip.mp4");
+        video.media_type = "video".to_string();
+        let hit = public_search_hit(
+            "tok",
+            &root,
+            crate::api::photos::search_unified::RankedAsset {
+                asset: video.clone(),
+                match_frame_ms: Some(261_000),
+            },
+        );
+        let json = serde_json::to_value(&hit).unwrap();
+        assert_eq!(json["match_frame_ms"], 261_000);
+        assert_eq!(json["share_path"], "clip.mp4");
+
+        let listed = serde_json::to_value(public_photo_asset_response("tok", &root, video)).unwrap();
+        assert!(listed.get("match_frame_ms").is_none());
     }
 
     #[tokio::test]
