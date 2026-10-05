@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -32,7 +32,12 @@ import { useTranslation } from 'react-i18next';
 export interface ConfirmDialogProps {
     isOpen: boolean;
     onClose: () => void;
-    onConfirm: () => void;
+    /**
+     * Return the Promise when the action is asynchronous: both buttons stay
+     * disabled until it settles, so a second click cannot send the request
+     * again (PA-147).
+     */
+    onConfirm: () => void | Promise<unknown>;
     /** Drawn inside the round badge above the title. */
     icon: React.ReactNode;
     title: React.ReactNode;
@@ -57,7 +62,23 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     width = '400px',
 }) => {
     const { t } = useTranslation();
+    const [busy, setBusy] = useState(false);
+    // Each opening starts idle, even if the previous confirm is still settling.
+    const [wasOpen, setWasOpen] = useState(isOpen);
+    if (wasOpen !== isOpen) {
+        setWasOpen(isOpen);
+        if (isOpen) setBusy(false);
+    }
+
     if (!isOpen) return null;
+
+    const handleConfirm = () => {
+        if (busy) return;
+        const result = onConfirm();
+        if (!(result instanceof Promise)) return;
+        setBusy(true);
+        void result.catch(() => undefined).finally(() => setBusy(false));
+    };
 
     return createPortal(
         <AnimatePresence>
@@ -68,7 +89,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        onClick={onClose}
+                        onClick={busy ? undefined : onClose}
                     />
                     <motion.div
                         role="dialog"
@@ -95,6 +116,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                                 <button
                                     type="button"
                                     onClick={onClose}
+                                    disabled={busy}
                                     className="ui-secondary-action"
                                     style={{ flex: 1, padding: 'var(--space-4)' }}
                                 >
@@ -102,7 +124,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={onConfirm}
+                                    onClick={handleConfirm}
+                                    disabled={busy}
+                                    aria-busy={busy}
                                     className="ui-danger-solid"
                                     style={{
                                         flex: 1,

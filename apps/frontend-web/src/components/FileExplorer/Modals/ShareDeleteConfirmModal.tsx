@@ -6,7 +6,7 @@ import ConfirmDialog from '../../common/ConfirmDialog';
 interface ShareDeleteConfirmModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onConfirm: () => void;
+    onConfirm: () => void | Promise<unknown>;
     token: string;
 }
 

@@ -222,3 +222,17 @@ URL からの復元 (`restoreExplorerStateFromUrl`) は、フォルダの解決�
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す。SSE は text/event-stream の本文で返す): 120 件のフォルダで `pageshow` による静かな再読込を起こし、毎フレームの行の数を数える。
   - 新しい 120 件が `end` まで届く場合: どのフレームでも 120 行、最後は新しい一覧。
   - 5 件だけ送って `end` 無しで切れる場合: どのフレームでも 120 行、最後は JSON で取り直した 120 件 (修正前は 5 件の一覧で終わる)。
+
+## PA-147 (low): 公開ページの削除の確認を連打すると、成功の後に失敗の alert が出る
+
+ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わるまでボタンを押せた。公開ページの削除の確認を続けて押すと DELETE が 2 回送られ、1 回目で消えた後の 2 回目が 404 になって「削除に失敗しました」の alert が出た (非管理者のとき。管理者の経路は 404 を返さない)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| onConfirm が Promise を返したら、それが決着するまで両方のボタンを無効にし (確認のボタンは `aria-busy`)、背景のクリックでも閉じない。開き直すたびに待ちの状態から始める | `common/ConfirmDialog.tsx` |
+| 削除の確認の 3 つの包み (ファイル・共有・公開ページ) は、onConfirm の型に Promise を許す。呼び手はもともと async の関数を渡していたので、そのまま待ちの対象になる | `FileExplorer/Modals/DeleteConfirmModal.tsx`・`ShareDeleteConfirmModal.tsx`・`PublishDeleteConfirmModal.tsx` |
+
+### 確認
+
+- eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): サイドバーの公開ページの削除で、DELETE の応答を 1 秒遅らせ (2 回目は 404)、確認のボタンを 80 ms おきに 3 回押す。押している間ボタンは無効で、DELETE は 1 回だけ、alert は出ず、ダイアログは閉じる。

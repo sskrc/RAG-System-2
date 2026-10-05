@@ -6,7 +6,7 @@ import ConfirmDialog from '../../common/ConfirmDialog';
 interface PublishDeleteConfirmModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onConfirm: () => void;
+    onConfirm: () => void | Promise<unknown>;
     slug: string;
 }
 

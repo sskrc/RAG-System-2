@@ -9,7 +9,7 @@ type DeleteTarget = Pick<Inode, 'id' | 'name'>;
 interface DeleteConfirmModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onConfirm: () => void;
+    onConfirm: () => void | Promise<unknown>;
     items: DeleteTarget[];
 }
 
