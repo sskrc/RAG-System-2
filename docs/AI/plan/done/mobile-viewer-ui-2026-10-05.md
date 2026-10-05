@@ -1,6 +1,6 @@
 # スマホ幅でのビューア 4 件の直し方 (2026-10-05)
 
-調査: [mobile-viewer-ui-2026-10-05.md](../../research/open/mobile-viewer-ui-2026-10-05.md)
+調査: [mobile-viewer-ui-2026-10-05.md](../../research/done/mobile-viewer-ui-2026-10-05.md)・修正内容: [prs/mobile-viewer-ui-2026-10-05.md](../../prs/mobile-viewer-ui-2026-10-05.md)
 
 ## 進捗
 
@@ -11,7 +11,7 @@
 | 3 | PSD・XCF を共通の器 `LayeredImageShell` に載せ、狭い幅ではパネルを畳む | ✅ |
 | 4 | Scratch: 狭い幅のエディターを縮小表示・小ステージ、プレイヤーの全画面解除ボタンを消す | ✅ |
 | 5 | AI チャットの図・画像をタップで拡大 (`MediaLightbox`) | ✅ |
-| 6 | 実画面での確認 (390×844・844×390・デスクトップ) とテスト | |
+| 6 | 実画面での確認 (390×844・844×390・デスクトップ) とテスト | ✅ |
 
 ## 決めたこと
 

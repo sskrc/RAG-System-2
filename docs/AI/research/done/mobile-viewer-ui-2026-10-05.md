@@ -9,7 +9,7 @@
 
 実測は、無認証の dev (Vite) を headless Chrome で開き、`/api/*` を CDP で全部模擬して行った
 (dev に書き込まない。手順は dev-app-isolated-cdp-check のメモ)。端末は 390×844 (縦) と 844×390 (横)、
-タッチ有効、deviceScaleFactor 2。直し方は [mobile-viewer-ui-2026-10-05.md](../../plan/open/mobile-viewer-ui-2026-10-05.md)。
+タッチ有効、deviceScaleFactor 2。直し方は [mobile-viewer-ui-2026-10-05.md](../../plan/done/mobile-viewer-ui-2026-10-05.md)、修正内容は [prs/mobile-viewer-ui-2026-10-05.md](../../prs/mobile-viewer-ui-2026-10-05.md) (4 件とも 2026-10-05 に入った)。
 
 ## 1. 切り替えボタンの帯が高くなる
 
