@@ -9,7 +9,7 @@
 #   dedupe   prebuilt-binaries 内の同一内容ファイルをハードリンク化 (約2.3GB削減)
 #   pack     dedupe + tar.gz 作成 (native-stack/dist/) + manifest 更新
 #   upload   GitHub Releases へ dist/ のアセットをアップロード
-#   fetch    Releases からダウンロード・検証・展開 (存在すればスキップ)
+#   fetch    Releases からダウンロード・検証・展開 (展開済みの印があればスキップ)
 #   models   モデルが無ければ Hugging Face からダウンロード・sha256検証
 #   ensure   fetch + models (セットアップから呼ばれる冪等エントリポイント)
 #   verify   ローカルの native-stack を manifest と照合
@@ -26,6 +26,8 @@ NATIVE_STACK_DIR="${RAG_NATIVE_STACK_DIR:-$ROOT_DIR/native-stack}"
 DIST_DIR="$NATIVE_STACK_DIR/dist"
 MANIFEST="$ROOT_DIR/native-stack.manifest.json"
 MARKER="$NATIVE_STACK_DIR/.dist-release"
+# 展開し終えた木ごとの完了マーカー (中身はリリースタグ。PA-180)
+COMPLETE_DIR="$NATIVE_STACK_DIR/.dist-complete"
 # GitHub Release のアセット上限 2GiB を確実に下回るよう分割する
 SPLIT_BYTES=$((1900 * 1024 * 1024))
 
@@ -171,6 +173,9 @@ cmd_pack() {
   done
 
   write_manifest "$tag"
+  # 手元の木がこのタグの中身そのもの
+  mark_target_complete native "$tag"
+  mark_target_complete prebuilt-binaries "$tag"
   log "pack 完了。次: scripts/native-stack-dist.sh upload"
 }
 
@@ -302,9 +307,16 @@ download_asset() {
     -o "$out" "https://api.github.com/repos/$repo/releases/assets/$asset_id"
 }
 
+target_complete_tag() { cat "$COMPLETE_DIR/$1" 2>/dev/null || true; }
+
+mark_target_complete() {
+  mkdir -p "$COMPLETE_DIR"
+  printf '%s\n' "$2" >"$COMPLETE_DIR/$1"
+}
+
 fetch_archive() {
-  # $1: アーカイブの manifest エントリ (JSON)
-  local entry="$1"
+  # $1: アーカイブの manifest エントリ (JSON)  $2: リリースタグ
+  local entry="$1" tag="$2"
   local name sha256 target
   name="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['name'])" "$entry")"
   sha256="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['sha256'])" "$entry")"
@@ -331,10 +343,29 @@ fetch_archive() {
   fi
 
   verify_sha256 "$whole" "$sha256"
+  # 同じディスクの一時ディレクトリに展開し、最後まで展開できてから入れ替える
+  # (PA-180)。以前はその場で展開していたので、途中で失敗すると壊れた木が残り、
+  # 次の fetch は「存在する」としてそれを使い続けた。入れ替えの間は古い木と
+  # 新しい木が両方ディスクに載る。
+  local staging old=""
+  staging="$(mktemp -d "$NATIVE_STACK_DIR/.fetch-$target.XXXXXX")"
   log "展開中: $name -> $NATIVE_STACK_DIR/$target"
-  rm -rf "${NATIVE_STACK_DIR:?}/$target"
-  gz -dc "$whole" | tar -C "$NATIVE_STACK_DIR" -xf -
+  if ! gz -dc "$whole" | tar -C "$staging" -xf -; then
+    rm -rf "$staging"
+    die "展開に失敗しました: $name"
+  fi
+  if [[ ! -d "$staging/$target" ]]; then
+    rm -rf "$staging"
+    die "アーカイブに $target/ がありません: $name"
+  fi
   rm -f "$whole"
+  if [[ -e "$NATIVE_STACK_DIR/$target" ]]; then
+    old="$NATIVE_STACK_DIR/.old-$target.$$"
+    mv "$NATIVE_STACK_DIR/$target" "$old"
+  fi
+  mv "$staging/$target" "$NATIVE_STACK_DIR/$target"
+  rm -rf "$staging" ${old:+"$old"}
+  mark_target_complete "$target" "$tag"
 }
 
 cmd_fetch() {
@@ -346,21 +377,34 @@ cmd_fetch() {
   local marker_tag=""
   [[ -f "$MARKER" ]] && marker_tag="$(cat "$MARKER")"
 
-  local n i entry target
+  # 前の実行が途中で止まって残した展開途中・入れ替え途中のもの
+  find "$NATIVE_STACK_DIR" -maxdepth 1 \( -name '.fetch-*' -o -name '.old-*' \) -exec rm -rf {} +
+
+  local n i entry target complete_tag
   n="$(manifest_get 'len(m["archives"])')"
   local fetched=0
   for (( i = 0; i < n; i++ )); do
     entry="$(manifest_get "m[\"archives\"][$i]")"
     target="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['target'])" "$entry")"
+    complete_tag="$(target_complete_tag "$target")"
     if [[ "$force" != "--force" && -d "$NATIVE_STACK_DIR/$target" ]]; then
-      if [[ -n "$marker_tag" && "$marker_tag" != "$tag" ]]; then
+      # スキップしてよいのは、最後まで展開した印がこのタグで残っている木だけ。
+      if [[ "$complete_tag" == "$tag" ]]; then
+        log "$target: 展開済み ($tag) のためスキップ"
+        continue
+      elif [[ -n "$complete_tag" ]]; then
+        log "$target: リリースタグが変わったため再取得します ($complete_tag -> $tag)"
+      elif [[ -n "$marker_tag" && "$marker_tag" != "$tag" ]]; then
         log "$target: リリースタグが変わったため再取得します ($marker_tag -> $tag)"
       else
-        log "$target: 存在するためスキップ"
+        # 完了の印が無い木: 印を書く前の版で取ったものか、手元で作った木
+        # (pack する側)。どちらとも決められないので使う。今の版の fetch は
+        # 途中で止まっても木を残さないので、この木が増えることはない。
+        log "$target: 完了の印が無い既存の木を使います (壊れていれば fetch --force)"
         continue
       fi
     fi
-    fetch_archive "$entry"
+    fetch_archive "$entry" "$tag"
     fetched=1
   done
 
