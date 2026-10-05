@@ -35,7 +35,7 @@ import {
     formatSize, isTextFile, isImageFile, isBrowserViewableImage, isAudioFile,
     isRomFile, isPotentiallyRom,
     isVideoFile, isArchiveFile, is3DFile, isBinaryFile, isSpecializedImageFile,
-    getRomSystem, formatMediaTime, isLikelyBinary, isEpsFile,
+    getRomSystem, isLikelyBinary, isEpsFile,
     isBrowserPlayableVideo, isExifRotatableImage
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
@@ -182,11 +182,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const fullscreenMediaContainerRef = useRef<HTMLDivElement>(null);
     const legacyMediaContainerRef = useRef<HTMLDivElement>(null);
-    const fullscreenTimerRef = useRef<HTMLSpanElement>(null);
-    const fullscreenProgressBarRef = useRef<HTMLDivElement>(null);
-    const fullscreenThumbRef = useRef<HTMLDivElement>(null);
-    const fullscreenTimeRAF = useRef<number>(0);
-    const seekDragging = useRef(false);
     const sidebarMediaPlayingRef = useRef(sidebarMediaPlaying);
     const [localEditContent, setLocalEditContent] = useState<string | undefined>(undefined);
     // What the head read found for one file. It only counts while its key
@@ -491,7 +486,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 el.style.borderRadius = '8px';
                 el.style.display = (el instanceof HTMLVideoElement) ? 'block' : 'none';
             }
-            cancelAnimationFrame(fullscreenTimeRAF.current);
         };
     }, [hasInlineMediaPage, sidebarAudioRef, sidebarVideoRef, setSidebarMediaPlaying]);
 
@@ -518,26 +512,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         markContentSaved(contentBeingSaved);
         return true;
     }, [markContentSaved, onSave]);
-
-    useEffect(() => {
-        const tick = () => {
-            const el = getCurrentMediaEl();
-            if (el && !seekDragging.current) {
-                if (fullscreenTimerRef.current) fullscreenTimerRef.current.innerText = formatMediaTime(el.currentTime);
-                if (fullscreenProgressBarRef.current) {
-                    const percentage = (el.currentTime / el.duration) * 100;
-                    fullscreenProgressBarRef.current.style.width = `${percentage}%`;
-                }
-                if (fullscreenThumbRef.current) {
-                    const percentage = (el.currentTime / el.duration) * 100;
-                    fullscreenThumbRef.current.style.left = `${percentage}%`;
-                }
-            }
-            fullscreenTimeRAF.current = requestAnimationFrame(tick);
-        };
-        fullscreenTimeRAF.current = requestAnimationFrame(tick);
-        return () => cancelAnimationFrame(fullscreenTimeRAF.current);
-    }, [getCurrentMediaEl]);
 
 
     const handlePrev = React.useCallback(() => {
@@ -807,23 +781,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
         return () => controller.abort();
     }, [actualFileUuid, rawTextKey, rawTextLoadedKey, resolveUrl, setEditContent, shareToken, wantsRawText]);
-
-    useEffect(() => {
-        let cancelled = false;
-        if (richMetadata) return;
-
-        (async () => {
-            try {
-                const res = await apiFetch(resolveUrl('metadata'));
-                const data = await res.json();
-                if (!cancelled) setLocalRichMetadata(data);
-            } catch {
-                // Secondary metadata is optional
-            }
-        })();
-
-        return () => { cancelled = true; };
-    }, [actualFileUuid, resolveUrl, richMetadata, shareToken, shareSubPath]);
 
     const handleSaveWrapper = () => {
         void saveCurrentContent();

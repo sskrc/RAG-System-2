@@ -310,3 +310,18 @@ ConfirmDialog は onConfirm を呼ぶだけで、非同期の処理が終わる�
 
 - vitest `config/__tests__/externalServices.test.ts` に 2 件 (`trim: false` は末尾の空白を残し、既定と保存用は削る。空の設定は空のまま)。eslint・tsc は触ったファイルに 0 件。
 - 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 管理者の設定画面で地図の帰属表示の欄に 1 文字ずつ「Tiles by me and you」と打つと、欄の値はそのまま。末尾に空白を足して保存すると、PATCH の `external_services` の `mapTileAttribution` は "Tiles by me and you"。
+
+## PA-150 (low)・PA-151 (low): プレビューが同じ rich metadata を 2 回取り、どこにも繋がっていない rAF のループが毎フレーム回る
+
+- PA-150: FullPreviewOverlay には同じ `metadata/rich` を取る effect が 2 本あり、プレビューを開くたびに同じ要求を 2 回送っていた。
+- PA-151: 全画面の再生時間と進み具合を書き込む rAF のループが、プレビューを開いている間ずっと毎フレーム回っていた。書き込み先の 3 つの ref (`fullscreenTimerRef` ほか) はどの要素にも付いておらず、ループは何もしていなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 2 本目の取得の effect を消した (1 本目は共有リンクでも取る) | `FileExplorer/FullPreviewOverlay.tsx` |
+| rAF のループと、どこにも付いていない ref 5 つ (`fullscreenTimerRef`・`fullscreenProgressBarRef`・`fullscreenThumbRef`・`fullscreenTimeRAF`・`seekDragging`) を消した | 同上 |
+
+### 確認
+
+- eslint・tsc は触ったファイルに 0 件。
+- 実画面 (dev の Vite を headless Chrome で開き、/api/* は CDP で全部手元で返す): 写真のプレビューを開くと `metadata/rich` の要求は 1 回。開いて 3 秒後からの 2 秒間、ページ全体の requestAnimationFrame の呼び出しは 0 回。
