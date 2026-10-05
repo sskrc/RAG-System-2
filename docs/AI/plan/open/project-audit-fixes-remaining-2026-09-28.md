@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 42 件 (critical 0 / high 3 / medium 14 / low 25)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 41 件 (critical 0 / high 3 / medium 13 / low 25)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145・PA-147 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -514,7 +514,7 @@ high:
 - [x] ✅ **PA-248** (medium・S) INTERNAL_BACKEND_API_URL の既定を FS_API_PORT から組み立て、書き込み先に b を足す。Rust と ai-worker の既定も同じにする。 **→ 2026-09-30**: そのとおり。INTERNAL_BACKEND_API_URL は cba で既定は http://127.0.0.1:${FS_API_PORT}/api/v1/internal。索引ワーカーの既定 (default_internal_api_url) と ai-worker の既定も FS_API_PORT から作る。FS_API_PORT は cba ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-295** (low・S) 5 つの設定の書き込み先を直し、上の検査スクリプトを置く。 **→ 2026-09-30**: そのとおり。4 件は ca → cb、LLAMA_CPP_LIBRARY_PATH は c → cb。検査は scripts/check-settings-registry.sh に (e) 読む側の env ファイルに書かれるか・(f) 文書の設定名 を足した (CI の registry ジョブで落ちる)。(e) で同じ型の APP_PUBLIC_URL も見つけて cb にした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-302** (low・S) FS_OIDC_ADMIN_ROLES の既定を $OIDC_ADMIN_GROUP にする。 **→ 2026-09-30**: そのとおり。説明に「別名にするなら両方を書く」を足した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
-- [ ] **PA-314** (medium・S) `install_rust` は、cargo があっても rustup で入れた toolchain なら `rustup update stable` する。Cargo.toml に `rust-version` を書き、足りない toolchain では最初に分かる形で止める (clippy もこの値より新しい API を提案しなくなる)。
+- [x] ✅ **PA-314** (medium・S) `install_rust` は、cargo があっても rustup で入れた toolchain なら `rustup update stable` する。Cargo.toml に `rust-version` を書き、足りない toolchain では最初に分かる形で止める (clippy もこの値より新しい API を提案しなくなる)。 **→ 2026-10-05**: そのとおり。rust-version は 1.93 (ロックした依存の最大、sevenz-rust2 0.22.2)。1.93 で check --lib --bins が通り、1.92 は cargo が最初に fs@0.1.0 の名前で止めることを確かめた。install_rust は更新の後に rustc を rust-version と比べ、足りなければビルドの前に止める ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 
 ## 段 19. モバイルアプリ
 

@@ -232,3 +232,21 @@ bash だけが読むファイル (コンテナの /root/rag-dev.env、ホスト�
 - 一時ディレクトリで `check_single_config_format`: rag-deploy.toml と rag-deploy.env (RAG_DATA_DIR と秘密 2 つ) があると止まり、秘密 2 つがサイドカー (0600) に移る。.env を別名にすると通り、秘密の手順 (偽の `lxc`) はサイドカーの値をそのまま使う。
 - `lxc` を呼び出しを記録する偽物にして `configure_lxd_data_mount`: マウントがあって RAG_DATA_DIR が空 → 止まり、デバイスに触れない。同じで ALLOW_DATA_MOUNT_CHANGE=true → 外す。RAG_DATA_DIR が別のディレクトリ → 止まる。同じディレクトリ → そのまま使う。マウントが無い → 足す。
 - `scripts/check-settings-registry.sh` は (a)〜(c)・(e)・(f) とも OK。`bash -n`。
+
+## PA-314 (medium): セットアップは既にある Rust を上げないので、依存が求める rustc (今は 1.93) より古いホストでは、再セットアップでバックエンドのビルドが失敗した
+
+`install_rust` は `cargo` があれば何もせずに戻ったので、rustup で入れた toolchain は最初のセットアップのときの stable のままだった。Cargo.toml に `rust-version` が無く、ロックした依存の rust-version (最大は sevenz-rust2 0.22.2 の 1.93) に届かない toolchain では、依存の側から分かりにくいエラーでビルドが止まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| Cargo.toml に `rust-version = "1.93"` (ロックした依存の最大)。古い toolchain では cargo が最初に「fs@0.1.0 requires rustc 1.93」と出して止まり、clippy (`incompatible_msrv`) もこれより新しい std の API を指摘する | `apps/backend-rs/Cargo.toml` |
+| `install_rust` は、cargo が既にあっても rustup があれば `rustup update stable` する (失敗しても止めずに次の確認へ)。そのあと `rustc` の版を Cargo.toml の rust-version と比べ、足りなければビルドの前に、rustup なら update / default stable、apt の cargo なら rustup への入れ替えを案内して止める。PATH に `~/.cargo/bin` が無い非ログインのシェルでも、`~/.cargo/env` があれば読む | `async-setup.sh` (`install_rust`・`required_rust_version`) |
+
+dev のコンテナ (rustc 1.98.1) では、次の dev のセットアップで `rustup update stable` が走る。
+
+### 確認
+
+- `cargo metadata --locked` で、ロックした依存の rust-version の最大が 1.93 (sevenz-rust2 0.22.2、次が 1.88) であることを数えた。
+- HEAD の写しを、ホストに入れた 1.93 の toolchain で `cargo +1.93 check --lib --bins --locked`: 通る (言語機能も 1.93 で足りる)。1.92 では、コンパイルを始める前に「fs@0.1.0 requires rustc 1.93」で止まる。入れた 1.92 / 1.93 の toolchain は消した。
+- dev のコンテナで `cargo clippy --all-targets --no-deps`: `incompatible_msrv` は 0 件 (ほかに出た警告 3 件は、別の作業中のファイル transcription.rs・media.rs のもの)。
+- `install_rust` を、偽の rustc / cargo / rustup だけが見える PATH で回した: 1.80 + rustup → `rustup update stable` を呼んで通る。1.80 で rustup 無し → 案内を出して止まる。1.95 で rustup の更新が失敗 → 警告を出して通る。1.93.0 → 通る。1.92.9 → 止まる。

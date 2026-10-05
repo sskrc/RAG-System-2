@@ -1859,14 +1859,37 @@ install_docker() {
   systemctl enable --now docker
 }
 
+# Cargo.toml の rust-version: ロックした依存が求める最も古い rustc
+required_rust_version() {
+  sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' /opt/rag-system/apps/backend-rs/Cargo.toml | head -1
+}
+
 install_rust() {
-  if command -v cargo >/dev/null 2>&1; then
-    return
+  if ! command -v cargo >/dev/null 2>&1 && [[ -f "$HOME/.cargo/env" ]]; then
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
   fi
-  log "Installing latest Rust toolchain"
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-  # shellcheck disable=SC1091
-  source "$HOME/.cargo/env"
+  if command -v cargo >/dev/null 2>&1; then
+    # 既にある toolchain も、rustup で入れたものは上げる (PA-314)。最初のセットアップの
+    # ときの stable のままだと、依存の rust-version が上がった後の再セットアップで、
+    # 依存の側から出る分かりにくいエラーでビルドが止まった。
+    if command -v rustup >/dev/null 2>&1; then
+      log "Updating the Rust toolchain (rustup update stable)"
+      rustup update stable || log "WARNING: rustup update stable failed; checking the installed rustc"
+    fi
+  else
+    log "Installing latest Rust toolchain"
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+  fi
+  # 足りない toolchain では、ビルドを始める前にここで止める
+  local want have
+  want="$(required_rust_version)"
+  have="$(rustc --version 2>/dev/null | awk '{print $2}')"
+  if [[ -n "$want" && "$(printf '%s\n%s\n' "$want" "${have:-0}" | sort -V | head -1)" != "$want" ]]; then
+    die "rustc ${have:-(なし)} は古すぎます (apps/backend-rs/Cargo.toml の rust-version は $want)。rustup の toolchain なら rustup update stable (既定を古い版に固定していれば rustup default stable)、apt の cargo なら外して rustup で入れ直してください"
+  fi
 }
 
 frontend_pnpm_version() {
