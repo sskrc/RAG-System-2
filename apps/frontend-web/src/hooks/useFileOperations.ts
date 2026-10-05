@@ -70,6 +70,11 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             setFiles([]);
         }
 
+        // A silent reload (tab regained focus, after a paste) keeps the list on
+        // screen and swaps it once, when the stream ends. It used to render
+        // every frame's partial list like a first load does, so a large folder
+        // shrank to its first few entries, refilled, and lost its scroll
+        // position (PA-243).
         const receivedItems: Inode[] = [];
         const eventSource = new EventSource(api.fs(`metadata/${ino}/children/events`), { withCredentials: true });
         activeEventSourceRef.current = eventSource;
@@ -91,7 +96,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             try {
                 const data = JSON.parse(e.data);
                 receivedItems.push(data);
-                scheduleFlush();
+                if (!silent) scheduleFlush();
             } catch (err) {
                 console.error('Failed to parse SSE item:', err);
             }
@@ -116,8 +121,10 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             }
             cancelPendingFlush();
 
-            // If we already have items, maybe it just finished without 'end' or failed halfway
-            if (receivedItems.length > 0) {
+            // If we already have items, maybe it just finished without 'end' or
+            // failed halfway. A silent reload does not trade the whole list on
+            // screen for a part of it: it asks for the full list below.
+            if (receivedItems.length > 0 && !silent) {
                 setFiles(sortInodes(receivedItems));
                 if (!silent) setLoading(false);
                 return;
@@ -128,6 +135,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
                 const resp = await apiClient.get(api.fs(`metadata/${ino}/children`));
                 setFiles(sortInodes(resp.data));
             } catch (jsonErr) {
+                // A silent reload keeps what is on screen.
                 console.error('Failed to fetch files (JSON fallback):', jsonErr);
             }
             if (!silent) setLoading(false);
