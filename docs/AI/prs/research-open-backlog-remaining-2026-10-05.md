@@ -185,11 +185,13 @@ dev の `/tmp` (tmpfs) の `<乱数 21 文字>/{client,ssr}` は、`pnpm test` �
 
 途中で見つけた不具合: ImageMagick が書いた 16 ビットの PSD を開くと「編集用コンテンツの読み込みに失敗しました」とだけ出た。ag-psd (30.1.0) は RLE で圧縮された 16 ビットの画像データを読めない (`Invalid bit depth (16)`)。サーバーは ImageMagick で PSD のサムネイルを作れるので、`PsdPreview.tsx` は、ファイルが届いたのに読めなかったときは、サーバーが描いた画像 (DDS のビューアと同じ `thumbnail`) を出し、「ブラウザでは読めない形式なので、サーバーで 1 枚に描いた画像を出している。レイヤーは表示できない」と出すようにした (要求そのものが失敗したときは今までどおりのエラー)。注意の帯は `viewers.css` の `.vw-notice-bar` (HTML のプレビューの注意と同じ見た目)。dev の実画面で、同じ 16 ビットの PSD で注意と画像が出ることを確かめた (サムネイルは模擬)。tsc・eslint・テーマと翻訳のテスト 13 ファイル 138 件が通る。
 
-## CI: backend のテストに ffmpeg と exiftool を入れる
+## CI: backend のテストに ffmpeg と exiftool を入れ、async-trait を上げる
 
 作業の途中で GitHub Actions を見ると、backend のジョブが今日の午前から (このセッションより前のコミットから) 落ち続けていた。`cargo test --lib` の 5 件 (チャットのメディアの 2 件・写真の回転・字幕の付いた動画・変換の取り消し) が、見本の音声・動画を作る `ffmpeg` を起動できず `NotFound` で落ちていた (dev のコンテナには入っているので、手元では通っていた)。ランナーには ffmpeg が無いので、backend のジョブで `apt-get install ffmpeg` してからテストを回すようにした。テストを ffmpeg が無いときに飛ばす形 (7z のテストと同じ) にしなかったのは、CI でこれらが黙って見られなくなるため。
 
 ffmpeg を入れた後の実行では、残りは写真の回転のテスト 1 件だけになった (766 件が通り 1 件が失敗)。回転は EXIF の向きを `exiftool` で書くので、ランナーに exiftool が無いと 3 回とも 500 になる (ffmpeg が入る前は、その手前の見本作りで止まっていた)。同じ手順で `libimage-exiftool-perl` も入れる。
+
+テストが通ると、その次の `cargo clippy` が落ちた。ランナーの stable が Rust 1.99 になり、clippy の `double_must_use` が `async_trait` の生成したコード (`MediaGate` と `PhotoVectorIndex` の 2 つのトレイト) に出る (手元の 1.98 では出ない)。async-trait 0.1.92 がまさにこれを直している ("Resolve double_must_use clippy lint in generated code") ので、`#[allow]` を足さずに `cargo update -p async-trait --precise 0.1.92` にした (syn 3 が増える。ロックファイルの残りの差分は、syn が 2 つになったための版の書き分け)。
 
 ## 35 の一部: z-index の修正をモバイル幅で確かめた (と、詳細シートの角)
 
