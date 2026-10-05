@@ -245,6 +245,33 @@
 }
 
 /**
+ * The panel UNDER the content, for a narrow viewer taller than it is wide (a
+ * phone held upright), where a 300px column would leave the content a sliver.
+ * It shares the height with the stage instead of covering it the way
+ * `--drawer` does: the layer viewers' panel is where the reader switches what
+ * the picture shows, so the picture has to stay in view.
+ */
+.vw-panel--sheet {
+  flex: 0 0 auto;
+  width: 100%;
+  height: min(46%, 420px);
+  border-left: none;
+  border-top: 1px solid var(--border-color);
+}
+
+/** The pinned bottom band of a `--stack` panel: its one primary action. */
+.vw-panel-footer {
+  flex: 0 0 auto;
+  padding: var(--space-7);
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bar-sunken);
+}
+
+.vw-panel--sheet .vw-panel-footer {
+  padding: var(--space-4) var(--space-5);
+}
+
+/**
  * Same panel on a narrow container: a drawer over the content rather than a
  * column beside it. Opaque where the docked form is translucent - it has the
  * content behind it, not the viewer ground.
@@ -557,6 +584,30 @@
 
 .vw-stage--grab:active {
   cursor: grabbing;
+}
+
+/**
+ * A stage that takes fingers itself (`useStagePanZoom`): one finger moves the
+ * content and two pinch it, so the browser must neither scroll nor zoom the
+ * page under them, and a drag must not select text or lift an image out.
+ */
+.vw-stage--gesture {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/**
+ * The element `useStagePanZoom` moves. Its centre sits on the stage's centre;
+ * the hook writes the offset and the scale into `transform`, which is why no
+ * transform is declared here or inline.
+ */
+.vw-stage-content {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transform-origin: 50% 50%;
 }
 
 /**

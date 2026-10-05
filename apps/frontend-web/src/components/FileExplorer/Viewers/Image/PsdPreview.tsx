@@ -3,9 +3,10 @@ import type { Psd } from 'ag-psd';
 import { readPsd } from 'ag-psd';
 import { apiClient, isApiError } from '../../../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
+import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { buildPsdLayerTree, composePsd, type PsdLayerNode as LayerNode } from './psdComposite';
@@ -23,22 +24,20 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     // depth"). The server draws those with ImageMagick, so show its flat
     // rendering rather than an error; only the layers are lost.
     const [flatOnly, setFlatOnly] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [psdData, setPsdData] = useState<Psd | null>(null);
     const [layerTree, setLayerTree] = useState<LayerNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [viewState, setViewState] = useState({ zoom: 1, pan: { x: 0, y: 0 } });
-    const [isWheeling, setIsWheeling] = useState(false);
-    const wheelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [isDragging, setIsDragging] = useState(false);
-    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
     const [renderTrigger, setRenderTrigger] = useState(0);
     const [loadProgress, setLoadProgress] = useState(0);
     const [psdToolCompliant, setPsdToolCompliant] = useState(true);
-    const [showTooltip, setShowTooltip] = useState(false);
+    // The explanation opens on hover for a mouse and on a tap of the info
+    // button for a finger, which has no hover to give.
+    const [infoHovered, setInfoHovered] = useState(false);
+    const [infoPinned, setInfoPinned] = useState(false);
+    const showInfo = infoHovered || infoPinned;
     // One canvas per nesting depth of clipping groups, reused across renders.
     const groupCanvasesRef = useRef<HTMLCanvasElement[]>([]);
 
@@ -110,25 +109,6 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
         fetchPsd();
     }, [fileUuid, t, clearRenderBuffers, contentUrl]);
-
-    // 初期表示設定 (Fit to Screen)
-    useEffect(() => {
-        if (psdData && containerRef.current) {
-            const containerWidth = containerRef.current.clientWidth;
-            const containerHeight = containerRef.current.clientHeight;
-            const psdWidth = psdData.width;
-            const psdHeight = psdData.height;
-
-            const scaleX = (containerWidth - 80) / psdWidth;
-            const scaleY = (containerHeight - 80) / psdHeight;
-            const initialScale = Math.min(scaleX, scaleY, 1);
-
-            setViewState({
-                zoom: initialScale,
-                pan: { x: 0, y: 0 }
-            });
-        }
-    }, [psdData]);
 
     const getGroupCanvas = useCallback((depth: number, width: number, height: number): HTMLCanvasElement => {
         const pool = groupCanvasesRef.current;
@@ -203,75 +183,6 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
         });
     };
 
-    // マウスカーソル移動
-    const handleMouseDown = (e: React.MouseEvent) => {
-        if (e.button === 0 || e.button === 1) { // Left or Middle
-            setIsDragging(true);
-            setDragStart({ x: e.clientX - viewState.pan.x, y: e.clientY - viewState.pan.y });
-        }
-    };
-
-    const handleMouseMove = (e: React.MouseEvent) => {
-        if (isDragging) {
-            setViewState(prev => ({
-                ...prev,
-                pan: {
-                    x: e.clientX - dragStart.x,
-                    y: e.clientY - dragStart.y
-                }
-            }));
-        }
-    };
-
-    const handleMouseUp = () => setIsDragging(false);
-
-    const handleWheel = (e: React.WheelEvent) => {
-        if (!containerRef.current) return;
-
-        // Transitionを無効化
-        setIsWheeling(true);
-        if (wheelTimeoutRef.current) clearTimeout(wheelTimeoutRef.current);
-        wheelTimeoutRef.current = setTimeout(() => setIsWheeling(false), 200);
-
-        const factor = e.deltaY > 0 ? 0.9 : 1.1;
-        const rect = containerRef.current.getBoundingClientRect();
-
-        // マウスのコンテナ内座標
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-
-        // コンテナ中心からの相対座標
-        const relativeX = mouseX - rect.width / 2;
-        const relativeY = mouseY - rect.height / 2;
-
-        setViewState(prev => {
-            const nextZoom = Math.max(0.1, Math.min(10, prev.zoom * factor));
-            const actualFactor = nextZoom / prev.zoom;
-
-            return {
-                zoom: nextZoom,
-                pan: {
-                    x: relativeX - (relativeX - prev.pan.x) * actualFactor,
-                    y: relativeY - (relativeY - prev.pan.y) * actualFactor
-                }
-            };
-        });
-    };
-
-    const handleZoomAction = (factor: number) => {
-        setViewState(prev => {
-            const nextZoom = Math.max(0.1, Math.min(10, prev.zoom * factor));
-            const actualFactor = nextZoom / prev.zoom;
-            return {
-                zoom: nextZoom,
-                pan: {
-                    x: prev.pan.x * actualFactor,
-                    y: prev.pan.y * actualFactor
-                }
-            };
-        });
-    };
-
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
             <div style={{ position: 'relative', width: '280px', height: '4px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
@@ -313,165 +224,107 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
         );
     }
 
-    return (
-        // The composite sits on the fixed media ground with the alpha checker
-        // behind it: a PSD is judged against a constant, so the stage and the
-        // controls floating on it stay put while the layer panel beside them
-        // follows the theme. `.vw-stage--grab` owns the grab/grabbing cursor,
-        // which is why no `cursor` is passed in - an inline one would beat the
-        // class's own `:active` rule.
-        <div className="vw-shell vw-shell--row">
-            {/* メインプレビューエリア */}
-            <div
-                ref={containerRef}
-                className="vw-stage vw-stage--checker vw-stage--grab"
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                onWheel={handleWheel}
+    const savePng = () => {
+        const link = document.createElement('a');
+        link.download = `rendered_${fileUuid}.png`;
+        link.href = canvasRef.current?.toDataURL('image/png') || '';
+        link.click();
+    };
+
+    const psdToolSwitch = (
+        <>
+            <button
+                type="button"
+                className={`ui-icon-button${showInfo ? ' is-active' : ''}`}
+                onClick={() => setInfoPinned(v => !v)}
+                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setInfoHovered(true); }}
+                onPointerLeave={(e) => { if (e.pointerType === 'mouse') setInfoHovered(false); }}
+                title={t('preview.psdToolCompliant')}
+                aria-label={t('preview.psdToolCompliant')}
+                aria-expanded={showInfo}
             >
-                <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`,
-                    transition: (isDragging || isWheeling) ? 'none' : 'transform 0.1s ease-out'
-                }}>
-                    <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)', maxWidth: 'none' }} />
-                </div>
+                <Info size={16} />
+            </button>
+            <label className="switch">
+                <input
+                    type="checkbox"
+                    checked={psdToolCompliant}
+                    onChange={(e) => setPsdToolCompliant(e.target.checked)}
+                    aria-label={t('preview.psdToolCompliant')}
+                />
+                <span className="slider round"></span>
+            </label>
 
-                {/* 操作パネル */}
-                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
-                    <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
-                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="vw-media-btn">1:1</button>
-                    <span
-                        className="vw-plate-dim"
-                        style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
-                    >
-                        {filename}
-                    </span>
-                </div>
-            </div>
-
-            {/* レイヤーパネル.
-
-                This panel sits BESIDE the pixels rather than on them, so it is
-                app chrome and follows the theme - which is the whole reason the
-                stage next to it does not. `.vw-panel` owns its own vertical
-                scroll and padding; this one is a three-band column (header,
-                scrolling tree, footer) whose middle band scrolls instead, so
-                only those two declarations are overridden. */}
-            <div className="vw-panel vw-panel--wide vw-panel--stack" style={{ zIndex: 20 }}>
-                <div className="vw-bar" style={{ justifyContent: 'space-between', position: 'relative' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                        <Layers size={18} style={{ color: 'var(--accent-primary)' }} />
-                        <span style={{ fontWeight: 'var(--weight-bold)', letterSpacing: '0.05em', fontSize: 'var(--text-3)', textTransform: 'uppercase' }}>{t('preview.layers')}</span>
-                    </div>
-
-                    <div
-                        onMouseEnter={() => setShowTooltip(true)}
-                        onMouseLeave={() => setShowTooltip(false)}
-                        style={{ display: 'flex', alignItems: 'center' }}
-                    >
-                        <label className="switch">
-                            <input
-                                type="checkbox"
-                                checked={psdToolCompliant}
-                                onChange={(e) => setPsdToolCompliant(e.target.checked)}
-                            />
-                            <span className="slider round"></span>
-                        </label>
-                    </div>
-
-                    <AnimatePresence>
-                        {showTooltip && (
-                            <motion.div
-                                initial={{ opacity: 0, x: 10, scale: 0.95 }}
-                                animate={{ opacity: 1, x: 0, scale: 1 }}
-                                exit={{ opacity: 0, x: 5, scale: 0.95 }}
-                                style={{
-                                    position: 'absolute',
-                                    right: '64px',
-                                    top: '50%',
-                                    transform: 'translateY(-50%)',
-                                    width: '240px',
-                                    padding: 'var(--space-5)',
-                                    background: 'var(--panel-strong)',
-                                    backdropFilter: 'blur(12px)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-2)',
-                                    boxShadow: 'var(--shadow-md)',
-                                    zIndex: 100,
-                                    pointerEvents: 'none',
-                                    textAlign: 'left'
-                                }}
-                            >
-                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                    {t('preview.psdToolCompliant')}
-                                </div>
-                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-line' }}>
-                                    {t('preview.psdToolCompliantDescription')}
-                                </div>
-                                <div style={{
-                                    position: 'absolute',
-                                    right: '-5px',
-                                    top: '50%',
-                                    transform: 'translateY(-50%) rotate(45deg)',
-                                    width: '10px',
-                                    height: '10px',
-                                    background: 'var(--panel-strong)',
-                                    borderRight: '1px solid var(--border-color)',
-                                    borderTop: '1px solid var(--border-color)',
-                                }} />
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </div>
-
-                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
-                    <LayerTree
-                        nodes={layerTree}
-                        expandedNodes={expandedNodes}
-                        getId={(node) => node.id}
-                        getChildren={(node) => node.children}
-                        getHidden={(node) => !!node.hidden}
-                        getNameMeta={(node) => {
-                            const label = psdToolCompliant && (node.isForceVisible || node.isRadio)
-                                ? (node.name?.substring(1) || '')
-                                : (node.name || '');
-                            return {
-                                label,
-                                badge: node.clipping ? '(clipping)' : null,
-                                // off-scale: LayerTreeNameMeta.fontWeight is a typed number in a data structure, not a style object.
-                                fontWeight: psdToolCompliant && node.isRadio ? 600 : 400,
-                                fontStyle: node.clipping ? 'italic' : 'normal',
-                            };
+            {/* Under the header and inside the panel: the panel clips what
+                overflows it, which is what cut the left edge off this when it
+                opened beside the switch. */}
+            <AnimatePresence>
+                {showInfo && (
+                    <motion.div
+                        initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -2, scale: 0.98 }}
+                        role="note"
+                        style={{
+                            position: 'absolute',
+                            top: 'calc(100% + var(--space-2))',
+                            right: 'var(--space-4)',
+                            width: 'min(260px, calc(100% - var(--space-8)))',
+                            padding: 'var(--space-5)',
+                            background: 'var(--panel-strong)',
+                            backdropFilter: 'blur(12px)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: 'var(--radius-2)',
+                            boxShadow: 'var(--shadow-md)',
+                            zIndex: 100,
+                            pointerEvents: 'none',
+                            textAlign: 'left'
                         }}
-                        onToggleExpand={toggleExpand}
-                        onToggleVisibility={handleToggleVisibility}
-                        canToggleVisibility={(node) => !(psdToolCompliant && node.isForceVisible)}
-                        isLocked={(node) => !!(psdToolCompliant && node.isForceVisible)}
-                    />
-                </div>
-
-                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid var(--border-hairline)', background: 'var(--bar-sunken)' }}>
-                    <button
-                        onClick={() => {
-                            const link = document.createElement('a');
-                            link.download = `rendered_${fileUuid}.png`;
-                            link.href = canvasRef.current?.toDataURL('image/png') || '';
-                            link.click();
-                        }}
-                        className="ui-primary-action ui-primary-action-block"
                     >
-                        <Download size={18} />
-                        {t('preview.saveAsPng')}
-                    </button>
-                </div>
-            </div>
-        </div>
+                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            {t('preview.psdToolCompliant')}
+                        </div>
+                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-line' }}>
+                            {t('preview.psdToolCompliantDescription')}
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </>
+    );
+
+    return (
+        <LayeredImageShell
+            filename={filename}
+            canvasRef={canvasRef}
+            imageSize={psdData ? { width: psdData.width, height: psdData.height } : null}
+            headerExtra={psdToolSwitch}
+            onSavePng={savePng}
+        >
+            <LayerTree
+                nodes={layerTree}
+                expandedNodes={expandedNodes}
+                getId={(node) => node.id}
+                getChildren={(node) => node.children}
+                getHidden={(node) => !!node.hidden}
+                getNameMeta={(node) => {
+                    const label = psdToolCompliant && (node.isForceVisible || node.isRadio)
+                        ? (node.name?.substring(1) || '')
+                        : (node.name || '');
+                    return {
+                        label,
+                        badge: node.clipping ? '(clipping)' : null,
+                        // off-scale: LayerTreeNameMeta.fontWeight is a typed number in a data structure, not a style object.
+                        fontWeight: psdToolCompliant && node.isRadio ? 600 : 400,
+                        fontStyle: node.clipping ? 'italic' : 'normal',
+                    };
+                }}
+                onToggleExpand={toggleExpand}
+                onToggleVisibility={handleToggleVisibility}
+                canToggleVisibility={(node) => !(psdToolCompliant && node.isForceVisible)}
+                isLocked={(node) => !!(psdToolCompliant && node.isForceVisible)}
+            />
+        </LayeredImageShell>
     );
 };
 

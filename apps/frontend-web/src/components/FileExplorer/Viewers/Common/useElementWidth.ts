@@ -21,6 +21,24 @@ export function useElementWidth<T extends HTMLElement>(ref: RefObject<T | null>)
     return width;
 }
 
+/** Both sides of the viewer's root, for layouts that turn on its shape as well as its width. */
+export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>): { width: number; height: number } {
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const ro = new ResizeObserver(entries => {
+            for (const e of entries) {
+                const { width, height } = e.contentRect;
+                setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
+            }
+        });
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [ref]);
+    return size;
+}
+
 /**
  * Side panel open state that follows the layout: closed by default on narrow
  * containers, open on wide ones, and a manual toggle sticks until the layout

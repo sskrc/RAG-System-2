@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { XCFParser } from '@theprogrammingiantpanda/xcfreader/browser';
 import { apiClient } from '../../../../lib/api';
 import { motion } from 'framer-motion';
-import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
+import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { renderXcfLayers } from './xcfRender';
@@ -66,17 +67,11 @@ interface XcfLayerNode {
 export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
-    const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [parser, setParser] = useState<XCFParser | null>(null);
     const [layerTree, setLayerTree] = useState<XcfLayerNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [viewState, setViewState] = useState({ zoom: 1, pan: { x: 0, y: 0 } });
-    const [isWheeling, setIsWheeling] = useState(false);
-    const wheelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [isDragging, setIsDragging] = useState(false);
-    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
     const [loadProgress, setLoadProgress] = useState(0);
 
@@ -150,25 +145,6 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         fetchXcf();
     }, [fileUuid, t, contentUrl]);
 
-    // Fit to Screen
-    useEffect(() => {
-        if (parser && containerRef.current) {
-            const containerWidth = containerRef.current.clientWidth;
-            const containerHeight = containerRef.current.clientHeight;
-            const xcfWidth = parser.width;
-            const xcfHeight = parser.height;
-
-            const scaleX = (containerWidth - 80) / xcfWidth;
-            const scaleY = (containerHeight - 80) / xcfHeight;
-            const initialScale = Math.min(scaleX, scaleY, 1);
-
-            setViewState({
-                zoom: initialScale,
-                pan: { x: 0, y: 0 }
-            });
-        }
-    }, [parser]);
-
     // レンダリング
     const renderXcf = useCallback(() => {
         if (!parser || !canvasRef.current || !layerTree.length) return;
@@ -236,69 +212,6 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         });
     };
 
-    const handleMouseDown = (e: React.MouseEvent) => {
-        if (e.button === 0 || e.button === 1) {
-            setIsDragging(true);
-            setDragStart({ x: e.clientX - viewState.pan.x, y: e.clientY - viewState.pan.y });
-        }
-    };
-
-    const handleMouseMove = (e: React.MouseEvent) => {
-        if (isDragging) {
-            setViewState(prev => ({
-                ...prev,
-                pan: {
-                    x: e.clientX - dragStart.x,
-                    y: e.clientY - dragStart.y
-                }
-            }));
-        }
-    };
-
-    const handleMouseUp = () => setIsDragging(false);
-
-    const handleWheel = (e: React.WheelEvent) => {
-        if (!containerRef.current) return;
-
-        setIsWheeling(true);
-        if (wheelTimeoutRef.current) clearTimeout(wheelTimeoutRef.current);
-        wheelTimeoutRef.current = setTimeout(() => setIsWheeling(false), 200);
-
-        const factor = e.deltaY > 0 ? 0.9 : 1.1;
-        const rect = containerRef.current.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        const relativeX = mouseX - rect.width / 2;
-        const relativeY = mouseY - rect.height / 2;
-
-        setViewState(prev => {
-            const nextZoom = Math.max(0.1, Math.min(10, prev.zoom * factor));
-            const actualFactor = nextZoom / prev.zoom;
-
-            return {
-                zoom: nextZoom,
-                pan: {
-                    x: relativeX - (relativeX - prev.pan.x) * actualFactor,
-                    y: relativeY - (relativeY - prev.pan.y) * actualFactor
-                }
-            };
-        });
-    };
-
-    const handleZoomAction = (factor: number) => {
-        setViewState(prev => {
-            const nextZoom = Math.max(0.1, Math.min(10, prev.zoom * factor));
-            const actualFactor = nextZoom / prev.zoom;
-            return {
-                zoom: nextZoom,
-                pan: {
-                    x: prev.pan.x * actualFactor,
-                    y: prev.pan.y * actualFactor
-                }
-            };
-        });
-    };
-
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
             <div style={{ position: 'relative', width: '280px', height: '4px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
@@ -325,93 +238,35 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
 
     if (error) return <StatusPane tone="error">{error}</StatusPane>;
 
+    const savePng = () => {
+        const link = document.createElement('a');
+        link.download = `rendered_${fileUuid}.png`;
+        link.href = canvasRef.current?.toDataURL('image/png') || '';
+        link.click();
+    };
+
     return (
-        // The flattened image sits on the fixed media ground with the alpha
-        // checker behind it: an XCF is judged against a constant, so the stage
-        // and the controls floating on it stay put while the layer panel beside
-        // them follows the theme. `.vw-stage--grab` owns the grab/grabbing
-        // cursor, which is why no `cursor` is passed in - an inline one would
-        // beat the class's own `:active` rule.
-        <div className="vw-shell vw-shell--row">
-            <div
-                ref={containerRef}
-                className="vw-stage vw-stage--checker vw-stage--grab"
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                onWheel={handleWheel}
-            >
-                <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`,
-                    transition: (isDragging || isWheeling) ? 'none' : 'transform 0.1s ease-out'
-                }}>
-                    <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)', maxWidth: 'none' }} />
-                </div>
-
-                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
-                    <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
-                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="vw-media-btn">1:1</button>
-                    <span
-                        className="vw-plate-dim"
-                        style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
-                    >
-                        {filename}
-                    </span>
-                </div>
-            </div>
-
-            {/* This panel sits BESIDE the pixels rather than on them, so it is
-                app chrome and follows the theme - which is the whole reason the
-                stage next to it does not. `.vw-panel` owns its own vertical
-                scroll and padding; this one is a three-band column (header,
-                scrolling tree, footer) whose middle band scrolls instead, so
-                only those two declarations are overridden. */}
-            <div className="vw-panel vw-panel--wide vw-panel--stack" style={{ zIndex: 20 }}>
-                <div className="vw-bar" style={{ justifyContent: 'space-between', position: 'relative' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                        <Layers size={18} style={{ color: 'var(--accent-primary)' }} />
-                        <span style={{ fontWeight: 'var(--weight-bold)', letterSpacing: '0.05em', fontSize: 'var(--text-3)', textTransform: 'uppercase' }}>{t('preview.layers', 'Layers')}</span>
-                    </div>
-                </div>
-
-                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
-                    <LayerTree
-                        nodes={layerTree}
-                        expandedNodes={expandedNodes}
-                        getId={(node) => node.id}
-                        getChildren={(node) => node.children}
-                        getHidden={(node) => !node.isVisible}
-                        getNameMeta={(node) => ({
-                            label: node.name,
-                            badge: node.isGroup ? '(group)' : null,
-                            opacity: node.isGroup ? 0.8 : 1,
-                        })}
-                        onToggleExpand={toggleExpand}
-                        onToggleVisibility={(node) => handleToggleVisibility(node.id)}
-                    />
-                </div>
-
-                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid var(--border-hairline)', background: 'var(--bar-sunken)' }}>
-                    <button
-                        onClick={() => {
-                            const link = document.createElement('a');
-                            link.download = `rendered_${fileUuid}.png`;
-                            link.href = canvasRef.current?.toDataURL('image/png') || '';
-                            link.click();
-                        }}
-                        className="ui-primary-action ui-primary-action-block"
-                    >
-                        <Download size={18} />
-                        {t('preview.saveAsPng', 'Save as PNG')}
-                    </button>
-                </div>
-            </div>
-        </div>
+        <LayeredImageShell
+            filename={filename}
+            canvasRef={canvasRef}
+            imageSize={parser ? { width: parser.width, height: parser.height } : null}
+            onSavePng={savePng}
+        >
+            <LayerTree
+                nodes={layerTree}
+                expandedNodes={expandedNodes}
+                getId={(node) => node.id}
+                getChildren={(node) => node.children}
+                getHidden={(node) => !node.isVisible}
+                getNameMeta={(node) => ({
+                    label: node.name,
+                    badge: node.isGroup ? '(group)' : null,
+                    opacity: node.isGroup ? 0.8 : 1,
+                })}
+                onToggleExpand={toggleExpand}
+                onToggleVisibility={(node) => handleToggleVisibility(node.id)}
+            />
+        </LayeredImageShell>
     );
 };
 
