@@ -51,7 +51,7 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 
 | ワーカー | 役割 |
 | --- | --- |
-| thumbnail_worker | WebP サムネイル生成 (画像は image クレートか ImageMagick。APNG・AVIF は ImageMagick で読めなければ ffmpeg。HEIC は heif-thumbnailer、JXR は JxrDecApp、動画のポスターと音声のカバーアートは ffmpeg、実行ファイルは埋め込みアイコン) |
+| thumbnail_worker | WebP サムネイル生成 (画像は image クレートか ImageMagick。ImageMagick には拡張子から決めた形式を明示して渡す。APNG・AVIF は ImageMagick で読めなければ ffmpeg。HEIC は heif-thumbnailer、JXR は JxrDecApp、SVG は rsvg-convert (標準入力から)、動画のポスターと音声のカバーアートは ffmpeg、実行ファイルは埋め込みアイコン) |
 | ffmpeg_worker | メディア変換ジョブ。ffmpeg / ImageMagick の仕事はすべて 1 つの実行枠 (`FS_MEDIA_JOB_SLOTS`、既定は CPU 数の半分を 2〜8 に収めた数) を優先度の順 (変換 > サムネイル > プレビュー > 索引の抽出) に分け合う |
 | image_upscale_worker | Real-ESRGAN によるアップスケール (x4plus / anime / animevideo) |
 | media_metadata_event_worker | 写真ライブラリの対象 (画像と動画) のメタデータ・EXIF 抽出 (動画は ffprobe、画像は exiftool) |
@@ -69,7 +69,7 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 - **whisper.cpp** (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
 - **llama.cpp** (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
-ffmpeg / ffprobe / exiftool / ImageMagick / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `$RAG_DATA_DIR/tools` に取得します。
+ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `$RAG_DATA_DIR/tools` に取得します。
 yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れ、`rag-ytdlp-update.timer` が毎日 `pip install -U yt-dlp` で更新します。
 
 ## リクエストの流れ

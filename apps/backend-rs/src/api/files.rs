@@ -447,9 +447,8 @@ mod video_poster_tests {
 
 fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
     let mut last = None;
-    for program in ["magick", "convert"] {
-        let mut command = std::process::Command::new(program);
-        command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
+    for program in crate::common::imagemagick::PROGRAMS {
+        let mut command = crate::common::imagemagick::command(program);
         command.args(args);
         match crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
@@ -483,6 +482,7 @@ fn looks_like_heif_family_container(bytes: &[u8]) -> bool {
 
 fn decode_thumbnail_image(
     read_path: &std::path::Path,
+    extension: &str,
     raw_data: &[u8],
     needs_imagemagick: bool,
 ) -> Option<(image::DynamicImage, bool)> {
@@ -500,9 +500,11 @@ fn decode_thumbnail_image(
         return None;
     }
 
-    let read_path_str = read_path.to_str()?;
+    // Read as what its name says, never as whatever its bytes look like: a
+    // `.jpg` of PostScript went to Ghostscript (PA-154).
+    let input = crate::common::imagemagick::input(read_path.to_str()?, extension, false)?;
     let args = vec![
-        read_path_str.to_string(),
+        input,
         "-auto-orient".to_string(),
         "-thumbnail".to_string(),
         "512x512>".to_string(),
@@ -1853,28 +1855,37 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                     return None;
                 }
             }
+        } else if is_svg {
+            // Not ImageMagick, which draws SVG through MVG (PA-154).
+            match crate::common::thumbnail::render_svg_png(&read_path_buf, 512) {
+                Ok(png) => png,
+                Err(error) => {
+                    tracing::debug!(%error, "thumbnail: SVG could not be drawn");
+                    return None;
+                }
+            }
         } else if needs_imagemagick {
             // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
-            let mut args = vec![];
-            if is_svg {
-                args.push("-background".to_string());
-                args.push("none".to_string());
-                args.push(read_path_buf.to_str()?.to_string());
-            } else if is_xbm {
+            // The input names its coder: the file is read as what its name
+            // says, or not at all (PA-154).
+            let Some(input) = crate::common::imagemagick::input(
+                read_path_buf.to_str()?,
+                &ext_string,
+                needs_first_frame,
+            ) else {
+                tracing::debug!(ext = ext_string, "thumbnail: no ImageMagick coder reads this extension");
+                return None;
+            };
+            let mut args = vec![input];
+            if is_xbm {
                 // XBM is 1-bit; flatten to white background for predictable thumbnails.
-                args.push(read_path_buf.to_str()?.to_string());
                 args.push("-background".to_string());
                 args.push("white".to_string());
                 args.push("-alpha".to_string());
                 args.push("remove".to_string());
             } else if is_xcf || is_xpm {
                 // For XCF/XPM, flatten to ensure alpha/layers are merged deterministically.
-                args.push(read_path_buf.to_str()?.to_string());
                 args.push("-flatten".to_string());
-            } else if needs_first_frame {
-                args.push(format!("{}[0]", read_path_buf.to_str()?));
-            } else {
-                args.push(read_path_buf.to_str()?.to_string());
             }
             args.push("-auto-orient".to_string());
             args.push("-thumbnail".to_string());
@@ -1921,7 +1932,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
         };
 
         let (mut img, baked_orientation) =
-            decode_thumbnail_image(&read_path_buf, &raw_data, needs_imagemagick)?;
+            decode_thumbnail_image(&read_path_buf, &ext_string, &raw_data, needs_imagemagick)?;
         if !baked_orientation {
             // Direct decodes keep the source orientation metadata, so normalize it here.
             // The bytes are already in memory: read the tag from them and only

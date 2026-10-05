@@ -612,18 +612,11 @@ pub(crate) fn video_preview_encoder_quality(encoder: VideoPreviewEncoder, crf: u
     }
 }
 
-pub(crate) fn build_legacy_image_preview_args(
-    source: &str,
-    temp: &str,
-    source_extension: &str,
-    quality: u8,
-    max_edge: u32,
-) -> Vec<String> {
-    let ext = source_extension
-        .trim_start_matches('.')
-        .to_ascii_lowercase();
-    let input = if matches!(
-        ext.as_str(),
+/// Formats whose files hold more than one image (layers, frames, a RAW's
+/// thumbnails): ImageMagick is asked for the first.
+fn reads_first_frame(extension: &str) -> bool {
+    matches!(
+        extension,
         "apng"
             | "avif"
             | "psd"
@@ -641,11 +634,27 @@ pub(crate) fn build_legacy_image_preview_args(
             | "raf"
             | "rw2"
             | "orf"
-    ) {
-        format!("{}[0]", source)
-    } else {
-        source.to_string()
-    };
+    )
+}
+
+/// The longest edge an SVG is drawn at when the preview size is unlimited:
+/// a vector has no size of its own to keep.
+const SVG_UNLIMITED_PREVIEW_EDGE: u32 = 2048;
+
+/// ImageMagick's arguments for a WebP preview of `source`, or `None` when no
+/// coder reads `source_extension`. The input names its coder, so the file is
+/// read as what its name says or not at all (PA-154).
+pub(crate) fn build_legacy_image_preview_args(
+    source: &str,
+    temp: &str,
+    source_extension: &str,
+    quality: u8,
+    max_edge: u32,
+) -> Option<Vec<String>> {
+    let ext = source_extension
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    let input = crate::common::imagemagick::input(source, &ext, reads_first_frame(&ext))?;
 
     let mut args = vec![
         input,
@@ -664,7 +673,7 @@ pub(crate) fn build_legacy_image_preview_args(
         quality.to_string(),
         format!("webp:{temp}"),
     ]);
-    args
+    Some(args)
 }
 
 pub(crate) fn build_video_preview_args(
@@ -1277,14 +1286,31 @@ pub(crate) async fn generate_photo_preview_file(
                     .and_then(|webp| {
                         std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
                     })
+            } else if ext == "svg" {
+                // Not ImageMagick, which draws SVG through MVG (PA-154).
+                let edge = max_edge.unwrap_or(SVG_UNLIMITED_PREVIEW_EDGE);
+                crate::common::thumbnail::render_svg_png(&read_path, edge)
+                    .and_then(|png| {
+                        image::load_from_memory(&png)
+                            .map_err(|error| format!("Drawn SVG PNG is invalid: {error}"))
+                    })
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode SVG preview as WebP".to_string())
+                    })
+                    .and_then(|webp| {
+                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
+                    })
             } else {
-                let imagemagick_result = run_imagemagick(&build_legacy_image_preview_args(
+                let imagemagick_result = build_legacy_image_preview_args(
                     source,
                     temp,
                     ext.as_str(),
                     quality,
                     settings.max_edge,
-                ));
+                )
+                .ok_or_else(|| format!("No ImageMagick coder reads .{ext} files"))
+                .and_then(|args| run_imagemagick(&args));
                 if matches!(ext.as_str(), "apng" | "avif") {
                     imagemagick_result.or_else(|imagemagick_error| {
                         let _ = std::fs::remove_file(&temp_path);
@@ -1340,11 +1366,30 @@ pub(crate) async fn generate_photo_preview_file(
     .map_err(|e| e.to_string())?
 }
 
+/// How long one ImageMagick run for a preview may take: a large RAW or PSD
+/// at full size is slow, a wedged one must still end.
+const IMAGEMAGICK_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Run ImageMagick with its resource ceilings and a time limit. Called from
+/// a blocking thread.
+fn run_imagemagick_with(program: &str, args: &[String]) -> Result<std::process::Output, String> {
+    let mut command = crate::common::imagemagick::command(program);
+    command.args(args);
+    crate::common::process::run_blocking(command, IMAGEMAGICK_PREVIEW_LIMIT)
+        .map_err(|error| format!("{program} {error}"))
+}
+
 pub(crate) fn run_imagemagick(args: &[String]) -> Result<(), String> {
     let mut last_error = None;
-    for program in ["magick", "convert"] {
-        match run_command(program, args) {
-            Ok(()) => return Ok(()),
+    for program in crate::common::imagemagick::PROGRAMS {
+        match run_imagemagick_with(program, args) {
+            Ok(output) if output.status.success() => return Ok(()),
+            Ok(output) => {
+                last_error = Some(format!(
+                    "{program} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
             Err(e) => last_error = Some(e),
         }
     }
@@ -1365,8 +1410,8 @@ pub(crate) fn run_command(program: &str, args: &[String]) -> Result<(), String> 
 }
 
 pub(crate) fn run_imagemagick_output(args: &[String]) -> Option<Vec<u8>> {
-    for program in ["magick", "convert"] {
-        if let Ok(output) = std::process::Command::new(program).args(args).output() {
+    for program in crate::common::imagemagick::PROGRAMS {
+        if let Ok(output) = run_imagemagick_with(program, args) {
             if output.status.success() && !output.stdout.is_empty() {
                 return Some(output.stdout);
             }
@@ -1425,31 +1470,15 @@ pub(crate) async fn generate_face_thumbnail_data(
             let png_data =
                 crate::common::thumbnail::decode_jxr_primary_png(&read_path, None).ok()?;
             image::load_from_memory(&png_data).ok()?
+        } else if ext == "svg" {
+            // Not ImageMagick, which draws SVG through MVG (PA-154).
+            let png_data =
+                crate::common::thumbnail::render_svg_png(&read_path, SVG_UNLIMITED_PREVIEW_EDGE)
+                    .ok()?;
+            image::load_from_memory(&png_data).ok()?
         } else if needs_imagemagick {
-            let input = if matches!(
-                ext.as_str(),
-                "apng"
-                    | "avif"
-                    | "psd"
-                    | "psb"
-                    | "dng"
-                    | "arw"
-                    | "cr2"
-                    | "cr3"
-                    | "nef"
-                    | "j2c"
-                    | "j2k"
-                    | "jp2"
-                    | "jpc"
-                    | "jxl"
-                    | "raf"
-                    | "rw2"
-                    | "orf"
-            ) {
-                format!("{}[0]", path)
-            } else {
-                path.to_string()
-            };
+            // The input names its coder (PA-154).
+            let input = crate::common::imagemagick::input(path, &ext, reads_first_frame(&ext))?;
             let args = vec![input, "-auto-orient".to_string(), "png:-".to_string()];
             let png_data = if let Some(output) = run_imagemagick_output(&args) {
                 output

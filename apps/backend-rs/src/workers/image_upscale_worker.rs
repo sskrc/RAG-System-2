@@ -294,13 +294,14 @@ const UPSCALE_WORK_KIND: &str = "upscale";
 
 /// The fallback decoder, at the media-job gate and with a time limit
 /// (PA-263): the upscale holds no slot of its own, so this ran outside the
-/// gate. Called from a blocking thread.
-fn decode_with_imagemagick(source_path: &Path) -> Option<DynamicImage> {
-    let input = source_path.to_str()?;
-    for program in ["magick", "convert"] {
-        let mut command = std::process::Command::new(program);
-        command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
-        command.args([input, "-auto-orient", "png:-"]);
+/// gate. Called from a blocking thread. The input names its coder from the
+/// file's name, so the file is read as what it says it is or not at all
+/// (PA-154).
+fn decode_with_imagemagick(source_path: &Path, extension: &str) -> Option<DynamicImage> {
+    let input = crate::common::imagemagick::input(source_path.to_str()?, extension, false)?;
+    for program in crate::common::imagemagick::PROGRAMS {
+        let mut command = crate::common::imagemagick::command(program);
+        command.args([input.as_str(), "-auto-orient", "png:-"]);
         let output = crate::common::process::run_media_command_blocking(
             command,
             Duration::from_secs(120),
@@ -316,9 +317,12 @@ fn decode_with_imagemagick(source_path: &Path) -> Option<DynamicImage> {
     None
 }
 
-fn load_input_image(source_path: &Path) -> Result<DynamicImage, String> {
+/// `source_name` is the file's own name: `source_path` is where its bytes
+/// are, which need not say what they are.
+fn load_input_image(source_path: &Path, source_name: &str) -> Result<DynamicImage, String> {
+    let extension = crate::common::media_types::extension_lower(source_name).unwrap_or_default();
     decode_with_image_crate(source_path)
-        .or_else(|| decode_with_imagemagick(source_path))
+        .or_else(|| decode_with_imagemagick(source_path, &extension))
         .ok_or_else(|| format!("Failed to decode source image: {}", source_path.display()))
 }
 
@@ -333,8 +337,12 @@ enum PrepareError {
 /// reads. Blocking — a large image is seconds of CPU and the decoder may
 /// fall back to `magick` — so the job runs it with spawn_blocking; on the
 /// async threads it held a tokio worker for all of that (PA-102).
-fn prepare_upscale_input(source_path: &Path, input_path: &Path) -> Result<Option<GrayImage>, PrepareError> {
-    let source_image = load_input_image(source_path).map_err(PrepareError::Decode)?;
+fn prepare_upscale_input(
+    source_path: &Path,
+    source_name: &str,
+    input_path: &Path,
+) -> Result<Option<GrayImage>, PrepareError> {
+    let source_image = load_input_image(source_path, source_name).map_err(PrepareError::Decode)?;
     let has_alpha = source_image.color().has_alpha();
     let source_rgba = source_image.to_rgba8();
     let alpha_channel = has_alpha.then(|| extract_alpha_channel(&source_rgba));
@@ -707,8 +715,9 @@ impl ImageUpscaleManager {
             .unwrap_or_else(|| crate::common::scratch::work_dir(UPSCALE_WORK_KIND));
         let input_path = job_dir.join("input.png");
         let prepared = {
-            let (source, input) = (params.source_path.clone(), input_path.clone());
-            blocking(move || prepare_upscale_input(&source, &input))
+            let (source, name, input) =
+                (params.source_path.clone(), params.source_name.clone(), input_path.clone());
+            blocking(move || prepare_upscale_input(&source, &name, &input))
                 .await
                 .unwrap_or_else(|error| Err(PrepareError::Write(error)))
         };
@@ -1382,7 +1391,8 @@ pub async fn benchmark_image_upscale(
 
     let alpha_channel = {
         let (source, input) = (source_path.to_path_buf(), input_path.clone());
-        blocking(move || prepare_upscale_input(&source, &input))
+        let name = source_label.clone();
+        blocking(move || prepare_upscale_input(&source, &name, &input))
             .await?
             .map_err(|error| match error {
                 PrepareError::Decode(message) | PrepareError::Write(message) => message,
@@ -1515,7 +1525,7 @@ mod tests {
         image.save(&source).unwrap();
 
         let input = dir.join("input.png");
-        let alpha = match prepare_upscale_input(&source, &input) {
+        let alpha = match prepare_upscale_input(&source, "source.png", &input) {
             Ok(alpha) => alpha,
             Err(PrepareError::Decode(e) | PrepareError::Write(e)) => panic!("{e}"),
         };

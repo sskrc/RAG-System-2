@@ -1795,7 +1795,7 @@ install_base_packages() {
     ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
     nodejs npm \
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
-    ffmpeg exiftool imagemagick heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
+    ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
@@ -1807,7 +1807,8 @@ install_base_packages() {
 # <image href="text:/root/..."> で root だけが読めるファイルの文字がサムネイルに
 # 描き込まれた。コーダは既定で全部切り、呼び手が読む形式と、出力の PNG / WebP だけを
 # 許す。SVG は ImageMagick の中で MVG を通るので、TEXT・MSL・MVG と一緒に切る
-# (SVG のサムネイルは、ImageMagick ではない描き手に移すまで作られない)。
+# (SVG は rsvg-convert が標準入力から描く)。呼び手は入力に形式を明示する
+# (common/imagemagick.rs。その表がここで読める形式に入っていることをテストが見る)。
 write_imagemagick_policy() {
   local dir
   for dir in /etc/ImageMagick-7 /etc/ImageMagick-6; do

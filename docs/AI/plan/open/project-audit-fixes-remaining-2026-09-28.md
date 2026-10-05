@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 3 件 (critical 0 / high 1 / medium 0 / low 2)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 2 件 (critical 0 / high 0 / medium 0 / low 2)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | ✅ 2026-10-05 |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | ✅ 2026-10-05 |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-164・PA-163・PA-168・PA-178・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314・PA-324 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-154・PA-156・PA-297・PA-164・PA-163・PA-168・PA-178・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314・PA-324 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -505,7 +505,7 @@ high:
 
 **順序**: PA-168 は PA-178 より先か同じ PR (ユニットの ExecStart のパスが変わる)。PA-162 と PA-294 は同じコミット。PA-164 を直しても Caddy からバックエンドへのピアは loopback のままなので、Collabora の遮断 (PA-156) は別に要る。
 
-- [ ] **PA-154** (high・M) ImageMagick の policy.xml を硬くする (コーダは既定で none にし、使う形式だけを許す。TEXT / MSL / MVG / EPHEMERAL / URL / @* は none。資源の上限も付ける)。呼び出し側はコーダを明示する (heic: / svg:)。 (2026-10-05: policy.xml は済み。コーダは既定で none、呼び手が読む形式と PNG / WebP だけを許し、TEXT・MSL・MVG・SVG・EPHEMERAL・URL 系は none。SVG は内部で MVG を通るので描けなくなる。残りは Rust の呼び手で形式を明示すること (heic: / psd: / eps: …) と、SVG のサムネイル・プレビューを ImageMagick 以外の描き手に移すこと ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md)))
+- [x] ✅ **PA-154** (high・M) ImageMagick の policy.xml を硬くする (コーダは既定で none にし、使う形式だけを許す。TEXT / MSL / MVG / EPHEMERAL / URL / @* は none。資源の上限も付ける)。呼び出し側はコーダを明示する (heic: / svg:)。 (2026-10-05: policy.xml は済み。コーダは既定で none、呼び手が読む形式と PNG / WebP だけを許し、TEXT・MSL・MVG・SVG・EPHEMERAL・URL 系は none。SVG は内部で MVG を通るので描けなくなる。残りは Rust の呼び手で形式を明示すること (heic: / psd: / eps: …) と、SVG のサムネイル・プレビューを ImageMagick 以外の描き手に移すこと ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))) **→ 2026-10-05**: 呼び手の側も済み (common/imagemagick.rs が拡張子から形式を決めて入力に明示し、表とポリシーの突き合わせをテストが見る。SVG は rsvg-convert が標準入力から描き、librsvg2-bin をセットアップに足した) ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-156** (high・M) Collabora の domain を WOPI のホストだけに絞る。Caddy で /cool/convert-to・extract・adminws・/browser/dist/admin を 403 にし、残る /browser・/cool は forward_auth でアプリのセッションを要求する。 **→ 2026-09-30**: domain をやめ aliasgroup1 に FS_WOPI_CALLBACK_URL の origin だけを書く (今の coolwsd は domain を読まず、最初に来たホストを信頼していた)。convert-to・extract・transform-document-structure・render-search-result・adminws・getMetrics・/browser/dist/admin を Caddy で 403。forward_auth はしない: 共有の閲覧者もログインせずに Collabora で Office を開く (PA-81) ので、WOPI のホストを絞ってトークンの検証に任せた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-297** (low・S) QDRANT_API_KEY を秘密として生成し、compose の qdrant に渡す (PA-156 の内部への到達の対策にもなる)。 **→ 2026-09-30**: そのとおり。キーは段 18 の秘密の手順 (resolve_setup_secrets) で作り、コンテナにも写しを置く。サービス監視の /healthz はキー無しで通ることを確かめた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-164** (medium・M) LXD proxy に proxy_protocol=true を、Caddy に listener_wrappers { proxy_protocol } を足し、実際のクライアント IP を受ける。internal_caller_check の前提を見直す。 **→ 2026-10-05**: そのとおり。ただし Ubuntu 26.04 の caddy (2.6.2) には proxy_protocol の listener wrapper が無いので、Caddy の apt リポジトリ (鍵は主鍵の指紋で確かめる) から入れる。wrapper は 127.0.0.1 からだけヘッダを受け (任意)、LXD のデバイスに proxy_protocol を付けるのはコンテナの Caddyfile が読めるようになってから (SMB は付けない)。internal_caller_check は見直して変更無し ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))

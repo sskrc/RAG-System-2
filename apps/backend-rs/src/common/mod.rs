@@ -13,6 +13,7 @@ pub mod event;
 pub mod exif_orientation;
 pub mod http;
 pub mod hwaccel;
+pub mod imagemagick;
 pub mod image_upscale;
 pub mod inode;
 pub mod logging;

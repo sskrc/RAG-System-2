@@ -4,6 +4,8 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::common::imagemagick;
+
 pub const THUMBNAIL_WEBP_QUALITY: u8 = 60;
 const HEIC_PRIMARY_CACHE_VERSION: &str = "heic-primary-v1";
 
@@ -46,21 +48,12 @@ pub fn thumbnail_negative_marker_is_current(marker: &Path) -> bool {
 /// How long one external decoder may run on one file.
 const DECODER_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// ImageMagick's own resource ceilings, given before the file: past them it
-/// fails rather than growing without bound (PA-159). The time limit is its
-/// own; the runner's is the backstop.
-fn imagemagick_command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
-    command
-}
-
 /// Run an ImageMagick conversion with a time limit: these run inside a
 /// media-job slot, and a wedged one held it forever (PA-159).
 fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
     let mut last_error = None;
-    for program in ["magick", "convert"] {
-        let mut command = imagemagick_command(program);
+    for program in imagemagick::PROGRAMS {
+        let mut command = imagemagick::command(program);
         command.args(args);
         match crate::common::process::run_blocking(command, DECODER_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
@@ -80,8 +73,8 @@ fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
 }
 
 fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
-    for program in ["magick", "convert"] {
-        let mut command = imagemagick_command(program);
+    for program in imagemagick::PROGRAMS {
+        let mut command = imagemagick::command(program);
         command.args(args);
         match crate::common::process::run_blocking_with_input(command, input.to_vec(), DECODER_LIMIT) {
             Ok(output) if output.status.success() && !output.stdout.is_empty() => {
@@ -179,8 +172,9 @@ pub fn write_heic_primary_png(
 
     // ImageMagick also asks libheif for the primary image. Keep it as a
     // compatibility fallback for installations upgraded before the thumbnailer
-    // package is present.
-    let mut args = vec![format!("{source}[0]"), "-auto-orient".to_string()];
+    // package is present. The coder is named: the file only claimed to be
+    // HEIF (PA-154).
+    let mut args = vec![format!("heic:{source}[0]"), "-auto-orient".to_string()];
     if let Some(edge) = max_edge.filter(|edge| *edge > 0) {
         args.push("-thumbnail".to_string());
         args.push(format!("{edge}x{edge}>"));
@@ -200,6 +194,41 @@ pub fn decode_heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec
         .map_err(|error| format!("HEIC temporary PNG could not be read: {error}"));
     let _ = std::fs::remove_file(temp_path);
     result
+}
+
+/// The largest SVG [`render_svg_png`] reads: a drawing, not a data dump.
+const SVG_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// An SVG drawn by `rsvg-convert` into a PNG that fits a `max_edge` square
+/// (PA-154).
+///
+/// Not ImageMagick: it draws SVG through MVG, which the setup's policy turns
+/// off with everything else that reads files by name. The SVG goes in on
+/// stdin, so it has no location: librsvg loads a referenced file only from
+/// beside the SVG's own, and without one, none — an `<image>` or XInclude
+/// naming another file (another user's blob, a file of the host) draws
+/// nothing, while a `data:` image still draws.
+pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
+    let size = std::fs::metadata(path)
+        .map_err(|error| format!("SVG could not be read: {error}"))?
+        .len();
+    if size > SVG_MAX_BYTES {
+        return Err(format!("SVG is too large to draw ({size} bytes)"));
+    }
+    let svg = std::fs::read(path).map_err(|error| format!("SVG could not be read: {error}"))?;
+    let edge = max_edge.max(1).to_string();
+    let mut command = Command::new("rsvg-convert");
+    command.args(["--width", &edge, "--height", &edge, "--keep-aspect-ratio", "--format", "png"]);
+    let output = crate::common::process::run_blocking_with_input(command, svg, DECODER_LIMIT)
+        .map_err(|error| format!("rsvg-convert {error}"))?;
+    if output.status.success() && !output.stdout.is_empty() {
+        Ok(output.stdout)
+    } else {
+        Err(format!(
+            "rsvg-convert failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
 }
 
 pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {

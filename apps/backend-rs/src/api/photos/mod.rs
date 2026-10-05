@@ -955,8 +955,9 @@ mod tests {
 
     #[test]
     fn legacy_image_preview_args_resize_and_quality() {
-        let args = build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 1280);
-        assert_eq!(args.first().map(String::as_str), Some("/input.png"));
+        let args =
+            build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 1280).unwrap();
+        assert_eq!(args.first().map(String::as_str), Some("png:/input.png"));
         assert!(args.iter().any(|arg| arg == "-auto-orient"));
         assert!(args.iter().any(|arg| arg == "-colorspace"));
         assert!(args.iter().any(|arg| arg == "sRGB"));
@@ -967,14 +968,24 @@ mod tests {
 
     #[test]
     fn legacy_image_preview_args_use_first_frame_for_multipage_sources() {
-        let args = build_legacy_image_preview_args("/input.psd", "/output.webp", "psd", 80, 1280);
-        assert_eq!(args.first().map(String::as_str), Some("/input.psd[0]"));
+        let args =
+            build_legacy_image_preview_args("/input.psd", "/output.webp", "psd", 80, 1280).unwrap();
+        assert_eq!(args.first().map(String::as_str), Some("psd:/input.psd[0]"));
         assert!(args.iter().any(|arg| arg == "webp:/output.webp"));
+    }
+
+    /// PA-154: no coder, no ImageMagick — SVG is drawn by rsvg-convert, and
+    /// a name no coder reads is not handed over to be sniffed.
+    #[test]
+    fn legacy_image_preview_args_refuse_a_file_no_coder_reads() {
+        assert!(build_legacy_image_preview_args("/a.svg", "/o.webp", "svg", 80, 1280).is_none());
+        assert!(build_legacy_image_preview_args("/a.txt", "/o.webp", "txt", 80, 1280).is_none());
     }
 
     #[test]
     fn legacy_image_preview_args_allow_disable_resize() {
-        let args = build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 0);
+        let args =
+            build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 0).unwrap();
         assert!(!args.iter().any(|arg| arg == "-resize"));
     }
 

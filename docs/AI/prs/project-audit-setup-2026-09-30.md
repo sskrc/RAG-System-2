@@ -378,3 +378,23 @@ ai-worker.env はセットアップが書くので、dev に効くのは次の d
 - 実行ファイルを、本物と同じ所に書く偽物に置き換えてユニットを起動した: rag-whisper・rag-yomitoku・rag-index-worker・rag-llama-embedding は rag-ai で動き (rag-backend は root のまま)、HOME は /var/lib/rag-ai。tmp/whisper・tmp/index・/run/rag-system/native-backends/whisper・HOME の .cache・logs/native/whisper-cpp のログに書け、/etc/rag-system/backend.env (0600) と /root は読めない。
 - 別の使い捨てのコンテナで、GPU デバイスを `id=nvidia.com/gpu=all mode=0666` (dev と同じ CDI の指定) と、id 無しの両方で足し、/dev/dri の card1・renderD128 が 0666 になることを見た。
 - 本物のモデルでの推論・GPU での推論は通していない (次の dev のセットアップで確かめる)。
+
+## PA-154 (high) の残り: 呼び手が ImageMagick に形式を明示し、SVG は rsvg-convert で描く
+
+ポリシー (上の節) は形式を絞ったが、許した形式の間では ImageMagick が今も中身で形式を選んでいた。サムネイルの「image クレートで読めなかった画像」の受け皿は拡張子を見ずに素のパスを渡していたので、中身が PostScript の `.jpg` は Ghostscript に渡った (下の確認で再現)。SVG はポリシーで描けなくなっていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| ImageMagick への入口を 1 つにした: 拡張子から形式 (コーダ) を決め、入力を `jpeg:/path`・`psd:/path[0]` の形で渡す。形式の無い拡張子は ImageMagick に渡さない。資源の上限 (`-limit`) もここ。表の形式がセットアップのポリシーで読めること (と最後の none に入っていないこと) と、サムネイルが ImageMagick に回す拡張子に形式があること (SVG と KTX を除く) をテストが async-setup.sh を読んで確かめる | `common/imagemagick.rs` (新規) |
+| 呼び手 5 か所をそこへ寄せた: ファイルのサムネイル (ImageMagick の枝と、image クレートで読めなかった画像の受け皿)・HEIC の予備の経路 (`heic:`)・写真のプレビュー・顔の切り抜き・高解像度化の入力 (元のファイル名の拡張子)。写真のプレビューの ImageMagick は時間の上限が無かったので、上限 (300 秒) と資源の上限を付けた | `api/files.rs`、`common/thumbnail.rs`、`api/photos/preview.rs`、`workers/image_upscale_worker.rs` |
+| SVG は `rsvg-convert` で描く (サムネイル 512、写真のプレビューは設定の長辺、無制限なら 2048)。SVG は標準入力から渡すので場所を持たず、librsvg は隣のファイルを読まない (`<image>` や XInclude で他の利用者の blob やホストのファイルを指しても何も描かない。`data:` の画像は描く)。64 MiB を超える SVG は描かない | `common/thumbnail.rs` (`render_svg_png`) |
+| セットアップの基本パッケージに `librsvg2-bin` を足した | `async-setup.sh` |
+
+### 確認
+
+- `cargo test --lib` (足したもの: 形式の決め方 / 表とセットアップのポリシーの突き合わせ / 形式の無い拡張子はプレビューの引数を作らない。既存のプレビューの引数のテストは `png:` `psd:…[0]` に直した)。全体 756 件が通り、clippy 0 件。
+- 捨てる ubuntu 26.04 のコンテナ (imagemagick 7.1.2-18・librsvg2-bin 2.61.3・ghostscript、async-setup.sh のポリシー) で、コードが組む引数のとおりに回した (コンテナは消した):
+  - 中身が PostScript の `.jpg`: 素のパス (前の受け皿) では Ghostscript が走り、`jpeg:` を付けると JPEG の読み手が断る。
+  - 中身が SVG の `.heic` は `heic:…[0]` で断られる。JPEG・PSD の 1 枚目・APNG (`png:`)・TIFF は通る。
+  - 隣のファイル (`secret.png`) と `/root/secret.txt` を `<image>`・XInclude で指す SVG: パスで渡すと隣の画像が描き込まれ、標準入力から渡すと白い背景だけ (漏れない)。`data:` の画像を持つふつうの SVG は描ける。
+- dev には rsvg-convert がまだ無い (次の dev のセットアップで入る)。それまで dev の SVG のサムネイルは作られない。
