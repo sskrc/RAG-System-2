@@ -412,6 +412,8 @@
         "score": "楽譜",
         "renderingEngine": "レンダリングエンジン",
         "htmlPreview": "HTML プレビュー",
+        "htmlScriptsStopped": "このページのスクリプトは止めています。表示しているファイルをプレビューの外へ送れるためです。",
+        "htmlRunScripts": "スクリプトを実行",
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
         "textTruncated": "ファイルが大きいため、先頭 {{loaded}} だけを表示しています (全 {{total}})。この表示では編集できません。",
@@ -2315,7 +2317,8 @@
             "openInExplorer": "エクスプローラーで開く"
         },
         "errors": {
-            "failedToConnect": "エラー: AI サービスへの接続に失敗しました。"
+            "failedToConnect": "エラー: AI サービスへの接続に失敗しました。",
+            "turnInProgress": "この会話はまだ前の返答を書いています。終わってからもう一度送信してください。"
         },
         "toolTrace": {
             "sourceFile": "元ファイル",

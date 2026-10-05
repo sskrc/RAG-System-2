@@ -412,6 +412,8 @@
         "score": "Score",
         "renderingEngine": "Rendering Engine",
         "htmlPreview": "HTML Preview",
+        "htmlScriptsStopped": "Scripts in this page are not run: they could send the files it shows out of the preview.",
+        "htmlRunScripts": "Run scripts",
         "tsxPreview": "TSX Preview",
         "invalidDataStructure": "Invalid data structure",
         "textTruncated": "The file is large; only the first {{loaded}} of {{total}} is shown, read-only.",
@@ -2315,7 +2317,8 @@
             "openInExplorer": "Open in Explorer"
         },
         "errors": {
-            "failedToConnect": "Error: Failed to connect to AI service."
+            "failedToConnect": "Error: Failed to connect to AI service.",
+            "turnInProgress": "This conversation is still writing its previous answer. Send again once it has finished."
         },
         "toolTrace": {
             "sourceFile": "Source file",

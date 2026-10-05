@@ -723,6 +723,35 @@
   height: 100%;
 }
 
+/** An HTML preview: the page, and above it the note that its scripts wait
+ *  for the reader (PA-315). Chrome, not paper. */
+.vw-html-preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.vw-html-preview > .vw-paper-frame--fill {
+  flex: 1;
+  min-height: 0;
+}
+
+.vw-html-preview__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.vw-html-preview__notice > span {
+  flex: 1;
+  min-width: 0;
+}
+
 /** A document re-rendering: a wash over its page, not a scrim over the app. */
 .vw-paper-dim {
   background: var(--paper-scrim);

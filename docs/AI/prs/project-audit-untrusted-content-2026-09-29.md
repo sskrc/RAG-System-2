@@ -50,3 +50,18 @@
 
 - `cargo test --lib` 742 件 (足したもの 1 件: スクリプトの 3 つの型と `.mjs` の型が text/plain になり、ほかの型はそのまま、`nosniff` が付く)。clippy 0 件。
 - vitest `inlineHtmlAssets.test.ts` 21 件 (足したもの 1 件: text/plain で返った `app.mjs` が `data:text/javascript` で埋まり、画像はそのまま)。eslint・tsc 0 件。
+
+## PA-315 (low): 閲覧者が自分で置いた HTML は、閲覧者のファイルを埋め込んだうえでスクリプトで外へ出せる
+
+HTML のプレビューは、文書の参照するファイルを `data:` URL にして srcDoc に埋め込む。閲覧者が自分で置いた HTML (他人から受け取ったものをアップロードした場合など) なら、作者 = 閲覧者なので PA-38 の「作者からも見えるものだけ」は効かず、`../` の参照で閲覧者のファイルが埋まる。srcDoc の CSP はネットワークを閉じるが、フレーム自身の移動 (`location`・`meta refresh`) やクリックさせたポップアップの URL にファイルの中身を載せて外へ出すことは止められなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 計画の 2 つの案のうち「スクリプトを既定で止める」。文書にスクリプト (`<script>`・`on…=`・`javascript:`) があれば、プレビューのフレームは `allow-scripts` 無しの sandbox で描き、上に「このページのスクリプトは止めています」と「スクリプトを実行」を出す。押したときだけ、そのファイルの間 `allow-scripts` で描き直す (sandbox はフレームを作り直さないと変わらないので key を替える)。スクリプトが無ければページは埋め込んだものを読めず、外へ出せない | `Viewers/Code/TextEditor.tsx`、`viewers.css`、`locales/{ja,en}/translation.json` |
+
+もう 1 つの案 (`..` で基準のフォルダの外に出る参照を埋め込まない) は、スクリプトが動く間の同じフォルダのファイルを守れないので採らなかった。
+
+### 確認
+
+- 実画面 (dev の Vite のフロントを headless Chrome で開き、`/api/*` は全部 CDP で模擬。GET 以外は送らない): スクリプトと画像の参照を持つ `page.html` をプレートで開くと、フレームの sandbox は `allow-popups` だけで、注意と「スクリプトを実行」が出て、参照は埋め込まれている。押すと sandbox は `allow-scripts allow-popups` になり、注意は消える。
+- eslint・tsc 0 件、vitest の見た目の約束 (`src/theme`・`src/styles`) 134 件。

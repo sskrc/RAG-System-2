@@ -59,6 +59,9 @@ const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
     reader.readAsDataURL(blob);
 });
 
+/** A `<script>`, an `on…=` handler or a `javascript:` URL: what would run. */
+const HTML_SCRIPT_PATTERN = /<script\b|\son[a-z]+\s*=|javascript:/i;
+
 /**
  * Fetched out here, with the app's session, because the frame has none. A body
  * over `maxBytes` is refused from its headers rather than downloaded (PA-189).
@@ -294,6 +297,15 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
         [isHtml, inlinedHtml, value]
     );
+    // A document's scripts run only once the reader asks, per file. The
+    // preview embeds the files it names, the reader's own included, and a
+    // script can carry them out of the frame by navigating it or through a
+    // popup - which the CSP in the srcDoc does not stop (PA-315). Without
+    // scripts a page cannot read what it embeds.
+    const htmlHasScripts = useMemo(() => isHtml && HTML_SCRIPT_PATTERN.test(value), [isHtml, value]);
+    const scriptsKey = fileUuid ?? filename;
+    const [scriptsAllowedFor, setScriptsAllowedFor] = useState<string | null>(null);
+    const htmlScriptsRun = htmlHasScripts && scriptsAllowedFor === scriptsKey;
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
 
@@ -726,23 +738,41 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     };
 
     const previewNode = isHtml ? (
-        <iframe
-            title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
-            // Preview untrusted HTML in an opaque-origin sandbox: scripts may run
-            // for fidelity, but without `allow-same-origin` they cannot touch the
-            // app's cookies/localStorage or make authenticated same-origin requests.
-            // The srcDoc also carries a CSP that shuts the network, because the
-            // embedded files are the reader's (htmlPreviewSrcDoc.ts, PA-38).
-            sandbox="allow-scripts allow-popups"
-            srcDoc={htmlSrcDoc}
-            // The document in here draws its own page, so the frame around it
-            // is PAPER: pinned to the light theme rather than following the
-            // chrome. `data-theme` is matched at any depth, including on the
-            // element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
-            // resolves white whichever theme the app is in.
-            className="vw-paper-frame vw-paper-frame--fill"
-            data-theme="light"
-        />
+        <div className="vw-html-preview">
+            {htmlHasScripts && !htmlScriptsRun && (
+                <div className="vw-html-preview__notice" role="status">
+                    <span>
+                        {t('preview.htmlScriptsStopped', {
+                            defaultValue:
+                                'Scripts in this page are not run: they could send the files it shows out of the preview.',
+                        })}
+                    </span>
+                    <button type="button" className="ui-secondary-action" onClick={() => setScriptsAllowedFor(scriptsKey)}>
+                        {t('preview.htmlRunScripts', { defaultValue: 'Run scripts' })}
+                    </button>
+                </div>
+            )}
+            <iframe
+                // A new sandbox takes effect on a new frame.
+                key={htmlScriptsRun ? 'scripts' : 'static'}
+                title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+                // Preview untrusted HTML in an opaque-origin sandbox: without
+                // `allow-same-origin` its scripts (when the reader runs them)
+                // cannot touch the app's cookies/localStorage or make
+                // authenticated same-origin requests. The srcDoc also carries a
+                // CSP that shuts the network, because the embedded files are
+                // the reader's (htmlPreviewSrcDoc.ts, PA-38).
+                sandbox={htmlScriptsRun ? 'allow-scripts allow-popups' : 'allow-popups'}
+                srcDoc={htmlSrcDoc}
+                // The document in here draws its own page, so the frame around it
+                // is PAPER: pinned to the light theme rather than following the
+                // chrome. `data-theme` is matched at any depth, including on the
+                // element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
+                // resolves white whichever theme the app is in.
+                className="vw-paper-frame vw-paper-frame--fill"
+                data-theme="light"
+            />
+        </div>
     ) : isMarkdown ? (
         // A rendered markdown document is a page we lay out ourselves, which
         // is the other half of PAPER: instead of a second hand-written light
