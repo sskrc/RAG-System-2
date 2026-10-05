@@ -1,7 +1,7 @@
 import type { Inode } from '../../types';
 import { api, apiClient } from '../../lib/api';
 import { isImageFile, isVideoFile } from '../../utils/fileUtils';
-import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus } from './chatTypes';
+import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
@@ -21,6 +21,35 @@ export const mergeSources = (existing: SourceItem[] = [], incoming: SourceItem[]
         merged.push(source);
     });
     return merged;
+};
+
+/**
+ * Update the approval card of `operationId`, and the message that holds it.
+ *
+ * Found by the operation's id, not by position: an operation answers seconds
+ * or minutes after the click (a download returns when it is done), and the
+ * thread on screen by then may be another conversation, whose card at the
+ * same position belonged to something else (PA-195). Only the top-level
+ * cards carry the buttons; a sub-agent's nested card is settled through its
+ * parent's. Returns `messages` itself when no card matches.
+ */
+export const updateOperationCard = (
+    messages: Message[],
+    operationId: string,
+    updateTrace: (trace: ToolTraceItem) => ToolTraceItem,
+    updateMessage: (message: Message) => Message = (message) => message,
+): Message[] => {
+    if (!operationId) return messages;
+    const holds = (trace: ToolTraceItem) => trace.pending_operation?.operation_id === operationId;
+    const index = messages.findIndex((message) => (message.toolTrace || []).some(holds));
+    if (index < 0) return messages;
+    const next = [...messages];
+    const target = messages[index];
+    next[index] = updateMessage({
+        ...target,
+        toolTrace: (target.toolTrace || []).map((trace) => (holds(trace) ? updateTrace(trace) : trace)),
+    });
+    return next;
 };
 
 /**

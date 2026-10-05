@@ -81,8 +81,11 @@ import {
     resolvePresentedFileInode,
     takeBackDraft,
     todoItemsFromPayload,
+    updateOperationCard,
 } from './chatMessages';
 import type { StreamedAnswer } from './chatMessages';
+import { createTurnController } from './turnController';
+import type { ChatTurn, ViewStamp } from './turnController';
 
 /** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
 interface ChatModelOption {
@@ -301,16 +304,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const noticeTimerRef = useRef<number | null>(null);
     const registeredAiJobIdsRef = useRef<Set<string>>(new Set());
     const attachmentsRef = useRef<ChatAttachment[]>([]);
-    const abortControllerRef = useRef<AbortController | null>(null);
-    // Reading a turn this tab joined rather than sent (followRunningTurn).
-    const followAbortRef = useRef<AbortController | null>(null);
     const messagesRef = useRef<Message[]>([]);
-    // Which conversation this mount is showing, and the request that
-    // loaded it: two mounts (the tab and the preview panel) can be
-    // switching sessions at once, and only the newest load may set state.
-    const sessionLoadSeqRef = useRef(0);
-    const activeSessionIdRef = useRef<string | null>(null);
-    const editAbortPendingRef = useRef(false);
+    // Which conversation this mount is showing, and the turn it reads (one
+    // it sent, or one it joined). Each mount — the tab and the preview
+    // panel — has its own; anything that awaits checks its stamp before it
+    // draws (PA-195).
+    const [turns] = useState(createTurnController);
     const previewRequestSeqRef = useRef(0);
     const previewHistoryActiveRef = useRef(false);
     const stoppedTextRef = useRef(t('chat.stopped'));
@@ -437,15 +436,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
      * bubble is drawn by the same code the sending tab uses
      * (ai-chat-multi-session-remaining-2026-09-28.md).
      */
-    const followRunningTurn = async (sessionId: string, requestId: number) => {
-        const isCurrent = () =>
-            sessionLoadSeqRef.current === requestId && activeSessionIdRef.current === sessionId;
-        const controller = new AbortController();
-        followAbortRef.current = controller;
+    const followRunningTurn = async (stamp: ViewStamp) => {
+        const sessionId = stamp.sessionId;
+        if (!sessionId || !turns.isShowing(stamp) || turns.current()) return;
+        const turn = turns.begin(sessionId, { joined: true });
         const reload = async () => {
             try {
                 const detail = await fetchChatSession(sessionId);
-                if (isCurrent()) restoreConversation(detail);
+                if (turns.isShowing(stamp)) restoreConversation(detail);
             } catch {
                 // The next open of the conversation reads it again.
             }
@@ -454,14 +452,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         try {
             response = await apiFetch(api.chatSessionStream(sessionId), {
                 headers: { Accept: 'text/event-stream' },
-                signal: controller.signal,
+                signal: turn.controller.signal,
             });
         } catch {
+            turns.finish(turn);
             return;
         }
-        if (!isCurrent() || controller.signal.aborted) return;
+        if (!turns.isLive(turn)) return;
         if (response.status === 204) {
             // It ended between the two requests: the stored rows are the answer.
+            turns.finish(turn);
             await reload();
             return;
         }
@@ -476,24 +476,22 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             presentedFiles: [],
             isStreaming: true,
         }));
-        const answerRef: { current: StreamedAnswer } = { current: { content: '', draft: null } };
         let finished = false;
         try {
             finished = await readChatEvents(response.body, (event) => {
-                if (isCurrent()) applyStreamPayload(event, answerRef);
+                if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
             });
         } catch {
-            // Aborted: the reader switched away or pressed stop.
+            // Left: the reader switched away, pressed stop or closed the chat.
         } finally {
-            if (followAbortRef.current === controller) followAbortRef.current = null;
-            if (isCurrent()) {
+            if (turns.finish(turn)) {
                 setLoading(false);
                 updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
             }
         }
         // Cut off before the end (too far behind, or the connection dropped):
         // what is stored is more complete than what was drawn.
-        if (!finished && !controller.signal.aborted && isCurrent()) await reload();
+        if (!finished && !turn.controller.signal.aborted && turns.isShowing(stamp)) await reload();
     };
 
     // Load whichever conversation is open. The thread is a view of the
@@ -501,36 +499,31 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // (ai-chat-session-storage-2026-09-23.md).
     useEffect(() => {
         const sessionId = sessions.activeId;
-        activeSessionIdRef.current = sessionId;
-        const requestId = sessionLoadSeqRef.current + 1;
-        sessionLoadSeqRef.current = requestId;
+        // Already on screen: this effect running again, or the conversation
+        // handleSend created for the message it is sending.
+        if (turns.view().sessionId === sessionId) return;
+        // Leaving a conversation stops reading the turn in it; the turn
+        // itself runs on, and coming back joins it again.
+        const stamp = turns.show(sessionId);
         if (!sessionId) {
             setMessages([]);
             setContextUsage(null);
             return;
         }
-        let cancelled = false;
-        // Leaving a conversation stops reading the turn joined in it; the
-        // turn itself runs on.
-        followAbortRef.current?.abort();
-        followAbortRef.current = null;
         const load = async () => {
             try {
                 const detail = await fetchChatSession(sessionId);
-                if (cancelled || sessionLoadSeqRef.current !== requestId) return;
+                if (!turns.isShowing(stamp)) return;
                 restoreConversation(detail);
-                if (hasRunningTurn(detail)) void followRunningTurn(sessionId, requestId);
+                if (hasRunningTurn(detail)) void followRunningTurn(stamp);
             } catch (error) {
-                if (cancelled || sessionLoadSeqRef.current !== requestId) return;
+                if (!turns.isShowing(stamp)) return;
                 console.warn('Failed to load the conversation:', error);
                 setMessages([]);
                 showComposerNotice(t('chat.sessions.loadFailed'));
             }
         };
         void load();
-        return () => {
-            cancelled = true;
-        };
         // `showComposerNotice` and `t` are stable enough for a load keyed on
         // the session id; re-running this on every render would refetch the
         // thread mid-turn.
@@ -546,8 +539,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const uploads = mediaUploadsRef.current;
         const polls = uploadPollsRef.current;
         return () => {
-            abortControllerRef.current?.abort();
-            followAbortRef.current?.abort();
+            // Only the reading stops: the turn answers on the server, and
+            // opening the chat again joins it (chat-turn-stop-2026-09-30.md).
+            turns.leave();
             attachmentsRef.current.forEach((attachment) => {
                 if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
             });
@@ -555,7 +549,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             uploads.forEach((controller) => controller.abort());
             polls.forEach((timer) => window.clearTimeout(timer));
         };
-    }, []);
+    }, [turns]);
 
     const showAttachmentNotice = useCallback((message: string) => {
         setAttachmentNotice(message);
@@ -1104,16 +1098,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         };
     }, []);
 
-    const updateToolTraceAt = (messageIndex: number, traceIndex: number, updater: (trace: ToolTraceItem) => ToolTraceItem) => {
-        setMessages((prev) => prev.map((message, index) => {
-            if (index !== messageIndex || !message.toolTrace) return message;
-            return {
-                ...message,
-                toolTrace: message.toolTrace.map((trace, itemIndex) => (
-                    itemIndex === traceIndex ? updater(trace) : trace
-                )),
-            };
-        }));
+    /**
+     * Settle the approval card of `operationId` (and the message holding it),
+     * but only while the screen still shows the conversation it was clicked
+     * in (PA-195).
+     */
+    const updateOperationCardIn = (
+        origin: ViewStamp,
+        operationId: string,
+        updateTrace: (trace: ToolTraceItem) => ToolTraceItem,
+        updateMessage?: (message: Message) => Message,
+    ) => {
+        if (!turns.isShowing(origin)) return;
+        setMessages((prev) => updateOperationCard(prev, operationId, updateTrace, updateMessage));
     };
 
     const truncateInlineText = (value: unknown, maxLength: number) => {
@@ -1171,25 +1168,70 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         return lines.join('\n');
     };
 
-    const rejectPendingOperation = (messageIndex: number, traceIndex: number, operation?: Record<string, any>) => {
-        updateToolTraceAt(messageIndex, traceIndex, (trace) => ({
-            ...trace,
-            operation_status: 'rejected',
-        }));
-        if (operation) {
-            const followUpText = buildOperationFollowUpText(operation, 'rejected');
-            void handleSend({
+    /** Where an approval was clicked: the view, and the model that conversation answers with. */
+    type OperationOrigin = ViewStamp & { modelId: string | null };
+    const operationOrigin = (): OperationOrigin => ({ ...turns.view(), modelId: chatModelIdRef.current || null });
+
+    /**
+     * Tell the model how an approval went, in the conversation the card was
+     * in. A turn of this mount still answering there holds the
+     * conversation, so the follow-up waits for it instead of colliding with
+     * it (409). When the screen has moved on by then, the follow-up is sent
+     * without being drawn: the server keeps it, and the conversation shows
+     * it when opened again (PA-195).
+     */
+    const sendOperationFollowUp = async (origin: OperationOrigin, systemFollowUp: string) => {
+        const sessionId = origin.sessionId;
+        if (!sessionId) return;
+        for (let running = turns.current(); running?.sessionId === sessionId; running = turns.current()) {
+            await running.ended;
+        }
+        if (turns.isShowing(origin)) {
+            await handleSend({
                 attachments: [],
                 requestText: buildOperationResumeRequestText(),
                 clearComposer: false,
                 suppressUserBubble: true,
-                systemFollowUp: followUpText,
+                systemFollowUp,
+                origin,
             });
+            return;
+        }
+        try {
+            const response = await apiFetch(api.fs('ai/chat'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+                body: chatRequestBody({
+                    text: buildOperationResumeRequestText(),
+                    attachments: [],
+                    sessionId,
+                    systemFollowUp,
+                    hidden: true,
+                    modelId: origin.modelId,
+                }),
+            });
+            // Read to the end: a turn whose reader leaves is stored as stopped.
+            await readChatEvents(response.body, () => undefined);
+        } catch (error) {
+            console.warn('Failed to send the outcome of an operation:', error);
         }
     };
 
-    const executePendingOperation = async (messageIndex: number, traceIndex: number, operation: Record<string, any>) => {
-        updateToolTraceAt(messageIndex, traceIndex, (trace) => ({
+    const rejectPendingOperation = (operation: Record<string, any>) => {
+        const origin = operationOrigin();
+        updateOperationCardIn(origin, String(operation.operation_id || ''), (trace) => ({
+            ...trace,
+            operation_status: 'rejected',
+        }));
+        void sendOperationFollowUp(origin, buildOperationFollowUpText(operation, 'rejected'));
+    };
+
+    const executePendingOperation = async (operation: Record<string, any>) => {
+        // The click's view and card: the answer may come back minutes later,
+        // with another conversation on screen (PA-195).
+        const origin = operationOrigin();
+        const operationId = String(operation.operation_id || '');
+        updateOperationCardIn(origin, operationId, (trace) => ({
             ...trace,
             operation_status: 'executing',
             operation_error: undefined,
@@ -1215,6 +1257,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 : typeof operationResult.uploaded_count === 'number'
                     ? operationResult.uploaded_count
                     : (resultUploaded.length > 0 ? resultUploaded.length : undefined);
+            // The transfer widget is the whole app's, not the conversation's:
+            // the jobs are tracked whichever thread is on screen.
             if (resultJobs.length > 0) {
                 registerFfmpegJobs(resultJobs);
             }
@@ -1227,79 +1271,61 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 registerAiImageUpscaleJobs(resultImageUpscaleJobs);
             }
             const firstImageUpscaleJob = resultImageUpscaleJobs[0] as Record<string, any> | undefined;
-            updateToolTraceAt(messageIndex, traceIndex, (trace) => ({
-                ...trace,
-                ...(firstImageUpscaleJob ? {
-                    job_id: String(firstImageUpscaleJob.job_id || firstImageUpscaleJob.id || '') || trace.job_id,
-                    model_id: firstImageUpscaleJob.model_id || trace.model_id,
-                    scale: typeof firstImageUpscaleJob.scale === 'number' ? firstImageUpscaleJob.scale : trace.scale,
-                    output_filename: firstImageUpscaleJob.output_filename || trace.output_filename,
-                    save_to_storage: typeof firstImageUpscaleJob.save_to_storage === 'boolean'
-                        ? firstImageUpscaleJob.save_to_storage
-                        : trace.save_to_storage,
-                    status_url: firstImageUpscaleJob.status_url || trace.status_url,
-                    download_url: firstImageUpscaleJob.download_url || trace.download_url,
-                } : {}),
-                operation_status: 'executed',
-                operation_result: operationResult,
-                operation_summary: typeof result.context === 'string' ? result.context : undefined,
-                pending_operation: undefined,
-                jobs: resultJobs.length > 0 ? resultJobs : trace.jobs,
-                uploaded: resultUploaded.length > 0 ? resultUploaded : trace.uploaded,
-                uploaded_count: uploadedCount,
-            }));
-            if (resultUploaded.length > 0) {
-                const uploadedPresentedFiles = presentedFilesFromUploaded(resultUploaded);
-                if (uploadedPresentedFiles.length > 0) {
-                    setMessages((prev) => prev.map((message, index) => (
-                        index === messageIndex
-                            ? { ...message, presentedFiles: mergePresentedFiles(message.presentedFiles, uploadedPresentedFiles) }
-                            : message
-                    )));
-                }
-            }
-            if (Array.isArray(result.sources) && result.sources.length > 0) {
-                setMessages((prev) => prev.map((message, index) => (
-                    index === messageIndex
-                        ? { ...message, sources: mergeSources(message.sources, result.sources) }
-                        : message
-                )));
-            }
-            const followUpText = buildOperationFollowUpText(
+            const uploadedPresentedFiles = presentedFilesFromUploaded(resultUploaded);
+            const resultSources = Array.isArray(result.sources) ? result.sources : [];
+            updateOperationCardIn(
+                origin,
+                operationId,
+                (trace) => ({
+                    ...trace,
+                    ...(firstImageUpscaleJob ? {
+                        job_id: String(firstImageUpscaleJob.job_id || firstImageUpscaleJob.id || '') || trace.job_id,
+                        model_id: firstImageUpscaleJob.model_id || trace.model_id,
+                        scale: typeof firstImageUpscaleJob.scale === 'number' ? firstImageUpscaleJob.scale : trace.scale,
+                        output_filename: firstImageUpscaleJob.output_filename || trace.output_filename,
+                        save_to_storage: typeof firstImageUpscaleJob.save_to_storage === 'boolean'
+                            ? firstImageUpscaleJob.save_to_storage
+                            : trace.save_to_storage,
+                        status_url: firstImageUpscaleJob.status_url || trace.status_url,
+                        download_url: firstImageUpscaleJob.download_url || trace.download_url,
+                    } : {}),
+                    operation_status: 'executed',
+                    operation_result: operationResult,
+                    operation_summary: typeof result.context === 'string' ? result.context : undefined,
+                    pending_operation: undefined,
+                    jobs: resultJobs.length > 0 ? resultJobs : trace.jobs,
+                    uploaded: resultUploaded.length > 0 ? resultUploaded : trace.uploaded,
+                    uploaded_count: uploadedCount,
+                }),
+                (message) => ({
+                    ...message,
+                    presentedFiles: uploadedPresentedFiles.length > 0
+                        ? mergePresentedFiles(message.presentedFiles, uploadedPresentedFiles)
+                        : message.presentedFiles,
+                    sources: resultSources.length > 0 ? mergeSources(message.sources, resultSources) : message.sources,
+                }),
+            );
+            void sendOperationFollowUp(origin, buildOperationFollowUpText(
                 operation,
                 'approved',
                 typeof result.context === 'string' ? result.context : '',
-            );
-            void handleSend({
-                attachments: [],
-                requestText: buildOperationResumeRequestText(),
-                clearComposer: false,
-                suppressUserBubble: true,
-                systemFollowUp: followUpText,
-            });
+            ));
         } catch (err) {
             const detail = isApiError(err)
                 ? err.message
                 : err instanceof Error
                     ? err.message
                     : String(err);
-            updateToolTraceAt(messageIndex, traceIndex, (trace) => ({
+            updateOperationCardIn(origin, operationId, (trace) => ({
                 ...trace,
                 operation_status: 'error',
                 operation_error: typeof detail === 'string' ? detail : JSON.stringify(detail),
             }));
-            const followUpText = buildOperationFollowUpText(
+            void sendOperationFollowUp(origin, buildOperationFollowUpText(
                 operation,
                 'error',
                 typeof detail === 'string' ? detail : JSON.stringify(detail),
-            );
-            void handleSend({
-                attachments: [],
-                requestText: buildOperationResumeRequestText(),
-                clearComposer: false,
-                suppressUserBubble: true,
-                systemFollowUp: followUpText,
-            });
+            ));
         }
     };
 
@@ -1575,12 +1601,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     };
 
     const handleStopGeneration = () => {
-        if (editAbortPendingRef.current) return;
-        abortControllerRef.current?.abort();
-        abortControllerRef.current = null;
         // A joined turn is only left, not stopped: it answers on the server.
-        followAbortRef.current?.abort();
-        followAbortRef.current = null;
+        if (!turns.leave()) return;
         setLoading(false);
         updateLastAssistantMessage((message) => ({
             ...message,
@@ -1595,9 +1617,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     /** Everything this mount holds about the conversation it is leaving. */
     const resetConversationView = () => {
-        editAbortPendingRef.current = false;
-        abortControllerRef.current?.abort();
-        abortControllerRef.current = null;
+        // Nothing still in flight for the conversation being left may draw
+        // into the next one (PA-195).
+        turns.show(null);
         registeredAiJobIdsRef.current.clear();
 
         if (noticeTimerRef.current) {
@@ -1656,12 +1678,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     const handleEditMessage = (messageIndex: number, message: Message) => {
         if (message.role !== 'user') return;
+        const view = turns.view();
 
-        if (loading) {
-            editAbortPendingRef.current = true;
-            abortControllerRef.current?.abort();
-            abortControllerRef.current = null;
-        }
+        if (turns.leave()) setLoading(false);
 
         clearAttachments();
         // An attachment that came back with the conversation has a URL but no
@@ -1680,14 +1699,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return dataUrl ? restoreAttachmentForEditing({ ...attachment, dataUrl }) : null;
         })).then((restored) => {
             const usable = restored.filter((item): item is ChatAttachment => Boolean(item));
-            if (usable.length > 0) setAttachments(usable);
+            if (usable.length > 0 && turns.isShowing(view)) setAttachments(usable);
         });
 
         setMessages((prev) => prev.slice(0, messageIndex));
         // The conversation lives on the server: editing a message drops it
         // and everything after it there as well, or the next turn would be
         // answered against a history the user has already walked back.
-        const sessionId = activeSessionIdRef.current;
+        const sessionId = view.sessionId;
         if (sessionId && typeof message.seq === 'number') {
             void truncateChatSession(sessionId, message.seq).catch((error) => {
                 console.warn('Failed to truncate the conversation:', error);
@@ -1709,6 +1728,30 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         });
     };
 
+    /** The body of `POST /ai/chat`. */
+    const chatRequestBody = (fields: {
+        text: string;
+        image?: string | null;
+        attachments: ChatAttachmentPayload[];
+        sessionId: string;
+        systemFollowUp?: string;
+        hidden: boolean;
+        selectedFileUuid?: string;
+        modelId?: string | null;
+    }) => JSON.stringify({
+        text: fields.text,
+        image: fields.image ?? null,
+        attachments: fields.attachments,
+        session_id: fields.sessionId,
+        system_followup: fields.systemFollowUp || null,
+        hidden_user_message: fields.hidden,
+        selected_file_uuid: fields.selectedFileUuid,
+        language: i18n.language,
+        model_id: fields.modelId !== undefined ? fields.modelId : chatModelIdRef.current || null,
+        permission_mode: permissionModeRef.current,
+        auto_approve_kinds: Array.from(autoApproveKindsRef.current),
+    });
+
     const handleSend = async (options?: {
         content?: string;
         attachments?: ChatAttachment[];
@@ -1720,11 +1763,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
          * stores it as a hidden `system` message and carries on from there.
          */
         systemFollowUp?: string;
+        /**
+         * The view a follow-up belongs to. It is sent only while that view
+         * is still on screen; the conversation is never taken from a
+         * closure (PA-195).
+         */
+        origin?: ViewStamp;
     }) => {
-        if (loading) {
-            if (!options && !editAbortPendingRef.current) {
-                handleStopGeneration();
-            }
+        // A ref, not `loading`: a follow-up runs from the closure of the
+        // click that started it.
+        if (turns.current()) {
+            if (!options) handleStopGeneration();
             return;
         }
 
@@ -1738,14 +1787,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
         // Every turn belongs to a conversation; without one the server would
         // answer with no memory of the last message.
-        const sessionId = sessions.activeId
-            || activeSessionIdRef.current
-            || (await sessions.startNew(chatModelIdRef.current || null));
-        if (!sessionId) {
-            showComposerNotice(t('chat.sessions.loadFailed'));
-            return;
+        let view = options?.origin ?? turns.view();
+        if (!turns.isShowing(view)) return;
+        if (!view.sessionId) {
+            const created = await sessions.startNew(chatModelIdRef.current || null);
+            if (!created || !turns.isShowing(view)) {
+                if (!created) showComposerNotice(t('chat.sessions.loadFailed'));
+                return;
+            }
+            // The screen moves to the conversation just made, said out loud
+            // here: the load effect then finds it shown and keeps the bubbles.
+            view = turns.show(created);
         }
-        activeSessionIdRef.current = sessionId;
+        const sessionId = view.sessionId as string;
 
         const currentImage = currentAttachments.find((attachment) => attachment.kind === 'image')?.dataUrl || null;
         const attachmentPayloads = buildAttachmentPayloads(currentAttachments);
@@ -1791,50 +1845,47 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             const initialAssistantMsg: Message = { role: 'assistant', content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
             setMessages(prev => [...prev, userMsg, initialAssistantMsg]);
         }
+        const turn: ChatTurn = turns.begin(sessionId, { content: nextStreamingContent });
         setLoading(true);
 
         try {
-            const abortController = new AbortController();
-            abortControllerRef.current = abortController;
             const response = await apiFetch(api.fs('ai/chat'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'text/event-stream',
                 },
-                signal: abortController.signal,
-                body: JSON.stringify({
+                signal: turn.controller.signal,
+                body: chatRequestBody({
                     text: requestText,
                     image: currentImage,
                     attachments: attachmentPayloads,
-                    session_id: sessionId,
-                    system_followup: systemFollowUp || null,
-                    hidden_user_message: suppressUserBubble,
-                    selected_file_uuid: targetSelectedFileUuid,
-                    language: i18n.language,
-                    model_id: chatModelIdRef.current || null,
-                    permission_mode: permissionModeRef.current,
-                    auto_approve_kinds: Array.from(autoApproveKindsRef.current),
-                })
+                    sessionId,
+                    systemFollowUp,
+                    hidden: suppressUserBubble,
+                    selectedFileUuid: targetSelectedFileUuid,
+                }),
             });
 
-            const answerRef: { current: StreamedAnswer } = { current: { content: nextStreamingContent, draft: null } };
-            await readChatEvents(response.body, (parsed) => applyStreamPayload(parsed, answerRef));
+            await readChatEvents(response.body, (parsed) => {
+                if (turns.isLive(turn)) applyStreamPayload(parsed, turn.answer);
+            });
 
-            // Mark as finished
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                isStreaming: false
-            }));
+            if (turns.isLive(turn)) {
+                updateLastAssistantMessage((message) => ({
+                    ...message,
+                    isStreaming: false
+                }));
+            }
         } catch (err) {
+            // Stopped, edited away or left for another conversation: whoever
+            // ended the turn has drawn the bubble already.
+            if (!turns.isLive(turn)) return;
             // apiFetch reports an abort as ApiError(kind='canceled'), not as
             // an AbortError: a stop or an edit while the request was still
             // going out read as a failed connection, and the edit wrote that
             // over the previous answer (PA-284).
             if (isAbortLike(err)) {
-                if (editAbortPendingRef.current) {
-                    return;
-                }
                 updateLastAssistantMessage((message) => ({
                     ...message,
                     content: message.content || (messageHasTimelineActivity(message) ? '' : t('chat.stopped')),
@@ -1853,11 +1904,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 isStreaming: false
             }));
         } finally {
-            if (editAbortPendingRef.current) {
-                editAbortPendingRef.current = false;
-            }
-            abortControllerRef.current = null;
-            setLoading(false);
+            // Only the turn still being read lets go of the composer: a turn
+            // started since (here or after a switch) keeps it.
+            if (turns.finish(turn)) setLoading(false);
         }
     };
 
@@ -2922,7 +2971,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                             <button
                                 type="button"
-                                onClick={() => executePendingOperation(messageIndex, traceIndex, operation)}
+                                onClick={() => void executePendingOperation(operation)}
                                 style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
@@ -2944,7 +2993,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     type="button"
                                     onClick={() => {
                                         allowKindAlways(String(operation.kind));
-                                        void executePendingOperation(messageIndex, traceIndex, operation);
+                                        void executePendingOperation(operation);
                                     }}
                                     title={t('chat.operations.alwaysAllowHint')}
                                     style={{
@@ -2966,7 +3015,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             )}
                             <button
                                 type="button"
-                                onClick={() => rejectPendingOperation(messageIndex, traceIndex, operation)}
+                                onClick={() => rejectPendingOperation(operation)}
                                 style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',

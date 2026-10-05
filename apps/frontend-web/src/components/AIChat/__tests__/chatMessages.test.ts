@@ -11,8 +11,10 @@ import {
     previewablePresentedFiles,
     takeBackDraft,
     todoItemsFromPayload,
+    updateOperationCard,
 } from '../chatMessages';
 import type { StreamedAnswer } from '../chatMessages';
+import type { Message, ToolTraceItem } from '../chatTypes';
 
 describe('presentedFilesFromUploaded', () => {
     it('turns an executed download into cards and drops entries without a path', () => {
@@ -204,5 +206,37 @@ describe('presentedFileLayout', () => {
         expect(presentedFileFolder('/c.jpg')).toBe('/');
         expect(presentedFileFolder('/a/dir/')).toBe('/a');
         expect(presentedFileFolder('')).toBe('');
+    });
+});
+
+describe('updateOperationCard', () => {
+    const card = (operationId: string): ToolTraceItem => ({
+        type: 'tool_result',
+        tool: 'yt_dlp_download',
+        pending_operation: { operation_id: operationId, kind: 'yt_dlp_download' },
+    });
+    const thread = (operationId: string): Message[] => [
+        { role: 'user', content: 'download it' },
+        { role: 'assistant', content: 'may I?', toolTrace: [card(operationId)] },
+    ];
+
+    it('finds the card by its operation, wherever it sits', () => {
+        const messages: Message[] = [{ role: 'user', content: 'earlier' }, ...thread('op-1')];
+        const updated = updateOperationCard(
+            messages,
+            'op-1',
+            (trace) => ({ ...trace, operation_status: 'executed' }),
+            (message) => ({ ...message, presentedFiles: [{ path: '/v/clip.mp4', filename: 'clip.mp4' }] }),
+        );
+        expect(updated[2].toolTrace?.[0].operation_status).toBe('executed');
+        expect(updated[2].presentedFiles).toEqual([{ path: '/v/clip.mp4', filename: 'clip.mp4' }]);
+        expect(updated[0]).toBe(messages[0]);
+    });
+
+    it('leaves another conversation alone when its card at the same place is another operation (PA-195)', () => {
+        const other = thread('op-other');
+        const updated = updateOperationCard(other, 'op-1', (trace) => ({ ...trace, operation_status: 'executed' }));
+        expect(updated).toBe(other);
+        expect(updateOperationCard(other, '', (trace) => trace)).toBe(other);
     });
 });
