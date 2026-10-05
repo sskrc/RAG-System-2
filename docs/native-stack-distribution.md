@@ -1,6 +1,6 @@
 # native-stack の配布
 
-`native-stack/` (llama.cpp / whisper.cpp のプレビルドバイナリとモデル、約 9.6GB) は git 管理外です。
+`native-stack/` (llama.cpp / whisper.cpp のプレビルドバイナリとモデル、約 9.6GB) は git 管理外です。数百 MB を超えるファイルが多く、GitHub のリポジトリには置けないためです。
 配布は GitHub Releases + Hugging Face で行い、リポジトリには [native-stack.manifest.json](../native-stack.manifest.json) (リリースタグと sha256) だけをコミットします。
 
 ## 構成
@@ -49,7 +49,7 @@ scripts/native-stack-dist.sh upload
 タグが変わると、各マシンは次回セットアップ時に `.dist-release` マーカーとの差分を検出して
 自動で再取得します。
 
-## 補足
+## アーカイブの分割・重複の除去・モデルの検証
 
 - アーカイブが 2GiB (GitHub Release のアセット上限) を超えた場合、pack が自動で
   `*.tar.gz.partNN` に分割し、fetch が結合します。現在の `prebuilt-binaries.tar.gz` は
@@ -57,7 +57,7 @@ scripts/native-stack-dist.sh upload
 - `dedupe` は `prebuilt-binaries/` 内の同一内容ファイル (1MiB 以上) をハードリンク化します。
   CUDA ランタイム (`libcublasLt.so.13` 485MB×2) や ROCm の `librocroller.so.1` (160MB×8) が
   対象で、約 2.4GB 削減されます。tar はハードリンクを 1 回だけ格納するため、
-  アーカイブサイズにもそのまま効きます。
+  アーカイブもその分だけ小さくなります。
 - モデルの sha256 は Hugging Face 上流の LFS oid と一致することを確認済みです。
 
 ## フロントエンドの大きなランタイム (web-assets)

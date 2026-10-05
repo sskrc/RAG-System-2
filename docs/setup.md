@@ -1,6 +1,8 @@
 # セットアップ
 
-[async-setup.sh](../async-setup.sh) は、Ubuntu ホスト上の **LXD コンテナ**にスタック全体を自動構築するワンショットのセットアップスクリプトです。多くのフェーズは並列の非同期ジョブとして実行され、tmux のログダッシュボードで進捗を確認できます。
+[async-setup.sh](../async-setup.sh) は、Ubuntu ホスト上の LXD コンテナにスタック全体を組み立てるセットアップスクリプトです。
+2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
+多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
 
 ## 使い方
 
@@ -27,15 +29,15 @@
 
 1. 設定ファイルの検証と、シークレットの自動生成・永続化 (Authentik 認証情報、内部 API トークン、WOPI シークレット、Qdrant API キーなど)
 2. LXD コンテナの起動または再利用 (`RECREATE_CONTAINER` で再作成)
-3. **GPU パススルー** — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)
+3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)
 4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定
 5. コンテナへのペイロード転送とコンテナ内セットアップの実行
 6. (開発モード) ホストのソースをマウントし、ビルドして開発サービスを起動
 
 ### コンテナ内
 
-1. **bootstrap** — 基本パッケージ、yt-dlp (専用 venv と更新タイマー)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
-2. **workers** — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
+1. bootstrap — 基本パッケージ、yt-dlp (専用 venv と更新タイマー)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
+2. workers — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
 ## Docker サポートサービス
 
@@ -67,37 +69,41 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 ## 認証の自動設定
 
-- **Authentik** — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します ([authentik-config/bootstrap.yaml](../authentik-config/bootstrap.yaml) がテンプレート)
-- **SSSD** — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします ([sssd-config/sssd.conf](../sssd-config/sssd.conf))
+- Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します ([authentik-config/bootstrap.yaml](../authentik-config/bootstrap.yaml) がテンプレート)
+- SSSD — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします ([sssd-config/sssd.conf](../sssd-config/sssd.conf))
 
 ## 設定ファイル (rag-dev.toml / rag-deploy.toml)
 
-設定は TOML で書きます (従来の .env も引き続き使えます)。**書くのは変えたい値だけ**で、書かなければ全てデフォルトで動きます。テンプレートは [rag-deploy.toml.example](../rag-deploy.toml.example)。
+設定は TOML で書きます (.env 形式も読めます)。書くのは変えたい値だけで、書かなかった項目は既定値で動きます。テンプレートは [rag-deploy.toml.example](../rag-deploy.toml.example)。
 
-- **キー名がそのまま設定名**。セクション (`[deploy]` 等) は整理用で意味を持ちません
-- 未知のキーはエラーになり、近い名前を提案します (タイポ検出)
+- キー名がそのまま設定名です。セクション (`[deploy]` 等) は整理用で、どのセクションに書いても同じです
+- 知らないキーはエラーになり、近い名前を候補として出します (打ち間違いの検出)
 - `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)
-- シークレット類は初回実行時に自動生成され、`<設定ファイル名>.secrets.env` に分離保存されます (.env 形式の場合は従来どおり同じファイルに追記)。コンテナのデータディレクトリにも写し (`system/setup-secrets.env`、0600) を置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。Authentik のデータベースはこの値で作られているので、ホストのファイルも保管してください
+- 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します (.env 形式の設定なら同じファイルに追記します)
+- 秘密の写しはコンテナのデータディレクトリ (`system/setup-secrets.env`、0600) にも置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。ただし Authentik のデータベースはこの値で作られているので、**ホストの `.secrets.env` も保管してください**
 
 全設定の定義は [async-setup.sh](../async-setup.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
 
-約 180 のキーがあり、大きく次のカテゴリに分かれます。
+約 290 のキーがあり、大きく次のカテゴリに分かれます。
 
 | カテゴリ | 主なキー |
 | --- | --- |
 | LXD / ホスト | `LXD_CONTAINER_NAME` `LXD_IMAGE` `PUBLIC_BIND_ADDRESS` `RAG_DATA_DIR` `APP_PUBLIC_URL` `ENABLE_GPU` 各サービスポート |
 | Docker イメージ | `AUTHENTIK_*` `QDRANT_IMAGE` `COLLABORA_IMAGE` `SEARXNG_VERSION` など |
 | シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_AI_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY` など |
-| バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・アップスケール) |
+| バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
 | 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
 | Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_CHAT_MODEL` `OLLAMA_VISION_MODEL` など |
 
 ## AI 専用ノード (AI サービスの分離ホスティング)
 
-GPU を持つ別マシンに **選んだ AI サービスだけ** (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper) を置き、メインノードから使えます。同じ [async-setup.sh](../async-setup.sh) を `RAG_NODE_ROLE = "ai"` で走らせるだけで、LXD コンテナ作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは通常どおり動きます。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません。
+GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper) を置き、メインノードから使えます。
+同じ [async-setup.sh](../async-setup.sh) を `RAG_NODE_ROLE = "ai"` で実行します。LXD コンテナの作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは、通常のノードと同じように動きます。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません。
 
-外に開くのは **AI ゲートウェイの 1 ポート** (`AI_GATEWAY_PORT`, 既定 28090) だけです。コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_AI_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。サービス側の検証は残るので二重防御になります。
+外に開くのは AI ゲートウェイの 1 ポート (`AI_GATEWAY_PORT`, 既定 28090) だけです。
+コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_AI_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。
+ゲートウェイを通ったリクエストも、ai-worker (Yomitoku・顔・CLIP) と whisper のサービスが同じトークンをもう一度確かめます。Ollama は自分ではトークンを確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
 
 ### AI ノード側
 
@@ -114,15 +120,18 @@ INSTALL_AI_WHISPER = true                # whisper_service だけ単体で cargo
 FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値>"
 ```
 
-- `FS_AI_INTERNAL_API_TOKEN` は **必須**です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
-- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。あちらは `X-User-ID` を自由に選べる万能鍵で、AI ノード 1 台の侵害が全ユーザーのファイルへの管理者アクセスになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
+- `FS_AI_INTERNAL_API_TOKEN` は必須です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
+- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。このトークンは `X-User-ID` を自由に選べるので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
 - セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
 - 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
-- AI ノードにはバックエンドが無いため、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を逆引きしません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます。**画像埋め込みモデルはメインノードと同じものにしてください** (次元が変わると類似検索も写真の意味検索も壊れます)。テキスト→画像のクエリ埋め込み (`POST /api/ai/photo/encode-text`) も同じ `clip` サービスが返すので、AI ノードに clip を置くならこの 1 台で両方が動きます
+- AI ノードにはバックエンドが無いので、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を読みに行きません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます
+- **画像埋め込みモデルはメインノードと同じものにしてください**。モデルが変わるとベクトルの次元と空間が変わり、それまでに作ったベクトルと比べられなくなるので、類似グループも写真の意味検索も正しい結果を返さなくなります
+- テキストから画像を探すクエリの埋め込み (`POST /api/ai/photo/encode-text`) も同じ `clip` サービスが返します。AI ノードに clip を置けば、画像の埋め込みとクエリの埋め込みの両方がその 1 台で動きます
 
 ### メインノード側
 
-管理画面 → AI 設定 → **AIサービス エンドポイント** に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>`、グループはメイン GPU と**別名** (例 `remote1`) にします。同じグループ名にすると排他され、別名なら並列に動きます。
+管理画面 → AI 設定 → 「AIサービス エンドポイント」に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>` です。
+グループはメイン GPU と別の名前 (例 `remote1`) にします。同じグループ名のエンドポイントは同時に 1 つしか動かないので、別の GPU なのに順番待ちになります。
 
 | service | URL 例 | 用途 |
 | --- | --- | --- |
@@ -144,10 +153,10 @@ AI ノードが落ちている間、そのサービスのタスクは attempt �
 
 ## チャット / キャプションのモデルを増やす・Ollama 以外 (OpenAI 互換 API) にする
 
-LLM はエンドポイント表の **1 行 = 1 モデル**で登録します。Ollama の行も OpenAI 互換の行も何本でも並べられ、
+LLM はエンドポイント表に 1 行 = 1 モデルで登録します。Ollama の行も OpenAI 互換の行も何本でも並べられ、
 チャット画面のヘッダで切り替えられます。Ollama に無いアーキテクチャ (Ternary Bonsai 2 など llama.cpp 系) や
-ChatGPT / Gemini / Claude のクラウドモデルは、**インストールせず**に `service = openai` の行として足します
-(バックエンドが話すのは OpenAI 互換の `POST /chat/completions` だけです)。
+ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何もインストールせずに `service = openai` の行として足します
+(バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
 
 1. 管理画面「AIサービス エンドポイント」(TOML なら `AI_ENDPOINTS`) に行を足す。LLM 行の列: `service` / `url` / `group` / `model` /
    表示名 / 「RAG index に使う」/ 「チャット既定」/ (openai のみ) API キーと temperature。
@@ -161,9 +170,9 @@ ChatGPT / Gemini / Claude のクラウドモデルは、**インストールせ�
    | Anthropic | `https://api.anthropic.com/v1` | `cloud` | `claude-sonnet-4-6` | 互換層は公式に「比較・テスト用」。思考テキストは返らない |
 
    url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
-2. **チャット既定**を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。
-3. 索引のキャプションに使ってよい行に**「RAG index に使う」**を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
-   **全画像・全動画フレームがバッチで流れる**ので、クラウドの行に付けるのは課金を承知の上で (バッチ開始時に WARN ログ)。1 行も付けなければ索引はキャプション無しで完了します。
+2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。
+3. インデックスのキャプションに使ってよい行に「RAG index に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
+   **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。1 行も付けなければインデックスはキャプション無しで完了します。
 
 TOML で書く場合:
 
@@ -181,7 +190,7 @@ AI_ENDPOINTS = '[
 
 旧設定 (`OLLAMA_CHAT_MODEL` / `OLLAMA_VISION_MODEL` / `OPENAI_CHAT_MODEL` / `OPENAI_VISION_MODEL` / `OPENAI_TEMPERATURE` /
 `AI_CHAT_PROVIDER` / `AI_CAPTION_PROVIDER`) は、行に `model` が 1 つも無いときだけ読まれ、その内容で行が合成されます
-(旧 `OLLAMA_CHAT_MODEL` の行がチャット既定、旧 `OLLAMA_VISION_MODEL` の行が RAG index)。行に `model` を書いた時点で無視されます。
+(`OLLAMA_CHAT_MODEL` の行がチャット既定、`OLLAMA_VISION_MODEL` の行が RAG index)。行に `model` を書いた時点で無視されます。
 
 llama-server の起動例 (ツール呼び出し・思考・画像を全部使う):
 
@@ -191,18 +200,18 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 # HF から直接: llama-server -hf ggml-org/Qwen3-VL-2B-Instruct-GGUF:Q8_0 --port 8080 --jinja --reasoning-format deepseek -ngl 99
 ```
 
-- `--jinja` が無いとツール呼び出しが効きません。`--reasoning-format deepseek` で思考が `reasoning_content` として届き、チャット画面の思考欄に出ます
-- 画像 (チャットの添付、`inspect_file`、索引キャプション) には `--mmproj` が要ります。無いモデルは自動で避け、ビジョン対応の別の行を使います
+- `--jinja` を付けないと、ツール呼び出しが使えません (ツールの定義はモデルの Jinja テンプレートで組み立てるため)。`--reasoning-format deepseek` で思考が `reasoning_content` として届き、チャット画面の思考欄に出ます
+- 画像 (チャットの添付、`inspect_file`、インデックスのキャプション) には `--mmproj` が要ります。無いモデルは自動で避け、ビジョン対応の別の行を使います
 - Ternary Bonsai 2 (PrismML) は本家 llama.cpp では動かず、PrismML のフォーク / プリビルドの `llama-server` を使います。起動後は同じ手順です
 - 別ノードの llama-server を AI ゲートウェイ越しに使う経路は未対応です (ゲートウェイは `/ollama` 等 5 サービスだけを振り分ける)。直接 URL を登録してください
 
-動作確認: 管理画面のサービス一覧 (`/system/services`) に行が URL ごとにまとまって並び、モデル名がチップで出ます。401 なら鍵、`http_404` なら url の `/v1` 忘れです。
+動作確認: 管理画面のサービス一覧 (`/system/services`) に行が URL ごとにまとまって並び、モデル名がチップで出ます。401 なら API キーの誤り、`http_404` なら url の末尾の `/v1` の書き忘れです。
 
-管理画面で保存した行は再起動しても残ります。TOML / env に書いた設定は起動時に**上書き側**として重なるので、両方に書いたものは TOML が勝ちます。
+管理画面で保存した行は再起動しても残ります。ただし起動のたびに TOML / env の値を管理画面の値の上に重ねるので、両方に書いた項目は TOML の値になります。
 
 ## GPU 対応
 
-- **LXD** — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー
-- **ネイティブスタック** — llama.cpp / whisper.cpp は CUDA → HIP(ROCm) → Vulkan → CPU の順にフォールバック
-- **ai-worker** — [install_worker_requirements.py](../apps/ai-worker/install_worker_requirements.py) が GPU の compute capability を確認して適切な torch wheel と ONNX Runtime バリアント (`onnxruntime-gpu` / `onnxruntime-openvino` / CPU 版) を選択
-- **Real-ESRGAN** — プレビルドの `realesrgan-ncnn-vulkan` を使用 (Vulkan)
+- LXD — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー
+- ネイティブスタック — llama.cpp / whisper.cpp は CUDA → HIP(ROCm) → Vulkan → CPU の順にフォールバック
+- ai-worker — [install_worker_requirements.py](../apps/ai-worker/install_worker_requirements.py) が GPU の compute capability を確認して適切な torch wheel と ONNX Runtime バリアント (`onnxruntime-gpu` / `onnxruntime-openvino` / CPU 版) を選択
+- Real-ESRGAN — プレビルドの `realesrgan-ncnn-vulkan` を使用 (Vulkan)

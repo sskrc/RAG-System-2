@@ -43,7 +43,7 @@
 | 段 | 対象 | 状態 |
 | --- | --- | --- |
 | 1 | `README.md`、`docs/architecture.md` | ✅ |
-| 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` | |
+| 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` |✅ |
 | 3 | `docs/ai-features.md` | |
 | 4 | `docs/AI_Chat.md` | |
 | 5 | `docs/frontend-preview.md` | |
