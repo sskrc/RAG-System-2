@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
+import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { ArrowUp, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, AlertTriangle, Check, Image as ImageIcon, Copy, Pencil, ShieldCheck, ShieldAlert, ListChecks, Circle, CircleDot, CircleCheck, CircleX, MessageSquarePlus, Film, Music } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -1827,7 +1827,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 isStreaming: false
             }));
         } catch (err) {
-            if ((err instanceof DOMException && err.name === 'AbortError') || (err as { name?: string })?.name === 'AbortError') {
+            // apiFetch reports an abort as ApiError(kind='canceled'), not as
+            // an AbortError: a stop or an edit while the request was still
+            // going out read as a failed connection, and the edit wrote that
+            // over the previous answer (PA-284).
+            if (isAbortLike(err)) {
                 if (editAbortPendingRef.current) {
                     return;
                 }
