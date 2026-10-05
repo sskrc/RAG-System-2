@@ -536,3 +536,25 @@ smallMolecule は対称操作の数に上限を設けず、`原子数 × 操作�
 
 - vitest `molecule/__tests__/limits.test.ts` に 4 件: 1000 Å の胞で 25 Å ずつ離れた 20 000 個の並進 × 10 原子 (前は約 2 × 10^9 回の比較) が 1.5 秒未満で、像は 10 × 192 個 / 原点の反転と、胞の境界をまたいで 0.02 Å 離れた像を 1 つにまとめる / 乱数の三斜晶の胞 40 通り (特殊位置の近くの原子) で、像の数が前の総当たりと同じ / P21/c の胞の充填が 12 原子のまま。既存の `molecule.test.ts` 26 件も通る。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v1: 配列の最大・最小)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `arrayMax(values)` / `arrayMin(values)` と、要素から値を取り出す `arrayMax(items, pick)` / `arrayMin(items, pick)`: ループで求め、`Math.max(...values)` のように全要素を引数に展開しない。答えは Math.max / Math.min と同じ (空なら -Infinity / Infinity、NaN が 1 つでもあれば NaN、ゼロの符号だけは区別しない)。ビューアの外 (services) からも使うので utils に置いた | `src/utils/arrayExtent.ts` (新規) |
+
+同じ型の置き換え: HarPreview (タイムラインの始まりと終わり)、FitsPreview (ヒストグラムの山)、SequencePreview (長さのヒストグラム・組成・品質の縦軸)、MusicXmlPlaybackService (曲と各トラックの終わりの tick)。VectorPlotPreview は別の作業 (PA-274) の途中なので、後のコミットで置き換える。
+
+## PA-210 (medium): FASTQ の品質タブが選択リードの品質値全体を Math.max に展開し、ロングリードで RangeError になる
+
+QualityChart は縦軸の上限を `Math.max(41, ...profile.map(p => p.p90), ...Array.from(read))` で決めていた。read は選択中のレコードの品質値で、約 13 万塩基を超えるロングリードでは引数の数がスタックに載らずに RangeError になり、ビューアごと消えた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 縦軸の上限は `Math.max(41, arrayMax(profile, p => p.p90), arrayMax(read))` にした。同じファイルの長さのヒストグラムと組成の最大も arrayMax にした | `Viewers/Specialized/SequencePreview.tsx` |
+
+### 確認
+
+- vitest `utils/__tests__/arrayExtent.test.ts` 3 件: 空・NaN・Infinity を含む 7 通りで Math.max / Math.min と同じ / 型付き配列と取り出し関数 / 200 万要素で、`Math.max(...values)` は RangeError になり、arrayMax / arrayMin は正しい値を返す。sequence と fits の既存のテストも通る。
+- 実画面: 20 万塩基のリード 1 本と 500 塩基 2 本の FASTQ を、dev の Vite + /api/* の CDP 模擬で開き、品質タブで 20 万塩基のリードを選んだまま図が描かれた (エラーの画面にならない)。
+- eslint・tsc (該当ファイル) 0 件。

@@ -14,6 +14,7 @@ import {
 import { gcOfComposition, lengthHistogram, qualityProfile, residueComposition, summariseLengths, type QualityPosition } from './sequence/stats';
 import { BLOCK, blockedText, buildRowSegments, qualityRuns } from './sequence/rows';
 import { locationLength } from './sequence/location';
+import { arrayMax } from '../../../../utils/arrayExtent';
 import {
     FEATURE_UNDERLINE, MARK_BG, QUALITY_CHART, QUALITY_RAMP, featureColor, qualityLevel, residueKeys, residueLegend, residueSolid, residueTint,
 } from './sequence/palette';
@@ -573,9 +574,9 @@ const Overview: React.FC<{ file: ParsedFile; record: SeqRecord | null }> = ({ fi
     const comp = useMemo(() => residueComposition(s.composition), [s]);
     const gc = isNuc(file.alphabet) ? gcOfComposition(s.composition) : null;
     const unit = unitOf(file.alphabet);
-    const maxCount = Math.max(1, ...hist.counts);
+    const maxCount = Math.max(1, arrayMax(hist.counts));
     const topComp = comp.slice(0, 26);
-    const maxFrac = Math.max(1e-9, ...topComp.map(c => c.fraction));
+    const maxFrac = Math.max(1e-9, arrayMax(topComp, c => c.fraction));
 
     const kv = (k: string, v: React.ReactNode) => (
         <React.Fragment key={k}>
@@ -688,7 +689,9 @@ const QualityChart: React.FC<{ profile: QualityPosition[]; read: Uint8Array | nu
     const H = 280;
     const m = { l: 34, r: 10, t: 10, b: 28 };
     const P = profile.length ? profile[profile.length - 1].position : 1;
-    const maxQ = Math.max(41, ...profile.map(p => p.p90), ...(read ? Array.from(read) : []));
+    // Not spread into Math.max: a long read has more quality values than
+    // fit as arguments, and the RangeError took the viewer down (PA-210).
+    const maxQ = Math.max(41, arrayMax(profile, p => p.p90), read ? arrayMax(read) : 0);
     const px = (pos: number) => m.l + ((pos - 0.5) / P) * (W - m.l - m.r);
     const py = (q: number) => m.t + (1 - q / maxQ) * (H - m.t - m.b);
     const bw = Math.max(1, ((W - m.l - m.r) / P) * 0.7);

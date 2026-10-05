@@ -1,4 +1,5 @@
 import { writeMidi, type MidiData, type MidiEvent } from 'midi-file';
+import { arrayMax } from '../utils/arrayExtent';
 
 type AbsoluteMidiEvent = MidiEvent & { absoluteTime: number };
 
@@ -300,7 +301,7 @@ function toDeltaEvents(events: AbsoluteMidiEvent[]): MidiEvent[] {
 }
 
 function buildMidi(parts: PartInfo[], notes: NoteEvent[], tempos: TempoEvent[], timeSignatures: TimeSignatureEvent[]) {
-    const maxTick = Math.max(0, ...notes.map(note => note.tick + note.duration));
+    const maxTick = Math.max(0, arrayMax(notes, note => note.tick + note.duration));
     const metaEvents: AbsoluteMidiEvent[] = [
         { absoluteTime: 0, deltaTime: 0, meta: true, type: 'trackName', text: 'MusicXML Playback' },
     ];
@@ -341,7 +342,7 @@ function buildMidi(parts: PartInfo[], notes: NoteEvent[], tempos: TempoEvent[], 
         const trackNotes = notes.filter(note => note.partIndex === partIndex);
         if (trackNotes.length === 0) return;
 
-        const endTick = Math.max(...trackNotes.map(note => note.tick + note.duration));
+        const endTick = arrayMax(trackNotes, note => note.tick + note.duration);
         const trackEvents: AbsoluteMidiEvent[] = [
             { absoluteTime: 0, deltaTime: 0, meta: true, type: 'trackName', text: part.name },
             { absoluteTime: 0, deltaTime: 0, type: 'programChange', channel: part.channel, programNumber: part.program },

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Activity, ChevronDown, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 
@@ -94,8 +95,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     const timeline = useMemo(() => {
         if (entries.length === 0) return null;
         const starts = entries.map(e => new Date(e.startedDateTime).getTime());
-        const begin = Math.min(...starts);
-        const end = Math.max(...entries.map((e, i) => starts[i] + Math.max(0, e.time || 0)));
+        const begin = arrayMin(starts);
+        const end = arrayMax(entries, (e, i) => starts[i] + Math.max(0, e.time || 0));
         const span = Math.max(1, end - begin);
         return { begin, span, starts };
     }, [entries]);

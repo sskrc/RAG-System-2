@@ -17,6 +17,7 @@ import {
 import { formatDegrees, formatHours, parseTanWcs, pixToWorld, type TanWcs } from './fits/fitsWcs';
 import { parseTable, readRows } from './fits/fitsTable';
 import { COLORMAPS, colormapGradient, colormapLut, type ColormapId } from './fits/palette';
+import { arrayMax } from '../../../../utils/arrayExtent';
 
 // FITS viewer (astronomy images, cubes and tables).
 //
@@ -551,7 +552,7 @@ function hduUnit(h: FitsHdu): string {
  */
 const Histogram: React.FC<{ counts: Float64Array; min: number; max: number; lo: number; hi: number }> = ({ counts, min, max, lo, hi }) => {
     const W = 220, H = 64;
-    const peak = Math.max(1, ...counts);
+    const peak = Math.max(1, arrayMax(counts));
     const logPeak = Math.log1p(peak);
     const bw = W / counts.length;
     let d = '';
