@@ -205,12 +205,20 @@ export function parseExpr(src: string): Expr {
     return e;
 }
 
+/**
+ * Every node of `n`, parents before children. With an explicit stack: a sum
+ * of a few thousand terms parses into a left-deep chain that deep, and the
+ * recursive walk overflowed the call stack on it (PA-325).
+ */
 export function walk(n: Expr | null | undefined, f: (x: Expr) => void) {
-    if (!n) return;
-    f(n);
-    if ('a' in n) walk(n.a, f);
-    if ('b' in n) walk(n.b, f);
-    if (n.k === 'call') n.args.forEach(x => walk(x, f));
+    const stack: Expr[] = n ? [n] : [];
+    while (stack.length) {
+        const x = stack.pop()!;
+        f(x);
+        if (x.k === 'call') for (let i = x.args.length - 1; i >= 0; i--) stack.push(x.args[i]);
+        if ('b' in x) stack.push(x.b);
+        if ('a' in x) stack.push(x.a);
+    }
 }
 
 /* ============================================================
@@ -383,11 +391,16 @@ function parseSketch(sk: string, m: MdlModel) {
 function classify(m: MdlModel) {
     const flows = new Set<string>();
     for (const v of m.views) for (const o of v.objs) if (o.type === 'valve' && o.label) flows.add(o.label.key);
+    // The variables summed into a rate, through + / - and negation (a stack,
+    // not recursion: see walk).
     const terms = (n: Expr | null, s: Set<string>) => {
-        if (!n) return;
-        if (n.k === 'var') s.add(n.n);
-        else if (n.k === 'bin' && (n.o === '+' || n.o === '-')) { terms(n.a, s); terms(n.b, s); }
-        else if (n.k === 'neg') terms(n.a, s);
+        const stack: Expr[] = n ? [n] : [];
+        while (stack.length) {
+            const x = stack.pop()!;
+            if (x.k === 'var') s.add(x.n);
+            else if (x.k === 'bin' && (x.o === '+' || x.o === '-')) stack.push(x.b, x.a);
+            else if (x.k === 'neg') stack.push(x.a);
+        }
     };
     for (const v of m.vars.values()) if (v.kind === 'stock') {
         const s = new Set<string>(); terms(v.rate, s);

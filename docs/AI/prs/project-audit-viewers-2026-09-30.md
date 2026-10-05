@@ -772,3 +772,20 @@ PA-210 のときは VectorPlotPreview が PA-274 の作業中だったので後�
 
 - 実画面: DejaVuSans.ttf を dev の Vite + /api/* の CDP 模擬で開き、5 行の計算後の font-size が 12・16・24・36・48px だった。
 - 寸法の段の検査 (`theme/__tests__`) 12 ファイルも通る。eslint・tsc (該当ファイル) 0 件。
+
+## PA-325 (low): Vensim の式が 3000 項ほどの平らな和だと、変換で呼び出しのスタックがあふれてその変数が計算できない
+
+構文解析 (parseExpr) は和・積をループで読むが、結果は項の数だけ深い左寄りの二分木になる。その木を、モデルの写し (`JSON.parse(JSON.stringify(...))`)・展開 (`lower`)・依存の走査 (`walk`)・流量の判定 (`terms`)・関数への変換 (`comp`) のどれもが 1 段 1 呼び出しで再帰していたので、数千項の和で「Maximum call stack size exceeded」になり、その変数がエラーになった (固まりはしない)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `walk` と流量の判定の `terms` を明示のスタックで回す | `Viewers/Specialized/vensim/mdlModel.ts` |
+| `lower` は二項の左の背骨をループで下り、右の項だけを再帰する (前と同じ順番なので、隠れたストックの番号も変わらない)。`comp` は同じ種類の演算 (+/−、×/÷、AND、OR) の連なりを 1 本の配列にして、1 つの関数の中のループで左から評価する (2 項のときは前と同じ関数) | `Viewers/Specialized/vensim/mdlSim.ts` |
+| 変換の前の JSON の往復の写しをやめた。`lower` は葉以外のノードを新しく作り、葉はどこからも書き換えられないので要らなかった | 同上 |
+
+深い入れ子 (括弧の中に括弧が数千段) は、計画のとおり今も再帰で読む。
+
+### 確認
+
+- vitest `vensim/__tests__/flatExpr.test.ts` (新規) 3 件: 5000 項の和の流量で 1 ステップ後のストックが手で計算した値に合う (直す前は `inflow: Maximum call stack size exceeded`) / 3000 個の積と 3000 個の AND の連なりも計算できる / ストックの INTEG に直接 3000 個の変数を足すと、すべて流量と判定される。PA-228 の `mdlSim.test.ts` と `vensimDraw.test.ts` も通る。
+- eslint・tsc (該当ファイル) 0 件。

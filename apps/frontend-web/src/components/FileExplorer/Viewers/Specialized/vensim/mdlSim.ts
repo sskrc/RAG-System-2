@@ -80,7 +80,28 @@ function mulberry32(a: number) {
     };
 }
 
-const clone = <T,>(n: T): T => (n == null ? n : JSON.parse(JSON.stringify(n)));
+
+type BinaryNode = Extract<Expr, { k: 'and' | 'or' | 'cmp' | 'bin' }>;
+const isBinaryNode = (n: Expr): n is BinaryNode =>
+    n.k === 'and' || n.k === 'or' || n.k === 'cmp' || n.k === 'bin';
+
+/**
+ * The operands of the left-deep chain at `n` whose links satisfy `link`, left
+ * to right (`a + b - c` gives [a, b, c]); the links' operators go to `ops`.
+ * Iterative, for chains thousands of terms long (PA-325).
+ */
+function chainOperands(n: Expr, link: (x: Expr) => boolean, ops: string[] = []): Expr[] {
+    const rights: Expr[] = [];
+    let cur: Expr = n;
+    while (link(cur) && isBinaryNode(cur)) {
+        rights.push(cur.b);
+        if ('o' in cur) ops.push(cur.o);
+        cur = cur.a;
+    }
+    rights.push(cur);
+    ops.reverse();
+    return rights.reverse();
+}
 
 export function compileModel(m: MdlModel): CompiledSim {
     const sim: CompiledSim = {
@@ -105,7 +126,17 @@ export function compileModel(m: MdlModel): CompiledSim {
     function lower(n: Expr | null, owner: string): Expr | null {
         if (!n) return n;
         if (n.k === 'neg' || n.k === 'not') return { ...n, a: lower(n.a, owner)! };
-        if (n.k === 'and' || n.k === 'or' || n.k === 'cmp' || n.k === 'bin') return { ...n, a: lower(n.a, owner)!, b: lower(n.b, owner)! };
+        if (isBinaryNode(n)) {
+            // A flat sum or product is a left-deep chain as long as it has
+            // terms: walk its left spine in a loop and recurse only into the
+            // right operands, in the same order as before (PA-325).
+            const spine: BinaryNode[] = [];
+            let cur: Expr = n;
+            while (isBinaryNode(cur)) { spine.push(cur); cur = cur.a; }
+            let acc = lower(cur, owner)!;
+            for (let i = spine.length - 1; i >= 0; i--) acc = { ...spine[i], a: acc, b: lower(spine[i].b, owner)! };
+            return acc;
+        }
         if (n.k !== 'call') return n;
         const a = n.args.map(x => lower(x, owner)!);
         const f = n.f;
@@ -144,9 +175,13 @@ export function compileModel(m: MdlModel): CompiledSim {
         if (v.err) continue;
         let expr: Expr | null, rate: Expr | null, init: Expr | null;
         try {
-            expr = lower(clone(v.expr), v.name);
-            rate = lower(clone(v.rate), v.name);
-            init = lower(clone(v.init), v.name);
+            // No copy first: lower builds new nodes for everything but the
+            // leaves, and nothing writes to a leaf. The JSON round trip it
+            // used recursed as deep as the expression and overflowed on a
+            // long sum (PA-325).
+            expr = lower(v.expr, v.name);
+            rate = lower(v.rate, v.name);
+            init = lower(v.init, v.name);
         } catch (e) { sim.errors.push(`${v.name}: ${e instanceof Error ? e.message : String(e)}`); continue; }
         sim.vars.push({
             key, name: v.name, kind: v.kind, expr, rate, init, lookup: v.lookup, hidden: false, idx: -1,
@@ -199,8 +234,20 @@ export function compileModel(m: MdlModel): CompiledSim {
             }
             case 'neg': { const a = comp(n.a); return c => -a(c); }
             case 'not': { const a = comp(n.a); return c => (a(c) ? 0 : 1); }
-            case 'and': { const a = comp(n.a), b = comp(n.b); return c => (a(c) && b(c) ? 1 : 0); }
-            case 'or': { const a = comp(n.a), b = comp(n.b); return c => (a(c) || b(c) ? 1 : 0); }
+            case 'and':
+            case 'or': {
+                // A chain of the same operator is evaluated in one loop (PA-325).
+                const parts = chainOperands(n, x => x.k === n.k).map(comp);
+                if (parts.length === 2) {
+                    const [a, b] = parts;
+                    return n.k === 'and' ? c => (a(c) && b(c) ? 1 : 0) : c => (a(c) || b(c) ? 1 : 0);
+                }
+                const all = n.k === 'and';
+                return c => {
+                    for (const part of parts) if (Boolean(part(c)) !== all) return all ? 0 : 1;
+                    return all ? 1 : 0;
+                };
+            }
             case 'cmp': {
                 const a = comp(n.a), b = comp(n.b);
                 switch (n.o) {
@@ -213,6 +260,32 @@ export function compileModel(m: MdlModel): CompiledSim {
                 }
             }
             case 'bin': {
+                if (n.o !== '^') {
+                    // A flat sum (+ / -) or product (* / /) is one left-deep
+                    // chain: compiled in a loop and evaluated in a loop, left to
+                    // right as before. Recursing per term overflowed the stack
+                    // at a few thousand terms (PA-325).
+                    const additive = n.o === '+' || n.o === '-';
+                    const ops: string[] = [];
+                    const operands = chainOperands(n, x => x.k === 'bin' && (additive ? x.o === '+' || x.o === '-' : x.o === '*' || x.o === '/'), ops);
+                    if (operands.length > 2) {
+                        const fs = operands.map(comp);
+                        const codes = Uint8Array.from(ops, o => '+-*/'.indexOf(o));
+                        return c => {
+                            let v = fs[0](c);
+                            for (let i = 1; i < fs.length; i++) {
+                                const x = fs[i](c);
+                                switch (codes[i - 1]) {
+                                    case 0: v += x; break;
+                                    case 1: v -= x; break;
+                                    case 2: v *= x; break;
+                                    default: v /= x;
+                                }
+                            }
+                            return v;
+                        };
+                    }
+                }
                 const a = comp(n.a), b = comp(n.b);
                 switch (n.o) {
                     case '+': return c => a(c) + b(c);
