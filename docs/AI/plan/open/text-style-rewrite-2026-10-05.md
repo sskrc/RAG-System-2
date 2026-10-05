@@ -45,7 +45,7 @@
 | 1 | `README.md`、`docs/architecture.md` | ✅ |
 | 2 | `docs/setup.md`、`docs/backends.md`、`docs/sharing.md`、`docs/native-stack-distribution.md` |✅ |
 | 3 | `docs/ai-features.md` | ✅ |
-| 4 | `docs/AI_Chat.md` | |
+| 4 | `docs/AI_Chat.md` | ✅ |
 | 5 | `docs/frontend-preview.md` | ✅ |
 | 6 | `apps/mobile-app/README.md`、`apps/frontend-web/README.md` (雛形の置き換え)、`apps/frontend-web/preview-runtime/README.md` (コードと合わない記述) |✅ |
 | 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) |✅ |
