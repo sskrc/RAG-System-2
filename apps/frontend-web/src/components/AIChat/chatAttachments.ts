@@ -235,3 +235,38 @@ export const attachmentsBackInComposer = (
         ));
     return back.length === 0 ? current : [...back, ...current];
 };
+
+/**
+ * A sent message's attachments, back in the composer for editing it.
+ *
+ * Attachments of a conversation read from the server carry URLs, not bytes:
+ * images and documents are fetched back as data URLs, and a text attachment
+ * holds only the stored 512-character preview, so its whole text is fetched
+ * (PA-246). When that fails, the preview goes back marked as truncated, so
+ * the model is told the file was cut instead of reading the start as all of
+ * it. A recording is not fetched back (it can be gigabytes); the caller says
+ * to attach it again.
+ */
+export const restoreAttachmentsForEditing = async (
+    attachments: ChatAttachment[],
+    fetchBack: {
+        text: (id: string) => Promise<string | null>;
+        dataUrl: (id: string, mime: string) => Promise<string | null>;
+    },
+): Promise<ChatAttachment[]> => {
+    const restored = await Promise.all(attachments.map(async (attachment) => {
+        if (mediaKindOfAttachment(attachment)) return null;
+        if (attachment.kind === 'text') {
+            if (!attachment.partialContent) return restoreAttachmentForEditing(attachment);
+            const whole = await fetchBack.text(attachment.id);
+            return restoreAttachmentForEditing(
+                whole === null ? { ...attachment, truncated: true } : { ...attachment, content: whole },
+            );
+        }
+        const direct = restoreAttachmentForEditing(attachment);
+        if (direct) return direct;
+        const dataUrl = await fetchBack.dataUrl(attachment.id, attachment.mime);
+        return dataUrl ? restoreAttachmentForEditing({ ...attachment, dataUrl }) : null;
+    }));
+    return restored.filter((attachment): attachment is ChatAttachment => Boolean(attachment));
+};

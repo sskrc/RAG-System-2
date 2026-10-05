@@ -71,6 +71,20 @@ describe('hydrateStoredMessage', () => {
         expect(message.attachments?.[0].truncated).toBe(true);
     });
 
+    it('marks a text attachment whose preview is only the start of what was stored (PA-246)', () => {
+        const text = (preview: string, size: number) => hydrateStoredMessage(
+            row({
+                role: 'user',
+                attachments: [{ id: 'att-3', position: 0, kind: 'text', name: 'a.txt', mime: 'text/plain', size, truncated: false, preview }],
+            }),
+            'stopped',
+        ).attachments?.[0];
+        expect(text('a'.repeat(512), 4000)?.partialContent).toBe(true);
+        // 512 kana are 1536 bytes: a preview that is the whole text is not partial.
+        expect(text('あ'.repeat(512), 1536)?.partialContent).toBeUndefined();
+        expect(text('short', 5)?.partialContent).toBeUndefined();
+    });
+
     it('labels an interrupted turn that produced nothing', () => {
         const message = hydrateStoredMessage(row({ status: 'stopped', content: '' }), '中断しました');
         expect(message.content).toBe('中断しました');

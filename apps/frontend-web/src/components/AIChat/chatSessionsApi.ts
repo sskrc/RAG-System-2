@@ -198,6 +198,12 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         size: attachment.size,
         truncated: attachment.truncated,
         content: attachment.preview ?? undefined,
+        // The preview is the first 512 characters; `size` is the bytes the
+        // server stored, so a shorter preview is not the whole text.
+        partialContent: attachment.kind === 'text'
+            && new TextEncoder().encode(attachment.preview ?? '').length < attachment.size
+            ? true
+            : undefined,
         previewUrl: api.chatAttachment(attachment.id),
     }));
     const interrupted = message.status === 'stopped' || message.status === 'error';
@@ -267,6 +273,19 @@ export const fetchAttachmentDataUrl = async (
             reader.onerror = () => resolve(null);
             reader.readAsDataURL(blob);
         });
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * A text attachment's whole content, as the server stored it. `null` when it
+ * cannot be read (gone, or the request failed).
+ */
+export const fetchAttachmentText = async (attachmentId: string): Promise<string | null> => {
+    try {
+        const response = await apiFetch(api.chatAttachment(attachmentId));
+        return new TextDecoder().decode(await response.arrayBuffer());
     } catch {
         return null;
     }

@@ -49,13 +49,14 @@ import {
     mediaKindOfAttachment,
     mimeForFile,
     readAsDataUrl,
-    restoreAttachmentForEditing,
+    restoreAttachmentsForEditing,
     revokeAttachmentPreviewUrl,
 } from './chatAttachments';
 import ChatSessionList from './ChatSessionList';
 import { readChatEvents } from './chatStream';
 import {
     fetchAttachmentDataUrl,
+    fetchAttachmentText,
     fetchChatSession,
     fetchChatUploadStatus,
     fetchUserMessageSeq,
@@ -1735,21 +1736,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         clearAttachments();
         // An attachment that came back with the conversation has a URL but no
-        // bytes; the composer needs the bytes, so they are fetched back.
+        // bytes; the composer needs the bytes, so they are fetched back —
+        // before the truncate below, which deletes them on the server.
         const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
         if (media.length > 0) {
             showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
         }
-        void Promise.all((message.attachments || []).map(async (attachment) => {
-            // A recording is not fetched back (it can be gigabytes); the
-            // notice above asks for it to be attached again.
-            if (mediaKindOfAttachment(attachment)) return null;
-            const direct = restoreAttachmentForEditing(attachment);
-            if (direct || attachment.kind === 'text') return direct;
-            const dataUrl = await fetchAttachmentDataUrl(attachment.id, attachment.mime);
-            return dataUrl ? restoreAttachmentForEditing({ ...attachment, dataUrl }) : null;
-        })).then((restored) => {
-            const usable = restored.filter((item): item is ChatAttachment => Boolean(item));
+        const restoring = restoreAttachmentsForEditing(message.attachments || [], {
+            text: fetchAttachmentText,
+            dataUrl: fetchAttachmentDataUrl,
+        }).then((usable) => {
             if (usable.length > 0 && turns.isShowing(view)) setAttachments(usable);
         });
 
@@ -1760,6 +1756,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const sessionId = view.sessionId;
         if (sessionId) {
             turns.settle(sessionId, (async () => {
+                // The truncate deletes the message's attachments; the
+                // composer's copies are read first (PA-246).
+                await restoring;
                 let seq = message.seq;
                 if (seq === undefined) {
                     // Edited before the turn's `session` event numbered the

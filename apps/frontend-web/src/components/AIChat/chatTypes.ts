@@ -25,6 +25,12 @@ export interface ChatAttachment {
     previewUrl?: string;
     truncated?: boolean;
     /**
+     * `content` is only the start the server stored as the preview (512
+     * characters): a text attachment of a conversation read back from the
+     * server. Editing the message fetches the rest (PA-246).
+     */
+    partialContent?: boolean;
+    /**
      * A recording goes to `POST /ai/chat/uploads` before the message does
      * (chat-media-input-2026-09-25.md 3-A); this is the id it came back
      * with, and the id the conversation files it under.

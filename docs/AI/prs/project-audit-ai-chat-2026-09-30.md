@@ -131,3 +131,18 @@ handleSend の catch は中断を `AbortError` の名前でしか見分けてい
 - vitest: `turnController.test.ts` に `settled` の 3 件 (何も無ければすぐ / 停止と truncate の両方を、失敗しても待つ / 片付かなければ時間で諦める)、`chatSessionsApi.test.ts` に 2 件 (409 の `turn_in_progress` だけを見分ける / stop はその会話を送り、404 は「走っていない」)、`chatAttachments.test.ts` に `attachmentsBackInComposer` の 2 件。AIChat の vitest 64 件が通る。eslint・tsc 0 件。
 - 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): (a) 返答の途中で停止 → `POST /ai/chat/stop` (会話 A) が読み手の中断と同じ時点かそれより先に出て、流れた本文は残る。すぐ次を送ると、止めた会話のストリーム (`.../stream`、204) を見てから送り、答えが出る。(b) 送信が 409 `turn_in_progress` のとき、吹き出しは増えず、入力欄に「third question」と添付の `note.txt` が戻り、上の文言が出る。「接続に失敗」は出ない。(c) 生成中に質問を編集 → stop が中断と truncate より先に出て、truncate は `from_seq` 5 (session イベントの番号)、入力欄に質問が戻る。(d) session イベントの前に編集 → post > stop > stream > truncate の順で、truncate は読み直した会話の同じ位置の質問の番号 (9)。(e) 返答の途中で設定のタブへ移る → チャットはアンマウントされ、読むのはやめるが stop は送らない。
 - サーバーと通しては動かしていない (共有の dev でチャットを走らせると会話の行を書くため)。サーバーの停止は段 1 の単体テストで見ている。
+
+## PA-246 (medium): 読み込み直した会話でテキスト添付付きの質問を編集すると、添付は先頭 512 文字のプレビューだけで truncated=false のまま送り直される
+
+サーバーから読んだ会話の添付はバイトを持たず、テキスト添付の本文には行の preview (書き込み時に先頭 512 文字で切ったもの) が入る。編集はそれをそのまま入力欄に戻したので、送り直すとモデルは切れたファイルを全文だと思って答えた。画像・文書の添付は取り直していたが、truncate (添付のファイルも消す) と並んで走っていた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 読み込んだテキスト添付で、preview が保存されたバイト数より短いものに `partialContent` の印を付ける | `components/AIChat/chatSessionsApi.ts` (`hydrateStoredMessage`)、`components/AIChat/chatTypes.ts` |
+| 編集で入力欄に戻すときは、印のあるテキスト添付の全文を `GET /ai/chat/attachments/:id` で取り直す (`fetchAttachmentText`)。読めなければ preview を `truncated: true` にして戻す。画像・文書の取り直しと録音を戻さない扱いも同じ関数にまとめた (`restoreAttachmentsForEditing`) | `components/AIChat/chatAttachments.ts`、`components/AIChat/chatSessionsApi.ts` |
+| truncate は、添付の取り直しが済んでから送る (PA-194 の `settle` に積んだ同じ処理の中で、先に待つ) | `components/AIChat/AIChat.tsx` |
+
+### 確認
+
+- vitest: `chatSessionsApi.test.ts` に 1 件 (preview が保存したバイト数より短いときだけ印を付ける。かな 512 文字 = 1536 バイトの全文には付けない)、`chatAttachments.test.ts` に 3 件 (全文を取り直す / 読めなければ preview を truncated で / 全文のテキストは取りに行かず、画像は取り直し、録音は戻さない)。AIChat の vitest 68 件が通る。eslint・tsc 0 件。
+- 実画面 (headless Chrome、`/api/*` は CDP と `window.fetch` の差し替えで模擬し、共有の dev には書かない): 1799 文字のテキスト添付 (preview 512 文字) のある質問を編集して送ると、添付の取得 > truncate > 送信 の順で、送った本文は 1799 文字・`truncated: false`。添付の取得が 404 のときは 512 文字・`truncated: true`。
