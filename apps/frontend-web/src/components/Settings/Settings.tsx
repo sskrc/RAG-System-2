@@ -549,7 +549,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 </h3>
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
                   {smbStatus.provisioned
-                    ? t('settings.smb.description_ready', 'Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。Authentikでパスワードを変更した場合は再同期してください。')
+                    ? t('settings.smb.description_ready', 'Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。SMBは同期した時点のパスワードを使い続けるため、Authentikでパスワードを変更したら再同期してください。')
                     : t('settings.smb.description', 'ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。')}
                 </p>
               </div>
@@ -773,7 +773,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
                   <section>
                     <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                      <FolderTree size={16} /> {t('settings.photo_index.directories', 'ディレクトリ')}
+                      <FolderTree size={16} /> {t('settings.photo_index.directories', 'フォルダ')}
                     </h4>
                     <div className="settings-ext-list" style={{ overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
                       {photoSettings.directories.map((dir) => (
@@ -805,7 +805,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                       ))}
                       {photoSettings.directories.length === 0 && (
                         <div style={{ padding: 'var(--space-6)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                          {t('settings.photo_index.no_directories', '画像のあるディレクトリがありません')}
+                          {t('settings.photo_index.no_directories', '画像のあるフォルダがありません')}
                         </div>
                       )}
                     </div>

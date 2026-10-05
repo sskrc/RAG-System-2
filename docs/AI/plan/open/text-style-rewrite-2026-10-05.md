@@ -17,7 +17,7 @@
 
 | 使う語 | 使わない語 | 例外 |
 | --- | --- | --- |
-| インデックス | 索引 | 識別子・設定名・画面の表示名 (「RAG index に使う」) はそのまま |
+| インデックス | 索引 | 識別子・設定名・画面の表示名 (「RAG index (キャプション) に使う」) はそのまま |
 | 高解像度化 | アップスケール | 初出だけ「高解像度化 (アップスケール)」。Real-ESRGAN のモデル名・API 名はそのまま |
 | 確認待ち | 承認待ち | `pending_operation` などの識別子 |
 | 音声・動画 | オーディオ・ビデオ | 固有名 |
@@ -48,5 +48,5 @@
 | 4 | `docs/AI_Chat.md` | |
 | 5 | `docs/frontend-preview.md` | ✅ |
 | 6 | `apps/mobile-app/README.md`、`apps/frontend-web/README.md` (雛形の置き換え)、`apps/frontend-web/preview-runtime/README.md` (コードと合わない記述) |✅ |
-| 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) | |
-| 8 | 翻訳を通さない画面の文字列 (`Settings.tsx`・`EnableSmbModal.tsx`・`MediaInfoPanel.tsx` など、説明文に当たるもの) | |
+| 7 | `translation.json` の説明文・エラー文・ヒント (`ja`、意味が変わるものは `en` も) |✅ |
+| 8 | 翻訳を通さない画面の文字列 (`Settings.tsx`・`EnableSmbModal.tsx`・`MediaInfoPanel.tsx` など、説明文に当たるもの) |✅ |

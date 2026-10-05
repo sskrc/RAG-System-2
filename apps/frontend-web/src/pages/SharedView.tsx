@@ -1033,7 +1033,7 @@ const SharedView: React.FC = () => {
 
                                     <div className="shared-download-note" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
                                         {info?.is_dir
-                                            ? 'ファイルタブで中身を確認し、写真が有効なら写真タブで見られます。'
+                                            ? '中身はファイルタブで確認できます。写真モードが許可された共有なら、写真タブでも見られます。'
                                             : 'ダウンロード後はそのまま開けます。'}
                                     </div>
                                 </div>

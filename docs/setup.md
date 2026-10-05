@@ -135,7 +135,7 @@ FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値
 
 | service | URL 例 | 用途 |
 | --- | --- | --- |
-| ollama | `http://100.64.0.20:28090/ollama` | LLM (行に `model` を書く。「RAG index に使う」を付ければキャプション、「チャット既定」を付ければチャット) |
+| ollama | `http://100.64.0.20:28090/ollama` | LLM (行に `model` を書く。「RAG index (キャプション) に使う」を付ければキャプション、「チャット既定」を付ければチャット) |
 | yomitoku | `http://100.64.0.20:28090/yomitoku` | OCR |
 | face / clip | `http://100.64.0.20:28090/face` | 写真解析 |
 | whisper | `http://100.64.0.20:28090/whisper` | 文字起こし |
@@ -159,7 +159,7 @@ ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何
 (バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
 
 1. 管理画面「AIサービス エンドポイント」(TOML なら `AI_ENDPOINTS`) に行を足す。LLM 行の列: `service` / `url` / `group` / `model` /
-   表示名 / 「RAG index に使う」/ 「チャット既定」/ (openai のみ) API キーと temperature。
+   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ (openai のみ) API キーと temperature。
 
    | 先 | url | group | model の例 | 備考 |
    | --- | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何
 
    url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
 2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。
-3. インデックスのキャプションに使ってよい行に「RAG index に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
+3. インデックスのキャプションに使ってよい行に「RAG index (キャプション) に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
    **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。1 行も付けなければインデックスはキャプション無しで完了します。
 
 TOML で書く場合:

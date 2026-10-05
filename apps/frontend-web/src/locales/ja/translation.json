@@ -15,7 +15,7 @@
         },
         "convertingCount": "{{count}} 個のファイルを変換中:",
         "errors": {
-            "mixedTypes": "異なるメディアタイプが混在しています。オーディオ、ビデオ、または画像のみを選択してください。",
+            "mixedTypes": "音声・動画・画像のうち、種類の違うファイルが混ざっています。どれか 1 種類だけを選んでください。",
             "unsupported": "サポートされていないファイル形式が含まれています。",
             "fetchFailed": "変換機能の情報を取得できませんでした。"
         },
@@ -30,7 +30,7 @@
     },
     "upscale": {
         "title": "高解像度化",
-        "subtitle": "選択した画像を、PC上のモデルで高解像度化します。",
+        "subtitle": "選択した画像を、サーバー上のモデルで高解像度化します。",
         "loading": "モデル情報を読み込み中...",
         "modelsTitle": "モデルを選択",
         "outputFormat": "出力形式: {{format}}",
@@ -89,7 +89,7 @@
         "listView": "リスト表示",
         "gridView": "グリッド表示",
         "root": "ルート",
-        "noFiles": "このディレクトリにはファイルがありません。",
+        "noFiles": "このフォルダにはファイルがありません。",
         "shareFile": "ファイルを共有",
         "sharingLinkFor": "共有対象:",
         "saveFailed": "ファイルの保存に失敗しました。権限を確認してください。",
@@ -128,7 +128,7 @@
         "restrictionsTitle": "制限事項",
         "editAcl": "ACLを編集",
         "everyone": "全員",
-        "ownerUid": "オーナー (UID {{uid}})",
+        "ownerUid": "所有者 (UID {{uid}})",
         "uid": "UID {{uid}}",
         "noAcl": "ACLエントリが定義されていません",
         "inheritParents": "アクセス権の伝搬",
@@ -189,9 +189,9 @@
         "noExpiry": "無期限",
         "createShareLink": "共有リンクを作成",
         "deleteShare": "共有リンクを削除",
-        "deleteShareConfirm": "共有リンク「{{token}}」を削除してもよろしいですか？",
+        "deleteShareConfirm": "共有リンク「{{token}}」を削除しますか？",
         "deletePublish": "公開を削除",
-        "deletePublishConfirm": "公開「{{slug}}」を削除してもよろしいですか？",
+        "deletePublishConfirm": "公開「{{slug}}」を削除しますか？",
         "copyToClipboard": "クリップボードにコピーしました",
         "linkCreated": "リンクを作成しました",
         "readyToShare": "共有リンクの準備ができました。",
@@ -199,7 +199,7 @@
         "shareByOtherUser": "他のユーザーのリンク",
         "itemsSelected_plural": "{{count}} 個の項目を選択中",
         "publishWeb": "Webとして公開",
-        "inheritedSharePublish": "このファイルは親ディレクトリ経由で共有/公開されています",
+        "inheritedSharePublish": "このファイルは親フォルダの共有/公開に含まれています",
         "webPublished": "Web 公開",
         "loadingMetadata": "メタデータを読み込み中...",
         "richMetadata": {
@@ -264,7 +264,7 @@
         "unsavedChangesTitle": "未保存の変更",
         "unsavedChangesMessage": "未保存の変更があります。閉じる前に保存しますか？",
         "saveAndClose": "保存して閉じる",
-        "saveAndCloseFailed": "保存できませんでした。編集は残したまま、閉じずにいます。",
+        "saveAndCloseFailed": "保存できませんでした。編集内容を失わないよう、閉じずにそのままにしています。",
         "discardAndClose": "変更を破棄",
         "unsavedChangesWarning": "未保存の変更があります。本当に閉じますか？",
         "layers": "レイヤー",
@@ -288,7 +288,7 @@
         "collabConnecting": "接続中…",
         "collabReconnecting": "再接続中…",
         "collabUnavailable": "このファイルは共同編集できないため、ひとりで編集しています (保存はふつうにできます)",
-        "collabExternalConflict": "ファイルが外で書き換えられました。未保存の編集と重なった部分は、ファイルの内容に置き換えました",
+        "collabExternalConflict": "ファイルがこのエディタの外で書き換えられました。未保存の編集と重なった部分は、ファイルの内容に置き換えました",
         "collabBindRefused": "この文書は共同編集で正しく扱えないため、読み取り専用で開いています",
         "media": {
             "previewBadge": "プレビュー",
@@ -379,8 +379,8 @@
             "segments": "区間"
         },
         "v86": {
-            "openDedicatedTab": "エミュレータを別タブで開く（推奨）",
-            "dedicatedHint": "Windows 98 などの環境では、プレビューと同じタブだと WASM がアプリ本体とメモリを取り合い OOM しやすいです。別タブならヒープが分離され、より多くのゲストRAMを確保できます。",
+            "openDedicatedTab": "エミュレーターを別タブで開く（推奨）",
+            "dedicatedHint": "Windows 98 のような重いゲストは、別タブで起動してください。このタブで動かすと、エミュレーター (WASM) がアプリ本体とメモリを取り合うため、メモリ不足 (OOM) で止まりやすくなります。別タブならメモリがアプリ本体と分かれるので、ゲストに多くの RAM を割り当てられます。",
             "tryInline": "どうしてもこの画面に埋め込む（RAM少なめ・失敗しやすい）",
             "guestRamHint": "ゲスト RAM {{mb}} MB（既定は JIT オフ）",
             "dedicatedRamHint": "専用タブではゲスト RAM 最大 {{max}} MB まで。",
@@ -412,7 +412,7 @@
         "score": "楽譜",
         "renderingEngine": "レンダリングエンジン",
         "htmlPreview": "HTML プレビュー",
-        "htmlScriptsStopped": "このページのスクリプトは止めています。表示しているファイルをプレビューの外へ送れるためです。",
+        "htmlScriptsStopped": "このページのスクリプトは実行していません。スクリプトを動かすと、ページが表示しているファイルの内容をプレビューの外へ送信できてしまうためです。",
         "htmlRunScripts": "スクリプトを実行",
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
@@ -437,7 +437,7 @@
             "tgaAlt": "TGA プレビュー",
             "ddsPhysicalUnavailable": "物理ストレージでは DDS プレビューを利用できません。",
             "ddsUnavailable": "DDS プレビューを利用できません。",
-            "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚に描いた画像を出しています。レイヤーは表示できません。",
+            "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚の画像に合成して表示しています。レイヤーは表示できません。",
             "ddsAlt": "DDS プレビュー"
         },
         "binary": {
@@ -517,7 +517,7 @@
             "id": "ID",
             "class": "クラス",
             "cadView": "CAD ビュー",
-            "cadNote": "注: STEP/STP メタデータを使用した標準 CAD ビューポートです。生データ確認にはテキストモードを利用できます。",
+            "cadNote": "注: この立方体は仮の表示で、ファイルの形状は描画していません。生データはテキストモードで確認できます。",
             "volumeHeaderError": "ボリュームヘッダーの解析に失敗しました",
             "gridInfo": "グリッド情報",
             "grid": "グリッド",
@@ -546,7 +546,7 @@
             "spatialView": "3D 空間ビュー",
             "colorsHint": "色は主方向を示します:",
             "redDirection": "赤: 左右 (X)",
-            "greenDirection": "緑: 後後方-前方 (Y)",
+            "greenDirection": "緑: 後方-前方 (Y)",
             "blueDirection": "青: 下方-上方 (Z)",
             "description": "これらの値は MRI 処理で使う拡散方向 (b-vector) または強度 (b-value) を表します。",
             "gradientSphere": "勾配球 (3D)",
@@ -1592,7 +1592,7 @@
         "dateFromPlaceholder": "開始日",
         "dateToPlaceholder": "終了日",
         "placePlaceholder": "場所",
-        "directoryPlaceholder": "ディレクトリ inode または UUID",
+        "directoryPlaceholder": "フォルダの inode または UUID",
         "calendar": {
             "previousMonth": "前の月",
             "nextMonth": "次の月",
@@ -1841,7 +1841,7 @@
             "same_scene": "同一シーン"
         },
         "empty": {
-            "noDirectories": "写真のディレクトリがありません",
+            "noDirectories": "写真のフォルダがありません",
             "noPhotos": "まだ写真がインデックスされていません",
             "noPeople": "名前付きの人物がいません",
             "noClusters": "クラスターなし",
@@ -1850,7 +1850,7 @@
             "noCameraMatches": "一致するカメラがありません"
         },
         "errors": {
-            "loadDirectories": "写真ディレクトリの読み込みに失敗しました",
+            "loadDirectories": "写真フォルダの読み込みに失敗しました",
             "loadPeople": "人物の読み込みに失敗しました",
             "loadSimilarGroups": "類似写真の読み込みに失敗しました",
             "loadAssets": "写真アセットの読み込みに失敗しました",
@@ -1922,10 +1922,10 @@
     "acl": {
         "title": "アクセス制御 (ACL) の編集",
         "inherit": "配下にアクセス権設定をコピーする",
-        "inheritOwner": "配下にフォルダのオーナーを強制する",
-        "inheritOwnerHelp": "有効にすると、この中で作成された新しいアイテムの所有者が作成者(あなた)ではなく、このフォルダの所有者になります。",
+        "inheritOwner": "配下にフォルダの所有者を強制する",
+        "inheritOwnerHelp": "有効にすると、このフォルダの中に新しく作られたファイルとフォルダの所有者が、作成した人ではなくこのフォルダの所有者になります。",
         "recursive": "既存の配下にも適用する",
-        "recursiveHelp": "有効にすると、この ACL を既存の子孫ディレクトリとファイルにも再帰的に反映します (変更する権限の無いものはそのまま残ります)。所有者は、下の切り替えを入れたときだけ配下に広げます。",
+        "recursiveHelp": "有効にすると、この ACL を配下にある既存のフォルダとファイルすべてに反映します (変更する権限の無いものはそのまま残ります)。所有者は、下の切り替えを入れたときだけ配下に反映します。",
         "recursiveOwner": "所有者も配下のすべてに変える",
         "recursiveOwnerHelp": "入れると、配下のすべてのファイルとフォルダの所有者を上の値にします。元の所有者は残りません。",
         "ownerUid": "所有者 UID",
@@ -1958,8 +1958,8 @@
     },
     "delete": {
         "title": "削除の確認",
-        "message": "{{count}} 個の項目を削除してもよろしいですか？",
-        "message_single": "「{{name}}」を削除してもよろしいですか？",
+        "message": "{{count}} 個の項目を削除しますか？",
+        "message_single": "「{{name}}」を削除しますか？",
         "warning": "この操作は取り消せません。",
         "confirm": "削除",
         "cancel": "キャンセル"
@@ -2144,12 +2144,12 @@
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "顔検出",
                 "photoEmbedding": "画像検索の埋め込み",
-                "imageUpscale": "画像アップスケーリング",
+                "imageUpscale": "画像の高解像度化",
                 "whisper": "Whisper"
             },
             "performance": {
                 "verySmooth": "とても速い",
-                "comfortable": "早い",
+                "comfortable": "速い",
                 "normal": "普通",
                 "slow": "遅い"
             },
@@ -2174,8 +2174,8 @@
             "copy": "URLをコピー"
         },
         "storageTreemap": {
-            "title": "ストレージ使用状況分析 (Heatmap)",
-            "description": "ディレクトリごとの占有サイズを視覚化します。クリックして階層を掘り下げることができます。",
+            "title": "ストレージ使用状況分析 (ツリーマップ)",
+            "description": "フォルダとファイルの使用容量を面積で表します。フォルダをクリックすると、その中を表示します。",
             "loading": "ストレージ構成を読み込み中...",
             "upOneLevel": "1つ上へ",
             "percentOfCurrent": "現在の {{percent}}%",
@@ -2207,7 +2207,7 @@
         "placeholderAttachment": "添付ファイルについて質問してください...",
         "empty": "今日はどのようなお手伝いができますか？",
         "thinking": "思考中...",
-        "stageQueueWait": "Queue待機中...",
+        "stageQueueWait": "キューで待機中...",
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",
         "stageTranscribing": "文字起こし中",
@@ -2250,7 +2250,7 @@
                 },
                 {
                     "title": "サブエージェント",
-                    "body": "LLM 行が 2 本以上あるとき、広い探索や独立した作業を別のモデルに委任し、最大 4 件を並列に進められます。長い依頼は作業リストで進捗が見えます。"
+                    "body": "チャットに使えるモデルが 2 つ以上設定されているとき、広い探索や独立した作業を別のモデルに任せ、最大 4 件を並列に進められます。長い依頼では、作業リストに進捗が表示されます。"
                 }
             ]
         },
@@ -2267,7 +2267,7 @@
             "transcribeFailed": "文字起こしできませんでした",
             "uploadFailed": "「{{name}}」をアップロードできませんでした: {{error}}",
             "uploadPending": "音声・動画のアップロードが終わるまで待ってから送信してください。",
-            "mediaNotRestored": "音声・動画 ({{name}}) は編集時に戻せません。もう一度添付してください。",
+            "mediaNotRestored": "メッセージを編集するときは、音声・動画の添付 ({{name}}) を元に戻せません。もう一度添付してください。",
             "remove": "添付を削除",
             "truncated": "一部のみ送信",
             "unsupported": "「{{name}}」は対応していないバイナリファイルです。",
@@ -2301,7 +2301,7 @@
             "rejected": "却下しました",
             "execute": "実行",
             "reject": "却下",
-            "deleteWarning": "削除操作です。ディレクトリの場合は配下も削除されます。",
+            "deleteWarning": "削除の操作です。フォルダの場合は中身もすべて削除されます。",
             "target": "対象",
             "resultPath": "結果",
             "alwaysAllow": "常に許可",
@@ -2326,7 +2326,7 @@
         },
         "errors": {
             "failedToConnect": "エラー: AI サービスへの接続に失敗しました。",
-            "turnInProgress": "この会話はまだ前の返答を書いています。終わってからもう一度送信してください。"
+            "turnInProgress": "この会話では前の返答をまだ生成しています。終わってからもう一度送信してください。"
         },
         "toolTrace": {
             "sourceFile": "元ファイル",
@@ -2424,12 +2424,12 @@
         "smb": {
             "title": "SMB / ネットワーク共有",
             "description": "ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。",
-            "description_ready": "Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。Authentikでパスワードを変更した場合は再同期してください。",
+            "description_ready": "Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。SMBは同期した時点のパスワードを使い続けるため、Authentikでパスワードを変更したら再同期してください。",
             "address_label": "共有パス",
             "enable_button": "SMBアクセスを有効化",
             "resync_button": "パスワードを再同期",
             "modal_title": "SMBアクセスを有効化",
-            "modal_description": "ログインパスワードを確認するとSMB共有に同じユーザー名とパスワードでアクセスできるようになります。",
+            "modal_description": "SMBはパスワードの確認をAuthentikに任せられないため、ここで入力したログインパスワードをSMBに同期します。以後は同じユーザー名とパスワードでSMB共有にアクセスできます。",
             "password_placeholder": "ログインパスワード",
             "enable_confirm": "有効化",
             "invalid_password": "パスワードが正しくありません。",
@@ -2443,12 +2443,12 @@
         "allow_publishing": "公開を許可",
         "allow_publishing_desc": "Web公開の作成とアクセスを許可します。無効化中は既存公開も一時的に無効になります。",
         "audit_level": "FUSE 監査ログの粒度",
-        "audit_level_desc": "FUSE / SMB 経由の操作をどこまで監査ログに残すか。「すべて」は lookup・open・read・access も記録するため、読み取り 1 回ごとに 1 行増えます。保存すると再起動なしで反映されます。",
+        "audit_level_desc": "FUSE / SMB 経由の操作のうち、どこまでを監査ログに残すかを選びます。「すべて」は lookup・open・read・access も記録するため、読み取り 1 回ごとに 1 行増えます。保存すると再起動なしで反映されます。",
         "audit_level_off": "記録しない",
         "audit_level_write": "変更操作のみ (既定)",
         "audit_level_all": "すべての操作 (読み取りを含む)",
         "root_acl_title": "ルート ACL (/)",
-        "root_acl_desc": "ルートディレクトリの ACL エントリを管理します。",
+        "root_acl_desc": "ルートフォルダ (/) の ACL エントリを管理します。",
         "edit_root_acl": "ルート ACL を編集",
         "root_acl_load_error": "ルート ACL の読み込みに失敗しました",
         "photo_index": {
@@ -2457,9 +2457,9 @@
             "blacklist": "ブラックリスト",
             "whitelist": "ホワイトリスト",
             "extensions": "拡張子",
-            "directories": "ディレクトリ",
+            "directories": "フォルダ",
             "no_extensions": "拡張子がありません",
-            "no_directories": "画像のあるディレクトリがありません",
+            "no_directories": "画像のあるフォルダがありません",
             "load_error": "画像設定の読み込みに失敗しました",
             "save_error": "画像設定の保存に失敗しました",
             "save_success": "画像設定を更新しました"
@@ -2467,13 +2467,13 @@
         "ai": {
             "sectionTitle": "AI 設定",
             "processingEnabled": "RAG AI 処理",
-            "processingDescription": "AI worker を有効にし、下の画像 / OCR と Ollama 設定を使えるようにします。",
+            "processingDescription": "ファイルの AI 解析 (RAG インデックスと写真の解析) を有効にし、下のメディア処理と RAG インデックスの設定を使えるようにします。",
             "imageAnalysisEnabled": "画像 / OCR 解析",
             "imageAnalysisEnabledDesc": "画像ファイルに対するビジョン解析を有効にします。",
             "yomitokuOcrEnabled": "Yomitoku OCR エンジン",
             "yomitokuOcrEnabledDesc": "Yomitoku を使って画像からテキストを抽出します。",
             "photoExplorerEnabled": "写真エクスプローラー",
-            "photoExplorerDescription": "顔分類、類似/重複検知、軽量プレビュー、動画の顔解析を制御します。RAG の画像/OCR インデックスは上の画像 / OCR 設定に従います。",
+            "photoExplorerDescription": "顔検出、類似画像の検出、軽量プレビュー、動画解析など、写真エクスプローラーの処理を切り替えます。RAG の画像 / OCR インデックスは、この設定ではなく上の「画像 / OCR 解析」に従います。",
             "photoFaceDetectionEnabled": "顔検出",
             "photoDerivativeGenerationEnabled": "軽量プレビューを生成",
             "photoHeicHighQualityEnabled": "HEICの高品質PNGを生成",
@@ -2515,18 +2515,18 @@
             "embeddingModel": "埋め込みモデル",
             "embeddingDevice": "埋め込みデバイス",
             "indexingGroupTitle": "RAG インデックス設定",
-            "indexingGroupDescription": "AI worker が使うインデックスの実行間隔と画像サイズを制御します。",
+            "indexingGroupDescription": "RAG インデックスを作るときの実行条件 (デバイス、アイドル猶予、画像の大きさ、バッチ) と、使う AI サービスを設定します。",
             "idleGraceSeconds": "アイドル猶予秒数",
             "maxImagePixels": "最大画像ピクセル数",
             "videoFrameIntervalSeconds": "動画フレーム取得間隔（秒）",
             "videoFrameIntervalDescription": "指定した間隔で1フレームを取得します。最初のフレームは、5秒以上の動画では固定で5秒目、5秒未満では動画の先頭です。",
             "indexBatchSize": "インデックスバッチサイズ",
-            "indexBatchSizeDescription": "ステージ主導バッチで一度に処理するファイル数。キャプション全件→OCR全件の順に実行し、重いモデルを同時に1つしかロードしません。",
+            "indexBatchSizeDescription": "一度にまとめて処理するファイルの数。まとめた分のキャプションをすべて終えてから OCR に移るため、重いモデルは同時に 1 つしかロードされません。",
             "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
             "indexingDeviceNoteTitle": "インデックス用デバイスの注意",
-            "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。",
+            "indexingDeviceNote": "インデックスの処理は上のデバイスポリシーに従います。指定したデバイスが使えないときは CPU で処理します。",
             "mediaProcessingGroupTitle": "メディア処理",
-            "mediaProcessingDescription": "インデックス時のモデル別スイッチ: 画像キャプション・OCR・音声/動画の文字起こし。",
+            "mediaProcessingDescription": "インデックスで使うモデルを、画像キャプション・OCR・音声と動画の文字起こしごとに切り替えます。",
             "whisperTranscriptionEnabled": "Whisper 文字起こし",
             "whisperTranscriptionEnabledDesc": "インデックス時に whisper.cpp で音声・動画ファイルを文字起こしします。",
             "aiEndpointApiKey": "API キー (openai 行のみ)",
@@ -2537,17 +2537,17 @@
             "endpointChatDefault": "チャット既定",
             "endpointTemperature": "Temperature",
             "endpointContextLength": "コンテキスト長",
-            "endpointContextLengthHint": "トークン数で書いた窓の大きさ。ホスト型 API でチャットのリングを出すのに要る (llama-server は自分で答える)。",
+            "endpointContextLengthHint": "モデルのコンテキスト長 (トークン数)。チャットの入力欄に出るコンテキスト使用率の表示に使います。ホスト型 API からはこの値を取得できないため、空欄だと使用率は表示されません。llama-server では、サーバーから取得した値を優先します。",
             "aiEndpoints": "AIサービス エンドポイント",
-            "aiEndpointsDescription": "各AIサービスは独立プロセスとして動作します。同じグループ(gpu1, remote1 など)のエンドポイントは同時に実行されず、切り替え時に前のモデルをアンロードしてから次をロードします。ollama / openai の行は 1 行 = 1 モデルです。行ごとにモデル名を入れ、画像キャプションに使ってよい行に「RAG index に使う」を付け (バッチは空いている行を選びます)、1 行をチャット既定にします (チャット画面のヘッダで切り替えられます)。openai 行の url は SDK の base_url と同じでバージョン区分まで含めます (http://host:8080/v1、https://api.openai.com/v1、https://generativelanguage.googleapis.com/v1beta/openai、https://api.anthropic.com/v1)。クラウド API はローカル GPU を使わないので専用グループ (cloud) に。クラウドにキャプションを向けると全画像が外部へ送られ 1 枚ごとに課金されます。",
+            "aiEndpointsDescription": "AI サービスはそれぞれ別のプロセスで動きます。同じグループ (gpu1、remote1 など) の行は同時には動かず、切り替えるときは前のモデルをアンロードしてから次のモデルをロードします。ollama と openai の行は 1 行が 1 モデルで、行ごとにモデル名を入れます。画像のキャプションに使ってよい行には「RAG index (キャプション) に使う」を付け (バッチはそのうち空いている行を使います)、1 行をチャット既定にします (チャット画面のヘッダーで切り替えられます)。openai 行の URL は SDK の base_url と同じく、バージョンの部分まで含めます (http://host:8080/v1、https://api.openai.com/v1、https://generativelanguage.googleapis.com/v1beta/openai、https://api.anthropic.com/v1)。クラウド API の行は専用のグループ (cloud) に入れます。ローカルのモデルと同じグループにすると、GPU を使わないのにチャットのたびにローカルのモデルがアンロードされるためです。キャプションをクラウドの行に任せると、すべての画像が外部へ送られ、1 枚ごとに課金されます。",
             "aiEndpointAdd": "エンドポイントを追加",
             "aiEndpointRemove": "エンドポイントを削除",
             "chatGroupTitle": "AI チャット",
-            "chatGroupDescription": "チャットがどこまで確認なしに動けるか。",
+            "chatGroupDescription": "チャットが確認なしで実行できる操作と、使えるツールを設定します。",
             "chatFullAccessEnabled": "チャットの「フルアクセス」を許可",
-            "chatFullAccessEnabledDesc": "入力欄をフルアクセスに切り替えると、編集・移動・削除・取得・変換が確認クリックなしで実行されます。バックアップと編集前の read 強制はそのまま効きます。オフにすると全ユーザーが毎回確認する形になります。",
+            "chatFullAccessEnabledDesc": "オンにすると、ユーザーは入力欄をフルアクセスに切り替えられ、編集・移動・削除・取得・変換が確認のクリックなしで実行されます。フルアクセスでもバックアップは作られ、モデルは先に読み込んでいないファイルを編集・削除できません。オフにすると、全ユーザーが操作のたびに確認します。",
             "codeSandboxEnabled": "チャットにコードを実行させる",
-            "codeSandboxEnabledDesc": "モデルが書いた Python を使い捨てコンテナで走らせる run_code ツールを追加します。ネットワーク無し・rootfs 読み取り専用・CPU/メモリ/時間に上限つきで、計算やグラフの作図ができます。Docker とセットアップがビルドするサンドボックス像が必要です。結果をストレージに書き戻すのは FS_CODE_SANDBOX_SAVE_ENABLED がオンのときだけで、その場合も必ず確認を挟みます。",
+            "codeSandboxEnabledDesc": "モデルが書いた Python を使い捨てのコンテナで実行する run_code ツールを、チャットに追加します。コンテナはネットワークなし・ルートファイルシステム読み取り専用で、CPU・メモリ・時間に上限があります。計算やグラフの作図に使えます。Docker と、セットアップがビルドするサンドボックスのイメージが必要です。結果をストレージに書き戻せるのは FS_CODE_SANDBOX_SAVE_ENABLED がオンのときだけで、その場合も書き込む前に確認します。",
             "aiEndpointService": "サービス",
             "endpointServices": {
                 "ollama": {
@@ -2595,7 +2595,7 @@
         "network_status": "ネットワーク状態",
         "download_speed": "実測ダウンロード速度",
         "retest": "再テスト",
-        "physical_root_notice": "このストレージはOSの権限を使用しています。DBによるACL設定は無効です。",
+        "physical_root_notice": "このストレージのアクセス権は OS のファイル権限で決まるため、DB による ACL 設定は使われません。",
         "load_error": "設定の読み込みに失敗しました",
         "languageOptions": {
             "ja": "日本語",
@@ -2622,11 +2622,11 @@
             "light": "ライト",
             "dark": "ダーク",
             "systemResolved": "現在システム設定に追従中: {{theme}}",
-            "viewerNote": "ファイルプレビューもこのテーマに従います。写真・動画・3D・キャンバスを映す面だけは中立な暗い地に固定してあります (素材を毎回同じ地の上で見るため)。その上に浮く操作系も同様です。"
+            "viewerNote": "ファイルプレビューもこのテーマに従います。ただし、写真・動画・3D・キャンバスを表示する領域と、その上に重なる操作ボタンは、どちらのテーマでも暗い背景のままです (素材をいつも同じ背景の上で見比べられるようにするため)。"
         },
         "externalServices": {
             "title": "外部サービス",
-            "description": "一部のビューアはこのシステムの外にあるホストへ接続します。閉域網ではオフにしてください。到達できないホストを待ち続ける代わりに、各ビューアがその旨を表示します。",
+            "description": "一部のビューアは、このシステムの外にあるホストへ接続します。閉域網ではオフにしてください。オフにすると、各ビューアは届かないホストを待ち続けず、外部サービスが無効になっていることを表示します。",
             "enabled": "ビューアが外部ホストへ接続することを許可する",
             "enabledDesc": "下のすべてのホストに適用されます (自組織のネットワーク内のホストを含む)。",
             "drawioUrl": "draw.io 埋め込みエディタ",
@@ -2642,7 +2642,7 @@
             "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。",
             "dataSent": {
                 "title": "外部送信が発生する機能",
-                "description": "以下は、動作時にファイルの内容の一部をこのシステム外のホストへ送る機能です。送りたくないものはオフにしてください。URL は保持されるので、後で戻すのはスイッチ 1 つです。",
+                "description": "以下の機能は、使うときにこのシステムの外のホストへデータを送ります。送りたくない機能はオフにしてください。オフにしても URL は残るので、スイッチを入れ直せば元の送信先に戻ります。",
                 "destination": "送信先",
                 "defaultDestination": "既定",
                 "noDestination": "なし (URL が空欄)",
@@ -2677,7 +2677,7 @@
         "errorApiDown": "Core API に接続できません",
         "errorApiDownDesc": "バックエンドサーバーが起動していないか、ネットワークに問題があります。サーバーの状態を確認してください。",
         "errorUserTitle": "システムが一時的に利用できません",
-        "errorUserDesc": "バックエンドサーバーとの接続に問題が発生しています。しばらく待ってから再試行してください。",
+        "errorUserDesc": "バックエンドサーバーに接続できません。サーバーが再起動中の可能性があるため、しばらく待ってから「再試行」を押してください。",
         "errorContactAdmin": "問題が解決しない場合は、システム管理者へお問い合わせください。",
         "retry": "再試行",
         "confirm": "設定を確定して初期化",
@@ -2804,7 +2804,7 @@
         "publishAction": "公開"
     },
     "shared": {
-        "loading": "共有を安全に読み込み中...",
+        "loading": "共有を読み込み中...",
         "securePortal": "ファイル共有",
         "expires": "有効期限",
         "gateway": "ゲートウェイ",
@@ -2843,11 +2843,11 @@
                 "message": "「{{name}}」は既に存在します。別の名前を入力してください。",
                 "hint": "名前を修正してからもう一度保存してください。"
             },
-            "directoryContents": "ディレクトリの内容",
-            "items": "個のアイテム",
+            "directoryContents": "フォルダの内容",
+            "items": "個の項目",
             "noPreview": "インラインプレビューなし",
             "noPreviewDesc": "左側の「プレビューを表示」をクリックするか、ダウンロードしてください",
-            "emptyDir": "このディレクトリは空です",
+            "emptyDir": "このフォルダは空です",
             "dropToUpload": "ここにドロップしてアップロード",
             "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
             "uploadFailed": "{{count}} 件のファイルをアップロードできませんでした",
@@ -3016,9 +3016,9 @@
     "errors": {
         "boundary": {
             "title": "ここで問題が発生しました",
-            "body": "この部分の表示が停止しました。他の画面に影響はありません。やり直すか、別のファイルを開いてください。",
+            "body": "この部分の表示が止まりました。ほかの画面には影響ありません。再試行するか、別のファイルを開いてください。",
             "viewerTitle": "このファイルは表示できませんでした",
-            "retry": "やり直す",
+            "retry": "再試行",
             "reload": "再読み込み",
             "showDetails": "詳細を表示",
             "hideDetails": "詳細を閉じる",

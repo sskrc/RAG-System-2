@@ -30,7 +30,7 @@
     },
     "upscale": {
         "title": "High Resolution",
-        "subtitle": "Upscale the selected image with models running on your PC.",
+        "subtitle": "Upscale the selected image with models running on the server.",
         "loading": "Loading model list...",
         "modelsTitle": "Choose a model",
         "outputFormat": "Output format: {{format}}",
@@ -517,7 +517,7 @@
             "id": "ID",
             "class": "Class",
             "cadView": "CAD VIEW",
-            "cadNote": "Note: Standard CAD viewport using STEP/STP metadata. Text mode available for raw data inspection.",
+            "cadNote": "Note: this cube is a placeholder; the file's geometry is not drawn. Text mode is available for raw data inspection.",
             "volumeHeaderError": "Failed to parse volumetric header",
             "gridInfo": "GRID INFO",
             "grid": "Grid",
@@ -2174,7 +2174,7 @@
             "copy": "Copy URL"
         },
         "storageTreemap": {
-            "title": "Storage Usage Analysis (Heatmap)",
+            "title": "Storage Usage Analysis (Treemap)",
             "description": "Visualizes space consumption by directory. Click to explore deeper hierarchies.",
             "loading": "Loading storage topology...",
             "upOneLevel": "Up one level",
@@ -2467,7 +2467,7 @@
         "ai": {
             "sectionTitle": "AI Settings",
             "processingEnabled": "RAG AI Processing",
-            "processingDescription": "Enable the AI worker and unlock the nested image/OCR and Ollama settings.",
+            "processingDescription": "Enable AI analysis of files (RAG indexing and photo analysis) and unlock the media processing and RAG indexing settings below.",
             "imageAnalysisEnabled": "Image/OCR Analysis",
             "imageAnalysisEnabledDesc": "Enable vision-based analysis for image files.",
             "yomitokuOcrEnabled": "Yomitoku OCR Engine",
@@ -2515,7 +2515,7 @@
             "embeddingModel": "Embedding Model",
             "embeddingDevice": "Embedding Device",
             "indexingGroupTitle": "RAG Indexing Controls",
-            "indexingGroupDescription": "Control the indexing cadence and image sizing used by the AI worker.",
+            "indexingGroupDescription": "Control how RAG indexing runs (device, idle grace, image size, batch) and which AI services it uses.",
             "idleGraceSeconds": "Idle Grace Seconds",
             "maxImagePixels": "Max Image Pixels",
             "videoFrameIntervalSeconds": "Video Frame Interval (seconds)",
@@ -2642,7 +2642,7 @@
             "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.",
             "dataSent": {
                 "title": "Features that send data to external services",
-                "description": "Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.",
+                "description": "Each feature below sends data to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.",
                 "destination": "Destination",
                 "defaultDestination": "default",
                 "noDestination": "none (URL blank)",

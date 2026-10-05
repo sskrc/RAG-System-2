@@ -60,7 +60,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             showClose={false}
         >
             <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
-                {t('settings.smb.modal_description', 'ログインパスワードを確認するとSMB共有に同じユーザー名とパスワードでアクセスできるようになります。')}
+                {t('settings.smb.modal_description', 'SMBはパスワードの確認をAuthentikに任せられないため、ここで入力したログインパスワードをSMBに同期します。以後は同じユーザー名とパスワードでSMB共有にアクセスできます。')}
             </p>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
