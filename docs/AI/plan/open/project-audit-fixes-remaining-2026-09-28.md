@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 11 件 (critical 0 / high 1 / medium 2 / low 8)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 10 件 (critical 0 / high 1 / medium 1 / low 8)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | ✅ 2026-10-05 |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-213・PA-211・PA-214・PA-215・PA-216・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-232・PA-272・PA-233・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292・PA-319・PA-320・PA-322 済み |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-164・PA-163・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -505,7 +505,7 @@ high:
 - [ ] **PA-154** (high・M) ImageMagick の policy.xml を硬くする (コーダは既定で none にし、使う形式だけを許す。TEXT / MSL / MVG / EPHEMERAL / URL / @* は none。資源の上限も付ける)。呼び出し側はコーダを明示する (heic: / svg:)。 (2026-10-05: policy.xml は済み。コーダは既定で none、呼び手が読む形式と PNG / WebP だけを許し、TEXT・MSL・MVG・SVG・EPHEMERAL・URL 系は none。SVG は内部で MVG を通るので描けなくなる。残りは Rust の呼び手で形式を明示すること (heic: / psd: / eps: …) と、SVG のサムネイル・プレビューを ImageMagick 以外の描き手に移すこと ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md)))
 - [x] ✅ **PA-156** (high・M) Collabora の domain を WOPI のホストだけに絞る。Caddy で /cool/convert-to・extract・adminws・/browser/dist/admin を 403 にし、残る /browser・/cool は forward_auth でアプリのセッションを要求する。 **→ 2026-09-30**: domain をやめ aliasgroup1 に FS_WOPI_CALLBACK_URL の origin だけを書く (今の coolwsd は domain を読まず、最初に来たホストを信頼していた)。convert-to・extract・transform-document-structure・render-search-result・adminws・getMetrics・/browser/dist/admin を Caddy で 403。forward_auth はしない: 共有の閲覧者もログインせずに Collabora で Office を開く (PA-81) ので、WOPI のホストを絞ってトークンの検証に任せた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-297** (low・S) QDRANT_API_KEY を秘密として生成し、compose の qdrant に渡す (PA-156 の内部への到達の対策にもなる)。 **→ 2026-09-30**: そのとおり。キーは段 18 の秘密の手順 (resolve_setup_secrets) で作り、コンテナにも写しを置く。サービス監視の /healthz はキー無しで通ることを確かめた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
-- [ ] **PA-164** (medium・M) LXD proxy に proxy_protocol=true を、Caddy に listener_wrappers { proxy_protocol } を足し、実際のクライアント IP を受ける。internal_caller_check の前提を見直す。
+- [x] ✅ **PA-164** (medium・M) LXD proxy に proxy_protocol=true を、Caddy に listener_wrappers { proxy_protocol } を足し、実際のクライアント IP を受ける。internal_caller_check の前提を見直す。 **→ 2026-10-05**: そのとおり。ただし Ubuntu 26.04 の caddy (2.6.2) には proxy_protocol の listener wrapper が無いので、Caddy の apt リポジトリ (鍵は主鍵の指紋で確かめる) から入れる。wrapper は 127.0.0.1 からだけヘッダを受け (任意)、LXD のデバイスに proxy_protocol を付けるのはコンテナの Caddyfile が読めるようになってから (SMB は付けない)。internal_caller_check は見直して変更無し ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-163** (medium・S) Caddy に /api/google-drive* を足す (経路の配列化で)。 **→ 2026-09-30**: そのとおり。経路の表 (CADDY_PROXY_ROUTES) と vite.config.ts の server.proxy は scripts/check-proxy-routes.sh が CI で突き合わせる ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [ ] **PA-168** (medium・M) ビルドの成果物と状態 (cargo の target・venv・dist) を /opt/rag-system の外に出し、展開はステージングにしてから入れ替える。
 - [ ] **PA-178** (low・M) AI サービスの 3 種・whisper・埋め込みサーバー・index worker を、専用のユーザーで動かす (User= と StateDirectory)。

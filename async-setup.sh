@@ -607,11 +607,12 @@ validate_public_url() {
 }
 
 upsert_proxy() {
-  local container="$1" name="$2" listen_addr="$3" listen_port="$4" connect_port="$5"
+  local container="$1" name="$2" listen_addr="$3" listen_port="$4" connect_port="$5" proxy_protocol="${6:-false}"
   lxc config device remove "$container" "$name" >/dev/null 2>&1 || true
   lxc config device add "$container" "$name" proxy \
     "listen=tcp:${listen_addr}:${listen_port}" \
-    "connect=tcp:127.0.0.1:${connect_port}" >/dev/null
+    "connect=tcp:127.0.0.1:${connect_port}" \
+    "proxy_protocol=${proxy_protocol}" >/dev/null
 }
 
 # dev の TOML 設定を作る: 本番の rag-deploy.toml (無ければテンプレート) を写し、
@@ -1745,16 +1746,45 @@ apt_fast_update() {
 }
 
 apt_fast_install() {
+  # The setup writes its own Caddyfile / sssd.conf / smb.conf / policy.xml; on
+  # an upgrade keep them instead of stopping at dpkg's conffile prompt (the
+  # Caddy package from Caddy's repository replaces Ubuntu's, PA-164).
+  local -a keep_config=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
   if command -v apt-fast >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-fast install -y "$@"
+    DEBIAN_FRONTEND=noninteractive apt-fast install -y "${keep_config[@]}" "$@"
   else
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${keep_config[@]}" "$@"
   fi
+}
+
+# Caddy comes from Caddy's own apt repository (PA-164): Ubuntu 26.04 ships
+# 2.6.2, which has no proxy_protocol listener wrapper (2.7+), and without it
+# Caddy cannot learn the real client address behind the LXD proxy device. The
+# signing key is checked against its primary key fingerprint.
+CADDY_REPO_KEY_FINGERPRINT=65760C51EDEA2017CEA2CA15155B6D79CA56EA34
+
+ensure_caddy_repo() {
+  local keyring=/etc/apt/keyrings/caddy-stable.gpg list=/etc/apt/sources.list.d/caddy-stable.list tmp fingerprint
+  [[ -s "$keyring" && -f "$list" ]] && return 0
+  log "Adding Caddy's apt repository"
+  tmp="$(mktemp -d)"
+  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o "$tmp/caddy.key"
+  fingerprint="$(gpg --show-keys --with-colons "$tmp/caddy.key" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  if [[ "$fingerprint" != "$CADDY_REPO_KEY_FINGERPRINT" ]]; then
+    rm -rf "$tmp"
+    die "Caddy のリポジトリの鍵の指紋が違います (${fingerprint:-読めない})"
+  fi
+  install -m 0755 -d /etc/apt/keyrings
+  gpg --dearmor <"$tmp/caddy.key" >"$keyring"
+  chmod 0644 "$keyring"
+  printf 'deb [signed-by=%s] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main\n' "$keyring" >"$list"
+  rm -rf "$tmp"
 }
 
 install_base_packages() {
   log "Installing base packages with apt-fast"
   ensure_apt_fast || true
+  ensure_caddy_repo
   apt_fast_update
   apt_fast_install \
     ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
@@ -3379,14 +3409,40 @@ ${strip_client_auth_headers}
   printf '    handle %s* {\n%s%s%s\n    }\n\n' "$path" "$pre" "$body" "$upstream_block"
 }
 
+# Global options of every Caddyfile the setup writes (PA-164). The LXD proxy
+# devices connect to Caddy from 127.0.0.1 and send a PROXY protocol header
+# with the real client address (configure_lxd_proxies); Caddy takes the
+# address from it, so X-Forwarded-For and the backend's per-client limits
+# (client_ip) see the client instead of 127.0.0.1 for everyone. Only
+# connections from 127.0.0.1 may carry the header, and for them it is
+# optional (Caddy's "use" policy), so local callers without it still work.
+caddy_global_options() {
+  caddy list-modules 2>/dev/null | grep -qx 'caddy.listeners.proxy_protocol' ||
+    die "この Caddy ($(caddy version 2>/dev/null | awk '{print $1}')) には proxy_protocol の listener wrapper がありません (2.7 以降が要る。Caddy の apt リポジトリから入れる: ensure_caddy_repo)"
+  cat <<'EOF'
+{
+    servers {
+        listener_wrappers {
+            proxy_protocol {
+                allow 127.0.0.1/32
+            }
+        }
+    }
+}
+EOF
+}
+
 write_caddyfile() {
-  local gateway_block=""
+  local gateway_block="" global_options
+  # die inside $(...) only ends the subshell, and run_timed_step runs this
+  # with errexit off, so stop explicitly.
+  global_options="$(caddy_global_options)" || return 1
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
     gateway_block="$(ai_gateway_caddy_block)"
   fi
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     log "Writing Caddy AI gateway (AI node: no app/auth sites)"
-    printf '%s\n' "$gateway_block" >/etc/caddy/Caddyfile
+    printf '%s\n%s\n' "$global_options" "$gateway_block" >/etc/caddy/Caddyfile
     systemctl enable --now caddy
     systemctl reload caddy || systemctl restart caddy
     return 0
@@ -3445,6 +3501,8 @@ EOF
         Strict-Transport-Security "max-age=31536000; includeSubDomains"'
   fi
   cat >/etc/caddy/Caddyfile <<EOF
+${global_options}
+
 http://:${APP_SERVICE_PORT} {
     # Caddy's encoder buffers streaming responses before it has enough data to
     # emit a compressed block. EventSource requests advertise
@@ -3777,8 +3835,22 @@ INSTALL
   chmod +x "$out"
 }
 
+# The Caddy ports' proxy devices send a PROXY protocol header (PA-164), but
+# only once the Caddyfile in the container understands it: a Caddy without
+# the listener wrapper would read the header as a broken request. Before the
+# container install has written the new Caddyfile (first setup, or an upgrade
+# from an older one) the devices go without it, and main() configures them
+# again after the install. SMB (445) never gets it: smbd does not speak it.
+caddy_proxy_protocol_ready() {
+  lxc exec "$LXD_CONTAINER_NAME" -- grep -qs 'proxy_protocol' /etc/caddy/Caddyfile
+}
+
 configure_lxd_proxies() {
   log "Configuring LXD proxy devices"
+  local proxy_protocol=false
+  if caddy_proxy_protocol_ready; then
+    proxy_protocol=true
+  fi
   lxc config device remove "$LXD_CONTAINER_NAME" rag_http >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_https >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_app_custom >/dev/null 2>&1 || true
@@ -3788,11 +3860,11 @@ configure_lxd_proxies() {
     lxc config device remove "$LXD_CONTAINER_NAME" rag_app >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" rag_auth >/dev/null 2>&1 || true
   else
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT"
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT" "$proxy_protocol"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT" "$proxy_protocol"
   fi
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$AI_GATEWAY_PORT"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$AI_GATEWAY_PORT" "$proxy_protocol"
   else
     lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
   fi
@@ -4146,6 +4218,8 @@ main() {
   run_timed_step "Packing and pushing installer support files" push_payload_support_files
   run_timed_step "Running archive build and container install in parallel" run_payload_parallel_phase
   run_timed_step "Running container worker phase" run_install_workers
+  # The container now has a Caddyfile that reads PROXY headers (PA-164).
+  run_timed_step "Configuring LXD proxy devices (client addresses)" configure_lxd_proxies
   if [[ "$DEV_MODE" == "true" ]]; then
     run_timed_step "Mounting dev source" mount_dev_source
     run_timed_step "Running dev parallel setup" run_dev_parallel_phase

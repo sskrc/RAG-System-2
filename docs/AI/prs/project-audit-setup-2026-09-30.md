@@ -292,3 +292,28 @@ SVG は、この ImageMagick では内部で MVG に変換して描く (librsvg 
 - パッケージのポリシー: 上の 2 つの SVG が、秘密の文字と他の利用者の画像をサムネイルに描いた (直す前の穴)。
 - 新しいポリシー: JPEG・GIF・WebP・BMP・TIFF・ICO・XPM・XBM・PNM 4 種・PAM・EXR・DDS・TGA・PSD・JPEG 2000・AVIF・HEIC・HDR・EPS のサンプルと、thumbnail.rs の WebP の書き出し (`png:-` → `webp:-`) は前と同じく通る。SVG は通らない (上のとおり)。悪意のあるファイル (SVG の text: / ファイル参照、`.heic` の名前の SVG、MSL、MVG) はすべて断り、`text:`・`msl:`・`mvg:`・`svg:`・`inline:`・`pdf:` を明示しても「not allowed by the security policy」で止まる。`ephemeral:` は読むだけで、ファイルを消さない。
 - `write_imagemagick_policy` を一時ディレクトリに向けて回し、書かれたファイルが試したポリシーと同じであることを見た。`bash -n`。
+
+## PA-164 (medium): LXD の proxy デバイスを通ると全クライアントの送信元が 127.0.0.1 になり、パスワード付き共有の「クライアント別」の試行上限が全員で共通になった
+
+公開ポートは `proxy listen=tcp:<PUBLIC_BIND_ADDRESS>:<port> connect=tcp:127.0.0.1:<port>` の既定のモードで、LXD の forkproxy がコンテナの中から 127.0.0.1 に接続し直すので、Caddy から見たピアはいつも 127.0.0.1 だった。Caddy が付ける X-Forwarded-For も 127.0.0.1 になり、バックエンドの `client_ip` (最後の要素を使う) で数えるクライアント別の上限は、全員で 1 つになった。
+
+計画どおり LXD に `proxy_protocol=true`、Caddy に `listener_wrappers { proxy_protocol }` を足した。ただし Ubuntu 26.04 の caddy は 2.6.2 で、この listener wrapper (2.7 から) が無い (dev のコンテナで `caddy list-modules` に無いことを見た)。そのため Caddy を Caddy の公式の apt リポジトリから入れることにした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `ensure_caddy_repo`: Caddy の apt リポジトリ (dl.cloudsmith.io の caddy/stable) を足す。鍵は主鍵の指紋 (65760C51…CA56EA34、Caddy Web Server) で確かめ、違えば止める。基本パッケージの前に呼ぶので、`caddy` はこのリポジトリの版 (今は 2.11.7) になり、既にある 2.6.2 は上がる | `async-setup.sh` (コンテナ側) |
+| `apt_fast_install` に `--force-confdef --force-confold` を足した。セットアップは /etc/caddy/Caddyfile などを自分で書くので、パッケージの入れ替えや更新で dpkg の conffile の問い合わせに止まらず、自分の設定を残す | 同上 |
+| `caddy_global_options`: 書く Caddyfile のすべて (アプリ・Authentik・AI ゲートウェイ、AI ノードも) の先頭に `servers { listener_wrappers { proxy_protocol { allow 127.0.0.1/32 } } }` を置く。PROXY ヘッダを受けるのは 127.0.0.1 からの接続だけで、それにもヘッダは任意 (Caddy の "use") なので、ヘッダの無いコンテナ内からの接続はそのまま動く。この Caddy にモジュールが無ければ書かずに止まる | 同上 (`write_caddyfile`) |
+| LXD の proxy デバイスに `proxy_protocol` を付ける (アプリ・Authentik・AI ゲートウェイ。SMB は付けない: smbd は解さない)。付けるのは、コンテナの Caddyfile が既に PROXY ヘッダを読めるときだけ: 古い Caddy にヘッダを送ると壊れた要求になる。最初のセットアップと古い版からの更新では、まず付けずに作り、コンテナのインストールが新しい Caddyfile を書いた後にもう一度作り直して付ける | `async-setup.sh` (ホスト側の `configure_lxd_proxies`・`upsert_proxy`・`main`) |
+
+internal_caller_check の前提は変わらない (見直した結果、直すところは無い): バックエンドのピアは今もいつも Caddy (loopback) で、Caddy は公開サイトの要求に X-Forwarded-* を必ず付けて X-Internal-Token を剥がすので、公開経路からの内部トークンは前と同じく「proxied」で断られる。変わるのは X-Forwarded-For の最後の要素で、`client_ip` はそこから実際のクライアントを得る。Authentik (127.0.0.1:9000 を Caddy が中継) も、X-Forwarded-For で実際のクライアントを見るようになる。
+
+効くのは次のセットアップから (dev も同じ。dev のコンテナの Caddy は 2.6.2 から上がる)。
+
+### 確認
+
+- 生成した Caddyfile (本番・dev・AI ノード) を caddy 2.11.4 で `caddy validate`: どれも Valid。Caddy にモジュールが無いと見せた場合は、Caddyfile を書かずに止まる。
+- 使い捨ての LXD コンテナ (rag-setup-test-b、ubuntu:26.04、dev とは別。確認の後に消した) に Ubuntu の caddy 2.6.2 と自前の Caddyfile を置き、コンテナ側のスクリプトの `install_base_packages` を本物で回した: リポジトリを鍵の指紋の確認つきで足し、caddy を 2.11.7 に問い合わせ無しで上げ、自前の Caddyfile は残り、`caddy.listeners.proxy_protocol` がある。
+- そのコンテナで、上の全体設定 + `{http.request.remote.host}` を返すサイト + X-Forwarded-For を返す裏のサーバーを動かし、ホストから LXD の proxy デバイス (ホストのブリッジのアドレスで待ち受け) 越しに読んだ: `proxy_protocol=true` では remote・X-Forwarded-For ともホストのアドレス (10.172.186.1)、`false` では 127.0.0.1 (直す前)。コンテナの中からヘッダ無しで繋いでも動く。許していない送信元から PROXY ヘッダ (203.0.113.9 を名乗る) を送っても無視され、実際の送信元になる。
+- ホスト側の `configure_lxd_proxies` を、`lxc` を偽物にして回した: コンテナの Caddyfile が PROXY ヘッダを読めない間はどのデバイスも `proxy_protocol=false`、読めるようになると app・auth・ai が true、smb はいつも false。
+- `bash -n` (ホスト側とコンテナ側のヒアドキュメント)。
