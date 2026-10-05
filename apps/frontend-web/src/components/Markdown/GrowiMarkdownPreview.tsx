@@ -317,6 +317,13 @@ const HighlightedCode: React.FC<{ code: string; language: string }> = ({ code, l
 const MERMAID_FONT_FAMILY = "'Inter', 'Helvetica Neue', Arial, sans-serif";
 
 /**
+ * How long a chart must stay unchanged before it is drawn. The chat re-renders
+ * on every streamed token and the text editor on every keystroke; each
+ * half-written chart is a parse error, and drawing them all is wasted work.
+ */
+const MERMAID_SETTLE_MS = 250;
+
+/**
  * Keyed by color SCHEME, not by theme: mermaid's palette cannot be derived
  * from the token layer, and a theme added later should inherit the pair that
  * matches which way round it is rather than turn this into a compile error.
@@ -426,35 +433,47 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
         let cancelled = false;
 
         const render = async () => {
+            const renderId = `${idRef.current}-${Date.now()}`;
             try {
-                setError(null);
                 const { default: mermaid } = await import('mermaid');
+                if (cancelled) return;
                 mermaid.initialize({
                     startOnLoad: false,
                     theme: 'base',
                     themeVariables: MERMAID_THEME_VARIABLES[schemeOfTheme(variant)],
                     securityLevel: 'strict',
+                    // Without this a chart that fails to parse leaves mermaid's
+                    // own "Syntax error in text" picture in <body>, one per try,
+                    // stacked behind the whole app. The error is shown below instead.
+                    suppressErrorRendering: true,
                     flowchart: { htmlLabels: false },
                     sequence: { useMaxWidth: true },
                     gantt: { useMaxWidth: true },
                 });
-                const renderId = `${idRef.current}-${Date.now()}`;
                 const result = await mermaid.render(renderId, chart);
                 if (!cancelled) {
                     setSvg(result.svg);
+                    setError(null);
                 }
             } catch (err) {
                 if (!cancelled) {
                     setSvg('');
                     setError(err instanceof Error ? err.message : String(err));
                 }
+            } finally {
+                // mermaid lays the chart out in a scratch element on <body> and
+                // removes it itself only on the paths it expects to fail.
+                document.getElementById(`d${renderId}`)?.remove();
             }
         };
 
-        render();
+        // The previous picture (or error) stays until the new one is ready, so
+        // a chart being streamed in does not flash back to the loading line.
+        const timer = window.setTimeout(() => void render(), MERMAID_SETTLE_MS);
 
         return () => {
             cancelled = true;
+            window.clearTimeout(timer);
         };
     }, [chart, variant]);
 
