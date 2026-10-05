@@ -2018,6 +2018,16 @@ async fn yt_dlp_download_pending(
         }
         out
     };
+    // One download per approval card. The rest of a list used to be dropped
+    // without a word, and the model reported them as downloaded (PA-321).
+    let items = if urls.is_empty() { &queries } else { &urls };
+    if items.len() > 1 {
+        return Err(format!(
+            "{tool_name} は 1 回の呼び出しで 1 件だけ扱います。{} 件が渡されたので、1 件ずつ別の呼び出しにしてください: {}",
+            items.len(),
+            items.join(", ")
+        ));
+    }
     let (source, label, pending_url, pending_query) = if let Some(url) = urls.first() {
         (url.clone(), url.clone(), url.clone(), String::new())
     } else if let Some(query) = queries.first() {
@@ -2333,5 +2343,26 @@ mod tests {
         assert!(result.sources.is_empty());
         assert_eq!(result.source_count, Some(0));
         assert!(result.content.contains("件数: 0"));
+    }
+}
+
+#[cfg(test)]
+mod yt_dlp_list_tests {
+    use super::*;
+
+    /// PA-321: a list of URLs or queries is refused with all of them named,
+    /// instead of the first being taken and the rest dropped.
+    #[tokio::test]
+    async fn a_list_is_refused_not_cut_to_its_first() {
+        let args = json!({"urls": ["https://example.com/a", "https://example.com/b"]});
+        let error = yt_dlp_download_pending("yt_dlp_download", "c1", 1, &args, false, 5, "/")
+            .await
+            .unwrap_err();
+        assert!(error.contains("https://example.com/a") && error.contains("https://example.com/b"), "{error}");
+        let args = json!({"queries": ["cats", "dogs"]});
+        let error = yt_dlp_download_pending("yt_dlp_search", "c2", 1, &args, true, 5, "/")
+            .await
+            .unwrap_err();
+        assert!(error.contains("2 件") && error.contains("dogs"), "{error}");
     }
 }
