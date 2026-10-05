@@ -2088,25 +2088,30 @@ input[type='range']:focus-visible::-moz-range-thumb {
 /* Scrollbar.
 
    This is a *classic* scrollbar: 6px of layout width, taken from every scroll
-   container whether or not anything is scrolling. It is still what nested
-   scrollers (modals, viewers, textareas) use. The app's main content areas
-   opt out with `.ui-oscroll` below and get an overlay bar drawn over the
+   container whether or not anything is scrolling. Styling it at all is what
+   makes it classic -- it overrides the platform's overlay bar -- so it is
+   styled for a mouse only. On a touch screen every nested scroller (modals,
+   viewers, textareas) keeps the platform's overlay bar, which takes no width
+   (remaining.md W-26). The app's main content areas opt out on every device
+   with `.ui-oscroll` below and get a draggable overlay bar drawn over the
    content instead. */
-::-webkit-scrollbar {
-  width: 6px;
-}
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: var(--border-color);
-  border-radius: var(--radius-2);
-}
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: var(--radius-2);
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
 }
 
 /* A scroll container whose scrollbar is drawn by `OverlayScrollbar` instead.

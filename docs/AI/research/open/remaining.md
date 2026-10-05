@@ -26,7 +26,7 @@
 | [AI / RAG](#ai--rag) | [8](#-8-しきい値の調整余地-score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-24](#w-24-fsevent-fan-out-の-dispatcher-化) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) ・ [37](#37-dev-の-tmp-に-vite-の-ssr-キャッシュが残る) |
-| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [W-26](#w-26-入れ子のスクロール領域は従来型スクロールバーのまま) ・ [35](#-35-実機で見ていないフロントの修正) |
+| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) ・ [35](#-35-実機で見ていないフロントの修正) |
 
 ★ = 影響が大きいもの。
 
@@ -179,20 +179,20 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 
 ## [~] 28. 巨大コンポーネントの残り (3-11)
 
-**3,000 行超が 1 つ戻った**: `AIChat.tsx` が 2,875 行 (2026-09-14) → 3,923 行 (2026-09-29)。
-複数の会話・承認待ちの DB 化・再アタッチ・ストリーミングの作業で、状態も 12 → 21 に増えた。
-監査の段 14 の「ターンコントローラ」(1 ターン分の状態を 1 つにまとめる) を切り出すのと同じ作業で分ける
-(research-open-backlog-2026-09-29.md の段 D)。
+**3,000 行超は 0 に戻った** (2026-10-05): `AIChat.tsx` は 2,875 行 (2026-09-14) → 4,092 行 (2026-10-05) と増えたが、
+描画だけの部分 (ツールの記録・思考・todo・提示ファイル・添付・入力欄の添付) を `ToolTraceView.tsx`・`PresentedFiles.tsx`・
+`MessageAttachments.tsx`・`ComposerAttachments.tsx` に出して 2,811 行にした。状態は親のまま
+(状態の芯は監査の段 14 で `turnController.ts`・`useChatSessions.ts` に出ている)。
 
 | ファイル | 行数 | useState | useRef |
 | --- | --- | --- | --- |
-| [`AIChat.tsx`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 3,923 | 21 | 25 |
+| [`AIChat.tsx`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 2,811 | 22 | 20 |
 | [`FileExplorer.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,807 | 38 | 39 |
 | [`PeopleWorkspace.tsx`](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx) | 2,560 | 25 | 3 |
 | [`FullPreviewOverlay.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx) | 2,062 | 20 | 24 |
 | [`PhotoExplorer.tsx`](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 1,988 | 33 | 13 |
 
-(2026-09-29 実測。`useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。
+(`AIChat.tsx` は 2026-10-05、ほかは 2026-09-29 の実測。`useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。
 下の `PhotoExplorer.tsx` のクラスタ分けは 2026-09-13〜15 の数え方のまま。)
 
 ### `PhotoExplorer.tsx` に残るクラスタ (2026-09-13 に 44 useState / 14 useRef を全件分類)
@@ -276,7 +276,7 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 `XMLHttpRequest.open` の差し替えで同ファイルから遮断した) ・
 `/api/` リテラル / `axios` 直 import / 生 `fetch` 0 (ESLint で禁止) ・
 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
-`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 (上の 28。2026-09-29 に `AIChat.tsx` が 3,923 行で戻った) ・
+`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 (上の 28。2026-09-29 に `AIChat.tsx` が 3,923 行で戻り、2026-10-05 に 2,811 行にした) ・
 寸法はトークン 2 層 (段 + 役割) で、生の px は 0 (`dimensionScale.test.ts` が固定) ・
 **画面幅で変わる塗りは class + `@media` の 1 機構** (`isMobile ? A : B` の `style` は 0、
 `useIsMobile` の購読 8 は全部挙動) ・ `index.css` の `!important` は **0** (`important.test.ts` が固定) ・
@@ -392,19 +392,6 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 - レンジスライダーの `outline: 'none'` 3 箇所 → thumb にリングを付けて**解消**
 - 正方形アイコンボタン → ビューア 11 ファイルが `.ui-icon-button` 系を使用。
   `:disabled` と `.is-active` もクラス側に入った
-
-## W-26. 入れ子のスクロール領域は従来型スクロールバーのまま
-
-2026-09-23 に `OverlayScrollbar` を入れたのは**タブの主スクロール領域 6 つだけ**
-(ファイル一覧 / 写真のギャラリーとビュー / チャットのスレッド / 操作ログ / 設定 / ダッシュボード)。
-`.ui-oscroll` は opt-in なので、それ以外 —— モーダルの本文、ビューアのスクロール枠、
-`textarea` —— は `::-webkit-scrollbar { width: 6px }` の**従来型**で、
-`offsetWidth - clientWidth` が 6px 残る
-([prs/mobile-chrome-consistency-2026-09-23.md](../../prs/mobile-chrome-consistency-2026-09-23.md))。
-
-狭い画面で効くのは主スクロール領域なので急ぎではない。広げるなら
-「`overflow: auto` を書いたら `.ui-oscroll` も書く」を機械検査にしないと、
-新しいスクロール領域が黙って 6px を取り戻す。
 
 ## [~] 35. 実機で見ていないフロントの修正
 

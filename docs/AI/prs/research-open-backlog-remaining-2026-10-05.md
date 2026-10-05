@@ -60,3 +60,24 @@ gdrive のバックエンドは `reqwest::blocking` で、同期の StorageBacke
 
 - 単体テスト 2 本: ワーカー 1 本のマルチスレッドのランタイムで、偽の Drive の files.get が 1.5 秒かかる間に、別のタスクの 50 ms のタイマーが 1 秒以内に終わる (`block_in_place` を外すと落ちる。デバッグビルドの reqwest は、非同期の文脈の中で使うと panic する) / `off_runtime` はランタイムの外・current_thread・マルチスレッドのワーカー・`spawn_blocking` のどれでも値を返す。gdrive の既存の 8 本も通る。
 - `cargo test --lib` 765 件、`cargo clippy --all-targets -D warnings` 0 件。dev には gdrive のバックエンドが無いので、実際の Drive では確かめていない。
+
+## W-26: 入れ子のスクロール領域のバーを、指で触る画面ではプラットフォームのオーバーレイに戻す
+
+`::-webkit-scrollbar { width: 6px }` は、スタイルを当てた時点でバーを従来型 (レイアウトの幅を取る) にする。2026-09-23 に主スクロール領域 6 つは `.ui-oscroll` + `OverlayScrollbar` にしたが、モーダルの本文・ビューアのスクロール枠・textarea などの入れ子の領域 (`overflow: auto` が 159 か所) は 6px (`.vw-scroll` は 10px) を取ったままだった。
+
+- 前の計画の案 (全部に `.ui-oscroll` と部品を付け、付け忘れをテストで止める) は採らなかった。取り返したいのは狭い画面の幅で、159 か所に部品を付けて縛り続けるより、スタイルの条件 1 つで済む。
+- index.css の従来型のバーと、viewers.css の `.vw-scroll` のバー (`scrollbar-width` / `scrollbar-color` も) を `@media (pointer: fine)` の中に入れた。マウスの画面は今までどおり。指で触る画面では、入れ子の領域のすべてがプラットフォームのオーバーレイのバー (幅 0) になる。主スクロール領域の `OverlayScrollbar` (つかめるバー) は、どちらの画面でもそのまま。
+
+検証: dev の実画面に、/api を CDP で全部止めたまま、200×100 のスクロール領域を差し込んで `offsetWidth - clientWidth` を測った。マウス (`--blink-settings` で fine pointer) では素の領域 6・`.vw-scroll` 10・`.ui-oscroll` 0。タッチ (端末の寸法とタッチの模擬) では 3 つとも 0。テーマのテスト 12 ファイル 134 件が通る。
+
+## 28: AIChat.tsx の描画を別のコンポーネントに出す
+
+`AIChat.tsx` は 4,092 行になっていた (09-29 に 3,923 行)。監査の段 14 で状態の芯 (`turnController.ts`・`useChatSessions.ts`) は出たが、行の大半は props だけで描ける描画の関数だった。
+
+- 前の計画の案 (状態と副作用ごとにフックへ分ける) は採らず、描画だけを出した。状態・effect・`applyStreamPayload`・ターンコントローラは触っていない。
+- `renderToolTrace` → `ToolTraceView.tsx` (`renderThinkingStream` → `ThinkingStream`、`renderTodos` → `TodoList` も同じファイル)、`renderPresentedFiles` → `PresentedFiles.tsx`、`renderAttachments` → `MessageAttachments.tsx`、`renderAttachmentComposer` と `mediaChipStatus` → `ComposerAttachments.tsx`。本体は字下げを戻しただけで、親の関数を呼んでいた所は props (`onExecuteOperation`・`onToggleDiff` など) にした。
+- `useConversionJobRows` は自分の状態 (終わったジョブの記録) を持つので、子で呼ぶと別物になる。結果は親から props で渡す。`isMobile` も、メッセージごとに media query を購読しないように props にした。
+- 添付のファイルを `ChatAttachments.tsx` にしなかったのは、既にある `chatAttachments.ts` と大文字小文字しか違わないため。
+- `renderMessageDetails` (`buildMessageRawDetails` に `any` が 5 か所) は、新しいファイルに出すと `no-explicit-any` のエラーになるので、親に残した。3,000 行を下回るのに要らなかった。
+
+検証: tsc 0、eslint 0 エラー / 207 警告 (前後で同じ。ファイルごとの数も同じ)、vitest 114 ファイル 1,233 件。dev の実画面を /api の模擬で開き (ツールの記録 21 件・思考・todo・提示ファイル・添付 5 種の会話)、閉じた状態・開閉を全部開いた状態・入力欄に 7 件添付した状態を 1440px と 390px で撮って、前後の DOM が一致した (画像の `blob:` URL だけ揃えて比べた)。props で渡した操作 (実行・常に許可・却下・プレビュー・時刻付きの動画・チップの削除・エクスプローラーへ) も 1 回ずつ押して確かめた。

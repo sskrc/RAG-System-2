@@ -479,28 +479,34 @@
  * resting and hover surface tints in dark, and in light a white tint on a
  * white track is nothing at all. Firefox gets the standard property, WebKit
  * the pseudo-elements; both are here so a viewer opts in with one class.
+ *
+ * Mouse only, like the app-wide bar in index.css: a styled bar is a classic
+ * one, and on a touch screen the platform's overlay bar takes no width
+ * (remaining.md W-26).
  */
-.vw-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
+@media (pointer: fine) {
+  .vw-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 
-.vw-scroll::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+  .vw-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-.vw-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
+  .vw-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-.vw-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: var(--scrollbar-thumb);
-}
+  .vw-scroll::-webkit-scrollbar-thumb {
+    border-radius: var(--radius-pill);
+    background: var(--scrollbar-thumb);
+  }
 
-.vw-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+  .vw-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* ---------------------------------------------------------------------------
