@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 61 件 (critical 0 / high 3 / medium 19 / low 39)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 60 件 (critical 0 / high 3 / medium 19 / low 38)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-145 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | 🔶 PA-192・PA-191・PA-188・PA-189・PA-221・PA-267・PA-187・PA-205・PA-206・PA-229・PA-235・PA-207・PA-208・PA-209・PA-210・PA-218・PA-219・PA-220・PA-223・PA-224・PA-226・PA-225・PA-230・PA-236・PA-227・PA-237・PA-228・PA-274・PA-176・PA-247・PA-264・PA-265・PA-266・PA-268・PA-269・PA-270・PA-271・PA-273・PA-275・PA-276・PA-292 済み |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-180・PA-181・PA-248・PA-295・PA-302 済み |
+| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-156・PA-297・PA-163・PA-165・PA-162・PA-294・PA-166・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302 済み |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | ⬜ |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -510,7 +510,7 @@ high:
 - [ ] **PA-179** (low・S) tar の除外に rag-*.toml と *.secrets.env を足し、compose と settings.yml を 0600 にする。git で管理されている SearXNG の secret_key を外し、作り直す。
 - [x] ✅ **PA-180** (low・S) native-stack-dist.sh の fetch は一時ディレクトリに展開してから差し替え、完了のマーカーでスキップを判定する。 **→ 2026-09-30**: そのとおり。印は native-stack/.dist-complete/<木> (中身はタグ)。印の無い既存の木 (印より前の版で取ったもの・pack する側の手元の木) は前と同じく使い、fetch --force を案内する (今の版は途中で止まっても木を残さない) ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-181** (low・S) realesrgan の zip の sha256 を固定値で検証する。 **→ 2026-09-30**: そのとおり。固定値は v0.2.5.0 の ubuntu の zip。中のバイナリが dev に以前から入っているものと同じことも確かめた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
-- [ ] **PA-296** (low・S) 設定ファイルの無い新しいクローンでは、TOML のテンプレートのコピーに進む (--dev も)。
+- [x] ✅ **PA-296** (low・S) 設定ファイルの無い新しいクローンでは、TOML のテンプレートのコピーに進む (--dev も)。 **→ 2026-09-30**: そのとおり。既定を TOML にし、.env はそれしか無いときだけ選ぶ。dev の rag-dev.toml は rag-deploy.toml (無ければテンプレート) に dev 用の値を set_toml_keys.py で書いて作る ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-248** (medium・S) INTERNAL_BACKEND_API_URL の既定を FS_API_PORT から組み立て、書き込み先に b を足す。Rust と ai-worker の既定も同じにする。 **→ 2026-09-30**: そのとおり。INTERNAL_BACKEND_API_URL は cba で既定は http://127.0.0.1:${FS_API_PORT}/api/v1/internal。索引ワーカーの既定 (default_internal_api_url) と ai-worker の既定も FS_API_PORT から作る。FS_API_PORT は cba ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-295** (low・S) 5 つの設定の書き込み先を直し、上の検査スクリプトを置く。 **→ 2026-09-30**: そのとおり。4 件は ca → cb、LLAMA_CPP_LIBRARY_PATH は c → cb。検査は scripts/check-settings-registry.sh に (e) 読む側の env ファイルに書かれるか・(f) 文書の設定名 を足した (CI の registry ジョブで落ちる)。(e) で同じ型の APP_PUBLIC_URL も見つけて cb にした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-302** (low・S) FS_OIDC_ADMIN_ROLES の既定を $OIDC_ADMIN_GROUP にする。 **→ 2026-09-30**: そのとおり。説明に「別名にするなら両方を書く」を足した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))

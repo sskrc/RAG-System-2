@@ -20,20 +20,22 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 補助 Python は scripts/setup/*.py に分離してある (ホスト側は $SCRIPT_DIR、
 # コンテナ側インストールスクリプトは展開済みの /opt/rag-system 経由で呼ぶ)。
+# 設定ファイルは TOML。.env は、それしか無いときだけ使う (従来互換)。どちらも
+# 無い新しいクローンでは TOML をテンプレートから作る (PA-296。以前は .env を
+# 探して「Config file not found」で止まり、テンプレートのコピーに届かなかった)。
 if [[ $# -gt 0 ]]; then
   CONFIG_FILE="$1"
 elif [[ "$DEV_MODE" == "true" ]]; then
-  # TOML 設定が存在すればそれを優先する (.env は従来互換)
-  if [[ -f "rag-dev.toml" ]]; then
-    CONFIG_FILE="rag-dev.toml"
-  else
+  if [[ ! -f "rag-dev.toml" && ( -f "rag-dev.env" || ( -f "rag-deploy.env" && ! -f "rag-deploy.toml" ) ) ]]; then
     CONFIG_FILE="rag-dev.env"
+  else
+    CONFIG_FILE="rag-dev.toml"
   fi
 else
-  if [[ -f "rag-deploy.toml" ]]; then
-    CONFIG_FILE="rag-deploy.toml"
-  else
+  if [[ ! -f "rag-deploy.toml" && -f "rag-deploy.env" ]]; then
     CONFIG_FILE="rag-deploy.env"
+  else
+    CONFIG_FILE="rag-deploy.toml"
   fi
 fi
 
@@ -611,9 +613,50 @@ upsert_proxy() {
     "connect=tcp:127.0.0.1:${connect_port}" >/dev/null
 }
 
+# dev の TOML 設定を作る: 本番の rag-deploy.toml (無ければテンプレート) を写し、
+# dev 用の値を set_toml_keys.py で書く (ensure_config の .env 版と同じ値)。
+create_dev_toml_config() {
+  local base_config base_bind dev_container dev_bind dev_app_port dev_auth_port
+  local -a keys=()
+  base_config="${BASE_CONFIG_FILE:-rag-deploy.toml}"
+  [[ -f "$base_config" ]] || base_config="$SCRIPT_DIR/rag-deploy.toml.example"
+  [[ -f "$base_config" ]] || die "Config file not found: $CONFIG_FILE (テンプレート rag-deploy.toml.example もありません)"
+  command -v python3 >/dev/null 2>&1 || die "TOML 設定には python3 が必要です"
+  cp "$base_config" "$CONFIG_FILE"
+  chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+  base_bind="$(python3 -c 'import sys, tomllib
+def flat(m):
+    for k, v in m.items():
+        yield from (flat(v) if isinstance(v, dict) else [(k, v)])
+print(dict(flat(tomllib.load(open(sys.argv[1], "rb")))).get("PUBLIC_BIND_ADDRESS", ""))' "$CONFIG_FILE")" ||
+    die "$base_config を TOML として読めません"
+  base_bind="${base_bind:-100.89.33.65}"
+  dev_container="${DEV_LXD_CONTAINER_NAME:-rag-system-dev}"
+  dev_bind="${DEV_PUBLIC_BIND_ADDRESS:-$base_bind}"
+  dev_app_port="${DEV_APP_SERVICE_PORT:-28080}"
+  dev_auth_port="${DEV_AUTHENTIK_SERVICE_PORT:-29000}"
+  keys=(
+    "LXD_CONTAINER_NAME=$dev_container"
+    "PUBLIC_BIND_ADDRESS=$dev_bind"
+    "CONTAINER_TIMEZONE=Asia/Tokyo"
+    "APP_SERVICE_PORT=$dev_app_port"
+    "AUTHENTIK_SERVICE_PORT=$dev_auth_port"
+    "APP_PUBLIC_URL=${DEV_APP_PUBLIC_URL:-http://${dev_bind}:${dev_app_port}}"
+    "AUTHENTIK_PUBLIC_URL=${DEV_AUTHENTIK_PUBLIC_URL:-http://${dev_bind}:${dev_auth_port}}"
+    "RECREATE_CONTAINER=${DEV_RECREATE_CONTAINER:-false}"
+    "FS_INSTANCE_NAME=${DEV_FS_INSTANCE_NAME:-RAG System Dev}"
+  )
+  [[ -n "${DEV_RAG_DATA_DIR:-}" ]] && keys+=("RAG_DATA_DIR=$DEV_RAG_DATA_DIR")
+  python3 "$SCRIPT_DIR/scripts/setup/set_toml_keys.py" "$CONFIG_FILE" "${keys[@]}" ||
+    die "$CONFIG_FILE に dev 用の値を書けませんでした"
+  log "Created dev config $CONFIG_FILE from $base_config"
+}
+
 ensure_config() {
   if [[ ! -f "$CONFIG_FILE" ]]; then
-    if [[ "$DEV_MODE" == "true" ]]; then
+    if [[ "$DEV_MODE" == "true" && "$CONFIG_FILE" == *.toml ]]; then
+      create_dev_toml_config
+    elif [[ "$DEV_MODE" == "true" ]]; then
       local base_config base_bind dev_container dev_bind dev_app_port dev_auth_port dev_app dev_auth
       base_config="${BASE_CONFIG_FILE:-rag-deploy.env}"
       if [[ -f "$base_config" ]]; then

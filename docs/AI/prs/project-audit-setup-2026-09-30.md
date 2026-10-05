@@ -196,3 +196,23 @@ bash だけが読むファイル (コンテナの /root/rag-dev.env、ホスト�
 5. 印を消した木: 「完了の印が無い既存の木を使います」でスキップ。
 
 `bash -n`。本物のリリースからの取得は試していない (このホストの native-stack は印が無いのでスキップされる)。
+
+## PA-296 (low): 新しいクローンでは `./async-setup.sh` も `./async-setup.sh --dev` も「Config file not found: rag-deploy.env」で止まった
+
+設定ファイルは `.toml` が無ければ `.env` を選んでいた。新しいクローンにはどちらも無いので `.env` が選ばれ、TOML のテンプレートをコピーする分岐に届かず、`.env` のテンプレート (`rag-deploy.env.example`、もう無い) を探して止まった。`--dev` も同じで、`rag-deploy.env` を土台に `rag-dev.env` を作ろうとして止まった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 既定は TOML。`.env` は、それしか無いときだけ選ぶ (本番は `rag-deploy.env` だけがあるとき、dev は `rag-dev.env` か、`rag-deploy.env` だけがあるとき)。どちらも無ければ `rag-deploy.toml` / `rag-dev.toml` | `async-setup.sh` (先頭の設定ファイルの選択) |
+| 本番は前と同じく、テンプレートを写して「直してから再実行」で終わる。dev は `create_dev_toml_config` が `rag-deploy.toml` (無ければテンプレート) を写し、`.env` の版と同じ dev 用の値 (コンテナ名・バインド先・ポート・公開 URL・タイムゾーン・インスタンス名、`DEV_*` での上書き) を書いてそのまま続ける | 同上 (`ensure_config`) |
+| `scripts/setup/set_toml_keys.py`: TOML のキーを値にする (行があれば書き換え、無ければ `[dev]` に足す)。`[env]` (表に無い環境変数の逃げ道) には足さない。書いた後に tomllib で読み直し、渡した値になっていなければ止める | `scripts/setup/set_toml_keys.py` |
+
+### 確認
+
+一時ディレクトリをカレントにして、async-setup.sh を読み込んで `ensure_config` を回した。
+
+- 何も無い (本番): `rag-deploy.toml` をテンプレートから作り、「直してから再実行」で終わる。
+- 何も無い (`--dev`): `rag-dev.toml` をテンプレートから作って続く。`load_toml_config.py` で読むと、コンテナ名 rag-system-dev・タイムゾーン Asia/Tokyo・公開 URL・インスタンス名が入っている。
+- `--dev` で、運用者の `rag-deploy.toml` (PUBLIC_BIND_ADDRESS・CONTAINER_TIMEZONE・数値の APP_SERVICE_PORT と、最後に `[env]`) がある: 既存の 3 行は書き換え、残りは `[dev]` に足し、`[env]` は RAG_NATIVE_BACKEND だけのまま。公開 URL はその PUBLIC_BIND_ADDRESS から作る。
+- `rag-deploy.env` だけがある: 本番は `rag-deploy.env`、dev は `rag-dev.env` を選ぶ (前と同じ)。
+- `bash -n`。README と setup.md の書き方 (`rag-dev.toml` / `rag-deploy.toml`、「無ければ .env」) は、この動きと合う。
