@@ -789,9 +789,20 @@ mod tests {
         assert_eq!(rows[0].embedding, vec![0.0, 1.0]);
         assert_eq!(rows[0].file_uuid, "uuid-vec");
 
-        fx.store.mark_clip_published(51, "test/model").unwrap();
+        // A vector that is no longer the stored one is not marked (PA-127).
+        assert!(!fx.store.mark_clip_published(51, "test/model", &[1.0, 0.0]).unwrap());
+        assert_eq!(fx.store.count_unpublished_clip().unwrap(), 1);
+        assert!(fx.store.mark_clip_published(51, "test/model", &[0.0, 1.0]).unwrap());
         assert!(fx.store.unpublished_clip_inos(10).unwrap().is_empty());
         assert_eq!(fx.store.count_unpublished_clip().unwrap(), 0);
+        assert!(fx.store.is_clip_published(51).unwrap());
+        assert_eq!(fx.store.clip_publish_rows(&[51]).unwrap()[0].published_model.as_deref(), Some("test/model"));
+
+        fx.store.mark_clip_unpublished(51).unwrap();
+        assert!(!fx.store.is_clip_published(51).unwrap());
+        assert!(fx.store.mark_clip_published(51, "test/model", &[0.0, 1.0]).unwrap());
+        assert_eq!(fx.store.clear_clip_published().unwrap(), 1);
+        assert_eq!(fx.store.unpublished_clip_inos(10).unwrap(), vec![51]);
     }
 
     #[test]

@@ -35,6 +35,9 @@ pub enum PhotoSearchIndexJob {
     Clip { ino: i64 },
     /// Rebuild this asset's lexical document.
     Text { ino: i64 },
+    /// Rewrite who may see this asset's points: its owner or ACL changed.
+    /// The vector stays; only the payload the search pre-filters on moves.
+    Visibility { ino: i64 },
     /// Drop everything derived for an asset that no longer exists.
     Delete { ino: i64, file_uuid: String },
 }
@@ -65,6 +68,13 @@ trait PhotoVectorIndex: Send + Sync {
     /// Drop every point of one asset (all of a video's frames).
     async fn delete_asset(&self, file_uuid: &str) -> Result<(), String>;
     async fn upsert(&self, points: &[Value]) -> Result<(), String>;
+    /// Replace the visibility keys of every point of one asset.
+    async fn set_visibility(
+        &self,
+        ino: i64,
+        owner_uid: u64,
+        acl_principals: &[String],
+    ) -> Result<(), String>;
     /// For log lines.
     fn name(&self) -> &str;
 }
@@ -100,6 +110,21 @@ impl PhotoVectorIndex for QdrantPhotoIndex {
         Ok(())
     }
 
+    async fn set_visibility(
+        &self,
+        ino: i64,
+        owner_uid: u64,
+        acl_principals: &[String],
+    ) -> Result<(), String> {
+        qdrant::set_payload_by_filter(
+            &self.client,
+            &self.collection,
+            &json!({ "owner_uid": owner_uid, "acl_principals": acl_principals }),
+            qdrant::match_filter("ino", json!(ino)),
+        )
+        .await
+    }
+
     fn name(&self) -> &str {
         &self.collection
     }
@@ -131,12 +156,36 @@ pub async fn start_photo_search_index_worker(
         model = %worker.model,
         "photo search index worker started"
     );
+    forget_marks_of_a_lost_collection(&state, &worker.index).await;
     reconcile(&state, &queue_tx).await;
     tokio::spawn(follow_photo_events(state.clone(), queue_tx.clone()));
     while let Some(job) = queue_rx.recv().await {
         if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
             tracing::warn!(?job, %error, "photo search index job failed");
         }
+    }
+}
+
+/// With no collection, no asset is published, whatever the marks say.
+///
+/// A published asset is not sent again (PA-127), so after the collection was
+/// deleted (by hand, or with the Qdrant volume) the marks would keep every
+/// vector out of it. Asked once at startup, before the reconcile reads the
+/// marks; an unreachable Qdrant says nothing and changes nothing.
+async fn forget_marks_of_a_lost_collection<I: PhotoVectorIndex>(state: &Arc<ApiState>, index: &I) {
+    if !matches!(index.vector_size().await, Ok(None)) {
+        return;
+    }
+    let store = state.photo_store.clone();
+    match tokio::task::spawn_blocking(move || store.clear_clip_published()).await {
+        Ok(Ok(0)) => {}
+        Ok(Ok(cleared)) => tracing::warn!(
+            collection = %index.name(),
+            cleared,
+            "photo vector collection is missing; its assets will be published again"
+        ),
+        Ok(Err(error)) => tracing::error!(%error, "could not reset the published marks"),
+        Err(error) => tracing::error!(%error, "could not reset the published marks"),
     }
 }
 
@@ -189,6 +238,7 @@ async fn handle<I: PhotoVectorIndex>(
             Ok(())
         }
         PhotoSearchIndexJob::Text { ino } => rebuild_text(state, ino).await,
+        PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
         PhotoSearchIndexJob::Delete { ino, file_uuid } => {
             forget(state, worker, ino, &file_uuid).await
         }
@@ -217,6 +267,14 @@ async fn publish_vector<I: PhotoVectorIndex>(
             configured = %worker.model,
             "skipping a photo vector produced by a different model"
         );
+        return Ok(());
+    }
+    // `AssetChanged` comes for a rename, a rotation, a finished preview —
+    // and each one deleted and re-sent every point of the asset, a long
+    // video's hundreds of frames included. The mark is cleared whenever a new
+    // vector is stored, so a mark for this model means these points are
+    // already there (PA-127). Who may see them is `Visibility`'s job.
+    if row.published_model.as_deref() == Some(row.model.as_str()) {
         return Ok(());
     }
 
@@ -266,6 +324,14 @@ async fn publish_vector<I: PhotoVectorIndex>(
             })
             .collect()
     };
+    // Unmarked first: between the delete and the upsert the asset has no
+    // points, and if the upsert fails there it has to stay on the
+    // reconcile's list rather than look published (PA-127).
+    let store = state.photo_store.clone();
+    tokio::task::spawn_blocking(move || store.mark_clip_unpublished(ino))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
     // Points from a previous, denser run of the same asset would otherwise
     // linger: the ids are derived from the timestamps, which move.
     worker.index.delete_asset(&row.file_uuid).await?;
@@ -273,12 +339,39 @@ async fn publish_vector<I: PhotoVectorIndex>(
 
     let store = state.photo_store.clone();
     let model = row.model.clone();
-    tokio::task::spawn_blocking(move || store.mark_clip_published(ino, &model))
+    let embedding = row.embedding.clone();
+    tokio::task::spawn_blocking(move || store.mark_clip_published(ino, &model, &embedding))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
 
     Ok(())
+}
+
+/// Bring an asset's points in line with its owner and ACL now.
+///
+/// Only the payload the search pre-filters on: computed when the points
+/// were written, it kept a file shared later out of the sharee's image
+/// search, and a file made private in someone else's (PA-65). An asset with
+/// no points has nothing to rewrite; its publish computes the payload then.
+async fn refresh_visibility<I: PhotoVectorIndex>(
+    state: &Arc<ApiState>,
+    worker: &WorkerState<I>,
+    ino: i64,
+) -> Result<(), String> {
+    let store = state.photo_store.clone();
+    let published = tokio::task::spawn_blocking(move || store.is_clip_published(ino))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    if !published {
+        return Ok(());
+    }
+    let (owner_uid, acl_principals) = visibility_payload(state, ino);
+    worker
+        .index
+        .set_visibility(ino, owner_uid, &acl_principals)
+        .await
 }
 
 async fn ensure_collection<I: PhotoVectorIndex>(
@@ -420,6 +513,13 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
                 }
                 _ => {}
             },
+            // Every change of owner, mode or ACL comes as `AclUpdated` — chmod
+            // and chown included (`vfs::attr`); `AttributesChanged` is the
+            // rest (times, plain xattrs, a new thumbnail) and never moves
+            // who may read the file.
+            Ok(FsEvent::AclUpdated { ino, .. }) => {
+                let _ = queue_tx.try_send(PhotoSearchIndexJob::Visibility { ino: ino as i64 });
+            }
             Ok(_) => {}
             // A slow consumer must not end the subscription: the missed
             // events become work the next reconcile finds.
@@ -452,6 +552,10 @@ mod tests {
     struct MemoryIndex {
         size: Mutex<Option<usize>>,
         points: Mutex<HashMap<String, Value>>,
+        /// Upsert requests made, to tell a republish from a skip.
+        upserts: Mutex<usize>,
+        /// Make the next upsert fail.
+        fail_upsert: Mutex<bool>,
     }
 
     #[async_trait::async_trait]
@@ -473,9 +577,28 @@ mod tests {
         }
 
         async fn upsert(&self, points: &[Value]) -> Result<(), String> {
+            if std::mem::take(&mut *self.fail_upsert.lock()) {
+                return Err("upsert failed".to_string());
+            }
+            *self.upserts.lock() += 1;
             let mut stored = self.points.lock();
             for point in points {
                 stored.insert(point["id"].as_str().unwrap().to_string(), point.clone());
+            }
+            Ok(())
+        }
+
+        async fn set_visibility(
+            &self,
+            ino: i64,
+            owner_uid: u64,
+            acl_principals: &[String],
+        ) -> Result<(), String> {
+            for point in self.points.lock().values_mut() {
+                if point["payload"]["ino"] == ino {
+                    point["payload"]["owner_uid"] = json!(owner_uid);
+                    point["payload"]["acl_principals"] = json!(acl_principals);
+                }
             }
             Ok(())
         }
@@ -589,6 +712,84 @@ mod tests {
 
         assert!(worker.index.frames_of("uuid-62").is_empty());
         assert!(state.photo_store.search_fts("松島", 10).unwrap().is_empty());
+    }
+
+    /// PA-127: an `AssetChanged` for an asset whose vector is already there
+    /// sends nothing; a new vector is sent; a send that fails half-way
+    /// leaves the asset for the reconcile.
+    #[tokio::test]
+    async fn a_published_vector_is_not_sent_again_until_it_changes() {
+        let state = test_state();
+        seed_photo_asset(&state, 64, "same.mp4", "video", None);
+        index(&state, 64, vec![0.5, 0.5], &[0, 5_000]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 64).await.unwrap();
+        assert_eq!(*worker.index.upserts.lock(), 1);
+
+        publish_vector(&state, &mut worker, 64).await.unwrap();
+        assert_eq!(*worker.index.upserts.lock(), 1, "nothing changed, nothing sent");
+
+        index(&state, 64, vec![0.6, 0.4], &[0, 7_000]);
+        *worker.index.fail_upsert.lock() = true;
+        assert!(publish_vector(&state, &mut worker, 64).await.is_err());
+        assert_eq!(state.photo_store.unpublished_clip_inos(10).unwrap(), vec![64]);
+
+        publish_vector(&state, &mut worker, 64).await.unwrap();
+        assert_eq!(*worker.index.upserts.lock(), 2);
+        assert_eq!(worker.index.frames_of("uuid-64"), vec![Some(0), Some(7_000)]);
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
+    }
+
+    /// PA-127: a deleted collection takes the published marks with it, so
+    /// the reconcile sends every vector again.
+    #[tokio::test]
+    async fn a_lost_collection_unmarks_every_asset() {
+        let state = test_state();
+        seed_photo_asset(&state, 65, "a.jpg", "image", None);
+        index(&state, 65, vec![0.1, 0.9], &[]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 65).await.unwrap();
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0);
+
+        forget_marks_of_a_lost_collection(&state, &worker.index).await;
+        assert_eq!(state.photo_store.count_unpublished_clip().unwrap(), 0, "it is still there");
+
+        *worker.index.size.lock() = None;
+        forget_marks_of_a_lost_collection(&state, &worker.index).await;
+        assert_eq!(state.photo_store.unpublished_clip_inos(10).unwrap(), vec![65]);
+    }
+
+    /// PA-65: sharing a photo after its vector was published reaches the
+    /// points, so the sharee's image search no longer filters it out.
+    #[tokio::test]
+    async fn an_acl_change_rewrites_the_visibility_of_the_points() {
+        let state = test_state();
+        seed_photo_asset(&state, 66, "shared.jpg", "image", None);
+        index(&state, 66, vec![0.3, 0.7], &[]);
+        let mut worker = worker(MemoryIndex::default());
+        publish_vector(&state, &mut worker, 66).await.unwrap();
+        let principals = |worker: &WorkerState<MemoryIndex>| {
+            worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone()
+        };
+        assert_eq!(principals(&worker), json!(["1000"]));
+
+        let mut acl = crate::common::inode::Acl::default();
+        acl.entries.insert(
+            "2000".to_string(),
+            [crate::common::inode::Permission::Read].into_iter().collect(),
+        );
+        let update = crate::common::metadata::InodeUpdate {
+            acl: Some(acl),
+            ..Default::default()
+        };
+        assert!(state.metadata.update_inode(66, &update).unwrap());
+        refresh_visibility(&state, &worker, 66).await.unwrap();
+        assert_eq!(principals(&worker), json!(["1000", "2000"]));
+        assert_eq!(*worker.index.upserts.lock(), 1, "the vector itself is not sent again");
+
+        // An asset with no points has nothing to rewrite.
+        seed_photo_asset(&state, 67, "unpublished.jpg", "image", None);
+        refresh_visibility(&state, &worker, 67).await.unwrap();
     }
 
     #[tokio::test]

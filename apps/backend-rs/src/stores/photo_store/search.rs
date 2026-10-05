@@ -19,6 +19,10 @@ pub struct ClipPublishRow {
     pub embedding: Vec<f32>,
     pub media_type: String,
     pub captured_at: Option<i64>,
+    /// The model whose vector of this asset is in the collection, `None`
+    /// when none is. A new vector clears it, so `Some(model)` means this
+    /// very vector is already there.
+    pub published_model: Option<String>,
 }
 
 /// How many characters of caption and OCR text reach the lexical index.
@@ -61,7 +65,7 @@ impl PhotoStore {
         let conn = self.reader();
         let mut sql = String::from(
             "SELECT a.ino, a.blob_id, a.image_embedding_model, a.image_embedding,
-                    COALESCE(m.media_type, ''), m.captured_at
+                    COALESCE(m.media_type, ''), m.captured_at, a.clip_published_model
              FROM photo_assets a
              LEFT JOIN media_metadata m ON m.blob_id = a.blob_id
              WHERE a.image_embedding IS NOT NULL
@@ -81,21 +85,25 @@ impl PhotoStore {
                     blob,
                     row.get::<_, String>(4)?,
                     row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows
             .into_iter()
-            .filter_map(|(ino, file_uuid, model, blob, media_type, captured_at)| {
-                Some(ClipPublishRow {
-                    ino,
-                    file_uuid,
-                    model,
-                    embedding: blob_to_f32_vec(&blob)?,
-                    media_type,
-                    captured_at,
-                })
-            })
+            .filter_map(
+                |(ino, file_uuid, model, blob, media_type, captured_at, published_model)| {
+                    Some(ClipPublishRow {
+                        ino,
+                        file_uuid,
+                        model,
+                        embedding: blob_to_f32_vec(&blob)?,
+                        media_type,
+                        captured_at,
+                        published_model,
+                    })
+                },
+            )
             .collect())
     }
 
@@ -178,17 +186,66 @@ impl PhotoStore {
         Ok(count)
     }
 
+    /// Record that `embedding` is the vector of `ino` in the collection.
+    ///
+    /// Only while it still is the stored one: a re-index that lands while the
+    /// publish runs clears the mark and stores a new vector, and marking that
+    /// one published would keep it out of the collection for good, since a
+    /// published asset is not sent again (PA-127). Returns whether it marked.
     pub fn mark_clip_published(
         &self,
         ino: i64,
         model: &str,
+        embedding: &[f32],
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let changed = conn.execute(
+            "UPDATE photo_assets SET clip_published_model = ?2
+             WHERE ino = ?1 AND image_embedding_model = ?2 AND image_embedding = ?3",
+            params![ino, model, f32_vec_to_blob(embedding)],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Take the published mark off before the asset's points are replaced,
+    /// so a publish that fails half-way (old points deleted, new ones not
+    /// written) leaves an asset the reconcile retries (PA-127).
+    pub fn mark_clip_unpublished(
+        &self,
+        ino: i64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
         conn.execute(
-            "UPDATE photo_assets SET clip_published_model = ?2 WHERE ino = ?1",
-            params![ino, model],
+            "UPDATE photo_assets SET clip_published_model = NULL WHERE ino = ?1",
+            params![ino],
         )?;
         Ok(())
+    }
+
+    /// Forget every published mark: the collection is gone, and with it the
+    /// points the marks speak for. Returns how many assets now wait.
+    pub fn clear_clip_published(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let changed = conn.execute(
+            "UPDATE photo_assets SET clip_published_model = NULL
+             WHERE clip_published_model IS NOT NULL",
+            [],
+        )?;
+        Ok(changed)
+    }
+
+    /// Whether this asset has points in the collection.
+    pub fn is_clip_published(&self, ino: i64) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let published = conn
+            .query_row(
+                "SELECT clip_published_model IS NOT NULL FROM photo_assets WHERE ino = ?1",
+                params![ino],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        Ok(published)
     }
 
     // ------------------------------------------------------------ lexical index

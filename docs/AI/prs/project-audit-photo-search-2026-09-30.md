@@ -92,3 +92,24 @@
 
 - `cargo test --lib` 732 件、clippy 0 件。足したテスト 3 本: `.crdownload` や rsync の一時名から `.jpg` への rename は作り直し、`.JPG` → `.jpg` は作り直さない / カーソルを書いて読み直すと同じ値 / 古いサムネイル (`old`) と否定の印がある PNG で作り直すと、サムネイルは新しい中身に替わり、否定の印は消え、ディレクトリに一時ファイルが残らない。
 - 実機では見ていない (共有の dev に書くことになり、バックエンドも入れ替えられない)。
+
+## PA-65 (medium)・PA-127 (low): 写真のベクトルの可視性が公開した時のままで、AssetChanged のたびに全点を消して入れ直す
+
+- PA-65: 写真のベクトルの payload の `owner_uid` / `acl_principals` は、公開した時点の inode から計算していた。非管理者の意味検索 (`clip_candidates`) はこの payload で前段の絞り込みをするので、あとで共有された相手の画像検索には出ず、非公開にした写真の点も前の相手を指したままだった。
+- PA-127: `AssetChanged` (rename・回転・プレビューの完了など) のたびに `Clip` のジョブが走り、資産の全点 (長い動画では数百のフレーム) を消して入れ直していた。消した後の upsert が失敗しても公開済みの印は残り、点の無い資産が公開済みに見えた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `Visibility { ino }` のジョブを足した。`AclUpdated` (chmod・chown・ACL の変更は全部これで来る) で積み、公開済みの資産なら、点の `owner_uid` / `acl_principals` だけを `set_payload` で今の inode に合わせる。`AttributesChanged` は時刻・普通の xattr・サムネイルの完成で、読める人を変えないので見ない | `workers/photo_search_index_worker.rs`、`stores/photo_store/search.rs` (`is_clip_published`) |
+| 公開済みの印 (`clip_published_model`) が今のモデルなら送らない (新しいベクトルを書くと印は消えるので、印があれば同じベクトルが入っている) | `workers/photo_search_index_worker.rs`、`stores/photo_store/search.rs` (`ClipPublishRow.published_model`) |
+| 送り直すときは先に印を消してから点を消して入れ、終わったら印を付ける。印は、送ったベクトルがまだ保存されているものと同じときだけ付ける (送っている間に索引し直されたら付けない。付けると新しいベクトルが二度と送られない) | `stores/photo_store/search.rs` (`mark_clip_unpublished`、`mark_clip_published`) |
+| 起動時にコレクションが無ければ印を全部消す (`forget_marks_of_a_lost_collection`)。前は `AssetChanged` のたびの送り直しが、消えたコレクションを偶然埋め戻していた | `workers/photo_search_index_worker.rs`、`stores/photo_store/search.rs` (`clear_clip_published`) |
+
+### 確認
+
+- `cargo test --lib` 737 件、clippy 0 件。足したテスト 3 本と 1 本の書き足し:
+  - 動画を公開した後、何も変わらない `publish_vector` は送らない (upsert 1 回のまま)。ベクトルを替えると送り、upsert が失敗したら再試行の一覧に戻り、次の送りでフレームが新しいものだけになる。
+  - コレクションがある間は印を消さず、無くなったら資産が再試行の一覧に戻る。
+  - 公開した写真の ACL に 2000 の Read を足して `Visibility` を走らせると、点の `acl_principals` が `["1000", "2000"]` になり、ベクトルは送り直さない。点の無い資産では何もしない。
+  - ストアのテストに、保存と違うベクトルでは印が付かないこと・印の消し方 2 つを足した。
+- 実機では見ていない (dev に ACL の変更を書くことになり、バックエンドも入れ替えられない)。
