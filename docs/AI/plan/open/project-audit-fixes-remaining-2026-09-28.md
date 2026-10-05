@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 25 件 (critical 0 / high 3 / medium 6 / low 16)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 22 件 (critical 0 / high 3 / medium 6 / low 13)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -63,7 +63,7 @@
 | 10 | プロセスを止めない (panic・DoS・async 文脈の同期処理・設定) | 22 | ✅ 2026-09-30 |
 | 11 | 子プロセスと一時ファイルの後始末 | 16 | ✅ 2026-09-30 |
 | 12 | ストレージのバックエンド (gdrive・ミラー・複数バックエンド・VFS) | 12 | ✅ 2026-09-30 |
-| 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-19・PA-20・PA-88・PA-89・PA-64・PA-101・PA-142・PA-144・PA-65・PA-127・PA-305・PA-306・PA-309・PA-310・PA-311・PA-312・PA-313 済み |
+| 13 | 写真の検索と索引 (バックエンド) | 22 | 🔶 PA-19・PA-20・PA-88・PA-89・PA-64・PA-101・PA-142・PA-144・PA-65・PA-127・PA-125・PA-126・PA-305・PA-306・PA-309・PA-310・PA-311・PA-312・PA-313・PA-124 済み |
 | 14 | AI チャット | 15 | 🔶 PA-284・PA-198・PA-200・PA-250・PA-117・PA-118・PA-119・PA-308・PA-90・PA-135・PA-136 済み |
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | 🔶 PA-242・PA-286・PA-288・PA-258・PA-196・PA-245・PA-285・PA-197・PA-106・PA-244・PA-293・PA-282・PA-262・PA-261・PA-41・PA-105・PA-108・PA-146・PA-243・PA-145・PA-147・PA-259・PA-260・PA-289・PA-290 済み |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
@@ -311,8 +311,8 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-144** (low・S) サムネイルは生成してから rename で差し替える (先に消さない)。 **→ 2026-10-05**: そのとおり。一時名で書いて rename で差し替え、起動時の一時ファイルの掃除に `thumbnails` も入れた ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
 - [x] ✅ **PA-65** (medium・M) AclUpdated / AttributesChanged を受けたら、Qdrant の可視性の payload だけを書き換えるジョブを足す。 **→ 2026-10-05**: `AclUpdated` だけで `Visibility` のジョブを積み、公開済みの資産の点の `owner_uid` / `acl_principals` を `set_payload` で直す。`AttributesChanged` は時刻・xattr・サムネイルの完成で、読める人を変えない (chmod・chown も `AclUpdated` で来る) ので見ない ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
 - [x] ✅ **PA-127** (low・S) モデルが同じなら CLIP のベクトルを送り直さない。送り直すときは、先に公開済みの印を戻す。 **→ 2026-10-05**: そのとおり。印は送ったベクトルがまだ保存されているものと同じときだけ付ける。送り直しが消えたコレクションを埋め戻していた分は、起動時にコレクションが無ければ印を全部消すことで残した ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
-- [ ] **PA-125** (low・S) asset_id の無い PeopleChanged では、クラスタと人物から資産を引いて字句索引を作り直す。
-- [ ] **PA-126** (low・S) パスの接頭辞での資産の列挙をページングにする。
+- [x] ✅ **PA-125** (low・S) asset_id の無い PeopleChanged では、クラスタと人物から資産を引いて字句索引を作り直す。 **→ 2026-10-05**: そのとおり。人物かクラスタの id を持つ `PeopleChanged` を 1 つのジョブ (`TextIn`) にし、ワーカーが該当する資産を 500 件ずつ辿って作り直す ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
+- [x] ✅ **PA-126** (low・S) パスの接頭辞での資産の列挙をページングにする。 **→ 2026-10-05**: そのとおり。同じ `TextIn` のジョブで、配下を ino の順のページで最後まで辿る (イベントの側でジョブを件数ぶん積まない) ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
 - [x] ✅ **PA-305** (medium・S) 静止画の clip の子の条件を、動画と同じ `similarity_enabled || semantic_search_enabled` にする。子を作る条件と `embedding_is_stale` の条件を 1 つの関数にまとめ、片方だけが変わらないようにする。類似検出を OFF・意味検索を ON にして再起動しても再索引に回らないことの回帰テストを足す。 **→ 2026-09-29**: 子を作る条件・投入の入口 2 か所・`embedding_is_stale` を `photo_index_work` 1 つにまとめた。静止画も意味検索だけで clip の子を作る。回帰テストを足した ([photo-index-unindexable-2026-09-29.md](../../prs/photo-index-unindexable-2026-09-29.md))
 - [x] ✅ **PA-306** (low・S) 逆ジオ解決で `upsert_geocode_metadata` を書いたら、その地点の資産に Text ジョブを投げる (PA-125 と同じく、資産を引いて字句索引を作り直す)。 **→ 2026-09-28**: 画像検索の計画の 3-C (逆ジオ解決を Text ジョブの投入点にする) として直した。逆ジオの定期実行を ApiState ができた後に起動するようにし、解決できたら `inos_with_geocode_key` で引いた資産に Text ジョブを投げる。dev で東京の 5 地点を解決し直し、6 枚の字句索引に「東京」が入ったことを確かめた
 - [x] ✅ **PA-309** (low・S) `rag_search_photo_files` で人物名の展開を埋め込みの入力に混ぜず、元のクエリだけで引く。人物の絞り込みは SQL の person の条件 (PA-20 の person_id_groups) に任せる。 **→ 2026-09-30**: そのとおり (search_rag のツールの展開はそのまま) ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
@@ -320,7 +320,7 @@ WOPI の更新競合 (PA-80) は、PA-30 と同じ PutFile の経路なので段
 - [x] ✅ **PA-311** (low・S) キーフレームの抽出が失敗したら、一様な間隔の抽出に落として少なくとも数枚のベクトルを作る。 **→ 2026-09-29**: キーフレームの 1 パスが失敗したら、シークで均等な間隔の最大 60 枚に落とす。dev の ino 7 は PA-313 の変更で 1 パスが通るようになり、187 点が付いた ([photo-index-unindexable-2026-09-29.md](../../prs/photo-index-unindexable-2026-09-29.md))
 - [x] ✅ **PA-312** (low・S) ラスタ化に失敗する画像は、失敗の結果を記録して再試行し続けない (PA-310 と同じ「作れないものは作れないと記録する」形)。 **→ 2026-09-29**: 入力を作れない失敗は `input unavailable:` を付けて再試行し、使い切ったら、全部の子が読めなければ `skipped`、他の子が成功していれば今のモデルで解析済み (ベクトル無し) として記録する。dev の ino 880 が skipped になった ([photo-index-unindexable-2026-09-29.md](../../prs/photo-index-unindexable-2026-09-29.md))
 - [x] ✅ **PA-313** (low・S) キーフレームの時刻を、ffprobe で数えた数との突き合わせではなく、デコードした側から取る (`showinfo` の `pts_time` など)。`-skip_frame` が効かない VP9 は `select` でキーフレームに絞る。均等割りに落とす経路は、時刻が本当に取れないときだけにする (PA-311 と同じ関数の変更)。 **→ 2026-09-29**: `select=key,showinfo` にし、時刻は showinfo の `pts_time` から取る。dev の ino 6 の時刻が ffprobe のキーフレームの時刻と一致した ([photo-index-unindexable-2026-09-29.md](../../prs/photo-index-unindexable-2026-09-29.md))
-- [ ] **PA-124** (low・S) GLOB をやめて substr の比較にする。
+- [x] ✅ **PA-124** (low・S) GLOB をやめて substr の比較にする。 **→ 2026-10-05**: substr ではなく、写真の絞り込みのフォルダの条件と同じ `inode_paths` の主キーの範囲 (`>= '<フォルダ>/' AND < '<フォルダ>0'`) にした。意味は同じで、索引が効く ([project-audit-photo-search-2026-09-30.md](../../prs/project-audit-photo-search-2026-09-30.md))
 - [ ] **PA-123** (low・S) LIKE に ESCAPE '\' を付ける (media_metadata.rs の like_pattern も寄せる)。
 - [ ] **PA-137** (low・S) 写真の FTS に漢字 1 文字の列を足す (0001_init.sql)。
 - [ ] **PA-256** (low・S) 共有ギャラリーの検索の応答に match_frame_ms を足す。

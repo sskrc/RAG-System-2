@@ -35,11 +35,50 @@ pub enum PhotoSearchIndexJob {
     Clip { ino: i64 },
     /// Rebuild this asset's lexical document.
     Text { ino: i64 },
+    /// Rebuild the lexical document of every asset in `scope`. One job
+    /// however many assets: the worker walks them a page at a time instead
+    /// of the event side queueing one `Text` each into a bounded queue.
+    TextIn { scope: TextScope },
     /// Rewrite who may see this asset's points: its owner or ACL changed.
     /// The vector stays; only the payload the search pre-filters on moves.
     Visibility { ino: i64 },
     /// Drop everything derived for an asset that no longer exists.
     Delete { ino: i64, file_uuid: String },
+}
+
+/// Assets whose lexical documents a change reaches.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TextScope {
+    /// Everything at or below a folder that was renamed or moved: the tail
+    /// of the path is part of the document.
+    UnderPath(String),
+    /// Everything with a face of these people or clusters: a person named,
+    /// renamed or merged, a cluster assigned (PA-125).
+    People {
+        person_ids: Vec<i64>,
+        cluster_ids: Vec<i64>,
+    },
+}
+
+/// Assets a [`TextScope`] walk reads per page.
+const TEXT_SCOPE_PAGE: i64 = 500;
+
+impl TextScope {
+    fn page(
+        &self,
+        store: &crate::stores::photo_store::PhotoStore,
+        after_ino: i64,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        match self {
+            TextScope::UnderPath(prefix) => {
+                store.inos_under_path_prefix(prefix, after_ino, TEXT_SCOPE_PAGE)
+            }
+            TextScope::People {
+                person_ids,
+                cluster_ids,
+            } => store.asset_inos_for_people(person_ids, cluster_ids, after_ino, TEXT_SCOPE_PAGE),
+        }
+    }
 }
 
 /// Payload index list for the photo collection. `is_empty` never appears in
@@ -238,6 +277,11 @@ async fn handle<I: PhotoVectorIndex>(
             Ok(())
         }
         PhotoSearchIndexJob::Text { ino } => rebuild_text(state, ino).await,
+        PhotoSearchIndexJob::TextIn { scope } => {
+            let rebuilt = rebuild_text_in(state, scope.clone()).await?;
+            tracing::debug!(?scope, rebuilt, "photo lexical documents rebuilt");
+            Ok(())
+        }
         PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
         PhotoSearchIndexJob::Delete { ino, file_uuid } => {
             forget(state, worker, ino, &file_uuid).await
@@ -408,15 +452,47 @@ async fn ensure_collection<I: PhotoVectorIndex>(
 
 async fn rebuild_text(state: &Arc<ApiState>, ino: i64) -> Result<(), String> {
     let store = state.photo_store.clone();
-    tokio::task::spawn_blocking(move || match store.search_text_for_asset(ino) {
-        Ok(Some(text)) => store.update_search_text(ino, &text),
+    tokio::task::spawn_blocking(move || rebuild_text_now(&store, ino))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+fn rebuild_text_now(
+    store: &crate::stores::photo_store::PhotoStore,
+    ino: i64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    match store.search_text_for_asset(ino)? {
+        Some(text) => store.update_search_text(ino, &text),
         // The asset is gone; the row goes with it.
-        Ok(None) => store.delete_search_text(ino),
-        Err(error) => Err(error),
+        None => store.delete_search_text(ino),
+    }
+}
+
+/// Every asset of `scope`, a page at a time, however many there are. Its
+/// predecessor stopped at the first 2,000 under a moved folder (PA-126) and
+/// was never asked for a person's photos at all (PA-125). Returns how many
+/// documents it rebuilt.
+async fn rebuild_text_in(state: &Arc<ApiState>, scope: TextScope) -> Result<usize, String> {
+    let store = state.photo_store.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut after_ino = 0;
+        let mut rebuilt = 0;
+        loop {
+            let page = scope.page(&store, after_ino)?;
+            let Some(&last) = page.last() else {
+                return Ok(rebuilt);
+            };
+            after_ino = last;
+            for ino in page {
+                rebuild_text_now(&store, ino)?;
+                rebuilt += 1;
+            }
+        }
     })
     .await
     .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+    .map_err(|error: Box<dyn std::error::Error + Send + Sync>| error.to_string())
 }
 
 async fn forget<I: PhotoVectorIndex>(
@@ -497,19 +573,27 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
                 } => {
                     let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino: asset_id });
                 }
+                // A person named, renamed or merged, a cluster assigned: the
+                // name is in the document of every photo of them (PA-125).
+                // Person groups name nobody, and come with no ids.
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids,
+                    cluster_ids,
+                    ..
+                } if !(person_ids.is_empty() && cluster_ids.is_empty()) => {
+                    let _ = queue_tx.try_send(PhotoSearchIndexJob::TextIn {
+                        scope: TextScope::People {
+                            person_ids,
+                            cluster_ids,
+                        },
+                    });
+                }
                 PhotoEvent::AssetsMoved { new_path, .. } => {
                     // The tail of the path is part of the lexical document.
-                    let store = state.photo_store.clone();
-                    let prefix = new_path.clone();
-                    if let Ok(Ok(inos)) = tokio::task::spawn_blocking(move || {
-                        store.inos_under_path_prefix(&prefix, RECONCILE_BATCH)
-                    })
-                    .await
-                    {
-                        for ino in inos {
-                            let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino });
-                        }
-                    }
+                    let _ = queue_tx.try_send(PhotoSearchIndexJob::TextIn {
+                        scope: TextScope::UnderPath(new_path),
+                    });
                 }
                 _ => {}
             },
@@ -790,6 +874,80 @@ mod tests {
         // An asset with no points has nothing to rewrite.
         seed_photo_asset(&state, 67, "unpublished.jpg", "image", None);
         refresh_visibility(&state, &worker, 67).await.unwrap();
+    }
+
+    /// PA-124 / PA-126: a moved folder's assets are found however its name
+    /// is spelt — `[` included, where a GLOB found none — and walked a page
+    /// at a time to the last one; a sibling that only starts with the same
+    /// name is not one of them.
+    #[tokio::test]
+    async fn a_moved_folder_rebuilds_every_document_below_it() {
+        use crate::api::test_support::make_inode;
+        use crate::common::inode::FileKind;
+        let state = test_state();
+        for (ino, name) in [(100, "旅行[2024]"), (200, "旅行[2024]x")] {
+            state
+                .metadata
+                .save_inode(Arc::new(make_inode(ino, 1, name, FileKind::Directory, 1000)))
+                .unwrap();
+            state.metadata.link_child(1, name, ino).unwrap();
+        }
+        for (ino, dir) in [(101, 100), (102, 100), (103, 100), (201, 200)] {
+            let name = format!("img{ino}.jpg");
+            seed_photo_asset(&state, ino, &name, "image", None);
+            state.metadata.unlink_child(1, &name).unwrap();
+            state.metadata.link_child(dir, &name, ino).unwrap();
+        }
+        let store = &state.photo_store;
+        let mut walked = Vec::new();
+        let mut after = 0;
+        while let Some(&ino) = store.inos_under_path_prefix("/旅行[2024]", after, 1).unwrap().first() {
+            walked.push(ino);
+            after = ino;
+        }
+        assert_eq!(walked, vec![101, 102, 103]);
+        assert!(store.search_fts("旅行", 10).unwrap().is_empty(), "the documents are stale");
+
+        let rebuilt = rebuild_text_in(&state, TextScope::UnderPath("/旅行[2024]".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(rebuilt, 3);
+        let mut found = store.search_fts("旅行", 10).unwrap();
+        found.sort();
+        assert_eq!(found, vec![101, 102, 103]);
+    }
+
+    /// PA-125: naming a person rebuilds the documents of their photos, found
+    /// by the person or by the cluster.
+    #[tokio::test]
+    async fn naming_a_person_puts_the_name_in_their_photos_documents() {
+        let state = test_state();
+        seed_photo_asset(&state, 110, "a.jpg", "image", None);
+        seed_photo_asset(&state, 111, "b.jpg", "image", None);
+        seed_photo_asset(&state, 112, "c.jpg", "image", None);
+        let yamada = state.photo_store.seed_face_for_tests(110, "face_yamada");
+        state.photo_store.seed_face_for_tests(111, "face_yamada");
+        let other = state.photo_store.seed_face_for_tests(112, "face_other");
+        let person = state
+            .photo_store
+            .create_person("山田".to_string(), Vec::new(), vec![yamada])
+            .unwrap();
+        assert!(state.photo_store.search_fts("山田", 10).unwrap().is_empty());
+
+        let by_person = TextScope::People {
+            person_ids: vec![person.id],
+            cluster_ids: Vec::new(),
+        };
+        assert_eq!(rebuild_text_in(&state, by_person).await.unwrap(), 2);
+        let mut found = state.photo_store.search_fts("山田", 10).unwrap();
+        found.sort();
+        assert_eq!(found, vec![110, 111]);
+
+        let by_cluster = TextScope::People {
+            person_ids: Vec::new(),
+            cluster_ids: vec![other],
+        };
+        assert_eq!(rebuild_text_in(&state, by_cluster).await.unwrap(), 1);
     }
 
     #[tokio::test]
