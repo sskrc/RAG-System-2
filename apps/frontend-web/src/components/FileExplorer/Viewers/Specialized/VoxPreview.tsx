@@ -4,6 +4,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeThreeScene } from '../Common/disposeThreeScene';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -240,11 +241,9 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 cleanup = () => {
                     cancelAnimationFrame(raf);
                     resizeObserver.disconnect();
-                    controls.dispose();
-                    cube.dispose();
-                    material.dispose();
-                    renderer.dispose();
-                    renderer.domElement.remove();
+                    // The instanced mesh's buffers, the grid, and the WebGL
+                    // context, which renderer.dispose() alone left to GC.
+                    disposeThreeScene(scene, renderer, controls);
                 };
 
                 setStats({ voxels: totalVoxels, models: voxFile.models.length });

@@ -558,3 +558,30 @@ QualityChart は縦軸の上限を `Math.max(41, ...profile.map(p => p.p90), ...
 - vitest `utils/__tests__/arrayExtent.test.ts` 3 件: 空・NaN・Infinity を含む 7 通りで Math.max / Math.min と同じ / 型付き配列と取り出し関数 / 200 万要素で、`Math.max(...values)` は RangeError になり、arrayMax / arrayMin は正しい値を返す。sequence と fits の既存のテストも通る。
 - 実画面: 20 万塩基のリード 1 本と 500 塩基 2 本の FASTQ を、dev の Vite + /api/* の CDP 模擬で開き、品質タブで 20 万塩基のリードを選んだまま図が描かれた (エラーの画面にならない)。
 - eslint・tsc (該当ファイル) 0 件。
+
+## 共通部品 (v2: three.js の後始末)
+
+| 何を作ったか | どこ |
+| --- | --- |
+| `disposeThreeScene(scene, renderer, controls)`: controls を dispose し、シーンの中身 (下) と背景・環境のテクスチャを解放し、`renderer.dispose()` の後に `forceContextLoss()` で WebGL のコンテキストを返して canvas を外す。three は型だけを import するので、three を遅延で読むビューアにも静的には引き込まない | `Viewers/Common/disposeThreeScene.ts` (新規) |
+| `disposeObject3D(root)`: 木の geometry・material と、material が持つテクスチャ (マップの欄と、ShaderMaterial の uniforms) を共有のものも 1 回ずつ解放し、SkinnedMesh の skeleton (骨のテクスチャ) と InstancedMesh・BatchedMesh のバッファも解放する。モデルを差し替えるときに使う | 同上 |
+
+## PA-274 (low): ThreeDPreview・Vox・VectorPlot (と G-code) が閉じてもテクスチャと WebGL のコンテキストを GC まで抱える
+
+- ThreeDPreview は geometry と material は捨てたが、material のテクスチャを捨てず、コンテキストも返さなかった。
+- VoxPreview はテクスチャを持たないが、`renderer.dispose()` だけでコンテキストを返さず、InstancedMesh のバッファも捨てなかった。
+- VectorPlotPreview はベクトルごとの線と点の geometry・material、球の格子、OrbitControls を捨てなかった。controls は動的 import の後で作るので、読み込み中に閉じると、外れた canvas にリスナーを付けたまま残った。
+- GCodeViewer (PA-191 の後) も線とグリッドは捨てたが、コンテキストを返さなかった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 後始末を `disposeThreeScene(scene, renderer, controls)` 1 つにした。ThreeDPreview のモデルの差し替え (`clearLoadedContent`) は `disposeObject3D` | `Viewers/Specialized/ThreeDPreview.tsx`、`VoxPreview.tsx`、`VectorPlotPreview.tsx`、`GCodeViewer.tsx` |
+| ThreeDPreview と VectorPlotPreview の OrbitControls は、import が返ったときに閉じていたら作らない | `ThreeDPreview.tsx`、`VectorPlotPreview.tsx` |
+
+MMDPreview と CadPreview は PA-232・PA-272 で同じものに替える。
+
+### 確認
+
+- vitest `Common/__tests__/disposeThreeScene.test.ts` 3 件: 2 つのメッシュが共有する geometry と material・マップのテクスチャ・ShaderMaterial の uniform のテクスチャ・背景のテクスチャ・InstancedMesh が、それぞれちょうど 1 回 `dispose` を出し、renderer の `dispose`・`forceContextLoss`・canvas の `remove`・controls の `dispose` が 1 回ずつ呼ばれる / SkinnedMesh の skeleton が解放される / 何も無くても落ちない。
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬し、ページが作る WebGL のコンテキストを `getContext` の包みで記録した。.3ds・.vox・.gcode のプレビューをそれぞれ開いて閉じる (Escape) と、どのコンテキストも `isContextLost()` が true で canvas は外れていた。.bvec はテキストエディタでプレートを開き、編集に戻すと同じく失われた。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

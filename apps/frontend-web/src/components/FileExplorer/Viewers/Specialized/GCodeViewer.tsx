@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Layers, Printer } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeThreeScene } from '../Common/disposeThreeScene';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
@@ -227,16 +228,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
             cancelled = true;
             resizeObserver.disconnect();
             cancelAnimationFrame(frameRef.current);
-            controls.dispose();
-            renderer.dispose();
-            if (container && renderer.domElement.parentNode === container) {
-                container.removeChild(renderer.domElement);
-            }
-            for (const lines of [extrusionLinesRef.current, travelLinesRef.current]) {
-                if (!lines) continue;
-                lines.geometry.dispose();
-                (lines.material as THREE.Material).dispose();
-            }
+            // The two line sets, the grid, and the WebGL context, which
+            // renderer.dispose() alone left to GC (disposeThreeScene.ts).
+            disposeThreeScene(scene, renderer, controls);
             extrusionLinesRef.current = null;
             travelLinesRef.current = null;
             layersRef.current = [];

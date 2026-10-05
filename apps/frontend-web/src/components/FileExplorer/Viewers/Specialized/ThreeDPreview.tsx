@@ -10,6 +10,7 @@ import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
 import { checkTdsChunkTree } from './tdsChunkTree';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeObject3D, disposeThreeScene } from '../Common/disposeThreeScene';
 import StatusPane from '../../../common/StatusPane';
 
 interface ThreeDPreviewProps {
@@ -116,10 +117,17 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
+        // Set by the cleanup; every async step below checks it before it
+        // touches the scene, so nothing is created after the tear-down.
+        let disposed = false;
+
         // Controls
         let controls: OrbitControlsType | null = null;
         const initControls = async () => {
             const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
+            // Unmounted while the module loaded: binding now would leave
+            // listeners on a canvas nobody frees.
+            if (disposed) return;
             controls = new OrbitControls(camera, renderer.domElement);
             controls.enableDamping = true;
             controls.dampingFactor = 0.08;
@@ -158,22 +166,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         // Load model
         const url = resolveUrl(fileUuid);
         const ext = filename.split('.').pop()?.toLowerCase() || '';
-        let disposed = false;
-
-        const disposeObject3D = (object: THREE.Object3D | null) => {
-            if (!object) return;
-            object.traverse((child) => {
-                const anyChild = child as any;
-                if (anyChild.isMesh || anyChild.isLine || anyChild.isPoints) {
-                    anyChild.geometry?.dispose();
-                    if (Array.isArray(anyChild.material)) {
-                        anyChild.material.forEach((m: any) => m.dispose());
-                    } else if (anyChild.material) {
-                        anyChild.material.dispose();
-                    }
-                }
-            });
-        };
 
         const clearLoadedContent = () => {
             if (modelRef.current) {
@@ -926,23 +918,10 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             disposed = true;
             resizeObserver.disconnect();
             cancelAnimationFrame(frameRef.current);
-            if (controls) controls.dispose();
             clearLoadedContent();
-            renderer.dispose();
-            if (renderer.domElement.parentNode === container) {
-                container.removeChild(renderer.domElement);
-            }
-            scene.traverse((child) => {
-                const anyChild = child as any;
-                if (anyChild.isMesh || anyChild.isLine || anyChild.isPoints) {
-                    anyChild.geometry?.dispose();
-                    if (Array.isArray(anyChild.material)) {
-                        anyChild.material.forEach((m: any) => m.dispose());
-                    } else if (anyChild.material) {
-                        anyChild.material.dispose();
-                    }
-                }
-            });
+            // The grid, the lights and the context itself; the model's
+            // textures went with clearLoadedContent (disposeThreeScene.ts).
+            disposeThreeScene(scene, renderer, controls);
         };
     }, [fileUuid, filename]);
 

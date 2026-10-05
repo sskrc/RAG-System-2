@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Activity, Info, Box } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { disposeThreeScene } from '../Common/disposeThreeScene';
 
 interface VectorPlotPreviewProps {
     value: string;
@@ -69,11 +70,16 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
         container.appendChild(renderer.domElement);
 
         // Import OrbitControls dynamically
-        let controls: any;
+        let disposed = false;
+        let controls: { update(): void; dispose(): void } | null = null;
         import('three/examples/jsm/controls/OrbitControls.js').then(({ OrbitControls }) => {
-            controls = new OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.05;
+            // Unmounted while the module loaded: binding now would leave
+            // listeners on a canvas nobody frees.
+            if (disposed) return;
+            const orbit = new OrbitControls(camera, renderer.domElement);
+            orbit.enableDamping = true;
+            orbit.dampingFactor = 0.05;
+            controls = orbit;
         });
 
         // Origin axes. The three.js default R/G/B axis colours are left alone on
@@ -141,10 +147,13 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
         window.addEventListener('resize', handleResize);
 
         return () => {
+            disposed = true;
             window.removeEventListener('resize', handleResize);
             cancelAnimationFrame(frameId);
-            renderer.dispose();
-            if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
+            // Every vector has its own line and dot geometry and material,
+            // and the controls hold listeners on the canvas: all of it, and
+            // the WebGL context, used to wait for GC.
+            disposeThreeScene(scene, renderer, controls);
         };
     }, [vectors]);
 
