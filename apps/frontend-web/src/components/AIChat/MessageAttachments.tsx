@@ -8,6 +8,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
+import ZoomableImage from '../common/ZoomableImage';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, mediaKindOfAttachment } from './chatAttachments';
 
@@ -60,11 +61,20 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                                 position: 'relative',
                             }}
                         >
-                            {previewSource ? (
+                            {previewSource && !compact ? (
+                                // In the message, a tap opens the picture full
+                                // screen. The composer's thumbnails stay plain.
+                                <ZoomableImage
+                                    src={previewSource}
+                                    alt={attachment.name}
+                                    className="ui-zoom-trigger ui-zoom-trigger--block"
+                                    imageStyle={{ width: '100%', maxHeight: '300px', objectFit: 'cover', display: 'block' }}
+                                />
+                            ) : previewSource ? (
                                 <img
                                     src={previewSource}
                                     alt={attachment.name}
-                                    style={{ width: '100%', maxHeight: compact ? '104px' : '300px', objectFit: 'cover', display: 'block' }}
+                                    style={{ width: '100%', maxHeight: '104px', objectFit: 'cover', display: 'block' }}
                                 />
                             ) : (
                                 <div

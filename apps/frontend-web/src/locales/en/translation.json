@@ -464,7 +464,9 @@
             "mermaidLoading": "Rendering Mermaid diagram...",
             "plantUmlError": "PlantUML render error",
             "openPlantUml": "Open PlantUML diagram",
-            "plantUmlAlt": "PlantUML diagram"
+            "plantUmlAlt": "PlantUML diagram",
+            "enlarge": "Enlarge",
+            "mermaidAlt": "Mermaid diagram"
         },
         "specialized": {
             "drawioLoading": "Loading Diagram Editor...",

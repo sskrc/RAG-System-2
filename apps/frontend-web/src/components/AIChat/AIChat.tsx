@@ -2620,7 +2620,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             onOpenVideoAt={openVideoAt}
                                         />
                                     )}
-                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters />
+                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters zoomableMedia />
                                     {msg.role === 'assistant' && (
                                         <PresentedFiles
                                             items={msg.presentedFiles || []}

@@ -1,17 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import type { Options as RehypeSanitizeOptions } from 'rehype-sanitize';
 import katex from 'katex';
 import type { HLJSApi } from 'highlight.js';
-import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
+import { Check, Copy, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { encode as encodePlantUml } from 'plantuml-encoder';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
+import MediaLightbox from '../common/MediaLightbox';
+import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
@@ -56,15 +58,23 @@ interface GrowiMarkdownPreviewProps {
      * download.
      */
     resolveAssetUrl?: (reference: string) => string;
+    /**
+     * Diagrams (Mermaid, PlantUML) and pictures open full screen on a tap, to
+     * pinch and drag. The AI chat turns this on: on a phone its column shrinks
+     * a chart past reading. An image inside a link stays a link.
+     */
+    zoomableMedia?: boolean;
 }
 
 interface MermaidDiagramProps {
     chart: string;
     variant: MarkdownVariant;
+    zoomable: boolean;
 }
 
 interface PlantUmlDiagramProps {
     source: string;
+    zoomable: boolean;
 }
 
 
@@ -405,9 +415,10 @@ const CodeBlockCopyButton: React.FC<{ code: string }> = ({ code }) => {
     );
 };
 
-const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
+const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomable }) => {
     const { t } = useTranslation();
     const [svg, setSvg] = useState('');
+    const [enlarged, setEnlarged] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const idRef = useRef(`mermaid-${Math.random().toString(36).slice(2)}`);
 
@@ -461,15 +472,43 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
         return <div className="growi-md-mermaid-loading">{t('preview.markdown.mermaidLoading')}</div>;
     }
 
+    if (!zoomable) {
+        return (
+            <div
+                className="growi-md-mermaid"
+                dangerouslySetInnerHTML={{ __html: svg }}
+            />
+        );
+    }
+
+    const label = t('preview.markdown.mermaidAlt');
     return (
-        <div
-            className="growi-md-mermaid"
-            dangerouslySetInnerHTML={{ __html: svg }}
-        />
+        <div className="growi-md-zoomable">
+            {/* A tap anywhere on the chart; the corner button is the same
+                action for the keyboard. A drag that selected text is not a tap. */}
+            <div
+                className="growi-md-mermaid"
+                onClick={() => {
+                    if (window.getSelection()?.toString()) return;
+                    setEnlarged(true);
+                }}
+                dangerouslySetInnerHTML={{ __html: svg }}
+            />
+            <button
+                type="button"
+                className="ui-icon-button ui-icon-button--framed growi-md-zoom"
+                onClick={() => setEnlarged(true)}
+                title={t('preview.markdown.enlarge')}
+                aria-label={`${t('preview.markdown.enlarge')}: ${label}`}
+            >
+                <Maximize2 size={14} />
+            </button>
+            {enlarged && <MediaLightbox media={{ kind: 'svg', markup: svg, label }} onClose={() => setEnlarged(false)} />}
+        </div>
     );
 };
 
-const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
+const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) => {
     const { t } = useTranslation();
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     // PlantUML renders server-side, so a diagram is only as available as the
@@ -522,6 +561,14 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
         );
     }
 
+    if (zoomable) {
+        return (
+            <figure className="growi-md-plantuml">
+                <ZoomableImage src={rendered.url} alt={t('preview.markdown.plantUmlAlt')} loading="lazy" onError={() => setFailedUrl(rendered.url)} />
+            </figure>
+        );
+    }
+
     return (
         <figure className="growi-md-plantuml">
             <img
@@ -569,17 +616,17 @@ const KatexBlock: React.FC<{ expression: string }> = ({ expression }) => {
     );
 };
 
-const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; variant: MarkdownVariant }> = ({ className, children, variant }) => {
+const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; variant: MarkdownVariant; zoomable: boolean }> = ({ className, children, variant, zoomable }) => {
     const code = String(children).replace(/\n$/, '');
     const { language, filename } = parseCodeBlockMeta(className);
     const isSingleLine = !code.includes('\n');
 
     if (language === 'mermaid') {
-        return <MermaidDiagram chart={code} variant={variant} />;
+        return <MermaidDiagram chart={code} variant={variant} zoomable={zoomable} />;
     }
 
     if (['plantuml', 'puml', 'uml'].includes(language)) {
-        return <PlantUmlDiagram source={code} />;
+        return <PlantUmlDiagram source={code} zoomable={zoomable} />;
     }
 
     if (['math', 'katex'].includes(language)) {
@@ -614,7 +661,35 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl }) => {
+/** True inside a link, where an image keeps the link instead of opening the lightbox. */
+const InsideLinkContext = React.createContext(false);
+
+const MarkdownLink: React.FC<React.ComponentProps<'a'> & { node?: unknown }> = ({ node, children, ...props }) => {
+    void node; // keep react-markdown's hast node off the DOM element
+    return (
+        <a {...props}>
+            <InsideLinkContext.Provider value={true}>{children}</InsideLinkContext.Provider>
+        </a>
+    );
+};
+
+/** A picture in the document that opens in the lightbox (`zoomableMedia`). */
+const ZoomableMarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown }> = ({ node, src, alt, ...props }) => {
+    void node;
+    const insideLink = useContext(InsideLinkContext);
+    if (insideLink || typeof src !== 'string' || !src) return <img src={src} alt={alt} {...props} />;
+    return (
+        <ZoomableImage
+            src={src}
+            alt={alt ?? ''}
+            loading={props.loading === 'eager' ? 'eager' : 'lazy'}
+            imageClassName={props.className}
+            imageStyle={props.style}
+        />
+    );
+};
+
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, zoomableMedia = false }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
@@ -632,6 +707,65 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
         [resolveAssetUrl],
     );
 
+    // Built once per variant rather than on every render: react-markdown uses
+    // these as component TYPES, and a new function each render remounted every
+    // code block - re-running mermaid, and closing a diagram's lightbox the
+    // moment anything above the document re-rendered.
+    const components = useMemo<Components>(() => ({
+        div({ node, className, children, ...props }) {
+            void node; // keep react-markdown's hast node off the DOM element
+            const alertType = getAlertType(className);
+            if (!alertType) {
+                return <div className={className} {...props}>{children}</div>;
+            }
+
+            const AlertIcon = ALERT_ICONS[alertType];
+            const customLabel = (props as Record<string, unknown>)['data-alert-label'];
+            return (
+                <div className={className}>
+                    <div className="growi-md-alert-heading">
+                        <AlertIcon size={15} aria-hidden="true" />
+                        {typeof customLabel === 'string' && customLabel ? customLabel : ALERT_LABELS[alertType]}
+                    </div>
+                    {children}
+                </div>
+            );
+        },
+        pre({ children }) {
+            const child = React.Children.toArray(children)[0] as React.ReactElement | undefined;
+            if (React.isValidElement(child)) {
+                const props = child.props as { className?: string; children?: React.ReactNode; node?: { tagName?: string } };
+                if (props.node?.tagName !== 'code') {
+                    return (
+                        <pre>
+                            {children}
+                        </pre>
+                    );
+                }
+
+                return (
+                    <CodeBlock className={props.className} variant={resolvedVariant} zoomable={zoomableMedia}>
+                        {props.children}
+                    </CodeBlock>
+                );
+            }
+
+            return (
+                <pre>
+                    {children}
+                </pre>
+            );
+        },
+        code({ className, children, ...props }) {
+            return (
+                <code className={className} {...props}>
+                    {children}
+                </code>
+            );
+        },
+        ...(zoomableMedia ? { a: MarkdownLink, img: ZoomableMarkdownImage } : {}),
+    }), [resolvedVariant, zoomableMedia]);
+
     return (
         // `data-theme` only when a caller overrode the app theme: the attribute
         // matches at any depth, so stamping it re-points every token inside -
@@ -645,59 +779,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 urlTransform={urlTransform}
                 remarkPlugins={GROWI_REMARK_PLUGINS}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
-                components={{
-                    div({ node, className, children, ...props }) {
-                        void node; // keep react-markdown's hast node off the DOM element
-                        const alertType = getAlertType(className);
-                        if (!alertType) {
-                            return <div className={className} {...props}>{children}</div>;
-                        }
-
-                        const AlertIcon = ALERT_ICONS[alertType];
-                        const customLabel = (props as Record<string, unknown>)['data-alert-label'];
-                        return (
-                            <div className={className}>
-                                <div className="growi-md-alert-heading">
-                                    <AlertIcon size={15} aria-hidden="true" />
-                                    {typeof customLabel === 'string' && customLabel ? customLabel : ALERT_LABELS[alertType]}
-                                </div>
-                                {children}
-                            </div>
-                        );
-                    },
-                    pre({ children }) {
-                        const child = React.Children.toArray(children)[0] as React.ReactElement | undefined;
-                        if (React.isValidElement(child)) {
-                            const props = child.props as { className?: string; children?: React.ReactNode; node?: { tagName?: string } };
-                            if (props.node?.tagName !== 'code') {
-                                return (
-                                    <pre>
-                                        {children}
-                                    </pre>
-                                );
-                            }
-
-                            return (
-                                <CodeBlock className={props.className} variant={resolvedVariant}>
-                                    {props.children}
-                                </CodeBlock>
-                            );
-                        }
-
-                        return (
-                            <pre>
-                                {children}
-                            </pre>
-                        );
-                    },
-                    code({ className, children, ...props }) {
-                        return (
-                            <code className={className} {...props}>
-                                {children}
-                            </code>
-                        );
-                    },
-                }}
+                components={components}
             >
                 {processedContent}
             </ReactMarkdown>

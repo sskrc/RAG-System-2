@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
+import ZoomableImage from '../common/ZoomableImage';
 import { getStatusString } from '../../services/ConversionService';
 import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
 import type { Message, ToolTraceItem } from './chatTypes';
@@ -231,7 +232,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters />
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia />
             </div>
         );
     };
@@ -592,17 +593,19 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 )}
                 {figures.length > 0 && (
                     <div className="chat-code-figures">
+                        {/* A tap opens the figure full screen; a modified click
+                            still opens it in a new tab, as the link always did. */}
                         {figures.map((figure) => (
-                            <a
+                            <ZoomableImage
                                 key={figure.id}
                                 className="chat-code-figure"
                                 href={api.chatAttachment(figure.id)}
-                                target="_blank"
-                                rel="noreferrer"
+                                src={api.chatAttachment(figure.id)}
+                                alt={figure.name}
+                                loading="lazy"
                             >
-                                <img src={api.chatAttachment(figure.id)} alt={figure.name} loading="lazy" />
                                 <div className="chat-code-figure-caption">{figure.name}</div>
-                            </a>
+                            </ZoomableImage>
                         ))}
                     </div>
                 )}
@@ -635,15 +638,16 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             {content}
                         </button>
                     ) : (
-                        <a
+                        <ZoomableImage
                             key={figure.id}
                             className="chat-frame"
                             href={api.chatAttachment(figure.id)}
-                            target="_blank"
-                            rel="noreferrer"
+                            src={api.chatAttachment(figure.id)}
+                            alt={figure.name}
+                            loading="lazy"
                         >
-                            {content}
-                        </a>
+                            <span className="chat-frame-time">{figure.label || figure.name}</span>
+                        </ZoomableImage>
                     );
                 })}
             </div>
@@ -792,7 +796,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         )}
                         {info?.report && (
                             <div className="chat-subagent-report">
-                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters />
+                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia />
                             </div>
                         )}
                         {info?.error && (

@@ -464,7 +464,9 @@
             "mermaidLoading": "Mermaid 図をレンダリング中...",
             "plantUmlError": "PlantUML のレンダリングエラー",
             "openPlantUml": "PlantUML 図を開く",
-            "plantUmlAlt": "PlantUML 図"
+            "plantUmlAlt": "PlantUML 図",
+            "enlarge": "拡大して表示",
+            "mermaidAlt": "Mermaid 図"
         },
         "specialized": {
             "drawioLoading": "図エディタを読み込み中...",
