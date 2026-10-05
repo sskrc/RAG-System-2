@@ -154,7 +154,7 @@ impl RuntimeConfig {
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
             qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
             embedding,
-            whisper: WhisperRuntime::from_env(),
+            whisper: WhisperRuntime::from_env(super::WORK_KIND),
             remote_config_refresh_seconds: env_u64(
                 "AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS",
                 DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS,

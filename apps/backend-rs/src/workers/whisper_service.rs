@@ -269,7 +269,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // What a previous run left behind (it was killed mid-request).
     crate::common::scratch::clear_work_dir(WORK_KIND);
     let state = Arc::new(ServiceState {
-        runtime: WhisperRuntime::from_env(),
+        runtime: WhisperRuntime::from_env(WORK_KIND),
         session: Mutex::new(None),
         loaded: AtomicBool::new(false),
         // AI-side service: it verifies what the backend sends, and the
@@ -302,7 +302,7 @@ mod tests {
 
     fn test_state() -> Arc<ServiceState> {
         Arc::new(ServiceState {
-            runtime: WhisperRuntime::from_env(),
+            runtime: WhisperRuntime::from_env(WORK_KIND),
             session: Mutex::new(None),
             loaded: AtomicBool::new(true),
             internal_token: Some("test-token".to_string()),

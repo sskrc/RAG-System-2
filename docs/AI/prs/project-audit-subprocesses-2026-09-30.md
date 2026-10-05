@@ -137,3 +137,15 @@ dev の backend.env は前の setup が書いた `FS_UPLOAD_TEMP_DIR='/tmp/rag-s
 
 - `cargo test --lib` 715 件 (足したもの 3 件: 貸した枠は返すまでゲートの枠で、更新した lease は残り、更新しない lease は見回りで戻り、時間切れで待つのをやめた借り手は待ち行列に残らない / 偽のバックエンドを立てて、1 枠のゲートを塞いだ状態で、別のプロセス役の Index の借り手が先に並び、後からバックエンドの ConvertImage が並ぶと、ConvertImage が先に取り、借りた枠は drop の後に HTTP で返る / 貸さないバックエンドでは手元のゲートに落ちる)。clippy 0 件。
 - dev の実機 (release ビルドを入れてバックエンドと索引ワーカーを再起動): 索引ワーカーは「media job slots are borrowed from the backend's gate」を出して起動する。内部トークンで acquire は 200 (0.33 秒)、heartbeat は 204、release は 204、返した後の heartbeat は 404、知らない class は 400、トークン無しは 403。索引ワーカーが実際に ffmpeg を走らせる場面は、索引の要る新しいファイルを置くことになるので見ていない。
+
+## PA-330 (low): Whisper のサービスの一時ファイルを、索引ワーカーの起動が消していた
+
+Whisper のサービス (`whisper_service`、別のプロセス) は、索引ワーカーと共有する `WhisperRuntime::transcribe_via_server` で文字起こしする。その WAV は `temp_workspace` を通って索引ワーカーの一時ディレクトリ (`$RAG_DATA_DIR/tmp/index`) に置かれ、索引ワーカーは起動のたびにそのディレクトリを空にする (PA-104)。文字起こしの途中で索引ワーカーが再起動すると、サービスの WAV が消えてその文字起こしが失敗した。段 18 のエージェントがコードを読んで見つけたもので、手で読んで確かめた (実機では起こしていない)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `WhisperRuntime::from_env(work_kind)` で、作る側が自分の一時ディレクトリの種類を渡す (索引ワーカーは `index`、Whisper のサービスは `whisper`)。WAV と書き起こしの作業場所はそこに作る | `workers/rag_index_worker/whisper.rs`、`workers/rag_index_worker/config.rs`、`workers/whisper_service.rs` |
+
+### 確認
+
+- `cargo test --lib` (足したもの 1 件: サービスの作業場所は `tmp/whisper`、索引ワーカーのは `tmp/index` の下)。全体 757 件が通り、clippy 0 件。

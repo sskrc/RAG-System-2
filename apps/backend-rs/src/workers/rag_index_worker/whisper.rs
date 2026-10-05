@@ -118,6 +118,11 @@ pub(crate) struct WhisperRuntime {
     pub(super) beam_size: usize,
     pub(super) no_gpu: bool,
     pub(super) backend_state_dir: Option<PathBuf>,
+    /// The scratch directory (`$RAG_DATA_DIR/tmp/<kind>`) of the process
+    /// this runs in. The index worker and the Whisper service both run it,
+    /// and each empties its own directory at start: in the index worker's,
+    /// the service's WAV went whenever the index worker restarted (PA-330).
+    pub(super) work_kind: &'static str,
 }
 
 // The transcript types and the service client are shared with the AI chat's
@@ -199,7 +204,9 @@ impl WhisperRuntime {
         self.model.clone()
     }
 
-    pub(crate) fn from_env() -> Self {
+    /// `work_kind` is the scratch directory of the calling process — the
+    /// one it empties at start.
+    pub(crate) fn from_env(work_kind: &'static str) -> Self {
         let model = prefer_existing_path(
             env_optional_string("WHISPER_CPP_MODEL")
                 .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
@@ -257,7 +264,17 @@ impl WhisperRuntime {
                 "WHISPER_CPP_BACKEND_STATE_DIR",
                 Some("GGML_BACKEND_STATE_DIR"),
             ),
+            work_kind,
         }
+    }
+
+    /// A scratch directory `<prefix>-<uuid>` in this process's own work
+    /// directory, gone when dropped.
+    fn workspace(&self, prefix: &str) -> crate::common::scratch::ScratchPath {
+        let dir = crate::common::scratch::work_dir(self.work_kind)
+            .join(format!("{prefix}-{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&dir);
+        crate::common::scratch::ScratchPath::new(dir)
     }
 
     /// Start a whisper-server next to the first usable candidate binary so
@@ -364,7 +381,7 @@ impl WhisperRuntime {
             .model
             .clone()
             .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
-        let workspace = temp_workspace("rag-whisper-srv");
+        let workspace = self.workspace("rag-whisper-srv");
         let wav_path = workspace.path().join("input.wav");
         resample_to_transcription_wav(source_path, &wav_path).await?;
         // Stream the WAV from disk instead of holding it in memory: a two-hour
@@ -473,7 +490,7 @@ impl WhisperRuntime {
             return Err(format!("whisper.cpp model not found: {model}"));
         }
 
-        let workspace = temp_workspace("rag-whisper");
+        let workspace = self.workspace("rag-whisper");
         let wav_path = workspace.path().join("input.wav");
         let json_prefix = workspace.path().join("transcript");
 
@@ -1029,5 +1046,21 @@ pub(super) async fn process_whisper_batch(
         if let Err(error) = complete_child_for(backend, task, &result).await {
             tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-330: the Whisper service's files live in its own directory, which
+    /// the index worker's start does not empty.
+    #[test]
+    fn the_workspace_is_in_the_calling_process_s_own_directory() {
+        let service = WhisperRuntime::from_env("whisper").workspace("rag-whisper-srv");
+        assert!(service.path().starts_with(crate::common::scratch::work_dir("whisper")));
+        let worker = WhisperRuntime::from_env(WORK_KIND).workspace("rag-whisper");
+        assert!(worker.path().starts_with(crate::common::scratch::work_dir("index")));
+        assert!(service.path().is_dir() && worker.path().is_dir());
     }
 }
