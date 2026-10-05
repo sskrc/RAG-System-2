@@ -53,6 +53,7 @@ import {
 import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
 import { visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
+import { isImeComposing } from '../../utils/ime';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
@@ -209,6 +210,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
   const [personNameSaving, setPersonNameSaving] = useState(false);
+  const personNameSavingRef = useRef(false);
   const [personMergeOpen, setPersonMergeOpen] = useState(false);
   const [personMergeTargetId, setPersonMergeTargetId] = useState<number | null>(null);
   const [personMergeSearch, setPersonMergeSearch] = useState('');
@@ -1111,11 +1113,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   });
 
   const savePersonName = async () => {
-    if (!canEditPeople || !activeFocusType) return;
+    if (!canEditPeople || !activeFocusType || personNameSavingRef.current) return;
     const nextName = personNameDraft.trim();
     if (!nextName) return;
     if (activeFocusType === 'person' && nextName === activePerson?.display_name.trim()) return;
     if (activeFocusType === 'cluster' && nextName === activeCluster?.person_name?.trim()) return;
+    // A second Enter while the first is out would name a face cluster twice,
+    // making two people (PA-282).
+    personNameSavingRef.current = true;
     setPersonNameSaving(true);
     setError(null);
     try {
@@ -1152,6 +1157,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         ),
       );
     } finally {
+      personNameSavingRef.current = false;
       setPersonNameSaving(false);
     }
   };
@@ -1526,7 +1532,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                           value={personNameDraft}
                           onChange={(e) => setPersonNameDraft(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
+                            // The Enter that confirms a conversion is not "save" (PA-282).
+                            if (e.key === 'Enter' && !isImeComposing(e)) {
                               e.preventDefault();
                               void savePersonName();
                             }

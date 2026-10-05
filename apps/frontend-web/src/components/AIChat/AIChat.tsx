@@ -15,6 +15,7 @@ import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
 import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { isImeComposing } from '../../utils/ime';
 import { formatSize } from '../../utils/fileUtils';
 import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
 
@@ -3796,7 +3797,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             value={input}
                             onChange={(e) => { setInput(e.target.value); notifyChatActivity(); }}
                             onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey) {
+                                // The Enter that confirms a conversion is not a send (PA-282).
+                                if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
                                     e.preventDefault();
                                     if (!loading) handleSend();
                                 }

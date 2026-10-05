@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { readError } from './photoShared';
 import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHistory';
+import { isImeComposing } from '../../utils/ime';
 
 export interface PeopleWorkspacePerson {
   id: number;
@@ -341,7 +342,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     if (!openGroup) return undefined;
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || busy) return;
+      // Escape that cancels a conversion in the name field is not "close".
+      if (event.key !== 'Escape' || busy || isImeComposing(event)) return;
       if (deleteConfirmOpen) {
         setDeleteConfirmOpen(false);
       } else if (renamingGroupId != null) {
@@ -1290,6 +1292,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         onFocus={(event) => event.currentTarget.select()}
                         onChange={(event) => setGroupNameDraft(event.target.value)}
                         onKeyDown={(event) => {
+                          // Enter / Escape that confirm or cancel a
+                          // conversion are the IME's, not "save" / "cancel" (PA-282).
+                          if (isImeComposing(event)) return;
                           if (event.key === 'Enter') {
                             event.preventDefault();
                             void saveGroupName();

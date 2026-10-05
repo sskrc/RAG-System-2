@@ -156,3 +156,21 @@ MoveToModal は GET /files (`files::list_files`) の結果からフォルダを�
   - 一覧でも格子でも、フォルダ「Inbox」(ino 5) の行・タイルに a.txt を落とすと、`parent_id=5` でアップロードされ、ドロップの表示が消える。
   - ファイルの行に落とすと、今のフォルダ (`parent_id=1`) にアップロードされる。
   - 内部のドラッグ (ページ内で作った DragEvent。行 6 をフォルダ 5 へ) は、一覧でも格子でも今までどおり `batch-move {inos:[6], destination_parent_ino:5}` になる。
+
+## PA-282 (low): 新しいアルバム名・人物名・グループ名と AI チャットの入力欄で、IME の変換を確定する Enter が保存・作成・送信になる (アルバムは二重に作られる)
+
+これらの入力欄は `key === 'Enter'` だけを見ていた。macOS の Chrome・Safari と Firefox は変換を確定する keydown を `key: 'Enter'` で送り (Safari は `keyCode: 229`)、確定のつもりの Enter で、打ちかけの名前が保存され、チャットは送信された。アルバムの選択モーダルの `createAndAdd` は作成中かを見ていなかったので、応答の前にもう一度 Enter を押すとアルバムが 2 つできた。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 新しいアルバム名の Enter は `isImeComposing` なら何もしない。`createAndAdd` は作成中 (ref と `busyId`) なら何もしない | `components/Photos/AlbumsView.tsx` |
+| 人物名の Enter は `isImeComposing` なら何もしない。`savePersonName` は保存中 (ref) なら何もしない (顔クラスタに名前を付ける POST が 2 回飛ぶと人物が 2 人できる) | `components/Photos/PhotoExplorer.tsx` |
+| グループ名の入力欄は、変換中の Enter / Escape を保存・取り消しに使わない。フォルダを閉じる window の Escape も、変換中なら閉じない | `components/Photos/PeopleWorkspace.tsx` |
+| チャットの入力欄の Enter は `isImeComposing` なら送らない (この 1 行だけ。チャットの他の変更は段 14 の側) | `components/AIChat/AIChat.tsx` |
+
+写真の検索のカメラ欄の Enter / Escape (候補の選択) は、段 16 の PA-241 で同じようにした。
+
+### 確認
+
+- eslint (0 errors)・tsc (変えたファイルにエラー無し)・vitest `components/Photos` と `utils/__tests__/ime.test.ts` の 61 件。
+- 実画面 (CDP で `/api/*` を模擬し、POST・PATCH は手元で答えるか落とす): 変換の確定の Enter は `keyCode: 229` の keydown で送った (ページには `Enter:229` として届く)。アルバムの選択モーダルに「旅行」と打ってその Enter を送ると要求は 0 本、続けて普通の Enter を 2 回送ると `POST /albums` は 1 本 (作成の応答は 0.6 秒遅らせた)。人物名「アリス」は確定の Enter で 0 本、普通の Enter で `PATCH /people/1` が 1 本。グループ名「家族」は確定の Enter と変換を取り消す Escape (229) で 0 本、名前の欄もフォルダも開いたまま、普通の Enter で `PATCH /person-groups/5`。チャットの入力欄「こんにちは」は確定の Enter で送らず (POST 0 本、欄の文字は残る)、普通の Enter で送信を始める (`POST /ai/chat/sessions`、模擬の側で落とした)。

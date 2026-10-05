@@ -21,6 +21,7 @@ import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import AlbumShareModal from './AlbumShareModal';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
+import { isImeComposing } from '../../utils/ime';
 
 export interface PhotoAlbum {
   id: number;
@@ -112,6 +113,9 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
   const [busyId, setBusyId] = useState<number | 'new' | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Held from the first Enter to the answer: a second Enter before the
+  // re-render that disables the button made a second album (PA-282).
+  const creatingRef = useRef(false);
 
   const loadAlbums = useCallback(async () => {
     setLoading(true);
@@ -151,7 +155,8 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
 
   const createAndAdd = async () => {
     const title = newTitle.trim();
-    if (!title) return;
+    if (!title || busyId != null || creatingRef.current) return;
+    creatingRef.current = true;
     setBusyId('new');
     setError(null);
     try {
@@ -161,6 +166,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.create', 'Failed to create album')));
     } finally {
+      creatingRef.current = false;
       setBusyId(null);
     }
   };
@@ -205,7 +211,11 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
             placeholder={t('photos.albums.newTitle', 'New album name')}
             onChange={(event) => setNewTitle(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void createAndAdd();
+              // The Enter that confirms a conversion is not "create" (PA-282).
+              if (event.key === 'Enter' && !isImeComposing(event)) {
+                event.preventDefault();
+                void createAndAdd();
+              }
             }}
             style={{ flex: 1, minWidth: 0 }}
           />
