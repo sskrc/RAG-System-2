@@ -339,11 +339,12 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 実インスタンスで描画を見ていない。**本番**は authentik SSO の後ろにあり、ヘッドレスからログイン
 できないため、コンポーネント単体を esbuild で iife バンドルして CDP で見る方式も併用している。
 
-- [ ] 共有リンクでの 11 ビューアの実機動作 (psd / xcf / xbm / xpm / netpbm / dds / tga / torrent /
-      url / sqlite / font)。**mmd / x3d と 3D ビューア全般の外部参照は、一覧 API ではなく
-      相対パス解決に置き換えて共有リンクでも確認済み**
-      ([prs/viewer-relative-asset-resolution-2026-09-21.md](../../prs/viewer-relative-asset-resolution-2026-09-21.md))
-- [ ] 共有リンクでの `.ipynb` (`useFileUrls()` 経由に修正済み)
+- [x] 共有リンクでの 11 ビューアと `.ipynb` (2026-10-05、本番ビルド・CSP 付き・/api は CDP で模擬)。
+      psd (8 ビット) / xcf / xbm / xpm / netpbm (ppm) / tga / torrent / url / font / ipynb は共有の URL から読んで描いた。
+      dds と sqlite は共有の `thumbnail` と `sqlite/tables` に正しく問い合わせた (模擬で答えていないので、絵と表は見ていない)。
+      途中で、ag-psd が読めない PSD (チャンネルあたり 16 ビットの RLE) は「読み込みに失敗」とだけ出ていたのを見つけ、
+      サーバーが描いたサムネイルに切り替えて注意を出すようにした
+      ([research-open-backlog-remaining-2026-10-05.md](../../prs/research-open-backlog-remaining-2026-10-05.md))
 - [x] light テーマの実描画: サイドバー / ダッシュボード / 写真ビュー / AIChat / ログ / 設定を
       1600×1000 と 420×860 の両方で撮影し、実 DOM のコントラストと実ポインタのホバーを測った
       (2026-09-17)

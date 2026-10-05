@@ -437,6 +437,7 @@
             "tgaAlt": "TGA プレビュー",
             "ddsPhysicalUnavailable": "物理ストレージでは DDS プレビューを利用できません。",
             "ddsUnavailable": "DDS プレビューを利用できません。",
+            "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚に描いた画像を出しています。レイヤーは表示できません。",
             "ddsAlt": "DDS プレビュー"
         },
         "binary": {

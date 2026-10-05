@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Psd } from 'ag-psd';
 import { readPsd } from 'ag-psd';
-import { apiClient } from '../../../../lib/api';
+import { apiClient, isApiError } from '../../../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,11 @@ interface PsdPreviewProps {
 
 export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl } = useFileUrls({ shareToken });
+    const { contentUrl, thumbnailUrl } = useFileUrls({ shareToken });
+    // ag-psd cannot read every PSD (16-bit RLE image data throws "Invalid bit
+    // depth"). The server draws those with ImageMagick, so show its flat
+    // rendering rather than an error; only the layers are lost.
+    const [flatOnly, setFlatOnly] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [psdData, setPsdData] = useState<Psd | null>(null);
@@ -95,7 +99,10 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
             } catch (err) {
                 console.error('Failed to load PSD:', err);
-                setError(t('preview.contentLoadFailed'));
+                // A file that arrived but would not parse: the server may
+                // still draw it. A failed request has nothing to fall back to.
+                if (isApiError(err)) setError(t('preview.contentLoadFailed'));
+                else setFlatOnly(true);
             } finally {
                 setLoading(false);
             }
@@ -290,6 +297,21 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     );
 
     if (error) return <StatusPane tone="error">{error}</StatusPane>;
+    if (flatOnly) {
+        return (
+            <div className="vw-shell">
+                <div className="vw-notice-bar" role="status">
+                    <span>{t('preview.image.psdFlattened')}</span>
+                </div>
+                <img
+                    src={thumbnailUrl(fileUuid)}
+                    alt={filename}
+                    onError={() => setError(t('preview.contentLoadFailed'))}
+                    style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'contain' }}
+                />
+            </div>
+        );
+    }
 
     return (
         // The composite sits on the fixed media ground with the alpha checker
