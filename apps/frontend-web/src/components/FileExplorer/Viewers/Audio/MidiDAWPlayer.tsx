@@ -12,6 +12,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
+import { arrayMax } from '../../../../utils/arrayExtent';
 import {
     type PlaybackAnchor,
     type TempoEvent,
@@ -1133,9 +1134,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 notesByTrackRef.current = byTrack;
                 notesByInstrumentRef.current = byInstrument;
                 maxNoteDurationRef.current = maxDuration;
+                // Not spread into Math.max: past ~130 000 notes the arguments
+                // overflow the stack and the file would not open (PA-213).
                 totalDurationRef.current = Math.max(
                     ticksToSeconds(midi.durationTicks, tMap, ppq),
-                    ...allNotes.map(note => note.startTimeSec + note.durationSec)
+                    arrayMax(allNotes, note => note.startTimeSec + note.durationSec)
                 );
 
                 const initialIndices: Record<string, number> = {};

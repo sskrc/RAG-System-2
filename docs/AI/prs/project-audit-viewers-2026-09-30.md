@@ -602,3 +602,18 @@ MMDPreview と CadPreview は PA-232・PA-272 で同じものに替える。
 
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、手で作った立方体 1 つの PMX を開いた。ページの初めに `window` の resize のリスナー・AudioBufferSourceNode の start / stop・WebGL のコンテキストを数える包みを入れた。開くとリスナーが 4 から 5 に、WAV を落として再生すると start が 1。Escape で閉じると、リスナーは 4 に戻り、stop が 1 になり、コンテキストは失われて canvas は外れた。
 - eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。
+
+## PA-213 (medium): MIDI プレイヤーが、ノートがおよそ 13 万を超えるファイルを「Maximum call stack size exceeded」で開けない
+
+曲の長さを `Math.max(durationTicks の秒, ...allNotes.map(note => 終わりの秒))` で求めていた。全ノートの終了時刻を引数に展開するので、V8 のスタックに載る数 (12.5〜15 万) を超えると RangeError になり、読み込みがエラーで終わった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 曲の長さは `arrayMax(allNotes, note => note.startTimeSec + note.durationSec)` (段 17 の共通部品) で求める | `Viewers/Audio/MidiDAWPlayer.tsx` |
+
+### 確認
+
+- 実画面: 15 万ノート (1.2 MB、120 BPM で 4687.5 秒) の MIDI を、dev の Vite + /api/* の CDP 模擬で開き、「0:00 / 78:07」と曲の長さが出た (音色の取得は外に出さずに止めた)。
+- `arrayMax` の 200 万要素のテストは `utils/__tests__/arrayExtent.test.ts` (PA-210)。
+- eslint・tsc (該当ファイル) 0 件 (MidiDAWPlayer の `any` の警告 10 件は前から)。
+- 見つけたこと: 同じファイルは開くまでに十数秒かかる。CPU プロファイルでは 43% が @tonejs/midi の Track の構築 (`_loop_1`、note on と off の組み合わせ) で、ライブラリの中の二乗の処理。この項目とは別に報告した。
