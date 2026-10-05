@@ -1,14 +1,15 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::inode::{FileKind, StorageMode};
+use crate::common::inode::{FileKind, Inode, StorageMode};
 use crate::common::media_types::media_kind_for_name;
 use crate::common::metadata::MetadataStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
 use crate::storage::Storage;
+use crate::workers::catch_up::CatchUp;
 use crate::workers::task_queue::{Task, TaskQueue};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep_until, Duration, Instant};
 
@@ -17,7 +18,16 @@ use tokio::time::{sleep_until, Duration, Instant};
 const PHOTO_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
 const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
 
-#[derive(Debug)]
+/// Dropped events of this worker. The pass that finds what they named is
+/// [`catch_up_items`]; a restart has its own, the boot scan.
+static PHOTO_CATCH_UP: CatchUp = CatchUp::new("photo event worker");
+/// Quiet time on the bus before that pass runs, so an import that keeps
+/// lagging the bus is scanned once, after it.
+const PHOTO_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
+/// Inodes listed per page by the catch-up pass.
+const CATCH_UP_PAGE: usize = 500;
+
+#[derive(Debug, PartialEq)]
 enum PhotoWorkItem {
     Upsert(u64),
     Delete(u64),
@@ -31,7 +41,7 @@ enum PhotoWorkItem {
     },
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum PhotoWorkKind {
     Upsert,
     Delete,
@@ -50,23 +60,46 @@ pub async fn start_photo_event_worker(
     tracing::info!("photo event worker started, listening for FsEvents");
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
 
-    let dispatcher = tokio::spawn(async move {
-        loop {
-            // `Lagged` only means events were dropped; the receiver stays
-            // usable. A `while let Ok(..)` here ended the dispatcher (and
-            // photo indexing) for good on the first bulk import.
-            let event = match event_rx.recv().await {
-                Ok(event) => event,
-                Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    tracing::warn!(
-                        missed,
-                        "photo event worker lagged behind the event bus; events dropped \
-                         (affected files are picked up by the next scan or modification)"
-                    );
+    // What the bus dropped goes through the same queue as the events, so the
+    // debounce folds a file found by both into one run.
+    let catch_up = {
+        let metadata = metadata.clone();
+        let photo_store = photo_store.clone();
+        let config_store = config_store.clone();
+        let queue_tx = queue_tx.clone();
+        tokio::spawn(async move {
+            loop {
+                PHOTO_CATCH_UP.requested(PHOTO_CATCH_UP_SETTLE).await;
+                if !photo_config_enabled(&config_store) {
                     continue;
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
-            };
+                let (metadata, photo_store) = (metadata.clone(), photo_store.clone());
+                let items = match tokio::task::spawn_blocking(move || {
+                    catch_up_items(metadata.as_ref(), &photo_store)
+                })
+                .await
+                {
+                    Ok(items) => items,
+                    Err(error) => {
+                        tracing::error!(%error, "photo catch-up pass failed");
+                        continue;
+                    }
+                };
+                tracing::info!(
+                    items = items.len(),
+                    "photo catch-up pass queued the files the dropped events named"
+                );
+                for item in items {
+                    if queue_tx.send(item).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+    };
+
+    let dispatcher = tokio::spawn(async move {
+        while let Some(event) = PHOTO_CATCH_UP.recv(&mut event_rx).await {
             match event {
                 FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {
@@ -116,6 +149,9 @@ pub async fn start_photo_event_worker(
                 _ => {}
             }
         }
+        // The bus is gone: let the queue close so the worker finishes what
+        // it holds and returns.
+        catch_up.abort();
     });
 
     process_photo_queue(
@@ -135,6 +171,38 @@ pub async fn start_photo_event_worker(
     }
 }
 
+/// Inodes whose debounce ran out, waiting for the task that processes them,
+/// each with the latest kind asked for.
+///
+/// Apart from the debounce loop so that processing — exiftool and ffprobe,
+/// one file at a time — never stops the loop from draining the queue. While
+/// it did, the queue filled during a bulk import, the dispatcher blocked on
+/// it, and the bus dropped the events behind it (PA-64).
+#[derive(Default)]
+struct ReadyInodes {
+    kinds: Mutex<HashMap<u64, PhotoWorkKind>>,
+}
+
+impl ReadyInodes {
+    /// Record `kind` for `ino`. True when the ino was not waiting yet and
+    /// has to be handed to the processor; otherwise the waiting entry just
+    /// takes the newer kind, so a file is not processed twice in a row.
+    fn offer(&self, ino: u64, kind: PhotoWorkKind) -> bool {
+        self.kinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(ino, kind)
+            .is_none()
+    }
+
+    fn take(&self, ino: u64) -> Option<PhotoWorkKind> {
+        self.kinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&ino)
+    }
+}
+
 async fn process_photo_queue(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
@@ -145,6 +213,39 @@ async fn process_photo_queue(
     event_tx: broadcast::Sender<FsEvent>,
     mut queue_rx: mpsc::Receiver<PhotoWorkItem>,
 ) {
+    let ready = Arc::new(ReadyInodes::default());
+    let (ready_tx, mut ready_rx) = mpsc::unbounded_channel::<u64>();
+    let processor = {
+        let ready = ready.clone();
+        let metadata = metadata.clone();
+        let photo_store = photo_store.clone();
+        let event_tx = event_tx.clone();
+        tokio::spawn(async move {
+            while let Some(ino) = ready_rx.recv().await {
+                let Some(kind) = ready.take(ino) else {
+                    continue;
+                };
+                run_photo_work_item(
+                    &metadata,
+                    &storage,
+                    &media_metadata_store,
+                    &config_store,
+                    &photo_store,
+                    &task_queue,
+                    &event_tx,
+                    ino,
+                    kind,
+                )
+                .await;
+            }
+        })
+    };
+    let hand_over = |ino: u64, kind: PhotoWorkKind| {
+        if ready.offer(ino, kind) {
+            let _ = ready_tx.send(ino);
+        }
+    };
+
     // ino ごとに独立したデバウンス期限を持つ。同じ ino の後続イベントは
     // その ino の期限だけをリセットする (書き込みが落ち着くまで待ち、同一
     // ファイルへの連続イベントを 1 回の処理に畳み込む)。他の ino の処理は
@@ -190,6 +291,8 @@ async fn process_photo_queue(
                 }
             }
             _ = sleep_until(sleep_target), if next_deadline.is_some() => {
+                // Handed over, not processed here: the queue keeps draining
+                // while the processor works.
                 let now = Instant::now();
                 let mut due: Vec<(u64, Instant, PhotoWorkKind)> = pending
                     .iter()
@@ -199,18 +302,7 @@ async fn process_photo_queue(
                 due.sort_by_key(|&(_, deadline, _)| deadline);
                 for (ino, _, kind) in due {
                     pending.remove(&ino);
-                    run_photo_work_item(
-                        &metadata,
-                        &storage,
-                        &media_metadata_store,
-                        &config_store,
-                        &photo_store,
-                        &task_queue,
-                        &event_tx,
-                        ino,
-                        kind,
-                    )
-                    .await;
+                    hand_over(ino, kind);
                 }
             }
         }
@@ -223,19 +315,91 @@ async fn process_photo_queue(
         .collect();
     remaining.sort_by_key(|&(_, deadline, _)| deadline);
     for (ino, _, kind) in remaining {
-        run_photo_work_item(
-            &metadata,
-            &storage,
-            &media_metadata_store,
-            &config_store,
-            &photo_store,
-            &task_queue,
-            &event_tx,
-            ino,
-            kind,
-        )
-        .await;
+        hand_over(ino, kind);
     }
+    drop(ready_tx);
+    if let Err(e) = processor.await {
+        tracing::error!(error = %e, "photo event processor failed");
+    }
+}
+
+/// What the dropped events would have said, found from the tree: media
+/// files whose asset is missing or describes other content, and assets
+/// whose file is gone.
+///
+/// Both go through the ordinary queue, which checks again when it gets to
+/// them — an Upsert re-reads the file, a Delete keeps the asset if the inode
+/// still has a name — so a file whose events were not lost only costs one
+/// more look.
+fn catch_up_items(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    photo_store: &PhotoStore,
+) -> Vec<PhotoWorkItem> {
+    let assets = match photo_store.list_all_assets() {
+        Ok(assets) => assets,
+        Err(error) => {
+            tracing::error!(%error, "photo catch-up pass could not list assets");
+            return Vec::new();
+        }
+    };
+    let mut unseen: HashMap<u64, &PhotoAsset> =
+        assets.iter().map(|asset| (asset.ino, asset)).collect();
+    let mut items = Vec::new();
+    let mut cursor = 0;
+    loop {
+        let page = match metadata.list_file_inos_after(cursor, CATCH_UP_PAGE) {
+            Ok(page) => page,
+            Err(error) => {
+                // A partial walk cannot tell a gone file from an unlisted
+                // one, so it deletes nothing.
+                tracing::error!(%error, "photo catch-up pass could not list inodes");
+                return items;
+            }
+        };
+        let Some(&last) = page.last() else {
+            break;
+        };
+        cursor = last;
+        for ino in page {
+            let inode = match metadata.get_inode(ino) {
+                Ok(Some(inode)) => inode,
+                Ok(None) => continue,
+                Err(_) => {
+                    // Unreadable is not gone.
+                    unseen.remove(&ino);
+                    continue;
+                }
+            };
+            if inode.kind != FileKind::File
+                || media_kind_for_name(&inode.name).is_none()
+                || metadata.get_storage_mode_ino(ino) != StorageMode::Object
+            {
+                continue;
+            }
+            match unseen.remove(&ino) {
+                Some(asset) if asset_describes(asset, &inode) => {}
+                _ => items.push(PhotoWorkItem::Upsert(ino)),
+            }
+        }
+    }
+    let mut gone: Vec<u64> = unseen.into_keys().collect();
+    gone.sort_unstable();
+    items.extend(gone.into_iter().map(PhotoWorkItem::Delete));
+    items
+}
+
+/// Whether `asset` was made from the content `inode` holds now: same blob,
+/// size, modification time and name.
+fn asset_describes(asset: &PhotoAsset, inode: &Inode) -> bool {
+    let mtime = inode
+        .mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64);
+    inode.file_uuid.as_deref() == Some(asset.file_uuid.as_str())
+        && asset.size == inode.size
+        && asset.modified_at == mtime
+        && asset.filename == inode.name
 }
 
 async fn run_photo_work_item(
@@ -534,6 +698,67 @@ mod tests {
             kind,
         )
         .await;
+    }
+
+    /// The seeded asset records `modified_at = ino`; give the inode the same
+    /// time so the asset describes it.
+    fn match_mtime(state: &crate::api::ApiState, ino: u64) {
+        let update = crate::common::metadata::InodeUpdate {
+            mtime: Some(std::time::UNIX_EPOCH + Duration::from_secs(ino)),
+            ..Default::default()
+        };
+        assert!(state.metadata.update_inode(ino, &update).unwrap());
+    }
+
+    /// PA-64: the catch-up pass finds, without events, a media file with no
+    /// asset, one whose asset describes older content and an asset whose
+    /// file is gone — and leaves a current asset and a non-media file alone.
+    #[test]
+    fn the_catch_up_pass_finds_what_the_dropped_events_named() {
+        use crate::api::test_support::make_inode;
+        let (state, metadata) = test_state_for_workers();
+        seed_photo_asset(&state, 10, "current.jpg", "image", None);
+        match_mtime(&state, 10);
+        seed_photo_asset(&state, 11, "rewritten.jpg", "image", None);
+        match_mtime(&state, 11);
+        // Written again after the asset was made.
+        let update = crate::common::metadata::InodeUpdate {
+            mtime: Some(std::time::UNIX_EPOCH + Duration::from_secs(500)),
+            ..Default::default()
+        };
+        state.metadata.update_inode(11, &update).unwrap();
+        seed_photo_asset(&state, 12, "gone.jpg", "image", None);
+        state.metadata.unlink_child(1, "gone.jpg").unwrap();
+        state.metadata.remove_inode(12).unwrap();
+        for (ino, name) in [(20, "new.mp4"), (21, "notes.txt")] {
+            state
+                .metadata
+                .save_inode(Arc::new(make_inode(ino, 1, name, FileKind::File, 1000)))
+                .unwrap();
+            state.metadata.link_child(1, name, ino).unwrap();
+        }
+
+        let items = catch_up_items(metadata.as_ref(), &state.photo_store);
+        assert_eq!(
+            items,
+            vec![
+                PhotoWorkItem::Upsert(11),
+                PhotoWorkItem::Upsert(20),
+                PhotoWorkItem::Delete(12),
+            ]
+        );
+    }
+
+    /// PA-64: a file whose debounce ran out waits once for the processor,
+    /// with the kind asked for last.
+    #[test]
+    fn a_waiting_inode_takes_the_newer_kind_instead_of_queueing_twice() {
+        let ready = ReadyInodes::default();
+        assert!(ready.offer(7, PhotoWorkKind::Upsert));
+        assert!(!ready.offer(7, PhotoWorkKind::Delete));
+        assert_eq!(ready.take(7), Some(PhotoWorkKind::Delete));
+        assert_eq!(ready.take(7), None);
+        assert!(ready.offer(7, PhotoWorkKind::Upsert), "after processing it can wait again");
     }
 
     /// PA-26: a delete while another hard link keeps the inode leaves the

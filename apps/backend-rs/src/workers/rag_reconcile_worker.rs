@@ -13,6 +13,7 @@
 //! a bounded number at a time.
 
 use crate::common::metadata::MetadataStore;
+use crate::workers::rag_event_worker::RAG_CATCH_UP;
 use crate::workers::task_queue::{Task, TaskQueue};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -40,13 +41,19 @@ pub async fn start_rag_reconcile_worker(
         "RAG reconcile worker started"
     );
     let http = reqwest::Client::new();
-    tokio::time::sleep(FIRST_PASS_DELAY).await;
+    // Dropped events bring the next pass forward. It waits out the settle
+    // period after the last drop: the pass leaves younger files alone, and
+    // the dropped ones are as young as the burst (PA-64).
+    let wait = || RAG_CATCH_UP.next_pass(PASS_INTERVAL, SETTLE_PERIOD);
+    RAG_CATCH_UP
+        .next_pass(FIRST_PASS_DELAY, SETTLE_PERIOD)
+        .await;
     loop {
         // Asked each pass: with AI processing off the pass waits instead of
         // the worker exiting for good at startup (PA-71). What it misses
         // while off is not recorded as indexed (PA-36), so it is found then.
         if !config_store.ai_processing_enabled() {
-            tokio::time::sleep(PASS_INTERVAL).await;
+            wait().await;
             continue;
         }
         let outcome = reconcile_pass(metadata.as_ref(), &task_queue, &http).await;
@@ -58,7 +65,7 @@ pub async fn start_rag_reconcile_worker(
                 "RAG reconcile pass finished"
             );
         }
-        tokio::time::sleep(PASS_INTERVAL).await;
+        wait().await;
     }
 }
 

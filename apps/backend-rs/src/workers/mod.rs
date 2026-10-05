@@ -1,3 +1,4 @@
+pub mod catch_up;
 pub mod ffmpeg_worker;
 pub mod image_upscale_worker;
 pub mod media_jobs;

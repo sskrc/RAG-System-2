@@ -2,6 +2,7 @@ use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
+use crate::workers::catch_up::{CatchUp, Wake};
 use crate::workers::media_jobs::{self, MediaJobClass};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -251,16 +252,7 @@ pub async fn start_thumbnail_worker(
         });
     }
 
-    loop {
-        let event = match event_rx.recv().await {
-            Ok(event) => event,
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(skipped, "thumbnail worker skipped lagged events");
-                continue;
-            }
-            Err(broadcast::error::RecvError::Closed) => break,
-        };
-
+    while let Some(event) = THUMBNAIL_CATCH_UP.recv(&mut event_rx).await {
         let ino = match event {
             FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => ino,
             FsEvent::FileDeleted {
@@ -278,12 +270,20 @@ pub async fn start_thumbnail_worker(
         };
 
         if let Err(error) = work_tx.try_send(ino) {
-            // Full queue: the periodic backfill pass regenerates what this
-            // drops, so shedding here beats stalling the event bus.
+            // Full queue: the backfill pass regenerates what this drops, so
+            // shedding here beats stalling the event bus — and it is a drop
+            // like a lag, so the pass runs as soon as the burst is over.
             tracing::warn!(ino, %error, "thumbnail worker work queue is full; dropping event");
+            THUMBNAIL_CATCH_UP.request();
         }
     }
 }
+
+/// Dropped events of the thumbnail worker; the pass that finds what they
+/// named is the reconcile sweep.
+static THUMBNAIL_CATCH_UP: CatchUp = CatchUp::new("thumbnail worker");
+/// Quiet time on the bus before a sweep after dropped events.
+const CATCH_UP_SETTLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Depth of the per-worker hand-off queue between the event bus and the
 /// bounded generation pool.
@@ -319,18 +319,49 @@ pub async fn start_thumbnail_reconcile_worker(
         interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),
         "thumbnail reconcile worker started"
     );
-    tokio::time::sleep(RECONCILE_FIRST_PASS_DELAY).await;
+    let mut wake = THUMBNAIL_CATCH_UP
+        .next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE)
+        .await;
     let mut cursor = 0u64;
     loop {
-        let outcome = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
+        let outcome = match wake {
+            Wake::Period => reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await,
+            // The files the dropped events named can be anywhere in the tree
+            // (new ones at its far end), and a pass only looks at the next
+            // window of it. So after a drop, walk all of it once (PA-64).
+            Wake::Requested => reconcile_sweep(&metadata, &storage, &event_tx).await,
+        };
         if outcome.attempted > 0 {
             tracing::info!(
                 generated = outcome.generated,
                 attempted = outcome.attempted,
+                after_dropped_events = wake == Wake::Requested,
                 "thumbnail reconcile pass generated backfills"
             );
         }
-        tokio::time::sleep(RECONCILE_PASS_INTERVAL).await;
+        wake = THUMBNAIL_CATCH_UP
+            .next_pass(RECONCILE_PASS_INTERVAL, CATCH_UP_SETTLE)
+            .await;
+    }
+}
+
+/// Every file of the tree, [`RECONCILE_ATTEMPTS_PER_PASS`] generations at a
+/// time. They queue at the lowest media-job priority, like a pass's, so a
+/// fresh upload still goes first.
+async fn reconcile_sweep(
+    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    storage: &Storage,
+    event_tx: &broadcast::Sender<FsEvent>,
+) -> ReconcileOutcome {
+    let mut cursor = 0u64;
+    let mut total = ReconcileOutcome::default();
+    loop {
+        let outcome = reconcile_pass(metadata, storage, event_tx, &mut cursor).await;
+        total.attempted += outcome.attempted;
+        total.generated += outcome.generated;
+        if outcome.wrapped || outcome.failed {
+            return total;
+        }
     }
 }
 
@@ -341,6 +372,10 @@ struct ReconcileOutcome {
     /// Of those, the ones that produced a thumbnail. The rest left a negative
     /// marker and are not retried until it expires or the file changes.
     generated: usize,
+    /// The walk reached the last inode and starts over next time.
+    wrapped: bool,
+    /// The inodes could not be listed.
+    failed: bool,
 }
 
 /// One pass over up to [`RECONCILE_SCAN_PER_PASS`] inodes from `cursor`.
@@ -360,11 +395,13 @@ async fn reconcile_pass(
             Ok(page) => page,
             Err(error) => {
                 tracing::error!(%error, "thumbnail reconcile could not list inodes");
+                outcome.failed = true;
                 return outcome;
             }
         };
         if page.is_empty() {
             *cursor = 0;
+            outcome.wrapped = true;
             break;
         }
         for ino in page {

@@ -1,6 +1,7 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
+use crate::workers::catch_up::CatchUp;
 use crate::workers::task_queue::{Task, TaskQueue};
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
@@ -15,6 +16,10 @@ const RAG_EVENT_QUEUE_CAPACITY: usize = 8192;
 /// degrades gracefully, whereas an unbounded walk under a rename of `/` would
 /// not.
 const REPATH_SUBTREE_LIMIT: usize = 20_000;
+
+/// Dropped events of this worker. The pass that finds the files they named
+/// is `rag_reconcile_worker`'s, which waits on this as well as on its clock.
+pub(crate) static RAG_CATCH_UP: CatchUp = CatchUp::new("RAG event worker");
 
 enum RagWorkItem {
     /// Index (or re-index) the file behind this inode.
@@ -63,9 +68,10 @@ pub async fn start_rag_event_worker(
     let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
 
     let dispatcher = tokio::spawn(async move {
-        loop {
-            let item = match event_rx.recv().await {
-                Ok(FsEvent::FileCreated { ino, .. }) | Ok(FsEvent::FileModified { ino, .. }) => {
+        // A lag asks rag_reconcile_worker for a pass (RAG_CATCH_UP).
+        while let Some(event) = RAG_CATCH_UP.recv(&mut event_rx).await {
+            let item = match event {
+                FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     // Indexing is opt-in, but stale-vector cleanup below is not.
                     // Asked per event, so the switch takes effect at once.
                     if !dispatch_config.ai_processing_enabled() {
@@ -73,32 +79,23 @@ pub async fn start_rag_event_worker(
                     }
                     RagWorkItem::Upsert(ino)
                 }
-                Ok(FsEvent::Renamed {
+                FsEvent::Renamed {
                     ino,
                     old_name,
                     new_name,
                     ..
-                }) => RagWorkItem::Renamed {
+                } => RagWorkItem::Renamed {
                     ino,
                     old_name,
                     new_name,
                 },
-                Ok(FsEvent::AclUpdated { ino, .. }) => RagWorkItem::AclChanged(ino),
-                Ok(FsEvent::FileDeleted {
+                FsEvent::AclUpdated { ino, .. } => RagWorkItem::AclChanged(ino),
+                FsEvent::FileDeleted {
                     ino,
                     file_uuid: Some(file_uuid),
                     ..
-                }) => RagWorkItem::Delete { ino, file_uuid },
-                Ok(_) => continue,
-                Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    tracing::warn!(
-                        missed,
-                        "RAG event worker lagged behind the event bus; events dropped \
-                         (rag_reconcile_worker picks the affected files up on its next pass)"
-                    );
-                    continue;
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
+                } => RagWorkItem::Delete { ino, file_uuid },
+                _ => continue,
             };
             if queue_tx.send(item).await.is_err() {
                 break;
