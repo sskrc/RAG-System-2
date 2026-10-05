@@ -308,10 +308,15 @@ CREATE TABLE photo_asset_frames (
 -- our code, where the query side can use the identical function, so a
 -- two-character query is a one-token phrase and matches.
 --
+-- `kanji` holds every kanji of the same text, one token each. Bigrams
+-- leave a one-kanji query nothing to match unless the kanji stood alone:
+-- 犬の散歩 is stored as 犬の・の散・散歩, so 犬 missed it (PA-137). A query
+-- word that is a single kanji is looked up in this column instead.
+--
 -- `rowid` is the asset's ino: FTS5 gives a virtual table a rowid for free and
 -- deleting by it is an index lookup, while an UNINDEXED ino column would make
 -- every delete a table scan.
-CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, tokenize = 'unicode61');
+CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, kanji, tokenize = 'unicode61');
 
 -- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
 -- LEFT JOINs keep assets listable even when their inode lives in another

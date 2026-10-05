@@ -672,6 +672,13 @@ mod tests {
         assert!(fx.store.search_fts("東京 松島", 10).unwrap().is_empty());
         // Nothing searchable in it, and that is not an error.
         assert!(fx.store.search_fts("の", 10).unwrap().is_empty());
+        // One kanji finds it inside a word too (PA-137): 港 sits in 都港・港区,
+        // 島 in 松島, and a lone 海 (a folder) is found either way.
+        assert_eq!(fx.store.search_fts("港", 10).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("島", 10).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("海", 10).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("港 東京", 10).unwrap(), vec![21]);
+        assert!(fx.store.search_fts("港 島", 10).unwrap().is_empty());
     }
 
     #[test]

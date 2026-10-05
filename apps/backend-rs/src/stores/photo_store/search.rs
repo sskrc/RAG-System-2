@@ -409,13 +409,14 @@ impl PhotoStore {
         source_text: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let document = text_tokens::fts_document(source_text);
+        let kanji = text_tokens::fts_kanji(source_text);
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute("DELETE FROM photo_search_fts WHERE rowid = ?1", params![ino])?;
         if !document.is_empty() {
             tx.execute(
-                "INSERT INTO photo_search_fts (rowid, grams) VALUES (?1, ?2)",
-                params![ino, document],
+                "INSERT INTO photo_search_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+                params![ino, document, kanji],
             )?;
         }
         tx.commit()?;
@@ -441,13 +442,17 @@ impl PhotoStore {
         query: &str,
         limit: i64,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let Some(expression) = text_tokens::fts_match_query(query) else {
+        // A one-kanji word is looked up in `kanji`, every other word in
+        // `grams` (PA-137); the expression names the columns, so the MATCH
+        // is against the table.
+        let Some(expression) = text_tokens::fts_match_query_with_kanji(query, "grams", "kanji")
+        else {
             return Ok(Vec::new());
         };
         let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT rowid FROM photo_search_fts
-             WHERE grams MATCH ?1
+             WHERE photo_search_fts MATCH ?1
              ORDER BY bm25(photo_search_fts) LIMIT ?2",
         )?;
         let inos = match stmt.query_map(params![expression, limit.max(1)], |row| row.get(0)) {

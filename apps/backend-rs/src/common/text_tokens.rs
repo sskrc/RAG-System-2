@@ -52,26 +52,63 @@ pub fn fts_document(text: &str) -> String {
 /// searchable (a lone kana, a single Latin letter, punctuation only).
 ///
 /// Each whitespace-separated word becomes one quoted phrase so its bi-grams
-/// must appear consecutively, and the words are ANDed. A double quote can
-/// never appear inside a token — it is a separator for [`tokens`] — but it is
-/// stripped anyway so a crafted query cannot break out of the phrase.
+/// must appear consecutively, and the words are ANDed.
 pub fn fts_match_query(query: &str) -> Option<String> {
-    let mut phrases = Vec::new();
-    for word in query.split_whitespace() {
+    let phrases: Vec<String> = word_tokens(query)
+        .map(|tokens| format!("\"{}\"", tokens.join(" ")))
+        .collect();
+    (!phrases.is_empty()).then(|| phrases.join(" AND "))
+}
+
+/// The text to store in the lone-kanji column of an index that has one
+/// beside [`fts_document`]'s (`photo_search_fts.kanji`): every kanji of the
+/// text, repeats kept so the ranking can tell a caption about a dog from one
+/// that mentions it once.
+///
+/// Bigrams leave a one-kanji query nothing to match unless the kanji stood
+/// alone in the text: 犬の散歩 is stored as 犬の・の散・散歩, so 犬 missed it
+/// (PA-137).
+pub fn fts_kanji(text: &str) -> String {
+    text.chars()
+        .filter(|ch| is_han(*ch))
+        .map(String::from)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// [`fts_match_query`] for an index with a [`fts_kanji`] column: a word that
+/// is one kanji is looked up there, every other word as a phrase of
+/// `grams_column`. `None` as for [`fts_match_query`]. The column names are
+/// the caller's constants, not input.
+pub fn fts_match_query_with_kanji(
+    query: &str,
+    grams_column: &str,
+    kanji_column: &str,
+) -> Option<String> {
+    let phrases: Vec<String> = word_tokens(query)
+        .map(|tokens| match tokens.as_slice() {
+            [single] if single.chars().count() == 1 && single.chars().all(is_han) => {
+                format!("{kanji_column} : \"{single}\"")
+            }
+            _ => format!("{grams_column} : \"{}\"", tokens.join(" ")),
+        })
+        .collect();
+    (!phrases.is_empty()).then(|| phrases.join(" AND "))
+}
+
+/// Each whitespace-separated word of a query as its tokens, skipping words
+/// with none. A double quote can never appear inside a token — it is a
+/// separator for [`tokens`] — but it is stripped anyway so a crafted query
+/// cannot break out of a phrase.
+fn word_tokens(query: &str) -> impl Iterator<Item = Vec<String>> + '_ {
+    query.split_whitespace().filter_map(|word| {
         let word_tokens: Vec<String> = tokens(word)
             .into_iter()
             .map(|token| token.replace('"', ""))
             .filter(|token| !token.is_empty())
             .collect();
-        if word_tokens.is_empty() {
-            continue;
-        }
-        phrases.push(format!("\"{}\"", word_tokens.join(" ")));
-    }
-    if phrases.is_empty() {
-        return None;
-    }
-    Some(phrases.join(" AND "))
+        (!word_tokens.is_empty()).then_some(word_tokens)
+    })
 }
 
 fn push_word_tokens(word: &str, out: &mut Vec<String>) {
@@ -176,6 +213,24 @@ mod tests {
         assert!(fts_match_query("の").is_none());
         assert!(fts_match_query("  ").is_none());
         assert!(fts_match_query("!!").is_none());
+    }
+
+    /// PA-137: a one-kanji word goes to the kanji column, which holds every
+    /// kanji of the text; anything longer stays a phrase of bigrams.
+    #[test]
+    fn a_one_kanji_word_is_looked_up_among_the_kanji() {
+        assert_eq!(fts_kanji("犬の散歩、犬小屋 IMG_1.jpg"), "犬 散 歩 犬 小 屋");
+        assert_eq!(
+            fts_match_query_with_kanji("犬 散歩", "grams", "kanji").unwrap(),
+            "kanji : \"犬\" AND grams : \"散歩\""
+        );
+        assert_eq!(
+            fts_match_query_with_kanji("IMG_0001.jpg", "grams", "kanji").unwrap(),
+            "grams : \"img_0001.jpg\""
+        );
+        assert!(fts_match_query_with_kanji("の", "grams", "kanji").is_none());
+        // The chat's index has no kanji column and keeps the plain form.
+        assert_eq!(fts_match_query("犬").unwrap(), "\"犬\"");
     }
 
     #[test]

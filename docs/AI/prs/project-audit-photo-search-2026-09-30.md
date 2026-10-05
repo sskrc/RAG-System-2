@@ -158,3 +158,30 @@
 
 - `cargo test --lib` 746 件、clippy 0 件。足したテスト: 共有のディレクトリの中の動画の検索の行は `match_frame_ms: 261000` と共有の中のパスを持ち、同じ資産の一覧の形には `match_frame_ms` の鍵が無い。
 - 実機では見ていない (共有リンクを作ることになる)。
+
+## PA-137 (low): 写真の字句索引は、漢字 1 文字のクエリ (犬・猫・海) で文中の出現に当たらない
+
+字句索引 (`photo_search_fts`) は和文を 2 文字ずつの bigram にして持つので、「犬の散歩」は 犬の・の散・散歩 になる。クエリの「犬」は 1 文字の語として `"犬"` を探すが、文書には単独の「犬」が無いので、キャプションに犬と書いてあっても当たらなかった。当たるのは、フォルダ名や場所の名前のように漢字 1 文字が単独で書かれていたときだけだった。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| `photo_search_fts` に `kanji` の列を足した (`fts5(grams, kanji, ...)`)。同じ文の漢字を 1 文字ずつ、繰り返しも残して持つ (`fts_kanji`。よく出る文書ほど上に来る) | `stores/migrations/0001_init.sql`、`common/text_tokens.rs`、`stores/photo_store/search.rs` |
+| クエリは語ごとに列を選ぶ (`fts_match_query_with_kanji`): 漢字 1 文字の語は `kanji : "犬"`、ほかの語は今までどおり `grams : "<bigram の並び>"`。式が列を名指すので、`MATCH` は表に対してかける。チャットの履歴の検索 (`fts_match_query`) は列が 1 つなので形を変えていない | `common/text_tokens.rs`、`stores/photo_store/search.rs` |
+
+### 確認
+
+- `cargo test --lib` 750 件 (rebase 後の main の上で。その前の 1 回目は負荷でコードサンドボックスの時間制限のあるテスト 3 本と、環境変数のキャッシュのテスト 1 本が落ち、再実行で全部通った)、clippy 0 件。足したテスト: 「東京都港区芝公園」の写真が「港」で、「松島」が「島」で当たり、フォルダの「海」もそのまま当たり、「港 東京」は AND で当たり、「港 島」は当たらない / `fts_kanji` と、語ごとの列の選び方。
+- dev の DB の写しで、今の文書 (768 件) の中の漢字 1 文字の当たり方を比べた (bigram の列だけ → 漢字の列も): 犬 0 → 1、猫 0 → 5、海 79 → 177、山 76 → 193、花 9 → 24、車 12 → 110、夜 1 → 24、雪 0 → 2、桜 3 → 7、駅 28 → 61、空 94 → 309、人 29 → 652。「人」「空」のように多くの語に入る字は広く当たる (字句の retriever は足切りしないので、上位は bm25 の順)。
+- 同じ写しで、古い 1 列の表に `kanji : "犬"` を投げると `no such column: kanji` (検索は字句の retriever が空になるだけ)、`grams : "東京"` はそのまま当たることを確かめた。
+
+### dev で要ること
+
+0001 を書き換えたので、今の dev の DB の `photo_search_fts` は 1 列のまま。新しいバックエンドはそこへ `kanji` を書けず、文書の作り直しが失敗する。表は派生物なので、新しいバックエンドを入れたら、起動の前に表だけを作り直す:
+
+```
+systemctl stop rag-backend
+python3 -c "import sqlite3; c = sqlite3.connect('/srv/rag-data/metadata/metadata.db'); c.execute('DROP TABLE photo_search_fts'); c.execute(\"CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, kanji, tokenize = 'unicode61')\"); c.commit()"
+systemctl start rag-backend
+```
+
+起動時の写真の検索索引の照合 (`inos_missing_search_text`、1 回 2,000 件) が、行の無い資産の文書を全部作り直す (dev は 768 件なので 1 回で済む)。写しで、作り直した直後に 768 件全部が照合の対象になることを確かめた。
