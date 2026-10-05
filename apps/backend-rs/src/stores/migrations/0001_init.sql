@@ -720,13 +720,16 @@ CREATE INDEX idx_ai_chat_pending_operations_created ON ai_chat_pending_operation
 -- Full-text search over a user's conversations: one row per visible user or
 -- assistant message. The text is split into bi-grams in Rust
 -- (common::text_tokens), as for photo_search_fts, because unicode61 cannot
--- segment Japanese and trigram misses two-character words. The ids are
--- columns rather than the rowid: ai_chat_messages has no INTEGER PRIMARY KEY,
--- so VACUUM may renumber its rowids.
+-- segment Japanese and trigram misses two-character words. `kanji` holds
+-- every kanji of the same text, one token each, so a one-kanji query word
+-- (犬) is found inside a longer word too (PA-328, as photo_search_fts). The
+-- ids are columns rather than the rowid: ai_chat_messages has no INTEGER
+-- PRIMARY KEY, so VACUUM may renumber its rowids.
 CREATE VIRTUAL TABLE ai_chat_messages_fts USING fts5(
     session_id UNINDEXED,
     message_id UNINDEXED,
     grams,
+    kanji,
     tokenize = 'unicode61'
 );
 CREATE TRIGGER ai_chat_messages_fts_forget AFTER DELETE ON ai_chat_messages BEGIN

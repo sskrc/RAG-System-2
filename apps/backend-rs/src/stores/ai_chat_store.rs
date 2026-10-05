@@ -220,8 +220,9 @@ fn index_message_text(
     let grams = text_tokens::fts_document(text);
     if !grams.trim().is_empty() {
         tx.execute(
-            "INSERT INTO ai_chat_messages_fts (session_id, message_id, grams) VALUES (?1, ?2, ?3)",
-            params![session_id, message_id, grams],
+            "INSERT INTO ai_chat_messages_fts (session_id, message_id, grams, kanji) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![session_id, message_id, grams, text_tokens::fts_kanji(text)],
         )?;
     }
     Ok(())
@@ -876,7 +877,10 @@ impl AiChatStore {
         query: &str,
         limit: i64,
     ) -> StoreResult<Vec<ChatSearchHit>> {
-        let Some(expression) = text_tokens::fts_match_query(query) else {
+        // A one-kanji word is looked up in `kanji`, every other word in
+        // `grams` (PA-328).
+        let Some(expression) = text_tokens::fts_match_query_with_kanji(query, "grams", "kanji")
+        else {
             return Ok(Vec::new());
         };
         let conn = self.reader();
@@ -1502,6 +1506,13 @@ mod tests {
         assert!(store.search_messages(1000, "旅館", 10).unwrap().is_empty());
         // Nothing searchable is an empty answer, not an error.
         assert!(store.search_messages(1000, "の", 10).unwrap().is_empty());
+        // One kanji is found inside a word too (PA-328): 紅 sits in 紅葉 only.
+        let hits = store.search_messages(1000, "紅", 10).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(hits[0].snippet.contains("紅葉"));
+        assert_eq!(store.search_messages(1000, "紅 京都", 10).unwrap().len(), 1);
+        assert!(store.search_messages(1000, "紅 旅館", 10).unwrap().is_empty());
+        assert!(store.search_messages(1000, "旅", 10).unwrap().is_empty());
     }
 
     #[test]

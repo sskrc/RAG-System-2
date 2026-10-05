@@ -174,3 +174,16 @@ AI チャットの yt-dlp のダウンロード (と検索してのダウンロ�
 ### 確認
 
 - `cargo test --lib` (足したもの 1 件: 2 つの URL も 2 つの検索語も、両方を名指ししたエラーになる)。clippy 0 件。
+
+## PA-328 (low): 会話の検索が漢字 1 文字の語を、長い語の中で見つけない
+
+会話の検索の索引 (`ai_chat_messages_fts`) は写真の字句索引と同じく和文を 2 文字ずつ持つので、「紅葉はいつが見頃」に「紅」が当たらなかった (写真の PA-137 と同じ穴)。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 索引に `kanji` の列を足し、同じ文の漢字を 1 文字ずつ持つ。クエリは漢字 1 文字の語を `kanji` の列で、ほかを `grams` の列で引く (`text_tokens::fts_match_query_with_kanji`、写真と同じ関数) | `0001_init.sql`、`stores/ai_chat_store.rs` (`index_message_text`・`search_messages`) |
+
+### 確認
+
+- `cargo test --lib` (足したもの: 「紅」が「紅葉」の会話に当たり、「紅 京都」も当たり、他人の会話の「旅」には当たらない)。全体 753 件が通り、clippy 0 件。
+- dev の DB は `ai_chat_messages_fts` だけを作り直す必要がある (バックエンドを止めて表を消して作り直し、起動すると `backfill_search_index` が全部の発言を入れ直す)。手順は写真の PA-137 と同じ。
