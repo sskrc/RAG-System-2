@@ -398,3 +398,17 @@ ai-worker.env はセットアップが書くので、dev に効くのは次の d
   - 中身が SVG の `.heic` は `heic:…[0]` で断られる。JPEG・PSD の 1 枚目・APNG (`png:`)・TIFF は通る。
   - 隣のファイル (`secret.png`) と `/root/secret.txt` を `<image>`・XInclude で指す SVG: パスで渡すと隣の画像が描き込まれ、標準入力から渡すと白い背景だけ (漏れない)。`data:` の画像を持つふつうの SVG は描ける。
 - dev には rsvg-convert がまだ無い (次の dev のセットアップで入る)。それまで dev の SVG のサムネイルは作られない。
+
+## PA-179 (low) の残り: コミットされていた SearXNG の settings.yml を追跡から外す
+
+`deploy/support-services/searxng/core-config/settings.yml` (本物の secret_key を持つ、セットアップが生成したもの) を `git rm --cached` で追跡から外した。ファイル自体は消していない: 今の dev の SearXNG がバインドマウント越しに読んでいて、次の dev のセットアップから `/etc/rag-system/searxng/settings.yml` に切り替わる。ディレクトリは上の節で .gitignore に入っているので、もう一度コミットされることはない。テンプレート (`settings.yml.example`) の先頭の説明も、新しい置き場所に直した。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 生成された設定を追跡から外す (ファイルは残す) | `deploy/support-services/searxng/core-config/settings.yml` |
+| テンプレートの説明を `/etc/rag-system/searxng/settings.yml` に直す | `deploy/support-services/searxng/settings.yml.example` |
+
+### 確認
+
+- コミットされていた secret_key と、dev の設定の SEARXNG_SECRET (`rag-dev.secrets.env`) をハッシュで比べ、違う値であることを見た (値そのものは出していない)。次の dev のセットアップで SearXNG は後者を使うので、履歴に残る鍵は使われなくなる (作り直しに当たる)。
+- 共有の作業ツリーのヘルパーは `git commit --only` で、追跡を外したパスを作業ツリーから足し直してしまう (小さな試しのリポジトリで確かめた)。そこで、ほかに何もステージされていないことを確かめてから、このコミットに入るパスだけをステージして通常のコミットにした。

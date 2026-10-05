@@ -8,7 +8,7 @@
 移すときに、2026-09-28 の照合 ([open-plans-review-2026-09-28.md](../../research/done/open-plans-review-2026-09-28.md)) で分かった前提のずれを直し、
 新しい 5 件 (PA-305〜PA-309) を段 6・13・14 に足した。同日の画像検索の実機評価で見つけた 3 件 (PA-310〜PA-312) と、動画の検索の実機検証で見つけた 1 件 (PA-313) も段 13 に足した。
 
-未修正は 2 件 (critical 0 / high 0 / medium 0 / low 2)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
+未修正は 1 件 (critical 0 / high 0 / medium 0 / low 1)。PA-316 は 2026-09-29 に足して、同じ日に直した (段 5)。PA-317 も 2026-09-29 に足して、同じ日に直した (段 9)。PA-318 も 2026-09-29 に足して、同じ日に直した (段 10)。PA-314 は 2026-09-29 に足した (段 18)。PA-306 は 2026-09-28 に直した。PA-33 は 2026-09-29 に段の外 (e6e9485) で直っていたことが分かった。どれも 2026-09-28 の時点で直っていないことを確かめてある。
 
 ## 進め方
 
@@ -68,7 +68,7 @@
 | 15 | フロントの共通の約束 (API クライアント・ジョブ表示・設定画面・キー) | 31 | ✅ 2026-10-05 |
 | 16 | 写真 UI | 11 | ✅ 2026-09-30 |
 | 17 | ビューア | 49 | ✅ 2026-10-05 |
-| 18 | 構築スクリプトと公開面 | 20 | 🔶 PA-154・PA-156・PA-297・PA-164・PA-163・PA-168・PA-178・PA-165・PA-162・PA-294・PA-166・PA-167・PA-180・PA-181・PA-296・PA-248・PA-295・PA-302・PA-314・PA-324 済み |
+| 18 | 構築スクリプトと公開面 | 20 | ✅ 2026-10-05 |
 | 19 | モバイルアプリ | 9 | ✅ 2026-09-30 |
 | 20 | 利用者向け文書 | 6 | 🔶 PA-298・PA-299・PA-300・PA-301・PA-304 済み |
 | 21 | 記録 — research と plan を done へ | — | ⬜ |
@@ -517,7 +517,7 @@ high:
 - [x] ✅ **PA-294** (low・S) rag-deploy.toml.example の AI ノードの手順を FS_AI_INTERNAL_API_TOKEN に直す。 **→ 2026-09-30**: そのとおり。ほかの秘密は写さないことも書いた。setup.md の「置くと止まる」も直した ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-166** (high・M) 生成した秘密をコンテナ側にも保存し、読み戻せるようにする。完了メッセージを「秘密のファイルは保管が必要」に直す。.env から .toml に切り替えても秘密を引き継ぐ。 **→ 2026-09-30**: そのとおり。写しは $RAG_CONTAINER_DATA_DIR/system/setup-secrets.env (0600、値は base64。ホスト側は source せずに読む)。.env→.toml は同じ名前の .env から引き継ぐ。設定ファイル本体に書いた秘密はサイドカーに写さないようにした ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-167** (medium・S) 既存のデータのマウントを外したり差し替えたりするのは、明示のフラグがあるときだけにする。rag-deploy.toml と .env が両方あれば止める。 **→ 2026-10-05**: フラグは設定表の ALLOW_DATA_MOUNT_CHANGE (h、既定 false)。止めるときは今のマウント元と書くべき RAG_DATA_DIR を示す。X.toml と X.env が両方あれば、.env の自動生成の秘密をサイドカーへ移してから止める (PA-166 の .env からの引き継ぎはここに移した) ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
-- [ ] **PA-179** (low・S) tar の除外に rag-*.toml と *.secrets.env を足し、compose と settings.yml を 0600 にする。git で管理されている SearXNG の secret_key を外し、作り直す。 (2026-10-05: アーカイブの除外・compose と settings.yml の 0600・SearXNG の設定を木の外 (/etc/rag-system/searxng) へ、は済み。残りはコミットされた deploy/support-services/searxng/core-config/settings.yml を git rm --cached で外すことだけ ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md)))
+- [x] ✅ **PA-179** (low・S) tar の除外に rag-*.toml と *.secrets.env を足し、compose と settings.yml を 0600 にする。git で管理されている SearXNG の secret_key を外し、作り直す。 (2026-10-05: アーカイブの除外・compose と settings.yml の 0600・SearXNG の設定を木の外 (/etc/rag-system/searxng) へ、は済み。残りはコミットされた deploy/support-services/searxng/core-config/settings.yml を git rm --cached で外すことだけ ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))) **→ 2026-10-05**: 残りも済み (生成された settings.yml を git rm --cached で外した。ファイルは dev の SearXNG が読むので残す。コミットされた鍵は dev の SEARXNG_SECRET と別の値で、次のセットアップから使われない) ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-180** (low・S) native-stack-dist.sh の fetch は一時ディレクトリに展開してから差し替え、完了のマーカーでスキップを判定する。 **→ 2026-09-30**: そのとおり。印は native-stack/.dist-complete/<木> (中身はタグ)。印の無い既存の木 (印より前の版で取ったもの・pack する側の手元の木) は前と同じく使い、fetch --force を案内する (今の版は途中で止まっても木を残さない) ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-181** (low・S) realesrgan の zip の sha256 を固定値で検証する。 **→ 2026-09-30**: そのとおり。固定値は v0.2.5.0 の ubuntu の zip。中のバイナリが dev に以前から入っているものと同じことも確かめた ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))
 - [x] ✅ **PA-296** (low・S) 設定ファイルの無い新しいクローンでは、TOML のテンプレートのコピーに進む (--dev も)。 **→ 2026-09-30**: そのとおり。既定を TOML にし、.env はそれしか無いときだけ選ぶ。dev の rag-dev.toml は rag-deploy.toml (無ければテンプレート) に dev 用の値を set_toml_keys.py で書いて作る ([project-audit-setup-2026-09-30.md](../../prs/project-audit-setup-2026-09-30.md))

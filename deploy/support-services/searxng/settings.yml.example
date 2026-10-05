@@ -1,6 +1,6 @@
-# Template only. async-setup.sh regenerates
-# deploy/support-services/searxng/core-config/settings.yml (git-ignored) with
-# the real SEARXNG_SECRET and SEARXNG_PORT; never commit that generated file.
+# Template only. async-setup.sh writes the real settings, with SEARXNG_SECRET
+# and SEARXNG_PORT, to /etc/rag-system/searxng/settings.yml (0600), outside the
+# source tree (PA-179); never commit a generated copy.
 use_default_settings: true
 
 search:
