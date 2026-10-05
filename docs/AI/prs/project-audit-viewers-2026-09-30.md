@@ -632,3 +632,16 @@ STEP の本当の表示は StepPreview がしているので、こちらを Step
 
 - 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、`part.step.gz` (GzipPreview がテキストエディタで開く) のプレートを出した。ページの初めに WebGL の `drawArrays` / `drawElements` / `clear` を数える包みを入れた。Escape で閉じた時点で 104 回、その 1.5 秒後も 104 回のまま (ループが止まった) で、コンテキストは失われて canvas は外れた。
 - eslint・tsc (該当ファイル) 0 件。
+
+## PA-233 (medium): OBJ のプレビューが同じファイルを必ず 2 回ダウンロードする
+
+obj の経路は `mtllib` の行を探すために `apiFetch(url)` で OBJ 全体を文字列として読み、その後 `loader.load(url)` で同じ URL を取り直していた。本文の応答には ETag も Cache-Control も無いので、2 回目も全量をダウンロードした。
+
+| 何を変えたか | どこ |
+| --- | --- |
+| 読んだ文字列から `mtllib` を探し、MTL を (前と同じ順と解決で) 読んでから、同じ文字列を `loader.parse(objText)` に渡す。取得の失敗は `loader.load` で取り直さずにエラーの表示にする。閉じた後に返った取得は捨てる | `Viewers/Specialized/ThreeDPreview.tsx` |
+
+### 確認
+
+- 実画面: dev の Vite を headless Chrome で開き、/api/* を CDP で模擬して、`mtllib cube.mtl` を持つ立方体の OBJ を開いた。OBJ の本文の取得は 1 回だけで、MTL は兄弟のファイルとして 1 回取得され、立方体は MTL の赤 (Kd 0.9 0.1 0.1) で描かれた (36 vertices・12 faces)。`mtllib` の無い OBJ も取得 1 回で描かれた。
+- eslint (該当ファイル、既存の `any` の警告だけ)・tsc 0 件。

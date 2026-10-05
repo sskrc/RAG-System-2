@@ -429,61 +429,56 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     }
                 })();
             } else if (ext === 'obj') {
-                import('three/examples/jsm/loaders/OBJLoader.js').then(async ({ OBJLoader }) => {
-                    const loader = new OBJLoader(assetManager());
-                    const loadObjOnly = () => {
-                        loader.load(url, (obj) => onModelLoaded(obj), undefined, onError);
-                    };
-
+                (async () => {
                     try {
-                        const objResp = await apiFetch(url);
-                        if (!objResp.ok) {
-                            loadObjOnly();
-                            return;
-                        }
-                        const objText = await objResp.text();
+                        const { OBJLoader } = await import('three/examples/jsm/loaders/OBJLoader.js');
+                        const loader = new OBJLoader(assetManager());
+                        // One download: the text is read here for its `mtllib`
+                        // lines and then handed to the parser. `loader.load(url)`
+                        // fetched the whole file a second time, and the content
+                        // response carries no validators to cache it (PA-233).
+                        const res = await apiFetch(url);
+                        const objText = await res.text();
+                        if (disposed) return;
                         // The path is kept as written (`mtllib mats/body.mtl`):
                         // it used to be cut down to a basename because the
                         // sibling listing only knew the one folder.
                         const mtllibRefs = [...objText.matchAll(/^\s*mtllib\s+(.+?)\s*$/gim)]
                             .map((m) => m[1].trim().replace(/^['"]|['"]$/g, ''))
                             .filter((m) => m.length > 0);
-                        if (mtllibRefs.length === 0) {
-                            loadObjOnly();
-                            return;
-                        }
-
-                        const { MTLLoader } = await import('three/examples/jsm/loaders/MTLLoader.js');
-                        // An OBJ may name several material libraries and only
-                        // ship one, so they are tried in order; the textures
-                        // *inside* the MTL go through the same manager, which is
-                        // what used to be missing (the MTL resolved, its
-                        // `map_Kd` did not).
-                        for (const ref of mtllibRefs) {
-                            const mtlUrl = resolveAsset(ref);
-                            if (mtlUrl === ref) continue;
-                            try {
-                                const mtlLoader = new MTLLoader(assetManager());
-                                // `map_Kd ../textures/body.png` inside
-                                // `mats/model.mtl` is relative to `mats/`, so
-                                // the base carries that folder.
-                                mtlLoader.setResourcePath(referenceDirectoryBase(ref));
-                                const materials = await new Promise<any>((resolve, reject) => {
-                                    mtlLoader.load(mtlUrl, resolve, undefined, reject);
-                                });
-                                if (disposed) return;
-                                materials.preload();
-                                loader.setMaterials(materials);
-                                break;
-                            } catch {
-                                // Try the next `mtllib`, then draw untextured.
+                        if (mtllibRefs.length > 0) {
+                            const { MTLLoader } = await import('three/examples/jsm/loaders/MTLLoader.js');
+                            // An OBJ may name several material libraries and only
+                            // ship one, so they are tried in order; the textures
+                            // *inside* the MTL go through the same manager, which is
+                            // what used to be missing (the MTL resolved, its
+                            // `map_Kd` did not).
+                            for (const ref of mtllibRefs) {
+                                const mtlUrl = resolveAsset(ref);
+                                if (mtlUrl === ref) continue;
+                                try {
+                                    const mtlLoader = new MTLLoader(assetManager());
+                                    // `map_Kd ../textures/body.png` inside
+                                    // `mats/model.mtl` is relative to `mats/`, so
+                                    // the base carries that folder.
+                                    mtlLoader.setResourcePath(referenceDirectoryBase(ref));
+                                    const materials = await new Promise<any>((resolve, reject) => {
+                                        mtlLoader.load(mtlUrl, resolve, undefined, reject);
+                                    });
+                                    if (disposed) return;
+                                    materials.preload();
+                                    loader.setMaterials(materials);
+                                    break;
+                                } catch {
+                                    // Try the next `mtllib`, then draw untextured.
+                                }
                             }
                         }
-                        loadObjOnly();
-                    } catch {
-                        loadObjOnly();
+                        onModelLoaded(loader.parse(objText));
+                    } catch (err) {
+                        onError(err);
                     }
-                }).catch(onError);
+                })();
             } else if (ext === 'fbx') {
                 (async () => {
                     try {
