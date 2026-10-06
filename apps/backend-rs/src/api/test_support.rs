@@ -106,6 +106,7 @@ fn state_over_with_storage(
         ai_chat_store: Arc::new(
             crate::stores::ai_chat_store::AiChatStore::new(db.clone()).unwrap(),
         ),
+        session_store: Arc::new(crate::stores::session_store::SessionStore::new(db.clone())),
         photo_similarity_tx,
         photo_search_index_tx,
         task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(

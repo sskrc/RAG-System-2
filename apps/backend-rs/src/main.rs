@@ -610,6 +610,7 @@ fn main() {
         fs::stores::ai_chat_store::AiChatStore::new(runtime_db.clone())
             .expect("Failed to initialize AI chat store"),
     );
+    let session_store = Arc::new(fs::stores::session_store::SessionStore::new(runtime_db.clone()));
     // A turn that was streaming when the process died is never going to
     // finish; mark those rows so the UI shows them as interrupted.
     match ai_chat_store.sweep_orphan_streaming() {
@@ -672,6 +673,7 @@ fn main() {
     let api_media_metadata_store = media_metadata_store.clone();
     let api_photo_store = photo_store.clone();
     let api_ai_chat_store = ai_chat_store.clone();
+    let api_session_store = session_store.clone();
     let api_task_queue = task_queue.clone();
     let api_admin_uids = admin_uids.clone();
     let api_oidc_admin_uids = oidc_admin_uids.clone();
@@ -823,6 +825,7 @@ fn main() {
                     media_metadata_store: api_media_metadata_store,
                     photo_store: api_photo_store,
                     ai_chat_store: api_ai_chat_store,
+                    session_store: api_session_store,
                     task_queue: api_task_queue,
                     admin_uids: api_admin_uids,
                     oidc_admin_uids: api_oidc_admin_uids,

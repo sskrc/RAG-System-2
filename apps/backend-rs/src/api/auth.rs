@@ -1,4 +1,5 @@
 use crate::api::ApiState;
+use crate::stores::session_store::{SessionRow, SessionSweep};
 use crate::common::env::{env_optional_string, env_optional_u64, env_string};
 use axum::extract::FromRef;
 use axum::{
@@ -113,27 +114,33 @@ pub(crate) fn admin_grant_until(issued_at: u64) -> u64 {
     issued_at.saturating_add(admin_session_max_age_secs())
 }
 
-/// Session cookie payload format: `v2:{uid}:{role}:{issued_at_unix}:{generation}`.
+/// Session cookie value: `v3:{id}`, where `id` is 32 random bytes
+/// (base64url). The cookie is encrypted and authenticated by
+/// `PrivateCookieJar`, but what makes it a session is the row its id names
+/// in `auth_sessions` (security-review-2026-10-06.md SR-48): the cookie used
+/// to carry the uid and role itself, so a logout only cleared the browser's
+/// copy and every other copy stayed good until it expired. Deleting the row
+/// ends them all.
 ///
-/// The cookie is encrypted + authenticated by `PrivateCookieJar`, so these
-/// fields cannot be forged; what they add is a *lifetime*. Because the cookie
-/// key is persistent (`FS_COOKIE_KEY`) a leaked cookie would otherwise stay
-/// valid until the key is rotated. `issued_at` bounds that to
-/// `FS_SESSION_MAX_AGE_SECONDS` (default 7 days), and bumping
-/// `FS_SESSION_GENERATION` invalidates every outstanding session at once
-/// without touching the key.
-const SESSION_FORMAT_VERSION: &str = "v2";
+/// The row keeps what the old payload had. `issued_at` bounds a session to
+/// `FS_SESSION_MAX_AGE_SECONDS` (default 7 days), judged against the
+/// current setting, and bumping `FS_SESSION_GENERATION` still invalidates
+/// every outstanding session at once.
+const SESSION_FORMAT_VERSION: &str = "v3";
 const DEFAULT_SESSION_MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
 /// Admin sessions expire sooner. The `admin` flag is evaluated from the ID
-/// token at login and then trusted for the life of the cookie — nothing
+/// token at login and then trusted for the life of the session — nothing
 /// re-asks the IdP — so a role revoked in the IdP would otherwise stay in
 /// force for the full 7 days (remaining.md 14). Expiring admin sessions after
 /// `FS_ADMIN_SESSION_MAX_AGE_SECONDS` (default 1 h) forces a re-login, which
 /// re-evaluates the roles; with an active IdP session that redirect is
 /// silent. Non-admin sessions keep the long lifetime.
 const DEFAULT_ADMIN_SESSION_MAX_AGE_SECS: u64 = 60 * 60;
-/// Tolerated clock skew for cookies whose `issued_at` is in the future.
+/// Tolerated clock skew for sessions whose `issued_at` is in the future.
 const SESSION_FUTURE_SKEW_SECS: u64 = 5 * 60;
+/// Sessions one user keeps at once (browsers, devices, the mobile app). A
+/// login past it logs out that user's oldest.
+const MAX_SESSIONS_PER_UID: u32 = 32;
 
 pub(crate) fn session_max_age_secs() -> u64 {
     env_optional_u64("FS_SESSION_MAX_AGE_SECONDS")
@@ -161,20 +168,73 @@ fn unix_now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn encode_session_value(uid: u32, oidc_admin: bool) -> String {
-    encode_session_value_at(uid, oidc_admin, unix_now_secs(), &session_generation())
+/// What the store keeps for a session id: its SHA-256, so the database
+/// alone does not give anyone a cookie.
+fn session_id_hash(id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(id.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
-fn encode_session_value_at(uid: u32, oidc_admin: bool, issued_at: u64, generation: &str) -> String {
-    format!(
-        "{SESSION_FORMAT_VERSION}:{uid}:{}:{issued_at}:{generation}",
-        if oidc_admin { "admin" } else { "user" }
-    )
+/// The id in a session cookie's value, if it has the current shape. Older
+/// shapes (`v2:{uid}:...`, which needed no row) are refused: their holders
+/// log in once more.
+fn session_id(value: &str) -> Option<&str> {
+    let id = value.strip_prefix(SESSION_FORMAT_VERSION)?.strip_prefix(':')?;
+    (!id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .then_some(id)
 }
 
-pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
-    decode_session_value_at(
-        value,
+/// Start a session for `uid` and return the value for its cookie.
+/// `oidc_sid` is the IdP's session, for a front-channel logout.
+pub(crate) fn issue_session(
+    state: &ApiState,
+    uid: u32,
+    oidc_admin: bool,
+    oidc_sid: Option<&str>,
+) -> Result<String, String> {
+    use base64::Engine;
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let now = unix_now_secs();
+    state
+        .session_store
+        .create(
+            &session_id_hash(&id),
+            &SessionRow {
+                uid,
+                oidc_admin,
+                issued_at: now,
+                generation: session_generation(),
+            },
+            oidc_sid,
+            SessionSweep {
+                issued_before: now.saturating_sub(session_max_age_secs()),
+                admin_issued_before: now.saturating_sub(admin_session_max_age_secs()),
+                max_per_uid: MAX_SESSIONS_PER_UID,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(format!("{SESSION_FORMAT_VERSION}:{id}"))
+}
+
+/// The session a cookie value stands for, while it is still one: its row
+/// exists (no logout), its generation is current and it has not expired.
+pub(crate) fn resolve_session(state: &ApiState, value: &str) -> Option<SessionClaims> {
+    let id = session_id(value)?;
+    let row = match state.session_store.get(&session_id_hash(id)) {
+        Ok(row) => row?,
+        Err(error) => {
+            tracing::error!(source = "API", %error, "session lookup failed");
+            return None;
+        }
+    };
+    claims_from_row(
+        &row,
         unix_now_secs(),
         SessionLifetimes {
             max_age_secs: session_max_age_secs(),
@@ -184,6 +244,18 @@ pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
     )
 }
 
+/// Log out the session a cookie value stands for. Returns its uid.
+pub(crate) fn end_session(state: &ApiState, value: &str) -> Option<u32> {
+    let id = session_id(value)?;
+    match state.session_store.delete(&session_id_hash(id)) {
+        Ok(uid) => uid,
+        Err(error) => {
+            tracing::error!(source = "API", %error, "session logout failed");
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct SessionLifetimes {
     max_age_secs: u64,
@@ -191,44 +263,31 @@ struct SessionLifetimes {
     admin_max_age_secs: u64,
 }
 
-/// Legacy `{uid}` / `{uid}:{role}` cookies (no issue time) are rejected: they
-/// have no bounded lifetime, so users holding one simply log in again once.
-fn decode_session_value_at(
-    value: &str,
+fn claims_from_row(
+    row: &SessionRow,
     now: u64,
     lifetimes: SessionLifetimes,
     expected_generation: &str,
 ) -> Option<SessionClaims> {
-    let mut parts = value.split(':');
-    if parts.next()? != SESSION_FORMAT_VERSION {
+    if row.generation != expected_generation {
         return None;
     }
-    let uid = parts.next()?.parse::<u32>().ok()?;
-    let oidc_admin = matches!(
-        parts.next()?.trim().to_ascii_lowercase().as_str(),
-        "admin" | "true" | "1"
-    );
-    let issued_at = parts.next()?.parse::<u64>().ok()?;
-    let generation = parts.next()?;
-    if parts.next().is_some() || generation != expected_generation {
+    if row.issued_at > now.saturating_add(SESSION_FUTURE_SKEW_SECS) {
         return None;
     }
-    if issued_at > now.saturating_add(SESSION_FUTURE_SKEW_SECS) {
-        return None;
-    }
-    let max_age_secs = if oidc_admin {
+    let max_age_secs = if row.oidc_admin {
         lifetimes.admin_max_age_secs.min(lifetimes.max_age_secs)
     } else {
         lifetimes.max_age_secs
     };
-    if now.saturating_sub(issued_at) > max_age_secs {
+    if now.saturating_sub(row.issued_at) > max_age_secs {
         return None;
     }
 
     Some(SessionClaims {
-        uid,
-        oidc_admin,
-        issued_at,
+        uid: row.uid,
+        oidc_admin: row.oidc_admin,
+        issued_at: row.issued_at,
     })
 }
 
@@ -605,6 +664,10 @@ struct RoleClaims {
     roles: Vec<String>,
     #[serde(default, deserialize_with = "string_or_list")]
     groups: Vec<String>,
+    /// The IdP's session id (OIDC Front-Channel Logout), kept with our
+    /// session so a front-channel logout that names it ends ours (SR-48).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sid: Option<String>,
 }
 
 impl AdditionalClaims for RoleClaims {}
@@ -789,15 +852,27 @@ pub async fn callback_handler(
         )
         .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
     let oidc_admin = has_oidc_admin_role(role_claims.additional_claims());
+    // The session row first: the admin grant follows only a session that
+    // exists (SR-48).
+    let session_value = issue_session(
+        &state.api_state,
+        uid,
+        oidc_admin,
+        role_claims.additional_claims().sid.as_deref(),
+    )
+    .map_err(|error| {
+        tracing::error!(error = %error, "could not record the session");
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not start the session".to_string(),
+        )
+    })?;
     state
         .api_state
         .set_oidc_admin_uid(uid, oidc_admin, admin_grant_until(unix_now_secs()));
 
     tracing::info!(username, uid, oidc_admin, "successful login");
 
-    // Create a simple session cookie with the UID.
-    // In a real production system with high security requirements, this should be a signed JWT or a random session ID stored in Redis.
-    // For this internal RAG system, a PrivateCookieJar (encrypted and signed) storing the UID directly is sufficient.
     let return_to = jar
         .get(COOKIE_RETURN_TO_NAME)
         .map(|cookie| sanitize_return_to(Some(cookie.value())))
@@ -809,7 +884,7 @@ pub async fn callback_handler(
         .remove(build_logout_cookie(COOKIE_PKCE_NAME))
         .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
         .add(
-            Cookie::build((COOKIE_SESSION_NAME, encode_session_value(uid, oidc_admin)))
+            Cookie::build((COOKIE_SESSION_NAME, session_value))
                 .path("/")
                 .http_only(true)
                 .secure(cookie_secure())
@@ -835,13 +910,15 @@ pub async fn logout_handler(
     let id_token_hint = jar
         .get(COOKIE_ID_TOKEN_NAME)
         .map(|cookie| cookie.value().to_string());
-    // The admin grant is what SMB/FUSE/WebDAV go by, so it ends with the
-    // logout rather than lingering until the session would have expired.
-    if let Some(session) = jar
+    // The row goes, so every copy of the cookie stops working, not only
+    // this browser's (SR-48). The admin grant is what SMB/FUSE/WebDAV go by,
+    // so it ends with the logout rather than lingering until the session
+    // would have expired.
+    if let Some(uid) = jar
         .get(COOKIE_SESSION_NAME)
-        .and_then(|cookie| decode_session_value(cookie.value()))
+        .and_then(|cookie| end_session(&state.api_state, cookie.value()))
     {
-        state.api_state.oidc_admin_uids.revoke(session.uid);
+        state.api_state.oidc_admin_uids.revoke(uid);
     }
     let updated_jar = clear_auth_cookies(jar);
     if let Some(logout_url) = build_oidc_logout_redirect(&state, id_token_hint.as_deref()).await {
@@ -851,8 +928,52 @@ pub async fn logout_handler(
     (updated_jar, Redirect::temporary("/"))
 }
 
-pub async fn frontchannel_logout_handler(jar: PrivateCookieJar) -> impl IntoResponse {
+/// OIDC Front-Channel Logout: `iss` and `sid` name the IdP's session.
+#[derive(Deserialize)]
+pub struct FrontchannelLogoutQuery {
+    pub iss: Option<String>,
+    pub sid: Option<String>,
+}
+
+/// The IdP logs the user out of every application by loading this page in
+/// an iframe. It ends our session the same way the logout button does
+/// (SR-48): the row of the cookie the iframe carries, and every row the
+/// IdP's session opened when the request names it with `sid` (an iframe
+/// from another site carries no Lax cookie). The admin grants go too.
+pub async fn frontchannel_logout_handler(
+    State(state): State<AuthState>,
+    jar: PrivateCookieJar,
+    Query(query): Query<FrontchannelLogoutQuery>,
+) -> impl IntoResponse {
+    let mut uids: Vec<u32> = jar
+        .get(COOKIE_SESSION_NAME)
+        .and_then(|cookie| end_session(&state.api_state, cookie.value()))
+        .into_iter()
+        .collect();
+    if let Some(sid) = query.sid.as_deref().filter(|sid| !sid.is_empty() && sid.len() <= 256) {
+        let issuer = get_oidc_param(&state, OIDC_ISSUER_URL, ENV_OIDC_ISSUER_URL, "").ok();
+        if same_issuer(query.iss.as_deref(), issuer.as_deref()) {
+            match state.api_state.session_store.delete_by_oidc_sid(sid) {
+                Ok(found) => uids.extend(found),
+                Err(error) => tracing::error!(source = "API", %error, "front-channel logout failed"),
+            }
+        }
+    }
+    for uid in uids {
+        state.api_state.oidc_admin_uids.revoke(uid);
+    }
     (clear_auth_cookies(jar), StatusCode::NO_CONTENT)
+}
+
+/// Whether a front-channel logout's `iss` is the issuer we log in with (a
+/// trailing slash aside). The spec sends `sid` only together with `iss`.
+fn same_issuer(iss: Option<&str>, configured: Option<&str>) -> bool {
+    match (iss, configured) {
+        (Some(iss), Some(configured)) => {
+            !iss.is_empty() && iss.trim_end_matches('/') == configured.trim_end_matches('/')
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -891,21 +1012,31 @@ mod tests {
         admin_max_age_secs: 3600,
     };
 
+    fn row(uid: u32, oidc_admin: bool, issued_at: u64, generation: &str) -> SessionRow {
+        SessionRow {
+            uid,
+            oidc_admin,
+            issued_at,
+            generation: generation.to_string(),
+        }
+    }
+
     #[test]
-    fn session_value_round_trips_and_expires() {
-        let value = encode_session_value_at(1001, true, 1_000_000, "gen1");
-        let claims = decode_session_value_at(&value, 1_000_100, HOUR, "gen1").unwrap();
+    fn a_session_row_counts_until_it_expires() {
+        let session = row(1001, true, 1_000_000, "gen1");
+        let claims = claims_from_row(&session, 1_000_100, HOUR, "gen1").unwrap();
         assert_eq!(claims.uid, 1001);
         assert!(claims.oidc_admin);
+        assert_eq!(claims.issued_at, 1_000_000);
 
         // expired
-        assert!(decode_session_value_at(&value, 1_000_000 + 3601, HOUR, "gen1").is_none());
+        assert!(claims_from_row(&session, 1_000_000 + 3601, HOUR, "gen1").is_none());
         // generation bumped → every session invalid
-        assert!(decode_session_value_at(&value, 1_000_100, HOUR, "gen2").is_none());
+        assert!(claims_from_row(&session, 1_000_100, HOUR, "gen2").is_none());
         // issued far in the future → reject
-        assert!(decode_session_value_at(&value, 999_000, HOUR, "gen1").is_none());
+        assert!(claims_from_row(&session, 999_000, HOUR, "gen1").is_none());
         // small skew tolerated
-        assert!(decode_session_value_at(&value, 999_900, HOUR, "gen1").is_some());
+        assert!(claims_from_row(&session, 999_900, HOUR, "gen1").is_some());
     }
 
     #[test]
@@ -914,29 +1045,128 @@ mod tests {
             max_age_secs: 7 * 24 * 3600,
             admin_max_age_secs: 3600,
         };
-        let admin = encode_session_value_at(1001, true, 1_000_000, "");
-        let user = encode_session_value_at(1002, false, 1_000_000, "");
+        let admin = row(1001, true, 1_000_000, "");
+        let user = row(1002, false, 1_000_000, "");
         // Two hours later: the admin must log in again (roles re-evaluated),
         // the ordinary user is still signed in.
         let later = 1_000_000 + 2 * 3600;
-        assert!(decode_session_value_at(&admin, later, lifetimes, "").is_none());
-        assert!(decode_session_value_at(&user, later, lifetimes, "").is_some());
-        assert!(decode_session_value_at(&admin, 1_000_000 + 3599, lifetimes, "").is_some());
+        assert!(claims_from_row(&admin, later, lifetimes, "").is_none());
+        assert!(claims_from_row(&user, later, lifetimes, "").is_some());
+        assert!(claims_from_row(&admin, 1_000_000 + 3599, lifetimes, "").is_some());
         // A misconfigured admin lifetime longer than the session lifetime is
         // clamped rather than extending admin sessions.
         let inverted = SessionLifetimes {
             max_age_secs: 3600,
             admin_max_age_secs: 10 * 3600,
         };
-        assert!(decode_session_value_at(&admin, later, inverted, "").is_none());
+        assert!(claims_from_row(&admin, later, inverted, "").is_none());
     }
 
+    /// The cookie carries an id only. The old payloads (which needed no
+    /// row) are refused.
     #[test]
-    fn legacy_session_values_are_rejected() {
-        assert!(decode_session_value_at("1000", 10, HOUR, "").is_none());
-        assert!(decode_session_value_at("1000:admin", 10, HOUR, "").is_none());
-        assert!(decode_session_value_at("v2:1000:user:5", 10, HOUR, "").is_none());
-        assert!(decode_session_value_at("v2:1000:user:5:", 10, HOUR, "").is_some());
+    fn only_the_id_shape_is_read_from_the_cookie() {
+        let id = "A".repeat(43);
+        assert_eq!(session_id(&format!("v3:{id}")), Some(id.as_str()));
+        assert_eq!(session_id("v3:abc-_09"), Some("abc-_09"));
+        for refused in [
+            "1000",
+            "1000:admin",
+            "v2:1000:user:5:",
+            "v2:1000:admin:1700000000:",
+            "v3:",
+            "v3:a:b",
+            "v3:a b",
+            "v3a",
+            &format!("v3:{}", "A".repeat(65)),
+        ] {
+            assert_eq!(session_id(refused), None, "{refused:?}");
+        }
+    }
+
+    /// SR-48: a session lives in the store. Logging out deletes the row, so
+    /// the same cookie value (any copy of it) no longer resolves; the IdP's
+    /// front-channel logout ends the rows its session opened.
+    #[tokio::test]
+    async fn a_logout_ends_every_copy_of_the_session() {
+        let state = crate::api::test_support::test_state();
+        let value = issue_session(&state, 20_000, true, Some("idp-session")).unwrap();
+        let claims = resolve_session(&state, &value).unwrap();
+        assert_eq!((claims.uid, claims.oidc_admin), (20_000, true));
+        // The database holds the id's hash, not the id.
+        let id = session_id(&value).unwrap();
+        assert!(state.session_store.get(id).unwrap().is_none());
+
+        assert_eq!(end_session(&state, &value), Some(20_000));
+        assert!(resolve_session(&state, &value).is_none());
+        assert_eq!(end_session(&state, &value), None);
+
+        // A value that names no row, and one forged from the old payload.
+        assert!(resolve_session(&state, "v3:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").is_none());
+        assert!(resolve_session(&state, "v2:20000:admin:9999999999:").is_none());
+
+        // Front channel: the IdP names its session.
+        let a = issue_session(&state, 20_001, false, Some("idp-2")).unwrap();
+        let b = issue_session(&state, 20_001, false, Some("idp-2")).unwrap();
+        let other = issue_session(&state, 20_002, false, Some("idp-3")).unwrap();
+        crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, Some("https://idp.example/app/"));
+        let auth_state = AuthState { api_state: state.clone() };
+        let call = |query: &str| {
+            let request = axum::http::Request::get(format!("/api/auth/frontchannel-logout{query}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let router = axum::Router::new()
+                .route("/api/auth/frontchannel-logout", axum::routing::get(frontchannel_logout_handler))
+                .with_state(auth_state.clone());
+            async move {
+                use tower::ServiceExt;
+                router.oneshot(request).await.unwrap().status()
+            }
+        };
+        // Another issuer, or no issuer: nothing ends.
+        assert_eq!(call("?iss=https://evil.example/&sid=idp-2").await, StatusCode::NO_CONTENT);
+        assert_eq!(call("?sid=idp-2").await, StatusCode::NO_CONTENT);
+        assert!(resolve_session(&state, &a).is_some());
+        assert_eq!(call("?iss=https://idp.example/app&sid=idp-2").await, StatusCode::NO_CONTENT);
+        assert!(resolve_session(&state, &a).is_none() && resolve_session(&state, &b).is_none());
+        assert!(resolve_session(&state, &other).is_some());
+        crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, None);
+    }
+
+    /// SR-48: the front channel ends the session of the cookie it carries
+    /// and takes back that user's admin grant.
+    #[tokio::test]
+    async fn the_front_channel_ends_the_cookies_session_and_its_admin_grant() {
+        use tower::ServiceExt;
+        let state = crate::api::test_support::test_state();
+        let value = issue_session(&state, 20_010, true, None).unwrap();
+        state.set_oidc_admin_uid(20_010, true, unix_now_secs() + 3600);
+        assert!(state.oidc_admin_uids.is_admin(20_010));
+        let cookie = PrivateCookieJar::new(state.cookie_key.clone())
+            .add(Cookie::new(COOKIE_SESSION_NAME, value.clone()))
+            .into_response()
+            .headers()[axum::http::header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let router = axum::Router::new()
+            .route("/api/auth/frontchannel-logout", axum::routing::get(frontchannel_logout_handler))
+            .with_state(AuthState { api_state: state.clone() });
+        let response = router
+            .oneshot(
+                axum::http::Request::get("/api/auth/frontchannel-logout")
+                    .header(axum::http::header::COOKIE, cookie)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(resolve_session(&state, &value).is_none());
+        assert!(!state.oidc_admin_uids.is_admin(20_010));
     }
 
     #[test]

@@ -50,6 +50,8 @@ pub struct ApiState {
     /// The chat's conversations. The browser keeps no copy
     /// (ai-chat-session-storage-2026-09-23.md).
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
+    /// The rows behind the session cookie (security-review-2026-10-06.md SR-48).
+    pub session_store: Arc<crate::stores::session_store::SessionStore>,
     pub photo_similarity_tx:
         tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
     /// Rebuilds of the photo vector points and the lexical index. Bounded and
@@ -180,6 +182,7 @@ pub struct ServerDeps {
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
+    pub session_store: Arc<crate::stores::session_store::SessionStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
@@ -219,6 +222,7 @@ pub async fn start_api_server(
         media_metadata_store,
         photo_store,
         ai_chat_store,
+        session_store,
         task_queue,
         admin_uids,
         oidc_admin_uids,
@@ -273,6 +277,7 @@ pub async fn start_api_server(
         media_metadata_store,
         photo_store,
         ai_chat_store,
+        session_store,
         photo_similarity_tx,
         photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,
@@ -1578,8 +1583,9 @@ pub async fn auth_middleware(
     // Try extracting session cookie from PrivateCookieJar (encrypted)
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
     if let Some(cookie) = jar.get(auth::COOKIE_SESSION_NAME) {
-        if let Some(session) = auth::decode_session_value(cookie.value()) {
-            // Mirror the cookie's admin claim into the process-wide set. This
+        // The cookie names a session row; a logout deleted it (SR-48).
+        if let Some(session) = auth::resolve_session(&state, cookie.value()) {
+            // Mirror the session's admin claim into the process-wide set. This
             // does NOT consult the IdP: a role revoked there is only noticed
             // when the session is re-issued, which is why admin sessions have
             // the short `FS_ADMIN_SESSION_MAX_AGE_SECONDS` lifetime (see
@@ -1621,7 +1627,7 @@ mod auth_middleware_tests {
     fn session_cookie(state: &Arc<ApiState>) -> String {
         let jar = PrivateCookieJar::new(state.cookie_key.clone()).add(Cookie::new(
             auth::COOKIE_SESSION_NAME,
-            auth::encode_session_value(1000, false),
+            auth::issue_session(state, 20_000, false, None).unwrap(),
         ));
         let response = jar.into_response();
         response.headers()[header::SET_COOKIE]
@@ -1677,6 +1683,33 @@ mod auth_middleware_tests {
         assert_ne!(status("POST", command, BODY_LIMIT_PUBLIC + 1).await, too_large);
         let chat = "/api/v1/internal/ai/chat";
         assert_ne!(status("POST", chat, BODY_LIMIT_DEFAULT + 1).await, too_large);
+    }
+
+    /// SR-48: the logout route deletes the session's row, so the cookie it
+    /// was sent with — and any copy of it — is refused afterwards.
+    #[tokio::test]
+    async fn a_logged_out_cookie_is_refused() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let cookie = session_cookie(&state);
+        let get = |uri: &str| {
+            let request = Request::get(uri)
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::OK);
+        let logout = get("/api/auth/logout").await;
+        assert!(logout.status().is_redirection(), "{}", logout.status());
+        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::UNAUTHORIZED);
     }
 
     /// SR-47: an empty settings table is not "auth off": a request with no

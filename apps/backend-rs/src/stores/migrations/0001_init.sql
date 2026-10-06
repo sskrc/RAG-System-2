@@ -157,6 +157,25 @@ CREATE TABLE published_pages (
 );
 CREATE INDEX idx_published_inode ON published_pages(inode_id);
 
+-- Login sessions (security-review-2026-10-06.md SR-48). The session cookie
+-- carries only a random id; the row is what makes it a session, so a logout
+-- (deleting the row) ends every copy of the cookie. `id_hash` is the SHA-256
+-- of that id, so reading this file does not give a cookie. `oidc_sid` is the
+-- IdP's session (the ID token's `sid`), for a front-channel logout that
+-- arrives without our cookie. Lifetimes are judged on read against the
+-- current settings; a new login sweeps out what has expired.
+CREATE TABLE auth_sessions (
+    id_hash    TEXT    PRIMARY KEY,
+    uid        INTEGER NOT NULL,
+    oidc_admin INTEGER NOT NULL CHECK (oidc_admin IN (0, 1)),
+    issued_at  INTEGER NOT NULL,
+    generation TEXT    NOT NULL,
+    oidc_sid   TEXT
+);
+CREATE INDEX idx_auth_sessions_uid ON auth_sessions(uid, issued_at);
+CREATE INDEX idx_auth_sessions_issued ON auth_sessions(issued_at);
+CREATE INDEX idx_auth_sessions_oidc_sid ON auth_sessions(oidc_sid);
+
 ------------------------------------------------------------------------
 -- Media metadata (content-intrinsic, keyed by blob; dies with the blob)
 ------------------------------------------------------------------------

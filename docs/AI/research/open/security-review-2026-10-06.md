@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 46 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 45 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 21 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 25 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 24 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -343,17 +343,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 元の候補: OUT-6
 
 ## low
-
-### SR-48 ログアウトしてもセッション Cookie はサーバー側で失効せず、フロントチャネルログアウトは管理者の付与も消さない
-
-- 攻撃者: 一般ユーザー。前提: セッション Cookie の写しが攻撃者の手にあること (AUTH-4 の経路、端末の共有、ログなど)。
-- 場所: `apps/backend-rs/src/api/auth.rs:175`、`apps/backend-rs/src/api/auth.rs:788`、`apps/backend-rs/src/api/auth.rs:811`、`apps/backend-rs/src/api/mod.rs:1451`
-
-セッションは PrivateCookieJar に uid・役割・発行時刻・世代を入れるだけのステートレスな Cookie で、decode_session_value は形式・世代・期限しか見ない。logout_handler はブラウザの Cookie を消して oidc_admin_uids.revoke するだけなので、漏れた写しは一般 7 日・管理者 1 時間まで使え、管理者の写しは次の要求で auth_middleware が付与を復活させる。frontchannel_logout_handler は Cookie を消すだけで付与を取り消さない。
-
-検証: auth.rs の発行・検証・ログアウト、mod.rs の middleware が有効な管理者 Cookie で set_oidc_admin_uid を呼び直すことを確かめた。フロントチャネルを対象外にしたのは PA-14 の判断 (project-audit-read-is-not-enough-2026-09-27.md: IdP の iframe には Lax の Cookie が付かない) だが、既定の同じ IP の別ポート構成では同一サイトなので Cookie は届く。Cookie の写しが要る前提で low のまま。
-
-元の候補: AUTH-8
 
 ### SR-49 共同編集の WebSocket が Origin を検査せず、同一サイトの別オリジン (同じホストの別ポートなど) から Cookie 付きで乗っ取れる
 
