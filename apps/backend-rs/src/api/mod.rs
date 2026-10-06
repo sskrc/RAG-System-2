@@ -1430,6 +1430,30 @@ fn webdav_throttled_response(retry_after_secs: u64) -> axum::response::Response 
         .unwrap()
 }
 
+/// 403 for a request that changes something on the strength of an ambient
+/// credential (the session cookie, or no-auth mode's "whoever reaches the
+/// port") and did not come from this site's pages (security-review-2026-10-06.md
+/// SR-87). GET, HEAD and OPTIONS change nothing. The internal tokens, WebDAV's
+/// Basic and WOPI's access token are presented on purpose, so their requests
+/// never get here; the public routes are outside this middleware.
+fn refuse_cross_site_change(req: &axum::extract::Request) -> Option<axum::response::Response> {
+    use axum::http::Method;
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
+        || util::request_is_from_this_site(req.headers())
+    {
+        return None;
+    }
+    tracing::warn!(
+        source = "API",
+        method = %req.method(),
+        path = req.uri().path(),
+        origin = ?req.headers().get(axum::http::header::ORIGIN),
+        sec_fetch_site = ?req.headers().get("sec-fetch-site"),
+        "refused a state-changing request from another origin"
+    );
+    Some((axum::http::StatusCode::FORBIDDEN, "Cross-origin request refused").into_response())
+}
+
 pub async fn auth_middleware(
     State(state): State<Arc<ApiState>>,
     mut req: axum::extract::Request,
@@ -1566,6 +1590,12 @@ pub async fn auth_middleware(
             axum::http::HeaderValue::from_static("true"),
         );
         req.headers_mut().remove("X-Role");
+        // Nothing to steal here, but any page the operator opens — on any
+        // site, since no cookie is involved — could post an upload or a form
+        // as this admin.
+        if let Some(refused) = refuse_cross_site_change(&req) {
+            return Err(refused);
+        }
         return Ok(next.run(req).await);
     }
 
@@ -1628,6 +1658,9 @@ pub async fn auth_middleware(
                 session.oidc_admin,
                 auth::admin_grant_until(session.issued_at),
             );
+            if let Some(refused) = refuse_cross_site_change(&req) {
+                return Err(refused);
+            }
 
             if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
                 req.headers_mut().insert("X-User-ID", header_val);
@@ -1966,6 +1999,96 @@ mod auth_middleware_tests {
             "the owner's connection stays"
         );
         let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SR-87: with the session cookie, a change from a page of another origin
+    /// of the same site (another port, here) is refused before the handler
+    /// runs; the app's own pages, clients that send no Origin, and reads pass.
+    #[tokio::test]
+    async fn a_change_from_another_origin_with_the_cookie_is_refused() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let cookie = session_cookie(&state);
+        let send = |method: &str, uri: &str, origin: Option<&str>, fetch_site: Option<&str>| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "files.example:28080")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "multipart/form-data; boundary=x");
+            if let Some(origin) = origin {
+                request = request.header(header::ORIGIN, origin);
+            }
+            if let Some(site) = fetch_site {
+                request = request.header("sec-fetch-site", site);
+            }
+            let request = request.body(Body::from("--x--\r\n")).unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        let upload = "/api/v1/internal/fs/upload";
+        let other_port = Some("http://files.example:28081");
+        assert_eq!(send("POST", upload, other_port, Some("same-site")).await, StatusCode::FORBIDDEN);
+        assert_eq!(send("POST", upload, other_port, None).await, StatusCode::FORBIDDEN);
+        assert_eq!(
+            send("DELETE", "/api/v1/internal/fs/files/2", Some("http://evil.example"), Some("cross-site")).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(send("POST", upload, Some("null"), None).await, StatusCode::FORBIDDEN);
+        for (origin, site) in [
+            (Some("http://files.example:28080"), Some("same-origin")),
+            (Some("http://files.example:28080"), None),
+            (None, None),
+        ] {
+            let status = send("POST", upload, origin, site).await;
+            assert_ne!(status, StatusCode::FORBIDDEN, "{origin:?} {site:?}");
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "{origin:?} {site:?}");
+        }
+        assert_eq!(
+            send("GET", "/api/v1/internal/user/info", other_port, Some("same-site")).await,
+            StatusCode::OK
+        );
+    }
+
+    /// SR-87: the same rule in no-auth mode, where no cookie is needed at
+    /// all. Asked of the function rather than the router: no-auth mode
+    /// flips a process-wide flag that would make uid 1000 an admin in the
+    /// other tests.
+    #[test]
+    fn a_cross_origin_change_is_refused_whatever_the_route() {
+        let request = |method: &str, origin: Option<&str>| {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri("/api/v1/internal/fs/upload")
+                .header(header::HOST, "files.example:28080");
+            if let Some(origin) = origin {
+                builder = builder.header(header::ORIGIN, origin);
+            }
+            builder.body(Body::empty()).unwrap()
+        };
+        let foreign = Some("https://evil.example");
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            let refused = refuse_cross_site_change(&request(method, foreign)).map(|r| r.status());
+            assert_eq!(refused, Some(StatusCode::FORBIDDEN), "{method}");
+            assert!(refuse_cross_site_change(&request(method, None)).is_none(), "{method}");
+        }
+        for method in ["GET", "HEAD", "OPTIONS"] {
+            assert!(refuse_cross_site_change(&request(method, foreign)).is_none(), "{method}");
+        }
+        let source = include_str!("mod.rs");
+        let middleware = &source[source.find("pub async fn auth_middleware").unwrap()..];
+        let middleware = &middleware[..middleware.find("\n}\n").unwrap()];
+        assert_eq!(
+            middleware.matches("refuse_cross_site_change(&req)").count(),
+            2,
+            "the no-auth and the session branches both ask"
+        );
     }
 
     /// SR-48: the logout route deletes the session's row, so the cookie it

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 33 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 32 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 18 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
@@ -306,17 +306,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 検証: google_drive_backend.rs の with_endpoints (cache_dir の決め方と create_dir_all)、cached_copy・read_version・write_version・open・truncate・download_file を読んだ。async-setup.sh の rag-backend.service に User= と PrivateTmp= が無いこと (AI 系のユニットには PrivateTmp がある) も確かめた。
 
 元の候補: OUT-6
-
-### SR-87 Cookie で認証した要求のうち JSON でない状態変更 (multipart・form-urlencoded) に、同じオリジンかどうかの検査が無い
-
-- 攻撃者: 同じサイトの別オリジン (同じホストの別ポート、兄弟のサブドメイン) でスクリプトを動かせる人。前提: そうしたオリジンが同じサイトにあること
-- 場所: `apps/backend-rs/src/api/mod.rs:1414`、`apps/backend-rs/src/api/auth.rs:491`
-
-セッションの Cookie は SameSite=Lax なので、別サイトからの POST には付かない。ただし同じサイトの別オリジンからの POST には付く。JSON の経路は axum の Json が Content-Type を検査するので CORS の事前確認が要るが、multipart (アップロード) と form-urlencoded は事前確認なしに届く。auth_middleware は Cookie で認証した要求の Origin も Sec-Fetch-Site も見ないので、同じサイトの別オリジンのページから、被害者の Cookie 付きでアップロードなどの状態変更を送れる。SR-49 で WebSocket には Origin の検査を入れたが、ほかの経路には無い。
-
-検証: 段 5 の修正 (SR-49) の担当が見つけ、オーケストレータが auth_middleware と Cookie の属性を読んで確かめた。
-
-元の候補: (段 5 の修正の作業中に見つけた)
 
 ## low
 

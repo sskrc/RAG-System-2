@@ -622,6 +622,35 @@ pub fn origin_is_this_site(headers: &axum::http::HeaderMap) -> bool {
         .any(|(_, host, port)| host == origin_host && port == origin_port)
 }
 
+/// Whether a request that changes something came from this site's own pages
+/// (security-review-2026-10-06.md SR-87): the browser says `Sec-Fetch-Site:
+/// same-origin`, or the `Origin` is this site ([`origin_is_this_site`], whose
+/// rule for a request without one this keeps) or one the admin allowed for
+/// CORS in `FS_CORS_ALLOWED_ORIGINS`. The session cookie is SameSite=Lax, so
+/// a page on another port of the same host, or on a sibling subdomain, still
+/// gets it attached to a form POST or a multipart upload, which need no CORS
+/// preflight.
+pub fn request_is_from_this_site(headers: &axum::http::HeaderMap) -> bool {
+    let same_origin_fetch = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("same-origin"));
+    if same_origin_fetch || origin_is_this_site(headers) {
+        return true;
+    }
+    let Some(origin) = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .and_then(web_origin)
+    else {
+        return false;
+    };
+    crate::common::env::env_string("FS_CORS_ALLOWED_ORIGINS", "")
+        .split(',')
+        .filter_map(web_origin)
+        .any(|allowed| allowed == origin)
+}
+
 /// For WebSocket routes, before the upgrade: a WebSocket is not covered by
 /// CORS, and the browser attaches the session cookie to a handshake started
 /// by a page on another port of the same host (SR-49).
@@ -877,6 +906,34 @@ mod tests {
             ("x-forwarded-host", host),
             ("origin", "http://localhost:28080"),
         ]));
+    }
+
+    /// SR-87: a change has to come from this site's pages. The browser's
+    /// `Sec-Fetch-Site: same-origin` is enough on its own (the dev server's
+    /// proxy rewrites Host); otherwise the Origin decides, and a request
+    /// without one passes as it does for the WebSocket.
+    #[test]
+    fn a_change_must_come_from_this_sites_pages() {
+        let host = "100.89.33.65:28080";
+        let passes = |pairs: &[(&str, &str)]| request_is_from_this_site(&headers(pairs));
+        assert!(passes(&[("host", host), ("origin", "http://100.89.33.65:28080")]));
+        assert!(passes(&[("host", host)]), "no Origin: the mobile app's client, curl");
+        assert!(passes(&[
+            ("host", "127.0.0.1:8080"),
+            ("origin", "http://localhost:5173"),
+            ("sec-fetch-site", "same-origin"),
+        ]));
+        for (origin, site) in [
+            ("http://100.89.33.65:28081", "same-site"),
+            ("http://files.100.89.33.65.nip.io:28080", "cross-site"),
+            ("null", "cross-site"),
+        ] {
+            assert!(
+                !passes(&[("host", host), ("origin", origin), ("sec-fetch-site", site)]),
+                "{origin}"
+            );
+            assert!(!passes(&[("host", host), ("origin", origin)]), "{origin} without Sec-Fetch-Site");
+        }
     }
 
     #[test]
