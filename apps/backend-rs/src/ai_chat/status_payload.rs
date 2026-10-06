@@ -327,10 +327,54 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
     }
 }
 
+/// What an ordinary user's chat reads from `/ai/status`: the model switcher's
+/// rows, without where their servers are, and nothing about the services
+/// behind them. The probes' URLs and error text (an internal address, a
+/// connection string with its credentials) are the dashboard's, which is
+/// admin only (security-review-2026-10-06.md SR-51). Nothing is probed for
+/// it either.
+async fn user_status_payload(state: &Arc<ApiState>) -> Value {
+    use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
+    let app = crate::api::config::resolve_app_config(state);
+    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    let chat = match default_chat_model(&models) {
+        Some(row) => json!({
+            "provider": row.provider.as_str(),
+            "model": row.model,
+            "id": row.id,
+            "label": row.label,
+            "group": row.group,
+            "available": chat_models_json(&models, false),
+        }),
+        None => json!({
+            "provider": "disabled",
+            "model": "none",
+            "available": chat_models_json(&models, false),
+        }),
+    };
+    let photo_enabled = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_explorer_enabled)
+        .unwrap_or(true);
+    json!({
+        "status": "online",
+        "models": { "chat": chat },
+        "mcp": mcp_host_status(false).await,
+        "photo": {"status": if photo_enabled { "enabled" } else { "disabled" }},
+    })
+}
+
 /// `admin`: whether the caller may see the MCP servers' definitions
-/// (security-review-2026-10-06.md SR-24).
+/// (security-review-2026-10-06.md SR-24) and the services' addresses and
+/// probe results (SR-51).
 pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value {
     use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
+    if !admin {
+        return user_status_payload(state).await;
+    }
     let config = state.config_store.load().ok().flatten();
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
@@ -496,12 +540,12 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
                     "id": row.id,
                     "label": row.label,
                     "group": row.group,
-                    "available": chat_models_json(&models),
+                    "available": chat_models_json(&models, true),
                 }),
                 None => json!({
                     "provider": "disabled",
                     "model": "none",
-                    "available": chat_models_json(&models),
+                    "available": chat_models_json(&models, true),
                 }),
             },
                 "caption": match caption_rows.first() {
@@ -542,7 +586,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
                     .map(|selection| selection.display_label()),
             },
         },
-        "mcp": mcp_host_status(admin).await,
+        "mcp": mcp_host_status(true).await,
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
         "ollama": ollama,
         "openai": openai,
@@ -554,4 +598,55 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
             "note": "Rust backend uses local llama.cpp embeddings for RAG indexing and search."
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    out.push(key.clone());
+                    keys(inner, out);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| keys(item, out)),
+            _ => {}
+        }
+    }
+
+    /// SR-51: an ordinary user's `/ai/status` names the chat rows but not
+    /// where their servers are, and carries no probe results.
+    #[tokio::test]
+    async fn an_ordinary_user_is_not_told_the_services_addresses() {
+        let state = crate::api::test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                ai_endpoints: Some(
+                    r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#
+                        .to_string(),
+                ),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut payload = status_payload(&state, false).await;
+        // The MCP part is shared process state, and its own rules (SR-24)
+        // already take the URLs out of its errors.
+        assert!(payload.as_object_mut().unwrap().remove("mcp").is_some());
+        let text = payload.to_string();
+        assert!(!text.contains("10.9.8.7"), "{text}");
+        let mut names = Vec::new();
+        keys(&payload, &mut names);
+        for hidden in ["url", "base_url", "error", "qdrant", "ai_worker", "ollama", "openai"] {
+            assert!(!names.iter().any(|name| name == hidden), "{hidden} in {text}");
+        }
+        let rows = payload["models"]["chat"]["available"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["label"], "Llama");
+        assert_eq!(rows[0]["model"], "llama3");
+        assert_eq!(payload["models"]["chat"]["model"], "llama3");
+    }
 }

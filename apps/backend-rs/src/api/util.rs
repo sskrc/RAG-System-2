@@ -606,6 +606,22 @@ pub async fn require_same_origin(
     next.run(request).await
 }
 
+/// For routes only the admin screens read (security-review-2026-10-06.md
+/// SR-51): everyone else gets 403 before the handler runs. Inside
+/// `auth_middleware`, which has set the caller's uid.
+pub async fn require_admin(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<ApiState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let admin = try_extract_uid(request.headers()).is_some_and(|uid| state.is_admin_uid(uid));
+    if !admin {
+        return (axum::http::StatusCode::FORBIDDEN, "Admin privileges required").into_response();
+    }
+    next.run(request).await
+}
+
 /// Rate-limit check for public password verification: a small per-client
 /// budget (so one guesser cannot lock a link for everyone) plus a larger
 /// per-link budget (so distributed guessing is still capped). Returns the

@@ -785,9 +785,13 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/internal/user/info", get(get_user_info))
         .route("/api/v1/internal/smb/status", get(smb::get_status))
         .route("/api/v1/internal/smb/enable", post(smb::enable))
+        // The dashboard's (admin only): pool paths, internal URLs and the
+        // probes' error text are not for every user (SR-51). disk-usage is
+        // walked per user and stays open.
         .route(
             "/api/v1/internal/system/stats",
-            get(system::get_system_stats),
+            get(system::get_system_stats)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
             "/api/v1/internal/system/disk-usage",
@@ -795,11 +799,13 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         .route(
             "/api/v1/internal/system/office-status",
-            get(system::get_office_status),
+            get(system::get_office_status)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
             "/api/v1/internal/system/services",
-            get(service_health::get_service_health),
+            get(service_health::get_service_health)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
             "/api/v1/internal/system/speed-test",
@@ -1638,9 +1644,13 @@ mod auth_middleware_tests {
     use tower::ServiceExt;
 
     fn session_cookie(state: &Arc<ApiState>) -> String {
+        session_cookie_for(state, 20_000, false)
+    }
+
+    fn session_cookie_for(state: &Arc<ApiState>, uid: u32, admin: bool) -> String {
         let jar = PrivateCookieJar::new(state.cookie_key.clone()).add(Cookie::new(
             auth::COOKIE_SESSION.name(),
-            auth::issue_session(state, 20_000, false, None).unwrap(),
+            auth::issue_session(state, uid, admin, None).unwrap(),
         ));
         let response = jar.into_response();
         response.headers()[header::SET_COOKIE]
@@ -1828,6 +1838,39 @@ mod auth_middleware_tests {
         let logout = get("/api/auth/logout").await;
         assert!(logout.status().is_redirection(), "{}", logout.status());
         assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// SR-51: the dashboard's system routes answer an admin only; the
+    /// per-user disk usage stays open.
+    #[tokio::test]
+    async fn the_system_status_routes_are_admin_only() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let user = session_cookie_for(&state, 20_000, false);
+        let admin = session_cookie_for(&state, 20_001, true);
+        let get = |uri: &'static str, cookie: &String| {
+            let request = Request::get(uri)
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        for uri in [
+            "/api/v1/internal/system/stats",
+            "/api/v1/internal/system/services",
+            "/api/v1/internal/system/office-status",
+        ] {
+            assert_eq!(get(uri, &user).await, StatusCode::FORBIDDEN, "{uri}");
+        }
+        assert_ne!(get("/api/v1/internal/system/disk-usage", &user).await, StatusCode::FORBIDDEN);
+        assert_eq!(get("/api/v1/internal/system/stats", &admin).await, StatusCode::OK);
     }
 
     /// SR-47: an empty settings table is not "auth off": a request with no

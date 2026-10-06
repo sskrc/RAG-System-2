@@ -112,7 +112,8 @@ interface ChatModelOption {
     service: string;
     provider: string;
     model: string;
-    url: string;
+    /** Only an admin is told where the row's server is (SR-51). */
+    url?: string;
     group: string;
     caption: boolean;
     chat_default: boolean;
@@ -2379,7 +2380,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <span className="chat-header-name">{t('chat.title')}</span>
                         <span
                             className="ui-text-ellipsis chat-header-model"
-                            title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
+                            title={activeChatModel ? [activeChatModel.provider, activeChatModel.model, activeChatModel.url].filter(Boolean).join(' · ') : undefined}
                         >
                             {subtitle}
                         </span>
@@ -2684,7 +2685,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         aria-haspopup="listbox"
                                         aria-expanded={modelMenuOpen}
                                         aria-label={t('chat.modelSwitcher')}
-                                        title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
+                                        title={activeChatModel ? [activeChatModel.provider, activeChatModel.model, activeChatModel.url].filter(Boolean).join(' · ') : undefined}
                                     >
                                         <span className="ui-text-ellipsis">{activeChatModel?.label}</span>
                                         <ChevronDown size={14} className="chat-model-chevron" />

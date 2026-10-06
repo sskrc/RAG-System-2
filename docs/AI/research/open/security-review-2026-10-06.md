@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 41 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 40 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 22 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
+| low | 21 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
 
@@ -330,19 +330,6 @@ delete_file は parent_id != 0 のときだけ authorize_unlink を通し、pare
 検証: get_inode の parent_id が dir_entries からの導出で、リンクの無い inode では 0 になること (common/inode.rs のコメント)、remove_unnamed_inode が開いたハンドルのある間は行を残すこと、ルートの delete_file の前に認可の層が無いことを確かめた。他人の開いたまま消されたファイルが要る短い窓で、影響はそのファイルの破壊に限られるので low のまま。
 
 元の候補: FILEAPI-2
-
-### SR-51 管理画面用の system/stats・services・office-status・disk-usage に管理者の検査が無い
-
-- 攻撃者: 一般ユーザー。前提: 認証済みであること
-- 場所: `apps/backend-rs/src/api/system.rs:192`、`apps/backend-rs/src/api/system.rs:232`、`apps/backend-rs/src/api/service_health.rs:317`、`apps/backend-rs/src/api/service_health.rs:186`、`apps/backend-rs/src/ai_chat/runtime.rs:1441`、`apps/backend-rs/src/ai_chat/provider.rs:230`、`apps/backend-rs/src/api/mod.rs:771`
-
-system/stats (ストレージプールのパス・マウントポイント・DB の書き込み統計・OS・稼働時間)、system/office-status (FS_COLLABORA_INTERNAL_URL)、system/services (全サービスの URL と reqwest のエラー文) はどれも State だけを取り、ルートにも管理者の層が無いので、認証済みの一般ユーザー全員が読める。ai/status もチャットのモデル選択のため一般ユーザーに要るが、LLM 行の url・group や OCR ワーカーの base_url まで返す。内部の IP・ポート・構成 (URL の userinfo に資格情報を書いた構成ではその資格情報) が漏れる。OUT-5 をまとめた。
-
-候補との違い: disk-usage は calculate_usage_recursive が check_visible で利用者ごとに絞り、キャッシュも uid ごとなので漏れではない。ai/status は AIChat.tsx が一般ユーザーにも使うので、管理者限定にするのでなく url などの内部の値を落とすのが正しい。
-
-検証: build_router の該当ルートに管理者の層が無いこと、各ハンドラが uid を見ないこと、ServiceHealth が url と err.to_string() を入れること、chat_models_json が row.url を入れ api_key は返さないことを確かめた。メタデータの漏れなので low のまま。
-
-元の候補: FILEAPI-4, OUT-5
 
 ### SR-52 共同編集の WebSocket は接続時にしか権限を確かめず、取り消し後も読み書きが続く
 

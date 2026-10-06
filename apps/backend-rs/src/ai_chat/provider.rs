@@ -215,23 +215,27 @@ pub(super) async fn analyze_image(
     }
 }
 
-/// The chat switcher's view of the table, for `/ai/status`.
-pub(super) fn chat_models_json(models: &[LlmModel]) -> Vec<Value> {
+/// The chat switcher's view of the table, for `/ai/status`. `with_urls`:
+/// only an admin is told where each row's server is (SR-51).
+pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Value> {
     let default_id = default_chat_model(models).map(|row| row.id.clone());
     models
         .iter()
         .map(|row| {
-            json!({
+            let mut entry = json!({
                 "id": row.id,
                 "label": row.label,
                 "service": row.service,
                 "provider": row.provider.as_str(),
                 "model": row.model,
-                "url": row.url,
                 "group": row.group,
                 "caption": row.caption,
                 "chat_default": default_id.as_deref() == Some(row.id.as_str()),
-            })
+            });
+            if with_urls {
+                entry["url"] = Value::String(row.url.clone());
+            }
+            entry
         })
         .collect()
 }
