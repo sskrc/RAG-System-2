@@ -807,6 +807,26 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
     true
 }
 
+/// Repath tasks one round of the loop takes before the index queue gets its
+/// turn (security-review-2026-10-06.md SR-36).
+const REPATH_PER_TURN: usize = 32;
+
+/// Take tasks with `take_one` until it reports nothing taken or `limit` were
+/// taken. Returns whether it stopped at the limit, that is, whether the queue
+/// may still hold work for the next round.
+async fn take_turn<F, Fut>(limit: usize, mut take_one: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for _ in 0..limit {
+        if !take_one().await {
+            return false;
+        }
+    }
+    true
+}
+
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
     crate::common::scratch::clear_work_dir(WORK_KIND);
@@ -921,33 +941,43 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
 
         // Renames / moves next: a payload update plus at most one embedding,
-        // so they must not queue behind the GPU stages.
-        loop {
-            match backend
-                .claim_task(&[REPATH_QUEUE_NAME], &worker_id, DELETE_LEASE_SECONDS)
-                .await
-            {
-                Ok(Some(task)) => {
-                    let success = process_repath(&config, &backend, &qdrant, &task).await;
-                    let ack = if success {
-                        backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
-                    } else {
-                        backend.fail_task(&task.id, "rag_repath failed", true).await
-                    };
-                    if let Err(error) = ack {
-                        tracing::error!(%error, "RAG index worker failed to ack a repath task");
+        // so they must not queue behind the GPU stages. Nor may the index
+        // queue wait behind them: a turn takes at most REPATH_PER_TURN, and
+        // the rest waits for the next round (security-review-2026-10-06.md
+        // SR-36).
+        let repaths_left = {
+            let (config, backend, qdrant, worker_id) = (&config, &backend, &qdrant, worker_id.as_str());
+            take_turn(REPATH_PER_TURN, || async move {
+                match backend
+                    .claim_task(&[REPATH_QUEUE_NAME], worker_id, DELETE_LEASE_SECONDS)
+                    .await
+                {
+                    Ok(Some(task)) => {
+                        let success = process_repath(config, backend, qdrant, &task).await;
+                        let ack = if success {
+                            backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
+                        } else {
+                            backend.fail_task(&task.id, "rag_repath failed", true).await
+                        };
+                        if let Err(error) = ack {
+                            tracing::error!(%error, "RAG index worker failed to ack a repath task");
+                        }
+                        true
+                    }
+                    Ok(None) => false,
+                    Err(error) => {
+                        tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
+                        false
                     }
                 }
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
-                    break;
-                }
-            }
-        }
+            })
+            .await
+        };
 
         let batch_limit = remote_flags.ai_index_batch_size.max(1) as usize;
-        let mut progressed = false;
+        // Repaths left over are work: the round goes again instead of
+        // waiting idle.
+        let mut progressed = repaths_left;
 
         // Coordinator / finalize pass: fan files out into per-model queues,
         // or finalize files whose model results are all in. Neither phase
@@ -1115,6 +1145,26 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
+    /// SR-36: a turn takes at most its limit and says whether it stopped
+    /// there, so a long repath queue gives the index queue its turn each
+    /// round; a queue that empties first ends the turn early.
+    #[tokio::test]
+    async fn a_repath_turn_stops_at_its_limit() {
+        let queued = std::cell::Cell::new(100usize);
+        let take = || async {
+            if queued.get() == 0 {
+                return false;
+            }
+            queued.set(queued.get() - 1);
+            true
+        };
+        assert!(super::take_turn(super::REPATH_PER_TURN, take).await);
+        assert_eq!(queued.get(), 100 - super::REPATH_PER_TURN);
+        queued.set(3);
+        assert!(!super::take_turn(super::REPATH_PER_TURN, take).await);
+        assert_eq!(queued.get(), 0);
+    }
+
     /// PA-95: a stage that failed is remembered, so the ack says `partial`;
     /// stages that worked are not.
     #[test]

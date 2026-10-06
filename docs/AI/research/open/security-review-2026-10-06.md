@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 13 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 12 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 7 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力・重ならない repath)、索引ワーカーの監査ログが uid 1000 の行になる |
+| medium | 6 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力)、索引ワーカーの監査ログが uid 1000 の行になる |
 | low | 6 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
 
 ## まず読むもの
@@ -131,19 +131,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 検証: post_log が ensure_internal_request (全権トークン) の後に req.uid をそのまま使うこと、get_logs/stream_logs の絞り込みが uid の一致だけで可視性を見ないこと、/api/v1/internal/logs が一般ユーザーの GET を通すこと、is_admin_uid に uid 1000 を特別扱いする分岐が無いことを確かめた。uid 1000 の一般ユーザーがいる構成 (NSS でホストの最初のユーザー名と同じ名前、UID の開始値を下げた LDAP) が要る (async-setup.sh の既定 AUTHENTIK_LDAP_UID_START=10000 の Authentik 構成では普通いない) ので medium のまま。
 
 元の候補: RAG-1, OUT-13
-
-### SR-36 rag_repath タスクは毎回ランダムな id で積まれて重ならないので、大きなフォルダの ACL 変更や改名を繰り返すと 1 回ごとに最大 2 万件のタスク・書き込みトランザクション・埋め込みが積み上がる
-
-- 攻撃者: 一般ユーザー。前提: 索引済みのファイルが多いフォルダを持つ認証済みの利用者。
-- 場所: `apps/backend-rs/src/workers/rag_event_worker.rs:198`、`apps/backend-rs/src/workers/rag_event_worker.rs:228`、`apps/backend-rs/src/workers/rag_event_worker.rs:334`、`apps/backend-rs/src/workers/rag_event_worker.rs:18`、`apps/backend-rs/src/stores/task_queue_store.rs:94`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:925`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:651`
-
-handle_acl_change はディレクトリの ACL 変更で部分木の最大 REPATH_SUBTREE_LIMIT (20,000) 件に rag_repath を積み、enqueue_rag_repath_task は id を毎回 Uuid::new_v4 にするので、id でしか重ねない enqueue_with_outcome では同じファイルの repath が変更の回数分そのまま積まれる (rag_index は rag_index:<uuid> で重ねている)。1 件ごとに共有の書き込み接続でのトランザクション、Qdrant の set_payload、metadata ユニットの再埋め込み (単一スロットの埋め込みサーバ)、監査ログの書き込みが走り、索引ワーカーは repath を空になるまで処理してから index に進むので、ACL の付け外しや改名を繰り返すだけで全員の索引を長時間止められる。
-
-severity の見直し: low→medium: 索引ワーカーは各周回で repath のキューを空になるまで処理してから index のキューに進む (mod.rs 925-946) ので、重ならない repath を積み続けると全員の新しいファイルの索引が止まる。1 回の ACL 変更で最大 2 万件を積める安い引き金で、認証済みの利用者による DoS にあたる
-
-検証: enqueue_with_outcome が `SELECT status FROM task_queue WHERE id = ?1` だけで重複を判定すること、rag_event_worker に ACL 変更のレート制限や合流が無いこと、索引ワーカーの repath のループが Ok(None) まで続くことを確かめた。データの漏れは無い。
-
-元の候補: RAG-7
 
 ### SR-38 索引ワーカーが信頼できないファイルに対して起動する pdftotext・soffice・ffmpeg・ffprobe・whisper-cli が、全権の FS_INTERNAL_API_TOKEN と QDRANT_API_KEY を環境ごと引き継ぐ
 

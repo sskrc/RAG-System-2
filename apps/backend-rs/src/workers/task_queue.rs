@@ -24,6 +24,15 @@ pub fn rag_index_task_id(file_uuid: &str) -> String {
     format!("rag_index:{file_uuid}")
 }
 
+/// Same for `rag_repath`. A repath reads where the file is *now* from the
+/// backend, so one queued row per file is all a burst of renames or ACL
+/// changes needs. With a fresh id per change, toggling the ACL of a folder
+/// stacked up to 20,000 tasks per toggle, and the index queue waited behind
+/// all of them (security-review-2026-10-06.md SR-36).
+pub fn rag_repath_task_id(file_uuid: &str) -> String {
+    format!("rag_repath:{file_uuid}")
+}
+
 /// Same for `photo_index` (face / CLIP): the boot scan and the event worker
 /// both queue it, and every start used to add a fresh copy for every photo.
 pub fn photo_index_task_id(file_uuid: &str) -> String {

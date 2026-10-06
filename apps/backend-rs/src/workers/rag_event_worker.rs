@@ -330,10 +330,11 @@ async fn enqueue_rag_repath_for_ino(
 }
 
 /// The `rag_repath` task itself, for callers that already know the file's
-/// uuid, name and current path.
+/// uuid, name and current path. One row per file: a repeat lands on the row
+/// already queued (or re-runs a running one once).
 async fn enqueue_rag_repath_task(task_queue: &TaskQueue, file_uuid: &str, name: &str, path: &str) {
     let task = Task {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: crate::workers::task_queue::rag_repath_task_id(file_uuid),
         task_type: "rag_repath".to_string(),
         payload: serde_json::json!({
             "uuid": file_uuid,
@@ -505,5 +506,45 @@ mod tests {
         handle_rename(metadata.as_ref(), &state.task_queue, 10, "clip.bin", "clip.mp4", true).await;
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
         assert_eq!(queued(tasks), Some(serde_json::json!(true)));
+    }
+
+    /// SR-36: changing a folder's ACL again and again queues one repath per
+    /// file, not one per change. A repath already running is run once more,
+    /// not queued beside itself.
+    #[tokio::test]
+    async fn repeated_acl_changes_queue_one_repath_per_file() {
+        let (state, metadata) = crate::api::test_support::test_state_for_workers();
+        let dir = crate::api::test_support::make_inode(20, 1, "team", FileKind::Directory, 1000);
+        state.metadata.save_inode(Arc::new(dir)).unwrap();
+        state.metadata.link_child(1, "team", 20).unwrap();
+        for (ino, name) in [(21, "a.txt"), (22, "b.txt")] {
+            let file = crate::api::test_support::make_inode(ino, 20, name, FileKind::File, 1000);
+            state.metadata.save_inode(Arc::new(file)).unwrap();
+            state.metadata.link_child(20, name, ino).unwrap();
+        }
+        let repaths = |tasks: Vec<Task>| {
+            let mut ids: Vec<String> = tasks
+                .into_iter()
+                .filter(|task| task.task_type == "rag_repath")
+                .map(|task| task.id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        for _ in 0..5 {
+            handle_acl_change(metadata.as_ref(), &state.task_queue, 20).await;
+        }
+        let tasks = state.task_queue.list_pending_tasks().await.unwrap();
+        assert_eq!(repaths(tasks), vec!["rag_repath:uuid-21", "rag_repath:uuid-22"]);
+
+        let running = state
+            .task_queue
+            .claim(&["tasks:rag_repath".to_string()], "w", 60)
+            .unwrap()
+            .unwrap();
+        handle_acl_change(metadata.as_ref(), &state.task_queue, 20).await;
+        let tasks = state.task_queue.list_pending_tasks().await.unwrap();
+        assert_eq!(repaths(tasks).len(), 2);
+        assert!(state.task_queue.complete(&running.id).unwrap(), "the running repath runs once more");
     }
 }
