@@ -27,6 +27,38 @@ pub struct LauncherSelection {
     pub probe: Option<String>,
 }
 
+/// A state file is a backend name or a small JSON record; anything larger is
+/// not one.
+const STATE_FILE_LIMIT: u64 = 64 * 1024;
+
+/// The text and mtime of `path` if it is, at the moment it is opened, a
+/// regular file of at most [`STATE_FILE_LIMIT`] bytes. The state directories
+/// belong to rag-ai, and the root backend reads them for its status page and
+/// benchmarks: a symlink placed there showed a fragment of a file only root
+/// can read on the page, and a FIFO held the reader. `O_NOFOLLOW` refuses the
+/// one and `O_NONBLOCK` keeps the other from hanging the open; the type and
+/// the size come from the open handle (security-review-2026-10-06.md SR-84).
+fn read_state_file(path: &Path) -> Option<(String, SystemTime)> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > STATE_FILE_LIMIT {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(STATE_FILE_LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > STATE_FILE_LIMIT {
+        return None;
+    }
+    let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    Some((String::from_utf8(bytes).ok()?, modified))
+}
+
 pub fn state_dir_from_env(primary: &str, fallback: Option<&str>) -> Option<PathBuf> {
     use crate::common::env::env_optional_string;
     env_optional_string(primary)
@@ -47,7 +79,7 @@ pub fn selected_backend_label_from_state_dir(state_dir: &Path) -> Option<String>
     let mut entries: Vec<(SystemTime, usize, String)> = Vec::new();
     for (priority, backend) in BACKEND_PRIORITY.iter().enumerate() {
         let state_file = state_dir.join(format!("{backend}.selected"));
-        let Ok(raw) = fs::read_to_string(&state_file) else {
+        let Some((raw, modified)) = read_state_file(&state_file) else {
             continue;
         };
         let raw = raw.trim();
@@ -56,9 +88,6 @@ pub fn selected_backend_label_from_state_dir(state_dir: &Path) -> Option<String>
         }
 
         let label = backend_label_from_path(Path::new(raw)).unwrap_or_else(|| backend.to_string());
-        let modified = fs::metadata(&state_file)
-            .and_then(|metadata| metadata.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
         entries.push((modified, priority, label));
     }
 
@@ -87,7 +116,7 @@ pub fn write_launcher_selection(
 }
 
 pub fn launcher_selection_from_state_dir(state_dir: &Path) -> Option<LauncherSelection> {
-    let raw = fs::read_to_string(state_dir.join(LAUNCHER_SELECTION_FILE)).ok()?;
+    let (raw, _) = read_state_file(&state_dir.join(LAUNCHER_SELECTION_FILE))?;
     serde_json::from_str(&raw).ok()
 }
 
@@ -234,6 +263,41 @@ mod tests {
             selected_backend_label_from_state_dir(&temp_dir),
             Some("vulkan".to_string())
         );
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    /// SR-84: what rag-ai puts in its state directory is read only as a
+    /// regular file of its own. A symlink to a file only root can read shows
+    /// nothing of it, a FIFO does not hold the reader, and the launcher's
+    /// record behind a symlink is not read either.
+    #[test]
+    fn a_state_file_is_read_only_as_a_regular_file() {
+        let temp_dir = temp_state_dir();
+        let secret = temp_dir.join("root-only");
+        fs::write(&secret, "/root/secret-name-libggml-cuda.so").unwrap();
+        std::os::unix::fs::symlink(&secret, temp_dir.join("cuda.selected")).unwrap();
+        let fifo = temp_dir.join("vulkan.selected");
+        let fifo_path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid C string and a mode.
+        assert_eq!(unsafe { libc::mkfifo(fifo_path.as_ptr(), 0o600) }, 0);
+        fs::write(temp_dir.join(LAUNCHER_SELECTION_FILE.to_string() + ".real"), "{}").unwrap();
+        std::os::unix::fs::symlink(
+            temp_dir.join(LAUNCHER_SELECTION_FILE.to_string() + ".real"),
+            temp_dir.join(LAUNCHER_SELECTION_FILE),
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        assert_eq!(selected_backend_label_from_state_dir(&temp_dir), None);
+        assert!(started.elapsed() < Duration::from_secs(5), "the FIFO held the reader");
+        assert!(launcher_selection_from_state_dir(&temp_dir).is_none());
+
+        // A regular file next to them is read, and one past the limit is not.
+        fs::write(temp_dir.join("cpu.selected"), "/opt/x/libggml-cpu.so").unwrap();
+        assert_eq!(selected_backend_label_from_state_dir(&temp_dir), Some("cpu".to_string()));
+        fs::write(temp_dir.join("cpu.selected"), vec![b'a'; STATE_FILE_LIMIT as usize + 1]).unwrap();
+        assert_eq!(selected_backend_label_from_state_dir(&temp_dir), None);
 
         let _ = fs::remove_dir_all(temp_dir);
     }
