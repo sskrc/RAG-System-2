@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 77 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 76 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
-| medium | 38 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 37 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -150,17 +150,6 @@ auth_middleware の /dav 分岐は Basic の資格情報を受けるたびに sp
 検証: cookie_secure() が env_opt_out(FS_COOKIE_SECURE) だけを見ること、セッションの発行 (auth.rs:769) とログアウトの Cookie の属性、async-setup.sh の既定値と FS_COOKIE_SECURE の導出、decode_session_value が uid・世代・期限しか見ないことを確かめた。T7 がホストにログインできる前提と被害者の操作が要るので medium のまま。
 
 元の候補: AUTH-4
-
-### SR-11 無認証の cool.html 中継が app_ws_origin の値で data-host を任意のホストに書き換え、アプリのオリジンで動く Collabora のクライアントを攻撃者のサーバーにつなげさせる
-
-- 攻撃者: 未認証。前提: Collabora を有効にしていること (既定の CADDY_PROXY_ROUTES に /browser/dist/cool.html がある)。利用者がリンクを開くこと。XSS まで進むかは Collabora のクライアントの実装次第で、静的には確かめていない。
-- 場所: `apps/backend-rs/src/api/system.rs:478`、`apps/backend-rs/src/api/system.rs:510`、`apps/backend-rs/src/api/system.rs:276`、`apps/backend-rs/src/api/system.rs:432`、`apps/backend-rs/src/api/mod.rs:962`
-
-/browser/dist/cool.html は auth_middleware の外で、build_upstream_query は app_ws_origin を is_valid_ws_origin (ws:// か wss:// の後の文字種だけ) に通して data-host の値にし、要求の Host / X-Forwarded-Host と同じかを見ない。リンクの app_ws_origin を外部のホストにすると、アプリのオリジンで返る Collabora のクライアントが攻撃者の WebSocket サーバーにつながり、文書・ダイアログ・入力欄を攻撃者が出せる。応答の CSP は frame-ancestors だけなので、Collabora のクライアントにサーバーの内容を HTML として入れる箇所があればアプリのオリジンでのスクリプト実行になる。
-
-検証: is_valid_ws_origin の文字種の制限で属性の外への注入はできないこと、data-host の書き換えは public_socket_origin をそのまま入れること、ルートが auth_middleware の層の外にあること、フロント (DocumentPreview.tsx:91) が自ホストしか渡さないことを確かめた。XSS まで進むかは Collabora のクライアント次第で静的には確かめられないので、確実なのはアプリの URL での偽装までとして medium のまま。
-
-元の候補: AUTH-5
 
 ### SR-12 /files/:uuid/relative の「作者からも見えること」(PA-38) が、所有者と書き手が違うファイルで外れる
 

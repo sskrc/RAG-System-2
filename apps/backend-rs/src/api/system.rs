@@ -271,18 +271,7 @@ pub async fn proxy_collabora_cool_html(
         .filter(|value| !value.is_empty());
     let (upstream_query, ws_origin_override) =
         build_upstream_query(uri.query(), wopi_callback_base.as_deref());
-
-    // Prefer the origin the browser actually sees (works behind any chain of
-    // proxies, http or https); fall back to forwarded headers.
-    let public_socket_origin = ws_origin_override.unwrap_or_else(|| {
-        let forwarded_proto = forwarded_proto(&headers);
-        let public_socket_scheme = if forwarded_proto.eq_ignore_ascii_case("https") {
-            "wss"
-        } else {
-            "ws"
-        };
-        format!("{}://{}", public_socket_scheme, forwarded_host(&headers))
-    });
+    let public_socket_origin = public_socket_origin(ws_origin_override, &headers);
 
     // Certificate verification for the internal Collabora link stays on by
     // default. It can be relaxed only when the operator explicitly opts in
@@ -518,6 +507,43 @@ fn is_valid_ws_origin(value: &str) -> bool {
         && host
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
+}
+
+/// The WebSocket origin written into cool.html's data-host. The page's own
+/// `app_ws_origin` wins (it knows the scheme the browser really uses), but
+/// only when it names the host this request came to: the link is
+/// unauthenticated, and any other host pointed the Collabora client — which
+/// runs in the app's origin — at someone else's server (SR-11). Otherwise
+/// the forwarded headers decide.
+fn public_socket_origin(app_ws_origin: Option<String>, headers: &HeaderMap) -> String {
+    let request_host = forwarded_host(headers);
+    app_ws_origin
+        .filter(|origin| ws_origin_names_host(origin, &request_host))
+        .unwrap_or_else(|| {
+            let scheme = if forwarded_proto(headers).eq_ignore_ascii_case("https") {
+                "wss"
+            } else {
+                "ws"
+            };
+            format!("{scheme}://{request_host}")
+        })
+}
+
+/// Whether a `ws://` / `wss://` origin's host is `host`, ignoring case and
+/// the scheme's default port (a browser leaves it out, a Host header may not).
+fn ws_origin_names_host(origin: &str, host: &str) -> bool {
+    let (origin_host, default_port) = match origin.strip_prefix("wss://") {
+        Some(rest) => (rest, ":443"),
+        None => match origin.strip_prefix("ws://") {
+            Some(rest) => (rest, ":80"),
+            None => return false,
+        },
+    };
+    let normalize = |value: &str| {
+        let value = value.to_ascii_lowercase();
+        value.strip_suffix(default_port).map(str::to_string).unwrap_or(value)
+    };
+    !host.is_empty() && normalize(origin_host) == normalize(host)
 }
 
 fn forwarded_proto(headers: &HeaderMap) -> String {
@@ -909,6 +935,52 @@ mod tests {
         let query = "WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc";
         let (rebuilt, _) = build_upstream_query(Some(query), None);
         assert!(rebuilt.contains("WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc"));
+    }
+
+    /// SR-11: the page's origin is used only when it names the host the
+    /// request came to; a link carrying another host gets the request's own.
+    #[test]
+    fn app_ws_origin_is_used_only_for_the_requests_own_host() {
+        let headers = |pairs: &[(&'static str, &str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, value.parse().unwrap());
+            }
+            map
+        };
+        let behind_caddy = headers(&[
+            ("host", "127.0.0.1:3000"),
+            ("x-forwarded-host", "files.example.com"),
+            ("x-forwarded-proto", "http"),
+        ]);
+        // An outer TLS proxy: the browser is on https, the forwarded proto says http.
+        assert_eq!(
+            public_socket_origin(Some("wss://files.example.com".to_string()), &behind_caddy),
+            "wss://files.example.com"
+        );
+        assert_eq!(
+            public_socket_origin(Some("wss://FILES.example.com:443".to_string()), &behind_caddy),
+            "wss://FILES.example.com:443"
+        );
+        // Another host is not taken; the request's own is.
+        for foreign in ["wss://attacker.example", "wss://files.example.com.attacker.example", "ws://files.example.com:8080"] {
+            assert_eq!(
+                public_socket_origin(Some(foreign.to_string()), &behind_caddy),
+                "ws://files.example.com",
+                "{foreign}"
+            );
+        }
+        // Without X-Forwarded-Host, Host is the request's host.
+        let direct = headers(&[("host", "100.89.33.65:28080")]);
+        assert_eq!(
+            public_socket_origin(Some("ws://100.89.33.65:28080".to_string()), &direct),
+            "ws://100.89.33.65:28080"
+        );
+        assert_eq!(
+            public_socket_origin(Some("ws://evil.example:28080".to_string()), &direct),
+            "ws://100.89.33.65:28080"
+        );
+        assert_eq!(public_socket_origin(None, &direct), "ws://100.89.33.65:28080");
     }
 
     #[test]
