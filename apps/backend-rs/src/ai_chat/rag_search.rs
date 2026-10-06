@@ -1061,7 +1061,8 @@ fn embedding_native_model(state: &Arc<ApiState>) -> String {
 }
 
 /// uuid → (current filename, current path) for content the caller may see;
-/// `None` records "gone or ACL-hidden". One search_rag call resolves each
+/// `None` records "gone, ACL-hidden, or indexed from older bytes". One
+/// search_rag call resolves each
 /// uuid once instead of once per hit per variant per sub-query. Bound to a
 /// single uid: never share a cache between users.
 type ProjectionCache = Arc<Mutex<HashMap<String, Option<(String, String)>>>>;
@@ -1239,6 +1240,13 @@ fn resolve_current_projection(
 ) -> Option<(String, String)> {
     let inode = state.metadata.get_inode_by_uuid(file_uuid).ok().flatten()?;
     if !check_visible(state, &inode, uid) {
+        return None;
+    }
+    // Points made from bytes the file no longer has are not answered with:
+    // their text may be what the owner overwrote, and a user given access
+    // after the overwrite was never meant to read it
+    // (security-review-2026-10-06.md SR-76).
+    if !crate::common::metadata::rag_index_is_current(state.metadata.as_ref(), &inode) {
         return None;
     }
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id).ok()?;
@@ -2194,5 +2202,77 @@ mod query_cap_tests {
         let repeated = json!({"queries": ["a", "a", "a", "b"]});
         assert_eq!(rag_queries(&repeated), (vec!["a".to_string(), "b".to_string()], 0));
         assert_eq!(rag_queries(&json!({"query": "one"})), (vec!["one".to_string()], 0));
+    }
+}
+
+#[cfg(test)]
+mod index_freshness_tests {
+    use super::*;
+
+    /// SR-76: a hit whose file was overwritten after it was indexed (or
+    /// whose run of the new bytes failed, or that has no run recorded) is
+    /// not answered with; the same hit is while the index is current.
+    #[test]
+    fn a_hit_from_overwritten_bytes_is_left_out() {
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "plan.txt",
+            crate::common::inode::FileKind::File,
+            1000,
+        );
+        inode.file_uuid = Some("u-plan".to_string());
+        inode.size = 5;
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state
+            .metadata
+            .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
+            .unwrap();
+        state.metadata.refresh_visibility(10).unwrap();
+        let mtime_ns = |inode: &crate::common::inode::Inode| {
+            inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
+        };
+        let hit = json!({
+            "score": 0.9,
+            "payload": {
+                "uuid": "u-plan",
+                "filename": "plan.txt",
+                "unit_index": 0,
+                "unit_type": "text_chunk",
+                "source_text": "merger with acme next quarter",
+            },
+        });
+        let search = || {
+            score_dense_hits(
+                &state,
+                1000,
+                vec![hit.clone()],
+                &["merger".to_string()],
+                1.0,
+                1.0,
+                "general",
+                &new_projection_cache(),
+            )
+        };
+
+        assert!(search().is_empty(), "nothing recorded");
+        state
+            .metadata
+            .record_rag_index_state("u-plan", "ok", 5, mtime_ns(&inode))
+            .unwrap();
+        let found = search();
+        assert_eq!(found.len(), 1);
+        assert!(found[0]["source_text"].as_str().unwrap().contains("acme"));
+
+        inode.size = 7;
+        inode.mtime += std::time::Duration::from_secs(5);
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        assert!(search().is_empty(), "overwritten");
+        state
+            .metadata
+            .record_rag_index_state("u-plan", "failed", 7, mtime_ns(&inode))
+            .unwrap();
+        assert!(search().is_empty(), "the new bytes' run failed");
     }
 }

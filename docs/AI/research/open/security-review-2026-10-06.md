@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 10 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 9 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
-| low | 6 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
+| low | 5 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、root が rag-ai の置いた状態のファイルを辿って読む |
 
 ## まず読むもの
 
@@ -176,17 +176,6 @@ severity の見直し: medium→low: 前提がコンテナ内の rag-ai 以外�
 検証: rag-llama-embedding の ExecStart、compose の qdrant の ports、qdrant.rs が毎回 api-key を付けることを確かめた。コンテナで作る非特権の利用者は rag-ai だけで、ssh などを入れるコードは無い。
 
 元の候補: RAG-6
-
-### SR-76 上書きで消した本文が、再索引が成功するまで (AI 処理を切っている間や再索引が失敗し続けると無期限に) 索引に残り、後から権限を得た利用者・公開リンクの受け手に検索と要約で見える
-
-- 攻撃者: 一般ユーザー・共有リンクの受け手。前提: 上書きの後、再索引が済む前 (GPU の待ち行列が長い・AI 処理が無効・新しい本文の索引が失敗) に権限を渡すこと。
-- 場所: `apps/backend-rs/src/workers/rag_event_worker.rs:74`、`apps/backend-rs/src/workers/rag_index_worker/qdrant.rs:376`、`apps/backend-rs/src/ai_chat/rag_search.rs:1213`、`apps/backend-rs/src/ai_chat/rag_search.rs:1257`、`apps/backend-rs/src/api/ai.rs:932`
-
-上書きの後、古い本文のチャンクは再索引が成功するまで Qdrant に残る。replace_points_for_uuid は upsert の成功後にだけ古い点を消し (PA-37 の意図)、AI 処理が無効の間は rag_event_worker が FileCreated/FileModified を捨てる (削除と違って古い点を消さない)。search_rag の resolve_current_projection と要約は今の inode の可視性だけを見て、索引時の指紋 (size/mtime) と今の inode を比べないので、所有者が消した記述が、上書きの後に権限を得た利用者や公開リンクの受け手に検索結果の本文・要約として渡りうる。
-
-検証: search_rag と要約の経路が ai_processing_enabled で止まらないこと、build_source が payload の source_text をそのまま (12000 字まで) 返すこと、失敗が続いて failed になったタスクの後も古い点が消えないことを確かめた。上書きから再索引までの窓 (または AI 処理の無効・索引の失敗) と、その間の権限の付与が要るので low のまま。
-
-元の候補: RAG-9
 
 ### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
 

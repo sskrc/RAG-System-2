@@ -423,6 +423,10 @@ pub async fn proxy_image_upscale_download(
 }
 
 const SUMMARY_EMPTY_MESSAGE: &str = "このファイルの要約はまだありません。";
+/// The summary of a file whose index is of bytes it no longer has
+/// (security-review-2026-10-06.md SR-76).
+const SUMMARY_STALE_MESSAGE: &str =
+    "このファイルは索引の後に書き換えられました。索引し直すまで要約は出しません。";
 const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 6] = [
     "video_frame_caption",
     "image_caption",
@@ -463,7 +467,7 @@ struct QdrantScrollResult {
     next_page_offset: Option<Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct QdrantPoint {
     id: Value,
     #[serde(default)]
@@ -978,8 +982,8 @@ async fn build_index_report(
     units_limit: Option<usize>,
     audience: ReportAudience<'_>,
 ) -> Value {
-    let (mut filename, mut path) = report_projection(state, file_uuid, audience);
-    let mut points = if units_limit.is_none() {
+    let (filename, path) = report_projection(state, file_uuid, audience);
+    let points = if units_limit.is_none() {
         scroll_index_points(state, file_uuid, None, None, None).await
     } else {
         let mut selected = Vec::new();
@@ -1002,9 +1006,40 @@ async fn build_index_report(
             selected
         }
     };
+    index_report_from_points(state, file_uuid, points, filename, path, units_limit, audience)
+}
 
+/// The report of `build_index_report`, from the points it read.
+fn index_report_from_points(
+    state: &Arc<ApiState>,
+    file_uuid: &str,
+    mut points: Vec<QdrantPoint>,
+    mut filename: Option<String>,
+    mut path: Option<String>,
+    units_limit: Option<usize>,
+    audience: ReportAudience<'_>,
+) -> Value {
     if points.is_empty() {
         return build_empty_summary_report(file_uuid, filename, path);
+    }
+    // Points made from bytes the file no longer has stay in the index until a
+    // new run succeeds, which with AI processing off or a run that keeps
+    // failing is never. Their text may be what the owner overwrote: it is not
+    // shown, to the owner or to anyone given access since
+    // (security-review-2026-10-06.md SR-76).
+    let current = state
+        .metadata
+        .get_inode_by_uuid(file_uuid)
+        .ok()
+        .flatten()
+        .is_some_and(|inode| {
+            crate::common::metadata::rag_index_is_current(state.metadata.as_ref(), &inode)
+        });
+    if !current {
+        let mut report = build_empty_summary_report(file_uuid, filename, path);
+        report["summary"] = Value::String(SUMMARY_STALE_MESSAGE.to_string());
+        report["index_stale"] = Value::Bool(true);
+        return report;
     }
     if let ReportAudience::Share { path: shown } = audience {
         for payload in points.iter_mut().filter_map(|point| point.payload.as_mut()) {
@@ -1297,6 +1332,86 @@ pub(crate) async fn transcript_response(
 #[cfg(test)]
 mod report_audience_tests {
     use super::*;
+
+    /// SR-76: the summary shows what the index holds only while the index is
+    /// of the file's current bytes. Not before a run is recorded, not after
+    /// the file is overwritten, and not after the run of the new bytes
+    /// failed.
+    #[test]
+    fn an_overwritten_files_summary_shows_none_of_its_old_text() {
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "notes.txt",
+            crate::common::inode::FileKind::File,
+            1000,
+        );
+        inode.file_uuid = Some("u-76".to_string());
+        inode.size = 5;
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state
+            .metadata
+            .link_child(crate::common::metadata::ROOT_INODE, "notes.txt", 10)
+            .unwrap();
+        let mtime_ns = |inode: &crate::common::inode::Inode| {
+            inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
+        };
+        let point: QdrantPoint = serde_json::from_value(json!({
+            "id": "p1",
+            "payload": {
+                "uuid": "u-76",
+                "unit_index": 0,
+                "unit_type": "text_chunk",
+                "source_text": "the old secret",
+                "summary": "the old summary",
+            },
+        }))
+        .unwrap();
+        let report = || {
+            index_report_from_points(
+                &state,
+                "u-76",
+                vec![point.clone()],
+                Some("notes.txt".to_string()),
+                Some("/notes.txt".to_string()),
+                None,
+                ReportAudience::Owner,
+            )
+        };
+        let hides = |report: Value| {
+            let text = report.to_string();
+            report["index_stale"] == json!(true)
+                && report["units"] == json!([])
+                && !text.contains("the old secret")
+                && !text.contains("the old summary")
+        };
+
+        assert!(hides(report()), "nothing recorded");
+        state
+            .metadata
+            .record_rag_index_state("u-76", "ok", 5, mtime_ns(&inode))
+            .unwrap();
+        let shown = report();
+        assert!(shown.to_string().contains("the old secret"), "{shown}");
+        assert_eq!(shown["index_stale"], Value::Null);
+
+        inode.size = 9;
+        inode.mtime += std::time::Duration::from_secs(5);
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        assert!(hides(report()), "overwritten");
+
+        state
+            .metadata
+            .record_rag_index_state("u-76", "failed", 9, mtime_ns(&inode))
+            .unwrap();
+        assert!(hides(report()), "the new bytes' run failed");
+        state
+            .metadata
+            .record_rag_index_state("u-76", "partial", 9, mtime_ns(&inode))
+            .unwrap();
+        assert!(!hides(report()), "the new bytes' run wrote its points");
+    }
 
     /// security-review-2026-10-06.md SR-72: what the index stored for its
     /// pre-filter (the owner, the ACL's readers) and the creator's absolute

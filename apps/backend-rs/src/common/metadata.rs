@@ -60,6 +60,30 @@ pub struct RagIndexState {
     pub indexed_mtime_ns: i64,
 }
 
+/// Whether the index's points for `inode`'s blob were made from the bytes it
+/// has now: the last run that wrote them (`ok` or `partial`) read this size
+/// and mtime. Anything else (written since, a run that failed, nothing
+/// recorded) and the points may hold text the owner has since overwritten.
+/// The old points stay until a new run succeeds, which with AI processing off
+/// or a run that keeps failing is never, so search and the summary leave them
+/// out (security-review-2026-10-06.md SR-76).
+pub fn rag_index_is_current(metadata: &dyn MetadataStore, inode: &Inode) -> bool {
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return false;
+    };
+    let Ok(Some(state)) = metadata.get_rag_index_state(uuid) else {
+        return false;
+    };
+    let mtime_ns = inode
+        .mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_nanos() as i64)
+        .unwrap_or(0);
+    matches!(state.status.as_str(), "ok" | "partial")
+        && state.indexed_size == inode.size
+        && state.indexed_mtime_ns == mtime_ns
+}
+
 /// The columns of one inode to change, and only those: every column left
 /// `None` keeps whatever the row holds at the moment of the write. Writing a
 /// whole `Inode` read earlier put back, from that stale copy, whatever other
