@@ -2826,9 +2826,7 @@
         },
         "actions": {
             "downloadZip": "Download ZIP",
-            "downloadFile": "Download File",
             "downloadSelected": "Download selected",
-            "viewPreview": "View Preview",
             "upload": "Upload",
             "newFolder": "New Folder",
             "rename": "Rename",
@@ -2845,8 +2843,6 @@
             },
             "directoryContents": "Directory Contents",
             "items": "items",
-            "noPreview": "No Inline Preview",
-            "noPreviewDesc": "Use the download button or click \"View Preview\" on the left",
             "emptyDir": "This directory is empty.",
             "dropToUpload": "Drop files to upload",
             "downloadSelectedFailed": "Failed to download selected items",
@@ -2860,13 +2856,15 @@
             "size": "Size",
             "modified": "Modified"
         },
-        "footer": {
-            "secure": "Encrypted & Secure"
-        },
         "pages": {
             "download": "Download",
             "files": "Files",
             "photos": "Photos"
+        },
+        "download": {
+            "lead": "Download the whole shared folder as one ZIP file.",
+            "note": "Browse its contents on the Files tab.",
+            "noteWithPhotos": "Browse its contents on the Files tab, or as photos on the Photos tab."
         }
     },
     "app": {

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEven
 import { useTranslation } from 'react-i18next';
 import { api, apiClient, buildUploadForm, errorMessage, errorStatus } from '../lib/api';
 import { motion } from 'framer-motion';
-import { Download, File as FileIcon, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
+import { Download, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
@@ -51,6 +51,9 @@ const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | '
     return url;
 };
 
+/** A shared file's preview has no close button (`hideCloseButton`). */
+const keepSharedFileOpen = () => {};
+
 const toSharedInode = (item: SharedItemInfo, path: string, token: string): Inode => {
     const isDir = Boolean(item.is_dir);
     const fileUuid = item.file_uuid?.trim() || null;
@@ -93,9 +96,7 @@ const getUiText = (t: (key: string) => string) => ({
     },
     actions: {
         downloadZip: t('shared.actions.downloadZip'),
-        downloadFile: t('shared.actions.downloadFile'),
         downloadSelected: t('shared.actions.downloadSelected'),
-        viewPreview: t('shared.actions.viewPreview'),
         upload: t('shared.actions.upload'),
         newFolder: t('shared.actions.newFolder'),
         rename: t('shared.actions.rename'),
@@ -107,8 +108,6 @@ const getUiText = (t: (key: string) => string) => ({
         renamePrompt: t('shared.actions.renamePrompt'),
         directoryContents: t('shared.actions.directoryContents'),
         items: t('shared.actions.items'),
-        noPreview: t('shared.actions.noPreview'),
-        noPreviewDesc: t('shared.actions.noPreviewDesc'),
         emptyDir: t('shared.actions.emptyDir'),
         dropToUpload: t('shared.actions.dropToUpload'),
         downloadSelectedFailed: t('shared.actions.downloadSelectedFailed'),
@@ -118,9 +117,6 @@ const getUiText = (t: (key: string) => string) => ({
         name: t('shared.table.name'),
         size: t('shared.table.size'),
         modified: t('shared.table.modified'),
-    },
-    footer: {
-        secure: t('shared.footer.secure'),
     },
     pages: {
         download: t('shared.pages.download'),
@@ -164,6 +160,12 @@ const SharedView: React.FC = () => {
     const [activePage, setActivePage] = useState(0);
     const dragUploadDepthRef = useRef(0);
     const isMobile = useIsMobile(BREAKPOINT.COMPACT);
+    // Built from the share's info, not kept in state: there is nothing that
+    // closes it, so it is shown for as long as the share is a file.
+    const sharedFile = useMemo(
+        () => (info && !info.is_dir && !needsPassword ? toSharedInode(info, '', token) : null),
+        [info, needsPassword, token],
+    );
 
     useEffect(() => {
         document.documentElement.lang = i18n.language || 'en';
@@ -248,9 +250,6 @@ const SharedView: React.FC = () => {
             setCurrentDirectory('', rootUuid);
             if (!data.has_password || data.password_verified) {
                 setNeedsPassword(false);
-                if (!data.is_dir) {
-                    setPreviewFile({ file: toSharedInode(data, '', shareTokenValue) });
-                }
             } else {
                 setNeedsPassword(true);
             }
@@ -306,14 +305,10 @@ const SharedView: React.FC = () => {
         }
     };
 
+    /** The whole shared folder as a ZIP (a single file downloads from its preview's toolbar). */
     const handleDownload = () => {
-        if (info?.is_dir) {
-            const uuid = info.file_uuid?.trim() || currentDirectoryUuid;
-            window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuid)}`);
-        } else {
-            const uuid = info?.file_uuid?.trim() || '';
-            window.location.href = api.public(`shares/${token}/content?uuid=${encodeURIComponent(uuid)}`);
-        }
+        const uuid = info?.file_uuid?.trim() || currentDirectoryUuid;
+        window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuid)}`);
     };
 
     const handleDownloadSelected = async () => {
@@ -823,24 +818,18 @@ const SharedView: React.FC = () => {
             name: part
         }))
     ];
-    const rootFileUuid = info?.file_uuid?.trim() || '';
-    const rootContentUrl = rootFileUuid ? publicShareFileUrl(token, 'content', rootFileUuid) : '';
-    const rootPreviewUrl = rootFileUuid
-        ? (info?.preview_url?.trim() || publicShareFileUrl(token, 'preview', rootFileUuid))
-        : '';
-
-    if (!info?.is_dir && previewFile) {
+    // A shared file is its preview, which cannot be closed and carries the
+    // download button; there is no other page for it to fall back to.
+    if (sharedFile) {
         return (
             <div style={{ height: 'var(--app-viewport-height)', width: '100%', background: 'var(--bg-color)' }}>
                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                     <FullPreviewOverlay
-                        file={previewFile.file}
-                        fileUuid={previewFile.file.file_uuid || undefined}
-                        filename={previewFile.file.name}
-                        onClose={() => setPreviewFile(null)}
+                        file={sharedFile}
+                        fileUuid={sharedFile.file_uuid || undefined}
+                        filename={sharedFile.name}
+                        onClose={keepSharedFileOpen}
                         shareToken={token}
-                        shareSubPath={previewFile.subPath}
-                        shareParentUuid={previewFile.parentUuid}
                         isPersistent={true}
                         hideCloseButton={true}
                     />
@@ -996,9 +985,7 @@ const SharedView: React.FC = () => {
                                     </div>
 
                                     <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-label)', lineHeight: 'var(--leading-loose)', maxWidth: '44rem' }}>
-                                        {info?.is_dir
-                                            ? '共有フォルダ全体をZIPでまとめてダウンロードできます。'
-                                            : 'このファイルをそのままダウンロードできます。'}
+                                        {t('shared.download.lead')}
                                     </p>
 
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
@@ -1032,9 +1019,7 @@ const SharedView: React.FC = () => {
                                     </button>
 
                                     <div className="shared-download-note" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
-                                        {info?.is_dir
-                                            ? '中身はファイルタブで確認できます。写真モードが許可された共有なら、写真タブでも見られます。'
-                                            : 'ダウンロード後はそのまま開けます。'}
+                                        {canUsePhotoMode ? t('shared.download.noteWithPhotos') : t('shared.download.note')}
                                     </div>
                                 </div>
                             </motion.div>
@@ -1301,32 +1286,9 @@ const SharedView: React.FC = () => {
         );
     }
 
-    return (
-        <div className="status-pane status-pane--stacked shared-status">
-            <div style={{ width: '100%', maxWidth: '800px', background: 'var(--surface-color)', borderRadius: 'var(--radius-5)', padding: 'var(--pad-card)', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}>
-                {info?.mime_type?.startsWith('image/') ? (
-                    <img
-                        src={rootPreviewUrl || rootContentUrl}
-                        alt={info.name}
-                        style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 'var(--radius-3)' }}
-                        onError={(event) => {
-                            if (rootContentUrl && event.currentTarget.src !== rootContentUrl) {
-                                event.currentTarget.src = rootContentUrl;
-                            }
-                        }}
-                    />
-                ) : (
-                    <div className="shared-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: 'var(--space-7)' }}>
-                        <FileIcon size={isMobile ? 64 : 80} strokeWidth={1} opacity={0.3} />
-                        <div style={{ textAlign: 'center' }}>
-                            <p style={{ margin: '0 0 var(--space-4) 0', fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-secondary)' }}>{ui.actions.noPreview}</p>
-                            <p style={{ margin: 0, fontSize: 'var(--text-3)' }}>{ui.actions.noPreviewDesc}</p>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
-    );
+    // Every share is a file or a folder, and loading ends with one of them
+    // or with an error.
+    return null;
 };
 
 export default SharedView;

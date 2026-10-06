@@ -2826,9 +2826,7 @@
         },
         "actions": {
             "downloadZip": "ZIPでダウンロード",
-            "downloadFile": "ファイルをダウンロード",
             "downloadSelected": "選択項目をダウンロード",
-            "viewPreview": "プレビューを表示",
             "upload": "アップロード",
             "newFolder": "フォルダ作成",
             "rename": "名前変更",
@@ -2845,8 +2843,6 @@
             },
             "directoryContents": "フォルダの内容",
             "items": "個の項目",
-            "noPreview": "インラインプレビューなし",
-            "noPreviewDesc": "左側の「プレビューを表示」をクリックするか、ダウンロードしてください",
             "emptyDir": "このフォルダは空です",
             "dropToUpload": "ここにドロップしてアップロード",
             "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
@@ -2860,13 +2856,15 @@
             "size": "サイズ",
             "modified": "更新日時"
         },
-        "footer": {
-            "secure": "暗号化済み・安全"
-        },
         "pages": {
             "download": "ダウンロード",
             "files": "ファイル",
             "photos": "写真"
+        },
+        "download": {
+            "lead": "共有フォルダ全体を ZIP にまとめてダウンロードできます。",
+            "note": "中身は「ファイル」タブで見られます。",
+            "noteWithPhotos": "中身は「ファイル」タブで、写真は「写真」タブで見られます。"
         }
     },
     "app": {

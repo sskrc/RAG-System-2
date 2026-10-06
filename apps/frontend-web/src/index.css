@@ -5389,14 +5389,6 @@ input:checked+.slider:before {
   inset: 72px 24px 24px;
 }
 
-.shared-status {
-  padding: var(--space-10);
-}
-
-.shared-empty {
-  padding: var(--space-12) 0;
-}
-
 .upscale-backdrop {
   padding: var(--space-8);
 }
@@ -5589,14 +5581,6 @@ input:checked+.slider:before {
 
   .shared-drop-overlay {
     inset: 64px 12px 12px;
-  }
-
-  .shared-status {
-    padding: var(--space-7) var(--space-5);
-  }
-
-  .shared-empty {
-    padding: var(--space-11) 0;
   }
 
   .upscale-backdrop {
