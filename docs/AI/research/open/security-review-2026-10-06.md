@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 82 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 81 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 3 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 39 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 38 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -998,17 +998,6 @@ build_and_push_payload_archive の tar に --owner=0/--numeric-owner が無く�
 検証: tar の全呼び出しと chown の全箇所 (rag-ai の HOME とデータの 3 ディレクトリだけ) を見た。コンテナに uid 1000 の利用者がいるかはイメージ次第で静的には確かめられないが、持ち主の uid はそれに関係なく残る。
 
 元の候補: INFRA-8
-
-### SR-83 AI サービスの /api/ai/photo/encode-text は、トークンを確かめる前に FastAPI が JSON 本文を全部読んで解析する (uvicorn に本文の上限も無い) ため、AI_WORKER_HOST=0.0.0.0 の直結構成では未認証で巨大な本文を送ってメモリを使い切らせられる
-
-- 攻撃者: 未認証。前提: AI_WORKER_HOST を 0.0.0.0 などにしてサービスのポートを直接ネットワークに出す構成 (ゲートウェイ経由・既定の 127.0.0.1 では、ゲートウェイがトークンを先に見るので届かない)。
-- 場所: `apps/ai-worker/main.py:554`、`apps/ai-worker/main.py:556`、`apps/ai-worker/main.py:565`、`apps/ai-worker/main.py:730`、`async-setup.sh:281`、`rag-deploy.toml.example:58`
-
-post_photo_encode_text は本文を PhotoEncodeTextRequest のモデル引数で受けるので、FastAPI はハンドラ 1 行目の require_internal_token より前に本文全体を読んで JSON と Python のオブジェクトを作る。uvicorn.run に本文の上限は無く、http ミドルウェアは要求を数えるだけ。ほかの口 (ocr・photo/analyze) は Request で受けてトークンを先に確かめる。AI_WORKER_HOST=0.0.0.0 でポートを直接出す旧来の直結構成 (テンプレートに例がある) では、未認証で巨大な本文を送ってプロセスをメモリ不足にできる。
-
-検証: main.py の 4 つの POST の口の受け方、ミドルウェア、uvicorn.run の引数を読んだ。既定は 127.0.0.1 で、ゲートウェイ経由なら Caddy が先にトークンを見る。
-
-元の候補: INFRA-9
 
 ### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
 
