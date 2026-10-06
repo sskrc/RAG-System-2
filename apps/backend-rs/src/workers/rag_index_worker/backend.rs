@@ -74,6 +74,47 @@ fn refuse_if_too_large(length: Option<u64>, free: Option<u64>) -> Result<(), Str
     }
 }
 
+/// A body read whole by [`BackendClient::get_bytes`], or word that it was
+/// past the limit and was not read.
+pub(super) enum Fetched {
+    Body(Vec<u8>, String),
+    TooLarge,
+}
+
+/// Up to `max_bytes` of `response`'s body, its Content-Type, and whether the
+/// body went on past them. A failed status is an error carrying what was read.
+async fn read_capped(
+    path: &str,
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, String, bool), String> {
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        let room = max_bytes - bytes.len();
+        if chunk.len() > room {
+            bytes.extend_from_slice(&chunk[..room]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if !status.is_success() {
+        return Err(format!(
+            "GET {path} failed: HTTP {status}: {}",
+            String::from_utf8_lossy(&bytes)
+        ));
+    }
+    Ok((bytes, content_type, truncated))
+}
+
 impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
@@ -138,35 +179,28 @@ impl BackendClient {
         Ok(Some(body))
     }
 
+    /// GET `path` whole, or [`Fetched::TooLarge`] for a body past
+    /// `max_bytes`: by its Content-Length before any of it is read, or as it
+    /// streams. A document or an image was read into memory whatever its
+    /// size (security-review-2026-10-06.md SR-30).
     pub(super) async fn get_bytes(
         &self,
         path: &str,
         timeout: Duration,
-    ) -> Result<Option<(Vec<u8>, String)>, String> {
-        let response = self
-            .request(reqwest::Method::GET, path)
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
+        max_bytes: usize,
+    ) -> Result<Option<Fetched>, String> {
+        let Some(response) = self.get_response(path, timeout).await? else {
             return Ok(None);
+        };
+        if response.status().is_success()
+            && response.content_length().is_some_and(|length| length > max_bytes as u64)
+        {
+            return Ok(Some(Fetched::TooLarge));
         }
-        let status = response.status();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-        if !status.is_success() {
-            return Err(format!(
-                "GET {path} failed: HTTP {status}: {}",
-                String::from_utf8_lossy(&bytes)
-            ));
-        }
-        Ok(Some((bytes.to_vec(), content_type)))
+        Ok(Some(match read_capped(path, response, max_bytes).await? {
+            (_, _, true) => Fetched::TooLarge,
+            (bytes, content_type, false) => Fetched::Body(bytes, content_type),
+        }))
     }
 
     /// Like [`Self::get_bytes`], but stops reading after `max_bytes`. The
@@ -178,7 +212,15 @@ impl BackendClient {
         timeout: Duration,
         max_bytes: usize,
     ) -> Result<Option<(Vec<u8>, String, bool)>, String> {
-        let mut response = self
+        let Some(response) = self.get_response(path, timeout).await? else {
+            return Ok(None);
+        };
+        read_capped(path, response, max_bytes).await.map(Some)
+    }
+
+    /// The response to GET `path`; `None` for a 404.
+    async fn get_response(&self, path: &str, timeout: Duration) -> Result<Option<reqwest::Response>, String> {
+        let response = self
             .request(reqwest::Method::GET, path)
             .timeout(timeout)
             .send()
@@ -187,31 +229,7 @@ impl BackendClient {
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        let status = response.status();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        let mut bytes = Vec::new();
-        let mut truncated = false;
-        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
-            let room = max_bytes - bytes.len();
-            if chunk.len() > room {
-                bytes.extend_from_slice(&chunk[..room]);
-                truncated = true;
-                break;
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        if !status.is_success() {
-            return Err(format!(
-                "GET {path} failed: HTTP {status}: {}",
-                String::from_utf8_lossy(&bytes)
-            ));
-        }
-        Ok(Some((bytes, content_type, truncated)))
+        Ok(Some(response))
     }
 
     /// Download `path` to a scratch file in the index worker's working
@@ -857,6 +875,34 @@ mod tests {
             .unwrap();
         assert_eq!(bytes.len(), 10);
         assert!(!truncated);
+    }
+
+    /// security-review-2026-10-06.md SR-30: a whole-body read refuses a body
+    /// past its limit, by Content-Length or (streamed without one) as it
+    /// arrives, instead of holding it all.
+    #[tokio::test]
+    async fn a_whole_body_past_the_limit_is_not_read() {
+        let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            let size = if uri.path().contains("big") { 100_000 } else { 10 };
+            if uri.path().ends_with("streamed") {
+                let chunks = vec![Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![b'a'; size]))];
+                axum::body::Body::from_stream(futures::stream::iter(chunks))
+            } else {
+                axum::body::Body::from(vec![b'a'; size])
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let backend = BackendClient::new(format!("http://{addr}"), None).unwrap();
+        for path in ["files/big", "files/big-streamed"] {
+            let fetched = backend.get_bytes(path, Duration::from_secs(5), 4096).await.unwrap();
+            assert!(matches!(fetched, Some(Fetched::TooLarge)), "{path}");
+        }
+        for path in ["files/small", "files/small-streamed"] {
+            let fetched = backend.get_bytes(path, Duration::from_secs(5), 4096).await.unwrap();
+            assert!(matches!(fetched, Some(Fetched::Body(ref bytes, _)) if bytes.len() == 10), "{path}");
+        }
     }
 
     #[test]

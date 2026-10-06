@@ -96,17 +96,47 @@ pub(super) fn prepare_indexable_image_bytes(bytes: &[u8], max_pixels: u64) -> Re
     Ok(cursor.into_inner())
 }
 
+/// The most of a document's original the index reads; a larger one is
+/// indexed by its name (security-review-2026-10-06.md SR-30).
+pub(super) const MAX_DOCUMENT_FETCH_BYTES: usize = 256 * 1024 * 1024;
+/// The most of an image's original the index reads; past it the backend's
+/// thumbnail stands in.
+pub(super) const MAX_IMAGE_FETCH_BYTES: usize = 256 * 1024 * 1024;
+/// A thumbnail is the backend's own small WebP; this only bounds a broken one.
+const MAX_THUMBNAIL_FETCH_BYTES: usize = 16 * 1024 * 1024;
+
+/// The original image, or `None` when it is past [`MAX_IMAGE_FETCH_BYTES`].
 pub(super) async fn fetch_index_image_bytes(
     backend: &BackendClient,
     file_uuid: &str,
-) -> Result<(Vec<u8>, String), String> {
+) -> Result<Option<(Vec<u8>, String)>, String> {
     match backend
-        .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180))
+        .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180), MAX_IMAGE_FETCH_BYTES)
         .await
     {
-        Ok(Some((bytes, content_type))) => Ok((bytes, content_type)),
+        Ok(Some(Fetched::Body(bytes, content_type))) => Ok(Some((bytes, content_type))),
+        Ok(Some(Fetched::TooLarge)) => Ok(None),
         Ok(None) => Err("failed to fetch image bytes".to_string()),
         Err(error) => Err(error),
+    }
+}
+
+/// The backend's thumbnail of the file.
+async fn fetch_index_thumbnail(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Result<Option<(Vec<u8>, String)>, String> {
+    match backend
+        .get_bytes(
+            &format!("files/{file_uuid}/thumbnail"),
+            Duration::from_secs(180),
+            MAX_THUMBNAIL_FETCH_BYTES,
+        )
+        .await?
+    {
+        Some(Fetched::Body(bytes, content_type)) => Ok(Some((bytes, content_type))),
+        Some(Fetched::TooLarge) => Err("the thumbnail is too large".to_string()),
+        None => Ok(None),
     }
 }
 
@@ -472,8 +502,23 @@ pub(super) async fn fetch_image_payload(
     file_uuid: &str,
     max_pixels: u64,
 ) -> Result<ImagePayload, ()> {
-    let Ok((image_bytes, content_type)) = fetch_index_image_bytes(backend, file_uuid).await else {
-        return Err(());
+    let (image_bytes, content_type) = match fetch_index_image_bytes(backend, file_uuid).await {
+        Ok(Some(original)) => original,
+        // Too large to read whole: the thumbnail is the picture to describe.
+        Ok(None) => {
+            let Ok(Some((bytes, content_type))) = fetch_index_thumbnail(backend, file_uuid).await else {
+                return Err(());
+            };
+            let mime = if content_type.trim().is_empty() { "image/png".to_string() } else { content_type };
+            return Ok(ImagePayload {
+                bytes,
+                mime,
+                warning: Some(format!(
+                    "the original is larger than {MAX_IMAGE_FETCH_BYTES} bytes; using backend thumbnail"
+                )),
+            });
+        }
+        Err(_) => return Err(()),
     };
 
     // Filled by whichever preparation succeeds; empty means "send the
@@ -494,13 +539,7 @@ pub(super) async fn fetch_image_payload(
         Err(_) => {
             prepared_bytes_warning =
                 Some("image preprocessing failed; trying backend thumbnail".to_string());
-            match backend
-                .get_bytes(
-                    &format!("files/{file_uuid}/thumbnail"),
-                    Duration::from_secs(180),
-                )
-                .await
-            {
+            match fetch_index_thumbnail(backend, file_uuid).await {
                 Ok(Some((thumb_bytes, thumb_content_type))) => {
                     indexable_bytes = thumb_bytes;
                     prepared_bytes_warning =

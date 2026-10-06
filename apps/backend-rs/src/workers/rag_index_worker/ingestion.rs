@@ -878,11 +878,28 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
         )
         .await;
         match backend
-            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180))
+            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180), MAX_DOCUMENT_FETCH_BYTES)
             .await
         {
-            Ok(Some((bytes, _content_type))) => {
+            Ok(Some(Fetched::Body(bytes, _content_type))) => {
                 build_document_units(filename, Some(path), &bytes, config)
+            }
+            // Indexed by its name only, as a document nothing could be read
+            // from is.
+            Ok(Some(Fetched::TooLarge)) => {
+                log_index_event(
+                    backend,
+                    "DOCUMENT",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    0,
+                    Some(&format!("larger than {MAX_DOCUMENT_FETCH_BYTES} bytes; indexed by name only")),
+                )
+                .await;
+                vec![build_path_only_unit(filename, Some(path), "file")]
             }
             Ok(None) => {
                 log_index_event(

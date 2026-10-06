@@ -135,6 +135,14 @@ fn xlsx_sheet_pattern() -> &'static Regex {
     })
 }
 
+/// The most of one part (`word/document.xml`, a slide, a sheet) and of all
+/// parts together that the extraction decompresses. zip's decoders do not
+/// stop at the size an entry declares, so a small document could unpack to
+/// tens of GB into memory (security-review-2026-10-06.md SR-30). A part past
+/// its limit is skipped with a warning; the index keeps 4 MiB of text anyway.
+pub(super) const ZIP_XML_PART_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const ZIP_XML_TOTAL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
 pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
     use std::io::Cursor;
     let mut warnings = Vec::new();
@@ -170,11 +178,24 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
     }
 
     let mut chunks = Vec::new();
+    let mut budget = ZIP_XML_TOTAL_MAX_BYTES;
     for name in names.into_iter().take(160) {
+        if budget == 0 {
+            warnings.push(format!("stopped at {name}: the parts read reached {ZIP_XML_TOTAL_MAX_BYTES} bytes"));
+            break;
+        }
         match archive.by_name(&name) {
-            Ok(mut entry) => {
+            Ok(entry) => {
+                // Counted as decompressed, one byte past the limit to tell
+                // "exactly at" from "over".
+                let limit = ZIP_XML_PART_MAX_BYTES.min(budget);
                 let mut data = Vec::new();
-                if std::io::copy(&mut entry, &mut data).is_ok() {
+                if std::io::Read::read_to_end(&mut std::io::Read::take(entry, limit + 1), &mut data).is_ok() {
+                    budget = budget.saturating_sub(data.len() as u64);
+                    if data.len() as u64 > limit {
+                        warnings.push(format!("skipped {name}: larger than {limit} bytes"));
+                        continue;
+                    }
                     let text = extract_xml_text(&data);
                     if !text.trim().is_empty() {
                         chunks.push(text);
@@ -463,6 +484,58 @@ mod tests {
         assert!(xlsx_sheet_pattern().is_match("xl/worksheets/sheet3.xml"));
         assert!(!xlsx_sheet_pattern().is_match("xl/worksheets/_rels/sheet1.xml.rels"));
         assert!(!xlsx_sheet_pattern().is_match("xl/sharedStrings.xml"));
+    }
+
+    /// A ZIP whose parts are `(name, xml)`, deflated.
+    fn ooxml(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, xml) in parts {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(xml).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// `<a>`, `size` bytes of spaces (a few KB deflated), and the text.
+    fn padded_xml(size: usize, text: &str) -> Vec<u8> {
+        let mut xml = b"<a>".to_vec();
+        xml.resize(size, b' ');
+        xml.extend(format!("{text}</a>").as_bytes());
+        xml
+    }
+
+    /// security-review-2026-10-06.md SR-30: a part past its limit is
+    /// skipped, not unpacked into memory; the other parts are still read.
+    #[test]
+    fn a_part_past_its_limit_is_skipped() {
+        let big = padded_xml(ZIP_XML_PART_MAX_BYTES as usize + 1, "never");
+        let docx = ooxml(&[("word/document.xml", &big), ("word/header1.xml", b"<h>kept</h>")]);
+        let result = extract_zip_xml_text(&docx, "docx");
+        assert_eq!(result.text, "kept");
+        assert!(result.warnings.iter().any(|warning| warning.contains("skipped word/document.xml")), "{:?}", result.warnings);
+    }
+
+    /// The parts together stop at their own limit: two parts just under the
+    /// per-part limit leave too little for a third.
+    #[test]
+    fn the_parts_stop_at_their_total() {
+        let part = padded_xml(ZIP_XML_PART_MAX_BYTES as usize - 1024, "slide");
+        let pptx = ooxml(&[
+            ("ppt/slides/slide1.xml", &part),
+            ("ppt/slides/slide2.xml", &part),
+            ("ppt/slides/slide3.xml", &part),
+        ]);
+        let result = extract_zip_xml_text(&pptx, "pptx");
+        assert_eq!(result.text, "slide\nslide");
+        let left = ZIP_XML_TOTAL_MAX_BYTES - 2 * part.len() as u64;
+        assert!(
+            result.warnings.iter().any(|warning| warning == &format!("skipped ppt/slides/slide3.xml: larger than {left} bytes")),
+            "{:?}",
+            result.warnings
+        );
     }
 
     #[test]

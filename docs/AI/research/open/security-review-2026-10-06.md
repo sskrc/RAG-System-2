@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 68 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 67 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 33 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 32 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -321,17 +321,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 検証: run_python の docker 引数・出力の読み方・作業ディレクトリの場所、rag-backend.service に PrivateTmp が無いこと、run_code が実行の前に確認待ちを作らないこと、セマフォが無いこと (grep) を確かめた。既定は無効 (code_sandbox_enabled の既定 false) で、有効な構成での認証済みユーザーの DoS なので medium のまま。
 
 元の候補: SANDBOX-2
-
-### SR-30 docx/pptx/xlsx/odt のテキスト抽出が ZIP のエントリを上限なしでメモリに展開する (zip 爆弾で索引の worker が落ちる)
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: RAG の索引が有効。ファイルを置けること (自分のフォルダ、または書き込み可の共有)
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/documents.rs:138`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:174`、`apps/backend-rs/src/workers/rag_index_worker/ingestion.rs:881`、`apps/backend-rs/src/workers/rag_index_worker/units.rs:103`、`apps/backend-rs/src/workers/rag_index_worker/backend.rs:141`、`apps/backend-rs/Cargo.toml:63`、`async-setup.sh:3792`
-
-索引ワーカーの extract_zip_xml_text (docx/pptx/xlsx/odt/ods/odp) は、選んだエントリ (最大 160 個) を `std::io::copy(&mut entry, &mut Vec)` で上限なしに展開し、さらに roxmltree で木を作る。zip 8.6.0 の Deflated/Bzip2/Zstd/Xz の解凍器は宣言された展開後サイズで出力を切らず (compression.rs の Decompressor::new)、Cargo.toml は bzip2/zstd/xz/lzma を有効にしているので、小さな文書 1 個で数十 GB を展開させられる。加えて、文書と画像の原本は get_bytes (サイズ上限なし、180 秒のタイムアウトのみ) で丸ごとメモリに読まれ、文書・画像の索引の前にサイズの足切りも無い (上限はテキストの MAX_TEXT_INDEX_BYTES だけ)。rag-index-worker.service に MemoryMax は無く、ホストのメモリ不足でバックエンドなどほかのプロセスも巻き込みうる (RAG-4 の指摘を含む)。
-
-検証: zip crate の make_reader/Decompressor が Deflated・Bzip2・Zstd・Xz で uncompressed_size を見ないこと (LZMA と legacy だけが使う)、ingestion/units/mod の各経路に inode のサイズでの足切りが無いこと、ユニットに MemoryMax が無いことを確かめた。索引ワーカーは root ではなく AI ユーザーで動き、認証済みの利用者 (または書き込み可の公開共有の受け手) による DoS なので medium のまま。
-
-元の候補: MEDIA-4, RAG-4
 
 ### SR-31 サムネイルと顔の切り抜きが、普通の画像の拡張子のファイルをサイズを見ずに丸ごとバックエンドのメモリへ読む
 
