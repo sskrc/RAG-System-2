@@ -415,7 +415,7 @@ pub(super) async fn run_chat_request(
                         ctx.raw_outputs = json!({
                             "architecture": "rust_tool_loop",
                             "tool_mode": ctx.mode,
-                            "mcp": mcp_host_status().await,
+                            "mcp": mcp_host_status(false).await,
                             "transcript": ctx.transcript,
                             "final_answer": final_reply,
                             "workflow_state": {
@@ -545,7 +545,7 @@ pub(super) async fn run_chat_request(
     ctx.raw_outputs = json!({
         "architecture": "rust_tool_loop",
         "tool_mode": ctx.mode,
-        "mcp": mcp_host_status().await,
+        "mcp": mcp_host_status(false).await,
         "transcript": ctx.transcript,
         "final_answer": final_reply,
         "final_thinking": final_thinking,
@@ -1438,8 +1438,9 @@ pub async fn stop(
     }
 }
 
-pub async fn status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    (StatusCode::OK, Json(status_payload(&state).await))
+pub async fn status(headers: HeaderMap, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let admin = state.is_admin_uid(extract_uid(&headers));
+    (StatusCode::OK, Json(status_payload(&state, admin).await))
 }
 
 pub async fn execute_operation(

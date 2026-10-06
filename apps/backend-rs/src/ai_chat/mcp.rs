@@ -2,12 +2,18 @@ use super::*;
 use crate::common::env::{env_optional_f64, env_optional_string, env_string};
 use sha1::{Digest, Sha1};
 
-pub(super) async fn mcp_host_status() -> Value {
-    let mut status = mcp_host().status().await;
+/// The MCP host's state for `/ai/status` and the chat's metadata
+/// (security-review-2026-10-06.md SR-24). Everyone gets the server names, the
+/// counts and the errors, with the URLs in them taken out. The servers'
+/// definitions (command, args, env, url, headers), where an admin may have
+/// put a connection string or a key under any name, go to an admin only:
+/// hiding values by their key's name left `args` and URLs in plain view.
+pub(super) async fn mcp_host_status(admin: bool) -> Value {
+    let mut status = mcp_host().status(admin).await;
     if let Some(obj) = status.as_object_mut() {
         let mut builtin_tools = Vec::new();
         if searxng_mcp_enabled() {
-            builtin_tools.push(searxng_status());
+            builtin_tools.push(searxng_status(admin));
             if let Some(count) = obj.get("tool_count").and_then(Value::as_u64) {
                 obj.insert("tool_count".to_string(), Value::Number((count + 1).into()));
             }
@@ -610,6 +616,56 @@ fn is_secret_key(key: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
+/// `McpHost::status` over a snapshot: the public part, and for an admin the
+/// definitions and capabilities as well (security-review-2026-10-06.md SR-24).
+fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin: bool) -> Value {
+    let mut servers = config.keys().cloned().collect::<Vec<_>>();
+    servers.sort();
+    let errors = guard
+        .errors
+        .iter()
+        .map(|error| {
+            if admin {
+                return error.clone();
+            }
+            json!({
+                "server": error.get("server").cloned().unwrap_or(Value::Null),
+                "error": without_urls(error.get("error").and_then(Value::as_str).unwrap_or("")),
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut status = json!({
+        "enabled": env_flag_enabled("AI_MCP_ENABLED", true),
+        "configured": !config.is_empty(),
+        "servers": servers,
+        "tool_count": guard.tools.len(),
+        "resource_count": guard.resources.values().map(|v| v.len()).sum::<usize>(),
+        "resource_template_count": guard.resource_templates.values().map(|v| v.len()).sum::<usize>(),
+        "prompt_count": guard.prompts.values().map(|v| v.len()).sum::<usize>(),
+        "root_count": root_count(),
+        "errors": errors,
+    });
+    if admin {
+        if let Some(obj) = status.as_object_mut() {
+            obj.insert(
+                "capabilities".to_string(),
+                redacted_config(json!(guard.capabilities.clone())),
+            );
+            obj.insert("config".to_string(), redacted_config(json!(config.clone())));
+        }
+    }
+    status
+}
+
+/// An error message with every URL in it replaced: a connection error names
+/// the server's URL, credentials and query included.
+fn without_urls(text: &str) -> String {
+    static URL: OnceLock<regex::Regex> = OnceLock::new();
+    URL.get_or_init(|| regex::Regex::new(r#"[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>()\[\]]+"#).expect("url pattern"))
+        .replace_all(text, "<url>")
+        .into_owned()
+}
+
 #[derive(Clone, Default)]
 struct McpHostState {
     cache_signature: String,
@@ -667,7 +723,7 @@ impl McpHost {
         extract_servers(&raw)
     }
 
-    pub(super) async fn status(&self) -> Value {
+    pub(super) async fn status(&self, admin: bool) -> Value {
         // Never discover inline: a sweep starts every configured server and
         // lists its tools sequentially, each with a 20s timeout, so a status
         // poll would take `20s x servers` whenever one is unreachable. Report
@@ -679,19 +735,7 @@ impl McpHost {
             Self::spawn_refresh();
         }
         let guard = self.state.lock().await;
-        json!({
-            "enabled": env_flag_enabled("AI_MCP_ENABLED", true),
-            "configured": !config.is_empty(),
-            "servers": config.keys().cloned().collect::<Vec<_>>(),
-            "tool_count": guard.tools.len(),
-            "resource_count": guard.resources.values().map(|v| v.len()).sum::<usize>(),
-            "resource_template_count": guard.resource_templates.values().map(|v| v.len()).sum::<usize>(),
-            "prompt_count": guard.prompts.values().map(|v| v.len()).sum::<usize>(),
-            "root_count": root_count(),
-            "capabilities": redacted_config(json!(guard.capabilities.clone())),
-            "errors": guard.errors.clone(),
-            "config": redacted_config(json!(config.clone())),
-        })
+        status_value(&config, &guard, admin)
     }
 
     pub(super) async fn tool_definitions(&self) -> Vec<Value> {
@@ -1341,4 +1385,65 @@ pub(super) fn prompt_tools(server_name: &str, require_approval: bool) -> Vec<Val
 
 pub(super) fn mcp_host() -> Arc<McpHost> {
     McpHost::instance()
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    /// A definition with credentials where the key-name redaction did not
+    /// look: in `args`, in the URL, under an env name with no secret word.
+    fn configured() -> (HashMap<String, Value>, McpHostState) {
+        let config = extract_servers(&json!({"mcpServers": {
+            "db": {
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-postgres", "postgresql://app:hunter2@db.internal/prod"],
+                "env": {"DATABASE_URL": "postgresql://app:hunter2@db.internal/prod", "OPENAI_KEY": "sk-live-123"},
+            },
+            "web": {"url": "https://user:pw@mcp.example.com/sse?key=abc", "headers": {"X-Api-Key": "k"}},
+        }}));
+        let state = McpHostState {
+            errors: vec![json!({
+                "server": "web",
+                "error": "error sending request for url (https://user:pw@mcp.example.com/sse?key=abc): connection refused",
+            })],
+            ..Default::default()
+        };
+        (config, state)
+    }
+
+    /// security-review-2026-10-06.md SR-24: a user who is not an admin gets
+    /// the names, the counts and the errors, and nothing of the definitions.
+    #[test]
+    fn a_user_sees_names_counts_and_errors_only() {
+        let (config, state) = configured();
+        let public = status_value(&config, &state, false);
+        let text = public.to_string();
+        for secret in ["hunter2", "sk-live-123", "user:pw", "key=abc", "server-postgres", "npx", "DATABASE_URL"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+        assert!(public.get("config").is_none());
+        assert!(public.get("capabilities").is_none());
+        assert_eq!(public["servers"], json!(["db", "web"]));
+        assert_eq!(public["configured"], json!(true));
+        assert_eq!(public["errors"][0]["server"], "web");
+        let error = public["errors"][0]["error"].as_str().unwrap();
+        assert!(error.contains("<url>") && error.contains("connection refused"), "{error}");
+    }
+
+    #[test]
+    fn an_admin_still_sees_the_definitions() {
+        let (config, state) = configured();
+        let admin = status_value(&config, &state, true);
+        assert_eq!(admin["config"]["db"]["command"], "npx");
+        assert!(admin["errors"][0]["error"].as_str().unwrap().contains("mcp.example.com"));
+        // The key-name redaction still applies for an admin.
+        assert_eq!(admin["config"]["web"]["headers"]["X-Api-Key"], "[REDACTED]");
+    }
+
+    #[test]
+    fn the_builtin_search_keeps_its_url_for_an_admin() {
+        assert!(searxng_status(false).get("url").is_none());
+        assert!(searxng_status(true).get("url").is_some());
+    }
 }

@@ -9,15 +9,20 @@ pub(super) fn searxng_mcp_enabled() -> bool {
     env_flag_enabled("AI_MCP_ENABLED", true) && env_flag_enabled("SEARXNG_MCP_ENABLED", true)
 }
 
-pub(super) fn searxng_status() -> Value {
-    json!({
+/// The built-in web search in the MCP status. Its URL (an internal
+/// address) goes to an admin only (security-review-2026-10-06.md SR-24).
+pub(super) fn searxng_status(admin: bool) -> Value {
+    let mut status = json!({
         "server": SEARXNG_SERVER_NAME,
         "tool": SEARXNG_MCP_TOOL,
         "name": SEARXNG_TOOL_NAME,
         "kind": "builtin_rust_tool",
         "enabled": searxng_mcp_enabled(),
-        "url": searxng_base_url(),
-    })
+    });
+    if admin {
+        status["url"] = Value::String(searxng_base_url());
+    }
+    status
 }
 
 pub(super) fn searxng_tool_definition() -> ToolDef {

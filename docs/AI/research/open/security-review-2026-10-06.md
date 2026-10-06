@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 62 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 61 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 28 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 27 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -240,19 +240,6 @@ search_assets (POST /photos/assets) と search_unified の paged_sql_search (que
 検証: PA-22 の記録 (『両方に写る人物は改名できる』は意図どおり、見えない人物への統合は 404) を読み、自動クラスタで『両方に写る』状態を作れる点・読み取り共有で変更できる点・統合で見えないクラスタごと移る点は記録に無いことを確かめた。find_or_create_face_cluster が利用者を区別しないこと、people_with_visible_assets が見える写真の顔 1 つで真になることも確かめた。
 
 元の候補: PHOTO-4
-
-### SR-24 MCP のサーバー定義 (command / args / url / env) が、キー名だけの伏せ字で一般ユーザー全員に返る (GET /ai/status とチャットの metadata)
-
-- 攻撃者: 一般ユーザー。前提: 管理者が MCP サーバーを設定し、その定義の args / url / パターン外の env 名に資格情報を書いていること。
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:246`、`apps/backend-rs/src/ai_chat/mcp.rs:575`、`apps/backend-rs/src/ai_chat/mcp.rs:593`、`apps/backend-rs/src/ai_chat/mcp.rs:670`、`apps/backend-rs/src/ai_chat/status_payload.rs:541`、`apps/backend-rs/src/ai_chat/runtime.rs:1441`、`apps/backend-rs/src/ai_chat/runtime.rs:548`、`apps/backend-rs/src/ai_chat/runtime.rs:625`、`apps/backend-rs/src/api/mod.rs:890`
-
-McpHost::status は McpServerSpec::to_value (command・args・env・url・headers を全部含む) を redacted_config に通して返し、redacted_config はオブジェクトのキー名が secret/token/password/api_key/authorization などを含むときだけ値を伏せる。args の配列要素、url の userinfo やクエリ、OPENAI_KEY・DATABASE_URL のようにパターンに当たらない env 名の値はそのまま出る。この status は管理者の検査の無い GET /api/v1/internal/ai/status (ハンドラは uid も見ない) の mcp 欄と、毎ターンの SSE の metadata.raw_outputs.mcp の両方で一般ユーザーに返る。OUT-12 の足した事実: headers も to_value に入る (Authorization / X-Api-Key はキー名で伏せられる)。
-
-severity の見直し: low→medium: 漏れるのはメタデータではなく外部サービスの資格情報そのもの (参照実装の postgres の MCP サーバーは接続文字列を args で受け取る) で、認証済みの全ユーザーに渡る。MCP を設定していること自体が珍しい構成なので high にはしない。
-
-検証: api/mod.rs のルート登録と auth_middleware に ai/status の管理者限定が無いこと、runtime.rs の raw_outputs が metadata イベントでそのまま送られること、is_secret_key の語の一覧を確かめた。
-
-元の候補: CHAT-4, OUT-12
 
 ### SR-25 チャットのモデルを置いた AI ノードが乗っ取られると、チャット中の利用者 (管理者なら全ストレージ) のファイルを、読み取り系ツールの呼び出しで承認なしに吸い出せる
 

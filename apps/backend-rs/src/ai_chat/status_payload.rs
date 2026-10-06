@@ -327,7 +327,9 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
     }
 }
 
-pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
+/// `admin`: whether the caller may see the MCP servers' definitions
+/// (security-review-2026-10-06.md SR-24).
+pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value {
     use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
     let config = state.config_store.load().ok().flatten();
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
@@ -540,7 +542,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
                     .map(|selection| selection.display_label()),
             },
         },
-        "mcp": mcp_host_status().await,
+        "mcp": mcp_host_status(admin).await,
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
         "ollama": ollama,
         "openai": openai,
