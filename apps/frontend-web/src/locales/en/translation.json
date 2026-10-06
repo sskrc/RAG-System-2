@@ -1946,6 +1946,7 @@
         },
         "errors": {
             "saveFailed": "Failed to update ACL",
+            "fixedBySettings": "Files and folders on this backend take their owner and ACL from the backend's settings. An administrator can change them under the backend's Access section in the settings.",
             "uidExists": "UID already exists"
         },
         "inheritOwner": "Force folder owner on children",

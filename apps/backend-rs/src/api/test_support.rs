@@ -78,7 +78,7 @@ pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
     (state_over_with_storage(db, metadata, storage), pool)
 }
 
-fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
+pub(crate) fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
     state_over_with_storage(db, metadata, Storage::empty())
 }
 

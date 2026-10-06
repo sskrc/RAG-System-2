@@ -1191,6 +1191,96 @@ mod acl_update_tests {
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
     }
 
+    /// An fs backend shared through its settings (SR-17): owned by 20001,
+    /// readable by `*`, holding `a.txt`.
+    fn fixed_access_backend() -> (Arc<crate::storage::local_fs_backend::LocalFSBackend>, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("rag-acl-fixed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+        let backend = crate::storage::local_fs_backend::LocalFSBackend::new(
+            root.clone(),
+            crate::storage::backend_access::BackendAccess {
+                owner_uid: 20_001,
+                owner_gid: 20_001,
+                acl: Acl {
+                    entries: [("*".to_string(), vec![Permission::Read])].into(),
+                    ..Acl::default()
+                },
+            },
+        );
+        (Arc::new(backend), root)
+    }
+
+    /// The ACL editor on an entry of a backend whose settings fix the owner
+    /// and ACL: 409 with a code the screen turns into the reason, not 500.
+    #[tokio::test]
+    async fn an_acl_the_backends_settings_fix_is_refused_with_the_reason() {
+        let (backend, root) = fixed_access_backend();
+        let ino = backend.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
+        let state = crate::api::test_support::state_over(
+            Arc::new(Database::open_temp().unwrap()),
+            backend.clone(),
+        );
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "20001".parse().unwrap());
+        let request: UpdateAclRequest = serde_json::from_value(serde_json::json!({
+            "entries": {"20002": ["Read"]},
+            "inherit": true,
+        }))
+        .unwrap();
+        let response = update_acl(headers, axum::extract::State(state), axum::extract::Path(ino), Json(request))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"], "backend_access_fixed");
+        assert!(body["detail"].as_str().unwrap().contains("settings"), "{body}");
+        assert_eq!(backend.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1, "unchanged");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Below the target, such a backend is skipped with what is under it,
+    /// and the update goes on; the target itself stops it.
+    #[test]
+    fn a_recursive_acl_update_skips_a_backend_whose_settings_fix_it() {
+        let (backend, root) = fixed_access_backend();
+        let ino = backend.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
+        let acl = Acl {
+            entries: [("1001".to_string(), vec![Permission::Read])].into(),
+            ..Acl::default()
+        };
+        assert!(matches!(
+            apply_acl_update(backend.as_ref(), ino, &acl, OwnerChange::default(), false, &|_| true, &|_| true),
+            Err(AclUpdateFailure::FixedBySettings)
+        ));
+        let outcome =
+            apply_acl_update(backend.as_ref(), ROOT_INODE, &acl, OwnerChange::default(), true, &|_| true, &|_| true);
+        assert!(matches!(outcome, Err(AclUpdateFailure::FixedBySettings)), "the target is on it too");
+
+        // Mounted below a folder of the routing layer, beside an object
+        // backend: an update of that folder goes on past the mount, which is
+        // skipped with everything below it, instead of stopping half done.
+        let sqlite = Arc::new(SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap());
+        let object: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
+            crate::storage::object_storage_backend::ObjectStorageBackend::new(
+                sqlite,
+                crate::storage::Storage::empty(),
+            ),
+        );
+        let routed = crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![
+            ("/".to_string(), object),
+            ("/mnt/fs".to_string(), backend.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
+        ]);
+        let folder = routed.lookup(ROOT_INODE, "mnt").unwrap().unwrap();
+        let outcome =
+            apply_acl_update(&routed, folder, &acl, OwnerChange::default(), true, &|_| true, &|_| true)
+                .unwrap();
+        assert_eq!(outcome.skipped, 1, "the mount, once");
+        assert_eq!(backend.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1, "unchanged");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The JSON and SSE children handlers share one resolve now
     /// (remaining.md W-17), and the JSON one pages. Paging has to happen
     /// *after* the visibility filter: slicing the raw children first would
@@ -3107,10 +3197,28 @@ struct OwnerChange {
     below: bool,
 }
 
+/// Why an ACL update stopped.
+#[derive(Debug)]
+enum AclUpdateFailure {
+    /// The target is on a backend (fs, gdrive) whose settings fix the owner
+    /// and ACL of every entry: a refusal to explain, not a failure
+    /// (security-review-2026-10-06.md SR-17).
+    FixedBySettings,
+    Failed(String),
+}
+
+impl From<String> for AclUpdateFailure {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
 /// Sets `acl` on `root_ino` (already authorized) and, with `recursive`, on
 /// everything below that `may_change_acl` allows; the rest is counted as
 /// skipped, as `setfacl -R` does (PA-6). The owner goes on the target, and
 /// below it only with `owner.below` and where `may_change_owner` allows.
+/// A folder below on a backend whose settings fix the ACL (a mount) is
+/// skipped with what is under it, which carries the same settings.
 fn apply_acl_update(
     metadata: &dyn crate::common::metadata::MetadataStore,
     root_ino: u64,
@@ -3119,7 +3227,7 @@ fn apply_acl_update(
     recursive: bool,
     may_change_acl: &dyn Fn(&crate::common::inode::Inode) -> bool,
     may_change_owner: &dyn Fn(&crate::common::inode::Inode) -> bool,
-) -> Result<AclUpdateOutcome, String> {
+) -> Result<AclUpdateOutcome, AclUpdateFailure> {
     let mut outcome = AclUpdateOutcome::default();
     let mut stack = vec![root_ino];
     let mut visited = std::collections::HashSet::new();
@@ -3174,9 +3282,16 @@ fn apply_acl_update(
 
         // The ACL and owner columns alone: the rest of this copy was read
         // before, and a write in between would have been undone (PA-86).
-        metadata
-            .update_inode(inode.id, &update)
-            .map_err(|e| e.to_string())?;
+        if let Err(error) = metadata.update_inode(inode.id, &update) {
+            if crate::storage::backend_access::AccessFixedBySettings::is(error.as_ref()) {
+                if is_target {
+                    return Err(AclUpdateFailure::FixedBySettings);
+                }
+                outcome.skipped += 1;
+                continue;
+            }
+            return Err(AclUpdateFailure::Failed(error.to_string()));
+        }
         outcome.modified.push((inode.id, parent_ino));
 
         if parent_ino != 0 && new_direct_users != old_direct_users {
@@ -3284,7 +3399,18 @@ pub async fn update_acl(
         &may_change_owner,
     ) {
         Ok(outcome) => outcome,
-        Err(e) => {
+        // The settings decide; a 500 said only that something broke.
+        Err(AclUpdateFailure::FixedBySettings) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": "backend_access_fixed",
+                    "detail": crate::storage::backend_access::AccessFixedBySettings.to_string(),
+                })),
+            )
+                .into_response();
+        }
+        Err(AclUpdateFailure::Failed(e)) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to update ACL: {}", e),

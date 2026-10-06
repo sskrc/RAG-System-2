@@ -72,16 +72,35 @@ impl BackendAccess {
     /// the settings fix. The change used to be dropped and reported as done,
     /// so an `update_acl` that took someone off a folder answered 200 and
     /// left them on it (SR-17).
-    pub fn refusal(&self, update: &InodeUpdate) -> Option<String> {
+    pub fn refusal(&self, update: &InodeUpdate) -> Option<AccessFixedBySettings> {
         let owner_changes = update.owner_uid.is_some_and(|uid| uid != self.owner_uid)
             || update.owner_gid.is_some_and(|gid| gid != self.owner_gid);
         let acl_changes = update
             .acl
             .as_ref()
             .is_some_and(|acl| acl.entries != self.acl.entries);
-        (owner_changes || acl_changes).then(|| {
-            "this backend's owner and ACL come from its settings (owner_uid, owner_gid, acl)".to_string()
-        })
+        (owner_changes || acl_changes).then_some(AccessFixedBySettings)
+    }
+}
+
+/// The error an owner or ACL change on such a backend fails with
+/// ([`BackendAccess::refusal`]). A type of its own so the Web API can tell it
+/// from a failure and say why (409) rather than answer 500.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessFixedBySettings;
+
+impl std::fmt::Display for AccessFixedBySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this backend's owner and ACL come from its settings (owner_uid, owner_gid, acl)")
+    }
+}
+
+impl std::error::Error for AccessFixedBySettings {}
+
+impl AccessFixedBySettings {
+    /// Whether `error` (as a `MetadataStore` returns it) is this refusal.
+    pub fn is(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+        error.downcast_ref::<Self>().is_some()
     }
 }
 
@@ -129,5 +148,14 @@ mod tests {
         // everything else pass.
         assert!(!refused(InodeUpdate { owner_uid: Some(10_001), acl: Some(access.acl.clone()), ..Default::default() }));
         assert!(!refused(InodeUpdate { mode: Some(0o600), size: Some(3), ..Default::default() }));
+
+        // Boxed the way a backend returns it, it is still recognised.
+        let boxed: BoxError = access
+            .refusal(&InodeUpdate { acl: Some(Acl::default()), ..Default::default() })
+            .unwrap()
+            .into();
+        assert!(AccessFixedBySettings::is(boxed.as_ref()));
+        let other: BoxError = "disk full".into();
+        assert!(!AccessFixedBySettings::is(other.as_ref()));
     }
 }
