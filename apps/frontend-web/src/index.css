@@ -1073,6 +1073,25 @@ input[type='range']:focus-visible::-moz-range-thumb {
   grid-template-columns: minmax(0, var(--text-editor-source-size, 50%)) 8px minmax(0, 1fr);
 }
 
+/* A peer's name over their caret in the shared editor: text in a Monaco
+   content widget (collabCursors.ts), never a CSS `content` string. It floats
+   on the text being edited, on whatever ground Monaco's own theme paints, so
+   it takes the on-media family: a dark plate with light ink that stays
+   readable whichever way that ground goes. The edge is the peer's colour, set
+   on the node. */
+.collab-name-tag {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: var(--on-media-plate-strong);
+  color: var(--on-media-text);
+  font-size: var(--text-2);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+}
+
 /* In preview mode the editor pane stays mounted (so the collaborative
    session, undo history and cursor survive) but is taken out of the grid
    flow and hidden underneath the preview. */

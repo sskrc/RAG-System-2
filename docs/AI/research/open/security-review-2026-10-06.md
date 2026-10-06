@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 76 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 75 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 37 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 36 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -886,17 +886,6 @@ rag_search_impl は parse_string_list (配列を全部返す) の結果を dedup
 検証: search_rag と要約の経路が ai_processing_enabled で止まらないこと、build_source が payload の source_text をそのまま (12000 字まで) 返すこと、失敗が続いて failed になったタスクの後も古い点が消えないことを確かめた。上書きから再索引までの窓 (または AI 処理の無効・索引の失敗) と、その間の権限の付与が要るので low のまま。
 
 元の候補: RAG-9
-
-### SR-78 共同編集の相手の名前を <style> の content 文字列に入れるときの escapeCssContent が改ページ (U+000C) を残すので、アプリ全体に任意の CSS を差し込める (PA-222 の名前側の抜け)
-
-- 攻撃者: 一般ユーザー。前提: 攻撃者が被害者と同じファイルに書き込み権を持ち、被害者がそのファイルを共同編集のエディタで開く
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx:143`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx:328`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx:349`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx:373`、`apps/backend-rs/src/api/editor_collab.rs:576`、`apps/backend-rs/src/api/editor_collab.rs:989`
-
-相手のカーソルの名前は awareness の user.name をそのまま escapeCssContent に通して document.head の <style> の content 文字列に入れるが、escapeCssContent が処理するのは \ と " と LF / CR だけで、CSS の前処理で改行として扱われる改ページ (U+000C) が残る。そこで文字列が終わるので、同じファイルの書き込み権を持つ参加者が、そのファイルを開いている間のアプリ全体に任意の CSS を効かせられる (UI の偽装や、CSP に img-src が無いことによる属性値の外部送信。スクリプトは動かない)。色は PA-222 で許可リストにしたが名前は同じ <style> に入るのに許可リストが無い。根は FILEAPI-9 (サーバーが名乗りを検証せずに中継する) と同じ流れだが、こちらはフロントのエスケープの穴で、直し方が違う。
-
-検証: escapeCssContent の置換の集合、名前が content に入る位置と textContent での差し込み、バックエンドの record_awareness_update が base64 の復号と空でないかしか見ないこと、join が check_writable を求めることを確かめた。
-
-元の候補: FRONT-6
 
 ### SR-79 アプリの DOM に差し込む SVG (Graphviz/Gerber) の URL サニタイズが https: を通すので、細工した .dot / .gv の外部参照 (SVG の <image> など) が自動で読み込まれ会話/閲覧の痕跡が漏れる
 

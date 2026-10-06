@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
+import * as Y from 'yjs';
 import { MONACO_THEME } from '../Common/viewerPalette';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,7 @@ import {
     type CollabStatus,
     type EditorCursorSnapshot,
 } from './collabSession';
+import { createNameTag, fillNameTag, remoteCursorCss } from './collabCursors';
 
 export type TextChangeSource = 'local' | 'remote' | 'initial' | 'reset';
 
@@ -74,6 +76,24 @@ interface MonacoEditorInstance {
     hasTextFocus?: () => boolean;
     focus?: () => void;
     onKeyDown: (handler: (event: MonacoKeyboardEvent) => void) => { dispose: () => void };
+    onDidChangeModelContent: (handler: () => void) => { dispose: () => void };
+    addContentWidget: (widget: MonacoContentWidget) => void;
+    layoutContentWidget: (widget: MonacoContentWidget) => void;
+    removeContentWidget: (widget: MonacoContentWidget) => void;
+}
+
+interface MonacoContentWidget {
+    getId: () => string;
+    getDomNode: () => HTMLElement;
+    getPosition: () => { position: MonacoPosition; preference: number[] } | null;
+    suppressMouseDown?: boolean;
+}
+
+/** A peer's name over their caret (collabCursors.ts). */
+interface RemoteNameTag {
+    widget: MonacoContentWidget;
+    node: HTMLDivElement;
+    position: MonacoPosition | null;
 }
 
 interface MonacoApi {
@@ -81,6 +101,10 @@ interface MonacoApi {
         EndOfLineSequence: {
             CRLF: number;
             LF: number;
+        };
+        ContentWidgetPositionPreference: {
+            ABOVE: number;
+            BELOW: number;
         };
     };
     Selection: {
@@ -141,11 +165,18 @@ const safeRemoteColor = (raw: unknown, fallbackKey: string): string => {
     return CSS_COLOR.test(value) ? value : colorFromId(fallbackKey);
 };
 
-const escapeCssContent = (value: string) => value
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, ' ')
-    .replace(/\r/g, ' ');
+/**
+ * Where a peer's caret is in the model, from the relative position y-monaco
+ * puts in their awareness state (the same reading y-monaco draws the caret
+ * from), or null when they have no caret in this text.
+ */
+const remoteHeadPosition = (state: unknown, session: CollabSession, model: MonacoTextModel): MonacoPosition | null => {
+    const selection = asRecord(asRecord(state).selection);
+    if (selection.anchor == null || selection.head == null) return null;
+    const head = Y.createAbsolutePositionFromRelativePosition(selection.head as Y.RelativePosition, session.doc);
+    if (!head || head.type !== session.text) return null;
+    return model.getPositionAt(head.index);
+};
 
 const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     value,
@@ -179,6 +210,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     const bindingRef = useRef<{ destroy: () => void } | null>(null);
     const editorDisposablesRef = useRef<{ dispose: () => void }[]>([]);
     const remoteStylesRef = useRef<HTMLStyleElement | null>(null);
+    const nameTagsRef = useRef(new Map<number, RemoteNameTag>());
     const typedBeforeReadyRef = useRef(false);
     // True only while the value-sync effect below calls model.setValue.
     // @monaco-editor/react reports that change through onChange like a
@@ -308,61 +340,80 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         window.requestAnimationFrame(restore);
     }, []);
 
+    const removeNameTags = useCallback(() => {
+        const editor = editorRef.current;
+        nameTagsRef.current.forEach((tag) => editor?.removeContentWidget(tag.widget));
+        nameTagsRef.current.clear();
+    }, []);
+
+    // Each peer's name, as text in a content widget over their caret
+    // (collabCursors.ts). Runs on every awareness change and every edit, which
+    // is when y-monaco moves the carets too.
+    const renderNameTags = useCallback(() => {
+        const session = sessionRef.current;
+        const editor = editorRef.current;
+        const monaco = monacoRef.current;
+        const model = editor?.getModel?.();
+        if (!session || !editor || !monaco || !model || !bindingRef.current) {
+            removeNameTags();
+            return;
+        }
+        const { ABOVE, BELOW } = monaco.editor.ContentWidgetPositionPreference;
+        const tags = nameTagsRef.current;
+        const shown = new Set<number>();
+        (session.awareness.getStates() as Map<number, unknown>).forEach((state, clientKey) => {
+            if (clientKey === session.doc.clientID) return;
+            const position = remoteHeadPosition(state, session, model);
+            if (!position) return;
+            shown.add(clientKey);
+            const userInfo = asRecord(asRecord(state).user);
+            const name = String(userInfo.name || userInfo.username || `Client ${clientKey}`).trim();
+            let tag = tags.get(clientKey);
+            if (!tag) {
+                const node = createNameTag(document);
+                const created: RemoteNameTag = {
+                    node,
+                    position,
+                    widget: {
+                        getId: () => `collab-name-${clientKey}`,
+                        getDomNode: () => node,
+                        getPosition: () => (created.position
+                            ? { position: created.position, preference: [ABOVE, BELOW] }
+                            : null),
+                        suppressMouseDown: true,
+                    },
+                };
+                tag = created;
+                tags.set(clientKey, created);
+                fillNameTag(node, name, safeRemoteColor(userInfo.color, String(clientKey)));
+                editor.addContentWidget(created.widget);
+                return;
+            }
+            fillNameTag(tag.node, name, safeRemoteColor(userInfo.color, String(clientKey)));
+            tag.position = position;
+            editor.layoutContentWidget(tag.widget);
+        });
+        tags.forEach((tag, clientKey) => {
+            if (shown.has(clientKey)) return;
+            editor.removeContentWidget(tag.widget);
+            tags.delete(clientKey);
+        });
+    }, [removeNameTags]);
+
     const updateRemoteCursorStyles = useCallback(() => {
         const session = sessionRef.current;
         if (!session) return;
 
-        // The name tag floats directly on the text being edited, on whatever
-        // ground Monaco's own theme paints, so it takes the `--on-media-*`
-        // family: a dark plate with light ink that stays readable whichever way
-        // that ground goes. `--text-primary` here would invert to near-black
-        // the moment the editor follows the app theme. The rules go into
-        // document.head, not into a sandboxed frame, so the custom properties
-        // resolve from :root as usual.
+        // Only the caret and the selection are CSS, from the allowlisted
+        // colour; the name is never written into a stylesheet
+        // (security-review-2026-10-06.md SR-78). The rules go into
+        // document.head, not into a sandboxed frame.
         const states = session.awareness.getStates() as Map<number, unknown>;
         const entries: string[] = [];
         states.forEach((state, clientKey) => {
             if (clientKey === session.doc.clientID) return;
-            const stateRecord = asRecord(state);
-            const userInfo = asRecord(stateRecord.user);
-            const remoteBaseName = String(userInfo.name || userInfo.username || `Client ${clientKey}`).trim();
-            const remoteColor = safeRemoteColor(userInfo.color, String(clientKey));
-            const escapedName = escapeCssContent(remoteBaseName);
-            entries.push(`
-.yRemoteSelection-${clientKey} {
-  background-color: color-mix(in srgb, ${remoteColor} 24%, transparent) !important;
-  border-radius: 2px;
-}
-.yRemoteSelectionHead-${clientKey} {
-  position: relative;
-  display: inline-block;
-  width: 0;
-  min-width: 0;
-  height: 1.35em;
-  margin-left: -1px;
-  border-left: 2px solid ${remoteColor};
-  vertical-align: text-top;
-  box-shadow: 0 0 0 1px color-mix(in srgb, ${remoteColor} 35%, transparent);
-  z-index: 8;
-}
-.yRemoteSelectionHead-${clientKey}::after {
-  content: "${escapedName}";
-  position: absolute;
-  left: 0;
-  top: -1.8em;
-  transform: translateX(-2px);
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: var(--on-media-plate-strong);
-  border: 1px solid ${remoteColor};
-  color: var(--on-media-text);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 10;
-  box-shadow: var(--shadow-md);
-}`);
+            const userInfo = asRecord(asRecord(state).user);
+            entries.push(remoteCursorCss(clientKey, safeRemoteColor(userInfo.color, String(clientKey))));
         });
 
         if (!remoteStylesRef.current) {
@@ -371,7 +422,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             document.head.appendChild(remoteStylesRef.current);
         }
         remoteStylesRef.current.textContent = entries.join('\n');
-    }, [fileUuid]);
+        renderNameTags();
+    }, [fileUuid, renderNameTags]);
 
     const setLocalUserState = useCallback(() => {
         const session = sessionRef.current;
@@ -399,7 +451,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             try { bindingRef.current.destroy(); } catch { /* ignore */ }
             bindingRef.current = null;
         }
-    }, [captureEditorCursor]);
+        removeNameTags();
+    }, [captureEditorCursor, removeNameTags]);
 
     const tryBindEditor = useCallback(() => {
         if (bindingRef.current || bindRefusedRef.current === fileUuid) return;
@@ -471,13 +524,15 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             }
         });
         editorDisposablesRef.current.push(disposeKeyDown);
+        // An edit moves the carets; y-monaco redraws its own decorations then.
+        editorDisposablesRef.current.push(editor.onDidChangeModelContent(renderNameTags));
 
         const cursor = session.lastCursor;
         session.lastCursor = null;
         if (cursor) restoreEditorCursor(cursor);
 
         updateRemoteCursorStyles();
-    }, [fileUuid, notifySessionStateChange, restoreEditorCursor, setLocalUserState, updateRemoteCursorStyles]);
+    }, [fileUuid, notifySessionStateChange, renderNameTags, restoreEditorCursor, setLocalUserState, updateRemoteCursorStyles]);
 
     useEffect(() => {
         if (readOnly) return undefined;
