@@ -1077,10 +1077,69 @@ pub(super) fn chat_gpu_group(state: &ApiState, model_id: Option<&str>) -> String
     chat_group(state, model_id)
 }
 
+/// How long chat claims may keep a GPU group's batch work paused without a
+/// break, and how long the break is (security-review-2026-10-06.md SR-68).
+/// Chat goes first by design, but a user who kept typing (or sending) held
+/// every user's indexing, captions and transcription back for as long as
+/// they kept at it. After `CHAT_PRIORITY_MAX_RUN` of claims with no gap, no
+/// chat claim on the group is raised or renewed for `CHAT_PRIORITY_COOLDOWN`,
+/// so the batch workers get the GPU back for a while.
+const CHAT_PRIORITY_MAX_RUN: Duration = Duration::from_secs(10 * 60);
+const CHAT_PRIORITY_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// A group's current run of chat claims.
+#[derive(Debug, Default)]
+struct PriorityRun {
+    started: Option<Instant>,
+    last: Option<Instant>,
+    cooldown_until: Option<Instant>,
+}
+
+impl PriorityRun {
+    /// Whether a claim may be raised or renewed at `now`. A run ends when no
+    /// claim came for longer than `gap` (every claim has leased out by then).
+    fn admit(&mut self, now: Instant, gap: Duration) -> bool {
+        if self.cooldown_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        self.cooldown_until = None;
+        let lapsed = self.last.is_none_or(|last| now.saturating_duration_since(last) > gap);
+        let started = match self.started {
+            Some(started) if !lapsed => started,
+            _ => now,
+        };
+        if now.saturating_duration_since(started) >= CHAT_PRIORITY_MAX_RUN {
+            *self = Self {
+                cooldown_until: Some(now + CHAT_PRIORITY_COOLDOWN),
+                ..Self::default()
+            };
+            return false;
+        }
+        self.started = Some(started);
+        self.last = Some(now);
+        true
+    }
+}
+
+/// Whether a chat claim on `group` may be raised or renewed now
+/// (`PriorityRun`).
+fn chat_priority_admitted(group: &str) -> bool {
+    static RUNS: OnceLock<std::sync::Mutex<HashMap<String, PriorityRun>>> = OnceLock::new();
+    let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
+    RUNS.get_or_init(Default::default)
+        .lock()
+        .map(|mut runs| runs.entry(group.to_string()).or_default().admit(Instant::now(), gap))
+        .unwrap_or(true)
+}
+
 pub(super) struct ChatGpuPriorityGuard {
     state: Arc<ApiState>,
     pub(super) group: String,
     holder: String,
+    /// Whether the claim was raised at the start. Not during a group's
+    /// cooldown (`PriorityRun`): then the turn does not wait for the batch
+    /// workers to yield, since they have not been asked to.
+    pub(super) claimed: bool,
     refresher: tokio::task::JoinHandle<()>,
 }
 
@@ -1091,13 +1150,16 @@ impl ChatGpuPriorityGuard {
         }
         let group = chat_gpu_group(&state, model_id);
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
-        if let Err(error) =
-            state
-                .task_queue
-                .set_group_priority(&group, &holder, CHAT_GPU_PRIORITY_LEASE_SECONDS)
-        {
-            tracing::warn!(%error, "AI chat failed to raise the GPU priority");
-            return None;
+        let claimed = chat_priority_admitted(&group);
+        if claimed {
+            if let Err(error) =
+                state
+                    .task_queue
+                    .set_group_priority(&group, &holder, CHAT_GPU_PRIORITY_LEASE_SECONDS)
+            {
+                tracing::warn!(%error, "AI chat failed to raise the GPU priority");
+                return None;
+            }
         }
         let refresher = tokio::spawn({
             let state = state.clone();
@@ -1107,11 +1169,17 @@ impl ChatGpuPriorityGuard {
                 loop {
                     tokio::time::sleep(Duration::from_secs(CHAT_GPU_PRIORITY_REFRESH_SECONDS))
                         .await;
-                    let _ = state.task_queue.set_group_priority(
-                        &group,
-                        &holder,
-                        CHAT_GPU_PRIORITY_LEASE_SECONDS,
-                    );
+                    if chat_priority_admitted(&group) {
+                        let _ = state.task_queue.set_group_priority(
+                            &group,
+                            &holder,
+                            CHAT_GPU_PRIORITY_LEASE_SECONDS,
+                        );
+                    } else {
+                        // The group's break: let go now instead of when the
+                        // lease runs out.
+                        let _ = state.task_queue.clear_group_priority(&group, &holder, 0);
+                    }
                 }
             }
         });
@@ -1119,6 +1187,7 @@ impl ChatGpuPriorityGuard {
             state,
             group,
             holder,
+            claimed,
             refresher,
         })
     }
@@ -1147,6 +1216,27 @@ fn chat_typing_standby_seconds() -> u64 {
     crate::common::env::env_u64("AI_CHAT_TYPING_STANDBY_SECONDS", 15)
 }
 
+/// The fastest one user may raise the typing standby
+/// (security-review-2026-10-06.md SR-68). The page pings at most every 4
+/// seconds while the user types.
+const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Whether `uid` may raise the typing standby at `now`; records it when so.
+fn typing_ping_allowed(uid: u32, now: Instant) -> bool {
+    static LAST: OnceLock<std::sync::Mutex<HashMap<u32, Instant>>> = OnceLock::new();
+    let Ok(mut last) = LAST.get_or_init(Default::default).lock() else {
+        return true;
+    };
+    if last
+        .get(&uid)
+        .is_some_and(|at| now.saturating_duration_since(*at) < CHAT_TYPING_MIN_INTERVAL)
+    {
+        return false;
+    }
+    last.insert(uid, now);
+    true
+}
+
 /// Called by the frontend while the user is typing in the chat box. Raises
 /// the GPU priority claim ahead of the actual request so the batch workers
 /// are already paused (and models unloaded) by the time the user hits send.
@@ -1160,19 +1250,30 @@ pub struct ChatActivityRequest {
 }
 
 pub async fn chat_activity(
+    headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
     body: Option<Json<ChatActivityRequest>>,
 ) -> StatusCode {
     if !chat_gpu_priority_enabled() {
         return StatusCode::OK;
     }
+    // One user, one ping every few seconds; and the group's run of chat
+    // claims has a length after which it takes a break
+    // (security-review-2026-10-06.md SR-68).
+    let uid = extract_uid(&headers);
+    if !typing_ping_allowed(uid, Instant::now()) {
+        return StatusCode::TOO_MANY_REQUESTS;
+    }
     let model_id = body.and_then(|Json(request)| request.model_id);
     let group = chat_gpu_group(&state, model_id.as_deref());
-    if let Err(error) =
-        state
-            .task_queue
-            .set_group_priority(&group, "ai-chat-typing", chat_typing_standby_seconds())
-    {
+    if !chat_priority_admitted(&group) {
+        return StatusCode::OK;
+    }
+    if let Err(error) = state.task_queue.set_group_priority(
+        &group,
+        &format!("ai-chat-typing-{uid}"),
+        chat_typing_standby_seconds(),
+    ) {
         tracing::warn!(%error, "AI chat typing standby failed");
     }
     StatusCode::OK
@@ -1344,7 +1445,7 @@ pub(super) async fn chat_stream_inner(
     let priority = ChatGpuPriorityGuard::start(state.clone(), model_id.as_deref());
     // Batch workers pause at the next item boundary once the priority claim
     // is up; surface that as "queue_wait" until they let go of the GPU.
-    if let Some(guard) = priority.as_ref() {
+    if let Some(guard) = priority.as_ref().filter(|guard| guard.claimed) {
         wait_for_gpu_slots(&state, &guard.group.clone(), &tx).await;
     }
     let status_poller =
@@ -1645,5 +1746,62 @@ mod session_owner_tests {
         };
         let response = chat(headers, State(state), Json(request)).await.into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+#[cfg(test)]
+mod chat_priority_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-68: claims renewed without a gap
+    /// stop being admitted after `CHAT_PRIORITY_MAX_RUN`, stay refused for
+    /// the cooldown, and are admitted again after it.
+    #[test]
+    fn a_run_of_claims_takes_a_break() {
+        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
+        let start = Instant::now();
+        let mut run = PriorityRun::default();
+        let mut at = start;
+        while at.duration_since(start) < CHAT_PRIORITY_MAX_RUN {
+            assert!(run.admit(at, gap), "{:?}", at.duration_since(start));
+            at += Duration::from_secs(10);
+        }
+        assert!(!run.admit(at, gap), "the run is over");
+        assert!(!run.admit(at + Duration::from_secs(30), gap), "still in the break");
+        assert!(run.admit(at + CHAT_PRIORITY_COOLDOWN, gap), "a new run after the break");
+    }
+
+    #[test]
+    fn a_gap_longer_than_a_lease_starts_a_new_run() {
+        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
+        let start = Instant::now();
+        let mut run = PriorityRun::default();
+        assert!(run.admit(start, gap));
+        let late = start + CHAT_PRIORITY_MAX_RUN - Duration::from_secs(5);
+        assert!(run.admit(late, gap));
+        // Quiet for longer than a lease: the claims had all run out.
+        assert!(run.admit(late + gap + Duration::from_secs(1), gap));
+        assert!(run.admit(late + gap + Duration::from_secs(60), gap), "counted from the new start");
+    }
+
+    #[test]
+    fn one_user_pings_at_most_every_few_seconds() {
+        let now = Instant::now();
+        assert!(typing_ping_allowed(4_242_001, now));
+        assert!(!typing_ping_allowed(4_242_001, now + Duration::from_secs(1)));
+        assert!(typing_ping_allowed(4_242_002, now + Duration::from_secs(1)), "another user");
+        assert!(typing_ping_allowed(4_242_001, now + CHAT_TYPING_MIN_INTERVAL));
+    }
+
+    #[tokio::test]
+    async fn a_ping_too_soon_is_refused() {
+        let state = crate::api::test_support::test_state();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "4242003".parse().unwrap());
+        assert_eq!(chat_activity(headers.clone(), State(state.clone()), None).await, StatusCode::OK);
+        assert_eq!(
+            chat_activity(headers, State(state), None).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }

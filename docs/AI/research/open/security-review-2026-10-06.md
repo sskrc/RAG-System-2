@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 54 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 53 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 28 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 27 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -586,17 +586,6 @@ visible_people と list_face_clusters は人物・クラスタを残すか落と
 検証: load_person の COUNT が可視性を見ないこと、visible_people / list_face_clusters が値を直さないこと、patch/merge の応答も同じ構造体であることを確かめた。PA-22 は共有の人物を見せること自体を意図どおりとしたが、件数・隠れたクラスタの扱いの記録は無い。
 
 元の候補: PHOTO-5
-
-### SR-68 POST /ai/chat/activity を一般ユーザーが回し続けると、全ユーザーのバッチ処理 (インデックス・キャプション・文字起こし) が止まり続ける
-
-- 攻撃者: 一般ユーザー。前提: 認証済みユーザーであること。AI_CHAT_GPU_PRIORITY が既定 (on) であること。
-- 場所: `apps/backend-rs/src/ai_chat/runtime.rs:1162`、`apps/backend-rs/src/stores/task_queue_store.rs:767`、`apps/backend-rs/src/stores/task_queue_store.rs:817`
-
-chat_activity は uid も回数も見ずに、本文の model_id から選んだグループの priority:<group> に固定の holder "ai-chat-typing" で 15 秒のリースを張り直す。バッチのワーカーは優先の主張がある間は次の項目の境目で止まるので、一般ユーザーが 10 秒ごとに送り続けると、そのグループの全ユーザーの取り込み後の処理 (RAG インデックス・キャプション/OCR・文字起こし) が止まり続ける。チャットを対話優先にするのは設計どおり (チャットを送り続けても同じ効果) で、欠けているのは主張の長さの上限 (飢餓の防止) と利用者ごとの制限。
-
-検証: chat_activity のハンドラ、set_group_priority の SQL、ワーカー側に飢餓防止の仕組みが無いこと (grep) を確かめた。認証済みユーザーによる処理の遅延で、データは失われないので low のまま。
-
-元の候補: CHAT-10
 
 ### SR-70 run_code の作業ディレクトリが共有の /tmp に 0755 の親と 0777 の作業ディレクトリで作られ、ローカルの利用者が入力 (他人のファイルの写し) を読み、実行前のコードや成果物を差し替えられる
 
