@@ -25,6 +25,7 @@
 
 <body>
     <div id="game" style="width: 100%; height: 100%;"></div>
+    <script src="/emulator-params.js"></script>
     <script>
         // EmulatorJS is vendored under public/emulatorjs (web-assets.manifest.json,
         // fetched by `scripts/web-assets-dist.sh ensure`). The runtime, its cores and
@@ -72,31 +73,12 @@
             };
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const romUrl = params.get('rom');
-        const requestedSystem = params.get('system');
-
-        const SYSTEM_ALIASES = {
-            mame2003_plus: 'mame',
-            mame2003: 'mame',
-            fbneo: 'arcade',
-            fbalpha2012_cps1: 'arcade',
-            fbalpha2012_cps2: 'arcade',
-            nes: 'fceumm',
-            snes: 'snes9x',
-            gb: 'gambatte',
-            gbc: 'gambatte',
-            gba: 'mgba',
-            n64: 'mupen64plus_next',
-            segaMD: 'genesis_plus_gx',
-            segaMS: 'smsplus',
-            segaGG: 'smsplus',
-            ws: 'mednafen_wswan',
-            wsc: 'mednafen_wswan',
-            ngp: 'mednafen_ngp',
-            ngpc: 'mednafen_ngp',
-            psx: 'pcsx_rearmed',
-        };
+        // emulator-params.js checks both values (security-review-2026-10-06.md
+        // SR-1): EmulatorJS builds the core's URL out of `system` and runs the
+        // script inside whatever that URL returns.
+        const resolved = window.resolveEmulatorParams
+            ? window.resolveEmulatorParams(window.location.search, window.location.origin)
+            : null;
 
         const normalizeLanguage = (lang) => {
             if (!lang) return 'en-US';
@@ -104,15 +86,12 @@
             return lang;
         };
 
-        const system = SYSTEM_ALIASES[requestedSystem || ''] || requestedSystem;
-        const coreOverride = ['mame2003_plus', 'mame2003', 'fbneo', 'fbalpha2012_cps1', 'fbalpha2012_cps2'].includes(requestedSystem || '')
-            ? requestedSystem
-            : null;
         const language = normalizeLanguage((navigator.languages && navigator.languages[0]) || navigator.language);
 
-        if (!romUrl || !system) {
-            document.body.innerHTML = '<div style="color:white;text-align:center;padding:20px;">Missing rom or system parameter</div>';
+        if (!resolved) {
+            document.body.innerHTML = '<div style="color:white;text-align:center;padding:20px;">Missing or unsupported rom or system parameter</div>';
         } else {
+            const { romUrl, system, coreOverride } = resolved;
             console.log("Loading EmulatorJS:", { romUrl, system });
             EJS_player = '#game';
             EJS_core = system;

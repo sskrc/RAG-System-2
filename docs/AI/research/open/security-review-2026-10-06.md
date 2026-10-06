@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 85 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 84 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -18,14 +18,13 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 1 | 一般ユーザーが置いた ZIP の中のスクリプトを、エミュレータのページ経由で被害者のセッションのまま動かせる (SR-1) |
+| critical | 0 | — |
 | high | 5 | 未認証で本文を 1 GiB 読ませてバックエンドを落とせる (SR-2・SR-3)、プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 39 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
-- **SR-1 (critical)**: `emulator.html` が `system` クエリを検査しない。EmulatorJS はその値でコアの URL を組むので、`../` で同じオリジンの任意の経路を「コア」として取らせられる。取った ZIP の中の `.js` は `blob:` のスクリプトとして実行される。このページは CSP の対象外なので、何にも止められない。被害者の操作は、URL を開くことだけ。
 - **SR-2・SR-3 (high)**: WOPI の PutFile と共有へのアップロードが、トークンを確かめる前に本文を最大 1 GiB までメモリに読む。未認証の要求を並べるだけで、FUSE・SMB・WebDAV を抱えたバックエンドがメモリ不足で落ちる。前回の PA-13 (ルートごとの本文の上限) の取りこぼし。
 - **SR-4・SR-6 (high)**: チャットの外向きの経路のうち、確認待ちを通らないものが 2 つ残っている。yt-dlp の情報取得と検索は、モデルが選んだ URL へそのまま要求を出す。回答のマークダウン画像は、外部の URL を自動で読み込む (SPA の CSP に `img-src` が無い)。読ませたファイルや Web ページの中の指示で、読んだ内容を URL に載せて外へ送れる。
 - **SR-5 (high)**: ffmpeg と ffprobe が、入力の形式を中身から選ぶ。中身が `ffconcat version 1.0` で始まる自分のファイルを変換に掛けると、同じプールにある他人のブロブを uuid で読み込める。被害者のファイルの uuid が要るが、uuid は SR-34 の監査ログなどから漏れる。
@@ -92,17 +91,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 - **写真の finder**: 派生画像の生成 (細工ファイルの観点) を見る前に止まった。同じ範囲は、メディア処理の finder が見ている。
 
 ## critical
-
-### SR-1 /emulator.html の system クエリでパスを遡らせ、利用者が置いた ZIP の中の .js をアプリのオリジン (CSP 無し) で実行させられる
-
-- 攻撃者: 一般ユーザー。前提: 被害者が細工した URL を開く (トップレベルの遷移。X-Frame-Options は関係しない)。攻撃者は ZIP を置けるアカウントか、アップロードを許した公開共有を 1 つ持つ。public/emulatorjs が配布されている (web-assets-dist.sh ensure 済みの通常の構成)
-- 場所: `apps/frontend-web/public/emulator.html:77`、`apps/frontend-web/public/emulator.html:107`、`apps/frontend-web/public/emulator.html:118`、`apps/frontend-web/public/emulatorjs/data/loader.js:84`、`apps/frontend-web/public/emulatorjs/data/src/emulator.js:54`、`apps/frontend-web/public/emulatorjs/data/src/emulator.js:104`、`apps/frontend-web/public/emulatorjs/data/src/emulator.js:603`、`apps/frontend-web/public/emulatorjs/data/src/emulator.js:611`、`apps/frontend-web/public/emulatorjs/data/src/emulator.js:639`、`apps/frontend-web/public/emulatorjs/data/src/compression.js:7`、`apps/backend-rs/src/api/files.rs:1283`、`apps/backend-rs/src/api/pages.rs:485`、`apps/frontend-web/src/components/FileExplorer/Viewers/Common/EmulatorFrame.tsx:16`、`async-setup.sh:3582`
-
-emulator.html は system クエリを許可リスト無しで EJS_core に入れ、EmulatorJS の getCore は未知の値をそのまま返し、downloadGameCore は dataPath + 'cores/' + 値 + '-legacy-wasm.data' を XHR するので、'../' と '#' で同じオリジンの任意のパスの中身をコアとして取らせられる。応答の先頭が PK\x03\x04 (zip)・7z・rar の署名なら compression.js が展開し、名前が .js の項目を initGameCore が blob: の <script> で実行する。emulator.html と /emulatorjs/* は Caddy の @app_page から外れていて CSP が無く、ページ内にも meta CSP が無いので、一般ユーザーが置いた ZIP の中の .js が被害者のセッションのままアプリのオリジンで動く (被害者の操作は URL を開くことだけで、外部のサイトからのトップレベルの遷移でもよい)。
-
-検証: 取得先として使える同じオリジンの経路 (公開共有の content は get_file_content_impl で 200・Content-Type application/zip・nosniff・Content-Disposition 無し、/pages/<slug> も未認証で生のバイト) を読んだ。XHR の arraybuffer の読み込みは Content-Type・nosniff・Content-Disposition・応答の CSP に左右されず、展開は先頭の署名だけで決まる (compression.js isCompressed)。アプリの EmulatorFrame は固定の表からしか system を渡さないが、emulator.html を直接開かれると関係が無い。止める処理は見つからなかった。
-
-元の候補: FRONT-2
 
 ## high
 

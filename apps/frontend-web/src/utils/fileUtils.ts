@@ -121,7 +121,10 @@ export const formatMediaTime = (s: number) => {
     return `${m}:${sec.toString().padStart(2, '0')}`;
 };
 
-const ROM_SYSTEMS: Record<string, string> = {
+// emulator.html starts only the cores public/emulator-params.js lists
+// (security-review-2026-10-06.md SR-1); emulatorParams.test.ts holds every
+// value here to that list.
+export const ROM_SYSTEMS: Readonly<Record<string, string>> = {
     'nes': 'fceumm',
     'sfc': 'snes9x',
     'smc': 'snes9x',
