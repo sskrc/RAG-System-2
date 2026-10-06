@@ -1,3 +1,5 @@
+import { withLeadingMeta } from './htmlPreviewSrcDoc';
+
 /**
  * The srcDoc for an e-mail body iframe (.eml / .msg).
  *
@@ -30,7 +32,11 @@ export function buildMailSrcDoc(bodyHtml: string, options: { allowRemote?: boole
     ].join('; ');
 
     const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
-    return /<head[\s>]/i.test(clean)
-        ? clean.replace(/<head([\s>])/i, `<head$1${meta}`)
+    // First in the document, before anything that could fetch: it used to go
+    // after the first `<head`, which let an image placed before it load, and a
+    // `<head` in a comment put it in the body (security-review-2026-10-06.md SR-77).
+    // A bare fragment still gets a standards-mode shell around it.
+    return /<(?:!doctype|html|head|body)[\s>]/i.test(clean)
+        ? withLeadingMeta(clean, meta)
         : `<!DOCTYPE html><html><head>${meta}</head><body>${clean}</body></html>`;
 }

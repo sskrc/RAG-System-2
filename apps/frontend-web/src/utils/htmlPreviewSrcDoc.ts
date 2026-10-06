@@ -37,17 +37,24 @@ const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${
 const LEADING_DOCTYPE = /^(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i;
 
 /**
- * `html` with the preview CSP as the first thing the parser sees.
+ * `html` with `meta` as the first thing the parser sees.
  *
- * Not after the document's `<head>`, the way the mail preview does it: a
- * policy only covers what is parsed after it, and a document that opens with
- * `<html><script>…</script><head>` would run that script first. Right after a
- * leading doctype, because anything before the doctype puts the page in quirks
- * mode.
+ * Not after the document's `<head>`: a policy only covers what is parsed after
+ * it, and a document that opens with `<html><script>…</script><head>` would
+ * run that script first. Nor after the first `<head` the text contains, which
+ * can sit in a comment or an attribute and put the meta in the body, where a
+ * CSP is ignored (security-review-2026-10-06.md SR-77). Right after a leading
+ * doctype, because anything before the doctype puts the page in quirks mode.
+ * The parser opens the head for the meta itself.
  */
-export function withPreviewCsp(html: string): string {
+export function withLeadingMeta(html: string, meta: string): string {
     const doctype = LEADING_DOCTYPE.exec(html);
-    if (!doctype) return PREVIEW_CSP_META + html;
+    if (!doctype) return meta + html;
     const end = doctype[0].length;
-    return html.slice(0, end) + PREVIEW_CSP_META + html.slice(end);
+    return html.slice(0, end) + meta + html.slice(end);
+}
+
+/** `html` with the preview CSP as the first thing the parser sees. */
+export function withPreviewCsp(html: string): string {
+    return withLeadingMeta(html, PREVIEW_CSP_META);
 }

@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 79 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 78 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 39 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 38 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 37 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -908,17 +908,6 @@ rag_search_impl は parse_string_list (配列を全部返す) の結果を dedup
 検証: search_rag と要約の経路が ai_processing_enabled で止まらないこと、build_source が payload の source_text をそのまま (12000 字まで) 返すこと、失敗が続いて failed になったタスクの後も古い点が消えないことを確かめた。上書きから再索引までの窓 (または AI 処理の無効・索引の失敗) と、その間の権限の付与が要るので low のまま。
 
 元の候補: RAG-9
-
-### SR-77 メールのプレビューの CSP の meta は最初の <head の後ろに差すので、<head> より前に置いた外部の画像 (トラッキングピクセル) は止まらない
-
-- 攻撃者: 細工ファイル。前提: 被害者が細工したメールファイルをプレビューする
-- 場所: `apps/frontend-web/src/utils/mailSrcDoc.ts:33`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx:150`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MsgPreview.tsx:126`、`apps/frontend-web/src/utils/htmlPreviewSrcDoc.ts:39`、`async-setup.sh:3517`
-
-buildMailSrcDoc は CSP の meta を本文中で最初に /<head[\s>]/ に当たった所の直後に差すので、<head> より前に <img>/<link> を置いた本文や、コメント・属性値の中に先に '<head ' を書いた本文では、meta より前の要素が先に読み込まれるか、meta が body 側に入って無視される (meta の CSP は head の中でしか効かない)。srcdoc が受け継ぐ親の SPA の CSP には img-src / style-src が無いので、.eml / .msg のプレビューで外部の画像やスタイルシートの取得 (開封の通知・IP・時刻) が止まらない。iframe は sandbox="" なのでスクリプトは動かない。
-
-検証: mailSrcDoc.ts の挿入位置、呼び出し 2 か所 (EmailPreview・MsgPreview) の iframe の sandbox と srcDoc、htmlPreviewSrcDoc.ts のコメントが同じ弱さを明記していること、SPA の CSP に img-src が無いことを確かめた。
-
-元の候補: FRONT-4
 
 ### SR-78 共同編集の相手の名前を <style> の content 文字列に入れるときの escapeCssContent が改ページ (U+000C) を残すので、アプリ全体に任意の CSS を差し込める (PA-222 の名前側の抜け)
 
