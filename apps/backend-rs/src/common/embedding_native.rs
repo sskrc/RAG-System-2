@@ -276,6 +276,13 @@ async fn run_llama_embedding_cli(
     })
 }
 
+/// The embedding server's API key. llama-server reads it as `LLAMA_API_KEY`
+/// (embedding.env); the backend and the index worker send it as a bearer.
+/// Without one, any local process could use the server's single slot, and
+/// the key it does carry is good for nothing else if a process standing in
+/// for the server takes it (security-review-2026-10-06.md SR-74).
+const EMBEDDING_SERVER_API_KEY_ENV: &str = "LLAMA_CPP_EMBEDDING_SERVER_API_KEY";
+
 async fn run_llama_embedding_server(
     server_url: &str,
     texts: &[String],
@@ -285,12 +292,16 @@ async fn run_llama_embedding_server(
         "encoding_format": "float",
         "embd_normalize": 2,
     });
-    let response = llama_embedding_http_client()
+    let mut request = llama_embedding_http_client()
         .post(format!(
             "{}/v1/embeddings",
             server_url.trim_end_matches('/')
         ))
-        .json(&payload)
+        .json(&payload);
+    if let Some(key) = crate::common::env::env_optional_string(EMBEDDING_SERVER_API_KEY_ENV) {
+        request = request.bearer_auth(key);
+    }
+    let response = request
         .send()
         .await
         .map_err(|error| format!("failed to call llama-server embeddings endpoint: {error}"))?;
@@ -509,4 +520,42 @@ pub async fn embed_texts(
     )
     .await
     .map(|(embeddings, _)| embeddings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SR-74: the request to the embedding server carries its key. A server
+    /// that asks for one, as llama-server does with `LLAMA_API_KEY`, answers
+    /// it, and refuses a request without it.
+    #[tokio::test]
+    async fn the_embedding_server_is_asked_with_its_key() {
+        use axum::http::{HeaderMap, StatusCode};
+        let app = axum::Router::new().route(
+            "/v1/embeddings",
+            axum::routing::post(|headers: HeaderMap| async move {
+                let authorized = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    == Some("Bearer sr74-key");
+                if !authorized {
+                    return (StatusCode::UNAUTHORIZED, "Invalid API Key".to_string());
+                }
+                (StatusCode::OK, json!({"data": [{"embedding": [0.5, 0.25]}]}).to_string())
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let texts = vec!["hello".to_string()];
+
+        crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, None);
+        let refused = run_llama_embedding_server(&url, &texts).await;
+        assert!(refused.unwrap_err().contains("401"));
+        crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, Some("sr74-key"));
+        let answered = run_llama_embedding_server(&url, &texts).await;
+        crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, None);
+        assert_eq!(answered.unwrap(), vec![vec![0.5, 0.25]]);
+    }
 }

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 7 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 6 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
-| low | 3 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、使われていない ggml のパッチの関数が残る |
+| low | 2 | run_code の作業ディレクトリ、使われていない ggml のパッチの関数が残る |
 
 ## まず読むもの
 
@@ -161,21 +161,6 @@ severity の見直し: medium→low: run_code は既定で無効、コンテナ�
 検証: code_sandbox.rs の作成の順と権限、成果物の読み取り (read_regular_file_capped の O_NOFOLLOW)、rag-ai ユニットの PrivateTmp=yes、rag-backend に PrivateTmp が無いこと、FS_CODE_SANDBOX_ENABLED の既定 false を確かめた。
 
 元の候補: SANDBOX-1
-
-### SR-74 埋め込みサーバ (127.0.0.1:6900) は認証が無く、Qdrant を含めて固定のループバックのポートの相手を確かめないので、ローカル利用者がポートを先に取ると全利用者の索引の本文・検索語・Qdrant の API キーを受け取れる
-
-- 攻撃者: サーバーのローカル利用者。前提: バックエンドと同じネットワーク名前空間にシェルを持つローカル利用者がいる構成 (LXD コンテナに閉じて他の利用者がログインできないなら成り立たない)。ポートを取るには起動時か再起動の隙を突く必要がある (認証が無いことによる占有の DoS は常時)。
-- 場所: `async-setup.sh:3763`、`async-setup.sh:2151`、`async-setup.sh:319`、`apps/backend-rs/src/common/qdrant.rs:66`、`apps/backend-rs/src/common/embedding_native.rs:353`
-
-埋め込みサーバー (llama-server、127.0.0.1:6900) の起動行に --api-key が無く、Qdrant (127.0.0.1:6333 の公開ポート) も含めてクライアントは相手を確かめずに本文や api-key を送る。ループバックで先にポートを取ったローカルのプロセスは索引の本文・検索語・QDRANT_API_KEY を受け取れ、認証の無い 1 スロットを占有して検索と索引を止めることもできる。
-
-候補との違い: 候補の「同じホストの非特権ユーザー」は成り立たない。バックエンドは LXD コンテナの中で自分のネットワーク名前空間を持ち、ホストの利用者はその 127.0.0.1 に bind できない。コンテナ内に既定でいる非特権の主体はサービス利用者だけで (ログインの入口を作るコードは無い)、そのうち rag-ai は埋め込みサーバーそのものを動かし、QDRANT_API_KEY も環境に持つ (RAG-10) ので、この経路で新しく得るものは無い。残るのは ollama など他のサービス利用者が乗っ取られて再起動の隙にポートを取る場合と、ローカルからの占有。
-
-severity の見直し: medium→low: 前提がコンテナ内の rag-ai 以外の非特権のコード実行と起動時の競合で、rag-ai からは RAG-10 で同じもの (QDRANT_API_KEY) がすでに取れ、埋め込みサーバーも rag-ai 自身が動かしているため
-
-検証: rag-llama-embedding の ExecStart、compose の qdrant の ports、qdrant.rs が毎回 api-key を付けることを確かめた。コンテナで作る非特権の利用者は rag-ai だけで、ssh などを入れるコードは無い。
-
-元の候補: RAG-6
 
 ### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
 

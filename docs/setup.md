@@ -104,13 +104,14 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | ユニット | 利用者 | env ファイル | 持つ鍵 |
 | --- | --- | --- | --- |
 | rag-backend | root | backend.env | すべて (`FS_COOKIE_KEY`・`FS_WOPI_TOKEN_SECRET`・`FS_SHARE_COOKIE_SECRET`・OIDC のクライアントの秘密など) |
-| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY` |
+| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY`・`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` |
 | rag-whisper | rag-ai | whisper.env | `FS_AI_INTERNAL_API_TOKEN` |
 | rag-yomitoku / rag-face / rag-clip | rag-ai | ai-worker.env | `FS_AI_INTERNAL_API_TOKEN` |
-| rag-llama-embedding | rag-ai | embedding.env | なし |
+| rag-llama-embedding | rag-ai | embedding.env | 自分の API キー (`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` を `LLAMA_API_KEY` として) |
 
 - env ファイルに書く設定は、`settings_table` の書き込み先の文字 (b / a / i / w / l) で決まります。そのプロセスが読む設定にだけ付けます。`scripts/check-settings-registry.sh` が、各プロセスの読む名前と突き合わせます
 - 索引ワーカーだけ利用者を分けるのは、全権のトークンを持つからです。同じ利用者のプロセスどうしは、互いの環境変数を `/proc/<pid>/environ` から読めます
+- 索引ワーカーが細工できるファイルに対して起動する子 (pdftotext・soffice・ffmpeg・whisper.cpp) は、空の環境に PATH・HOME・ロケールと GPU のランタイムの変数だけを入れて起動します。子は索引ワーカーと同じ rag-index で動くので、索引ワーカーは起動の最初に自分を dump 不可にし、子から `/proc/<pid>/environ` を読めなくします
 - rag-ai と rag-index のユニットは、systemd の名前空間の中で動きます。`ProtectSystem=strict` で、書けるのは HOME (`/var/lib/rag-ai`・`/var/lib/rag-index`) と、ユニットに書いた場所だけです。データディレクトリは空の読み取り専用の tmpfs に見え、作業場所 (`tmp/index`・`tmp/whisper`) と whisper.cpp のログ (`logs/native`、索引ワーカーは `logs/native-index`) だけが結び付けられます。ストレージ・metadata.db・設定 DB・Qdrant のデータは見えません
 - FUSE のマウントの親 (既定は `/mnt`) も、これらのユニットには空に見えます。`FS_BACKENDS` と `FS_SYSTEM_CONFIG_DB` がデータディレクトリの外に置いたストレージとデータベースは、名前で隠します。管理画面から後で足したストレージは、セットアップが知らないので隠れません
 - コンテナの中のデータディレクトリは、`files/`・`metadata/`・`system/`・`qdrant/`・`search/`・`identity/`・`tmp/`・`logs/` を root の 0700 にします。前のセットアップが 0755 で作ったものも直します
