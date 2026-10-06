@@ -887,8 +887,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (parsed.type === 'metadata') {
             const finalUsage = contextUsageFromPayload(parsed.context_usage);
             if (finalUsage) setContextUsage(finalUsage);
-            const stateJobs = parsed.raw_outputs?.workflow_state?.ffmpeg_jobs;
-            if (Array.isArray(stateJobs)) registerFfmpegJobs(stateJobs);
             const incomingPresentedFiles = Array.isArray(parsed.presented_files) ? parsed.presented_files : [];
             updateLastAssistantMessage((message) => ({
                 ...message,
