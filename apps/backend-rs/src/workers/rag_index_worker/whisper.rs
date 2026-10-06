@@ -133,27 +133,18 @@ pub(crate) use crate::common::transcription::{
 
 /// Normalize any input media into the mono 16 kHz wav whisper.cpp expects.
 pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
-    let ffmpeg_args = vec![
-        "-hide_banner".to_string(),
-        "-loglevel".to_string(),
-        "error".to_string(),
-        "-nostdin".to_string(),
-        "-i".to_string(),
-        source_path.to_string_lossy().to_string(),
-        "-ar".to_string(),
-        TRANSCRIPTION_SAMPLE_RATE.to_string(),
-        "-ac".to_string(),
-        "1".to_string(),
-        "-c:a".to_string(),
-        "pcm_s16le".to_string(),
-        wav_path.to_string_lossy().to_string(),
-    ];
     let _permit = crate::workers::media_jobs::acquire(
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let mut ffmpeg = Command::new("ffmpeg");
-    ffmpeg.args(&ffmpeg_args);
+    let mut ffmpeg = crate::common::ffmpeg::ffmpeg();
+    ffmpeg
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .args(crate::common::ffmpeg::input_args(source_path.as_os_str().to_owned()))
+        .arg("-ar")
+        .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
+        .args(["-ac", "1", "-c:a", "pcm_s16le"])
+        .arg(wav_path);
     // Killed at the limit (and when the caller goes away), the slot held
     // until it is gone.
     let ffmpeg_output = crate::common::process::run(ffmpeg, Duration::from_secs(3600))

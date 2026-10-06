@@ -958,17 +958,15 @@ const FRAME_LIMIT: Duration = Duration::from_secs(120);
 const KEYFRAME_PASS_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let mut command = Command::new("ffprobe");
-    command
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .arg(path);
+    let mut command = crate::common::ffmpeg::ffprobe(path);
+    command.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+    ]);
     let output = probe(command).await?;
 
     if !output.status.success() {
@@ -1005,15 +1003,14 @@ async fn extract_video_frame(
     path: &Path,
     timestamp_seconds: Option<f64>,
 ) -> Result<Vec<u8>, String> {
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error"]);
     if let Some(timestamp_seconds) = timestamp_seconds {
         let timestamp = format!("{timestamp_seconds:.3}");
         command.args(["-ss", timestamp.as_str()]);
     }
     command
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
     let output = extract(command, FRAME_LIMIT).await?;
 
@@ -1109,11 +1106,10 @@ async fn extract_keyframes_in_one_pass(
         .map_err(|error| format!("failed to create a frame directory: {error}"))?;
     let pattern = directory.path().join("f_%06d.jpg");
     // `info`, because that is the level `showinfo` reports at.
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey"])
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args([
             "-an",
             "-fps_mode", "passthrough",
@@ -1253,11 +1249,10 @@ fn last_lines(text: &str, count: usize) -> String {
 
 async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, String> {
     let timestamp = format!("{:.3}", frame_ms as f64 / 1000.0);
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-loglevel", "error", "-ss", timestamp.as_str()])
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args([
             "-an",
             "-frames:v", "1",
@@ -1279,15 +1274,13 @@ async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, 
 /// ffprobe cannot say, which is not the same as "no": the analysis then runs
 /// and fails on its own terms.
 async fn video_stream_present(path: &Path) -> Option<bool> {
-    let mut command = Command::new("ffprobe");
-    command
-        .args([
-            "-v", "error",
-            "-select_streams", "v",
-            "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
-            "-of", "csv=p=0",
-        ])
-        .arg(path);
+    let mut command = crate::common::ffmpeg::ffprobe(path);
+    command.args([
+        "-v", "error",
+        "-select_streams", "v",
+        "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+        "-of", "csv=p=0",
+    ]);
     let output = probe(command).await.ok()?;
     if !output.status.success() {
         return None;

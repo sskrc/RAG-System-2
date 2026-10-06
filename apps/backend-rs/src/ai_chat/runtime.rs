@@ -685,7 +685,7 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
         // traceback. Folding it into a 900-character summary would leave the
         // user with "正常終了" and nothing to read.
         && tool_name != "run_code"
-        && !tool_name.starts_with("ffmpeg")
+        && !tool_name.starts_with("ffmpeg_")
         && !tool_name.starts_with("yt_dlp_download")
     {
         let summary = trim_text(&result.content, 900);

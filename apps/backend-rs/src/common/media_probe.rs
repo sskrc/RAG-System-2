@@ -9,7 +9,6 @@
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
-use tokio::process::Command;
 
 use crate::workers::media_jobs::MediaJobClass;
 
@@ -122,18 +121,16 @@ pub fn parse_probe(json: &Value) -> MediaProbe {
 
 /// Run ffprobe on `path`. `None` when it is not media ffprobe can read.
 pub async fn probe_media(path: &Path) -> Option<MediaProbe> {
-    let mut command = Command::new("ffprobe");
-    command
-        .args([
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-        ])
-        .arg(path);
+    let mut command = crate::common::ffmpeg::ffprobe(path);
+    command.args([
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        "-show_chapters",
+    ]);
     // Killed at the limit: a timeout around `.output()` gave up waiting and
     // left the ffprobe running (PA-249).
     let output = crate::common::process::run(command, PROBE_TIMEOUT).await.ok()?;
@@ -178,12 +175,11 @@ pub async fn extract_frame_jpeg(
     class: MediaJobClass,
 ) -> Result<Vec<u8>, String> {
     let seek = clamp_seek(seconds, duration);
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(["-ss", &format!("{seek:.3}")])
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args(["-frames:v", "1", "-an", "-vf"])
         .arg(bounded_scale_filter(max_edge.max(64)))
         .args(["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]);

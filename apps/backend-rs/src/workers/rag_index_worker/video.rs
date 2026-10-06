@@ -5,7 +5,7 @@
 use super::*;
 
 pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let output = Command::new("ffprobe")
+    let output = crate::common::ffmpeg::ffprobe(path)
         .args([
             "-v",
             "error",
@@ -14,7 +14,6 @@ pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, S
             "-of",
             "default=noprint_wrappers=1:nokey=1",
         ])
-        .arg(path)
         .output()
         .await
         .map_err(|error| format!("ffprobe execution failed: {error}"))?;
@@ -110,10 +109,9 @@ pub(super) async fn extract_video_frame(
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let output = Command::new("ffmpeg")
+    let output = crate::common::ffmpeg::ffmpeg()
         .args(["-hide_banner", "-loglevel", "error", "-ss", &timestamp])
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
         .output()
         .await

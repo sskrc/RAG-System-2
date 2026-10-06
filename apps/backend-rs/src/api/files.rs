@@ -308,26 +308,32 @@ fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
 /// wedged one is killed rather than holding it (PA-159).
 const THUMBNAIL_TOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
-fn run_thumbnail_ffmpeg(args: &[&str]) -> Option<std::process::Output> {
-    fn run(args: &[&str], hwaccel: Option<&str>) -> Option<std::process::Output> {
-        let mut command = std::process::Command::new("ffmpeg");
+/// ffmpeg on `input`, with `before` as its input options (`-ss`) and
+/// `after` as the output's.
+fn run_thumbnail_ffmpeg(before: &[&str], input: &str, after: &[&str]) -> Option<std::process::Output> {
+    let run = |hwaccel: Option<&str>| -> Option<std::process::Output> {
+        let mut command = crate::common::ffmpeg::ffmpeg_blocking();
         command.args(["-hide_banner", "-loglevel", "error", "-threads", "0"]);
         if let Some(hwaccel) = hwaccel {
             command.args(["-hwaccel", hwaccel]);
         }
-        command.args(args).stdin(std::process::Stdio::null());
+        command
+            .args(before)
+            .args(crate::common::ffmpeg::input_args(input.to_owned()))
+            .args(after)
+            .stdin(std::process::Stdio::null());
         crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()
-    }
+    };
 
     if let Some(hwaccel) = configured_thumbnail_ffmpeg_hwaccel() {
-        if let Some(output) = run(args, Some(hwaccel.as_str())) {
+        if let Some(output) = run(Some(hwaccel.as_str())) {
             if output.status.success() && !output.stdout.is_empty() {
                 return Some(output);
             }
         }
     }
 
-    run(args, None)
+    run(None)
 }
 
 /// Where a video's poster frame is looked for, in seconds, in order.
@@ -368,7 +374,7 @@ fn frame_is_blank(image: &image::DynamicImage) -> bool {
 }
 
 fn probe_duration_seconds(path: &str) -> Option<f64> {
-    let mut command = std::process::Command::new("ffprobe");
+    let mut command = crate::common::ffmpeg::ffprobe_blocking(path);
     command.args([
         "-v",
         "error",
@@ -376,7 +382,6 @@ fn probe_duration_seconds(path: &str) -> Option<f64> {
         "format=duration",
         "-of",
         "default=noprint_wrappers=1:nokey=1",
-        path,
     ]);
     let output = crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()?;
     if !output.status.success() {
@@ -391,19 +396,11 @@ fn video_poster_frame(path: &str) -> Option<Vec<u8>> {
     let mut blank = None;
     for seek in video_poster_seek_points(probe_duration_seconds(path)) {
         let seek = format!("{seek:.3}");
-        let Some(output) = run_thumbnail_ffmpeg(&[
-            "-ss",
-            seek.as_str(),
-            "-i",
+        let Some(output) = run_thumbnail_ffmpeg(
+            &["-ss", seek.as_str()],
             path,
-            "-vframes",
-            "1",
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            "png",
-            "-",
-        ]) else {
+            &["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+        ) else {
             continue;
         };
         if !output.status.success() || output.stdout.is_empty() {
@@ -1866,36 +1863,22 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 frame
             } else {
                 // FALLBACK: Try to extract cover art (for audio-only containers)
-                run_thumbnail_ffmpeg(&[
-                    "-i",
+                run_thumbnail_ffmpeg(
+                    &[],
                     read_path_str,
-                    "-an",
-                    "-vframes",
-                    "1",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "png",
-                    "-",
-                ])
+                    &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+                )
                 .filter(|o| o.status.success() && !o.stdout.is_empty())
                 .map(|o| o.stdout)?
             }
         } else if is_audio {
             let read_path_str = read_path_buf.to_str()?;
             // Extract cover art using ffmpeg
-            let output = run_thumbnail_ffmpeg(&[
-                "-i",
+            let output = run_thumbnail_ffmpeg(
+                &[],
                 read_path_str,
-                "-an",
-                "-vframes",
-                "1",
-                "-f",
-                "image2pipe",
-                "-vcodec",
-                "png",
-                "-",
-            ])?;
+                &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+            )?;
 
             if !output.status.success() || output.stdout.is_empty() {
                 return None; // No cover art
@@ -1990,20 +1973,11 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 output.stdout
             } else if needs_ffmpeg_image_fallback {
                 let read_path_str = read_path_buf.to_str()?;
-                let fallback = run_thumbnail_ffmpeg(&[
-                    "-y",
-                    "-i",
+                let fallback = run_thumbnail_ffmpeg(
+                    &["-y"],
                     read_path_str,
-                    "-map",
-                    "0:v:0",
-                    "-frames:v",
-                    "1",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "png",
-                    "-",
-                ])?;
+                    &["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+                )?;
 
                 if !fallback.status.success() || fallback.stdout.is_empty() {
                     tracing::debug!(ext = ext_string, "ImageMagick conversion failed");

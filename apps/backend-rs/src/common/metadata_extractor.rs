@@ -15,9 +15,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 /// CPU cores — for the whole probe. A handful of slow files (or a busy host,
 /// e.g. while whisper transcribes) was enough to starve the runtime and stall
 /// every endpoint, liveness checks included.
-async fn run_probe(program: &str, args: &[&str]) -> Option<std::process::Output> {
-    let child = Command::new(program)
-        .args(args)
+async fn run_probe(mut command: Command) -> Option<std::process::Output> {
+    let program = command.as_std().get_program().to_string_lossy().into_owned();
+    let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -29,7 +29,7 @@ async fn run_probe(program: &str, args: &[&str]) -> Option<std::process::Output>
         // Dropping the child kills it (kill_on_drop).
         Err(_) => {
             tracing::warn!(
-                program,
+                program = %program,
                 timeout_secs = PROBE_TIMEOUT.as_secs(),
                 "metadata extractor exceeded its timeout; killed"
             );
@@ -61,23 +61,19 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 1. Media (Audio/Video) via ffprobe
     if FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str()) {
-        if let Some(output) = run_probe(
-            "ffprobe",
-            &[
-                "-v",
-                "quiet",
-                "-print_format",
-                "json",
-                "-show_format",
-                "-show_streams",
-                // Chapters are human-authored titles with time ranges, and
-                // they come out of the same probe for nothing.
-                "-show_chapters",
-                path.to_str().unwrap_or_default(),
-            ],
-        )
-        .await
-        {
+        let mut command = crate::common::ffmpeg::ffprobe(path);
+        command.args([
+            "-v",
+            "quiet",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            // Chapters are human-authored titles with time ranges, and
+            // they come out of the same probe for nothing.
+            "-show_chapters",
+        ]);
+        if let Some(output) = run_probe(command).await {
             if output.status.success() {
                 if let Ok(json) = serde_json::from_slice::<Value>(&output.stdout) {
                     return Some(json.to_string());
@@ -88,9 +84,9 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 2. Images via exiftool
     if EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-        if let Some(output) =
-            run_probe("exiftool", &["-j", path.to_str().unwrap_or_default()]).await
-        {
+        let mut command = Command::new("exiftool");
+        command.args(["-j", path.to_str().unwrap_or_default()]);
+        if let Some(output) = run_probe(command).await {
             if output.status.success() {
                 if let Ok(json_arr) = serde_json::from_slice::<Vec<Value>>(&output.stdout) {
                     if let Some(first) = json_arr.into_iter().next() {

@@ -11,6 +11,7 @@ pub mod env;
 pub mod gpu_group;
 pub mod event;
 pub mod exif_orientation;
+pub mod ffmpeg;
 pub mod http;
 pub mod hwaccel;
 pub mod imagemagick;

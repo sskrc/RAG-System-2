@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
-use tokio::process::Command;
 
 use crate::workers::media_jobs::MediaJobClass;
 
@@ -210,12 +209,12 @@ pub async fn extract_audio_for_transcription(
     section: Option<(f64, f64)>,
     class: MediaJobClass,
 ) -> Result<(), String> {
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
     if let Some((start, _)) = section {
         command.args(["-ss", &format!("{:.3}", start.max(0.0))]);
     }
-    command.arg("-i").arg(source);
+    command.args(crate::common::ffmpeg::input_args(source.as_os_str().to_owned()));
     if let Some((_, duration)) = section {
         command.args(["-t", &format!("{:.3}", duration.max(0.0))]);
     }

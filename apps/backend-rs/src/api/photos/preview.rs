@@ -545,7 +545,7 @@ fn parse_ffprobe_frame_rate(value: &str) -> Option<f64> {
 }
 
 pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
-    let output = std::process::Command::new("ffprobe")
+    let output = crate::common::ffmpeg::ffprobe_blocking(source)
         .args([
             "-hide_banner",
             "-loglevel",
@@ -556,7 +556,6 @@ pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
             "stream=avg_frame_rate,r_frame_rate",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            source,
         ])
         .output()
         .ok()?;
@@ -688,8 +687,9 @@ pub(crate) fn build_video_preview_args(
         "-loglevel".to_string(),
         "error".to_string(),
         "-y".to_string(),
-        "-i".to_string(),
-        source.to_string(),
+    ];
+    args.extend(crate::common::ffmpeg::input_args(source.to_string()));
+    args.extend([
         "-map".to_string(),
         "0:v:0".to_string(),
         "-map".to_string(),
@@ -704,7 +704,7 @@ pub(crate) fn build_video_preview_args(
         "yuv420p".to_string(),
         "-map_metadata".to_string(),
         "0".to_string(),
-    ];
+    ]);
 
     match encoder {
         VideoPreviewEncoder::Av1Nvenc => {
@@ -1242,7 +1242,7 @@ pub(crate) async fn generate_photo_preview_file(
             for encoder in attempts {
                 let args =
                     build_video_preview_args(encoder, source, temp, &video_filter_chain, quality);
-                match run_command("ffmpeg", &args) {
+                match run_ffmpeg(&args) {
                     Ok(()) => {
                         last_error = None;
                         break;
@@ -1314,13 +1314,14 @@ pub(crate) async fn generate_photo_preview_file(
                 if matches!(ext.as_str(), "apng" | "avif") {
                     imagemagick_result.or_else(|imagemagick_error| {
                         let _ = std::fs::remove_file(&temp_path);
-                        let ffmpeg_args = vec![
+                        let mut ffmpeg_args = vec![
                             "-hide_banner".to_string(),
                             "-loglevel".to_string(),
                             "error".to_string(),
                             "-y".to_string(),
-                            "-i".to_string(),
-                            source.to_string(),
+                        ];
+                        ffmpeg_args.extend(crate::common::ffmpeg::input_args(source.to_string()));
+                        ffmpeg_args.extend([
                             "-map".to_string(),
                             "0:v:0".to_string(),
                             "-frames:v".to_string(),
@@ -1336,8 +1337,8 @@ pub(crate) async fn generate_photo_preview_file(
                             "-f".to_string(),
                             "webp".to_string(),
                             temp.to_string(),
-                        ];
-                        run_command("ffmpeg", &ffmpeg_args).map_err(|ffmpeg_error| {
+                        ]);
+                        run_ffmpeg(&ffmpeg_args).map_err(|ffmpeg_error| {
                             format!(
                                 "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
                                 imagemagick_error, ffmpeg_error
@@ -1396,16 +1397,17 @@ pub(crate) fn run_imagemagick(args: &[String]) -> Result<(), String> {
     Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
 }
 
-pub(crate) fn run_command(program: &str, args: &[String]) -> Result<(), String> {
-    let output = std::process::Command::new(program)
+/// ffmpeg with `args`, whose inputs came from `common::ffmpeg::input_args`.
+pub(crate) fn run_ffmpeg(args: &[String]) -> Result<(), String> {
+    let output = crate::common::ffmpeg::ffmpeg_blocking()
         .args(args)
         .output()
-        .map_err(|e| format!("{} failed to start: {}", program, e))?;
+        .map_err(|e| format!("ffmpeg failed to start: {}", e))?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(format!("{} failed: {}", program, stderr.trim()))
+        Err(format!("ffmpeg failed: {}", stderr.trim()))
     }
 }
 
@@ -1429,7 +1431,6 @@ pub(crate) async fn generate_face_thumbnail_data(
     let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
     tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
         use image::{imageops::FilterType, GenericImageView};
-        use std::process::Command;
 
         let ext = extension.trim_start_matches('.').to_ascii_lowercase();
         let path = read_path.to_str()?;
@@ -1442,20 +1443,10 @@ pub(crate) async fn generate_face_thumbnail_data(
                 .frame_ms
                 .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
                 .unwrap_or_else(|| "1".to_string());
-            let output = Command::new("ffmpeg")
-                .args([
-                    "-ss",
-                    seek.as_str(),
-                    "-i",
-                    path,
-                    "-vframes",
-                    "1",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "png",
-                    "-",
-                ])
+            let output = crate::common::ffmpeg::ffmpeg_blocking()
+                .args(["-ss", seek.as_str()])
+                .args(crate::common::ffmpeg::input_args(path.to_owned()))
+                .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
                 .output()
                 .ok()?;
             if !output.status.success() || output.stdout.is_empty() {
@@ -1483,24 +1474,10 @@ pub(crate) async fn generate_face_thumbnail_data(
             let png_data = if let Some(output) = run_imagemagick_output(&args) {
                 output
             } else if matches!(ext.as_str(), "apng" | "avif") {
-                let output = Command::new("ffmpeg")
-                    .args([
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        path,
-                        "-map",
-                        "0:v:0",
-                        "-frames:v",
-                        "1",
-                        "-f",
-                        "image2pipe",
-                        "-vcodec",
-                        "png",
-                        "-",
-                    ])
+                let output = crate::common::ffmpeg::ffmpeg_blocking()
+                    .args(["-hide_banner", "-loglevel", "error", "-y"])
+                    .args(crate::common::ffmpeg::input_args(path.to_owned()))
+                    .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
                     .output()
                     .ok()?;
                 if !output.status.success() || output.stdout.is_empty() {

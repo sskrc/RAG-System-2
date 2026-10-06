@@ -1520,13 +1520,14 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
     let max_len = config.max_len.to_string();
     let threads = config.threads.to_string();
     let sample_rate = TRANSCRIPTION_SAMPLE_RATE.to_string();
-    let ffmpeg_args = vec![
+    let mut ffmpeg_args = vec![
         "-hide_banner".to_string(),
         "-loglevel".to_string(),
         "error".to_string(),
         "-nostdin".to_string(),
-        "-i".to_string(),
-        sample_path.clone(),
+    ];
+    ffmpeg_args.extend(crate::common::ffmpeg::input_args(sample_path.clone()));
+    ffmpeg_args.extend([
         "-ar".to_string(),
         sample_rate.clone(),
         "-ac".to_string(),
@@ -1535,7 +1536,7 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
         "pcm_s16le".to_string(),
         "-y".to_string(),
         wav_path_str.clone(),
-    ];
+    ]);
     let whisper_args = vec![
         "-m".to_string(),
         model.clone(),
@@ -1553,7 +1554,7 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
     ];
 
     let ffmpeg_output = {
-        let mut command = Command::new("ffmpeg");
+        let mut command = crate::common::ffmpeg::ffmpeg();
         command
             .args(&ffmpeg_args)
             .output()

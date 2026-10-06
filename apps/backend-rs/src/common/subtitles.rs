@@ -14,7 +14,6 @@ use crate::common::transcription::{TranscriptionChunk, TranscriptionResult};
 use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
-use tokio::process::Command;
 
 /// A probe and a remux; anything slower means the container is pathological.
 const SUBTITLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -39,15 +38,13 @@ struct ProbeStream {
 /// language the person searching will use, and the index is not per-user;
 /// indexing whatever is there is both simpler and right more often.
 async fn first_text_subtitle(path: &Path) -> Option<(usize, String)> {
-    let mut command = Command::new("ffprobe");
-    command
-        .args([
-            "-v", "error",
-            "-select_streams", "s",
-            "-show_entries", "stream=codec_name:stream_tags=language",
-            "-of", "json",
-        ])
-        .arg(path);
+    let mut command = crate::common::ffmpeg::ffprobe(path);
+    command.args([
+        "-v", "error",
+        "-select_streams", "s",
+        "-show_entries", "stream=codec_name:stream_tags=language",
+        "-of", "json",
+    ]);
     let output = crate::common::process::run(command, SUBTITLE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         return None;
@@ -93,11 +90,10 @@ pub async fn transcription_from_subtitles(
 ) -> Option<TranscriptionResult> {
     let _slot = crate::common::process::media_gate().enter(class).await;
     let (index, language) = first_text_subtitle(path).await?;
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .arg("-i")
-        .arg(path)
+        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
         .args([
             "-map",
             &format!("0:s:{index}"),

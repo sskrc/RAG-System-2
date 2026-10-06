@@ -562,7 +562,7 @@ impl ConversionManager {
     }
 
     async fn get_duration(source: &str) -> Option<f64> {
-        let mut command = Command::new("ffprobe");
+        let mut command = crate::common::ffmpeg::ffprobe(source);
         command.args([
             "-v",
             "error",
@@ -570,7 +570,6 @@ impl ConversionManager {
             "format=duration",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            source,
         ]);
         // A header read; a probe that hangs is killed, not waited on forever.
         let output = crate::common::process::run(command, std::time::Duration::from_secs(60))
@@ -592,7 +591,7 @@ impl ConversionManager {
         options: Option<&HashMap<String, String>>,
         hw: Option<FfmpegHwAccel>,
     ) -> Command {
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = crate::common::ffmpeg::ffmpeg();
         cmd.arg("-y");
 
         let hw_mp4_encode = target.ends_with(".mp4");
@@ -614,7 +613,7 @@ impl ConversionManager {
             None => {}
         }
 
-        cmd.arg("-i").arg(source);
+        cmd.args(crate::common::ffmpeg::input_args(source.to_owned()));
         cmd.arg("-progress").arg("pipe:1");
 
         let mut vcodec_set = false;
@@ -907,6 +906,33 @@ mod tests {
             .unwrap();
         assert!(still_running.stdout.is_empty(), "ffmpeg is still running");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A conversion whose source is a concat list naming another blob
+    /// converts nothing (security-review-2026-10-06.md SR-5); the blob
+    /// itself still converts.
+    #[tokio::test]
+    async fn a_concat_list_converts_nothing() {
+        let (pool, blob, list) = crate::common::ffmpeg::concat_list_beside_a_blob();
+        let convert = |source: &std::path::Path, name: &str| {
+            let target = pool.join(name);
+            let mut command = super::ConversionManager::build_ffmpeg_command(
+                source.to_str().unwrap(),
+                target.to_str().unwrap(),
+                "wav",
+                None,
+                None,
+            );
+            async move {
+                // `output`, not `status`: the progress goes to a pipe, and
+                // `status` closes it under ffmpeg.
+                let output = command.output().await.unwrap();
+                output.status.success() && std::fs::metadata(&target).is_ok_and(|meta| meta.len() > 0)
+            }
+        };
+        assert!(!convert(&list, "from-list.wav").await);
+        assert!(convert(&blob, "from-blob.wav").await);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     #[test]

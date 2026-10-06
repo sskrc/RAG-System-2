@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 74 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 73 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -19,15 +19,13 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
+| high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
 | medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 35 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
-- **SR-2・SR-3 (high)**: WOPI の PutFile と共有へのアップロードが、トークンを確かめる前に本文を最大 1 GiB までメモリに読む。未認証の要求を並べるだけで、FUSE・SMB・WebDAV を抱えたバックエンドがメモリ不足で落ちる。前回の PA-13 (ルートごとの本文の上限) の取りこぼし。
 - **SR-4 (high)**: チャットの外向きの経路のうち、確認待ちを通らないものが残っている。yt-dlp の情報取得と検索は、モデルが選んだ URL へそのまま要求を出す。読ませたファイルや Web ページの中の指示で、読んだ内容を URL に載せて外へ送れる。
-- **SR-5 (high)**: ffmpeg と ffprobe が、入力の形式を中身から選ぶ。中身が `ffconcat version 1.0` で始まる自分のファイルを変換に掛けると、同じプールにある他人のブロブを uuid で読み込める。被害者のファイルの uuid が要るが、uuid は SR-34 の監査ログなどから漏れる。
 
 ## くり返し出た型
 
@@ -104,17 +102,6 @@ dispatch_tool の yt_dlp_info と yt_dlp_search は pending_operation を作ら�
 検証: approval.rs の settle_pending_result・runtime.rs:368 の呼び出し・schema.rs の公開条件 (yt-dlp は条件なし)・prompt.rs の指示・validate_public_http_url の中身を読み、承認や宛先の許可リストで止める処理が無いことを確かめた。
 
 元の候補: CHAT-2, OUT-11
-
-### SR-5 ffmpeg/ffprobe に利用者のブロブをそのまま渡し、入力の形式も protocol_whitelist も指定していない (中身で demuxer が選ばれ、同じプールの隣のブロブを参照できる)
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: 攻撃者が書き込めるフォルダを持つ (T2)。対象ファイルの file_uuid を知っている (過去に共有されていた・アクセスを外された後も uuid はブロブに 1:1 で残る、など)。使っている ffmpeg のビルドがその demuxer を含む (通常のビルドは含む)
-- 場所: `apps/backend-rs/src/api/convert.rs:58`、`apps/backend-rs/src/api/convert.rs:68`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:595`、`apps/backend-rs/src/workers/thumbnail_worker.rs:158`、`apps/backend-rs/src/api/files.rs:1872`、`apps/backend-rs/src/api/files.rs:390`、`apps/backend-rs/src/common/subtitles.rs:96`、`apps/backend-rs/src/common/media_probe.rs:125`、`apps/backend-rs/src/storage/mod.rs:328`、`apps/backend-rs/src/storage/mod.rs:397`、`async-setup.sh:1805`
-
-変換 (convert.rs → ffmpeg_worker build_ffmpeg_command)・サムネイル (thumbnail_worker → files.rs video_poster_frame)・字幕抽出・ffprobe・写真の派生物・チャットのメディア処理は、プールのブロブ <pool>/<file_uuid> (拡張子なし・全ブロブが同じディレクトリ) をそのまま `-i` に渡し、入力側の -f も format_whitelist も無い。apt の ffmpeg 6.1.1 (async-setup.sh 1805、ホストで concat demuxer の存在と safe の既定 true を確認) は中身が `ffconcat version 1.0` で始まる入力を concat demuxer として自動判定し、safe=1 でも英数字・ハイフン・ピリオドだけの相対名 (uuid、thumbnails/<uuid>.webp) は許され、ブロブのディレクトリ基準で解決される。file プロトコルの既定 whitelist (file,crypto,data) を子が引き継ぐので file での参照は通る。結果、他人のメディア (動画・音声・画像・内容で判定される字幕) の file_uuid を知る一般ユーザーは、自分のフォルダに置いた .mp4 等を /api/fs/convert に掛けて、その全編を自分の所有の変換結果として受け取れる (サムネイル・字幕・索引・チャットの経路でも一部が出る)。
-
-検証: HLS は segment の allowed_extensions で拡張子の無いブロブを開けず、http 等は file の既定 whitelist で拒まれるので SSRF は無いこと、concat の safe_filename が uuid 形の名前と '/' 区切りを通し '.' 始まりと '..' だけを拒むこと、convert の出力は呼び手の書き込める元フォルダに呼び手の所有で登録されることを確かめた。成り立つ条件は、被害者の file_uuid (乱数 122 ビット) を知っていること (過去の共有・RAG-1 の uid 1000 の監査ログ等)、両方のブロブが同じプールのディレクトリにあること (単一プールの既定構成、または同じミラーのグループ)、変換が有効 (既定 true) なこと。
-
-元の候補: MEDIA-1
 
 ## medium
 

@@ -31,20 +31,11 @@ impl FfmpegHwAccel {
 static PROBE: OnceLock<Option<FfmpegHwAccel>> = OnceLock::new();
 
 fn device_works(init_args: &[&str]) -> bool {
-    std::process::Command::new("ffmpeg")
+    crate::common::ffmpeg::ffmpeg_blocking()
         .args(["-hide_banner", "-v", "error"])
         .args(init_args)
-        .args([
-            "-f",
-            "lavfi",
-            "-i",
-            "color=black:s=64x64:d=0.05",
-            "-frames:v",
-            "1",
-            "-f",
-            "null",
-            "-",
-        ])
+        .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
+        .args(["-frames:v", "1", "-f", "null", "-"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
