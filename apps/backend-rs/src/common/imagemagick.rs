@@ -70,8 +70,9 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
         "orf" => "orf",
         "raf" => "raf",
         "rw2" => "rw2",
-        "eps" => "eps",
-        "ps" => "ps",
+        // No PostScript: ImageMagick reads it by running Ghostscript, and
+        // a file put in a folder would run it as the backend
+        // (security-review-2026-10-06.md SR-29).
         _ => return None,
     })
 }
@@ -101,36 +102,56 @@ mod tests {
         assert_eq!(input("/blobs/a", "", false), None);
     }
 
-    /// The setup's policy.xml allows every coder named here, and none of the
-    /// ones it shuts off for good; and every extension the thumbnails send to
-    /// ImageMagick has a coder, but SVG and the KTX textures (which no coder
-    /// reads).
-    #[test]
-    fn every_coder_is_one_the_setup_policy_allows() {
+    /// The coders the setup's policy gives `rights`.
+    fn policy_coders(rights: &str) -> Vec<String> {
         let setup = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh"),
         )
         .unwrap();
         let start = setup.find("<policymap>").expect("the policy in async-setup.sh");
         let policy = &setup[start..start + setup[start..].find("</policymap>").unwrap()];
-        let coders = |rights: &str| -> Vec<String> {
-            policy
-                .lines()
-                .filter(|line| {
-                    line.contains("domain=\"coder\"") && line.contains(&format!("rights=\"{rights}\""))
-                })
-                .flat_map(|line| {
-                    let pattern = line.split("pattern=\"").nth(1).unwrap().split('"').next().unwrap();
-                    pattern
-                        .trim_matches(|c| c == '{' || c == '}')
-                        .split(',')
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-                .collect()
-        };
-        let readable: Vec<String> = [coders("read"), coders("read|write")].concat();
-        let shut: Vec<String> = coders("none");
+        policy
+            .lines()
+            .filter(|line| line.contains("domain=\"coder\"") && line.contains(&format!("rights=\"{rights}\"")))
+            .flat_map(|line| {
+                let pattern = line.split("pattern=\"").nth(1).unwrap().split('"').next().unwrap();
+                pattern
+                    .trim_matches(|c| c == '{' || c == '}')
+                    .split(',')
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// PostScript reaches Ghostscript by no route: no extension names its
+    /// coder, no thumbnail or photo list takes `.eps` / `.ps`, and the policy
+    /// shuts the Ghostscript coders off by name (security-review-2026-10-06.md
+    /// SR-29).
+    #[test]
+    fn postscript_has_no_way_to_ghostscript() {
+        use crate::common::media_types::{is_thumbnail_supported_extension, media_kind_for_extension};
+        for extension in ["eps", "epsf", "epsi", "epi", "ept", "ps", "ai"] {
+            assert_eq!(coder_for_extension(extension), None, "{extension}");
+            assert!(!is_thumbnail_supported_extension(extension), "{extension} gets a thumbnail");
+            assert_eq!(media_kind_for_extension(extension), None, "{extension} is a photo");
+        }
+        let readable: Vec<String> = [policy_coders("read"), policy_coders("read|write")].concat();
+        let shut = policy_coders("none");
+        for coder in ["PS", "PS2", "PS3", "EPS", "EPI", "EPSF", "EPSI", "EPT", "EPDF", "PDF", "AI"] {
+            assert!(!readable.contains(&coder.to_string()), "the policy lets {coder} read");
+            assert!(shut.contains(&coder.to_string()), "the policy does not name {coder}");
+        }
+    }
+
+    /// The setup's policy.xml allows every coder named here, and none of the
+    /// ones it shuts off for good; and every extension the thumbnails send to
+    /// ImageMagick has a coder, but SVG and the KTX textures (which no coder
+    /// reads).
+    #[test]
+    fn every_coder_is_one_the_setup_policy_allows() {
+        let readable: Vec<String> = [policy_coders("read"), policy_coders("read|write")].concat();
+        let shut: Vec<String> = policy_coders("none");
         assert!(shut.contains(&"*".to_string()), "every other coder is off");
 
         for extension in THUMBNAIL_IMAGEMAGICK_EXTENSIONS

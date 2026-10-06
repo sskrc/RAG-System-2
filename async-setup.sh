@@ -1840,10 +1840,13 @@ write_imagemagick_policy() {
        upscale code reads, plus PNG / WebP for their output. -->
   <policy domain="coder" rights="none" pattern="*"/>
   <policy domain="coder" rights="read|write" pattern="{PNG,PNG8,PNG24,PNG32,PNG48,PNG64,PNG00,WEBP}"/>
-  <policy domain="coder" rights="read" pattern="{JPEG,JPG,JPE,JFIF,PJPEG,GIF,GIF87,BMP,BMP2,BMP3,DIB,ICO,ICON,CUR,TIFF,TIF,TIFF64,PTIF,HEIC,HEIF,AVIF,JXL,JP2,J2C,J2K,JPC,JPT,JPM,PSD,PSB,XCF,XPM,PM,XBM,PNM,PBM,PGM,PPM,PAM,PFM,EXR,DDS,DXT1,DXT5,TGA,ICB,VDA,VST,HDR,DNG,ARW,CR2,CR3,NEF,ORF,RAF,RW2,EPS,EPI,EPSF,PS}"/>
+  <policy domain="coder" rights="read" pattern="{JPEG,JPG,JPE,JFIF,PJPEG,GIF,GIF87,BMP,BMP2,BMP3,DIB,ICO,ICON,CUR,TIFF,TIF,TIFF64,PTIF,HEIC,HEIF,AVIF,JXL,JP2,J2C,J2K,JPC,JPT,JPM,PSD,PSB,XCF,XPM,PM,XBM,PNM,PBM,PGM,PPM,PAM,PFM,EXR,DDS,DXT1,DXT5,TGA,ICB,VDA,VST,HDR,DNG,ARW,CR2,CR3,NEF,ORF,RAF,RW2}"/>
   <!-- Named again so that widening the list above cannot turn them back on:
-       they read other files or run scripts (SVG goes through MVG here). -->
+       they read other files or run scripts (SVG goes through MVG here), and
+       PostScript and its kin run Ghostscript in this root process
+       (security-review-2026-10-06.md SR-29). -->
   <policy domain="coder" rights="none" pattern="{TEXT,TXT,MSL,MVG,MSVG,SVG,SVGZ,EPHEMERAL,URL,HTTP,HTTPS,FTP,INLINE,MPC,MIFF,CACHE,PDF,XPS}"/>
+  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPI,EPSF,EPSI,EPT,EPT2,EPT3,EPDF,PDFA,AI}"/>
 </policymap>
 POLICY
   done

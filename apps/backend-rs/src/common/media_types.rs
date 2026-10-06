@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub const PHOTO_IMAGE_EXTENSIONS: &[&str] = &[
-    "apng", "arw", "avif", "bmp", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "gif", "hdr",
+    "apng", "arw", "avif", "bmp", "cr2", "cr3", "cur", "dds", "dng", "exr", "gif", "hdr",
     "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2", "jpc", "jpeg", "jpg", "jxr", "jxl",
     "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm", "png", "pnm", "ppm", "psb", "psd", "raf",
     "rw2", "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
@@ -30,7 +30,7 @@ pub const CONVERSION_VIDEO_INPUT_EXTENSIONS: &[&str] = &[
 ];
 
 pub const CONVERSION_IMAGE_INPUT_EXTENSIONS: &[&str] = &[
-    "apng", "avif", "bmp", "cin", "cr2", "cr3", "cur", "dds", "dib", "dng", "dpx", "eps", "exr",
+    "apng", "avif", "bmp", "cin", "cr2", "cr3", "cur", "dds", "dib", "dng", "dpx", "exr",
     "farbfeld", "ff", "gif", "hdr", "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2",
     "jpc", "jpeg", "jpg", "jxr", "jxl", "ktx", "ktx2", "mng", "nef", "pam", "pbm", "pcx", "pfm",
     "pgm", "pic", "pict", "png", "pnm", "ppm", "psb", "psd", "qoi", "ras", "rgb", "rgba", "sgi",
@@ -50,7 +50,7 @@ pub const THUMBNAIL_3D_EXTENSIONS: &[&str] = &[
 pub const THUMBNAIL_EXECUTABLE_EXTENSIONS: &[&str] = &["exe"];
 
 pub const THUMBNAIL_IMAGEMAGICK_EXTENSIONS: &[&str] = &[
-    "apng", "arw", "avif", "cr2", "cr3", "cur", "dng", "eps", "exr", "heic", "heif", "j2c", "j2k",
+    "apng", "arw", "avif", "cr2", "cr3", "cur", "dng", "exr", "heic", "heif", "j2c", "j2k",
     "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm", "pnm", "ppm", "psb",
     "psd", "raf", "rw2", "svg", "xbm", "xcf", "xpm",
 ];

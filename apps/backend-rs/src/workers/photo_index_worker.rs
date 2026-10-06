@@ -38,7 +38,7 @@ const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
 // retried at every start. The thumbnail pipeline already rasterises it the
 // same way.
 const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
-    "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "hdr", "heic", "heif",
+    "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "exr", "hdr", "heic", "heif",
     "icns", "j2c", "j2k", "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm",
     "pnm", "ppm", "psd", "psb", "raf", "rw2", "svg", "tga", "xcf", "xbm", "xpm", "jxr",
 ];

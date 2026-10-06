@@ -1838,7 +1838,6 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 | "cr2"
                 | "cr3"
                 | "dng"
-                | "eps"
                 | "j2c"
                 | "j2k"
                 | "jp2"

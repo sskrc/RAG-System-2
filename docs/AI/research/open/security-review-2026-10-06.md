@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 71 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 70 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 36 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 35 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -332,17 +332,6 @@ list_archive_contents は .tar.gz/.tgz/.tar.bz2/.tbz2/.bz2 を GzDecoder/BzDecod
 検証: zip・lzh・rar・cab・7z の一覧はヘッダ/中央ディレクトリを読むだけでファイルサイズに比例し (7z は sevenz-rust2 の bounded_count)、展開に比例するのは tar 系だけであること、api/mod.rs に TimeoutLayer が無いこと、公開共有の経路が resolve_public_share_target の後に同じ関数へ渡ることを確かめた。認証済みの利用者 (または書き込み可の公開共有の受け手) による DoS なので medium のまま。
 
 元の候補: MEDIA-2
-
-### SR-29 アップロードされた .eps/.ps を、サンドボックスなしの root のバックエンドが ImageMagick 経由で Ghostscript に自動で通す
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: ImageMagick と Ghostscript が入っている構成。悪用するには、使っている Ghostscript の版に既知か未知の SAFER 回避かメモリ破壊があること
-- 場所: `async-setup.sh:1834`、`async-setup.sh:1805`、`async-setup.sh:3772`、`apps/backend-rs/src/common/imagemagick.rs:73`、`apps/backend-rs/src/common/imagemagick.rs:82`、`apps/backend-rs/src/common/media_types.rs:6`、`apps/backend-rs/src/api/files.rs:1844`
-
-セットアップの policy.xml はコーダを既定で切ったうえで EPS,EPI,EPSF,PS の読み込みを明示的に許し、imagemagick::input は .eps/.ps に eps:/ps: を付けて渡すので、置かれた .eps は FileCreated のサムネイル (および写真のプレビュー) で ImageMagick の ps デリゲート経由の Ghostscript (-dSAFER) に自動で解釈される。デリゲートの policy は URL 系しか止めず、rag-backend.service には User= もハードニング行も無い (root・サンドボックスなし)。Ghostscript に SAFER の回避かメモリ破壊があれば、ファイルを置くだけでサーバー上で root としてコードが動く。
-
-検証: ホストに ghostscript 10.02.1 (Ubuntu の更新版) と imagemagick が入っており apt の imagemagick が ghostscript を引くこと、delegate の policy が URL,HTTP,HTTPS,FTP だけであること、eps が PHOTO_IMAGE_EXTENSIONS とサムネイルの ImageMagick の分岐にあることを確かめた。悪用には使っている Ghostscript の版に未修正の欠陥が要るので、現時点では多層防御の穴として medium のまま。
-
-元の候補: MEDIA-3
 
 ### SR-30 docx/pptx/xlsx/odt のテキスト抽出が ZIP のエントリを上限なしでメモリに展開する (zip 爆弾で索引の worker が落ちる)
 
