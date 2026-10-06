@@ -266,8 +266,9 @@ pub async fn create_person(
         return response;
     }
     let uid = extract_uid(&headers);
-    if !clusters_visible(&state, &payload.cluster_ids, uid) {
-        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    // Taking a cluster changes it and the person who had it (SR-22).
+    if let Err(response) = require_clusters_writable(&state, &payload.cluster_ids, uid) {
+        return response;
     }
     let result = if payload.is_unnamed {
         state.photo_store.create_unnamed_person(
@@ -282,6 +283,10 @@ pub async fn create_person(
     };
     match result {
         Ok(person) => {
+            // Who may change it while it has no cluster (SR-22).
+            if let Err(error) = state.photo_store.set_person_creator(person.id, uid) {
+                tracing::warn!(person_id = person.id, %error, "could not record who created a person");
+            }
             emit_photo_event(
                 &state,
                 PhotoEvent::PeopleChanged {
@@ -308,8 +313,9 @@ pub async fn patch_person(
     }
     let uid = extract_uid(&headers);
     // The person itself first: this answered with, and changed, anyone's
-    // person by id (PA-22).
-    let person = match require_person_visible(&state, person_id, uid) {
+    // person by id (PA-22), and then anyone's who shared one photo with it
+    // (SR-22).
+    let person = match require_person_writable(&state, person_id, uid) {
         Ok(person) => person,
         Err(response) => return response,
     };
@@ -322,8 +328,8 @@ pub async fn patch_person(
         .copied()
         .chain(payload.primary_cluster_id)
         .collect::<Vec<_>>();
-    if !clusters_visible(&state, &touched_clusters, uid) {
-        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    if let Err(response) = require_clusters_writable(&state, &touched_clusters, uid) {
+        return response;
     }
     // A new cluster list replaces only what the caller can see: the person's
     // clusters on other users' photos stay, instead of being cut off by
@@ -374,15 +380,30 @@ pub async fn merge_person(
         return response;
     }
     let uid = extract_uid(&headers);
+    // Both are changed: the source goes, the target takes its clusters and
+    // name (SR-22).
+    let mut people = Vec::new();
     for person_id in [source_person_id, payload.target_person_id] {
-        if let Err(response) = require_person_visible(&state, person_id, uid) {
-            return response;
+        match require_person_writable(&state, person_id, uid) {
+            Ok(person) => people.push(person),
+            Err(response) => return response,
         }
     }
+    // Only the clusters the caller sees move; the rest stay with the source
+    // (SR-22). A whole merge when that is all of them.
+    let source = &people[0];
+    let visible = visible_cluster_ids(&state, &source.cluster_ids, uid);
+    let moving = source
+        .cluster_ids
+        .iter()
+        .copied()
+        .filter(|id| visible.contains(id))
+        .collect::<Vec<_>>();
+    let moving = (moving.len() < source.cluster_ids.len()).then_some(moving);
 
     match state
         .photo_store
-        .merge_people(source_person_id, payload.target_person_id)
+        .merge_people_moving(source_person_id, payload.target_person_id, moving.as_deref())
     {
         Ok(Some(person)) => {
             emit_photo_event(

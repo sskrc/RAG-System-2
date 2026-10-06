@@ -418,6 +418,10 @@ CREATE TABLE photo_people (
     normalized_name TEXT NOT NULL UNIQUE,
     aliases TEXT,
     primary_cluster_id INTEGER,
+    -- Who created it through the API (NULL: not recorded). A person with no
+    -- cluster has no photo to decide who may change it, so its creator does
+    -- (security-review-2026-10-06.md SR-22).
+    created_by INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     FOREIGN KEY(primary_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL

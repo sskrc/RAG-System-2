@@ -953,6 +953,94 @@ impl PhotoStore {
         self.ids_with_visible_assets(FaceOwner::Person, person_ids, index_uid, visibility)
     }
 
+    /// The ids in `cluster_ids` with a face on a photo the user may not
+    /// write: the clusters the user may not change. Seeing one photo of a
+    /// cluster was enough to rename, merge or empty it, and a cluster
+    /// gathers matching faces from every user's photos
+    /// (security-review-2026-10-06.md SR-22). In the answer, `visible`
+    /// holds these ids and `foreign` the photos on another backend, for the
+    /// caller to judge.
+    pub fn clusters_with_unwritable_assets(
+        &self,
+        cluster_ids: &[i64],
+        filter: AssetVisibilityFilter,
+    ) -> Result<VisibleIds, Box<dyn std::error::Error + Send + Sync>> {
+        self.ids_with_unwritable_assets(FaceOwner::Cluster, cluster_ids, filter)
+    }
+
+    /// [`Self::clusters_with_unwritable_assets`] for people, through their
+    /// clusters.
+    pub fn people_with_unwritable_assets(
+        &self,
+        person_ids: &[i64],
+        filter: AssetVisibilityFilter,
+    ) -> Result<VisibleIds, Box<dyn std::error::Error + Send + Sync>> {
+        self.ids_with_unwritable_assets(FaceOwner::Person, person_ids, filter)
+    }
+
+    /// Every face counts, not only the shown ones: a merge moves the faces
+    /// marked as not a face along with the rest.
+    fn ids_with_unwritable_assets(
+        &self,
+        owner: FaceOwner,
+        ids: &[i64],
+        filter: AssetVisibilityFilter,
+    ) -> Result<VisibleIds, Box<dyn std::error::Error + Send + Sync>> {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut found = VisibleIds::default();
+        if filter.unrestricted {
+            return Ok(found);
+        }
+        let (id_expr, join) = match owner {
+            FaceOwner::Cluster => ("COALESCE(f.manual_cluster_id, f.cluster_id)", ""),
+            FaceOwner::Person => (
+                "pc.person_id",
+                " JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)",
+            ),
+        };
+        let conn = self.reader();
+        for chunk in ids.chunks(VISIBLE_IDS_CHUNK) {
+            let from_where = |columns: &str| {
+                let mut sql = format!(
+                    "SELECT DISTINCT {columns}
+                     FROM photo_asset_faces f
+                     JOIN photo_asset_view ON photo_asset_view.id = f.asset_id{join}
+                     WHERE {id_expr} IN ("
+                );
+                append_placeholders(&mut sql, chunk.len());
+                sql.push(')');
+                let params: Vec<Box<dyn ToSql>> =
+                    chunk.iter().map(|id| Box::new(*id) as Box<dyn ToSql>).collect();
+                (sql, params)
+            };
+
+            let (mut sql, mut params) = from_where(id_expr);
+            append_asset_unwritable_filter(&mut sql, &mut params, filter);
+            let mut stmt = conn.prepare(&sql)?;
+            for id in stmt.query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                row.get::<_, i64>(0)
+            })? {
+                found.visible.insert(id?);
+            }
+
+            let columns = format!("{}, {id_expr}", asset_select_columns("photo_asset_view."));
+            let (mut sql, params) = from_where(&columns);
+            sql.push_str(" AND NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)");
+            let mut stmt = conn.prepare(&sql)?;
+            for row in stmt.query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                Ok((row.get::<_, i64>(ASSET_SELECT_COLUMNS.len())?, map_asset(row)?))
+            })? {
+                let (id, asset) = row?;
+                if !found.visible.contains(&id) {
+                    found.foreign.push((id, asset));
+                }
+            }
+        }
+        Ok(found)
+    }
+
     fn ids_with_visible_assets(
         &self,
         owner: FaceOwner,

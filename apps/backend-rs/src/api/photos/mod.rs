@@ -705,13 +705,15 @@ mod tests {
         );
         assert_eq!(fx.state.photo_store.get_person(fx.hanako).unwrap().unwrap().cluster_ids, vec![fx.theirs]);
 
-        // A shared person: 1000 rewrites the clusters it sees, the one on
-        // 2000's photo stays (the primary one always stays, by the store).
+        // A shared person: 1000 sees it but may not write 2000's photo of
+        // it, so it changes nothing (SR-22; PA-22 let it rewrite the
+        // clusters it saw).
         assert_eq!(
             status_of(patch(fx.mixed, serde_json::json!({"cluster_ids": []})).await).await,
-            StatusCode::OK
+            StatusCode::FORBIDDEN
         );
         let mixed = fx.state.photo_store.get_person(fx.mixed).unwrap().unwrap();
+        assert!(mixed.cluster_ids.contains(&fx.mixed_mine), "{:?}", mixed.cluster_ids);
         assert!(mixed.cluster_ids.contains(&fx.mixed_theirs), "{:?}", mixed.cluster_ids);
 
         let merged = super::merge_person(
@@ -739,7 +741,119 @@ mod tests {
         };
         assert_eq!(status_of(assign(fx.hanako).await).await, StatusCode::NOT_FOUND);
         assert_eq!(fx.state.photo_store.get_person(fx.hanako).unwrap().unwrap().cluster_ids, vec![fx.theirs]);
-        assert_eq!(status_of(assign(fx.mixed).await).await, StatusCode::OK);
+        // The shared person is seen but not 1000's to change (SR-22); its
+        // own person is.
+        assert_eq!(status_of(assign(fx.mixed).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(assign(fx.taro).await).await, StatusCode::OK);
+    }
+
+    /// security-review-2026-10-06.md SR-22: reading a photo of a person is
+    /// not enough to change them. 2000 shares its photo read-only with 1000,
+    /// and 1000 puts its own photo in 2000's cluster (what the automatic
+    /// clustering does): 1000 sees 田中花子 both ways and still cannot
+    /// rename, merge, take or empty her. A person with no cluster is its
+    /// creator's. A merge moves only the clusters the caller sees.
+    #[tokio::test]
+    async fn seeing_a_persons_photo_does_not_let_anyone_change_them() {
+        use axum::extract::{Path, State};
+        use crate::common::inode::Permission;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let mut shared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        shared.acl.entries.insert("1000".to_string(), vec![Permission::Read]);
+        state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
+        // 1000's own photo, clustered with 2000's face of 田中花子.
+        state.photo_store.seed_face_for_tests(10, "face_theirs");
+
+        let patch = |uid: u32, person: i64, body: serde_json::Value| {
+            super::patch_person(as_uid(uid), Path(person), State(state.clone()), json_body(body))
+        };
+        let merge = |uid: u32, source: i64, target: i64| {
+            super::merge_person(
+                as_uid(uid),
+                Path(source),
+                State(state.clone()),
+                json_body(serde_json::json!({"target_person_id": target})),
+            )
+        };
+        assert_eq!(status_of(patch(1000, fx.hanako, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(merge(1000, fx.taro, fx.hanako).await).await, StatusCode::FORBIDDEN, "into her");
+        assert_eq!(status_of(merge(1000, fx.hanako, fx.taro).await).await, StatusCode::FORBIDDEN, "her into another");
+        let merged_clusters = super::merge_face_clusters(
+            as_uid(1000),
+            State(state.clone()),
+            json_body(serde_json::json!({"target_cluster_id": fx.mine, "source_cluster_ids": [fx.theirs]})),
+        )
+        .await;
+        assert_eq!(status_of(merged_clusters).await, StatusCode::FORBIDDEN);
+        let hanako = state.photo_store.get_person(fx.hanako).unwrap().unwrap();
+        assert_eq!((hanako.display_name.as_str(), hanako.cluster_ids.clone()), ("田中花子", vec![fx.theirs]));
+        assert_eq!(
+            status_of(patch(2000, fx.hanako, serde_json::json!({"display_name": "花子"})).await).await,
+            StatusCode::FORBIDDEN,
+            "1000's photo is in her cluster now: 2000 may not write it either"
+        );
+
+        // Her face on 2000's photo: seen, not 1000's to mark or move. 1000's
+        // own face is.
+        let face_on = |asset_id: i64| state.photo_store.list_asset_faces(asset_id).unwrap()[0].id;
+        let ignore = |uid: u32, face: i64| {
+            super::ignore_face(as_uid(uid), Path(face), State(state.clone()), json_body(serde_json::json!({})))
+        };
+        assert_eq!(status_of(ignore(1000, face_on(11)).await).await, StatusCode::FORBIDDEN);
+        let own_face_in_her_cluster = state
+            .photo_store
+            .list_asset_faces(10)
+            .unwrap()
+            .into_iter()
+            .find(|face| face.cluster_id == Some(fx.theirs))
+            .unwrap()
+            .id;
+        assert_eq!(status_of(ignore(1000, own_face_in_her_cluster).await).await, StatusCode::OK);
+        let split = super::split_faces(
+            as_uid(1000),
+            State(state.clone()),
+            json_body(serde_json::json!({"face_ids": [face_on(11)]})),
+        )
+        .await;
+        assert_eq!(status_of(split).await, StatusCode::FORBIDDEN);
+
+        // A person with no cluster is visible to all, changeable by its
+        // creator (and admins) only; one made outside the API by no one.
+        let created = super::create_person(
+            as_uid(2000),
+            State(state.clone()),
+            json_body(serde_json::json!({"display_name": "名前だけ", "cluster_ids": []})),
+        )
+        .await;
+        let created = axum::response::IntoResponse::into_response(created);
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(created.into_body(), usize::MAX).await.unwrap();
+        let empty = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].as_i64().unwrap();
+        assert_eq!(status_of(patch(1000, empty, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(merge(1000, empty, fx.taro).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(patch(2000, empty, serde_json::json!({"display_name": "名前"})).await).await, StatusCode::OK);
+        let nobodys = state.photo_store.create_person("誰の".into(), Vec::new(), Vec::new()).unwrap().id;
+        assert_eq!(status_of(patch(2000, nobodys, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
+
+        // 1000 may write a photo it cannot see (a drop box: Write, no Read).
+        // Its person of both is its own; a merge moves the cluster it sees
+        // and leaves the other with the source.
+        crate::api::test_support::seed_photo_asset(&state, 12, "dropped.jpg", "image", None);
+        let mut dropped = (*state.metadata.get_inode(12).unwrap().unwrap()).clone();
+        dropped.owner_uid = 2000;
+        dropped.mode = 0o600;
+        dropped.acl.entries.insert("1000".to_string(), vec![Permission::Write]);
+        state.metadata.save_inode(std::sync::Arc::new(dropped)).unwrap();
+        let seen = state.photo_store.seed_face_for_tests(10, "face_seen");
+        let unseen = state.photo_store.seed_face_for_tests(12, "face_unseen");
+        let both = state.photo_store.create_person("両方".into(), Vec::new(), vec![seen, unseen]).unwrap().id;
+        state.photo_store.set_person_creator(both, 1000).unwrap();
+        assert_eq!(status_of(merge(1000, both, fx.taro).await).await, StatusCode::OK);
+        let taro = state.photo_store.get_person(fx.taro).unwrap().unwrap();
+        assert!(taro.cluster_ids.contains(&seen) && !taro.cluster_ids.contains(&unseen), "{:?}", taro.cluster_ids);
+        let left = state.photo_store.get_person(both).unwrap().expect("the source keeps what it did not move");
+        assert_eq!(left.cluster_ids, vec![unseen]);
     }
 
     /// PA-57: the status of a group of 2000's photos stays as it was.

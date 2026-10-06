@@ -101,12 +101,14 @@ pub async fn assign_cluster_to_person(
         return response;
     }
     let uid = extract_uid(&headers);
-    if !clusters_visible(&state, &[cluster_id], uid) {
-        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    // Seen was not enough: the cluster and the person it goes to are both
+    // changed (SR-22).
+    if let Err(response) = require_clusters_writable(&state, &[cluster_id], uid) {
+        return response;
     }
     // The person it goes to as well: one visible cluster let anyone attach
     // it to any person and read that person back (PA-56).
-    if let Err(response) = require_person_visible(&state, payload.person_id, uid) {
+    if let Err(response) = require_person_writable(&state, payload.person_id, uid) {
         return response;
     }
     match state.photo_store.assign_cluster_to_person(
@@ -141,8 +143,8 @@ pub async fn move_face(
         return response;
     }
     let uid = extract_uid(&headers);
-    if !face_visible(&state, face_id, uid) {
-        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    if let Err(response) = require_face_writable(&state, face_id, uid) {
+        return response;
     }
     if let Some(cluster_id) = payload.target_cluster_id {
         if !clusters_visible(&state, &[cluster_id], uid) {
@@ -202,8 +204,8 @@ pub(crate) async fn face_status_action(
         return response;
     }
     let uid = extract_uid(&headers);
-    if !face_visible(&state, face_id, uid) {
-        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    if let Err(response) = require_face_writable(&state, face_id, uid) {
+        return response;
     }
     match state
         .photo_store
@@ -229,8 +231,10 @@ pub async fn merge_face_clusters(
     let uid = extract_uid(&headers);
     let mut cluster_ids = payload.source_cluster_ids.clone();
     cluster_ids.push(payload.target_cluster_id);
-    if !clusters_visible(&state, &cluster_ids, uid) {
-        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    // Every face of the sources moves, so every photo they are on is
+    // touched (SR-22).
+    if let Err(response) = require_clusters_writable(&state, &cluster_ids, uid) {
+        return response;
     }
     let target_cluster_id_for_event = payload.target_cluster_id;
     let source_cluster_ids_for_event = payload.source_cluster_ids.clone();
@@ -271,13 +275,13 @@ pub async fn split_faces(
         return response;
     }
     let uid = extract_uid(&headers);
-    if payload.face_ids.is_empty()
-        || !payload
-            .face_ids
-            .iter()
-            .all(|face_id| face_visible(&state, *face_id, uid))
-    {
+    if payload.face_ids.is_empty() {
         return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    }
+    for face_id in &payload.face_ids {
+        if let Err(response) = require_face_writable(&state, *face_id, uid) {
+            return response;
+        }
     }
     match state
         .photo_store

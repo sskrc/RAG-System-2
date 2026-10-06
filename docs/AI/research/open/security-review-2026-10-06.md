@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 16 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 15 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 9 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、写真の一覧が見えない写真も数える、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 6 | 人物の一覧の見せすぎ、run_code の作業ディレクトリ、埋め込みサーバーに認証が無い |
 
 ## まず読むもの
@@ -120,17 +120,6 @@ search_assets (POST /photos/assets) と search_unified の paged_sql_search (que
 検証: list_assets の SQL (append_user_index_filter は拡張子・フォルダの索引規則だけで ACL なし)、q/places の LIKE 列、search_assets と paged_sql_search の next_offset の足し方、ルート (/api/v1/internal/photos/assets・/photos/search、Caddy の /api/fs 書き換え以外に加工なし)、共有側の SearchScope と base_query を確かめた。この数え方を受け入れた判断の記録は docs/AI に無い (PA-59 は fill_page を同じ方式にした記録のみ)。
 
 元の候補: PHOTO-1, PHOTO-2
-
-### SR-22 人物・顔クラスタ・顔の変更 (改名・統合・クラスタ統合・顔の除外) が「その人物の写真を 1 枚見られる」だけで通り、自分の写真を 1 枚上げて自動クラスタに入れれば他人の人物を改名・統合・消去できる
-
-- 攻撃者: 一般ユーザー。前提: 顔検出が有効。攻撃者が対象の人物の顔写真を 1 枚持っている (または対象の写真を 1 枚読める)。クラスタの無い人物ならそれも不要
-- 場所: `apps/backend-rs/src/api/photos/people.rs:312`、`apps/backend-rs/src/api/photos/people.rs:377`、`apps/backend-rs/src/api/photos/faces.rs:144`、`apps/backend-rs/src/api/photos/faces.rs:205`、`apps/backend-rs/src/api/photos/faces.rs:232`、`apps/backend-rs/src/api/photos/visibility.rs:107`、`apps/backend-rs/src/stores/photo_store/faces.rs:690`、`apps/backend-rs/src/stores/photo_store/people.rs:439`、`apps/backend-rs/src/stores/migrations/0001_init.sql:390`
-
-人物・クラスタは全利用者共通 (photo_people に所有者の列が無い) で、patch_person / merge_person は require_person_visible、merge_face_clusters は clusters_visible、move_face / face_status_action は face_visible だけを見る。いずれも『その写真が 1 枚見える』で通り、写真の Write も人物の作成者も見ないので、読み取りだけで共有された写真 1 枚か、find_or_create_face_cluster が全利用者のクラスタと cos≥0.55 で照合して自分の上げた写真を他人のクラスタに入れることで、他人の人物の改名、空の人物への統合 (merge_people は source の全クラスタを target に移して source を DELETE)、他人の写真の顔の除外・移動ができる。クラスタの無い人物は誰にでも見えるので写真なしで改名・統合できる。ファイルは変わらず、他人の写真の人物のメタデータの改ざん。
-
-検証: PA-22 の記録 (『両方に写る人物は改名できる』は意図どおり、見えない人物への統合は 404) を読み、自動クラスタで『両方に写る』状態を作れる点・読み取り共有で変更できる点・統合で見えないクラスタごと移る点は記録に無いことを確かめた。find_or_create_face_cluster が利用者を区別しないこと、people_with_visible_assets が見える写真の顔 1 つで真になることも確かめた。
-
-元の候補: PHOTO-4
 
 ### SR-27 run_code の標準出力・標準エラーを全部バックエンドのメモリに溜め、作業ディレクトリの bind mount に大きさの上限が無く、同時実行数の上限も無い
 

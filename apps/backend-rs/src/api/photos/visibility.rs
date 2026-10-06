@@ -36,17 +36,6 @@ pub(crate) fn asset_visible_in_photo_index(state: &crate::api::ApiState, asset: 
             .unwrap_or(true)
 }
 
-pub(crate) fn face_visible(state: &crate::api::ApiState, face_id: i64, uid: u32) -> bool {
-    let face = match state.photo_store.get_face(face_id) {
-        Ok(Some(face)) => face,
-        _ => return false,
-    };
-    match state.photo_store.get_asset(face.asset_id) {
-        Ok(Some(asset)) => asset_visible_in_photo_index(state, &asset, uid),
-        _ => false,
-    }
-}
-
 pub(crate) fn clusters_visible(state: &crate::api::ApiState, cluster_ids: &[i64], uid: u32) -> bool {
     let visible = visible_cluster_ids(state, cluster_ids, uid);
     cluster_ids.iter().all(|cluster_id| visible.contains(cluster_id))
@@ -226,6 +215,107 @@ pub(crate) fn asset_writable_by(state: &crate::api::ApiState, asset: &PhotoAsset
     match state.metadata.get_inode(asset.ino) {
         Ok(Some(inode)) => inode.owner_uid == uid || crate::api::util::check_writable(state, &inode, uid),
         _ => false,
+    }
+}
+
+/// Whether `uid` may change the clusters `cluster_ids`: write every photo
+/// with a face in them (an admin, anything). A cluster gathers matching faces
+/// from every user's photos, so seeing one of them let anyone rename, merge
+/// or empty someone else's (security-review-2026-10-06.md SR-22). A failed
+/// query changes nothing.
+pub(crate) fn clusters_writable(state: &crate::api::ApiState, cluster_ids: &[i64], uid: u32) -> bool {
+    if cluster_ids.is_empty() || state.is_admin_uid(uid) {
+        return true;
+    }
+    state
+        .photo_store
+        .clusters_with_unwritable_assets(cluster_ids, asset_visibility_filter(state, uid))
+        .is_ok_and(|found| {
+            found.visible.is_empty()
+                && found.foreign.iter().all(|(_, asset)| asset_writable_by(state, asset, uid))
+        })
+}
+
+/// Whether `uid` may change `person` (its name, its clusters, a merge either
+/// way): an admin; whoever created it; or anyone who may write every photo
+/// of its clusters. A person with no cluster has no photo to ask, so only
+/// its creator and admins (SR-22).
+pub(crate) fn person_writable(state: &crate::api::ApiState, person: &PhotoPerson, uid: u32) -> bool {
+    if state.is_admin_uid(uid)
+        || state.photo_store.person_creator(person.id).ok().flatten() == Some(uid)
+    {
+        return true;
+    }
+    if person.cluster_ids.is_empty() {
+        return false;
+    }
+    state
+        .photo_store
+        .people_with_unwritable_assets(&[person.id], asset_visibility_filter(state, uid))
+        .is_ok_and(|found| {
+            found.visible.is_empty()
+                && found.foreign.iter().all(|(_, asset)| asset_writable_by(state, asset, uid))
+        })
+}
+
+fn write_denied() -> Response {
+    (StatusCode::FORBIDDEN, "Write access denied").into_response()
+}
+
+/// [`require_person_visible`] (404), then [`person_writable`] (403).
+pub(crate) fn require_person_writable(
+    state: &crate::api::ApiState,
+    person_id: i64,
+    uid: u32,
+) -> Result<PhotoPerson, Response> {
+    let person = require_person_visible(state, person_id, uid)?;
+    if person_writable(state, &person, uid) {
+        Ok(person)
+    } else {
+        Err(write_denied())
+    }
+}
+
+/// The clusters must be visible (else 404) and writable (else 403).
+pub(crate) fn require_clusters_writable(
+    state: &crate::api::ApiState,
+    cluster_ids: &[i64],
+    uid: u32,
+) -> Result<(), Response> {
+    if !clusters_visible(state, cluster_ids, uid) {
+        return Err(not_found("Face cluster not found"));
+    }
+    if clusters_writable(state, cluster_ids, uid) {
+        Ok(())
+    } else {
+        Err(write_denied())
+    }
+}
+
+/// A face may be moved, split off or marked by whoever may write its photo
+/// (else 403), once the photo is visible (else 404): seeing it was enough
+/// to take someone else's face out of their person (SR-22).
+pub(crate) fn require_face_writable(
+    state: &crate::api::ApiState,
+    face_id: i64,
+    uid: u32,
+) -> Result<(), Response> {
+    let asset = match state.photo_store.get_face(face_id) {
+        Ok(Some(face)) => match state.photo_store.get_asset(face.asset_id) {
+            Ok(Some(asset)) => asset,
+            Ok(None) => return Err(not_found("Face not found")),
+            Err(e) => return Err(store_error(e)),
+        },
+        Ok(None) => return Err(not_found("Face not found")),
+        Err(e) => return Err(store_error(e)),
+    };
+    if !asset_visible_in_photo_index(state, &asset, uid) {
+        return Err(not_found("Face not found"));
+    }
+    if asset_writable_by(state, &asset, uid) {
+        Ok(())
+    } else {
+        Err(write_denied())
     }
 }
 

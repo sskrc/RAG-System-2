@@ -30,6 +30,37 @@ impl PhotoStore {
         Ok(load_person(&self.reader(), person_id)?)
     }
 
+    /// Who created the person through the API, if anyone recorded it. A
+    /// person with no cluster has no photo to answer "may you change it",
+    /// so its creator does (security-review-2026-10-06.md SR-22).
+    pub fn person_creator(
+        &self,
+        person_id: i64,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
+        let creator = self
+            .reader()
+            .query_row(
+                "SELECT created_by FROM photo_people WHERE id = ?1",
+                params![person_id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(creator.and_then(|uid| u32::try_from(uid).ok()))
+    }
+
+    pub fn set_person_creator(
+        &self,
+        person_id: i64,
+        uid: u32,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.writer().execute(
+            "UPDATE photo_people SET created_by = ?1 WHERE id = ?2",
+            params![uid as i64, person_id],
+        )?;
+        Ok(())
+    }
+
     pub fn get_person_group(
         &self,
         group_id: i64,
@@ -441,6 +472,19 @@ impl PhotoStore {
         source_person_id: i64,
         target_person_id: i64,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
+        self.merge_people_moving(source_person_id, target_person_id, None)
+    }
+
+    /// [`Self::merge_people`], moving only `moving` of the source's clusters
+    /// when given (the ones the caller can see: SR-22). A source left with
+    /// clusters stays, under its own name; one left with none goes, as in a
+    /// whole merge.
+    pub fn merge_people_moving(
+        &self,
+        source_person_id: i64,
+        target_person_id: i64,
+        moving: Option<&[i64]>,
+    ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
         if source_person_id == target_person_id {
             let conn = self.writer();
             return load_person(&conn, target_person_id).map_err(|e| e.into());
@@ -460,14 +504,19 @@ impl PhotoStore {
         merged_aliases.extend(source.aliases.clone());
         let merged_aliases = clean_aliases(merged_aliases);
 
+        let (moved, kept): (Vec<i64>, Vec<i64>) = source
+            .cluster_ids
+            .iter()
+            .copied()
+            .partition(|id| moving.is_none_or(|moving| moving.contains(id)));
         let mut merged_cluster_ids = target.cluster_ids.clone();
-        merged_cluster_ids.extend(source.cluster_ids.iter().copied());
+        merged_cluster_ids.extend(moved.iter().copied());
         merged_cluster_ids.sort_unstable();
         merged_cluster_ids.dedup();
 
         let next_primary = target
             .primary_cluster_id
-            .or(source.primary_cluster_id)
+            .or(source.primary_cluster_id.filter(|id| moved.contains(id)))
             .or(merged_cluster_ids.first().copied());
         let aliases_json = serde_json::to_string(&merged_aliases)?;
         let now = unix_now();
@@ -499,10 +548,22 @@ impl PhotoStore {
             "#,
             params![target_person_id, now, source_person_id],
         )?;
-        tx.execute(
-            "DELETE FROM photo_people WHERE id = ?1",
-            params![source_person_id],
-        )?;
+        if kept.is_empty() {
+            tx.execute(
+                "DELETE FROM photo_people WHERE id = ?1",
+                params![source_person_id],
+            )?;
+        } else {
+            let kept_primary = source
+                .primary_cluster_id
+                .filter(|id| kept.contains(id))
+                .or(kept.first().copied());
+            tx.execute(
+                "UPDATE photo_people SET primary_cluster_id = ?1, updated_at = ?2 WHERE id = ?3",
+                params![kept_primary, now, source_person_id],
+            )?;
+            replace_person_clusters(&tx, source_person_id, kept_primary, &kept, now)?;
+        }
 
         let merged = load_person(&tx, target_person_id)?;
         tx.commit()?;
