@@ -741,6 +741,11 @@ mod save_inode_sites {
             "src/storage/routing_metadata_store.rs",
             "src/storage/object_storage_backend.rs",
             "src/stores/metadata_store_sqlite.rs",
+            // The fs and gdrive backends keep no columns either: their
+            // update_inode refuses an owner or ACL change and otherwise does
+            // what the default does (security-review-2026-10-06.md SR-17).
+            "src/storage/local_fs_backend.rs",
+            "src/storage/google_drive_backend.rs",
             // COPY makes new inodes.
             "src/api/webdav.rs",
             "src/api/test_support.rs",
