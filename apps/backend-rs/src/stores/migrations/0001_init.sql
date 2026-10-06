@@ -128,6 +128,8 @@ CREATE TABLE audit_logs (
     detail TEXT
 );
 CREATE INDEX idx_audit_timestamp ON audit_logs(timestamp DESC);
+-- An ordinary user's log view reads only its own rows (SR-13).
+CREATE INDEX idx_audit_uid ON audit_logs(uid, id);
 
 -- A share exposes either an inode subtree or a photo album, never both.
 CREATE TABLE shares (

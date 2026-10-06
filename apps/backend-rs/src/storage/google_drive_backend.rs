@@ -795,6 +795,7 @@ impl MetadataStore for GoogleDriveBackend {
         &self,
         _limit: usize,
         _since_id: Option<i64>,
+        _uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
         Ok(Vec::new())
     }

@@ -1399,8 +1399,31 @@ impl MetadataStore for SqliteMetadataStore {
         &self,
         limit: usize,
         since_id: Option<i64>,
+        uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
         let conn = self.reader();
+        let mut conditions = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(sid) = since_id {
+            values.push(sid.into());
+            conditions.push(format!("id > ?{}", values.len()));
+        }
+        if let Some(uid) = uid {
+            values.push(i64::from(uid).into());
+            conditions.push(format!("uid = ?{}", values.len()));
+        }
+        // A usize past i64 used to become -1, which SQLite reads as no limit.
+        values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
+        let filter = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+        let sql = format!(
+            "SELECT timestamp, uid, gid, action, path, status, detail, id FROM audit_logs
+             {filter} ORDER BY id DESC LIMIT ?{}",
+            values.len()
+        );
         let map_row = |row: &rusqlite::Row<'_>| {
             let ts_secs: i64 = row.get(0)?;
             Ok(crate::common::audit::AuditEntry {
@@ -1414,27 +1437,9 @@ impl MetadataStore for SqliteMetadataStore {
                 detail: row.get(6)?,
             })
         };
-        let mut logs = Vec::new();
-        if let Some(sid) = since_id {
-            let mut stmt = conn.prepare(
-                "SELECT timestamp, uid, gid, action, path, status, detail, id FROM audit_logs
-                 WHERE id > ?1 ORDER BY id DESC LIMIT ?2",
-            )?;
-            let rows = stmt.query_map(params![sid, limit as i64], map_row)?;
-            for row in rows {
-                logs.push(row?);
-            }
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT timestamp, uid, gid, action, path, status, detail, id FROM audit_logs
-                 ORDER BY id DESC LIMIT ?1",
-            )?;
-            let rows = stmt.query_map(params![limit as i64], map_row)?;
-            for row in rows {
-                logs.push(row?);
-            }
-        }
-        Ok(logs)
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(values), map_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- Bulk retrieval -----------------------------------------------------
@@ -2322,7 +2327,7 @@ mod tests {
             .unwrap();
             prune_audit_logs(&conn).unwrap();
         }
-        let logs = store.get_audit_logs(10, None).unwrap();
+        let logs = store.get_audit_logs(10, None, None).unwrap();
         assert_eq!(logs.len(), 1);
         assert_eq!(logs[0].action, "new");
     }
@@ -2360,7 +2365,36 @@ mod tests {
         drop(held);
         logger.join().unwrap();
         store.flush_audit();
-        assert_eq!(store.get_audit_logs(2_000, None).unwrap().len(), 1_000);
+        assert_eq!(store.get_audit_logs(2_000, None, None).unwrap().len(), 1_000);
+    }
+
+    /// The uid filter and the limit are the query's: a caller limited to its
+    /// own rows gets only those, newest first, and an oversized limit is not
+    /// read as "no limit" (security-review-2026-10-06.md SR-13).
+    #[test]
+    fn audit_rows_are_filtered_and_limited_by_the_query() {
+        let store = store();
+        {
+            let conn = store.writer();
+            for i in 0..10 {
+                conn.execute(
+                    "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
+                     VALUES (?1, ?2, 0, 'WRITE', ?3, 0, NULL)",
+                    params![now_secs(), if i % 2 == 0 { 1000 } else { 2000 }, format!("f{i}")],
+                )
+                .unwrap();
+            }
+        }
+        let mine = store.get_audit_logs(3, None, Some(2000)).unwrap();
+        assert_eq!(
+            mine.iter().map(|entry| entry.path.as_str()).collect::<Vec<_>>(),
+            ["f9", "f7", "f5"]
+        );
+        let after = store.get_audit_logs(100, mine[1].id, Some(2000)).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].path, "f9");
+        assert_eq!(store.get_audit_logs(usize::MAX, None, None).unwrap().len(), 10);
+        assert!(store.get_audit_logs(100, None, Some(3000)).unwrap().is_empty());
     }
 
     #[test]

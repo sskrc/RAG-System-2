@@ -563,10 +563,15 @@ pub trait MetadataStore: Send + Sync {
         &self,
         entry: crate::common::audit::AuditEntry,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    /// The newest `limit` audit rows after `since_id`, only `uid`'s when it is
+    /// given. The filter is the query's, so a caller limited to its own rows
+    /// does not read everyone's to keep a few (security-review-2026-10-06.md
+    /// SR-13).
     fn get_audit_logs(
         &self,
         limit: usize,
         since_id: Option<i64>,
+        uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>;
 
     // Bulk retrieval

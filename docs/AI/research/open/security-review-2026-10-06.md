@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 42 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 41 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 20 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 22 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
@@ -105,17 +105,6 @@ get_file_relative_content は PA-38 の 2 人目の主体として基準ファ�
 検証: resolve_relative_inode が viewers の全員に各段の可視を求めること、update_file_content が check_writable の後に所有者を変えずに置き換えること、resolve_owner の inherit_owner の分岐、フロントの PA-315 のスクリプト停止 (押したときだけ allow-scripts) を確かめた。残る防御は利用者のクリックだけで、PA-315 (作者=閲覧者) と同じ形が別人の書き手で起きる。書き込み権と被害者のクリックが要るので medium のまま。
 
 元の候補: FILEAPI-1
-
-### SR-13 GET /logs の limit に上限が無く、監査ログ全件をメモリに読む
-
-- 攻撃者: 一般ユーザー。前提: 認証済みであること。監査ログが多いほど効く (FUSE の audit_level が高い構成)
-- 場所: `apps/backend-rs/src/api/logs.rs:19`、`apps/backend-rs/src/api/logs.rs:46`、`apps/backend-rs/src/api/logs.rs:52`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:1423`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:1432`、`apps/backend-rs/src/stores/db.rs:450`
-
-GET /api/fs/logs (/api/v1/internal/logs) の LogQuery.limit は usize で上限が無く、get_audit_logs は LIMIT ?1 に limit as i64 を入れる (usize::MAX は -1 で SQLite では無制限)。一般ユーザーでも呼べ、全利用者の監査行 (既定 365 日分) を Vec に読み込んでから自分の行に retain するので、1 要求で監査ログの量に比例したメモリと CPU を使わせられる。読み取りは async ハンドラの中の同期処理で、tokio のワーカーと読み取りの接続 (プールは 2〜8 本) を読み終わるまで握るので、並列に送ると FUSE を含むメタデータの読み取り全体が詰まるか OOM になる。OUT-3 をまとめた。
-
-検証: audit_uid_filter が管理者かどうかを絞り込みにしか使わないこと、stream_logs は 200 件固定だが get_logs には上限が無いこと、Database::reader のプールの大きさと、全部取れなければ待つ作りを確かめた。認証済みユーザーによる DoS なので medium のまま。
-
-元の候補: FILEAPI-3, OUT-3
 
 ### SR-15 WebDAV MOVE が移動元の親のスティッキービットを見ず、共有フォルダ (1777 相当) で他人のファイルを移動・改名でき、移動後に削除までできる
 

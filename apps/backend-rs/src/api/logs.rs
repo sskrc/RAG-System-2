@@ -25,6 +25,15 @@ fn default_limit() -> usize {
     50
 }
 
+/// The most rows one request reads. The log view asks for 50 and then 100 at
+/// a time; without a ceiling `limit=18446744073709551615` read every audit row
+/// into memory (security-review-2026-10-06.md SR-13).
+const MAX_LOG_LIMIT: usize = 1000;
+
+fn clamp_limit(limit: usize) -> usize {
+    limit.clamp(1, MAX_LOG_LIMIT)
+}
+
 /// Who may see which audit entries: admins see everything, everyone else only
 /// their own actions. `None` means "no filter".
 fn audit_uid_filter(state: &ApiState, headers: &HeaderMap) -> Option<u32> {
@@ -36,27 +45,38 @@ fn audit_uid_filter(state: &ApiState, headers: &HeaderMap) -> Option<u32> {
     }
 }
 
-fn load_audit_logs(
-    state: &ApiState,
+/// Off the async workers: the read holds one of the store's few reader
+/// connections, which FUSE reads from too.
+async fn load_audit_logs(
+    state: &Arc<ApiState>,
     limit: usize,
     since_id: Option<i64>,
     uid_filter: Option<u32>,
-) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>> {
-    let mut logs = state.metadata.get_audit_logs(limit, since_id)?;
-    if let Some(uid) = uid_filter {
-        logs.retain(|entry| entry.uid == uid);
-    }
-    Ok(logs)
+) -> Result<Vec<crate::common::audit::AuditEntry>, String> {
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || {
+        state
+            .metadata
+            .get_audit_logs(clamp_limit(limit), since_id, uid_filter)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub async fn get_logs(
     headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
     Query(query): Query<LogQuery>,
-) -> Json<Vec<crate::common::audit::AuditEntry>> {
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
     let uid_filter = audit_uid_filter(&state, &headers);
-    let logs = load_audit_logs(&state, query.limit, query.since_id, uid_filter).unwrap_or_default();
-    Json(logs)
+    match load_audit_logs(&state, query.limit, query.since_id, uid_filter).await {
+        Ok(logs) => Json(logs).into_response(),
+        Err(error) => {
+            (axum::http::StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+        }
+    }
 }
 
 pub async fn stream_logs(
@@ -73,25 +93,22 @@ pub async fn stream_logs(
                 let last_id = Arc::clone(&last_id);
                 async move {
                     let since_id = *last_id.lock().await;
-                    // Advance the cursor over *all* rows (not just the visible ones)
-                    // so a filtered client does not re-poll the same hidden rows.
-                    match state.metadata.get_audit_logs(200, since_id) {
-                        Ok(mut logs) => {
+                    // Filtered in the query, so the rows a client may not see
+                    // are never read and the cursor moves over its own.
+                    match load_audit_logs(&state, 200, since_id, uid_filter).await {
+                        Ok(logs) => {
                             if let Some(max_id) = logs.iter().filter_map(|l| l.id).max() {
                                 let mut last_id_guard = last_id.lock().await;
                                 if last_id_guard.map(|v| max_id > v).unwrap_or(true) {
                                     *last_id_guard = Some(max_id);
                                 }
                             }
-                            if let Some(uid) = uid_filter {
-                                logs.retain(|entry| entry.uid == uid);
-                            }
                             let data =
                                 serde_json::to_string(&logs).unwrap_or_else(|_| "[]".to_string());
                             Ok::<Event, Infallible>(Event::default().data(data))
                         }
                         Err(e) => Ok::<Event, Infallible>(
-                            Event::default().data(format!("{{\"error\":\"{}\"}}", e)),
+                            Event::default().data(serde_json::json!({ "error": e }).to_string()),
                         ),
                     }
                 }
@@ -133,4 +150,61 @@ pub async fn post_log(
 
     let _ = state.metadata.log_audit(entry);
     axum::http::StatusCode::OK.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::test_state;
+
+    fn entry(uid: u32, path: &str) -> crate::common::audit::AuditEntry {
+        crate::common::audit::AuditEntry {
+            id: None,
+            timestamp: std::time::SystemTime::now(),
+            uid,
+            gid: uid,
+            action: "WRITE".to_string(),
+            path: path.to_string(),
+            status: 0,
+            detail: None,
+        }
+    }
+
+    /// SR-13: an ordinary user's request reads its own rows only, however
+    /// large a limit it asks for, and the limit is cut to 1..=1000.
+    #[tokio::test]
+    async fn an_ordinary_users_log_request_is_limited_and_filtered() {
+        assert_eq!(clamp_limit(usize::MAX), MAX_LOG_LIMIT);
+        assert_eq!(clamp_limit(0), 1);
+        assert_eq!(clamp_limit(50), 50);
+
+        let state = test_state();
+        for i in 0..6 {
+            let uid = if i % 3 == 0 { 2000 } else { 3000 };
+            state.metadata.log_audit(entry(uid, &format!("f{i}"))).unwrap();
+        }
+        // The rows are written by the store's audit thread.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 6 {
+            assert!(std::time::Instant::now() < deadline, "audit rows were not written");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "2000".parse().unwrap());
+        let response = get_logs(
+            headers,
+            State(state.clone()),
+            Query(LogQuery {
+                limit: usize::MAX,
+                since_id: None,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        let paths: Vec<&str> = rows.iter().map(|row| row["path"].as_str().unwrap()).collect();
+        assert_eq!(paths, ["f3", "f0"]);
+    }
 }

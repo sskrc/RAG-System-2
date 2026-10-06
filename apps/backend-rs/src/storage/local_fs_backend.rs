@@ -420,6 +420,7 @@ impl MetadataStore for LocalFSBackend {
         &self,
         _limit: usize,
         _since_id: Option<i64>,
+        _uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
     {
         Ok(Vec::new())

@@ -141,9 +141,10 @@ impl MetadataStore for ObjectStorageBackend {
         &self,
         limit: usize,
         since_id: Option<i64>,
+        uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
     {
-        self.metadata.get_audit_logs(limit, since_id)
+        self.metadata.get_audit_logs(limit, since_id, uid)
     }
     fn list_inodes(
         &self,
