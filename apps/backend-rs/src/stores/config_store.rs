@@ -398,7 +398,7 @@ pub fn system_config_db_path() -> PathBuf {
 /// `$XDG_DATA_HOME/rag-system`, falling back to `~/.local/share/rag-system`
 /// and finally to a temp directory, so an unconfigured run always has a
 /// writable home that is not the source tree.
-fn default_state_dir() -> PathBuf {
+pub(crate) fn default_state_dir() -> PathBuf {
     use crate::common::env::env_path;
 
     env_path("XDG_DATA_HOME")

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 22 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 21 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 11 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 11 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
@@ -214,19 +214,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag-backend.service の全行、各変換器の Command 生成、backend-rs 全体の uid/gid 切り替えとサンドボックスの手段の有無、7z/exiftool の呼び出し元を確かめた。
 
 元の候補: INFRA-10
-
-### SR-46 Google Drive のキャッシュの既定の置き場所が共有の /tmp の予測できる名前 (/tmp/rag-system-gdrive-<名前>) で、ローカルの利用者が先に作っておけば Drive の全ファイルを読め、中身の差し替えもできる
-
-- 攻撃者: サーバーのローカル利用者。前提: Drive のバックエンドを google_cache_dir 無しで設定している。コンテナ内にシェルを持つ非特権の利用者がいる。
-- 場所: `apps/backend-rs/src/storage/google_drive_backend.rs:210`、`apps/backend-rs/src/storage/google_drive_backend.rs:225`、`apps/backend-rs/src/storage/google_drive_backend.rs:566`、`apps/backend-rs/src/storage/google_drive_backend.rs:906`、`apps/backend-rs/src/storage/google_drive_backend.rs:920`、`apps/backend-rs/src/storage/google_drive_backend.rs:1036`、`apps/backend-rs/src/storage/google_drive_backend.rs:1386`、`async-setup.sh:3772`
-
-google_cache_dir が空のとき Drive のキャッシュは /tmp/rag-system-gdrive-<名前> になり、fs::create_dir_all は既存のディレクトリの持ち主・mode・symlink を確かめない。rag-backend.service は root で動き PrivateTmp が無いので、/tmp はコンテナ全体で共有される。先に作っておかなくても、ディレクトリは umask 022 で 0755、download の File::create は 0644 になるので、開かれた Drive のファイルの写しはローカルの全アカウントが読める。先にディレクトリを作っておけば (Drive のバックエンドを足す前か、再起動で /tmp が空になってからバックエンドが作るまで)、写しと .version を差し替えて、ほかの利用者に偽の中身を返せる (cached_copy は版の文字列しか見ない)。さらに <drive_id> の名前で symlink を置くと、open の O_TRUNC 分岐 (File::create)・OpenOptions::open・truncate がそれを root として辿るので、root の権限で任意のファイルを切り詰め・書き換え・読み出しできる。gdrive の既定の ACL は `*` に全部 (VFS-4)、FUSE は allow_other (VFS-9) なので、ローカルの攻撃者は自分で /mnt/rag から開いて引き金を引ける。
-
-severity の見直し: low→medium: 先に作っておかなくても、キャッシュはローカルの全アカウントが読める (0755 / 0644)。先に作っておけば、symlink を置いて root として任意のファイルを読み書きできる (ローカルの権限昇格)。gdrive のバックエンドを cache_dir 無しで使う構成と、コンテナ内の非特権ユーザーが要るので high にはしない。
-
-検証: google_drive_backend.rs の with_endpoints (cache_dir の決め方と create_dir_all)、cached_copy・read_version・write_version・open・truncate・download_file を読んだ。async-setup.sh の rag-backend.service に User= と PrivateTmp= が無いこと (AI 系のユニットには PrivateTmp がある) も確かめた。
-
-元の候補: OUT-6
 
 ## low
 

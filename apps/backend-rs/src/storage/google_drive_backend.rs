@@ -171,18 +171,8 @@ impl GoogleDriveBackend {
             .google_cache_dir
             .as_ref()
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                std::env::temp_dir().join(format!(
-                    "rag-system-gdrive-{}",
-                    sanitize_filename(if config.name.trim().is_empty() {
-                        "root"
-                    } else {
-                        &config.name
-                    })
-                ))
-            });
-
-        fs::create_dir_all(&cache_dir)?;
+            .unwrap_or_else(|| default_cache_dir(&config.name));
+        prepare_cache_dir(&cache_dir)?;
         // A mistyped ACL makes the backend unavailable, not wide open.
         let access = BackendAccess::from_config(config)?;
 
@@ -249,10 +239,8 @@ impl GoogleDriveBackend {
                 retry_at: Instant::now(),
                 permanent: true,
             }),
-            cache_dir: std::env::temp_dir().join(format!(
-                "rag-system-gdrive-{}-unavailable",
-                sanitize_filename(&config.name)
-            )),
+            // Never created or used: the backend stays offline.
+            cache_dir: default_cache_dir(&config.name),
             // An ACL that does not parse (maybe why it is unavailable) grants
             // nothing.
             access: BackendAccess::from_config(config).unwrap_or_else(|_| BackendAccess::admin_only()),
@@ -544,6 +532,75 @@ impl GoogleDriveBackend {
     }
 }
 
+/// Where the copies of Drive files go when the backend names no
+/// `google_cache_dir`: below the data directory, which only root may enter.
+/// It was `/tmp/rag-system-gdrive-<name>`, a name anyone on the host could
+/// guess and make first, in a /tmp the backend shares with every local
+/// account (security-review-2026-10-06.md SR-46).
+fn default_cache_dir(name: &str) -> PathBuf {
+    let name = if name.trim().is_empty() { "root" } else { name };
+    crate::common::env::env_path("RAG_DATA_DIR")
+        .unwrap_or_else(crate::stores::config_store::default_state_dir)
+        .join("cache")
+        .join("gdrive")
+        .join(sanitize_filename(name))
+}
+
+/// Makes `dir` the backend's own: a directory (not a symlink) owned by this
+/// process, mode 0700, below directories nobody else may rename it out of
+/// (owned by root or this process; writable by others only when sticky, as
+/// /tmp is). One someone else made first, or one reached through theirs,
+/// is refused, and the backend stays offline instead of writing Drive's
+/// files where they can read or swap them (SR-46). `create_dir_all` took
+/// whatever was there, and made the rest 0755.
+fn prepare_cache_dir(dir: &Path) -> Result<(), BoxError> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    // SAFETY: geteuid takes nothing and cannot fail.
+    let own_uid = unsafe { libc::geteuid() };
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || meta.uid() != own_uid {
+        return Err(format!(
+            "the Google Drive cache {} is not a directory of this process's own",
+            dir.display()
+        )
+        .into());
+    }
+    if meta.mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    for ancestor in dir.ancestors().skip(1).filter(|path| !path.as_os_str().is_empty()) {
+        let meta = fs::metadata(ancestor)?;
+        let writable_by_others = meta.mode() & 0o022 != 0;
+        let sticky = meta.mode() & 0o1000 != 0;
+        if (meta.uid() != 0 && meta.uid() != own_uid) || (writable_by_others && !sticky) {
+            return Err(format!(
+                "the Google Drive cache {} is below {}, which others may change",
+                dir.display(),
+                ancestor.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Options for a file in the cache: never through a symlink, and readable
+/// by this process only when it is created (SR-46).
+fn cache_file_options() -> fs::OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = fs::OpenOptions::new();
+    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    options
+}
+
 /// What a cached copy holds, as Drive describes the content: the size, and
 /// the md5 when Drive keeps one (a rename does not change it), else the
 /// modification time.
@@ -563,7 +620,13 @@ fn version_path(cache_path: &Path) -> PathBuf {
 }
 
 fn read_version(cache_path: &Path) -> Option<String> {
-    fs::read_to_string(version_path(cache_path)).ok()
+    let mut version = String::new();
+    cache_file_options()
+        .read(true)
+        .open(version_path(cache_path))
+        .and_then(|mut file| file.read_to_string(&mut version))
+        .ok()?;
+    Some(version)
 }
 
 /// Records `version` for the copy; if that fails the copy just reads as
@@ -573,7 +636,13 @@ fn write_version(cache_path: &Path, version: &str) {
     let mut temp = target.as_os_str().to_os_string();
     temp.push(format!(".tmp-{}", uuid::Uuid::new_v4()));
     let temp = PathBuf::from(temp);
-    if fs::write(&temp, version).and_then(|_| fs::rename(&temp, &target)).is_err() {
+    let written = cache_file_options()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| file.write_all(version.as_bytes()))
+        .and_then(|_| fs::rename(&temp, &target));
+    if written.is_err() {
         let _ = fs::remove_file(&temp);
         let _ = fs::remove_file(&target);
     }
@@ -875,14 +944,19 @@ impl StorageBackend for GoogleDriveBackend {
         let writer = writeable.then(|| WriterSlot::take(&self.writers, &drive_id));
 
         if (flags & libc::O_TRUNC) != 0 && writeable {
-            fs::File::create(&path).map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+            cache_file_options()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&path)
+                .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
             let _ = fs::remove_file(version_path(&path));
         } else {
             self.cached_copy(&drive_id, Some(file), usize::from(writer.is_some()))
                 .map_err(|_| libc::EIO)?;
         }
 
-        let mut options = fs::OpenOptions::new();
+        let mut options = cache_file_options();
         options.read(readable || writeable).write(writeable);
         if (flags & libc::O_APPEND) != 0 {
             options.append(true);
@@ -993,7 +1067,7 @@ impl StorageBackend for GoogleDriveBackend {
         // From the current content: a file that was not cached used to be
         // created empty here, so Drive got `size` NUL bytes (PA-75).
         let path = self.cached_copy(&drive_id, None, 0)?;
-        let file = fs::OpenOptions::new().write(true).open(&path)?;
+        let file = cache_file_options().write(true).open(&path)?;
         let _ = fs::remove_file(version_path(&path));
         file.set_len(size)?;
         let uploaded = self.client.upload_media_from_path(&drive_id, &path)?;
@@ -1340,10 +1414,9 @@ impl GoogleDriveClient {
             if !resp.status().is_success() {
                 return Err(format!("Google Drive download failed: {}", resp.status()).into());
             }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut out = fs::File::create(target)?;
+            // A fresh name in the backend's own directory (SR-46): 0600,
+            // and nothing that was already there.
+            let mut out = cache_file_options().write(true).create_new(true).open(target)?;
             std::io::copy(&mut resp, &mut out)?;
             Ok(())
         })
@@ -1982,6 +2055,72 @@ mod tests {
         drive.put("f1", &["mounted"], false, b"two");
         assert_eq!(read_all(&backend, ino), "two");
         assert_eq!(drive.downloads(), 2);
+    }
+
+    /// SR-46: without `google_cache_dir` the cache is below the data
+    /// directory, not in /tmp; the directory is made 0700, and one that is
+    /// not this process's own (a symlink, another owner, below a directory
+    /// others may rename things in) is refused.
+    #[test]
+    fn a_cache_directory_is_the_backends_own_and_private() {
+        use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+        let mode = |path: &Path| fs::symlink_metadata(path).unwrap().mode() & 0o7777;
+        let default = default_cache_dir("/drive");
+        assert!(default.ends_with("cache/gdrive/drive") || default.ends_with("cache/gdrive/_drive"), "{default:?}");
+        assert!(!default.starts_with(std::env::temp_dir().join("rag-system-gdrive")), "{default:?}");
+
+        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "gdrive-cache-dirs").unwrap();
+        fs::set_permissions(base.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let fresh = base.path().join("fresh");
+        prepare_cache_dir(&fresh).unwrap();
+        assert_eq!(mode(&fresh), 0o700);
+        let loose = base.path().join("loose");
+        fs::create_dir(&loose).unwrap();
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o755)).unwrap();
+        prepare_cache_dir(&loose).unwrap();
+        assert_eq!(mode(&loose), 0o700, "made private");
+
+        // Somebody else's: a symlink to their directory, or their directory.
+        let theirs = base.path().join("theirs");
+        fs::create_dir(&theirs).unwrap();
+        symlink(&theirs, base.path().join("planted")).unwrap();
+        assert!(prepare_cache_dir(&base.path().join("planted")).is_err());
+        if unsafe { libc::geteuid() } == 0 {
+            std::os::unix::fs::chown(&theirs, Some(65_534), Some(65_534)).unwrap();
+            assert!(prepare_cache_dir(&theirs).is_err());
+        }
+        // Below a directory anyone may rename things in.
+        let open = base.path().join("open");
+        fs::create_dir(&open).unwrap();
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(prepare_cache_dir(&open.join("cache")).is_err());
+        // A sticky one (/tmp) keeps others from renaming ours.
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o1777)).unwrap();
+        prepare_cache_dir(&open.join("cache")).unwrap();
+    }
+
+    /// SR-46: the copies are 0600, and a symlink planted where a copy goes
+    /// is not written through.
+    #[test]
+    fn cached_copies_are_private_and_not_written_through_a_symlink() {
+        use std::os::unix::fs::{symlink, MetadataExt};
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, cache) = fake_backend(&drive);
+        drive.put("f1", &["mounted"], false, b"drive content");
+        drive.put("f2", &["mounted"], false, b"other");
+        let ino = backend.get_inode_by_uuid("f1").unwrap().unwrap().id;
+        assert_eq!(read_all(&backend, ino), "drive content");
+        let copy = backend.cache_path("f1");
+        assert_eq!(fs::metadata(&copy).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(version_path(&copy)).unwrap().mode() & 0o777, 0o600);
+
+        let victim = cache.path().join("victim");
+        fs::write(&victim, b"keep").unwrap();
+        let planted = backend.cache_path("f2");
+        symlink(&victim, &planted).unwrap();
+        let other = backend.get_inode_by_uuid("f2").unwrap().unwrap().id;
+        assert!(backend.open(other, libc::O_WRONLY | libc::O_TRUNC).is_err());
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
     }
 
     /// PA-74: while a handle writes the copy, reading the file through the
