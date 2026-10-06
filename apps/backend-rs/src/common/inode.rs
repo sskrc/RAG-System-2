@@ -106,8 +106,54 @@ pub struct Inode {
     pub storage_mode: Option<StorageMode>,
 }
 
+/// Longest attribute name (Linux's XATTR_NAME_MAX).
+pub const XATTR_NAME_MAX: usize = 255;
+/// Largest attribute value (Linux's XATTR_SIZE_MAX).
+pub const XATTR_VALUE_MAX: usize = 64 * 1024;
+/// Most attributes one inode carries, whoever sets them: FUSE / SMB
+/// (`setxattr`) or WebDAV (PROPPATCH's dead properties).
+pub const XATTRS_MAX_PER_INODE: usize = 64;
+/// Most bytes (names and values) of all of one inode's attributes.
+pub const XATTRS_MAX_TOTAL_BYTES: usize = 256 * 1024;
+
+/// Which limit an attribute would break ([`Inode::xattr_fits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XattrLimit {
+    NameTooLong,
+    ValueTooLarge,
+    TooMany,
+    TooLarge,
+}
+
 impl Inode {
-/// Who may change an inode's ACL: an admin, its owner, or someone its ACL
+    /// Whether setting attribute `name` to `value_len` bytes keeps this inode
+    /// within the limits above; replacing a name already set does not count
+    /// its old value. Every lookup, getattr, listing and PROPFIND loads all of
+    /// an inode's attributes, and every change is announced to each open tab,
+    /// which loads them again: FUSE capped only the name and the value, so a
+    /// file could carry any number of them, past WebDAV's cap of 64
+    /// (security-review-2026-10-06.md SR-20).
+    pub fn xattr_fits(&self, name: &str, value_len: usize) -> Result<(), XattrLimit> {
+        if name.len() > XATTR_NAME_MAX {
+            return Err(XattrLimit::NameTooLong);
+        }
+        if value_len > XATTR_VALUE_MAX {
+            return Err(XattrLimit::ValueTooLarge);
+        }
+        let others = self.xattrs.iter().filter(|(key, _)| key.as_str() != name);
+        let (count, bytes) = others.fold((0usize, 0usize), |(count, bytes), (key, value)| {
+            (count + 1, bytes + key.len() + value.len())
+        });
+        if count + 1 > XATTRS_MAX_PER_INODE {
+            return Err(XattrLimit::TooMany);
+        }
+        if bytes + name.len() + value_len > XATTRS_MAX_TOTAL_BYTES {
+            return Err(XattrLimit::TooLarge);
+        }
+        Ok(())
+    }
+
+    /// Who may change an inode's ACL: an admin, its owner, or someone its ACL
     /// gives Admin. The Web's `update_acl` and FUSE's `setxattr` /
     /// `removexattr("system.acl")` all ask this; the FUSE remove did not ask
     /// anything, so anyone who could see a directory could wipe its ACL (PA-27).
@@ -309,5 +355,67 @@ mod system_time_format {
         }
 
         deserializer.deserialize_any(SystemTimeVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bare_inode() -> Inode {
+        let now = SystemTime::UNIX_EPOCH;
+        Inode {
+            id: 2,
+            parent_id: 1,
+            name: "f".to_string(),
+            kind: FileKind::File,
+            owner_uid: 1001,
+            owner_gid: 1001,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid: None,
+            size: 0,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: None,
+        }
+    }
+
+    /// SR-20: an inode carries at most XATTRS_MAX_PER_INODE attributes of
+    /// at most XATTRS_MAX_TOTAL_BYTES in all; a name already set may be
+    /// rewritten at the cap.
+    #[test]
+    fn attributes_are_capped_in_number_and_in_total() {
+        let mut inode = bare_inode();
+        assert_eq!(inode.xattr_fits(&"n".repeat(XATTR_NAME_MAX + 1), 1), Err(XattrLimit::NameTooLong));
+        assert_eq!(inode.xattr_fits("user.v", XATTR_VALUE_MAX + 1), Err(XattrLimit::ValueTooLarge));
+
+        for n in 0..XATTRS_MAX_PER_INODE {
+            let name = format!("user.p{n}");
+            inode.xattr_fits(&name, 1).unwrap();
+            inode.xattrs.insert(name, vec![b'v']);
+        }
+        assert_eq!(inode.xattr_fits("user.one-more", 1), Err(XattrLimit::TooMany));
+        assert_eq!(inode.xattr_fits("user.p0", 2), Ok(()), "a rewrite at the cap");
+
+        let mut inode = bare_inode();
+        let per_value = XATTR_VALUE_MAX;
+        let mut n = 0;
+        while inode.xattr_fits(&format!("user.big{n}"), per_value).is_ok() {
+            inode.xattrs.insert(format!("user.big{n}"), vec![0; per_value]);
+            n += 1;
+        }
+        assert_eq!(n, XATTRS_MAX_TOTAL_BYTES / (per_value + 1), "stopped by the total");
+        assert_eq!(inode.xattr_fits(&format!("user.big{n}"), per_value), Err(XattrLimit::TooLarge));
+        // Shrinking a value already there is always fine.
+        assert_eq!(inode.xattr_fits("user.big0", 1), Ok(()));
     }
 }

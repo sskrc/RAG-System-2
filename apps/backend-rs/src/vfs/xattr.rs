@@ -1,14 +1,52 @@
+use crate::common::inode::XattrLimit;
 use crate::common::metadata::{InodeUpdate, MetadataStore};
 use crate::vfs::def::VirtualFS;
 use fuser::{ReplyEmpty, ReplyXattr};
 use crate::vfs::def::Caller;
 use std::ffi::OsStr;
 
+/// What a caller may read of an inode's attributes ([`VirtualFS::xattr_view`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum XattrView {
+    /// It cannot see the inode: ENOENT, as lookup and getattr answer.
+    Hidden,
+    /// It sees a directory only because something below it is visible: the
+    /// ACL and the attributes describe what it cannot read (SR-53).
+    Empty,
+    /// The ACL (`system.acl`) and every attribute.
+    Full,
+}
+
+/// The errno for an attribute past one of the limits (SR-20).
+fn xattr_limit_errno(limit: XattrLimit) -> libc::c_int {
+    match limit {
+        XattrLimit::NameTooLong => libc::ERANGE,
+        XattrLimit::ValueTooLarge => libc::E2BIG,
+        XattrLimit::TooMany | XattrLimit::TooLarge => libc::ENOSPC,
+    }
+}
+
 impl VirtualFS {
+    /// getxattr and listxattr went straight to the inode, so a handle or a
+    /// cwd opened before an ACL change kept reading the current ACL (who it
+    /// is shared with) and attributes of what its user no longer sees: a new
+    /// lookup is refused, but these took the inode number as given
+    /// (security-review-2026-10-06.md SR-60). They ask what getattr and the
+    /// Web's metadata ask.
+    pub(crate) fn xattr_view(&self, inode: &crate::common::inode::Inode, uid: u32, gid: u32) -> XattrView {
+        if !self.is_visible(inode, uid, gid) {
+            XattrView::Hidden
+        } else if self.sees_only_through_descendants(inode, uid) {
+            XattrView::Empty
+        } else {
+            XattrView::Full
+        }
+    }
+
     // Extended Attributes
     pub fn getxattr(
         &self,
-        _req: &Caller,
+        req: &Caller,
         ino: u64,
         name: &OsStr,
         size: u32,
@@ -23,6 +61,20 @@ impl VirtualFS {
         };
 
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
+            match self.xattr_view(&inode, req.uid(), req.gid()) {
+                XattrView::Full => {}
+                XattrView::Hidden => {
+                    reply.error(libc::ENOENT);
+                    return;
+                }
+                XattrView::Empty => {
+                    #[cfg(target_os = "linux")]
+                    reply.error(libc::ENODATA);
+                    #[cfg(not(target_os = "linux"))]
+                    reply.error(libc::ENOENT);
+                    return;
+                }
+            }
             if name_str == "system.acl" {
                 // Return ACL as JSON
                 if let Ok(json) = serde_json::to_string(&inode.acl) {
@@ -140,11 +192,11 @@ impl VirtualFS {
         let name_string = name_str.to_string();
 
         // Limit checks
-        if name_string.len() > 255 {
+        if name_string.len() > crate::common::inode::XATTR_NAME_MAX {
             reply.error(libc::ERANGE);
             return;
         }
-        if value.len() > 65536 {
+        if value.len() > crate::common::inode::XATTR_VALUE_MAX {
             reply.error(libc::E2BIG);
             return;
         }
@@ -164,6 +216,11 @@ impl VirtualFS {
             reply.error(libc::EACCES);
             return;
         }
+        // How many, and how much in all, as WebDAV's PROPPATCH (SR-20).
+        if let Err(limit) = inode.xattr_fits(&name_string, value.len()) {
+            reply.error(xattr_limit_errno(limit));
+            return;
+        }
 
         let parent_ino = inode.parent_id;
         let update = InodeUpdate {
@@ -179,12 +236,19 @@ impl VirtualFS {
         reply.ok();
     }
 
-    pub fn listxattr(&self, _req: &Caller, ino: u64, size: u32, reply: ReplyXattr) {
+    pub fn listxattr(&self, req: &Caller, ino: u64, size: u32, reply: ReplyXattr) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
+            let view = self.xattr_view(&inode, req.uid(), req.gid());
+            if view == XattrView::Hidden {
+                reply.error(libc::ENOENT);
+                return;
+            }
             let mut data = Vec::new();
-            for key in inode.xattrs.keys() {
-                data.extend_from_slice(key.as_bytes());
-                data.push(0); // Null terminator
+            if view == XattrView::Full {
+                for key in inode.xattrs.keys() {
+                    data.extend_from_slice(key.as_bytes());
+                    data.push(0); // Null terminator
+                }
             }
 
             if size == 0 {

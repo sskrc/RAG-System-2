@@ -14,12 +14,12 @@
 | 4 | メディア処理の入力と上限 | 8 | 8 |
 | 5 | 認証とセッション | 6 | 6 |
 | 6 | ファイル API と共同編集 | 11 | 11 |
-| 7 | WebDAV・FUSE・ストレージのバックエンド (と SR-88・SR-89) | 11 | 3 |
+| 7 | WebDAV・FUSE・ストレージのバックエンド (と SR-88・SR-89) | 11 | 5 |
 | 8 | 写真と共有 | 9 | 0 |
 | 9 | RAG の索引ワーカーとタスクキュー | 7 | 0 |
 | 10 | run_code のサンドボックス | 2 | 0 |
 | 11 | プロセスの分離と構築 | 9 | 6 |
-| 計 | | 89 | 60 |
+| 計 | | 89 | 62 |
 
 ## 進め方
 
@@ -131,10 +131,10 @@
 | SR-17 | medium | fs と gdrive のバックエンドに所有者と ACL を持たせ、未設定は管理者だけにする。設定画面に欄を足す (決めたこと 3) | ⬜ |
 | SR-18 | medium | fs バックエンドは symlink を辿らない (symlink_metadata、O_NOFOLLOW、ルートの下かの確認) | ⬜ |
 | SR-19 | medium | WebDAV の XML は、解析の前に入れ子の深さを数えて上限を掛ける | ✅ |
-| SR-20 | medium | FUSE の setxattr に、inode あたりの個数と合計の上限を掛ける (WebDAV と共通の定数) | ⬜ |
+| SR-20 | medium | FUSE の setxattr に、inode あたりの個数と合計の上限を掛ける (WebDAV と共通の定数) | ✅ |
 | SR-46 | medium | Drive のキャッシュは、データディレクトリの下の root の 0700 に置き、ファイルは O_NOFOLLOW・0600 で作る | ⬜ |
 | SR-59 | low | FUSE の link は、元の inode の可視性と書き込み権 (か所有者) を求める。WebDAV の DELETE・MOVE は要求の名前を使う | ✅ |
-| SR-60 | low | FUSE の getxattr・listxattr は、先に可視性を確かめる | ⬜ |
+| SR-60 | low | FUSE の getxattr・listxattr は、先に可視性を確かめる | ✅ |
 | SR-61 | low | FUSE で ACL の `*` を当てる相手を、アプリの利用者の uid の範囲に限る | ⬜ |
 | SR-88 | medium | ファイルの上書き (PUT files/:uuid) は Request で受け、書き込み権を確かめてから本文をストリームで一時ファイルへ読む (SR-2・WebDAV の PUT と同じ StagedBody) | ⬜ |
 | SR-89 | low | 共同編集の client_id は接続の uid と結び付け、別の uid が同じ id を使う接続は拒否する (またはサーバーが id を振る) | ⬜ |

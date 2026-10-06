@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 29 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 27 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,8 +21,8 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 15 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (FUSE の xattr・run_code の出力) |
-| low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の xattr の権限の抜け、写真の SSE が可視性を見ない |
+| medium | 14 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| low | 13 | 公開共有と人物の一覧の見せすぎ、FUSE の ACL の `*` がローカルのアカウントに効く、写真の SSE が可視性を見ない |
 
 ## まず読むもの
 
@@ -131,19 +131,6 @@ fs バックエンドは名前の最後の要素の symlink を辿る。lookup �
 検証: safe_child_path・lookup・readdir・get_inode・file_attr_to_kind・open・truncate・save_inode・durable::replace_user_file_with、Web の get_file_content_impl を読んだ。replace_user_file の rename は symlink 自体を置き換えるので安全だが、nlink>1 の分岐と FUSE の open (O_TRUNC) は先に書く。rag-backend.service に User= が無く root で動くこと、FUSE / Web / WebDAV からこのバックエンドに symlink を作る経路が無い (next_inode が Err) ことも確かめた。
 
 元の候補: VFS-5
-
-### SR-20 FUSE の setxattr は inode あたりの xattr の個数に上限が無く、setfattr で大量の user.webdav.prop.* を付けると、その親フォルダを PROPFIND した被害者がすべてを読み込んで直列化する (WebDAV 側の 64 個上限を迂回)
-
-- 攻撃者: 一般ユーザー。前提: B が FUSE/SMB で書けるファイルと、被害者がそのフォルダを WebDAV で一覧すること。
-- 場所: `apps/backend-rs/src/vfs/xattr.rs:147`、`apps/backend-rs/src/vfs/xattr.rs:178`、`apps/backend-rs/src/api/webdav.rs:1246`、`apps/backend-rs/src/api/webdav.rs:1277`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:440`、`apps/backend-rs/src/api/system.rs:31`
-
-FUSE の setxattr は名前 255 バイトと値 64 KiB しか確かめず、inode あたりの個数にも合計の大きさにも上限が無い (WebDAV の PROPPATCH は 64 個で止める)。SQLite の load_inodes は get_inode のたびにその inode の xattr を全部メモリに読むので、自分のファイルに大量の xattr を付けると、合計の大きさぶんの割り当てが繰り返される。FUSE の lookup / getattr、Web の一覧、PROPFIND (dead_properties_for_inode が全部を is_well_formed_fragment で解析して直列化) のたびに起きる。さらに setxattr ごとに AttributesChanged が流れ、SSE の購読者 (開いているブラウザのタブ) ごとに fs_event_for_viewer が get_inode を呼ぶ。そのため被害者の操作が無くても、攻撃者の書き込みだけで (タブ数 × xattr の合計) の割り当てが起きる。
-
-severity の見直し: low→medium: 被害者の PROPFIND は要らない。setxattr のたびに SSE の購読者ごとに get_inode が走り、FUSE と Web の普通の操作でも全 xattr が読み込まれて増幅される。上限はディスクだけなので、認証済みユーザーによるメモリと CPU の DoS (プロセスの OOM まで) に届く。
-
-検証: xattr.rs の setxattr (can_change_xattrs と長さの検査だけ)、webdav.rs の DEAD_PROP_MAX_PER_RESOURCE と dead_properties_for_inode、metadata_store_sqlite.rs:440 の xattr の一括読み込み、system.rs の fs_event_for_viewer (購読者ごとの get_inode) を読んだ。
-
-元の候補: VFS-11
 
 ### SR-21 写真の一覧・検索の next_offset が見えない写真の行も数えるので、任意の絞り込み (パス・住所・GPS 範囲・日付・人物 id) に合う他人の非公開の写真の件数を数えられる
 
@@ -297,17 +284,6 @@ ensure_under_share_root はアルバム用の『一覧に含まれるか』の�
 検証: share_children がアルバムでなければ readdir を返すこと、ensure_under_share_root の分岐に album 判定が無いこと、公開共有の経路にパスワード試行以外のレート制限が無いことを確かめた。
 
 元の候補: SHARE-6
-
-### SR-60 FUSE の getxattr / listxattr が可視性を確かめず、ACL を外された後も開いたままの fd や cwd から現在の ACL (共有相手の uid) と xattr を読める
-
-- 攻撃者: 一般ユーザー。前提: 失う前に inode を開いておくこと (TTL 0 なので新しい lookup では届かない)。
-- 場所: `apps/backend-rs/src/vfs/xattr.rs:9`、`apps/backend-rs/src/vfs/xattr.rs:182`、`apps/backend-rs/src/vfs/attr.rs:84`、`apps/backend-rs/src/api/files.rs:1003`
-
-FUSE の getxattr と listxattr は、get_inode の後に is_visible を呼ばずに system.acl (共有相手の uid 一覧) と全 xattr の名前・値を返す。getattr・access・Web の get_metadata は可視性を確かめるので、ACL を外された後も開いたままの fd や cwd からだけ、見えないはずの inode のメタデータが読める (非公開の inode は TTL 0 なので、新しい lookup では届かない)。中身は open が check_acl で断るので読めない。
-
-検証: xattr.rs の getxattr / listxattr / setxattr / removexattr、attr.rs の getattr / access、ttl_for を読んだ。Web の metadata 応答は、見えている inode なら全体 (acl と xattrs を含む) を返すので、見えている inode の ACL が読めること自体は Web と同じ。差は可視性を失った後だけ。
-
-元の候補: VFS-8
 
 ### SR-61 FUSE マウントは allow_other でルートを 0777 に見せるため、ACL の `*` (アプリの全利用者のつもり) がホストのローカルアカウント全部 (サービス用ユーザーを含む) に効く
 

@@ -701,6 +701,14 @@ impl VirtualFS {
                 .unwrap_or(false)
     }
 
+    /// For an inode [`Self::is_visible`] passed: whether `uid` sees it only
+    /// through something below it (ghost traversal), not as root, an admin,
+    /// its owner or a reader its ACL names. The FUSE twin of the Web's
+    /// `seen_only_through_descendants` (security-review-2026-10-06.md SR-53).
+    pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
+        !(uid == 0 || inode.is_visible_by_owner_or_acl(uid) || self.is_admin_uid(uid))
+    }
+
     /// [`Inode::can_change_acl`] for a FUSE caller (root counts as admin).
     pub fn can_change_acl(&self, inode: &Inode, uid: u32) -> bool {
         let is_admin = uid == 0 || self.is_admin_uid(uid);
@@ -1087,6 +1095,49 @@ mod tests {
         assert_eq!(vfs.authorize_link(1004, 1004, &file), Err(libc::ENOENT), "cannot see it");
         let folder = directory(1001, 0o755, acl);
         assert_eq!(vfs.authorize_link(1001, 1001, &folder), Err(libc::EPERM), "a directory");
+    }
+
+    /// SR-60: getxattr and listxattr answer only whoever sees the inode, and
+    /// for a folder seen only through something below it, nothing (SR-53).
+    /// A handle or cwd opened before an ACL change reached them without a
+    /// lookup.
+    #[test]
+    fn attributes_are_read_only_by_whoever_sees_the_inode() {
+        use crate::vfs::xattr::XattrView;
+        let (vfs, _root) = create_test_vfs();
+        let entry = |ino: u64, parent: u64, name: &str, kind: crate::common::inode::FileKind, acl: HashMap<String, Vec<Permission>>| {
+            let mut inode = VirtualFS::new_inode(
+                ino,
+                name.to_string(),
+                None,
+                kind,
+                parent,
+                0,
+                0,
+                1001,
+                1001,
+                0o700,
+                0,
+                None,
+                crate::common::inode::StorageMode::Object,
+            );
+            inode.acl.entries = acl;
+            inode.xattrs.insert("user.note".to_string(), b"private".to_vec());
+            vfs.metadata.create_linked_inode(Arc::new(inode), parent, name).unwrap();
+        };
+        entry(20, ROOT_INODE, "private", crate::common::inode::FileKind::Directory, HashMap::new());
+        let shared = HashMap::from([("1002".to_string(), vec![Permission::Read])]);
+        entry(21, 20, "shared.txt", crate::common::inode::FileKind::File, shared);
+        vfs.refresh_visibility_from(20);
+        let folder = vfs.metadata.get_inode(20).unwrap().unwrap();
+        let file = vfs.metadata.get_inode(21).unwrap().unwrap();
+
+        assert_eq!(vfs.xattr_view(&folder, 1001, 1001), XattrView::Full, "its owner");
+        assert_eq!(vfs.xattr_view(&file, 1002, 1002), XattrView::Full, "shared with");
+        assert_eq!(vfs.xattr_view(&folder, 1002, 1002), XattrView::Empty, "seen through the file");
+        assert_eq!(vfs.xattr_view(&file, 1003, 1003), XattrView::Hidden);
+        assert_eq!(vfs.xattr_view(&folder, 1003, 1003), XattrView::Hidden);
+        assert_eq!(vfs.xattr_view(&file, 0, 0), XattrView::Full, "root");
     }
 
     /// PA-130: the owner of a `chmod 000` file still finds it (lookup,

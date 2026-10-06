@@ -1323,12 +1323,11 @@ fn is_well_formed_fragment(xml: &str) -> bool {
     nesting_within(&wrapped, MAX_XML_NESTING) && Document::parse(&wrapped).is_ok()
 }
 
-/// The same bounds the FUSE setxattr path enforces (XATTR_NAME_MAX /
-/// XATTR_SIZE_MAX), plus a cap on how many dead properties one resource may
-/// carry: every PROPFIND of the parent loads and prints all of them.
-const DEAD_PROP_MAX_NAME_BYTES: usize = 255;
-const DEAD_PROP_MAX_VALUE_BYTES: usize = 64 * 1024;
-const DEAD_PROP_MAX_PER_RESOURCE: usize = 64;
+/// Dead properties are xattrs, held to the limits FUSE's setxattr applies
+/// too ([`Inode::xattr_fits`]): every PROPFIND of the parent loads and prints
+/// all of them (security-review-2026-10-06.md SR-20).
+#[cfg(test)]
+const DEAD_PROP_MAX_VALUE_BYTES: usize = crate::common::inode::XATTR_VALUE_MAX;
 
 fn apply_proppatch_instruction(
     inode: &mut Inode,
@@ -1340,15 +1339,7 @@ fn apply_proppatch_instruction(
                 return Err(StatusCode::CONFLICT);
             }
             let key = dead_prop_xattr_key(name);
-            if key.len() > DEAD_PROP_MAX_NAME_BYTES || value_xml.len() > DEAD_PROP_MAX_VALUE_BYTES {
-                return Err(StatusCode::INSUFFICIENT_STORAGE);
-            }
-            let existing = inode
-                .xattrs
-                .keys()
-                .filter(|k| k.starts_with(DEAD_PROP_XATTR_PREFIX))
-                .count();
-            if !inode.xattrs.contains_key(&key) && existing >= DEAD_PROP_MAX_PER_RESOURCE {
+            if inode.xattr_fits(&key, value_xml.len()).is_err() {
                 return Err(StatusCode::INSUFFICIENT_STORAGE);
             }
             inode.xattrs.insert(key, value_xml.clone().into_bytes());
@@ -2848,7 +2839,7 @@ mod tests {
             apply_proppatch_instruction(&mut inode, &big),
             Err(StatusCode::INSUFFICIENT_STORAGE)
         );
-        for n in 0..DEAD_PROP_MAX_PER_RESOURCE {
+        for n in 0..crate::common::inode::XATTRS_MAX_PER_INODE {
             let set = ProppatchInstruction::Set {
                 name: DavQName::new(Some("urn:a"), &format!("p{n}")),
                 value_xml: "v".to_string(),
