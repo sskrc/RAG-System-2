@@ -1141,6 +1141,31 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Rich metadata ----------------------------------------------------
 
+    fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {
+        let conn = self.reader();
+        let writer: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT content_writer_uid FROM inodes WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(writer.flatten().and_then(|uid| u32::try_from(uid).ok()))
+    }
+
+    /// Read on a reader first: FUSE asks on every open for writing, and the
+    /// same user writing again needs no write transaction.
+    fn note_content_writer(&self, ino: u64, uid: u32) -> Result<(), BoxError> {
+        if self.get_content_writer(ino)? == Some(uid) {
+            return Ok(());
+        }
+        self.writer().execute(
+            "UPDATE inodes SET content_writer_uid = ?1 WHERE ino = ?2",
+            params![i64::from(uid), ino as i64],
+        )?;
+        Ok(())
+    }
+
     fn get_rich_metadata(&self, ino: u64) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
         Ok(conn
@@ -2366,6 +2391,23 @@ mod tests {
         logger.join().unwrap();
         store.flush_audit();
         assert_eq!(store.get_audit_logs(2_000, None, None).unwrap().len(), 1_000);
+    }
+
+    /// SR-12: who wrote an inode's content is kept apart from its owner, and
+    /// a later save of the whole row does not drop it.
+    #[test]
+    fn the_content_writer_is_recorded_and_survives_a_save() {
+        let store = store();
+        let file = add(&store, create_test_inode(2), ROOT_INODE, "a.txt");
+        assert_eq!(store.get_content_writer(file).unwrap(), None);
+        store.note_content_writer(file, 2002).unwrap();
+        assert_eq!(store.get_content_writer(file).unwrap(), Some(2002));
+        let inode = store.get_inode(file).unwrap().unwrap();
+        store.save_inode(inode).unwrap();
+        assert_eq!(store.get_content_writer(file).unwrap(), Some(2002));
+        store.note_content_writer(file, 2003).unwrap();
+        assert_eq!(store.get_content_writer(file).unwrap(), Some(2003));
+        assert_eq!(store.get_content_writer(999).unwrap(), None);
     }
 
     /// The uid filter and the limit are the query's: a caller limited to its

@@ -2126,6 +2126,8 @@ pub async fn upload_public_share_file(
             crate::api::upload::resolve_owner(&parent, owner, user_default_gid);
         let rich_metadata =
             crate::common::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
+        // Written by a visitor without an account: no reference in it is
+        // resolved for anyone (files.rs `get_file_relative_content`, SR-12).
         let new_inode = crate::api::upload::import_uploaded_file(
             &state,
             parent.id,
@@ -2136,6 +2138,7 @@ pub async fn upload_public_share_file(
             0o644,
             acl,
             rich_metadata,
+            crate::api::util::NOBODY_UID,
         )
         .await
         .map_err(|e| {

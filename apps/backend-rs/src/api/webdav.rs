@@ -1458,6 +1458,7 @@ async fn handle_put(
                         .into_response()
                 }
             };
+            super::util::note_content_writer(&state, updated.id, uid);
             let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::FileModified {
@@ -1516,6 +1517,7 @@ async fn create_put_file(
         0o644,
         acl,
         rich_metadata,
+        uid,
     )
     .await
     {
@@ -2098,6 +2100,14 @@ fn copy_inode_to_destination(
                 .metadata
                 .save_inode(copied.clone())
                 .map_err(|e| DavError::internal(e.to_string()))?;
+            // The copy's text is the source's, and so is its author (SR-12).
+            let author = state
+                .metadata
+                .get_content_writer(source.id)
+                .ok()
+                .flatten()
+                .unwrap_or(source.owner_uid);
+            super::util::note_content_writer(state, copied.id, author);
             let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::FileCreated {

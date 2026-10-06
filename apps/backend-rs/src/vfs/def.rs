@@ -267,6 +267,14 @@ impl VirtualFS {
         }
     }
 
+    /// Record `uid` as the last to write `ino`'s content (SR-12). A failure
+    /// is logged: the open or write it belongs to goes on.
+    pub fn note_content_writer(&self, ino: u64, uid: u32) {
+        if let Err(error) = self.metadata.note_content_writer(ino, uid) {
+            self.log_error(ino, None, None, &format!("could not record who wrote the content: {error}"));
+        }
+    }
+
     /// Audit a state-changing operation (create / unlink / rename / write /
     /// setattr / xattr ...). Recorded unless the audit level is `off`.
     pub fn log_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {

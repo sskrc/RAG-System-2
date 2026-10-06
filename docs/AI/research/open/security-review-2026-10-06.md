@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 32 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 31 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 18 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 17 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
@@ -94,17 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-12 /files/:uuid/relative の「作者からも見えること」(PA-38) が、所有者と書き手が違うファイルで外れる
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: B が A 所有の HTML ファイルへの書き込み権を持つ (共有フォルダに Write ACL、または inherit_owner のフォルダ)。A が非公開ファイルの相対パスを B が推測できる位置に置いている。A がプレビューで『スクリプトを実行』を押す
-- 場所: `apps/backend-rs/src/api/files.rs:1138`、`apps/backend-rs/src/api/files.rs:1167`、`apps/backend-rs/src/api/files.rs:1672`、`apps/backend-rs/src/api/upload.rs:954`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:308`
-
-get_file_relative_content は PA-38 の 2 人目の主体として基準ファイルの owner_uid を使い、owner_uid == 閲覧者なら viewers = [閲覧者] だけで resolve_relative_inode を回す。書き手は記録されず、update_file_content (PUT files/:uuid)・WebDAV・SMB の上書きは所有者を変えず、inherit_owner のフォルダへのアップロードは親の所有者のファイルになるので、A 所有の HTML を書き換えられる B が ../ の参照で A の非公開ファイルを埋め込ませられる。A が警告の「スクリプトを実行」を押すと、B のスクリプトがフレームの移動で中身を外へ出せる。
-
-検証: resolve_relative_inode が viewers の全員に各段の可視を求めること、update_file_content が check_writable の後に所有者を変えずに置き換えること、resolve_owner の inherit_owner の分岐、フロントの PA-315 のスクリプト停止 (押したときだけ allow-scripts) を確かめた。残る防御は利用者のクリックだけで、PA-315 (作者=閲覧者) と同じ形が別人の書き手で起きる。書き込み権と被害者のクリックが要るので medium のまま。
-
-元の候補: FILEAPI-1
 
 ### SR-15 WebDAV MOVE が移動元の親のスティッキービットを見ず、共有フォルダ (1777 相当) で他人のファイルを移動・改名でき、移動後に削除までできる
 

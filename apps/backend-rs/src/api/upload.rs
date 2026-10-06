@@ -159,6 +159,7 @@ pub async fn upload_file(
                 0o644,
                 acl,
                 rich_metadata,
+                uid,
             )
             .await
             {
@@ -611,6 +612,7 @@ pub async fn upload_finish(
         0o644,
         acl,
         rich_metadata,
+        uid,
     )
     .await
     {
@@ -851,6 +853,12 @@ pub(crate) async fn reject_trailing_control_field(
 /// goes through here: single and chunked uploads, WebDAV PUT, share
 /// uploads, the AI chat's own writes. The caller still removes the temp
 /// directory afterwards.
+///
+/// `writer` is who wrote the bytes, recorded as the file's author: it is not
+/// always `owner_uid` (an `inherit_owner` folder gives the file to the
+/// folder's owner, a share upload to the share's creator), and a reference
+/// in the file has to be readable by its author (SR-12).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn import_uploaded_file(
     state: &Arc<super::ApiState>,
     parent: u64,
@@ -861,13 +869,19 @@ pub(crate) async fn import_uploaded_file(
     mode: u32,
     acl: Acl,
     rich_metadata: Option<String>,
+    writer: u32,
 ) -> Result<Arc<Inode>, String> {
     let metadata = state.metadata.clone();
     let (name, source) = (name.to_string(), source.to_path_buf());
     tokio::task::spawn_blocking(move || {
-        metadata
+        let inode = metadata
             .import_temp_file(parent, &name, &source, owner_uid, owner_gid, mode, acl, rich_metadata)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // The file is in either way; see `util::note_content_writer`.
+        if let Err(error) = metadata.note_content_writer(inode.id, writer) {
+            tracing::warn!(source = "API", ino = inode.id, writer, %error, "could not record who wrote the content");
+        }
+        Ok(inode)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1274,7 +1288,7 @@ mod overwrite_tests {
         let (state, pool) = test_state_with_pool();
         let temp = pool.join("upload-temp");
         std::fs::write(&temp, b"uploaded").unwrap();
-        let moved = import_uploaded_file(&state, ROOT_INODE, "moved.txt", &temp, 0, 0, 0o644, Acl::default(), None)
+        let moved = import_uploaded_file(&state, ROOT_INODE, "moved.txt", &temp, 0, 0, 0o644, Acl::default(), None, 0)
             .await
             .unwrap();
         assert!(!temp.exists(), "the temp file was moved, not copied");

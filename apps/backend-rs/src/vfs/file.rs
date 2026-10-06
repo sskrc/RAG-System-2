@@ -280,6 +280,12 @@ impl VirtualFS {
             reply.error(if e.to_string().contains("already exists") { EEXIST } else { libc::EIO });
             return;
         }
+        // The handle create returns writes as the caller. In an
+        // `inherit_owner` folder the file is the folder owner's, so the owner
+        // cannot stand in for the author (SR-12).
+        if owner_uid != req.uid() {
+            self.note_content_writer(ino, req.uid());
+        }
 
         self.refresh_visibility_from(parent);
 
@@ -369,6 +375,13 @@ impl VirtualFS {
         // Delegate to RoutingMetadataStore
         match self.metadata.open(ino, flags) {
             Ok(backend_file) => {
+                if (access_mask & WRITE_MASK) != 0 {
+                    // Recorded at the open, before anything is written: a
+                    // handle that writes nothing leaves its user as the
+                    // author, which only narrows what a reference in the
+                    // file resolves to (SR-12).
+                    self.note_content_writer(ino, req.uid());
+                }
                 if (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0 {
                     if let Err(err) = self.update_content_metadata(ino, Some(0)) {
                         reply.error(err);

@@ -244,6 +244,10 @@ struct CollabSessionInner {
     bom: bool,
     awareness_updates: HashMap<String, StoredAwareness>,
     active_clients: HashMap<String, usize>,
+    /// Everyone whose text is in the document: who sent edits, and who wrote
+    /// a change made outside that was merged in. Kept for the session's
+    /// life, as their text stays in it (SR-12, [`Self::author`]).
+    contributors: std::collections::HashSet<u32>,
     /// Bumped on every connect/disconnect; used to invalidate scheduled
     /// grace-period cleanups when a client reconnects in time.
     generation: u64,
@@ -258,6 +262,28 @@ impl CollabSessionInner {
 
     fn is_dirty(&self) -> bool {
         self.current_text() != self.saved_text
+    }
+
+    /// Who the saved file is recorded as written by (SR-12): a reference in
+    /// it is resolved only to what this uid can read too. The one other
+    /// person than the owner who wrote in it, if there is one; the owner, if
+    /// nobody else did; and nobody (`NOBODY_UID`, so no reference resolves)
+    /// once two others have, as one uid cannot stand for both.
+    fn author(&self, saver: u32, owner: u32) -> u32 {
+        let mut others = self
+            .contributors
+            .iter()
+            .copied()
+            .chain(std::iter::once(saver))
+            .filter(|uid| *uid != owner)
+            .collect::<Vec<_>>();
+        others.sort_unstable();
+        others.dedup();
+        match others.as_slice() {
+            [] => owner,
+            [only] => *only,
+            _ => crate::api::util::NOBODY_UID,
+        }
     }
 }
 
@@ -385,13 +411,18 @@ impl CollabManager {
 
     /// The live collaborative content, as the editor holds it and as it goes
     /// back to disk, when a session exists.
-    async fn live_document(&self, file_uuid: &str) -> Option<EditorText> {
+    /// With it, who the file is to be recorded as written by when `saver`
+    /// saves it ([`CollabSessionInner::author`]), read under the same lock.
+    async fn live_document(&self, file_uuid: &str, saver: u32, owner: u32) -> Option<(EditorText, u32)> {
         let session = self.existing_session(file_uuid).await?;
         let inner = session.inner.lock().await;
-        Some(EditorText {
-            text: inner.current_text(),
-            bom: inner.bom,
-        })
+        Some((
+            EditorText {
+                text: inner.current_text(),
+                bom: inner.bom,
+            },
+            inner.author(saver, owner),
+        ))
     }
 
     /// Marks the current session content as persisted to disk.
@@ -414,7 +445,17 @@ impl CollabManager {
             return Ok(());
         };
         let disk_content = Self::load_text_content(state, file_uuid).await?;
-        session.sync_disk_content(disk_content).await;
+        // Whoever wrote the file outside the session: its text joins the
+        // document, so its author joins the contributors (SR-12).
+        let writer = state.metadata.get_inode_by_uuid(file_uuid).ok().flatten().map(|inode| {
+            state
+                .metadata
+                .get_content_writer(inode.id)
+                .ok()
+                .flatten()
+                .unwrap_or(inode.owner_uid)
+        });
+        session.sync_disk_content(disk_content, writer).await;
         Ok(())
     }
 
@@ -459,6 +500,7 @@ impl CollabSession {
                 bom: base.bom,
                 awareness_updates: HashMap::new(),
                 active_clients: HashMap::new(),
+                contributors: Default::default(),
                 generation: 0,
             }),
         }
@@ -542,7 +584,12 @@ impl CollabSession {
         now_empty.then_some(generation)
     }
 
-    async fn apply_doc_updates(&self, client_id: &str, updates: Vec<String>) -> Result<(), String> {
+    async fn apply_doc_updates(
+        &self,
+        client_id: &str,
+        uid: u32,
+        updates: Vec<String>,
+    ) -> Result<(), String> {
         if updates.is_empty() {
             return Ok(());
         }
@@ -561,7 +608,8 @@ impl CollabSession {
         {
             // Decoded `Update` values are !Send, so decode and apply them
             // inside a scope that never crosses an await point.
-            let inner = self.inner.lock().await;
+            let mut inner = self.inner.lock().await;
+            inner.contributors.insert(uid);
             let mut txn = inner.doc.transact_mut();
             for bytes in &decoded_bytes {
                 let update = Update::decode_v1(bytes)
@@ -580,13 +628,14 @@ impl CollabSession {
 
     /// Merges a client's whole state and tells the other participants only
     /// what the server did not have yet.
-    async fn merge_client_state(&self, client_id: &str, update_b64: &str) -> Result<(), String> {
+    async fn merge_client_state(&self, client_id: &str, uid: u32, update_b64: &str) -> Result<(), String> {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(update_b64.trim())
             .map_err(|err| format!("Invalid doc update: {}", err))?;
         let missing = {
             // `Update` is !Send: decode, apply and encode without an await.
-            let inner = self.inner.lock().await;
+            let mut inner = self.inner.lock().await;
+            inner.contributors.insert(uid);
             let before = inner.doc.transact().state_vector();
             {
                 let update = Update::decode_v1(&bytes)
@@ -644,7 +693,7 @@ impl CollabSession {
         let _ = self.event_tx.send(CollabBroadcastEvent::Saved { content });
     }
 
-    async fn sync_disk_content(&self, disk: EditorText) {
+    async fn sync_disk_content(&self, disk: EditorText, writer: Option<u32>) {
         let EditorText {
             text: disk_content,
             bom,
@@ -659,6 +708,7 @@ impl CollabSession {
                 return;
             }
             inner.bom = bom;
+            inner.contributors.extend(writer);
 
             let current = inner.current_text();
             let base = std::mem::replace(&mut inner.saved_text, disk_content.clone());
@@ -1034,7 +1084,7 @@ async fn handle_editor_socket(
                         Ok(Message::Text(text)) => {
                             match serde_json::from_str::<CollabClientWsMessage>(&text) {
                                 Ok(CollabClientWsMessage::DocUpdate { updates }) => {
-                                    if let Err(err) = session.apply_doc_updates(&client_id, updates).await {
+                                    if let Err(err) = session.apply_doc_updates(&client_id, identity.uid, updates).await {
                                         let _ = sender.send(Message::Text(error_json(err))).await;
                                         let snapshot = session.resnapshot(&client_id).await;
                                         if send_json_message(&mut sender, &snapshot_json(&snapshot)).await.is_err() {
@@ -1237,7 +1287,7 @@ pub async fn save_document(
                 )
                     .into_response();
             }
-            if let Err(err) = session.merge_client_state(&payload.client_id, update).await {
+            if let Err(err) = session.merge_client_state(&payload.client_id, uid, update).await {
                 return (StatusCode::BAD_REQUEST, err).into_response();
             }
         }
@@ -1246,13 +1296,20 @@ pub async fn save_document(
     // Prefer the live collaborative document (the merged view of all
     // participants) over whatever content a single client believes it has.
     // It is held normalized, so the BOM goes back in front here (PA-186).
-    let document = match state.editor_collab.live_document(&file_uuid).await {
+    let (document, author) = match state
+        .editor_collab
+        .live_document(&file_uuid, uid, inode.owner_uid)
+        .await
+    {
         Some(live) => live,
         None => match payload.content {
-            Some(content) => EditorText {
-                text: content,
-                bom: false,
-            },
+            Some(content) => (
+                EditorText {
+                    text: content,
+                    bom: false,
+                },
+                uid,
+            ),
             None => {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -1277,6 +1334,8 @@ pub async fn save_document(
                 .into_response();
         }
     };
+
+    super::util::note_content_writer(&state, updated_inode.id, author);
 
     state
         .editor_collab
@@ -1458,6 +1517,29 @@ mod tests {
         }
     }
 
+    /// SR-12: a collaborative save is recorded as written by the one person
+    /// other than the owner who wrote in the document; by the owner when
+    /// nobody else did; by nobody once two others have.
+    #[tokio::test]
+    async fn a_shared_documents_author_is_the_one_other_writer() {
+        let session = CollabSession::new(EditorText::from_file("start\n"));
+        let owner = 1001;
+        let author = |saver: u32| {
+            let session = &session;
+            async move { session.inner.lock().await.author(saver, owner) }
+        };
+        assert_eq!(author(owner).await, owner);
+        assert_eq!(author(1002).await, 1002, "the saver wrote it");
+
+        session.inner.lock().await.contributors.insert(1002);
+        assert_eq!(author(owner).await, 1002, "the owner's save keeps 1002's text");
+
+        // A change made outside the session joins with its writer.
+        session.sync_disk_content(EditorText::from_file("start\nmore\n"), Some(1003)).await;
+        assert_eq!(author(owner).await, crate::api::util::NOBODY_UID);
+        assert_eq!(author(1002).await, crate::api::util::NOBODY_UID);
+    }
+
     /// The cases both sides test: here against `EditorText`, and in
     /// `editorTextNormalization.test.ts` against Monaco's own buffer builder.
     const NORMALIZATION_CASES: &str = include_str!(
@@ -1507,11 +1589,11 @@ mod tests {
         let raw = "\u{feff}a\r\nb\n";
         let session = CollabSession::new(EditorText::from_file(raw));
         let (_snapshot, mut rx) = session.connect_and_snapshot("c1").await;
-        session.sync_disk_content(EditorText::from_file(raw)).await;
+        session.sync_disk_content(EditorText::from_file(raw), None).await;
         assert!(rx.try_recv().is_err(), "an echo broadcasts nothing");
 
         // A real external write is still taken in.
-        session.sync_disk_content(EditorText::from_file("\u{feff}a\nb\nc\n")).await;
+        session.sync_disk_content(EditorText::from_file("\u{feff}a\nb\nc\n"), None).await;
         assert_eq!(session.inner.lock().await.current_text(), "a\nb\nc\n");
         assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::DocUpdate { .. })));
     }
@@ -1537,7 +1619,7 @@ mod tests {
         let whole = client.transact().encode_state_as_update_v1(&StateVector::default());
         let whole_b64 = base64::engine::general_purpose::STANDARD.encode(&whole);
 
-        session.merge_client_state("c1", &whole_b64).await.unwrap();
+        session.merge_client_state("c1", 1000, &whole_b64).await.unwrap();
         assert_eq!(session.inner.lock().await.current_text(), "hello world");
         let Ok(CollabBroadcastEvent::DocUpdate { updates, .. }) = rx.try_recv() else {
             panic!("the missing part is broadcast");
@@ -1545,7 +1627,7 @@ mod tests {
         assert!(base64::engine::general_purpose::STANDARD.decode(&updates[0]).unwrap().len() < whole.len());
 
         // Saving again with nothing new changes nothing and broadcasts nothing.
-        session.merge_client_state("c1", &whole_b64).await.unwrap();
+        session.merge_client_state("c1", 1000, &whole_b64).await.unwrap();
         assert_eq!(session.inner.lock().await.current_text(), "hello world");
         assert!(rx.try_recv().is_err());
     }
@@ -1586,7 +1668,7 @@ mod tests {
             text.insert(&mut txn, 0, "ONE");
         }
         session
-            .sync_disk_content(EditorText::from_file("one\ntwo\nthree\nfour\nFIVE\n"))
+            .sync_disk_content(EditorText::from_file("one\ntwo\nthree\nfour\nFIVE\n"), None)
             .await;
         assert_eq!(session.inner.lock().await.current_text(), "ONE\ntwo\nthree\nfour\nFIVE\n");
         assert!(matches!(rx.try_recv(), Ok(CollabBroadcastEvent::DocUpdate { .. })));
@@ -1597,7 +1679,7 @@ mod tests {
         // The file now changes the line the edit is on: the file wins, and the
         // participants hear about it.
         session
-            .sync_disk_content(EditorText::from_file("uno\ntwo\nthree\nfour\nFIVE\n"))
+            .sync_disk_content(EditorText::from_file("uno\ntwo\nthree\nfour\nFIVE\n"), None)
             .await;
         assert_eq!(session.inner.lock().await.current_text(), "uno\ntwo\nthree\nfour\nFIVE\n");
         let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
@@ -1647,7 +1729,7 @@ mod tests {
         let client_update = doc.transact().encode_state_as_update_v1(&before);
         let encoded = base64::engine::general_purpose::STANDARD.encode(client_update);
         session
-            .apply_doc_updates("c1", vec![encoded])
+            .apply_doc_updates("c1", 1000, vec![encoded])
             .await
             .unwrap();
 
@@ -1665,7 +1747,7 @@ mod tests {
 
         // External change merges as a splice instead of resetting the doc.
         session
-            .sync_disk_content(EditorText::from_file("hello brave world"))
+            .sync_disk_content(EditorText::from_file("hello brave world"), None)
             .await;
         {
             let inner = session.inner.lock().await;

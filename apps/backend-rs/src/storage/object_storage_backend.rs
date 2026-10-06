@@ -261,6 +261,19 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.get_rich_metadata(ino)
     }
+    fn get_content_writer(
+        &self,
+        ino: u64,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_content_writer(ino)
+    }
+    fn note_content_writer(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.note_content_writer(ino, uid)
+    }
     fn set_rich_metadata(
         &self,
         ino: u64,

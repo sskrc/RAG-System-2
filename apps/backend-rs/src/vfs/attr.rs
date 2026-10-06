@@ -293,7 +293,10 @@ impl VirtualFS {
 
         if let Some(s) = size {
             match self.truncate(ino, s) {
-                Ok(true) => content_changed = true,
+                Ok(true) => {
+                    content_changed = true;
+                    self.note_content_writer(ino, req.uid());
+                }
                 Ok(false) => attrs_changed = true,
                 Err(err) => {
                     reply.error(err);

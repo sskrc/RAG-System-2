@@ -23,6 +23,7 @@ pub(super) async fn apply_text_edit(
         .metadata
         .replace_file_contents(inode.id, content.as_bytes())
         .map_err(|e| e.to_string())?;
+    crate::api::util::note_content_writer(state, updated.id, uid);
     // 直後の連続編集が read の再実行なしで通るように、新内容のハッシュを記録する
     record_file_read(uid, &normalized_target, &sha256_text(&content));
     let _ = state
@@ -949,7 +950,7 @@ pub(super) async fn execute_yt_dlp_operation(
             get_user_default_gid(uid)
         };
         let imported = crate::api::upload::import_uploaded_file(
-            state, dest_dir.id, &filename, path, uid, owner_gid, 0o644, acl, None,
+            state, dest_dir.id, &filename, path, uid, owner_gid, 0o644, acl, None, uid,
         )
         .await?;
         let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
@@ -1124,7 +1125,7 @@ pub(super) async fn execute_edit_operation(
                     get_user_default_gid(uid)
                 };
                 let imported = crate::api::upload::import_uploaded_file(
-                    state, parent.id, &name, tmp.path(), uid, owner_gid, 0o644, acl, None,
+                    state, parent.id, &name, tmp.path(), uid, owner_gid, 0o644, acl, None, uid,
                 )
                 .await;
                 drop(tmp);

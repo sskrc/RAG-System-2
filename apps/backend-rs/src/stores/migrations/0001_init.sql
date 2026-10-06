@@ -51,6 +51,10 @@ CREATE TABLE inodes (
     inline_data       BLOB,
     acl_inherit       INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit IN (0, 1)),
     acl_inherit_owner INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit_owner IN (0, 1)),
+    -- Who last wrote the content, when that was recorded (SR-12): the second
+    -- principal a relative reference in the file must be readable by. NULL =
+    -- not recorded; the owner stands in.
+    content_writer_uid INTEGER,
     CHECK ((kind = 2) = (symlink_target IS NOT NULL))
 );
 -- blob -> inode resolution is the hot path of every /files/{uuid} style API.

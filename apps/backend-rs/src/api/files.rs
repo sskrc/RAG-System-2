@@ -1440,16 +1440,26 @@ pub async fn get_file_relative_content(
         return (StatusCode::NOT_FOUND, "File not found").into_response();
     }
 
-    // The reference was written by whoever owns the base file, and the reader
-    // fetches it with their own session. Checked against the reader alone, a
-    // `report.html` someone else put in a shared folder could name
+    // The reference was written by whoever last wrote the base file, and the
+    // reader fetches it with their own session. Checked against the reader
+    // alone, a `report.html` someone else put in a shared folder could name
     // `../../private/secret.txt`, and the HTML preview would embed the reader's
-    // file into a frame where the author's script runs (PA-38). Asking the owner
-    // too keeps a reference to what its author could have read anyway.
-    let viewers = if base.owner_uid == uid {
+    // file into a frame where the author's script runs (PA-38). Asking the
+    // author too keeps a reference to what its author could have read anyway.
+    // The author is the last writer, not the owner: someone given Write on the
+    // reader's own file, or uploading into an `inherit_owner` folder, writes
+    // a file the reader owns (SR-12). Where no writer was recorded, the owner
+    // stands in.
+    let author = state
+        .metadata
+        .get_content_writer(base.id)
+        .ok()
+        .flatten()
+        .unwrap_or(base.owner_uid);
+    let viewers = if author == uid {
         vec![uid]
     } else {
-        vec![uid, base.owner_uid]
+        vec![uid, author]
     };
     let target = match resolve_relative_inode(&state, start, &query.path, &viewers, |parent, name| {
         state
@@ -1901,6 +1911,8 @@ pub async fn update_file_content(
                 .into_response();
         }
     };
+
+    super::util::note_content_writer(&state, updated_inode.id, uid);
 
     // Broadcast Event (the collab watcher pulls the new content into any
     // open editor session)
@@ -3606,6 +3618,16 @@ fn copy_inode_recursive(
                     state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
                 .map_err(|e| e.to_string())?;
+            // The copy's text is the source's: its author stays the one a
+            // reference in it has to be readable by, whoever the copy now
+            // belongs to (SR-12).
+            let author = state
+                .metadata
+                .get_content_writer(source.id)
+                .ok()
+                .flatten()
+                .unwrap_or(source.owner_uid);
+            super::util::note_content_writer(state, copied_arc.id, author);
 
             let _ = state
                 .event_tx
@@ -4830,5 +4852,109 @@ mod unseen_inode_tests {
             .find(|child| child["name"] == "readme.txt")
             .unwrap();
         assert!(readme["acl"]["entries"]["1002"].is_array(), "a file it reads keeps its ACL");
+    }
+}
+
+#[cfg(test)]
+mod relative_author_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    fn acl(entries: &[(&str, &[Permission])]) -> Acl {
+        let mut acl = Acl::default();
+        for (who, permissions) in entries {
+            acl.entries.insert(who.to_string(), permissions.to_vec());
+        }
+        acl
+    }
+
+    /// SR-12: 1001's `top/shared/report.html`, which 1002 may write, and
+    /// 1001's `top/private/secret.txt`, which 1002 cannot see. Once 1002 has
+    /// written the page, a reference in it resolves for 1001 only to what
+    /// 1002 can read too; once 1001 writes it again, to what 1001 can.
+    #[tokio::test]
+    async fn a_reference_resolves_only_to_what_its_last_writer_can_read_too() {
+        let (state, pool) = test_state_with_pool();
+        let read = [Permission::Read, Permission::Execute];
+        let write = [Permission::Read, Permission::Write, Permission::Execute];
+        let dir = |parent: u64, name: &str, acl: Acl| {
+            state
+                .metadata
+                .create_directory(parent, name, 1001, 1001, 0o750, acl)
+                .unwrap()
+                .id
+        };
+        let top = dir(ROOT_INODE, "top", acl(&[("1002", &read)]));
+        let shared = dir(top, "shared", acl(&[("1002", &write)]));
+        let private = dir(top, "private", Acl::default());
+        let file = |parent: u64, name: &str, body: &[u8], acl: Acl| {
+            let source = pool.join(format!("src-{name}"));
+            std::fs::write(&source, body).unwrap();
+            state
+                .metadata
+                .import_file(parent, name, &source, 1001, 1001, 0o640, acl, None)
+                .unwrap()
+        };
+        let report = file(shared, "report.html", b"<img src=../private/secret.txt>", acl(&[("1002", &write)]));
+        file(shared, "logo.png", b"png", acl(&[("1002", &read)]));
+        file(private, "secret.txt", b"salary", Acl::default());
+        for ino in [top, shared, private] {
+            state.metadata.refresh_visibility(ino).unwrap();
+        }
+        let uuid = report.file_uuid.clone().unwrap();
+
+        let fetch = |path: &str| {
+            get_file_relative_content(
+                as_user(1001),
+                Path(uuid.clone()),
+                Query(RelativeAssetQuery { path: path.to_string() }),
+                State(state.clone()),
+            )
+        };
+        let put = |uid: u32| {
+            update_file_content(
+                as_user(uid),
+                Path(uuid.clone()),
+                State(state.clone()),
+                axum::body::Bytes::from_static(b"<img src=../private/secret.txt>"),
+            )
+        };
+        let status = |response: axum::response::Response| response.status();
+
+        // Nobody recorded yet: the owner stands in, as before.
+        assert_eq!(status(fetch("../private/secret.txt").await.into_response()), StatusCode::OK);
+
+        assert_eq!(status(put(1002).await.into_response()), StatusCode::OK);
+        assert_eq!(state.metadata.get_content_writer(report.id).unwrap(), Some(1002));
+        assert_eq!(
+            status(fetch("../private/secret.txt").await.into_response()),
+            StatusCode::NOT_FOUND,
+            "1002 wrote the page and cannot read the secret"
+        );
+        assert_eq!(status(fetch("logo.png").await.into_response()), StatusCode::OK);
+
+        assert_eq!(status(put(1001).await.into_response()), StatusCode::OK);
+        assert_eq!(status(fetch("../private/secret.txt").await.into_response()), StatusCode::OK);
+
+        // An upload records who sent the bytes, not who the file goes to:
+        // here 1002 into a folder that hands its files to 1001.
+        let source = pool.join("upload");
+        std::fs::write(&source, b"<script></script>").unwrap();
+        let uploaded = crate::api::upload::import_uploaded_file(
+            &state, shared, "page.html", &source, 1001, 1001, 0o644, Acl::default(), None, 1002,
+        )
+        .await
+        .unwrap();
+        assert_eq!(uploaded.owner_uid, 1001);
+        assert_eq!(state.metadata.get_content_writer(uploaded.id).unwrap(), Some(1002));
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

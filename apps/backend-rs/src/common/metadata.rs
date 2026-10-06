@@ -348,6 +348,36 @@ pub trait MetadataStore: Send + Sync {
         Ok(())
     }
 
+    // --- Who wrote the content -----------------------------------------------
+    //
+    // The owner is not always the author: a file anyone with Write may
+    // overwrite, a file created in an `inherit_owner` folder, an anonymous
+    // upload to a share all belong to someone else. A reference written in
+    // the file (`../private/a.txt` in an HTML page) has to be readable by its
+    // author too, so the store keeps who last wrote the content
+    // (security-review-2026-10-06.md SR-12). A store without the column
+    // records nothing, and the owner stands in.
+
+    /// Who last wrote `ino`'s content; `None` when nobody was recorded.
+    fn get_content_writer(
+        &self,
+        _ino: u64,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(None)
+    }
+
+    /// Record `uid` as the last to write `ino`'s content. Called by every
+    /// entrance that writes content: the Web's PUT, uploads, WebDAV, WOPI,
+    /// the collaborative editor, the AI chat, copies, and FUSE's opens for
+    /// writing. Writes only when the recorded uid changes.
+    fn note_content_writer(
+        &self,
+        _ino: u64,
+        _uid: u32,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
     // --- Extracted ("rich") metadata ---------------------------------------
     //
     // A JSON document produced by the metadata extractor (archive listings,

@@ -521,6 +521,7 @@ pub async fn put_file(
                 .into_response();
         }
     };
+    crate::api::util::note_content_writer(&state, updated.id, uid);
 
     let _ = state
         .event_tx

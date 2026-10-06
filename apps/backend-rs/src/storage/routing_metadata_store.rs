@@ -503,6 +503,29 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(removed)
     }
 
+    fn get_content_writer(
+        &self,
+        ino: u64,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(None),
+        };
+        self.backends[idx].get_content_writer(self.to_local_ino(ino))
+    }
+
+    fn note_content_writer(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(ino) {
+            return Ok(());
+        }
+        let idx = self.backend_for(ino)?;
+        self.backends[idx].note_content_writer(self.to_local_ino(ino), uid)
+    }
+
     fn get_rich_metadata(
         &self,
         ino: u64,
