@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 26 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 25 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 14 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 13 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 12 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、共同編集の client_id |
 
 ## まず読むもの
@@ -249,17 +249,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 検証: google_drive_backend.rs の with_endpoints (cache_dir の決め方と create_dir_all)、cached_copy・read_version・write_version・open・truncate・download_file を読んだ。async-setup.sh の rag-backend.service に User= と PrivateTmp= が無いこと (AI 系のユニットには PrivateTmp がある) も確かめた。
 
 元の候補: OUT-6
-
-### SR-88 ファイルの上書き (PUT files/:uuid) が、権限を確かめる前に本文を最大 1 GiB までメモリに読む
-
-- 攻撃者: 一般ユーザー。前提: 認証済みであること
-- 場所: `apps/backend-rs/src/api/mod.rs:424`、`apps/backend-rs/src/api/files.rs:1858`
-
-update_file_content は最後の引数 `body: axum::body::Bytes` で本文を受けるので、ハンドラの本体の check_writable より前に、ルートの上限 (BODY_LIMIT_FILE = 1 GiB) まで本文がメモリに集まる。書き込み権の無いファイルや実在しない uuid に対しても読み切るので、認証済みの利用者が並列に送ると、FUSE・SMB・WebDAV を抱えたバックエンドのメモリを使い切れる。SR-2 (WOPI の PutFile) と同じ形で、届くのは認証済みの利用者だけ。
-
-検証: 段 6 の修正の担当が見つけ、オーケストレータが update_file_content の引数とルートの上限を読んで確かめた。
-
-元の候補: (段 6 の修正の作業中に見つけた)
 
 ## low
 

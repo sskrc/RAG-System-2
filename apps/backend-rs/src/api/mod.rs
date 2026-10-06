@@ -420,11 +420,12 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         // Shares (Internal)
         .merge(shares::internal_router())
+        // PUT reads its own body, up to BODY_LIMIT_FILE, after the file and
+        // the caller's Write are checked (SR-88); a layer here would read
+        // as a limit it no longer is.
         .route(
             "/api/v1/internal/files/:uuid",
-            get(files::get_file_content)
-                .put(files::update_file_content)
-                .layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
+            get(files::get_file_content).put(files::update_file_content),
         )
         // Origin checked before the upgrade: the browser sends the session
         // cookie with a handshake from another port of the host (SR-49).

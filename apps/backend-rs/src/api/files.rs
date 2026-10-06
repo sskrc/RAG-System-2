@@ -1855,11 +1855,16 @@ pub struct UpdateFileRequest {
 /// draw.io) or, for any non-JSON `Content-Type` such as
 /// `application/octet-stream`, the raw request body as the new file bytes
 /// (binary editors such as the Scratch viewer saving an `.sb3`).
+///
+/// The body is read last, streamed to a temp file with a cap: a `Bytes`
+/// argument collected up to 1 GiB in memory before the file or the caller's
+/// Write was looked at, for any uuid, existing or not
+/// (security-review-2026-10-06.md SR-88, the shape of SR-2).
 pub async fn update_file_content(
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
-    body: axum::body::Bytes,
+    request: axum::extract::Request,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
 
@@ -1874,17 +1879,6 @@ pub async fn update_file_content(
                 .eq_ignore_ascii_case("application/json")
         })
         .unwrap_or(false);
-    let content: Vec<u8> = if is_json {
-        match serde_json::from_slice::<UpdateFileRequest>(&body) {
-            Ok(payload) => payload.content.into_bytes(),
-            Err(e) => {
-                return (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {}", e))
-                    .into_response();
-            }
-        }
-    } else {
-        body.to_vec()
-    };
 
     // Look up inode to check permissions
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
@@ -1901,15 +1895,45 @@ pub async fn update_file_content(
         Some(status) => return (status, "File not found").into_response(),
     }
 
-    let updated_inode = match state.metadata.replace_file_contents(inode.id, &content) {
-        Ok(updated) => updated,
-        Err(e) => {
-            return (
+    let limit = super::BODY_LIMIT_FILE as u64;
+    let declared = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+    }
+    let staged = match super::upload::StagedBody::receive(request.into_body(), Some(limit)).await {
+        Ok(staged) => staged,
+        Err(response) => return response,
+    };
+
+    // Off the async threads: the JSON form is parsed from the staged file,
+    // the raw form is copied from it into the blob in place.
+    let metadata = state.metadata.clone();
+    let (ino, payload) = (inode.id, staged.payload.clone());
+    let replaced = tokio::task::spawn_blocking(move || {
+        if is_json {
+            let raw = std::fs::read(&payload).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let parsed = serde_json::from_slice::<UpdateFileRequest>(&raw)
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {}", e)))?;
+            metadata.replace_file_contents(ino, parsed.content.as_bytes())
+        } else {
+            metadata.replace_file_contents_from_file(ino, &payload)
+        }
+        .map_err(|e| {
+            (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to replace file contents: {}", e),
             )
-                .into_response();
-        }
+        })
+    })
+    .await
+    .unwrap_or_else(|e| Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())));
+    staged.discard().await;
+    let updated_inode = match replaced {
+        Ok(updated) => updated,
+        Err(refusal) => return refusal.into_response(),
     };
 
     super::util::note_content_writer(&state, updated_inode.id, uid);
@@ -4750,7 +4774,7 @@ mod unseen_inode_tests {
                 as_user(1002),
                 Path(uuid.to_string()),
                 State(state.clone()),
-                axum::body::Bytes::from_static(b"changed"),
+                axum::http::Request::new(axum::body::Body::from("changed")),
             )
         };
         assert_eq!(status(put("uuid-3").await).await, StatusCode::NOT_FOUND);
@@ -4924,7 +4948,7 @@ mod relative_author_tests {
                 as_user(uid),
                 Path(uuid.clone()),
                 State(state.clone()),
-                axum::body::Bytes::from_static(b"<img src=../private/secret.txt>"),
+                axum::http::Request::new(axum::body::Body::from("<img src=../private/secret.txt>")),
             )
         };
         let status = |response: axum::response::Response| response.status();
@@ -4955,6 +4979,95 @@ mod relative_author_tests {
         .unwrap();
         assert_eq!(uploaded.owner_uid, 1001);
         assert_eq!(state.metadata.get_content_writer(uploaded.id).unwrap(), Some(1002));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod put_body_tests {
+    use super::*;
+    use crate::common::inode::{Acl, Permission};
+    use crate::common::metadata::ROOT_INODE;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// A body that records whether anything read it.
+    fn watched(read: &Arc<AtomicBool>, bytes: &'static [u8]) -> axum::extract::Request {
+        let read = read.clone();
+        let body = axum::body::Body::from_stream(futures::stream::once(async move {
+            read.store(true, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(axum::body::Bytes::from_static(bytes))
+        }));
+        axum::http::Request::put("/").body(body).unwrap()
+    }
+
+    /// SR-88: PUT files/:uuid answers a missing, unseen or unwritable file
+    /// and a body declared past the cap before it reads the body; one that
+    /// passes is staged and replaces the file in place, as raw bytes or as
+    /// the JSON form.
+    #[tokio::test]
+    async fn a_put_is_refused_before_its_body_is_read() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"old").unwrap();
+        let import = |name: &str, acl: Acl| {
+            state
+                .metadata
+                .import_file(ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
+                .unwrap()
+        };
+        let private = import("private.txt", Acl::default());
+        let readable = import(
+            "readable.txt",
+            Acl {
+                entries: [("1002".to_string(), vec![Permission::Read])].into(),
+                ..Acl::default()
+            },
+        );
+        let put = |uid: u32, uuid: String, headers: Option<(&'static str, String)>, bytes: &'static [u8]| {
+            let state = state.clone();
+            async move {
+                let read = Arc::new(AtomicBool::new(false));
+                let mut header_map = as_user(uid);
+                if let Some((name, value)) = headers {
+                    header_map.insert(name, value.parse().unwrap());
+                }
+                let status = update_file_content(header_map, Path(uuid), State(state), watched(&read, bytes))
+                    .await
+                    .into_response()
+                    .status();
+                (status, read.load(Ordering::SeqCst))
+            }
+        };
+        let uuid = |inode: &Arc<Inode>| inode.file_uuid.clone().unwrap();
+
+        assert_eq!(put(1002, "no-such-uuid".into(), None, b"x").await, (StatusCode::NOT_FOUND, false));
+        assert_eq!(put(1002, uuid(&private), None, b"x").await, (StatusCode::NOT_FOUND, false));
+        assert_eq!(put(1002, uuid(&readable), None, b"x").await, (StatusCode::FORBIDDEN, false));
+        let too_large = (super::super::BODY_LIMIT_FILE as u64 + 1).to_string();
+        assert_eq!(
+            put(1001, uuid(&private), Some(("content-length", too_large)), b"x").await,
+            (StatusCode::PAYLOAD_TOO_LARGE, false)
+        );
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"old");
+
+        // The owner: raw bytes, then the JSON form, then a broken one.
+        assert_eq!(put(1001, uuid(&private), None, b"raw bytes").await, (StatusCode::OK, true));
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"raw bytes");
+        let json = Some(("content-type", "application/json".to_string()));
+        assert_eq!(
+            put(1001, uuid(&private), json.clone(), br#"{"content":"from json"}"#).await,
+            (StatusCode::OK, true)
+        );
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"from json");
+        assert_eq!(put(1001, uuid(&private), json, b"{not json").await, (StatusCode::BAD_REQUEST, true));
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"from json");
+        assert_eq!(state.metadata.get_inode_by_uuid(&uuid(&private)).unwrap().unwrap().id, private.id);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
