@@ -1098,14 +1098,44 @@ async fn extract_video_keyframes(
     }
 }
 
-async fn extract_keyframes_in_one_pass(
+/// The scratch kind of the keyframe pass: `$RAG_DATA_DIR/tmp/photo-index`,
+/// emptied when the worker starts. The frames used to go to `/tmp`, a
+/// RAM-backed tmpfs in the setup's containers (security-review-2026-10-06.md
+/// SR-32; the other scratch files moved in PA-103).
+const PHOTO_INDEX_WORK_KIND: &str = "photo-index";
+
+/// The most frames one keyframe pass writes: four hours at the default rate
+/// of two a second. A video past it is indexed by its first four hours; one
+/// that is all keyframes and long no longer fills the disk.
+const KEYFRAME_PASS_MAX_FRAMES: usize = 4 * 60 * 60 * 2;
+
+/// The `select` filter of the keyframe pass. It does [`thin_by_rate`]'s
+/// work as ffmpeg decodes, keeping a keyframe only when it is at least
+/// `1 / max_fps` seconds after the last one kept, so the frames thinning
+/// would drop are never written. `max_fps` of zero (or NaN) keeps every
+/// keyframe, as thinning does.
+///
+/// [`thin_by_rate`]: crate::common::video_frames::thin_by_rate
+fn keyframe_select_filter(max_fps: f64) -> String {
+    if max_fps.is_nan() || max_fps <= 0.0 {
+        return "select=key".to_string();
+    }
+    let gap = 1.0 / max_fps;
+    format!("select='key*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,{gap:.6}))'")
+}
+
+/// Write the keyframes of `path` worth keeping as JPEGs into `directory`, at
+/// most `max_frames`, never enlarged. Returns the files in order and ffmpeg's
+/// stderr (where `showinfo` reports their times).
+async fn write_keyframes(
     path: &Path,
+    directory: &Path,
     max_fps: f64,
-) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    let directory = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-video-frames")
-        .map_err(|error| format!("failed to create a frame directory: {error}"))?;
-    let pattern = directory.path().join("f_%06d.jpg");
-    // `info`, because that is the level `showinfo` reports at.
+    max_frames: usize,
+) -> Result<(Vec<std::path::PathBuf>, String), String> {
+    let pattern = directory.join("f_%06d.jpg");
+    // `info`, because that is the level `showinfo` reports at; it comes after
+    // the select, so it reports only the frames written.
     let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-nostats", "-loglevel", "info", "-skip_frame", "nokey"])
@@ -1113,22 +1143,39 @@ async fn extract_keyframes_in_one_pass(
         .args([
             "-an",
             "-fps_mode", "passthrough",
-            "-vf", &format!("select=key,showinfo,scale={PHOTO_FRAME_EDGE}:-2"),
+            "-vf", &format!(
+                "{},showinfo,scale='min({PHOTO_FRAME_EDGE},iw)':-2",
+                keyframe_select_filter(max_fps)
+            ),
+            "-frames:v", &max_frames.max(1).to_string(),
             "-q:v", "4",
         ])
         .arg(&pattern);
     let output = extract(command, KEYFRAME_PASS_LIMIT).await?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if !output.status.success() {
         return Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3)));
     }
-
-    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(directory.path())
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(directory)
         .map_err(|error| format!("failed to read the frame directory: {error}"))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "jpg"))
         .collect();
     files.sort();
+    Ok((files, stderr))
+}
+
+async fn extract_keyframes_in_one_pass(
+    path: &Path,
+    max_fps: f64,
+) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    let directory = crate::common::scratch::ScratchPath::directory_in(
+        &crate::common::scratch::work_dir(PHOTO_INDEX_WORK_KIND),
+        "video-frames",
+    )
+    .map_err(|error| format!("failed to create a frame directory: {error}"))?;
+    let (files, stderr) =
+        write_keyframes(path, directory.path(), max_fps, KEYFRAME_PASS_MAX_FRAMES).await?;
     if files.is_empty() {
         return Err("no decodable keyframes".to_string());
     }
@@ -1850,6 +1897,8 @@ pub async fn start_photo_index_worker(
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
+    // Frames a previous run was stopped in the middle of.
+    crate::common::scratch::clear_work_dir(PHOTO_INDEX_WORK_KIND);
     if let Err(error) = task_queue.reset_worker(&worker_id) {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -2416,6 +2465,47 @@ mod tests {
 [Parsed_showinfo_1 @ 0x5d] n:   2 pts:   9843 pts_time:9.843   duration:     33 key:1
 ";
         assert_eq!(showinfo_times_ms(stderr), vec![0, 334, 9843]);
+    }
+
+    /// An all-keyframe video (four seconds at 25 frames a second, 100
+    /// keyframes): ffmpeg writes only the frames thinning would keep, at most
+    /// the cap, never enlarged, and the times it reports line up with them
+    /// (security-review-2026-10-06.md SR-32).
+    #[tokio::test]
+    async fn the_keyframe_pass_writes_only_what_it_keeps() {
+        use super::{keyframe_select_filter, write_keyframes, PHOTO_INDEX_WORK_KIND};
+        let work = crate::common::scratch::work_dir(PHOTO_INDEX_WORK_KIND);
+        let dir = crate::common::scratch::ScratchPath::directory_in(&work, "keyframe-test").unwrap();
+        let video = dir.path().join("intra.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=32x24:rate=25:duration=4"])
+            .args(["-c:v", "mpeg4", "-g", "1"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let thinned = dir.path().join("thinned");
+        std::fs::create_dir_all(&thinned).unwrap();
+        let (files, stderr) = write_keyframes(&video, &thinned, 2.0, 1000).await.unwrap();
+        assert_eq!(files.len(), 8, "two a second over four seconds, not 100");
+        // Frames come every 40 ms, so each kept one is the first at least
+        // 500 ms after the last: 0, 520, 1040, ...
+        let times = showinfo_times_ms(&stderr);
+        assert_eq!(times.len(), 8);
+        assert!(times.windows(2).all(|pair| (500..540).contains(&(pair[1] - pair[0]))), "{times:?}");
+        assert_eq!(crate::common::video_frames::thin_by_rate(&times, 2.0).len(), 8, "thinning keeps them all");
+        let frame = image::open(&files[0]).unwrap();
+        assert_eq!((frame.width(), frame.height()), (32, 24), "a small frame is not enlarged");
+
+        let capped = dir.path().join("capped");
+        std::fs::create_dir_all(&capped).unwrap();
+        let (files, _) = write_keyframes(&video, &capped, 0.0, 3).await.unwrap();
+        assert_eq!(files.len(), 3, "the cap holds when thinning is off");
+
+        assert_eq!(keyframe_select_filter(0.0), "select=key");
+        assert_eq!(keyframe_select_filter(f64::NAN), "select=key");
+        assert!(keyframe_select_filter(4.0).contains("gte(t-prev_selected_t,0.250000)"));
     }
 
     #[test]

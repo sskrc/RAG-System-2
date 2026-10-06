@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 72 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 71 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 36 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -365,17 +365,6 @@ generate_thumbnail_data の最後の分岐 (jpg/png/gif/webp/bmp など ImageMag
 検証: 並列数は MAX_THUMBNAIL_WORKERS=20 ではなく、読む前に取る media-job のスロット (2〜8) で決まること、RAM+swap を超える 1 回の確保は std::fs::read の try_with_capacity でエラー (None) になり abort しないので、落ちるのは空きメモリ前後の大きさのときであることを確かめた。認証済みの利用者による DoS なので medium のまま。
 
 元の候補: MEDIA-5
-
-### SR-32 動画のキーフレーム抽出が、ファイル内のキーフレーム数だけ JPEG を RAM の /tmp に書き出す (間引きは書き出した後)
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: 写真/動画の索引が有効。common/scratch.rs のコメントでは、セットアップが作るコンテナの /tmp は RAM 上の tmpfs (同じ理由でほかの一時ファイルは PA-103 で $RAG_DATA_DIR/tmp へ移したが、この経路は std::env::temp_dir() のまま)
-- 場所: `apps/backend-rs/src/workers/photo_index_worker.rs:1104`、`apps/backend-rs/src/workers/photo_index_worker.rs:1108`、`apps/backend-rs/src/workers/photo_index_worker.rs:1162`、`apps/backend-rs/src/workers/photo_index_worker.rs:958`、`apps/backend-rs/src/common/scratch.rs:61`
-
-extract_keyframes_in_one_pass は ScratchPath::directory_in(std::env::temp_dir(), ...) に select=key の全キーフレームを f_%06d.jpg (scale=256:-2 で小さなフレームは拡大) として書き、thin_by_rate による間引きは書き終えた後。枚数・合計サイズの上限は無く、時間の上限 30 分だけで、showinfo の全フレーム分の stderr もバックエンドのメモリに溜まる。PA-103 で他の作業ファイルは $RAG_DATA_DIR/tmp (work_dir) へ移したが、この経路は temp_dir のままで、rag-backend.service には PrivateTmp も TMPDIR も無いので、全フレームが intra の小さな長尺動画を置くとホストの /tmp (セットアップのコンテナでは RAM 上の tmpfs) を埋められる。
-
-検証: backend.env と async-setup.sh に TMPDIR の設定が無く、ユニットに PrivateTmp が無いこと、ScratchPath の Drop で処理後に消えるので埋まるのは処理中 (最大 30 分、または ENOSPC で失敗するまで) であること、Index クラスの media-job スロットを取って動くことを確かめた。一時的な、認証済みの利用者による資源枯渇なので medium のまま。
-
-元の候補: MEDIA-6
 
 ### SR-33 大きな ZIP の中央ディレクトリの件数で zip crate が先に確保する量がファイルサイズの数倍になり、確保に失敗するとバックエンドごと abort する
 
