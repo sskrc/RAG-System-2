@@ -7,6 +7,7 @@ import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
+import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
 
 // Email viewer for .eml (single message) and .mbox (mailbox) files.
 
@@ -116,13 +117,11 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     // Blob URLs for the current message's attachments, made once and revoked
     // when the message changes or the view unmounts. Building them inline in
     // render (the old attachmentUrl) leaked a fresh URL on every paint.
+    // Never the type the mail claims: an HTML or SVG part opened in a new tab
+    // would be a page of the app (blobType.ts, security-review-2026-10-06.md SR-40).
     const attachmentUrls = useMemo(() => {
         return (email?.attachments ?? []).map((attachment) =>
-            URL.createObjectURL(
-                new Blob([attachment.content as BlobPart], {
-                    type: attachment.mimeType || 'application/octet-stream',
-                }),
-            ),
+            URL.createObjectURL(new Blob([attachment.content as BlobPart], { type: OPAQUE_BLOB_TYPE })),
         );
     }, [email]);
     useEffect(() => () => {

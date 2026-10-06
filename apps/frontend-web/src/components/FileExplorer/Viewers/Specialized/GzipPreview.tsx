@@ -4,6 +4,7 @@ import { Download, FileArchive } from 'lucide-react';
 import { gunzipSync } from 'fflate';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../utils/fileUtils';
+import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../utils/blobType';
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -29,7 +30,7 @@ const innerNameOf = (filename: string) => {
 };
 
 type InnerContent =
-    | { kind: 'image'; url: string; mime: string }
+    | { kind: 'image'; url: string }
     | { kind: 'text'; text: string }
     | { kind: 'binary'; url: string; size: number };
 
@@ -59,15 +60,15 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                 const ext = name.split('.').pop()?.toLowerCase() || '';
 
                 if (isBrowserViewableImage(name)) {
-                    const mime = ext === 'svg' ? 'image/svg+xml'
-                        : ext === 'png' ? 'image/png'
-                        : ext === 'gif' ? 'image/gif'
-                        : ext === 'webp' ? 'image/webp'
-                        : ext === 'bmp' ? 'image/bmp'
-                        : 'image/jpeg';
-                    const url = URL.createObjectURL(new Blob([decompressed as BlobPart], { type: mime }));
+                    // An SVG as a blob: URL would be a page of the app once
+                    // "open image in new tab" opened it (security-review-2026-10-06.md SR-40).
+                    if (ext === 'svg') {
+                        setInner({ kind: 'image', url: svgDataUrl(decompressed) });
+                        return;
+                    }
+                    const url = URL.createObjectURL(new Blob([decompressed as BlobPart], { type: rasterImageBlobType(ext) }));
                     objectUrlsRef.current.push(url);
-                    setInner({ kind: 'image', url, mime });
+                    setInner({ kind: 'image', url });
                     return;
                 }
 
@@ -77,7 +78,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                     return;
                 }
 
-                const url = URL.createObjectURL(new Blob([decompressed as BlobPart], { type: 'application/octet-stream' }));
+                const url = URL.createObjectURL(new Blob([decompressed as BlobPart], { type: OPAQUE_BLOB_TYPE }));
                 objectUrlsRef.current.push(url);
                 setInner({ kind: 'binary', url, size: decompressed.length });
             } catch (e) {

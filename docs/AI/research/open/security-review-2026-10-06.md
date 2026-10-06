@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 80 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 79 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
-| medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 39 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 38 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -492,17 +492,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: pages.rs の published_file_builder と 3 か所の呼び出し、guard_user_content_with、served_content_type のコメント、Caddy の CADDY_PROXY_ROUTES の /pages と SPA_CONTENT_SECURITY_POLICY を読んだ。応答に付く CSP は読み込んだ側の文書での実行を止めないので、止める処理は無い。publish_page は check_writable と allow_publishing (既定 true) だけを見る。
 
 元の候補: FRONT-3, SHARE-3
-
-### SR-40 .eml の添付を、メールが名乗る MIME 型のまま同じオリジンの blob: URL にしてリンクにしているので、新しいタブで開くと HTML / SVG の添付がアプリのオリジンの文書になる
-
-- 攻撃者: 細工ファイル。前提: 被害者が添付を通常のクリックではなく新しいタブで開く。スクリプトを動かすには FRONT-3 (公開ページ) も要る
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx:119`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx:270`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MsgPreview.tsx:71`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GzipPreview.tsx:68`
-
-EmailPreview は .eml の添付を、メールが名乗る attachment.mimeType のまま Blob にして blob: URL を作り、<a href download> に入れている。download 属性は通常のクリックだけをダウンロードにするので、右クリックの「新しいタブで開く」などで開くと text/html や image/svg+xml の添付がアプリのオリジンの文書になり (サーバーの本文 API が付ける sandbox CSP は blob: で失われる)、偽のログイン画面などを見せられる。blob: 文書は作った側の CSP を受け継ぐのでインラインのスクリプトは止まるが、FRONT-3 の /pages/<slug> を絶対 URL の <script src> で読めば動く。同じ型の小さな例として、GzipPreview は .svg.gz を image/svg+xml の blob: で <img> に出していて、「画像を新しいタブで開く」で同じことになる。
-
-検証: EmailPreview の attachmentUrls の作り方とリンク、MsgPreview が octet-stream に固定していること、ほかの new Blob で型を変数で渡す箇所 (GzipPreview・bookSanitize・chatSessionsApi・previewZoomMath) を grep で見た。bookSanitize は DOMPurify 済みの章を sandbox の iframe に出すだけで、この型ではない。
-
-元の候補: FRONT-5
 
 ### SR-41 RAG_DATA_DIR (ホストのデータディレクトリ) の権限をセットアップが絞らず、shift=true のマウントで中身が host root の 0644/0755 になるため、ホストの一般ユーザーが全利用者のファイル・metadata.db・Qdrant のデータを読める (dev では 0777 で入れ替えもできる)
 

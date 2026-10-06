@@ -7,6 +7,7 @@ import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
+import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
 
 // Viewer for Outlook .msg files (CFB container), the binary sibling of .eml.
 
@@ -68,7 +69,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                     let size = att.contentLength || 0;
                     try {
                         const file = reader.getAttachment(att);
-                        const blob = new Blob([file.content as BlobPart], { type: 'application/octet-stream' });
+                        const blob = new Blob([file.content as BlobPart], { type: OPAQUE_BLOB_TYPE });
                         size = file.content?.byteLength ?? size;
                         url = URL.createObjectURL(blob);
                         objectUrlsRef.current.push(url);

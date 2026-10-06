@@ -9,7 +9,7 @@
 | 段 | 内容 | 件数 | 済み |
 | --- | --- | --- | --- |
 | 1 | 未認証で届く口 | 5 | 3 |
-| 2 | フロントの同一オリジンでの実行と外部の読み込み | 8 | 2 |
+| 2 | フロントの同一オリジンでの実行と外部の読み込み | 8 | 3 |
 | 3 | AI チャットの外向きの経路と確認待ち | 13 | 0 |
 | 4 | メディア処理の入力と上限 | 8 | 0 |
 | 5 | 認証とセッション | 6 | 0 |
@@ -19,7 +19,7 @@
 | 9 | RAG の索引ワーカーとタスクキュー | 7 | 0 |
 | 10 | run_code のサンドボックス | 2 | 0 |
 | 11 | プロセスの分離と構築 | 9 | 0 |
-| 計 | | 85 | 5 |
+| 計 | | 85 | 6 |
 
 ## 進め方
 
@@ -59,7 +59,7 @@
 | SR-1 | critical | emulator.html の system を既知のコア名と別名の固定の集合で検査し、外れたら起動しない。rom も同じオリジンの /api/ の経路だけにする | ✅ |
 | SR-6 | high | チャットの回答の画像は、同じオリジンと data:/blob: だけを img にし、外部の URL はリンクの文字列で出す (GrowiMarkdownPreview に画像の許可判定の口を足す) | ✅ |
 | SR-39 | medium | /pages は Sec-Fetch-Site: same-origin で Sec-Fetch-Dest が script・worker 系の要求を拒む | ⬜ |
-| SR-40 | medium | .eml の添付の Blob は application/octet-stream に固定し、表示に型が要る画像だけを許可リストの型にする (GzipPreview の SVG も同じ) | ⬜ |
+| SR-40 | medium | .eml の添付の Blob は application/octet-stream に固定し、表示に型が要る画像だけを許可リストの型にする (GzipPreview の SVG も同じ) | ✅ |
 | SR-14 | medium | cool.html の中継で上流の CSP を残し、frame-ancestors だけを書き換える (決めたこと 2) | ⬜ |
 | SR-77 | low | メールのプレビューの CSP の meta を文書の先頭に置く (htmlPreviewSrcDoc と同じ形) | ⬜ |
 | SR-78 | low | 共同編集の相手の名前を CSS に入れない (名前札は textContent で描く) | ⬜ |
