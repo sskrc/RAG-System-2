@@ -71,7 +71,7 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 | rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ、8604。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
 | rag-ytdlp-update.timer | 毎日 04:00 (最大 30 分ずらす) に専用 venv の yt-dlp を `pip install -U` で更新 |
-| caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当 |
+| caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当。管理 API は TCP (localhost:2019) ではなく、caddy の利用者だけが入れる `/run/caddy/admin.sock` で待ち受ける (drop-in の `RuntimeDirectory`)。`systemctl reload caddy` はこのソケットを使う。Caddyfile は root:caddy の 0640 |
 | ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。ユニットは Ollama のインストーラが作り、セットアップは待ち受けアドレスなどの drop-in だけを書く |
 | sssd / smbd | sssd は Authentik の LDAP を NSS に見せる。smbd は `FS_SMB_ENABLED=true` のときだけ有効 |
 

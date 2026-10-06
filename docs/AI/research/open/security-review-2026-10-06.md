@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 45 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 44 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 21 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 20 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 24 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -289,19 +289,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag_index_worker 配下と common/process.rs の Command 生成をすべて見て、env_clear/env_remove が無いこと (backend-rs 全体で env_remove は native_binaries.rs:687 のプローブ 1 か所だけ)、run_blocking が環境に触らないことを確かめた。
 
 元の候補: RAG-11
-
-### SR-42 Caddy の管理 API (localhost:2019) が既定のまま開いており、コンテナ内の root 以外のプロセス (rag-ai・ollama など) が公開サイトの設定を丸ごと差し替えられる
-
-- 攻撃者: サーバーのローカル利用者。前提: 既定の構成。コンテナ内で root 以外の任意コード実行が要る (パーサの脆弱性など)。
-- 場所: `async-setup.sh:3497`、`async-setup.sh:3537`、`async-setup.sh:3388`、`async-setup.sh:3649`
-
-caddy_global_options が書くグローバル設定は servers の listener_wrappers だけで admin の指定が無く (async-setup.sh に 2019・admin の指定は 0 件)、Caddy は既定で認証の無い管理 API を localhost:2019 に開く (Host が localhost なら通り、ローカルのクライアントは満たせる)。コンテナ内の root 以外のプロセス (rag-ai の 6 ユニット、ollama など) から POST /load で公開サイトの設定を差し替えられ、全利用者の要求とセッション・WebDAV のパスワードの横取り、アプリのオリジンでのスクリプト配信、X-Internal-Token を剥がす header_up や /api/v1/internal の遮断の解除ができる。GET /config/ ではゲートウェイ有効時に Caddyfile へ直書きした FS_AI_INTERNAL_API_TOKEN も読める。RAG-10 を直して秘密を環境から外してもこの経路は残る。
-
-severity の見直し: high→medium (全体の基準をそろえた): 前提は、パーサ (ffmpeg・ImageMagick・Python のライブラリなど) に任意コード実行の脆弱性があること。検証役は「AI ワーカーからの昇格」として high を付けたが、前回の監査では同じ前提の PA-178 (root で解析していた) を low としている。分けたはずの境界が効かない多層防御の穴として、同じ前提の 4 件 (元の候補 RAG-10・VFS-3・INFRA-4・INFRA-10) を medium にそろえた。
-
-検証: caddy_global_options と write_caddyfile に admin の行が無いこと、セットアップが systemctl reload caddy を使うこと、ゲートウェイの節が FS_AI_INTERNAL_API_TOKEN を Caddyfile に書くことを確かめた。管理 API が既定で localhost:2019 に開くことは Caddy の仕様による (実機では確かめていない)。
-
-元の候補: INFRA-4
 
 ### SR-43 バックエンド (コンテナの root) が実行する realesrgan-ncnn-vulkan をデータディレクトリの中 (tools/) に置いているため、RAG_DATA_DIR の親が他人に書けると (dev で実測 0777)、ホストの一般ユーザーが tools/ を差し替えてコンテナの root でコードを動かせる
 
