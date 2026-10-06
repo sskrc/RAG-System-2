@@ -1,3 +1,5 @@
+import { cssFetchesOutside } from '../../utils/svgSanitize';
+
 /**
  * Which images a rendered document may load by itself.
  *
@@ -30,9 +32,6 @@ export const isLocalImageSrc = (src: string, origin: string = window.location.or
 
 /** Attributes that name a resource by URL. */
 const RESOURCE_ATTRIBUTES = new Set(['href', 'xlink:href', 'src', 'poster', 'background', 'data']);
-/** CSS that can fetch: `url(...)` is read below; these are refused outright. */
-const CSS_FETCHES = /\\|@import|image-set\(/i;
-const CSS_URL = /url\(\s*(['"]?)\s*([^'")\s]*)/gi;
 
 /**
  * A diagram's SVG with every resource reference `allow` refuses taken out.
@@ -43,8 +42,8 @@ const CSS_URL = /url\(\s*(['"]?)\s*([^'")\s]*)/gi;
  * and gradients are drawn with them. A link (`<a href>`) stays too: it needs
  * a click, like a link in the text. A `<style>` that would fetch anything is
  * dropped whole; mermaid's own never does, so only a diagram that asked for a
- * URL loses its colors. A CSS escape (`u\72l(`) is refused rather than
- * decoded, so a spelling the check does not know cannot slip past it.
+ * URL loses its colors. The CSS is read by `cssFetchesOutside`
+ * (svgSanitize.ts), which refuses a CSS escape rather than decoding it.
  */
 export const withoutDisallowedSvgResources = (svg: string, allow: (src: string) => boolean): string => {
     if (!svg) return svg;
@@ -53,8 +52,7 @@ export const withoutDisallowedSvgResources = (svg: string, allow: (src: string) 
         const target = value.trim();
         return target.startsWith('#') || allow(target);
     };
-    const cssFetches = (css: string) =>
-        CSS_FETCHES.test(css) || Array.from(css.matchAll(CSS_URL)).some((match) => !permitted(match[2]));
+    const cssFetches = (css: string) => cssFetchesOutside(css, permitted);
 
     for (const element of Array.from(doc.body.querySelectorAll('*'))) {
         const tag = element.localName.toLowerCase();

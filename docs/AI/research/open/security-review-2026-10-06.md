@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 75 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 74 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 36 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 35 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -886,19 +886,6 @@ rag_search_impl は parse_string_list (配列を全部返す) の結果を dedup
 検証: search_rag と要約の経路が ai_processing_enabled で止まらないこと、build_source が payload の source_text をそのまま (12000 字まで) 返すこと、失敗が続いて failed になったタスクの後も古い点が消えないことを確かめた。上書きから再索引までの窓 (または AI 処理の無効・索引の失敗) と、その間の権限の付与が要るので low のまま。
 
 元の候補: RAG-9
-
-### SR-79 アプリの DOM に差し込む SVG (Graphviz/Gerber) の URL サニタイズが https: を通すので、細工した .dot / .gv の外部参照 (SVG の <image> など) が自動で読み込まれ会話/閲覧の痕跡が漏れる
-
-- 攻撃者: 細工ファイル。前提: 被害者が細工した Graphviz ファイルをプレビューする。viz-js が外部参照を SVG のリソース要素として出力すること (confidence low)
-- 場所: `apps/frontend-web/src/utils/svgSanitize.ts:23`、`apps/frontend-web/src/utils/svgSanitize.ts:85`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/GraphvizPreview.tsx:32`、`apps/frontend-web/node_modules/@viz-js/viz/src/wrapper.js:135`、`async-setup.sh:3517`
-
-svgSanitize の SAFE_URL は https?:// を通し、<image> などのリソース要素も禁止の集合に無いので、アプリの文書に直接入れる SVG に外部 URL の参照が残れば、CSP に img-src が無いぶん自動で取得される (多層防御の穴)。ただし候補が挙げた入口 (.dot / .gv のノードの image 属性) は、@viz-js/viz が WASM の仮想 FS に画像を置くのが呼び手の images オプション経由だけで、GraphvizPreview はそれを渡さないので、Graphviz は画像を開けずに <image> を出さないと見られる。URL / href 属性は <a> になりクリックでしか動かず、stylesheet 属性の処理命令は返る svg 要素の外にあって持ち込まれない。Gerber 側の入力は形状だけで URL を運ばない。
-
-候補との違い: 候補は細工した Graphviz ファイルを開くだけで外部の画像が読み込まれるとしたが、viz-js の作り (images オプションが無いと画像のファイルが存在しない) から、その入口は成り立たない見込み。残るのはサニタイザが外部 URL を通すという堅牢化の指摘だけ。静的に読んだだけで実行は確かめていない。
-
-検証: svgSanitize の禁止要素と URL 属性の判定、呼び手 2 か所 (GraphvizPreview は renderSVGElement の結果をそのまま appendChild、GerberViewer は gerber-to-svg の出力)、viz-js の wrapper.js の createImageFiles (images オプションのときだけ仮想 FS に画像を作る) と型定義の説明を読んだ。
-
-元の候補: FRONT-7
 
 ### SR-80 root で実行するものの取得に完全性の検証が無い: Ollama と rustup の curl | sh、署名鍵の指紋を見ない Docker / apt-fast のリポジトリ、:latest の Docker イメージ、毎日 PyPI から版を固定せずに上げる yt-dlp (root のバックエンドが実行)
 

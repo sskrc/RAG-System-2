@@ -38,3 +38,48 @@ describe('sanitizeSvgMarkup', () => {
         expect(out).toMatch(/:href="#p"/);
     });
 });
+
+// security-review-2026-10-06.md SR-79: the SVG goes into the app's DOM, so a
+// URL in it is fetched as soon as it is shown.
+describe('external references', () => {
+    it('keeps only references inside the document on anything but a link', () => {
+        const out = sanitizeSvgMarkup(
+            '<image href="https://evil.example/p.png" width="5"/>'
+            + '<image xlink:href="//evil.example/q.png"/>'
+            + '<filter id="f"><feImage href="https://evil.example/r.svg"/></filter>'
+            + '<use href="/api/fs/files/x/content#a"/>'
+            + '<use xlink:href="blob:https://rag.example/0b3c"/>'
+            + '<use xlink:href="#pad"/>',
+        );
+        expect(out).not.toContain('evil.example');
+        expect(out).not.toContain('/api/fs/files');
+        expect(out).not.toContain('blob:');
+        expect(out).toContain('width="5"');
+        expect(out).toMatch(/:href="#pad"/);
+    });
+
+    it('drops CSS that would fetch, keeps url(#...) masks and clips', () => {
+        const out = sanitizeSvgMarkup(
+            '<rect id="a" style="fill:url(https://evil.example/x)"/>'
+            + '<rect id="b" fill="url(\'//evil.example/y\')"/>'
+            + '<rect id="c" style="background:u\\72l(https://evil.example/z)"/>'
+            + '<rect id="d" mask="url(#m)" clip-path="url( #c )"/>',
+        );
+        expect(out).not.toContain('evil.example');
+        expect(out).toContain('mask="url(#m)"');
+        expect(out).toContain('clip-path="url( #c )"');
+    });
+
+    it('lets a link keep a web address (it needs a click) but not a script', () => {
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        const link = document.createElementNS(SVG_NS, 'a');
+        link.setAttributeNS(XLINK_NS, 'xlink:href', 'https://example.com/doc');
+        const image = document.createElementNS(SVG_NS, 'image');
+        image.setAttributeNS(XLINK_NS, 'xlink:href', 'https://example.com/p.png');
+        svg.append(link, image);
+        sanitizeSvgElement(svg);
+        expect(link.getAttribute('xlink:href')).toBe('https://example.com/doc');
+        expect(image.getAttribute('xlink:href')).toBeNull();
+    });
+});
+

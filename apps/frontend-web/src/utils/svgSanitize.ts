@@ -4,7 +4,13 @@
  * dangerouslySetInnerHTML. The generated markup is expected to be pure
  * geometry; anything that could execute or load foreign content is removed:
  * script / foreignObject / iframe-like elements, event handler attributes,
- * and javascript:/data: URLs in href-like attributes.
+ * and every URL that is not a reference inside the document.
+ *
+ * Geometry only ever points at itself (`<use href="#pad">`,
+ * `mask="url(#clip)"`). An `<image>`, `<feImage>` or `<use>` naming anything
+ * else would be fetched the moment the picture is shown, with nothing in the
+ * app's CSP to stop it (security-review-2026-10-06.md SR-79). Only a link
+ * (`<a>`) keeps an ordinary address, because it needs a click.
  */
 
 const FORBIDDEN_ELEMENTS = new Set([
@@ -20,7 +26,23 @@ const FORBIDDEN_ELEMENTS = new Set([
 
 const URL_ATTRIBUTES = new Set(['href', 'xlink:href', 'src']);
 
-const SAFE_URL = /^(#|\/|https?:\/\/|blob:)/i;
+/** What a link may point at: this document, this app, or a web page. */
+const SAFE_LINK_URL = /^(#|\/|https?:\/\/)/i;
+
+/** CSS that can fetch: `url(...)` is read below; these are refused outright. */
+const CSS_FETCHES = /\\|@import|image-set\(/i;
+const CSS_URL = /url\(\s*(['"]?)\s*([^'")\s]*)/gi;
+
+/**
+ * True when `css` (a `style` attribute, a presentation attribute such as
+ * `fill`, or a stylesheet) would fetch something `permitted` refuses. A CSS
+ * escape (`u\72l(`) is refused rather than decoded, so a spelling this does
+ * not know cannot slip past it.
+ */
+export const cssFetchesOutside = (css: string, permitted: (target: string) => boolean): boolean =>
+    CSS_FETCHES.test(css) || Array.from(css.matchAll(CSS_URL)).some((match) => !permitted(match[2]));
+
+const isInDocumentReference = (value: string) => value.trim().startsWith('#');
 
 /**
  * The wrapper the fragment is re-parsed inside.
@@ -78,11 +100,16 @@ function scrubSvgTree(root: Element): void {
         if (FORBIDDEN_ELEMENTS.has(tag)) {
             toRemove.push(node);
         } else {
+            const isLink = tag === 'a';
             for (const attr of Array.from(node.attributes)) {
                 const name = attr.name.toLowerCase();
                 if (name.startsWith('on')) {
                     node.removeAttribute(attr.name);
-                } else if (URL_ATTRIBUTES.has(name) && !SAFE_URL.test(attr.value.trim())) {
+                } else if (URL_ATTRIBUTES.has(name)) {
+                    const value = attr.value.trim();
+                    const allowed = isLink ? SAFE_LINK_URL.test(value) : isInDocumentReference(value);
+                    if (!allowed) node.removeAttribute(attr.name);
+                } else if (cssFetchesOutside(attr.value, isInDocumentReference)) {
                     node.removeAttribute(attr.name);
                 }
             }
