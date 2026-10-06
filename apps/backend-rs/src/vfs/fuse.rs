@@ -1,26 +1,135 @@
-use super::def::VirtualFS;
+use super::def::{Caller, VirtualFS};
 use fuser::*;
 use std::ffi::OsStr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 use tracing::instrument;
 
-impl Filesystem for VirtualFS {
+/// Threads for requests that only read: lookups, attributes, listings,
+/// file reads.
+const READ_THREADS: usize = 4;
+/// Threads for requests that change something. Their metadata writes take
+/// turns at the one SQLite writer anyway; more threads would mostly wait
+/// there.
+const WRITE_THREADS: usize = 4;
+/// Requests queued for each set of threads. When one is full the receive
+/// loop waits, and the kernel holds the rest.
+const REQUEST_QUEUE: usize = 256;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// The fuser `Filesystem`. The receive loop only copies a request's
+/// arguments and queues it; a request thread runs it against the shared
+/// `VirtualFS` and replies from there (fuser's replies can be sent from any
+/// thread). A request waiting on the disk or the SQLite writer no longer
+/// holds every other request behind it (fuse-concurrent-dispatch-2026-10-06.md).
+///
+/// Reads and changes have threads of their own. With one set, eight writers
+/// waiting on the SQLite writer filled every thread, and a lookup waited as
+/// long as before. Requests that must not overlap already arrive one at a
+/// time: the kernel sends the name changes of one folder, and the writes and
+/// truncations of one file, under that folder's or file's lock.
+pub struct FuseDispatcher {
+    vfs: Arc<VirtualFS>,
+    reads: Lane,
+    writes: Lane,
+}
+
+/// Threads taking requests from one queue.
+struct Lane {
+    queue: std::sync::mpsc::SyncSender<Job>,
+}
+
+impl Lane {
+    fn spawn(name: &str, threads: usize) -> Self {
+        let (queue, jobs) = std::sync::mpsc::sync_channel::<Job>(REQUEST_QUEUE);
+        let jobs = Arc::new(parking_lot::Mutex::new(jobs));
+        for i in 0..threads {
+            let jobs = jobs.clone();
+            std::thread::Builder::new()
+                .name(format!("fuse-{name}-{i}"))
+                // Ends with the dispatcher (the last sender).
+                .spawn(move || loop {
+                    let Ok(job) = jobs.lock().recv() else {
+                        break;
+                    };
+                    run_job(job);
+                })
+                .expect("failed to spawn a FUSE request thread");
+        }
+        Self { queue }
+    }
+
+    fn submit(&self, job: Job) {
+        // Waits while the queue is full; fails only once every thread is
+        // gone, and then the dropped reply answers EIO.
+        let _ = self.queue.send(job);
+    }
+}
+
+/// A panicking request is answered EIO (its reply is dropped unsent); the
+/// thread stays.
+fn run_job(job: Job) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+        tracing::error!("a FUSE request panicked; answered EIO");
+    }
+}
+
+impl FuseDispatcher {
+    pub fn new(vfs: VirtualFS) -> Self {
+        Self {
+            vfs: Arc::new(vfs),
+            reads: Lane::spawn("read", READ_THREADS),
+            writes: Lane::spawn("write", WRITE_THREADS),
+        }
+    }
+
+    fn job(&self, job: impl FnOnce(&VirtualFS) + Send + 'static) -> Job {
+        let vfs = self.vfs.clone();
+        Box::new(move || job(&vfs))
+    }
+
+    /// Queue a request that only reads.
+    fn queue_read(&self, job: impl FnOnce(&VirtualFS) + Send + 'static) {
+        self.reads.submit(self.job(job));
+    }
+
+    /// Queue a request that changes something.
+    fn queue_write(&self, job: impl FnOnce(&VirtualFS) + Send + 'static) {
+        self.writes.submit(self.job(job));
+    }
+
+    /// Queue a request on a handle by how the handle was opened: closing a
+    /// file that was only read writes nothing.
+    fn queue_on_handle(&self, writing: bool, job: impl FnOnce(&VirtualFS) + Send + 'static) {
+        if writing {
+            self.queue_write(job);
+        } else {
+            self.queue_read(job);
+        }
+    }
+}
+
+impl Filesystem for FuseDispatcher {
     #[instrument(level = "debug", skip(self, req, reply))]
     fn lookup(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEntry) {
-        self.log_read_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_read_action(
+            caller.uid(),
+            caller.gid(),
             "lookup",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::lookup(self, req, parent, name, reply);
+        let name = name.to_owned();
+        self.queue_read(move |vfs| vfs.lookup(&caller, parent, &name, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn getattr(&mut self, req: &Request, ino: u64, reply: ReplyAttr) {
-        VirtualFS::getattr(self, req, ino, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.getattr(&caller, ino, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -37,30 +146,37 @@ impl Filesystem for VirtualFS {
         ctime: Option<SystemTime>,
         fh: Option<u64>,
         crtime: Option<SystemTime>,
-        _chgtime: Option<SystemTime>,
-        _bkuptime: Option<SystemTime>,
+        chgtime: Option<SystemTime>,
+        bkuptime: Option<SystemTime>,
         flags: Option<u32>,
         reply: ReplyAttr,
     ) {
-        self.log_action(req.uid(), req.gid(), "setattr", &format!("ino:{}", ino), 0);
-        VirtualFS::setattr(
-            self, req, ino, mode, uid, gid, size, atime, mtime, ctime, fh, crtime, _chgtime,
-            _bkuptime, flags, reply,
-        );
+        let caller = Caller::from(req);
+        self.vfs
+            .log_action(caller.uid(), caller.gid(), "setattr", &format!("ino:{}", ino), 0);
+        self.queue_write(move |vfs| {
+            vfs.setattr(
+                &caller, ino, mode, uid, gid, size, atime, mtime, ctime, fh, crtime, chgtime,
+                bkuptime, flags, reply,
+            )
+        });
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn readdir(&mut self, req: &Request, ino: u64, fh: u64, offset: i64, reply: ReplyDirectory) {
-        VirtualFS::readdir(self, req, ino, fh, offset, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.readdir(&caller, ino, fh, offset, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn opendir(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
-        VirtualFS::opendir(self, req, ino, flags, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.opendir(&caller, ino, flags, reply));
     }
 
     fn releasedir(&mut self, req: &Request, ino: u64, fh: u64, flags: i32, reply: ReplyEmpty) {
-        VirtualFS::releasedir(self, req, ino, fh, flags, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.releasedir(&caller, ino, fh, flags, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -73,26 +189,30 @@ impl Filesystem for VirtualFS {
         umask: u32,
         reply: ReplyEntry,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "mkdir",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::mkdir(self, req, parent, name, mode, umask, reply);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.mkdir(&caller, parent, &name, mode, umask, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn rmdir(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "rmdir",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::rmdir(self, req, parent, name, reply);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.rmdir(&caller, parent, &name, reply));
     }
 
     fn mknod(
@@ -105,7 +225,9 @@ impl Filesystem for VirtualFS {
         rdev: u32,
         reply: ReplyEntry,
     ) {
-        VirtualFS::mknod(self, req, parent, name, mode, umask, rdev, reply);
+        let caller = Caller::from(req);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.mknod(&caller, parent, &name, mode, umask, rdev, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -119,26 +241,32 @@ impl Filesystem for VirtualFS {
         flags: i32,
         reply: ReplyCreate,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "create",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::create(self, req, parent, name, mode, umask, flags, reply);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.create(&caller, parent, &name, mode, umask, flags, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
+        let caller = Caller::from(req);
         // Opening for write is a state change (O_TRUNC, later writes); a
         // read-only open is read-side and only audited at level `all`.
         if (flags & libc::O_ACCMODE) == libc::O_RDONLY {
-            self.log_read_action(req.uid(), req.gid(), "open", &format!("ino:{}", ino), 0);
+            self.vfs
+                .log_read_action(caller.uid(), caller.gid(), "open", &format!("ino:{}", ino), 0);
         } else {
-            self.log_action(req.uid(), req.gid(), "open", &format!("ino:{}", ino), 0);
+            self.vfs
+                .log_action(caller.uid(), caller.gid(), "open", &format!("ino:{}", ino), 0);
         }
-        VirtualFS::open(self, req, ino, flags, reply);
+        let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
+        self.queue_on_handle(writing, move |vfs| vfs.open(&caller, ino, flags, reply));
     }
 
     fn release(
@@ -151,7 +279,11 @@ impl Filesystem for VirtualFS {
         flush: bool,
         reply: ReplyEmpty,
     ) {
-        VirtualFS::release(self, req, ino, fh, flags, lock_owner, flush, reply);
+        let caller = Caller::from(req);
+        let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
+        self.queue_on_handle(writing, move |vfs| {
+            vfs.release(&caller, ino, fh, flags, lock_owner, flush, reply)
+        });
     }
 
     #[instrument(level = "debug", skip(self, req, reply, data))]
@@ -167,19 +299,23 @@ impl Filesystem for VirtualFS {
         lock_owner: Option<u64>,
         reply: ReplyWrite,
     ) {
+        let caller = Caller::from(req);
+        // Copied out of the receive buffer, which the next request reuses.
+        let data = data.to_vec();
         // Audited once per handle inside VirtualFS::write, not per chunk.
-        VirtualFS::write(
-            self,
-            req,
-            ino,
-            fh,
-            offset,
-            data,
-            write_flags,
-            flags,
-            lock_owner,
-            reply,
-        );
+        self.queue_write(move |vfs| {
+            vfs.write(
+                &caller,
+                ino,
+                fh,
+                offset,
+                &data,
+                write_flags,
+                flags,
+                lock_owner,
+                reply,
+            )
+        });
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -194,16 +330,22 @@ impl Filesystem for VirtualFS {
         lock_owner: Option<u64>,
         reply: ReplyData,
     ) {
+        let caller = Caller::from(req);
         // Audited once per handle inside VirtualFS::read, not per chunk.
-        VirtualFS::read(self, req, ino, fh, offset, size, flags, lock_owner, reply);
+        self.queue_read(move |vfs| {
+            vfs.read(&caller, ino, fh, offset, size, flags, lock_owner, reply)
+        });
     }
 
     fn flush(&mut self, req: &Request, ino: u64, fh: u64, lock_owner: u64, reply: ReplyEmpty) {
-        VirtualFS::flush(self, req, ino, fh, lock_owner, reply);
+        let caller = Caller::from(req);
+        let writing = self.vfs.handle_is_writable(fh);
+        self.queue_on_handle(writing, move |vfs| vfs.flush(&caller, ino, fh, lock_owner, reply));
     }
 
     fn fsync(&mut self, req: &Request, ino: u64, fh: u64, datasync: bool, reply: ReplyEmpty) {
-        VirtualFS::fsync(self, req, ino, fh, datasync, reply);
+        let caller = Caller::from(req);
+        self.queue_write(move |vfs| vfs.fsync(&caller, ino, fh, datasync, reply));
     }
 
     fn fsyncdir(
@@ -214,20 +356,22 @@ impl Filesystem for VirtualFS {
         _datasync: bool,
         reply: ReplyEmpty,
     ) {
-        // Simple implementation, kept here or could move to dir.rs
-        self.save_metadata();
-        reply.ok();
+        self.queue_write(move |vfs| {
+            vfs.save_metadata();
+            reply.ok();
+        });
     }
 
     fn access(&mut self, req: &Request, ino: u64, mask: i32, reply: ReplyEmpty) {
-        self.log_read_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_read_action(
+            caller.uid(),
+            caller.gid(),
             "access",
             &format!("ino:{} mask:{:o}", ino, mask),
             0,
         );
-        VirtualFS::access(self, req, ino, mask, reply);
+        self.queue_read(move |vfs| vfs.access(&caller, ino, mask, reply));
     }
 
     fn fallocate(
@@ -240,19 +384,22 @@ impl Filesystem for VirtualFS {
         mode: i32,
         reply: ReplyEmpty,
     ) {
-        VirtualFS::fallocate(self, req, ino, fh, offset, length, mode, reply);
+        let caller = Caller::from(req);
+        self.queue_write(move |vfs| vfs.fallocate(&caller, ino, fh, offset, length, mode, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
     fn unlink(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "unlink",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::unlink(self, req, parent, name, reply);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.unlink(&caller, parent, &name, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
@@ -266,9 +413,10 @@ impl Filesystem for VirtualFS {
         flags: u32,
         reply: ReplyEmpty,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "rename",
             &format!(
                 "{}=>{}",
@@ -277,11 +425,16 @@ impl Filesystem for VirtualFS {
             ),
             0,
         );
-        VirtualFS::rename(self, req, parent, name, newparent, newname, flags, reply);
+        let name = name.to_owned();
+        let newname = newname.to_owned();
+        self.queue_write(move |vfs| {
+            vfs.rename(&caller, parent, &name, newparent, &newname, flags, reply)
+        });
     }
 
     fn statfs(&mut self, req: &Request, ino: u64, reply: ReplyStatfs) {
-        VirtualFS::statfs(self, req, ino, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.statfs(&caller, ino, reply));
     }
 
     fn symlink(
@@ -292,18 +445,22 @@ impl Filesystem for VirtualFS {
         link: &Path,
         reply: ReplyEntry,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "symlink",
             name.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::symlink(self, req, parent, name, link, reply);
+        let name = name.to_owned();
+        let link = link.to_path_buf();
+        self.queue_write(move |vfs| vfs.symlink(&caller, parent, &name, &link, reply));
     }
 
     fn readlink(&mut self, req: &Request, ino: u64, reply: ReplyData) {
-        VirtualFS::readlink(self, req, ino, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.readlink(&caller, ino, reply));
     }
 
     fn link(
@@ -314,18 +471,22 @@ impl Filesystem for VirtualFS {
         newname: &OsStr,
         reply: ReplyEntry,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "link",
             newname.to_str().unwrap_or(""),
             0,
         );
-        VirtualFS::link(self, req, ino, newparent, newname, reply);
+        let newname = newname.to_owned();
+        self.queue_write(move |vfs| vfs.link(&caller, ino, newparent, &newname, reply));
     }
 
     fn getxattr(&mut self, req: &Request, ino: u64, name: &OsStr, size: u32, reply: ReplyXattr) {
-        VirtualFS::getxattr(self, req, ino, name, size, reply);
+        let caller = Caller::from(req);
+        let name = name.to_owned();
+        self.queue_read(move |vfs| vfs.getxattr(&caller, ino, &name, size, reply));
     }
 
     fn setxattr(
@@ -338,29 +499,37 @@ impl Filesystem for VirtualFS {
         position: u32,
         reply: ReplyEmpty,
     ) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "setxattr",
             &format!("ino:{} name:{:?}", ino, name),
             0,
         );
-        VirtualFS::setxattr(self, req, ino, name, value, flags, position, reply);
+        let name = name.to_owned();
+        let value = value.to_vec();
+        self.queue_write(move |vfs| {
+            vfs.setxattr(&caller, ino, &name, &value, flags, position, reply)
+        });
     }
 
     fn listxattr(&mut self, req: &Request, ino: u64, size: u32, reply: ReplyXattr) {
-        VirtualFS::listxattr(self, req, ino, size, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| vfs.listxattr(&caller, ino, size, reply));
     }
 
     fn removexattr(&mut self, req: &Request, ino: u64, name: &OsStr, reply: ReplyEmpty) {
-        self.log_action(
-            req.uid(),
-            req.gid(),
+        let caller = Caller::from(req);
+        self.vfs.log_action(
+            caller.uid(),
+            caller.gid(),
             "removexattr",
             &format!("ino:{} name:{:?}", ino, name),
             0,
         );
-        VirtualFS::removexattr(self, req, ino, name, reply);
+        let name = name.to_owned();
+        self.queue_write(move |vfs| vfs.removexattr(&caller, ino, &name, reply));
     }
 
     fn getlk(
@@ -375,7 +544,10 @@ impl Filesystem for VirtualFS {
         pid: u32,
         reply: ReplyLock,
     ) {
-        VirtualFS::getlk(self, req, ino, fh, lock_owner, start, end, typ, pid, reply);
+        let caller = Caller::from(req);
+        self.queue_read(move |vfs| {
+            vfs.getlk(&caller, ino, fh, lock_owner, start, end, typ, pid, reply)
+        });
     }
 
     fn setlk(
@@ -391,8 +563,16 @@ impl Filesystem for VirtualFS {
         sleep: bool,
         reply: ReplyEmpty,
     ) {
-        VirtualFS::setlk(
-            self, req, ino, fh, lock_owner, start, end, typ, pid, sleep, reply,
-        );
+        let caller = Caller::from(req);
+        let job = self.job(move |vfs| {
+            vfs.setlk(&caller, ino, fh, lock_owner, start, end, typ, pid, sleep, reply)
+        });
+        if sleep {
+            // A lock that waits for another holder may wait indefinitely:
+            // it gets a thread of its own rather than one of the lanes'.
+            std::thread::spawn(move || run_job(job));
+        } else {
+            self.writes.submit(job);
+        }
     }
 }

@@ -1,10 +1,11 @@
 use crate::vfs::def::VirtualFS;
-use fuser::{ReplyEmpty, ReplyLock, Request};
+use fuser::{ReplyEmpty, ReplyLock};
+use crate::vfs::def::Caller;
 
 impl VirtualFS {
     pub fn getlk(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         _ino: u64,
         fh: u64,
         _lock_owner: u64,
@@ -15,9 +16,9 @@ impl VirtualFS {
         reply: ReplyLock,
     ) {
         {
-            let open_files = self.open_files.lock();
-            if let Some(opened) = open_files.get(&fh) {
-                if let Some(fd) = opened.file.as_raw_fd() {
+            if let Some(file) = self.handle_file(fh) {
+                let fd = file.lock().as_raw_fd();
+                if let Some(fd) = fd {
                     let mut flock = libc::flock {
                         l_type: typ as i16,
                         l_whence: libc::SEEK_SET as i16,
@@ -58,8 +59,8 @@ impl VirtualFS {
     }
 
     pub fn setlk(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         _ino: u64,
         fh: u64,
         _lock_owner: u64,
@@ -70,14 +71,11 @@ impl VirtualFS {
         sleep: bool,
         reply: ReplyEmpty,
     ) {
-        let fd = {
-            let open_files = self.open_files.lock();
-            match open_files.get(&fh).and_then(|opened| opened.file.as_raw_fd()) {
-                Some(fd) => fd,
-                None => {
-                    reply.error(libc::EBADF);
-                    return;
-                }
+        let fd = match self.handle_file(fh).and_then(|file| file.lock().as_raw_fd()) {
+            Some(fd) => fd,
+            None => {
+                reply.error(libc::EBADF);
+                return;
             }
         };
 

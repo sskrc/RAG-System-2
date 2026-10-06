@@ -3,7 +3,7 @@ use fs::stores::config_store::ConfigStore;
 use fs::stores::metadata_store_sqlite::SqliteMetadataStore;
 use fs::storage::Storage;
 use fs::stores::db::Database;
-use fs::vfs::VirtualFS;
+use fs::vfs::{FuseDispatcher, VirtualFS};
 use fuser::MountOption;
 use std::collections::HashMap;
 use std::fs as std_fs;
@@ -866,7 +866,7 @@ fn main() {
 
     tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(
-        fs,
+        FuseDispatcher::new(fs),
         mountpoint,
         // No DefaultPermissions: the kernel would enforce the raw 9-bit modes
         // from getattr, which denies ACL-granted access (e.g. a non-owner with

@@ -398,7 +398,15 @@ impl StorageBackend for ObjectStorageBackend {
         if (flags & libc::O_APPEND) != 0 {
             options.append(true);
         }
-        if (flags & libc::O_TRUNC) != 0 {
+        // Not when the blob is already empty, as one is right after
+        // `materialize` (every file created through FUSE, opened with the
+        // O_TRUNC of a `cp` or an `open(..., "w")`). On ext4 a truncation to
+        // zero marks the file to be written out at its next close
+        // (`auto_da_alloc`), and on a busy disk that close took 0.1–0.5 s,
+        // holding a FUSE request thread — the close of a read-only handle
+        // too, when the kernel's RELEASE of the writing one came later
+        // (fuse-dispatch-thread-2026-10-06.md).
+        if (flags & libc::O_TRUNC) != 0 && !fs::metadata(&path).is_ok_and(|meta| meta.len() == 0) {
             options.truncate(true);
         }
         if (flags & libc::O_CREAT) != 0 {
@@ -886,6 +894,39 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(names, vec![uuid.clone()], "{pool}");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// O_TRUNC on a blob with contents still empties it; only an empty blob
+    /// is opened without the truncation (ext4's close-time write-out).
+    #[test]
+    fn opening_with_o_trunc_empties_a_blob_that_has_contents() {
+        let (backend, root) = mirrored_backend();
+        let source = root.join("upload");
+        fs::write(&source, b"some bytes").unwrap();
+        let imported = StorageBackend::import_file(
+            &backend,
+            ROOT_INODE,
+            "doc.txt",
+            &source,
+            1000,
+            1000,
+            0o644,
+            Acl::default(),
+            None,
+        )
+        .unwrap();
+        let blob = root.join("a").join(imported.file_uuid.as_deref().unwrap());
+        assert_eq!(fs::read(&blob).unwrap(), b"some bytes");
+
+        let file = StorageBackend::open(&backend, imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
+        drop(file);
+        assert_eq!(fs::metadata(&blob).unwrap().len(), 0, "truncated");
+
+        // And again, now that it is empty: still empty, still opens.
+        let file = StorageBackend::open(&backend, imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
+        drop(file);
+        assert_eq!(fs::metadata(&blob).unwrap().len(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 }

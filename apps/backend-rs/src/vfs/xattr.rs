@@ -1,13 +1,14 @@
 use crate::common::metadata::{InodeUpdate, MetadataStore};
 use crate::vfs::def::VirtualFS;
-use fuser::{ReplyEmpty, ReplyXattr, Request};
+use fuser::{ReplyEmpty, ReplyXattr};
+use crate::vfs::def::Caller;
 use std::ffi::OsStr;
 
 impl VirtualFS {
     // Extended Attributes
     pub fn getxattr(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         ino: u64,
         name: &OsStr,
         size: u32,
@@ -61,8 +62,8 @@ impl VirtualFS {
     }
 
     pub fn setxattr(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         ino: u64,
         name: &OsStr,
         value: &[u8],
@@ -178,7 +179,7 @@ impl VirtualFS {
         reply.ok();
     }
 
-    pub fn listxattr(&mut self, _req: &Request, ino: u64, size: u32, reply: ReplyXattr) {
+    pub fn listxattr(&self, _req: &Caller, ino: u64, size: u32, reply: ReplyXattr) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             let mut data = Vec::new();
             for key in inode.xattrs.keys() {
@@ -198,7 +199,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn removexattr(&mut self, req: &Request, ino: u64, name: &OsStr, reply: ReplyEmpty) {
+    pub fn removexattr(&self, req: &Caller, ino: u64, name: &OsStr, reply: ReplyEmpty) {
         let name_str = match name.to_str() {
             Some(s) => s,
             None => {

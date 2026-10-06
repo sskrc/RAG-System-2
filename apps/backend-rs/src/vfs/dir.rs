@@ -3,13 +3,14 @@ use crate::vfs::def::DirEntrySnapshot;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
-use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
+use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen};
+use crate::vfs::def::Caller;
 use libc::{EEXIST, ENOENT, ENOTDIR, ENOTEMPTY};
 use std::ffi::OsStr;
 use std::sync::Arc;
 
 impl VirtualFS {
-    pub fn opendir(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
+    pub fn opendir(&self, req: &Caller, ino: u64, _flags: i32, reply: ReplyOpen) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if inode.kind != FileKind::Directory {
                 reply.error(ENOTDIR);
@@ -45,22 +46,21 @@ impl VirtualFS {
                 }
             }
 
-            let fh = self.next_fh;
-            self.next_fh += 1;
+            let fh = self.next_handle();
 
             self.open_dirs
                 .lock()
                 .insert(fh, crate::vfs::def::OpenedDir { ino, entries });
 
-            reply.opened(fh, flags as u32);
+            reply.opened(fh, crate::vfs::def::OPEN_REPLY_FLAGS);
         } else {
             reply.error(ENOENT);
         }
     }
 
     pub fn readdir(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -102,8 +102,8 @@ impl VirtualFS {
     }
 
     pub fn releasedir(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         _ino: u64,
         fh: u64,
         _flags: i32,
@@ -114,8 +114,8 @@ impl VirtualFS {
     }
 
     pub fn mkdir(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &OsStr,
         mode: u32,
@@ -236,7 +236,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn rmdir(&mut self, req: &Request, parent: u64, name: &OsStr, reply: fuser::ReplyEmpty) {
+    pub fn rmdir(&self, req: &Caller, parent: u64, name: &OsStr, reply: fuser::ReplyEmpty) {
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
             None => {

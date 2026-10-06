@@ -9,3 +9,4 @@ mod statfs;
 mod xattr;
 
 pub use def::{DirEntrySnapshot, OpenedDir, OpenedFile, VirtualFS};
+pub use fuse::FuseDispatcher;

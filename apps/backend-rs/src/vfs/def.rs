@@ -1,7 +1,10 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -16,13 +19,22 @@ use fuser::FileAttr;
 
 /// A FUSE `write` updates the inode row (size / mtime) at most this often per
 /// open handle; the final state is always written on flush / fsync / release
-/// and whenever an attribute read for the inode needs it. Without this a
-/// 100 MB copy issued ~800 `UPDATE inodes` (one per 128 KiB chunk).
+/// and before a setattr. An attribute read (getattr / lookup) answers the
+/// size the handles reached without writing it (`pending_size`).
+/// Without this a 100 MB copy issued ~800 `UPDATE inodes` (one per 128 KiB
+/// chunk).
 pub const WRITE_METADATA_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the sizes of open handles that stopped writing are written.
 const IDLE_SIZE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Bounded queue between the FUSE dispatch thread and the removal thread.
+/// The `open_flags` of an open / create / opendir reply. These are FOPEN_*
+/// instructions to the kernel, not the request's open(2) flags: passing those
+/// back made O_WRONLY (1) read as FOPEN_DIRECT_IO, O_RDWR (2) as
+/// FOPEN_KEEP_CACHE and O_CREAT (64) as FOPEN_PARALLEL_DIRECT_WRITES. None
+/// is wanted: the kernel's page cache, dropped at each open.
+pub(crate) const OPEN_REPLY_FLAGS: u32 = 0;
+
+/// Bounded queue between the FUSE request threads and the removal thread.
 /// Unlike the audit queue nothing is dropped when it is full: the caller
 /// removes the inode itself (see `queue_removal`).
 const REMOVAL_QUEUE_CAPACITY: usize = 4_096;
@@ -33,9 +45,41 @@ pub struct DirEntrySnapshot {
     pub kind: FileKind,
 }
 
+/// Who sent a FUSE request: the `uid` and `gid` copied out of fuser's
+/// `Request`, which borrows the receive buffer and so cannot go to the
+/// thread that handles the request (fuse-concurrent-dispatch-2026-10-06.md).
+#[derive(Clone, Copy, Debug)]
+pub struct Caller {
+    uid: u32,
+    gid: u32,
+}
+
+impl Caller {
+    pub fn new(uid: u32, gid: u32) -> Self {
+        Self { uid, gid }
+    }
+    pub fn uid(&self) -> u32 {
+        self.uid
+    }
+    pub fn gid(&self) -> u32 {
+        self.gid
+    }
+}
+
+impl From<&fuser::Request<'_>> for Caller {
+    fn from(req: &fuser::Request<'_>) -> Self {
+        Self::new(req.uid(), req.gid())
+    }
+}
+
+/// An open file's backend handle. Reads and writes lock it, not the
+/// `open_files` table: requests run on several threads, and a read or write
+/// waiting on the disk must not stop every other handle.
+pub type SharedBackendFile = Arc<Mutex<Box<dyn crate::storage::backend::BackendFile>>>;
+
 pub struct OpenedFile {
     pub ino: u64,
-    pub file: Box<dyn crate::storage::backend::BackendFile>,
+    pub file: SharedBackendFile,
     /// Opened with write access: `release` emits `FileModified` for it, so
     /// `setattr(size)` on the same inode does not have to.
     pub writable: bool,
@@ -67,7 +111,7 @@ impl OpenedFile {
     ) -> Self {
         Self {
             ino,
-            file,
+            file: Arc::new(Mutex::new(file)),
             writable,
             pending_size: None,
             last_meta_flush: Instant::now(),
@@ -77,7 +121,7 @@ impl OpenedFile {
     }
 }
 
-/// What the FUSE dispatch thread sends to the removal thread.
+/// What the FUSE request threads send to the removal thread.
 enum RemovalRequest {
     Inode(u64),
     #[cfg(test)]
@@ -111,7 +155,7 @@ pub struct VirtualFS {
     /// nameless row is the durable record: if the process stops before the
     /// thread gets to it, the next start removes it (`remove_nameless_inodes`).
     removal_tx: std::sync::mpsc::SyncSender<RemovalRequest>,
-    pub next_fh: u64,
+    next_fh: AtomicU64,
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
     pub admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
@@ -170,7 +214,7 @@ impl VirtualFS {
             orphans: Mutex::new(std::collections::HashSet::new()),
             removing,
             removal_tx,
-            next_fh: 1,
+            next_fh: AtomicU64::new(1),
             admin_uids,
             event_tx,
             audit_level,
@@ -308,6 +352,14 @@ impl VirtualFS {
     /// `WRITE_METADATA_FLUSH_INTERVAL`). `force` bypasses the interval.
     /// Returns the size now recorded, if a flush happened.
     pub fn flush_handle_size(&self, fh: u64, force: bool) -> Result<Option<u64>, i32> {
+        // Nothing pending (every close of a file that was only read): return
+        // without `size_writes`, which a size write waiting for the SQLite
+        // writer may hold for a while. A write that lands right after this
+        // check is persisted like any later one (the idle-size thread, the
+        // release).
+        if self.open_files.lock().get(&fh).is_none_or(|opened| opened.pending_size.is_none()) {
+            return Ok(None);
+        }
         let _serial = self.size_writes.lock();
         let (ino, size) = {
             let mut open_files = self.open_files.lock();
@@ -320,16 +372,23 @@ impl VirtualFS {
             if !force && opened.last_meta_flush.elapsed() < WRITE_METADATA_FLUSH_INTERVAL {
                 return Ok(None);
             }
-            opened.pending_size = None;
             opened.last_meta_flush = Instant::now();
             (opened.ino, size)
         };
         self.update_content_metadata(ino, Some(size))?;
+        // Cleared only once written: until then a getattr on another thread
+        // still sees the size pending and waits here (`size_writes`) instead
+        // of reading the old one from the row.
+        if let Some(opened) = self.open_files.lock().get_mut(&fh) {
+            if opened.pending_size == Some(size) {
+                opened.pending_size = None;
+            }
+        }
         Ok(Some(size))
     }
 
-    /// Persist pending write sizes of every handle open on `ino`, so that an
-    /// attribute read (getattr / lookup / setattr) sees the real size.
+    /// Persist pending write sizes of every handle open on `ino`, so that a
+    /// setattr applies its change on top of the real size.
     pub fn flush_pending_size_for_ino(&self, ino: u64) {
         let handles: Vec<u64> = {
             let open_files = self.open_files.lock();
@@ -344,10 +403,6 @@ impl VirtualFS {
         }
     }
 
-    fn has_open_handle(&self, ino: u64) -> bool {
-        self.open_files.lock().values().any(|f| f.ino == ino)
-    }
-
     /// Drop the inode whose last name just went: now, or, while a handle on
     /// it is open, at that handle's last `release`. POSIX keeps an unlinked
     /// file usable through the descriptors that had it open; removing the
@@ -355,9 +410,16 @@ impl VirtualFS {
     /// ENOENT (PA-69). A crash in between leaves a nameless inode, which the
     /// next start removes (`remove_nameless_inodes`).
     pub fn remove_unnamed_inode(&self, ino: u64) {
-        if self.has_open_handle(ino) {
-            self.orphans.lock().insert(ino);
-            return;
+        {
+            // Checked and marked under the table lock, which `register_handle`
+            // also holds: an `open` on another thread either registers its
+            // handle first (the inode becomes an orphan) or sees the mark.
+            let open_files = self.open_files.lock();
+            if open_files.values().any(|f| f.ino == ino) {
+                self.orphans.lock().insert(ino);
+                return;
+            }
+            self.removing.lock().insert(ino);
         }
         self.queue_removal(ino);
     }
@@ -368,21 +430,24 @@ impl VirtualFS {
         if !self.orphans.lock().contains(&ino) {
             return false;
         }
-        if !self.has_open_handle(ino) {
+        {
+            let open_files = self.open_files.lock();
+            if open_files.values().any(|f| f.ino == ino) {
+                return true;
+            }
             self.orphans.lock().remove(&ino);
-            self.queue_removal(ino);
+            self.removing.lock().insert(ino);
         }
+        self.queue_removal(ino);
         true
     }
 
-    /// Hand a nameless inode no handle holds to the removal thread. FUSE
-    /// requests are handled one at a time on this thread, so marking it
-    /// before replying keeps a later `open` from reaching it (an `open` can
-    /// still arrive for a path the caller resolved before the unlink). With
-    /// the queue full the caller removes it itself, waiting instead of
-    /// letting the queue grow.
+    /// Hand a nameless inode no handle holds, already marked in `removing`,
+    /// to the removal thread. The mark keeps a later `open` from reaching it
+    /// (an `open` can still arrive for a path the caller resolved before the
+    /// unlink). With the queue full the caller removes it itself, waiting
+    /// instead of letting the queue grow.
     fn queue_removal(&self, ino: u64) {
-        self.removing.lock().insert(ino);
         if self.removal_tx.try_send(RemovalRequest::Inode(ino)).is_err() {
             Self::remove_inode_now(&self.metadata, ino);
             self.removing.lock().remove(&ino);
@@ -392,6 +457,44 @@ impl VirtualFS {
     /// Whether `ino` lost its last name and is waiting to be removed.
     pub fn is_being_removed(&self, ino: u64) -> bool {
         self.removing.lock().contains(&ino)
+    }
+
+    /// Put a new handle in the table and return its number, unless `ino`
+    /// lost its last name meanwhile (ENOENT). The check and the insert share
+    /// the table lock with `remove_unnamed_inode`'s, so the removal thread
+    /// never deletes a blob a handle was just opened on.
+    pub(crate) fn register_handle(&self, opened: OpenedFile) -> Result<u64, i32> {
+        let ino = opened.ino;
+        let fh = {
+            let mut open_files = self.open_files.lock();
+            if self.removing.lock().contains(&ino) {
+                return Err(libc::ENOENT);
+            }
+            let fh = self.next_handle();
+            open_files.insert(fh, opened);
+            fh
+        };
+        // A removal that finished before the check left no mark, only a
+        // missing row. One cannot start any more: an inode with a handle
+        // becomes an orphan instead.
+        match self.metadata.get_inode(ino) {
+            Ok(Some(_)) => Ok(fh),
+            gone => {
+                self.open_files.lock().remove(&fh);
+                Err(if gone.is_err() { libc::EIO } else { libc::ENOENT })
+            }
+        }
+    }
+
+    /// The backend file of the open handle `fh`, to use under its own lock
+    /// after the table's is released.
+    pub(crate) fn handle_file(&self, fh: u64) -> Option<SharedBackendFile> {
+        self.open_files.lock().get(&fh).map(|opened| opened.file.clone())
+    }
+
+    /// A new handle number, for files and directories alike.
+    pub(crate) fn next_handle(&self) -> u64 {
+        self.next_fh.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Wait until every removal queued so far is done.
@@ -406,6 +509,11 @@ impl VirtualFS {
 
     /// Whether some handle on `ino` is open for writing (its `release` will
     /// emit `FileModified`).
+    /// Whether the open handle `fh` was opened for writing.
+    pub(crate) fn handle_is_writable(&self, fh: u64) -> bool {
+        self.open_files.lock().get(&fh).is_some_and(|opened| opened.writable)
+    }
+
     pub fn has_writable_handle(&self, ino: u64) -> bool {
         self.open_files
             .lock()
@@ -436,6 +544,36 @@ impl VirtualFS {
 
     pub fn log_error(&self, ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
         self.log_event("ERROR", "ERROR", ino, uuid, path, message);
+    }
+
+    /// The size writes on open handles of `ino` reached that the row may not
+    /// have yet. An attribute read (getattr / lookup) answers with it instead
+    /// of writing it first: a lookup or a stat of a file being copied used to
+    /// wait for the SQLite writer, and with requests on several threads such
+    /// reads filled every read thread (fuse-concurrent-dispatch-2026-10-06.md).
+    ///
+    /// Read it *before* the row. A flush writes the row and only then clears
+    /// the pending size, so a row read after this one sees whatever size it
+    /// missed. Read the other way round, a flush in between left a stat with
+    /// the old row and no pending size: it answered 0 for a file just written,
+    /// and the kernel kept that size until the attributes expired.
+    pub fn pending_size(&self, ino: u64) -> Option<u64> {
+        self.open_files
+            .lock()
+            .values()
+            .filter(|opened| opened.ino == ino)
+            .filter_map(|opened| opened.pending_size)
+            .max()
+    }
+
+    /// `file_attr` with `pending` (from `pending_size`, read before `inode`).
+    pub fn file_attr_with_pending(ino: u64, inode: &Inode, pending: Option<u64>) -> FileAttr {
+        let mut attr = Self::file_attr(ino, inode);
+        if let Some(size) = pending.filter(|size| *size > attr.size) {
+            attr.size = size;
+            attr.blocks = size.div_ceil(512);
+        }
+        attr
     }
 
     pub fn file_attr(ino: u64, inode: &Inode) -> FileAttr {
@@ -963,6 +1101,43 @@ mod tests {
         assert!(!vfs.settle_orphan(10));
     }
 
+    /// An `open` that loses the race with an unlink on another thread is
+    /// refused, whether the removal is still queued or already done
+    /// (fuse-concurrent-dispatch-2026-10-06.md).
+    #[test]
+    fn a_handle_is_not_registered_on_an_inode_being_removed() {
+        let (vfs, _root) = create_test_vfs();
+        let inode = VirtualFS::new_inode(
+            12,
+            "gone.txt".to_string(),
+            None,
+            FileKind::File,
+            ROOT_INODE,
+            0,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
+            crate::common::inode::StorageMode::Object,
+        );
+        vfs.metadata.create_linked_inode(Arc::new(inode), ROOT_INODE, "gone.txt").unwrap();
+        let handle = || OpenedFile::new(12, Box::new(crate::storage::backend::NullFile), false, None);
+
+        let fh = vfs.register_handle(handle()).expect("named and present");
+        vfs.open_files.lock().remove(&fh);
+
+        vfs.metadata.unlink_child(ROOT_INODE, "gone.txt").unwrap();
+        vfs.removing.lock().insert(12); // as `remove_unnamed_inode` marks it
+        assert_eq!(vfs.register_handle(handle()), Err(libc::ENOENT), "queued");
+        vfs.removing.lock().remove(&12);
+
+        vfs.metadata.remove_inode(12).unwrap(); // as the removal thread leaves it
+        assert_eq!(vfs.register_handle(handle()), Err(libc::ENOENT), "done");
+        assert!(vfs.open_files.lock().is_empty(), "the refused handle is not left behind");
+    }
+
     /// A handle that counts what is asked of it.
     struct CountingFile(Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::atomic::AtomicUsize>);
 
@@ -1005,7 +1180,7 @@ mod tests {
     /// work and no fsync.
     #[test]
     fn a_flush_does_not_sync() {
-        let (mut vfs, _temp) = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let syncs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         vfs.open_files.lock().insert(
@@ -1378,7 +1553,7 @@ mod tests {
     /// rest — here an ACL and an xattr another writer set — as it is.
     #[test]
     fn attribute_writes_keep_the_other_columns() {
-        let (mut vfs, _temp) = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let mut file = VirtualFS::new_inode(
             14, "kept.txt".to_string(), None, FileKind::File, ROOT_INODE,
             0, 0, 1000, 1000, 0o644, 0, None,

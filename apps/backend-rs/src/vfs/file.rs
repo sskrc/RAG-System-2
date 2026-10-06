@@ -3,7 +3,8 @@ use crate::common::metadata::MetadataStore;
 use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::{FileKind, Inode};
 use crate::util::ttl_for;
-use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
+use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen};
+use crate::vfs::def::Caller;
 use libc::{EEXIST, EISDIR, ENOENT, ENOTDIR};
 use std::ffi::OsStr;
 use std::sync::Arc;
@@ -13,8 +14,8 @@ const WRITE_MASK: i32 = 2;
 
 impl VirtualFS {
     pub fn mknod(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &OsStr,
         mode: u32,
@@ -178,8 +179,8 @@ impl VirtualFS {
     }
 
     pub fn create(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &OsStr,
         mode: u32,
@@ -300,23 +301,24 @@ impl VirtualFS {
         // Open the newly created file
         match self.metadata.open(ino, flags) {
             Ok(backend_file) => {
-                let fh = self.next_fh;
-                self.next_fh += 1;
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
-                {
-                    let mut open_files = self.open_files.lock();
-                    open_files.insert(
+                // An unlink on another thread can already have taken the name.
+                match self.register_handle(crate::vfs::def::OpenedFile::new(
+                    ino,
+                    backend_file,
+                    writable,
+                    inline_pattern,
+                )) {
+                    Ok(fh) => reply.created(
+                        &ttl_for(&inode),
+                        &attr,
+                        0,
                         fh,
-                        crate::vfs::def::OpenedFile::new(
-                            ino,
-                            backend_file,
-                            writable,
-                            inline_pattern,
-                        ),
-                    );
+                        crate::vfs::def::OPEN_REPLY_FLAGS,
+                    ),
+                    Err(errno) => reply.error(errno),
                 }
-                reply.created(&ttl_for(&inode), &attr, 0, fh, flags as u32);
             }
             Err(e) => {
                 reply.error(e);
@@ -324,7 +326,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
+    pub fn open(&self, req: &Caller, ino: u64, flags: i32, reply: ReplyOpen) {
         // Unlinked, its blob about to go (`queue_removal`).
         if self.is_being_removed(ino) {
             reply.error(libc::ENOENT);
@@ -374,16 +376,17 @@ impl VirtualFS {
                     }
                 }
 
-                let fh = self.next_fh;
-                self.next_fh += 1;
                 let writable = (access_mask & WRITE_MASK) != 0;
                 let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
-                let mut open_files = self.open_files.lock();
-                open_files.insert(
-                    fh,
-                    crate::vfs::def::OpenedFile::new(ino, backend_file, writable, inline_pattern),
-                );
-                reply.opened(fh, flags as u32);
+                match self.register_handle(crate::vfs::def::OpenedFile::new(
+                    ino,
+                    backend_file,
+                    writable,
+                    inline_pattern,
+                )) {
+                    Ok(fh) => reply.opened(fh, crate::vfs::def::OPEN_REPLY_FLAGS),
+                    Err(errno) => reply.error(errno),
+                }
             }
             Err(e) => {
                 reply.error(e);
@@ -428,8 +431,8 @@ impl VirtualFS {
     }
 
     pub fn read(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -477,16 +480,19 @@ impl VirtualFS {
             }
         }
 
-        let mut open_files = self.open_files.lock();
-        let Some(opened) = open_files.get_mut(&fh) else {
-            return Err(libc::EBADF);
+        let file = {
+            let mut open_files = self.open_files.lock();
+            let Some(opened) = open_files.get_mut(&fh) else {
+                return Err(libc::EBADF);
+            };
+            if !opened.audited {
+                opened.audited = true;
+                self.log_read_action(uid, gid, "read", &format!("ino:{}", ino), 0);
+            }
+            opened.file.clone()
         };
         use std::io::{Read, Seek, SeekFrom};
-        if !opened.audited {
-            opened.audited = true;
-            self.log_read_action(uid, gid, "read", &format!("ino:{}", ino), 0);
-        }
-        let file = &mut opened.file;
+        let mut file = file.lock();
         file.seek(SeekFrom::Start(offset as u64))
             .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
         let mut data = vec![0; size as usize];
@@ -500,15 +506,15 @@ impl VirtualFS {
     fn attach_materialized_file(&self, fh: u64, ino: u64) -> Result<(), i32> {
         let file = self.metadata.open(ino, libc::O_RDONLY)?;
         if let Some(opened) = self.open_files.lock().get_mut(&fh) {
-            opened.file = file;
+            opened.file = std::sync::Arc::new(parking_lot::Mutex::new(file));
             opened.inline_pattern = None;
         }
         Ok(())
     }
 
     pub fn write(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -541,64 +547,76 @@ impl VirtualFS {
             }
         }
 
-        let mut open_files = self.open_files.lock();
-        if let Some(opened) = open_files.get_mut(&fh) {
-            use std::io::{Seek, SeekFrom, Write};
+        let (file, pending) = {
+            let mut open_files = self.open_files.lock();
+            let Some(opened) = open_files.get_mut(&fh) else {
+                reply.error(libc::EBADF);
+                return;
+            };
             if !opened.audited {
                 opened.audited = true;
                 self.log_action(req.uid(), req.gid(), "write", &format!("ino:{}", ino), 0);
             }
-            if let Err(e) = opened.file.seek(SeekFrom::Start(offset as u64)) {
+            (opened.file.clone(), opened.pending_size)
+        };
+        let written = {
+            use std::io::{Seek, SeekFrom, Write};
+            let mut file = file.lock();
+            match file.seek(SeekFrom::Start(offset as u64)) {
+                Ok(_) => file.write(data),
+                Err(e) => Err(e),
+            }
+        };
+        let n = match written {
+            Ok(n) => n,
+            Err(e) => {
                 reply.error(e.raw_os_error().unwrap_or(libc::EIO));
                 return;
             }
-            match opened.file.write(data) {
-                Ok(n) => {
-                    if n > 0 {
-                        // Track the size on the handle and persist it at most
-                        // once per WRITE_METADATA_FLUSH_INTERVAL (release /
-                        // flush / fsync / getattr force the final value), so
-                        // a large copy is not one UPDATE per 128 KiB chunk.
-                        let far_end = (offset as u64) + (n as u64);
-                        let base = match opened.pending_size {
-                            Some(size) => size,
-                            None => match self.metadata.get_inode(ino) {
-                                Ok(Some(inode_arc)) => inode_arc.size,
-                                Ok(None) => {
-                                    reply.error(libc::ENOENT);
-                                    return;
-                                }
-                                Err(_) => {
-                                    reply.error(libc::EIO);
-                                    return;
-                                }
-                            },
-                        };
-                        opened.pending_size = Some(base.max(far_end));
-                        let due =
-                            opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL;
-                        drop(open_files);
-                        if due {
-                            if let Err(err) = self.flush_handle_size(fh, true) {
-                                reply.error(err);
-                                return;
-                            }
-                        }
+        };
+        if n > 0 {
+            // Track the size on the handle and persist it at most once per
+            // WRITE_METADATA_FLUSH_INTERVAL (release / flush / fsync /
+            // getattr force the final value), so a large copy is not one
+            // UPDATE per 128 KiB chunk.
+            let far_end = (offset as u64) + (n as u64);
+            let base = match pending {
+                Some(size) => size,
+                None => match self.metadata.get_inode(ino) {
+                    Ok(Some(inode_arc)) => inode_arc.size,
+                    Ok(None) => {
+                        reply.error(libc::ENOENT);
+                        return;
                     }
-                    reply.written(n as u32);
-                }
-                Err(e) => {
-                    reply.error(e.raw_os_error().unwrap_or(libc::EIO));
+                    Err(_) => {
+                        reply.error(libc::EIO);
+                        return;
+                    }
+                },
+            };
+            let due = {
+                let mut open_files = self.open_files.lock();
+                let Some(opened) = open_files.get_mut(&fh) else {
+                    reply.error(libc::EBADF);
+                    return;
+                };
+                let size = opened.pending_size.unwrap_or(base).max(far_end);
+                opened.pending_size = Some(size);
+                opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL
+            };
+            if due {
+                if let Err(err) = self.flush_handle_size(fh, true) {
+                    reply.error(err);
+                    return;
                 }
             }
-        } else {
-            reply.error(libc::EBADF);
         }
+        reply.written(n as u32);
     }
 
     pub fn release(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         _ino: u64,
         fh: u64,
         flags: i32,
@@ -606,6 +624,11 @@ impl VirtualFS {
         _flush: bool,
         reply: ReplyEmpty,
     ) {
+        // Size reached by throttled writes (see VirtualFS::write), after any
+        // idle-size write of an older one (PA-129). Written while the handle
+        // is still in the table: until then a getattr on another thread finds
+        // the size pending instead of reading the old one from the row.
+        let persisted = self.flush_handle_size(fh, true);
         let removed = self.open_files.lock().remove(&fh);
 
         if let Some(opened) = removed {
@@ -613,7 +636,6 @@ impl VirtualFS {
                 ino,
                 file,
                 writable,
-                pending_size,
                 ..
             } = opened;
             let access_mask = match flags & libc::O_ACCMODE {
@@ -623,23 +645,18 @@ impl VirtualFS {
                 _ => READ_MASK,
             };
             drop(file); // Close the handle before anything looks at the file.
-
-            // Size reached by throttled writes (see VirtualFS::write), after
-            // any idle-size write of an older one (PA-129).
-            if let Some(size) = pending_size {
-                let _serial = self.size_writes.lock();
-                if let Err(err) = self.update_content_metadata(ino, Some(size)) {
-                    self.log_error(
-                        ino,
-                        None,
-                        None,
-                        &format!("release: failed to persist size {}: errno {}", size, err),
-                    );
-                }
+            if let Err(err) = persisted {
+                self.log_error(
+                    ino,
+                    None,
+                    None,
+                    &format!("release: failed to persist the size: errno {}", err),
+                );
             }
 
             // An unlinked file is not "modified": nothing names it any more.
-            if self.settle_orphan(ino) {
+            // That includes one an unlink on another thread just queued.
+            if self.settle_orphan(ino) || self.is_being_removed(ino) {
                 reply.ok();
                 return;
             }
@@ -662,8 +679,8 @@ impl VirtualFS {
     }
 
     pub fn flush(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         ino: u64,
         fh: u64,
         _lock_owner: u64,
@@ -678,11 +695,10 @@ impl VirtualFS {
     /// The part of `flush` that does not need a request: record the size
     /// the handle reached and let the backend do its close work — no fsync
     /// (PA-70).
-    pub(crate) fn flush_open_file(&mut self, ino: u64, fh: u64) -> Result<(), i32> {
+    pub(crate) fn flush_open_file(&self, ino: u64, fh: u64) -> Result<(), i32> {
         self.flush_handle_size(fh, true)?;
-        let mut open_files = self.open_files.lock();
-        if let Some(opened) = open_files.get_mut(&fh) {
-            if let Err(e) = opened.file.flush_on_close() {
+        if let Some(file) = self.handle_file(fh) {
+            if let Err(e) = file.lock().flush_on_close() {
                 self.log_error(
                     ino,
                     None,
@@ -695,14 +711,14 @@ impl VirtualFS {
         Ok(())
     }
 
-    pub fn fsync(&mut self, _req: &Request, ino: u64, fh: u64, _datasync: bool, reply: ReplyEmpty) {
+    pub fn fsync(&self, _req: &Caller, ino: u64, fh: u64, _datasync: bool, reply: ReplyEmpty) {
         if let Err(err) = self.flush_handle_size(fh, true) {
             reply.error(err);
             return;
         }
-        let mut open_files = self.open_files.lock();
-        if let Some(opened) = open_files.get_mut(&fh) {
-            match opened.file.sync_all() {
+        if let Some(file) = self.handle_file(fh) {
+            let synced = file.lock().sync_all();
+            match synced {
                 Ok(_) => {
                     reply.ok();
                 }
@@ -722,8 +738,8 @@ impl VirtualFS {
     }
 
     pub fn fallocate(
-        &mut self,
-        _req: &Request,
+        &self,
+        _req: &Caller,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -731,14 +747,11 @@ impl VirtualFS {
         mode: i32,
         reply: ReplyEmpty,
     ) {
-        let result = {
-            let mut open_files = self.open_files.lock();
-            match open_files.get_mut(&fh) {
-                Some(opened) => opened.file.fallocate(mode, offset, length),
-                None => {
-                    reply.error(libc::EBADF);
-                    return;
-                }
+        let result = match self.handle_file(fh) {
+            Some(file) => file.lock().fallocate(mode, offset, length),
+            None => {
+                reply.error(libc::EBADF);
+                return;
             }
         };
         match result {
@@ -777,7 +790,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn unlink(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
+    pub fn unlink(&self, req: &Caller, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
             None => {
@@ -848,8 +861,8 @@ impl VirtualFS {
     }
 
     pub fn rename(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &OsStr,
         newparent: u64,

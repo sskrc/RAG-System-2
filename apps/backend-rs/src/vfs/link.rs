@@ -2,7 +2,8 @@ use crate::common::metadata::MetadataStore;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
-use fuser::{ReplyData, ReplyEntry, Request};
+use fuser::{ReplyData, ReplyEntry};
+use crate::vfs::def::Caller;
 use libc::{EEXIST, ENOENT, ENOTDIR};
 use std::ffi::OsStr;
 use std::sync::Arc;
@@ -10,8 +11,8 @@ use std::time::SystemTime;
 
 impl VirtualFS {
     pub fn symlink(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &OsStr,
         link: &std::path::Path,
@@ -124,7 +125,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn readlink(&mut self, req: &Request, ino: u64, reply: ReplyData) {
+    pub fn readlink(&self, req: &Caller, ino: u64, reply: ReplyData) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if !self.is_visible(&inode, req.uid(), req.gid()) {
                 reply.error(ENOENT);
@@ -145,8 +146,8 @@ impl VirtualFS {
     }
 
     pub fn link(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         ino: u64,
         newparent: u64,
         newname: &OsStr,

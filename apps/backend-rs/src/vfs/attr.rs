@@ -3,14 +3,15 @@ use crate::common::metadata::{InodeUpdate, MetadataStore};
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
-use fuser::{ReplyAttr, ReplyEntry, Request, TimeOrNow};
+use fuser::{ReplyAttr, ReplyEntry, TimeOrNow};
+use crate::vfs::def::Caller;
 use libc::{EACCES, ENOENT, ENOTDIR, EPERM};
 use std::time::SystemTime;
 
 impl VirtualFS {
     pub fn lookup(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         parent: u64,
         name: &std::ffi::OsStr,
         reply: ReplyEntry,
@@ -63,11 +64,12 @@ impl VirtualFS {
             }
 
             if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
-                self.flush_pending_size_for_ino(child_ino);
+                // Before the row (see `pending_size`).
+                let pending = self.pending_size(child_ino);
                 if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
                     // Visibility Check
                     if self.is_visible(&child_inode, req.uid(), req.gid()) {
-                        let attr = Self::file_attr(child_ino, &child_inode);
+                        let attr = Self::file_attr_with_pending(child_ino, &child_inode, pending);
                         reply.entry(&ttl_for(&child_inode), &attr, 0);
                         return;
                     }
@@ -78,11 +80,12 @@ impl VirtualFS {
         reply.error(ENOENT);
     }
 
-    pub fn getattr(&mut self, req: &Request, ino: u64, reply: ReplyAttr) {
-        self.flush_pending_size_for_ino(ino);
+    pub fn getattr(&self, req: &Caller, ino: u64, reply: ReplyAttr) {
+        // Before the row (see `pending_size`).
+        let pending = self.pending_size(ino);
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if self.is_visible(&inode, req.uid(), req.gid()) {
-                let attr = Self::file_attr(ino, &inode);
+                let attr = Self::file_attr_with_pending(ino, &inode, pending);
                 reply.attr(&ttl_for(&inode), &attr);
             } else {
                 reply.error(ENOENT);
@@ -92,7 +95,7 @@ impl VirtualFS {
         }
     }
 
-    pub fn access(&mut self, req: &Request, ino: u64, mask: i32, reply: fuser::ReplyEmpty) {
+    pub fn access(&self, req: &Caller, ino: u64, mask: i32, reply: fuser::ReplyEmpty) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             // First check visibility
             if !self.is_visible(&inode, req.uid(), req.gid()) {
@@ -136,7 +139,7 @@ impl VirtualFS {
     }
 
     /// Returns `true` when the content length actually changed.
-    pub fn truncate(&mut self, ino: u64, size: u64) -> Result<bool, i32> {
+    pub fn truncate(&self, ino: u64, size: u64) -> Result<bool, i32> {
         let inode_arc = self
             .metadata
             .get_inode(ino)
@@ -169,7 +172,7 @@ impl VirtualFS {
     // whole inode read before undid what another writer changed meanwhile
     // (PA-86).
 
-    pub fn chmod(&mut self, ino: u64, mode: u32) {
+    pub fn chmod(&self, ino: u64, mode: u32) {
         let update = InodeUpdate {
             mode: Some(mode & 0o7777), // Keep all 12 bits (rwx + special)
             ctime: Some(SystemTime::now()),
@@ -178,7 +181,7 @@ impl VirtualFS {
         let _ = self.metadata.update_inode(ino, &update);
     }
 
-    pub fn chown(&mut self, ino: u64, uid: Option<u32>, gid: Option<u32>) {
+    pub fn chown(&self, ino: u64, uid: Option<u32>, gid: Option<u32>) {
         let update = InodeUpdate {
             owner_uid: uid,
             owner_gid: gid,
@@ -188,7 +191,7 @@ impl VirtualFS {
         let _ = self.metadata.update_inode(ino, &update);
     }
 
-    pub fn utimens(&mut self, ino: u64, atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>) {
+    pub fn utimens(&self, ino: u64, atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>) {
         let now = SystemTime::now();
         let resolve = |time: TimeOrNow| match time {
             TimeOrNow::SpecificTime(t) => t,
@@ -204,8 +207,8 @@ impl VirtualFS {
     }
 
     pub fn setattr(
-        &mut self,
-        req: &Request,
+        &self,
+        req: &Caller,
         ino: u64,
         mode: Option<u32>,
         uid: Option<u32>,

@@ -1,8 +1,9 @@
 use crate::vfs::def::VirtualFS;
-use fuser::{ReplyStatfs, Request};
+use fuser::ReplyStatfs;
+use crate::vfs::def::Caller;
 
 impl VirtualFS {
-    pub fn statfs(&mut self, _req: &Request, _ino: u64, reply: ReplyStatfs) {
+    pub fn statfs(&self, _req: &Caller, _ino: u64, reply: ReplyStatfs) {
         let (total_blocks, free_blocks, avail_blocks, block_size) = self.metadata.statfs();
 
         reply.statfs(
