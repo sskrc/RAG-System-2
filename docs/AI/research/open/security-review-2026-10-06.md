@@ -8,9 +8,9 @@ main の 602f33cb を、セキュリティの観点だけに絞って読み直�
 critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで確かめた。
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
-修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
+修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 31 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 33 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,8 +21,8 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 17 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
+| medium | 18 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| low | 15 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
 
@@ -296,6 +296,17 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 
 元の候補: OUT-6
 
+### SR-88 ファイルの上書き (PUT files/:uuid) が、権限を確かめる前に本文を最大 1 GiB までメモリに読む
+
+- 攻撃者: 一般ユーザー。前提: 認証済みであること
+- 場所: `apps/backend-rs/src/api/mod.rs:424`、`apps/backend-rs/src/api/files.rs:1858`
+
+update_file_content は最後の引数 `body: axum::body::Bytes` で本文を受けるので、ハンドラの本体の check_writable より前に、ルートの上限 (BODY_LIMIT_FILE = 1 GiB) まで本文がメモリに集まる。書き込み権の無いファイルや実在しない uuid に対しても読み切るので、認証済みの利用者が並列に送ると、FUSE・SMB・WebDAV を抱えたバックエンドのメモリを使い切れる。SR-2 (WOPI の PutFile) と同じ形で、届くのは認証済みの利用者だけ。
+
+検証: 段 6 の修正の担当が見つけ、オーケストレータが update_file_content の引数とルートの上限を読んで確かめた。
+
+元の候補: (段 6 の修正の作業中に見つけた)
+
 ## low
 
 ### SR-57 写真アルバムの共有は書き込み権を求めず、読めるだけの写真を公開リンクにできる (ファイルの共有・公開ページとの不一致)
@@ -463,6 +474,17 @@ unified_photo_records は filters.query_terms の 1 件ごとに ranked_assets (
 検証: 段 3 の修正 (SR-75) の担当が tools.rs を読んで見つけ、オーケストレータが unified_photo_records の for ループと呼び出し元を読んで確かめた。
 
 元の候補: (段 3 の修正の作業中に見つけた)
+
+### SR-89 共同編集の client_id をクライアントが選ぶので、別の利用者が同じ id で接続すると相手の在席とカーソルを消せる
+
+- 攻撃者: 一般ユーザー。前提: 同じファイルの共同編集に入れること (そのファイルへの書き込み権)
+- 場所: `apps/backend-rs/src/api/editor_collab.rs:104`、`apps/backend-rs/src/api/editor_collab.rs:556`
+
+接続の client_id はクエリ文字列 (CollabStreamQuery) からそのまま取り、active_clients と awareness_updates の鍵に使う。サーバーは client_id と接続の uid を結び付けないので、別の利用者が相手と同じ client_id で接続して切ると、disconnect_client が相手の在席の数と awareness を消す。セッションが空に見えたり、空でないのに保存の扱いが変わったりする。
+
+検証: 段 6 の修正の担当が見つけ、オーケストレータが CollabStreamQuery と disconnect_client を読んで確かめた。
+
+元の候補: (段 6 の修正の作業中に見つけた)
 
 ## 反証したもの
 
