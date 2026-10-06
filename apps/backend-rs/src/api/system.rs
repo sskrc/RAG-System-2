@@ -92,18 +92,30 @@ pub async fn stream_summary_events(
     if let Err(response) = crate::api::ai::ensure_file_visible(&headers, &state, &uuid) {
         return response;
     }
+    let uid = crate::api::util::extract_uid(&headers);
     let rx = state.event_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(move |res| {
-        if let Ok(crate::common::event::FsEvent::SummaryUpdate { file_uuid, event }) = res {
-            if file_uuid == uuid {
-                return Event::default()
-                    .json_data(event)
-                    .ok()
-                    .map(Ok::<Event, Infallible>);
+    let file = uuid.clone();
+    let stream = BroadcastStream::new(rx)
+        .filter_map(move |res| match res {
+            Ok(crate::common::event::FsEvent::SummaryUpdate { file_uuid, event }) if file_uuid == file => {
+                Some(event)
             }
-        }
-        None
-    });
+            _ => None,
+        })
+        // Asked again for every event, as `stream_events` does: checked only
+        // on connect, a reader whose access was taken away kept receiving the
+        // summaries of what was written afterwards. The stream ends instead
+        // (security-review-2026-10-06.md SR-73).
+        .map_while(move |event| {
+            let visible = state
+                .metadata
+                .get_inode_by_uuid(&uuid)
+                .ok()
+                .flatten()
+                .is_some_and(|inode| crate::api::util::check_visible(&state, &inode, uid));
+            visible.then(|| Event::default().json_data(event).ok())
+        })
+        .filter_map(|event| event.map(Ok::<Event, Infallible>));
 
     Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
@@ -1139,6 +1151,49 @@ mod visibility_leak_tests {
         };
         let seen = serde_json::to_string(&fs_event_for_viewer(&state, 1000, &deleted).unwrap()).unwrap();
         assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");
+    }
+
+    /// SR-73: the summary stream asks for each event whether the reader can
+    /// still see the file, and ends once it cannot.
+    #[tokio::test]
+    async fn the_summary_stream_ends_when_the_file_is_taken_away() {
+        use crate::common::event::SummaryEvent;
+        let state = test_state();
+        seed(&state);
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "1002".parse().unwrap());
+        let response =
+            stream_summary_events(headers, axum::extract::Path("uuid-4".to_string()), State(state.clone()))
+                .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut body = response.into_body().into_data_stream();
+        let summary = |text: &str| FsEvent::SummaryUpdate {
+            file_uuid: "uuid-4".to_string(),
+            event: SummaryEvent::Completed { summary: text.to_string() },
+        };
+        async fn next(body: &mut axum::body::BodyDataStream) -> Option<Result<Bytes, axum::Error>> {
+            tokio::time::timeout(std::time::Duration::from_secs(5), body.next())
+                .await
+                .expect("the stream answered in time")
+        }
+
+        state.event_tx.send(summary("written while shared")).unwrap();
+        let frame = next(&mut body).await.expect("an event").unwrap();
+        assert!(String::from_utf8_lossy(&frame).contains("written while shared"));
+
+        let revoke = crate::common::metadata::InodeUpdate {
+            acl: Some(crate::common::inode::Acl::default()),
+            ..Default::default()
+        };
+        assert!(state.metadata.update_inode(4, &revoke).unwrap());
+        state.event_tx.send(summary("written after")).unwrap();
+        match next(&mut body).await {
+            None => {}
+            Some(frame) => panic!(
+                "the stream went on: {}",
+                String::from_utf8_lossy(&frame.unwrap())
+            ),
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 36 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 35 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 17 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
+| low | 16 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
 
@@ -444,17 +444,6 @@ severity の見直し: medium→low: 同じ情報 (共有ルートより上の�
 検証: get_public_share_metadata が PublicInodeMetadata に絞っていること、直後の 2 本が内部の応答をそのまま返すこと、build_summary_unit の payload.clone()、索引時の payload に owner_uid・acl_principals が入ること、フロントが公開の /ai/transcript を使っていること、Caddy に応答を加工する処理が無いことを確かめた。
 
 元の候補: RAG-2
-
-### SR-73 要約の SSE (files/:uuid/summary/events) は接続時に 1 回だけ可視性を見るので、権限を外された後も新しい本文の要約が届き続ける
-
-- 攻撃者: 一般ユーザー。前提: 権限を外される前から SSE を張り続けていること。Caddy・バックエンドに SSE の寿命の上限が無い (見つからなかった)。
-- 場所: `apps/backend-rs/src/api/system.rs:85`、`apps/backend-rs/src/api/system.rs:96`、`apps/backend-rs/src/workers/rag_index_worker/ingestion.rs:510`
-
-stream_summary_events は接続の最初に ensure_file_visible を 1 回呼ぶだけで、その後の filter_map は file_uuid の一致しか見ない。同じファイルの stream_events は fs_event_for_viewer で事件ごとに可視性を見直すが、要約の流れは見直さないので、権限を外された後も接続を保った利用者に、外された後に書かれた本文の completed イベント (各ユニットの要約をつないだもの、要約が無ければ本文の先頭 500 字、を 1000 字に切ったもの) や索引のエラーが届く。
-
-検証: ingestion.rs の completed イベントが trim_for_payload(final_summary, 1000) を運ぶこと、SSE に寿命の上限やセッションの再確認が無いことを確かめた。権限を外される前から接続を張り続けている必要があり、漏れるのは要約の先頭に限られるので low のまま。
-
-元の候補: RAG-3
 
 ### SR-74 埋め込みサーバ (127.0.0.1:6900) は認証が無く、Qdrant を含めて固定のループバックのポートの相手を確かめないので、ローカル利用者がポートを先に取ると全利用者の索引の本文・検索語・Qdrant の API キーを受け取れる
 
