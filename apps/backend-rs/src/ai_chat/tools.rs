@@ -1020,6 +1020,9 @@ pub(super) async fn dispatch_tool(
 #[derive(Debug, Clone)]
 struct PhotoMediaFilters {
     query_terms: Vec<String>,
+    /// Queries past `MAX_RAG_QUERIES` that were not searched
+    /// (security-review-2026-10-06.md SR-86).
+    dropped_queries: usize,
     query_match_all: bool,
     cameras: Vec<String>,
     camera_match_all: bool,
@@ -1036,8 +1039,13 @@ struct PhotoMediaFilters {
 
 impl PhotoMediaFilters {
     fn from_args(args: &Value) -> Self {
-        let (query_terms, inferred_query_match_all) =
+        let (mut query_terms, inferred_query_match_all) =
             boolean_text_list_from_keys(args, &["queries", "query", "q"]);
+        // Each term is its own run of the three retrievers, one after another
+        // on the single-slot embedding server, so the count is cut like
+        // search_rag's (security-review-2026-10-06.md SR-86).
+        let dropped_queries = query_terms.len().saturating_sub(MAX_RAG_QUERIES);
+        query_terms.truncate(MAX_RAG_QUERIES);
         let (cameras, inferred_camera_match_all) =
             boolean_text_list_from_keys(args, &["camera", "cameras", "camera_model"]);
         let (places, inferred_place_match_all) =
@@ -1046,6 +1054,7 @@ impl PhotoMediaFilters {
             boolean_text_list_from_keys(args, &["person", "people", "person_name", "person_names"]);
         Self {
             query_terms,
+            dropped_queries,
             query_match_all: explicit_match_mode(args, &["query_match"])
                 .or(inferred_query_match_all)
                 .unwrap_or(false),
@@ -1108,6 +1117,16 @@ impl PhotoMediaFilters {
 
     fn limit_i64(&self) -> i64 {
         self.limit as i64
+    }
+
+    /// The line telling the model which queries were left out, if any.
+    fn dropped_queries_note(&self) -> Option<String> {
+        (self.dropped_queries > 0).then(|| {
+            format!(
+                "注記: queries は 1 回に {MAX_RAG_QUERIES} 件までです。先頭の {MAX_RAG_QUERIES} 件だけを検索し、残りの {} 件は検索していません。",
+                self.dropped_queries
+            )
+        })
     }
 
     fn describe(&self) -> Option<String> {
@@ -1469,6 +1488,7 @@ fn empty_photo_search_result(
         lines.push(format!("未解決の人物名: {}", unresolved_people.join(", ")));
     }
     lines.push("件数: 0".to_string());
+    lines.extend(filters.dropped_queries_note());
     let mut result = ToolResult::ok("photo_search", call_id, step, lines.join("\n"));
     result.source_count = Some(0);
     result.raw = Some(json!({
@@ -1812,6 +1832,7 @@ pub(super) async fn photo_search_impl(
         + usize::from(!resolved_names.is_empty())
         + usize::from(!resolved.unresolved_terms.is_empty());
     lines.insert(insert_at, format!("件数: {}", visible_assets.len()));
+    lines.extend(filters.dropped_queries_note());
     result.content = lines.join("\n");
     result.source_count = Some(result.sources.len());
     result.raw = Some(json!({
@@ -2384,6 +2405,31 @@ mod tests {
         assert!(filters.people_match_all);
         assert_eq!(filters.query_terms, vec!["船の前", "ピースしている"]);
         assert!(filters.query_match_all);
+    }
+
+    /// security-review-2026-10-06.md SR-86: one photo_search runs at most
+    /// `MAX_RAG_QUERIES` searches (as search_rag does), and the result says
+    /// how many were left out.
+    #[test]
+    fn a_photo_search_runs_a_bounded_number_of_queries() {
+        let many = (0..50).map(|index| format!("query {index}")).collect::<Vec<_>>();
+        let filters = PhotoMediaFilters::from_args(&json!({"queries": many}));
+        assert_eq!(filters.query_terms.len(), MAX_RAG_QUERIES);
+        assert_eq!(filters.query_terms[0], "query 0");
+        assert_eq!(filters.dropped_queries, 50 - MAX_RAG_QUERIES);
+        let result = empty_photo_search_result("call-1", 1, &filters, Vec::new(), &[], 0);
+        assert!(
+            result.content.contains(&format!("残りの {} 件は検索していません", 50 - MAX_RAG_QUERIES)),
+            "{}",
+            result.content
+        );
+
+        // Duplicates are folded before the cut, so they do not use it up.
+        let repeated = PhotoMediaFilters::from_args(&json!({"queries": ["a", "a", "a", "b"]}));
+        assert_eq!(repeated.query_terms, vec!["a", "b"]);
+        assert_eq!(repeated.dropped_queries, 0);
+        let result = empty_photo_search_result("call-1", 1, &repeated, Vec::new(), &[], 0);
+        assert!(!result.content.contains("注記"), "{}", result.content);
     }
 
     #[test]

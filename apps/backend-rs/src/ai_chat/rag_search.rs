@@ -14,8 +14,9 @@ struct RagSearchResult {
 /// Queries one `search_rag` call runs (security-review-2026-10-06.md SR-75).
 /// Each one is its own run of embeddings, a Qdrant search of up to 600
 /// points per variant and a pass over the people list, one after another on
-/// the single-slot embedding server; the count had no bound.
-const MAX_RAG_QUERIES: usize = 8;
+/// the single-slot embedding server; the count had no bound. photo_search
+/// cuts its queries to the same number (SR-86).
+pub(super) const MAX_RAG_QUERIES: usize = 8;
 
 /// The call's queries, de-duplicated and cut to `MAX_RAG_QUERIES`, and how
 /// many were left out.

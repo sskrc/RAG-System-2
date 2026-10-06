@@ -236,7 +236,8 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             object_schema(
                 json!({
                     "query": {"type": "string", "description": "画像内容を探す自然言語。カメラ・人物・場所・日時は専用引数に分ける"},
-                    "queries": {"type": "array", "items": {"type": "string"}, "description": "複数の画像内容条件"},
+                    // rag_search.rs MAX_RAG_QUERIES (security-review-2026-10-06.md SR-86).
+                    "queries": {"type": "array", "items": {"type": "string"}, "maxItems": 8, "description": "複数の画像内容条件"},
                     "query_match": {"type": "string", "enum": ["any", "all"], "description": "queries内をOR(any)またはAND(all)で照合"},
                     "people": {"type": "array", "items": {"type": "string"}},
                     "people_match": {"type": "string", "enum": ["any", "all"]},

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 24 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 23 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 11 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 13 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
+| low | 12 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -349,17 +349,6 @@ spawn_place_geocode_backfill は起動 30 秒後から 30 分ごとに、利用�
 検証: places.rs の定数・backfill のループの条件・送信の引数、設定の表と FS_EXTERNAL_SERVICES の参照先 (バックエンドは保存するだけ) を確かめた。攻撃者が得をする筋ではなく、自前ホストの想定を越える第三者への位置の送信 (プライバシー) なので low のまま。
 
 元の候補: OUT-9
-
-### SR-86 チャットの photo_search の queries に件数の上限が無く、1 回の呼び出しで件数分の写真の検索 (画像・キャプション・OCR のベクトルと全文索引) が直列に走る
-
-- 攻撃者: 一般ユーザー・プロンプトインジェクション。前提: 写真の索引が有効
-- 場所: `apps/backend-rs/src/ai_chat/tools.rs:1637`、`apps/backend-rs/src/ai_chat/tools.rs:1722`
-
-unified_photo_records は filters.query_terms の 1 件ごとに ranked_assets (埋め込みの問い合わせと Qdrant・全文索引の検索・SQL の絞り込み) を直列に回し、件数を切らない。search_rag の queries は SR-75 で 8 件に切ったが、同じ形の photo_search には上限が無いので、モデルが大量の queries を渡すと、1 回のツールの呼び出しで件数分の埋め込みと検索が走り、埋め込みサーバー (1 スロット) を検索と索引の両方から塞ぐ。
-
-検証: 段 3 の修正 (SR-75) の担当が tools.rs を読んで見つけ、オーケストレータが unified_photo_records の for ループと呼び出し元を読んで確かめた。
-
-元の候補: (段 3 の修正の作業中に見つけた)
 
 ### SR-91 fs バックエンドの get_local_path は確かめたパスを返し、呼び手がそのパスで開き直すので、間の symlink の差し替えを防げない
 
