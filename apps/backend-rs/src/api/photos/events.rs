@@ -36,6 +36,7 @@ pub(crate) fn photo_event_stream(
         if !photo_event_relevant(&state, uid, &query, &event) {
             return None;
         }
+        let event = people_event_as_seen_by(&state, uid, event);
         Event::default()
             .json_data(redact_photo_event_for_client(event))
             .ok()
@@ -236,6 +237,23 @@ pub(crate) fn photo_event_relevant(
             asset_id: Some(asset_id),
             ..
         } if !photo_still_seen_by(state, uid, *asset_id) => false,
+        // A change no photo is behind (a person named, renamed or merged, a
+        // cluster assigned, a group changed) went to every subscriber with
+        // every id in it (security-review-2026-10-06.md SR-94). Only to an
+        // admin, and to who sees one of the people or clusters it names. A
+        // public share's listener sees only what is inside the share, which
+        // these ids say nothing about, so not to it.
+        PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids,
+            cluster_ids,
+            ..
+        } if !state.is_admin_uid(uid)
+            && (query.scope_root.is_some()
+                || seen_people_and_clusters(state, uid, person_ids, cluster_ids) == (Vec::new(), Vec::new())) =>
+        {
+            false
+        }
         PhotoEvent::PeopleChanged {
             person_ids,
             cluster_ids,
@@ -260,6 +278,60 @@ pub(crate) fn photo_event_relevant(
         PhotoEvent::SimilarityChanged { .. } => {
             !query.tab.as_deref().is_some_and(|tab| tab != "similar")
         }
+    }
+}
+
+/// The ids among `person_ids` and `cluster_ids` that `uid` sees: a cluster
+/// with a face on a photo it sees, a person with such a cluster, or a person
+/// with no cluster yet (the empty shell everyone who uses the people view
+/// sees, as `person_has_visible_assets` says).
+fn seen_people_and_clusters(
+    state: &crate::api::ApiState,
+    uid: u32,
+    person_ids: &[i64],
+    cluster_ids: &[i64],
+) -> (Vec<i64>, Vec<i64>) {
+    let clusters = if cluster_ids.is_empty() {
+        HashSet::new()
+    } else {
+        visible_cluster_ids(state, cluster_ids, uid)
+    };
+    let people = person_ids
+        .iter()
+        .copied()
+        .filter(|id| match state.photo_store.get_person(*id) {
+            Ok(Some(person)) => person_has_visible_assets(state, &person, uid),
+            _ => false,
+        })
+        .collect();
+    let clusters = cluster_ids.iter().copied().filter(|id| clusters.contains(id)).collect();
+    (people, clusters)
+}
+
+/// A people change no photo is behind, as `uid` hears it: with only the ids
+/// it sees (SR-94). An admin, and every other event, as it is.
+pub(crate) fn people_event_as_seen_by(
+    state: &crate::api::ApiState,
+    uid: u32,
+    event: PhotoEvent,
+) -> PhotoEvent {
+    match event {
+        PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids,
+            cluster_ids,
+            reason,
+        } if !state.is_admin_uid(uid) => {
+            let (person_ids, cluster_ids) =
+                seen_people_and_clusters(state, uid, &person_ids, &cluster_ids);
+            PhotoEvent::PeopleChanged {
+                asset_id: None,
+                person_ids,
+                cluster_ids,
+                reason,
+            }
+        }
+        other => other,
     }
 }
 
@@ -453,7 +525,9 @@ mod scope_tests {
             reason: "asset_deleted".into(),
         };
         assert!(!heard(20_002, &people(Some(5))));
-        assert!(heard(20_002, &people(None)), "a change to no photo in particular");
+        // A change to no photo that names no one: admins only (SR-94).
+        assert!(!heard(20_002, &people(None)), "a change that names no one");
+        assert!(heard(0, &people(None)));
         crate::api::test_support::seed_photo_asset(&state, 6, "kept.jpg", "image", None);
         let mut kept = (*state.metadata.get_inode(6).unwrap().unwrap()).clone();
         kept.owner_uid = 20_001;

@@ -3354,8 +3354,13 @@ pub async fn stream_public_photo_events(
         let relevant = match &event {
             PhotoEvent::AssetChanged { asset_id, .. }
             | PhotoEvent::AssetDeleted { asset_id, .. } => asset_ids.contains(asset_id),
-            PhotoEvent::PeopleChanged { asset_id, .. }
-            | PhotoEvent::SimilarityChanged { asset_id, .. } => {
+            // A people change no photo is behind names people and clusters
+            // of anyone's photos, nothing of the album's
+            // (security-review-2026-10-06.md SR-94).
+            PhotoEvent::PeopleChanged { asset_id, .. } => {
+                asset_id.is_some_and(|asset_id| asset_ids.contains(&asset_id))
+            }
+            PhotoEvent::SimilarityChanged { asset_id, .. } => {
                 asset_id.is_none_or(|asset_id| asset_ids.contains(&asset_id))
             }
             PhotoEvent::ScanCompleted { .. }

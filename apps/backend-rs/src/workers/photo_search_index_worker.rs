@@ -718,13 +718,17 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
                 }
                 // A person named, renamed or merged, a cluster assigned: the
                 // name is in the document of every photo of them (PA-125).
-                // Person groups name nobody, and come with no ids.
+                // A group's name is in no document; its events carry the
+                // members' ids only so that who sees them hears of it
+                // (security-review-2026-10-06.md SR-94).
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
                     person_ids,
                     cluster_ids,
-                    ..
-                } if !(person_ids.is_empty() && cluster_ids.is_empty()) => {
+                    reason,
+                } if !(person_ids.is_empty() && cluster_ids.is_empty())
+                    && !reason.starts_with("person_group_") =>
+                {
                     let _ = queue_tx.try_send(PhotoSearchIndexJob::TextIn {
                         scope: TextScope::People {
                             person_ids,

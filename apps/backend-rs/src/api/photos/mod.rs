@@ -675,6 +675,57 @@ mod tests {
         }
     }
 
+    /// SR-94: a people change no photo is behind reaches an admin, and who
+    /// sees one of the people or clusters it names, with only the ids they
+    /// see; one that names no one, and a public share's listener, hear
+    /// nothing.
+    #[test]
+    fn a_people_change_reaches_only_who_sees_the_people() {
+        use super::events::{people_event_as_seen_by, photo_event_relevant};
+        use super::PhotoEventsQuery;
+        use crate::common::event::PhotoEvent;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut in_a_share = everywhere.clone();
+        in_a_share.scope_root = Some("/".to_string());
+        let changed = |person_ids: Vec<i64>, cluster_ids: Vec<i64>| PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids,
+            cluster_ids,
+            reason: "person_updated".to_string(),
+        };
+        let heard = |uid: u32, event: &PhotoEvent| photo_event_relevant(&state, uid, &everywhere, event);
+
+        // 田中花子 is only on 2000's private photo.
+        let hanako = changed(vec![fx.hanako], vec![fx.theirs]);
+        assert!(!heard(1000, &hanako));
+        assert!(heard(2000, &hanako));
+        assert!(heard(0, &hanako), "an admin");
+        let taro = changed(vec![fx.taro], vec![fx.mine]);
+        assert!(heard(1000, &taro));
+        assert!(!photo_event_relevant(&state, 1000, &in_a_share, &taro), "a share's listener");
+        // A person with no cluster yet is the shell everyone sees.
+        let shell = state.photo_store.create_person("名前だけ".into(), Vec::new(), Vec::new()).unwrap().id;
+        assert!(heard(1000, &changed(vec![shell], Vec::new())));
+        assert!(!heard(1000, &changed(Vec::new(), Vec::new())), "names no one");
+        assert!(heard(0, &changed(Vec::new(), Vec::new())));
+
+        // A merge of someone 1000 sees with someone it does not: 1000 hears
+        // of its own side only.
+        let merged = changed(vec![fx.taro, fx.hanako], vec![fx.mine, fx.theirs]);
+        match people_event_as_seen_by(&state, 1000, merged.clone()) {
+            PhotoEvent::PeopleChanged { person_ids, cluster_ids, .. } => {
+                assert_eq!((person_ids, cluster_ids), (vec![fx.taro], vec![fx.mine]));
+            }
+            other => panic!("{other:?}"),
+        }
+        match people_event_as_seen_by(&state, 0, merged) {
+            PhotoEvent::PeopleChanged { person_ids, .. } => assert_eq!(person_ids.len(), 2),
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn as_uid(uid: u32) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert("X-User-ID", HeaderValue::from_str(&uid.to_string()).unwrap());

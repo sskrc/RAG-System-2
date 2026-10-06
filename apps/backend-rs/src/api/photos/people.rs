@@ -236,16 +236,20 @@ pub async fn delete_person_group(
     // Same rule as patch_person_group: the caller must be able to see the
     // people in the group, otherwise the group does not exist for them.
     let uid = extract_uid(&headers);
-    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
-        return response;
-    }
+    let group = match require_person_group_visible(&state, group_id, uid) {
+        Ok(group) => group,
+        Err(response) => return response,
+    };
     match state.photo_store.delete_person_group(group_id) {
         Ok(true) => {
             emit_photo_event(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    person_ids: Vec::new(),
+                    // Who sees one of its members hears of it, as of the
+                    // group's other changes; an event naming no one goes to
+                    // admins only (security-review-2026-10-06.md SR-94).
+                    person_ids: group.members,
                     cluster_ids: Vec::new(),
                     reason: "person_group_deleted".to_string(),
                 },
