@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 15 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 14 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 9 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、写真の一覧が見えない写真も数える、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 6 | 人物の一覧の見せすぎ、run_code の作業ディレクトリ、埋め込みサーバーに認証が無い |
+| low | 5 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
 
 ## まず読むもの
 
@@ -205,17 +205,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 元の候補: INFRA-10
 
 ## low
-
-### SR-63 人物と顔クラスタの一覧が、見える人物でも全利用者分の写真数・顔の数・隠れたクラスタの id と key・代表写真の id をそのまま返し、自分の写真を上げれば他人が付けた名前と枚数を引ける
-
-- 攻撃者: 一般ユーザー。前提: 顔検出が有効。人物が複数の利用者の写真にまたがる (共有の人物は PA-22 で意図どおりとされている)
-- 場所: `apps/backend-rs/src/api/photos/people.rs:16`、`apps/backend-rs/src/api/photos/visibility.rs:113`、`apps/backend-rs/src/api/photos/faces.rs:20`、`apps/backend-rs/src/stores/photo_store/people.rs:1021`、`apps/backend-rs/src/stores/photo_store/mod.rs:279`
-
-visible_people と list_face_clusters は人物・クラスタを残すか落とすかだけを決め、残した PhotoPerson / PhotoFaceCluster の asset_count・face_count・cluster_ids・cluster_keys・representative_face_id/asset_id・person_name は load_person などが全利用者の写真から数えた値のまま返す。自動クラスタ (PHOTO-4 と同じ入口) で他人の人物が見えるようになれば、他人が付けた名前・別名と、他人の非公開の写真にその人が何枚写るか、隠れたクラスタの id が分かる。写真そのものは取れない。
-
-検証: load_person の COUNT が可視性を見ないこと、visible_people / list_face_clusters が値を直さないこと、patch/merge の応答も同じ構造体であることを確かめた。PA-22 は共有の人物を見せること自体を意図どおりとしたが、件数・隠れたクラスタの扱いの記録は無い。
-
-元の候補: PHOTO-5
 
 ### SR-70 run_code の作業ディレクトリが共有の /tmp に 0755 の親と 0777 の作業ディレクトリで作られ、ローカルの利用者が入力 (他人のファイルの写し) を読み、実行前のコードや成果物を差し替えられる
 

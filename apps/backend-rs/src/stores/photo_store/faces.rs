@@ -865,6 +865,26 @@ enum FaceOwner {
     Person,
 }
 
+/// A person's or cluster's faces as one user sees them: on the photos the
+/// user can see, inside a scope (a public share's).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SeenFaces {
+    pub assets: i64,
+    pub faces: i64,
+    /// The stored representative when its photo is among those, else the
+    /// first face that is.
+    pub representative_face_id: Option<i64>,
+    pub representative_asset_id: Option<i64>,
+}
+
+/// [`SeenFaces`] for each id SQL could count, and the faces on another
+/// backend's photos, `(id, face id, photo)`, for the caller to judge and add.
+#[derive(Debug, Default)]
+pub struct SeenFaceCounts {
+    pub counts: HashMap<i64, SeenFaces>,
+    pub foreign: Vec<(i64, i64, PhotoAsset)>,
+}
+
 /// The most clusters [`PhotoStore::list_face_clusters`] returns at once.
 pub const FACE_CLUSTERS_PAGE_MAX: i64 = 500;
 
@@ -951,6 +971,134 @@ impl PhotoStore {
         visibility: AssetVisibilityFilter,
     ) -> Result<VisibleIds, Box<dyn std::error::Error + Send + Sync>> {
         self.ids_with_visible_assets(FaceOwner::Person, person_ids, index_uid, visibility)
+    }
+
+    /// Each cluster's faces and photos counted over what the user sees
+    /// within `scope`. The lists returned the counts, the representative
+    /// and the hidden ids from every user's photos as they were
+    /// (security-review-2026-10-06.md SR-63).
+    pub fn seen_cluster_faces(
+        &self,
+        cluster_ids: &[i64],
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
+    ) -> Result<SeenFaceCounts, Box<dyn std::error::Error + Send + Sync>> {
+        self.seen_faces(FaceOwner::Cluster, cluster_ids, index_uid, visibility, scope)
+    }
+
+    /// [`Self::seen_cluster_faces`] for people, through their clusters (a
+    /// photo with two of a person's clusters counts once).
+    pub fn seen_person_faces(
+        &self,
+        person_ids: &[i64],
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
+    ) -> Result<SeenFaceCounts, Box<dyn std::error::Error + Send + Sync>> {
+        self.seen_faces(FaceOwner::Person, person_ids, index_uid, visibility, scope)
+    }
+
+    fn seen_faces(
+        &self,
+        owner: FaceOwner,
+        ids: &[i64],
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
+    ) -> Result<SeenFaceCounts, Box<dyn std::error::Error + Send + Sync>> {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        let (id_expr, join) = match owner {
+            FaceOwner::Cluster => (
+                "COALESCE(f.manual_cluster_id, f.cluster_id)",
+                "JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)",
+            ),
+            FaceOwner::Person => (
+                "pc.person_id",
+                "JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                 JOIN photo_face_clusters c ON c.id = pc.cluster_id",
+            ),
+        };
+        let conn = self.reader();
+        let mut seen = SeenFaceCounts::default();
+        for chunk in ids.chunks(VISIBLE_IDS_CHUNK) {
+            let from_where = |columns: &str, assets: &str| {
+                let mut sql = format!(
+                    "SELECT {columns}
+                     FROM photo_asset_faces f
+                     {join}
+                     WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND {id_expr} IN ("
+                );
+                append_placeholders(&mut sql, chunk.len());
+                sql.push_str(&format!(") AND f.asset_id IN (SELECT id FROM photo_asset_view WHERE {assets}"));
+                let mut params: Vec<Box<dyn ToSql>> =
+                    chunk.iter().map(|id| Box::new(*id) as Box<dyn ToSql>).collect();
+                if let Some(uid) = index_uid {
+                    append_user_index_filter(&mut sql, &mut params, uid, "");
+                }
+                (sql, params)
+            };
+
+            let (mut sql, mut params) = from_where(
+                &format!(
+                    "{id_expr} AS owner_id, COUNT(DISTINCT f.asset_id) AS assets, COUNT(*) AS faces,
+                     COALESCE(MIN(CASE WHEN f.id = c.representative_face_id THEN f.id END), MIN(f.id)) AS face_id"
+                ),
+                "1 = 1",
+            );
+            append_asset_visibility_filter(&mut sql, &mut params, visibility);
+            append_catalog_scope(&mut sql, &mut params, scope);
+            sql.push_str(&format!(") GROUP BY {id_expr}"));
+            let sql = format!(
+                "SELECT g.owner_id, g.assets, g.faces, g.face_id,
+                        (SELECT asset_id FROM photo_asset_faces WHERE id = g.face_id)
+                 FROM ({sql}) g"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            for row in stmt.query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    SeenFaces {
+                        assets: row.get(1)?,
+                        faces: row.get(2)?,
+                        representative_face_id: row.get(3)?,
+                        representative_asset_id: row.get(4)?,
+                    },
+                ))
+            })? {
+                let (id, faces) = row?;
+                seen.counts.insert(id, faces);
+            }
+
+            if visibility.unrestricted {
+                continue;
+            }
+            let columns = format!("{id_expr}, f.id, f.asset_id");
+            let (mut sql, mut params) = from_where(
+                &columns,
+                "NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
+            );
+            append_catalog_scope(&mut sql, &mut params, scope);
+            sql.push(')');
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt
+                .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(stmt);
+            for (id, face_id, asset_id) in rows {
+                if let Some(asset) = conn
+                    .query_row(&asset_select_sql("WHERE id = ?1"), params![asset_id], map_asset)
+                    .optional()?
+                {
+                    seen.foreign.push((id, face_id, asset));
+                }
+            }
+        }
+        Ok(seen)
     }
 
     /// The ids in `cluster_ids` with a face on a photo the user may not

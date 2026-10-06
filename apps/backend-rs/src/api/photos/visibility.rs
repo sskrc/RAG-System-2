@@ -100,7 +100,8 @@ pub(crate) fn person_has_visible_assets(state: &crate::api::ApiState, person: &P
 }
 
 /// `people` without those `uid` cannot see ([`person_has_visible_assets`]
-/// for the whole list in one query).
+/// for the whole list in one query), each the way `uid` sees it
+/// ([`people_as_seen_by`]).
 pub(crate) fn visible_people(
     state: &crate::api::ApiState,
     people: Vec<PhotoPerson>,
@@ -112,10 +113,138 @@ pub(crate) fn visible_people(
         .map(|person| person.id)
         .collect::<Vec<_>>();
     let visible = visible_person_ids(state, &with_clusters, uid);
-    people
+    let people = people
         .into_iter()
         .filter(|person| person.cluster_ids.is_empty() || visible.contains(&person.id))
+        .collect();
+    people_as_seen_by(state, people, uid)
+}
+
+/// Each person as `uid` sees them: only the clusters it can see (and their
+/// keys), the primary one among them, and the photo and face counts and the
+/// representative over the photos it can see. A shared person showed every
+/// user's counts, the hidden clusters' ids and keys and a representative
+/// from a photo the viewer could not open; uploading one photo of someone
+/// told how often they appear in other users' private photos
+/// (security-review-2026-10-06.md SR-63). An admin sees them as stored.
+pub(crate) fn people_as_seen_by(
+    state: &crate::api::ApiState,
+    people: Vec<PhotoPerson>,
+    uid: u32,
+) -> Vec<PhotoPerson> {
+    if state.is_admin_uid(uid) || people.is_empty() {
+        return people;
+    }
+    let all_clusters = people
+        .iter()
+        .flat_map(|person| person.cluster_ids.iter().copied())
+        .collect::<Vec<_>>();
+    let visible_clusters = visible_cluster_ids(state, &all_clusters, uid);
+    let ids = people.iter().map(|person| person.id).collect::<Vec<_>>();
+    let seen = seen_faces(
+        state.photo_store.seen_person_faces(
+            &ids,
+            Some(uid),
+            asset_visibility_filter(state, uid),
+            &CatalogScope::Everything,
+        ),
+        |asset| asset_visible(state, asset, uid),
+    );
+    people
+        .into_iter()
+        .map(|mut person| {
+            let (cluster_ids, cluster_keys): (Vec<i64>, Vec<String>) = person
+                .cluster_ids
+                .iter()
+                .copied()
+                .zip(person.cluster_keys.iter().cloned())
+                .filter(|(id, _)| visible_clusters.contains(id))
+                .unzip();
+            person.primary_cluster_id = person
+                .primary_cluster_id
+                .filter(|id| visible_clusters.contains(id))
+                .or(cluster_ids.first().copied());
+            person.cluster_ids = cluster_ids;
+            person.cluster_keys = cluster_keys;
+            let faces = seen.get(&person.id).cloned().unwrap_or_default();
+            person.asset_count = faces.assets;
+            person.face_count = faces.faces;
+            person.representative_face_id = faces.representative_face_id;
+            person
+        })
         .collect()
+}
+
+/// [`people_as_seen_by`] for one person.
+pub(crate) fn person_as_seen_by(state: &crate::api::ApiState, person: PhotoPerson, uid: u32) -> PhotoPerson {
+    people_as_seen_by(state, vec![person], uid)
+        .pop()
+        .expect("one person in, one out")
+}
+
+/// Each cluster's counts and representative over the photos `uid` sees
+/// within `scope` (SR-63). `allows` judges a photo on another backend
+/// (the share's own rule for a share).
+pub(crate) fn clusters_as_seen_by(
+    state: &crate::api::ApiState,
+    clusters: Vec<crate::stores::photo_store::PhotoFaceCluster>,
+    uid: u32,
+    scope: &CatalogScope,
+    allows: impl Fn(&PhotoAsset) -> bool,
+) -> Vec<crate::stores::photo_store::PhotoFaceCluster> {
+    let scoped = !matches!(scope, CatalogScope::Everything);
+    if clusters.is_empty() || (!scoped && state.is_admin_uid(uid)) {
+        return clusters;
+    }
+    let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
+    let seen = seen_faces(
+        state.photo_store.seen_cluster_faces(
+            &ids,
+            Some(uid),
+            asset_visibility_filter(state, uid),
+            scope,
+        ),
+        allows,
+    );
+    clusters
+        .into_iter()
+        .map(|mut cluster| {
+            let faces = seen.get(&cluster.id).cloned().unwrap_or_default();
+            cluster.asset_count = faces.assets;
+            cluster.face_count = faces.faces;
+            cluster.representative_face_id = faces.representative_face_id;
+            cluster.representative_asset_id = faces.representative_asset_id;
+            cluster
+        })
+        .collect()
+}
+
+/// The counts SQL made, with the faces on another backend's photos that
+/// `allows` lets in added. A failed query counts nothing.
+fn seen_faces(
+    found: Result<crate::stores::photo_store::SeenFaceCounts, Box<dyn std::error::Error + Send + Sync>>,
+    allows: impl Fn(&PhotoAsset) -> bool,
+) -> HashMap<i64, crate::stores::photo_store::SeenFaces> {
+    let Ok(found) = found else {
+        return HashMap::new();
+    };
+    let mut counts = found.counts;
+    let mut foreign_assets: HashMap<i64, HashSet<i64>> = HashMap::new();
+    for (id, face_id, asset) in found.foreign {
+        if !allows(&asset) {
+            continue;
+        }
+        let entry = counts.entry(id).or_default();
+        entry.faces += 1;
+        if foreign_assets.entry(id).or_default().insert(asset.id) {
+            entry.assets += 1;
+        }
+        if entry.representative_face_id.is_none() {
+            entry.representative_face_id = Some(face_id);
+            entry.representative_asset_id = Some(asset.id);
+        }
+    }
+    counts
 }
 
 pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64], uid: u32) -> bool {

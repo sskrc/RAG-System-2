@@ -3078,12 +3078,26 @@ pub async fn list_public_photo_face_clusters(
         page_size,
         |offset, limit| state.photo_store.list_face_clusters(limit, offset),
         |clusters: Vec<PhotoFaceCluster>| {
-            clusters
-                .into_iter()
-                .map(|cluster| {
-                    cluster_visible_for_share(&state, &root, cluster.id, share.created_by)
-                        .then_some(cluster)
-                })
+            let keep = clusters
+                .iter()
+                .map(|cluster| cluster_visible_for_share(&state, &root, cluster.id, share.created_by))
+                .collect::<Vec<_>>();
+            // Counted over the share, not the creator's whole library and
+            // everyone else's (security-review-2026-10-06.md SR-63).
+            let mut shown = crate::api::photos::clusters_as_seen_by(
+                &state,
+                clusters
+                    .into_iter()
+                    .zip(keep.iter())
+                    .filter_map(|(cluster, kept)| kept.then_some(cluster))
+                    .collect(),
+                share.created_by,
+                &root.as_catalog_scope(),
+                |asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by),
+            )
+            .into_iter();
+            keep.into_iter()
+                .map(|kept| if kept { shown.next() } else { None })
                 .collect()
         },
     )

@@ -572,6 +572,7 @@ mod tests {
         NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+    use crate::stores::photo_store::CatalogScope;
     use std::collections::HashMap;
 
     /// PA-55 / PA-18: a name typed into the search box, or given to the AI,
@@ -854,6 +855,80 @@ mod tests {
         assert!(taro.cluster_ids.contains(&seen) && !taro.cluster_ids.contains(&unseen), "{:?}", taro.cluster_ids);
         let left = state.photo_store.get_person(both).unwrap().expect("the source keeps what it did not move");
         assert_eq!(left.cluster_ids, vec![unseen]);
+    }
+
+    /// security-review-2026-10-06.md SR-63: a person or cluster on photos
+    /// of two users is counted, keyed and represented, for each, over the
+    /// photos that user sees; a share's list, over the share.
+    #[tokio::test]
+    async fn a_shared_person_is_counted_over_the_photos_the_viewer_sees() {
+        use axum::extract::{Query, State};
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let listed = |uid: u32| {
+            let state = state.clone();
+            async move {
+                let response = axum::response::IntoResponse::into_response(
+                    super::list_people(as_uid(uid), State(state)).await,
+                );
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
+            }
+        };
+        let mixed_for = |people: &[serde_json::Value]| {
+            people.iter().find(|person| person["id"] == fx.mixed).cloned().unwrap()
+        };
+        let face_on = |asset_id: i64, cluster: i64| {
+            state
+                .photo_store
+                .list_asset_faces(asset_id)
+                .unwrap()
+                .into_iter()
+                .find(|face| face.cluster_id == Some(cluster))
+                .unwrap()
+                .id
+        };
+
+        let mixed = mixed_for(&listed(1000).await);
+        assert_eq!(mixed["cluster_ids"], serde_json::json!([fx.mixed_mine]), "{mixed}");
+        assert_eq!(mixed["cluster_keys"], serde_json::json!(["face_mixed_mine"]));
+        assert_eq!((mixed["asset_count"].as_i64(), mixed["face_count"].as_i64()), (Some(1), Some(1)));
+        assert_eq!(mixed["primary_cluster_id"], fx.mixed_mine);
+        assert_eq!(mixed["representative_face_id"], face_on(10, fx.mixed_mine));
+        let mixed = mixed_for(&listed(2000).await);
+        assert_eq!(mixed["cluster_ids"], serde_json::json!([fx.mixed_theirs]), "{mixed}");
+        assert_eq!(mixed["asset_count"], 1);
+
+        // A cluster of both photos, whose stored representative is on 2000's.
+        let both = state.photo_store.seed_face_for_tests(10, "face_both");
+        state.photo_store.seed_face_for_tests(11, "face_both");
+        let theirs_face = face_on(11, both);
+        state.photo_store.seed_cluster_representative_for_tests(both, theirs_face, 11);
+        let page = axum::response::IntoResponse::into_response(
+            super::list_face_clusters(
+                as_uid(1000),
+                State(state.clone()),
+                Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+            )
+            .await,
+        );
+        let body = axum::body::to_bytes(page.into_body(), usize::MAX).await.unwrap();
+        let page = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+        let cluster = page["clusters"].as_array().unwrap().iter().find(|c| c["id"] == both).cloned().unwrap();
+        assert_eq!((cluster["face_count"].as_i64(), cluster["asset_count"].as_i64()), (Some(1), Some(1)), "{cluster}");
+        assert_eq!(cluster["representative_face_id"], face_on(10, both));
+        assert_eq!(cluster["representative_asset_id"], 10);
+
+        // Within a share of a folder 10 is not in, nothing of it counts.
+        let raw = state.photo_store.get_face_cluster(both).unwrap().unwrap();
+        let shared = super::clusters_as_seen_by(
+            &state,
+            vec![raw],
+            2000,
+            &CatalogScope::Directory("/elsewhere".to_string()),
+            |_| true,
+        );
+        assert_eq!((shared[0].face_count, shared[0].representative_face_id), (0, None));
     }
 
     /// PA-57: the status of a group of 2000's photos stays as it was.

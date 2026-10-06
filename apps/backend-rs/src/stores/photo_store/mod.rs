@@ -30,7 +30,7 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
-pub use faces::{ScopedFace, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
+pub use faces::{ScopedFace, SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
@@ -413,6 +413,16 @@ impl PhotoStore {
         )
         .unwrap();
         cluster_id
+    }
+
+    /// Sets a cluster's stored representative, for tests above the store.
+    pub(crate) fn seed_cluster_representative_for_tests(&self, cluster_id: i64, face_id: i64, asset_id: i64) {
+        self.writer()
+            .execute(
+                "UPDATE photo_face_clusters SET representative_face_id = ?1, representative_asset_id = ?2 WHERE id = ?3",
+                params![face_id, asset_id, cluster_id],
+            )
+            .unwrap();
     }
 
     /// A pending similarity group of `asset_ids` (by ino), for tests above

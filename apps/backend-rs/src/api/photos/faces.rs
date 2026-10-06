@@ -24,9 +24,21 @@ pub async fn list_face_clusters(
         |clusters| {
             let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
             let visible = visible_cluster_ids(&state, &ids, uid);
-            clusters
-                .into_iter()
-                .map(|cluster| visible.contains(&cluster.id).then_some(cluster))
+            let keep = clusters
+                .iter()
+                .map(|cluster| visible.contains(&cluster.id))
+                .collect::<Vec<_>>();
+            // Counted over what the caller sees (SR-63).
+            let mut shown = clusters_as_seen_by(
+                &state,
+                clusters.into_iter().filter(|cluster| visible.contains(&cluster.id)).collect(),
+                uid,
+                &CatalogScope::Everything,
+                |asset| asset_visible(&state, asset, uid),
+            )
+            .into_iter();
+            keep.into_iter()
+                .map(|kept| if kept { shown.next() } else { None })
                 .collect()
         },
     );
@@ -126,7 +138,7 @@ pub async fn assign_cluster_to_person(
                     reason: "cluster_assigned".to_string(),
                 },
             );
-            (StatusCode::OK, Json(person)).into_response()
+            (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
@@ -259,7 +271,7 @@ pub async fn merge_face_clusters(
                     reason: "clusters_merged".to_string(),
                 },
             );
-            (StatusCode::OK, Json(cluster)).into_response()
+            (StatusCode::OK, Json(cluster_as_seen_by(&state, cluster, uid))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Face cluster not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
@@ -297,7 +309,7 @@ pub async fn split_faces(
                     reason: "faces_split".to_string(),
                 },
             );
-            (StatusCode::OK, Json(cluster)).into_response()
+            (StatusCode::OK, Json(cluster_as_seen_by(&state, cluster, uid))).into_response()
         }
         Ok(None) => (StatusCode::BAD_REQUEST, "No faces selected").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
@@ -392,4 +404,17 @@ pub async fn patch_similarity_group(
         Ok(None) => (StatusCode::NOT_FOUND, "Similarity group not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
+}
+
+/// A cluster a change answered with, counted over what `uid` sees (SR-63).
+fn cluster_as_seen_by(
+    state: &crate::api::ApiState,
+    cluster: crate::stores::photo_store::PhotoFaceCluster,
+    uid: u32,
+) -> crate::stores::photo_store::PhotoFaceCluster {
+    clusters_as_seen_by(state, vec![cluster], uid, &CatalogScope::Everything, |asset| {
+        asset_visible(state, asset, uid)
+    })
+    .pop()
+    .expect("one cluster in, one out")
 }

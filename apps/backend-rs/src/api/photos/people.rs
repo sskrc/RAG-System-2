@@ -296,7 +296,7 @@ pub async fn create_person(
                     reason: "person_created".to_string(),
                 },
             );
-            (StatusCode::CREATED, Json(person)).into_response()
+            (StatusCode::CREATED, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
@@ -363,7 +363,7 @@ pub async fn patch_person(
                     reason: "person_updated".to_string(),
                 },
             );
-            (StatusCode::OK, Json(person)).into_response()
+            (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
@@ -415,7 +415,7 @@ pub async fn merge_person(
                     reason: "people_merged".to_string(),
                 },
             );
-            (StatusCode::OK, Json(person)).into_response()
+            (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
