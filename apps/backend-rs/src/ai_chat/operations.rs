@@ -819,9 +819,9 @@ pub(super) async fn execute_yt_dlp_operation(
     let (dest_dir, output_filename_override, save_path) =
         resolve_ytdlp_destination(state, uid, parent_path, output_path, overwrite).await?;
     for target in targets {
-        if is_http_url_like(&target) {
-            validate_public_http_url(&target).await?;
-        }
+        // The form yt-dlp gets is the form that was checked
+        // (security-review-2026-10-06.md SR-23).
+        let target = checked_ytdlp_target(&target).await?;
         let mut ytdlp_args = vec![
             "--no-playlist".to_string(),
             "--no-progress".to_string(),

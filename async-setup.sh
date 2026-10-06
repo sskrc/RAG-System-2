@@ -334,7 +334,7 @@ AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
 AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
 AI_VECTOR_SIZE|cb|1024|埋め込みベクトルの次元数
-AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか
+AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cba|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
 AI_CHAT_TRACE_LOG_PATH|cba|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
 AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか

@@ -1914,29 +1914,21 @@ pub(super) const YTDLP_DISABLED: &str = "yt-dlp tools are disabled";
 const YTDLP_REQUEST_WARNING: &str =
     "外部サイトへ要求を送ります。URL や検索語に、読んだファイルの内容が入っていないか確かめてください。";
 
-/// The shape a value must have before it goes on a card. Only the shape:
-/// resolving the host here would already send the name, and whatever the
-/// model put in it, to a DNS server before the click
-/// (security-review-2026-10-06.md SR-4). The host is resolved when the card
-/// runs (`yt_dlp_fetch_info`, `execute_yt_dlp_operation`).
-fn check_ytdlp_source_shape(source: &str) -> Result<(), String> {
-    if source.trim().is_empty() {
-        return Err("url or query is required".to_string());
+/// The target of a card that runs now: its shape again (`ytdlp_target`),
+/// and a URL's host resolved and refused when it is private. A card is made
+/// with `ytdlp_target` alone, in the form yt-dlp will get: resolving the host
+/// then would already send the name, and whatever the model put in it, to a
+/// DNS server before the click (security-review-2026-10-06.md SR-4).
+pub(super) async fn checked_ytdlp_target(source: &str) -> Result<String, String> {
+    let target = ytdlp_target(source)?;
+    if is_http_url_like(&target) {
+        validate_public_http_url(&target).await?;
     }
-    if is_http_url_like(source) {
-        check_public_http_url_shape(source)?;
-    } else if source.starts_with('-') {
-        // Never let a value be interpreted as a yt-dlp option flag.
-        return Err("invalid source".to_string());
-    }
-    Ok(())
+    Ok(target)
 }
 
 async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
-    check_ytdlp_source_shape(source)?;
-    if is_http_url_like(source) {
-        validate_public_http_url(source).await?;
-    }
+    let source = checked_ytdlp_target(source).await?;
     let output = run_ytdlp_command(&[
         "--dump-single-json",
         "--no-playlist",
@@ -1944,7 +1936,7 @@ async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
         "--skip-download",
         // End-of-options: everything after is treated as a positional URL/term.
         "--",
-        source,
+        source.as_str(),
     ])
     .await?;
     if !output.status.success() {
@@ -1987,13 +1979,13 @@ pub(super) fn yt_dlp_info_pending(
     if url.is_empty() {
         return Err("url is required".to_string());
     }
-    check_ytdlp_source_shape(url)?;
+    let url = ytdlp_target(url)?;
     let summary = format!("yt-dlp で次の URL の情報を取得します: {url}");
     let pending = pending_operation(
         "yt_dlp_info",
         json!({"url": url}),
-        url.to_string(),
-        url.to_string(),
+        url.clone(),
+        url.clone(),
         summary.clone(),
         YTDLP_REQUEST_WARNING,
     );
@@ -2083,7 +2075,9 @@ fn yt_dlp_download_pending(
         ));
     }
     let (source, label, pending_url, pending_query) = if let Some(url) = urls.first() {
-        (url.clone(), url.clone(), url.clone(), String::new())
+        // The card holds the URL in the form yt-dlp will get.
+        let url = ytdlp_target(url)?;
+        (url.clone(), url.clone(), url, String::new())
     } else if let Some(query) = queries.first() {
         let source = build_ytdlp_search_source(search_source, query, limit)?;
         (source, query.clone(), String::new(), query.clone())
@@ -2095,7 +2089,7 @@ fn yt_dlp_download_pending(
     // No look-up of the title before the card any more: it was a request to
     // the same site, sent without the click (security-review-2026-10-06.md
     // SR-4). The card names the URL or the search instead.
-    check_ytdlp_source_shape(&source)?;
+    let source = ytdlp_target(&source)?;
     let pending_search_source = if pending_url.is_empty() {
         search_source
     } else {
@@ -2164,8 +2158,7 @@ pub(super) fn yt_dlp_search_pending(
     search_source: Option<&str>,
     limit: usize,
 ) -> Result<ToolResult, String> {
-    let search = build_ytdlp_search_source(search_source, query, limit)?;
-    check_ytdlp_source_shape(&search)?;
+    let search = ytdlp_target(&build_ytdlp_search_source(search_source, query, limit)?)?;
     let summary = format!("yt-dlp で検索します: {search}");
     let pending = pending_operation(
         "yt_dlp_search",
@@ -2189,11 +2182,8 @@ pub(super) async fn execute_yt_dlp_search_operation(operation: &Value) -> Result
     let query = field_str(args, "query").unwrap_or("");
     let search_source = field_str(args, "search_source");
     let limit = as_usize(args.get("limit"), 5).clamp(1, 20);
-    let search = build_ytdlp_search_source(search_source, query, limit)?;
-    check_ytdlp_source_shape(&search)?;
-    if is_http_url_like(&search) {
-        validate_public_http_url(&search).await?;
-    }
+    let search =
+        checked_ytdlp_target(&build_ytdlp_search_source(search_source, query, limit)?).await?;
     let playlist_end = limit.to_string();
     let output = run_ytdlp_command(&[
         "--dump-single-json",
@@ -2500,11 +2490,20 @@ mod yt_dlp_card_tests {
             "http://10.0.0.5/x",
             "https://example.com:6333/x",
             "-o/tmp/x",
+            // Any spelling (security-review-2026-10-06.md SR-23).
+            "HTTP://127.0.0.1:6333/collections",
+            "//127.0.0.1:6333/collections",
+            "127.0.0.1:6333/collections",
         ] {
-            let result =
-                dispatch_tool(&state, 1000, &call("yt_dlp_info", json!({"url": url})), 1, "/", None, None)
-                    .await;
-            assert!(result.is_err(), "{url}");
+            for (name, arguments) in [
+                ("yt_dlp_info", json!({"url": url})),
+                ("yt_dlp_download", json!({"url": url})),
+                ("yt_dlp_search", json!({"search_source": url})),
+            ] {
+                let result =
+                    dispatch_tool(&state, 1000, &call(name, arguments), 1, "/", None, None).await;
+                assert!(result.is_err(), "{name} {url}");
+            }
         }
     }
 

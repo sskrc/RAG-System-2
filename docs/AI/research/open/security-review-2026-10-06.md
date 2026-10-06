@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 63 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 62 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 29 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 28 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -240,17 +240,6 @@ search_assets (POST /photos/assets) と search_unified の paged_sql_search (que
 検証: PA-22 の記録 (『両方に写る人物は改名できる』は意図どおり、見えない人物への統合は 404) を読み、自動クラスタで『両方に写る』状態を作れる点・読み取り共有で変更できる点・統合で見えないクラスタごと移る点は記録に無いことを確かめた。find_or_create_face_cluster が利用者を区別しないこと、people_with_visible_assets が見える写真の顔 1 つで真になることも確かめた。
 
 元の候補: PHOTO-4
-
-### SR-23 yt-dlp の宛先検査が小文字の http:// / https:// で始まる値にしか掛からず、大文字のスキームなどでは非公開 IP とポートの制限を通らずに yt-dlp へ渡る
-
-- 攻撃者: プロンプトインジェクション。前提: T5 の指示をモデルが実行すること。内部サービスが 127.0.0.1 などで待っていること。yt-dlp の汎用抽出器が大文字スキームを URL として扱うことは実機で確かめていない。
-- 場所: `apps/backend-rs/src/ai_chat/fs_helpers.rs:628`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:668`、`apps/backend-rs/src/ai_chat/tools.rs:1910`、`apps/backend-rs/src/ai_chat/tools.rs:2131`、`apps/backend-rs/src/ai_chat/util.rs:72`、`apps/backend-rs/src/ai_chat/operations.rs:822`
-
-is_http_url_like は小文字の http:// / https:// の前方一致だけで判定し、それ以外の値は先頭が '-' でなければ validate_public_http_url (非公開 IP と 80/443 以外の拒否) を通らずに yt-dlp へ渡る。yt-dlp 側 (手元の 2025.05.22 で確認) は urlparse でスキームを小文字にするので HTTP://127.0.0.1:6333/ は URL として取りに行き、さらに汎用抽出器は '//host:port/' を http: 付きに、スキーム無しの '127.0.0.1:6333/x' を『http で試す』として書き直すので、大文字に限らずスキーム無しの形でも検査を素通りする。info / search / 承認後の execute_yt_dlp_operation の 3 経路とも同じ判定で、結果はループバックのサービスへのブラインドの GET (download を承認させればメディアとして解釈できた応答が保存される)。加えて、fs_helpers.rs のコメントは『リダイレクトで IP 検査は破れるがポート制限が残る』としているが、yt-dlp はリダイレクト先のポートも検査せずに辿るので、公開ホストからの 3xx でもポート制限ごと外れる (ポート制限が効くのは DNS rebinding だけ)。
-
-検証: yt_dlp_fetch_info・yt_dlp_search_impl・build_ytdlp_search_source・execute_yt_dlp_operation の分岐と、ローカルの yt-dlp の generic.py の _real_extract・networking の Request.url / normalize_url を読み、大文字スキームとスキーム無しの値が実際の HTTP 要求になることを確かめた。内部サービスへの GET の副作用は限られる (ブラインド) ので medium のまま。
-
-元の候補: CHAT-3
 
 ### SR-24 MCP のサーバー定義 (command / args / url / env) が、キー名だけの伏せ字で一般ユーザー全員に返る (GET /ai/status とチャットの metadata)
 

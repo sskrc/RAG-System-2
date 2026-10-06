@@ -530,7 +530,7 @@
 ## 埋め込みベクトルの次元数
 #AI_VECTOR_SIZE = "1024"
 
-## yt-dlp でプライベートURLを許可するか
+## yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 #AI_YTDLP_ALLOW_PRIVATE_URLS = "false"
 
 ## AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)

@@ -45,6 +45,42 @@ pub(super) fn trim_text(text: &str, max_chars: usize) -> String {
     }
 }
 
+/// The search prefixes yt-dlp may be given (security-review-2026-10-06.md
+/// SR-23). A `search_source` with a `:` in it used to pass through as "a
+/// complete search expression", and yt-dlp read `127.0.0.1:6333/x` as a URL
+/// to try.
+const YTDLP_SEARCH_PREFIXES: &[&str] = &[
+    "ytsearch",
+    "ytsearchdate",
+    "nicosearch",
+    "nicosearchdate",
+    "gvsearch",
+    "scsearch",
+    "bilisearch",
+];
+
+/// `<prefix>[N]:<words>` with a prefix from the allowlist, written back with
+/// N in 1..=20 (`ytsearch:x` is `ytsearch1:x`, as in yt-dlp). `None` for
+/// anything else.
+pub(super) fn parse_ytdlp_search_expression(value: &str) -> Option<String> {
+    let (head, words) = value.trim().split_once(':')?;
+    let words = normalize_whitespace(words);
+    if words.is_empty() {
+        return None;
+    }
+    let prefix = head.trim_end_matches(|ch: char| ch.is_ascii_digit());
+    if !YTDLP_SEARCH_PREFIXES.contains(&prefix) {
+        return None;
+    }
+    let count = match &head[prefix.len()..] {
+        "" => 1,
+        digits => digits.parse::<usize>().ok()?.clamp(1, 20),
+    };
+    Some(format!("{prefix}{count}:{words}"))
+}
+
+/// What `yt_dlp_search` and the downloads by search words hand yt-dlp: a
+/// search expression from the allowlist, or a search page's URL.
 pub(super) fn build_ytdlp_search_source(
     search_source: Option<&str>,
     query: &str,
@@ -56,40 +92,37 @@ pub(super) fn build_ytdlp_search_source(
         .map(normalize_whitespace)
         .filter(|value| !value.is_empty());
 
-    // A source/search expression must never look like a yt-dlp option flag.
-    if search_source.as_deref().is_some_and(|s| s.starts_with('-')) {
-        return Err("invalid search_source".to_string());
+    let Some(source) = search_source else {
+        return if query.is_empty() {
+            Err("query is required".to_string())
+        } else {
+            Ok(format!("ytsearch{limit}:{query}"))
+        };
+    };
+    if YTDLP_SEARCH_PREFIXES.contains(&source.as_str()) {
+        return if query.is_empty() {
+            Err("query is required".to_string())
+        } else {
+            Ok(format!("{source}{limit}:{query}"))
+        };
     }
-
-    match search_source {
-        Some(source) if is_http_url_like(&source) => {
-            if query.is_empty() {
-                Ok(source)
-            } else {
-                Err("search_source に URL を指定する場合は query を空にしてください".to_string())
-            }
-        }
-        Some(source) => {
-            if source.contains(':') {
-                if query.is_empty() {
-                    Ok(source)
-                } else {
-                    Err("search_source に完全な yt-dlp 検索式を指定する場合は query を空にしてください".to_string())
-                }
-            } else if query.is_empty() {
-                Err("query is required".to_string())
-            } else {
-                Ok(format!("{source}{limit}:{query}"))
-            }
-        }
-        None => {
-            if query.is_empty() {
-                Err("query is required".to_string())
-            } else {
-                Ok(format!("ytsearch{limit}:{query}"))
-            }
-        }
+    if let Some(expression) = parse_ytdlp_search_expression(&source) {
+        return if query.is_empty() {
+            Ok(expression)
+        } else {
+            Err("search_source に完全な yt-dlp 検索式を指定する場合は query を空にしてください".to_string())
+        };
     }
+    if source.contains("://") || source.starts_with("//") {
+        if !query.is_empty() {
+            return Err("search_source に URL を指定する場合は query を空にしてください".to_string());
+        }
+        return Ok(check_public_http_url_shape(&source)?.to_string());
+    }
+    Err(format!(
+        "search_source は {} のどれか、その検索式 (例: ytsearch5:語)、または検索ページの http/https の URL にしてください",
+        YTDLP_SEARCH_PREFIXES.join(", ")
+    ))
 }
 
 pub(super) fn normalize_virtual_path(path: &str) -> String {
@@ -281,7 +314,32 @@ fn yt_dlp_command_candidates() -> Vec<YtDlpCommandCandidate> {
     candidates
 }
 
+/// Runs yt-dlp with every connection it opens going through a proxy that
+/// lets only the public web's addresses and ports through
+/// (security-review-2026-10-06.md SR-23). yt-dlp follows redirects to any
+/// host and port and resolves names itself, so checking the URL first did not
+/// keep it off the loopback; the proxy checks each connection, redirects and
+/// the ffmpeg yt-dlp starts included. `AI_YTDLP_ALLOW_PRIVATE_URLS` turns the
+/// URL checks off, and the proxy with them.
 pub(super) async fn run_ytdlp_command<S>(args: &[S]) -> Result<std::process::Output, String>
+where
+    S: AsRef<str>,
+{
+    if allow_private_ytdlp_urls() {
+        return run_ytdlp_through(None, args).await;
+    }
+    let proxy = crate::common::egress_proxy::EgressProxy::start(
+        crate::common::egress_proxy::EgressPolicy::public_web(),
+    )
+    .await
+    .map_err(|error| format!("yt-dlp の通信を中継できません: {error}"))?;
+    run_ytdlp_through(Some(&proxy), args).await
+}
+
+pub(super) async fn run_ytdlp_through<S>(
+    proxy: Option<&crate::common::egress_proxy::EgressProxy>,
+    args: &[S],
+) -> Result<std::process::Output, String>
 where
     S: AsRef<str>,
 {
@@ -290,6 +348,10 @@ where
     for candidate in yt_dlp_command_candidates() {
         let mut command = tokio::process::Command::new(candidate.program);
         command.args(candidate.args);
+        if let Some(proxy) = proxy {
+            // Before the caller's arguments, which end with `--` and the target.
+            command.args(["--proxy".to_string(), proxy.url()]);
+        }
         command.args(args.iter().map(|arg| arg.as_ref()));
         // Stops with whatever stops the operation (PA-252).
         command.kill_on_drop(true);
@@ -349,7 +411,11 @@ mod tests {
         let source =
             build_ytdlp_search_source(Some("https://www.nicovideo.jp/search/初音ミク"), "", 10)
                 .unwrap();
-        assert_eq!(source, "https://www.nicovideo.jp/search/初音ミク");
+        // The url crate's form: what yt-dlp gets is what was checked.
+        assert_eq!(
+            source,
+            "https://www.nicovideo.jp/search/%E5%88%9D%E9%9F%B3%E3%83%9F%E3%82%AF"
+        );
     }
 
     #[test]
@@ -364,5 +430,136 @@ mod tests {
             build_ytdlp_search_source(Some("https://www.nicovideo.jp/search/"), "初音ミク", 10)
                 .unwrap_err();
         assert!(error.contains("query"));
+    }
+}
+
+#[cfg(test)]
+mod ytdlp_target_tests {
+    use super::*;
+    use crate::common::egress_proxy::{EgressPolicy, EgressProxy};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncWriteExt;
+
+    /// security-review-2026-10-06.md SR-23: the check applied only to values
+    /// that began with a lower-case `http://`. Everything yt-dlp would read
+    /// as a request somewhere is refused, whatever its spelling.
+    #[test]
+    fn only_allowlisted_searches_and_public_web_urls_reach_ytdlp() {
+        for refused in [
+            "HTTP://127.0.0.1:6333/",
+            "HtTp://127.0.0.1/collections",
+            "//127.0.0.1:6333/collections",
+            "127.0.0.1:6333/collections",
+            "localhost:6333/collections",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://0x7f.1/",
+            "http://2130706433/",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://example.com:6333/",
+            "https://user:secret@example.com/",
+            "file:///etc/passwd",
+            "ftp://example.com/x",
+            "-o/tmp/x",
+            "ytsearchall:cats",
+            "evilsearch5:cats",
+            "ytsearch5:",
+        ] {
+            assert!(ytdlp_target(refused).is_err(), "{refused}");
+        }
+        for (accepted, sent) in [
+            ("HTTPS://Example.com/watch?v=1", "https://example.com/watch?v=1"),
+            ("https://www.youtube.com/watch?v=x", "https://www.youtube.com/watch?v=x"),
+            ("ytsearch:cats", "ytsearch1:cats"),
+            ("nicosearchdate30:初音ミク", "nicosearchdate20:初音ミク"),
+        ] {
+            assert_eq!(ytdlp_target(accepted).unwrap(), sent, "{accepted}");
+        }
+    }
+
+    #[test]
+    fn a_search_source_is_a_prefix_an_expression_or_a_search_page() {
+        for (source, query) in [
+            ("127.0.0.1:6333/collections", ""),
+            ("//127.0.0.1:6333", "x"),
+            ("//127.0.0.1:6333", ""),
+            ("HTTP://127.0.0.1:6333/", ""),
+            ("localhost", "x"),
+            ("evil:x", ""),
+        ] {
+            assert!(build_ytdlp_search_source(Some(source), query, 5).is_err(), "{source} / {query}");
+        }
+        assert_eq!(
+            build_ytdlp_search_source(Some("gvsearch"), "cats", 3).unwrap(),
+            "gvsearch3:cats"
+        );
+    }
+
+    /// A server on the loopback that answers with `response` and counts the
+    /// requests it got.
+    async fn server(response: String) -> (u16, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let response = response.clone();
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 4096];
+                    let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut buffer).await;
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        (port, hits)
+    }
+
+    /// What the proxy is for, with the real yt-dlp: a page that answers 302
+    /// to a service on another port. yt-dlp follows it on its own (the
+    /// first run, which shows the gap); through the proxy that allows only
+    /// the page, the service is never reached. Skipped where yt-dlp is not
+    /// installed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ytdlp_reaches_a_redirect_target_only_without_the_proxy() {
+        if std::process::Command::new("yt-dlp").arg("--version").output().is_err() {
+            eprintln!("yt-dlp is not installed; skipped");
+            return;
+        }
+        let (inner_port, inner_hits) =
+            server("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret".to_string()).await;
+        let (outer_port, outer_hits) = server(format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{inner_port}/collections\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ))
+        .await;
+        let page = format!("http://127.0.0.1:{outer_port}/watch");
+        let args = [
+            "--dump-single-json",
+            "--no-playlist",
+            "--no-warnings",
+            "--skip-download",
+            "--ignore-config",
+            "--",
+            page.as_str(),
+        ];
+
+        let _ = run_ytdlp_through(None, &args).await;
+        assert!(outer_hits.load(Ordering::SeqCst) >= 1);
+        assert!(
+            inner_hits.load(Ordering::SeqCst) >= 1,
+            "yt-dlp followed the redirect by itself"
+        );
+
+        inner_hits.store(0, Ordering::SeqCst);
+        outer_hits.store(0, Ordering::SeqCst);
+        let proxy = EgressProxy::start(EgressPolicy::custom(vec![outer_port], |ip| ip.is_loopback()))
+            .await
+            .unwrap();
+        let result = run_ytdlp_through(Some(&proxy), &args).await;
+        assert!(result.is_err(), "{result:?}");
+        assert!(outer_hits.load(Ordering::SeqCst) >= 1, "the page went through the proxy");
+        assert_eq!(inner_hits.load(Ordering::SeqCst), 0, "the redirect did not");
     }
 }

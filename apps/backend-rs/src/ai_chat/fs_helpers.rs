@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::egress_proxy::is_public_address;
 use crate::common::env::{env_positive_u64, env_usize};
 use sha2::{Digest, Sha256};
 
@@ -665,56 +666,79 @@ pub(super) fn extract_http_url(text: &str) -> Option<String> {
     }
 }
 
-/// The part of `validate_public_http_url` that needs no lookup: a complete
-/// http(s) URL, a standard port, and no private address written as the host.
-/// A card is checked with this alone: resolving the host there would send
-/// the name to a DNS server before the user's click
+/// What yt-dlp may be given (security-review-2026-10-06.md SR-23): a search
+/// expression from the allowlist, or a complete http(s) URL that passes
+/// `check_public_http_url_shape`, in the url crate's normal form (scheme in
+/// lower case, the host as it was checked). Anything else is refused: the
+/// check used to apply only to values starting with a lower-case `http://`,
+/// and yt-dlp's generic extractor turns `HTTP://…`, `//host:port/` and
+/// `host:port/x` into requests of its own.
+pub(super) fn ytdlp_target(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err("url or query is required".to_string());
+    }
+    if let Some(search) = parse_ytdlp_search_expression(value) {
+        return Ok(search);
+    }
+    Ok(check_public_http_url_shape(value)?.to_string())
+}
+
+/// The checks of `validate_public_http_url` that need no lookup: a complete
+/// http(s) URL without credentials, a standard port, and no private address
+/// written as the host. A card is checked with this alone: resolving the host
+/// there would send the name to a DNS server before the user's click
 /// (security-review-2026-10-06.md SR-4).
 pub(super) fn check_public_http_url_shape(raw_url: &str) -> Result<url::Url, String> {
-    let parsed = url::Url::parse(raw_url.trim())
-        .map_err(|_| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        return Err("yt-dlp URL は http/https の完全な URL にしてください".to_string());
+    const NOT_A_URL: &str = "yt-dlp URL は http/https の完全な URL にしてください";
+    let value = raw_url.trim();
+    if value.starts_with('-') {
+        // Never let a value be interpreted as a yt-dlp option flag.
+        return Err(NOT_A_URL.to_string());
+    }
+    // A value without a scheme (`//host`, `host:port/x`) does not parse, and
+    // `localhost:6333` parses with the scheme `localhost`: both are refused.
+    let parsed = url::Url::parse(value).map_err(|_| NOT_A_URL.to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
+        return Err(NOT_A_URL.to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("yt-dlp URL に認証情報を含めないでください".to_string());
     }
     if allow_private_ytdlp_urls() {
         return Ok(parsed);
     }
 
-    // Restrict to the standard web ports. This is defense-in-depth against SSRF:
-    // the IP blocklist below can be bypassed by DNS rebinding or an HTTP redirect
-    // that yt-dlp re-resolves/follows without re-validation, but internal targets
-    // worth probing (Redis 6379, Qdrant 6333, Elasticsearch 9200, metadata APIs on
-    // 8080, …) live on non-standard ports, which we refuse here. Full protection
-    // still requires network-level egress filtering around the yt-dlp process.
+    // The web's ports only. yt-dlp's own connections (redirects included)
+    // go through `common::egress_proxy`, which holds them to the same rule.
     if let Some(explicit_port) = parsed.port() {
         if !matches!(explicit_port, 80 | 443) {
             return Err("yt-dlp URL には標準ポート(80/443)以外を指定できません".to_string());
         }
     }
-
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        if is_blocked_public_url_ip(ip) {
-            return Err("private/loopback/link-local URL は yt-dlp で利用できません".to_string());
-        }
+    let literal = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => Some(std::net::IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => Some(std::net::IpAddr::V6(ip)),
+        _ => None,
+    };
+    if literal.is_some_and(|ip| !is_public_address(ip)) {
+        return Err("private/loopback/link-local URL は yt-dlp で利用できません".to_string());
     }
     Ok(parsed)
 }
 
+/// Resolves the host of a URL `check_public_http_url_shape` accepted and
+/// refuses one that resolves to a private address. Run when a card runs, for
+/// a clear error before yt-dlp starts; the proxy checks again, on the address
+/// it actually connects to.
 pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String> {
     let parsed = check_public_http_url_shape(raw_url)?;
     if allow_private_ytdlp_urls() {
         return Ok(());
     }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
-    if host.parse::<std::net::IpAddr>().is_ok() {
+    let Some(url::Host::Domain(host)) = parsed.host() else {
         return Ok(());
-    }
-
+    };
     let port = parsed
         .port_or_known_default()
         .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
@@ -722,45 +746,13 @@ pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String
         .await
         .map_err(|_| format!("URLホストを解決できません: {host}"))?;
     for address in addresses {
-        if is_blocked_public_url_ip(address.ip()) {
+        if !is_public_address(address.ip()) {
             return Err(
                 "private/loopback/link-local に解決されるURLは yt-dlp で利用できません".to_string(),
             );
         }
     }
     Ok(())
-}
-
-fn is_blocked_public_url_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(ip) => {
-            let [a, b, c, _d] = ip.octets();
-            ip.is_private()
-                || ip.is_loopback()
-                || ip.is_link_local()
-                || ip.is_multicast()
-                || ip.is_unspecified()
-                || ip.is_broadcast()
-                || a == 0
-                || a >= 224
-                || (a == 100 && (64..=127).contains(&b))
-                || (a == 169 && b == 254)
-                || (a == 192 && b == 0 && c == 0)
-                || (a == 192 && b == 0 && c == 2)
-                || (a == 198 && matches!(b, 18 | 19))
-                || (a == 198 && b == 51 && c == 100)
-                || (a == 203 && b == 0 && c == 113)
-        }
-        std::net::IpAddr::V6(ip) => {
-            let segments = ip.segments();
-            ip.is_loopback()
-                || ip.is_multicast()
-                || ip.is_unspecified()
-                || (segments[0] & 0xfe00) == 0xfc00
-                || (segments[0] & 0xffc0) == 0xfe80
-                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
-        }
-    }
 }
 
 pub(super) fn normalize_ffmpeg_target_format(value: &str) -> Result<String, String> {
@@ -1671,10 +1663,10 @@ beta = 20
             extract_http_url("確認: https://example.com/watch?v=1）。"),
             Some("https://example.com/watch?v=1".to_string())
         );
-        assert!(is_blocked_public_url_ip("127.0.0.1".parse().unwrap()));
-        assert!(is_blocked_public_url_ip("10.0.0.1".parse().unwrap()));
-        assert!(is_blocked_public_url_ip("::1".parse().unwrap()));
-        assert!(!is_blocked_public_url_ip("93.184.216.34".parse().unwrap()));
+        assert!(!is_public_address("127.0.0.1".parse().unwrap()));
+        assert!(!is_public_address("10.0.0.1".parse().unwrap()));
+        assert!(!is_public_address("::1".parse().unwrap()));
+        assert!(is_public_address("93.184.216.34".parse().unwrap()));
     }
 
     #[test]

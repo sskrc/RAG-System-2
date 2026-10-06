@@ -6,6 +6,7 @@ pub mod backend_runtime;
 pub mod byte_lines;
 pub mod code_sandbox;
 pub mod config;
+pub mod egress_proxy;
 pub mod embedding_native;
 pub mod env;
 pub mod gpu_group;
