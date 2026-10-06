@@ -215,6 +215,8 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
         // anyone notices it as slowness (remaining.md 4).
         "database": {
             "writer_wait": crate::stores::db::writer_wait_stats(),
+            "writer_hold": crate::stores::db::writer_hold_stats(),
+            "checkpoint": crate::stores::db::checkpoint_stats(),
         },
         "system": {
             "os": os_info,

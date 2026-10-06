@@ -134,7 +134,8 @@ pub struct MediaMetadataStore {
 impl MediaMetadataStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).
-    fn writer(&self) -> parking_lot::MutexGuard<'_, Connection> {
+    #[track_caller]
+    fn writer(&self) -> crate::stores::db::WriterGuard<'_> {
         self.db.writer()
     }
 

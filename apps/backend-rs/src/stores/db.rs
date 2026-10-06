@@ -18,7 +18,11 @@
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use parking_lot::{Mutex, MutexGuard};
+use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
+use std::panic::Location;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// Numbered migrations, applied in order. `user_version` records the last one
@@ -152,6 +156,8 @@ pub struct Database {
     next_reader: AtomicUsize,
     /// Set by [`Database::open_temp`]: the directory to remove on drop.
     temp_dir: Option<PathBuf>,
+    /// Stopped first on drop, before the file can go away under it.
+    checkpointer: Option<Checkpointer>,
 }
 
 impl Drop for Database {
@@ -159,6 +165,7 @@ impl Drop for Database {
     /// directory — on the dev container a tmpfs, i.e. RAM — at a few
     /// hundred per test run, until they held 11 GB of it.
     fn drop(&mut self) {
+        drop(self.checkpointer.take());
         if let Some(dir) = &self.temp_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
@@ -171,30 +178,117 @@ impl Drop for Database {
 /// writer a bottleneck?" — is about the process, and a deployment routing
 /// several storage backends has one of these per database file, which would
 /// otherwise split the answer across objects nobody holds together.
-static WRITER_WAIT: std::sync::OnceLock<WriterWaitStats> = std::sync::OnceLock::new();
+static WRITER_WAIT: std::sync::OnceLock<Log2Histogram> = std::sync::OnceLock::new();
 
-fn writer_wait() -> &'static WriterWaitStats {
-    WRITER_WAIT.get_or_init(WriterWaitStats::default)
+fn writer_wait() -> &'static Log2Histogram {
+    WRITER_WAIT.get_or_init(Log2Histogram::default)
 }
 
 /// Snapshot of how long callers have been waiting for the shared writer,
 /// for `/system/stats`.
 pub fn writer_wait_stats() -> serde_json::Value {
-    writer_wait().snapshot()
+    writer_wait().snapshot("wait")
 }
 
-/// How long callers wait to get the shared writer.
+/// Process-wide histogram of the background WAL checkpoints that moved frames.
+static CHECKPOINTS: std::sync::OnceLock<Log2Histogram> = std::sync::OnceLock::new();
+
+fn checkpoints() -> &'static Log2Histogram {
+    CHECKPOINTS.get_or_init(Log2Histogram::default)
+}
+
+/// Snapshot of how long the background checkpoints take, for `/system/stats`.
+/// `acquisitions` counts the checkpoints that had frames to move.
+pub fn checkpoint_stats() -> serde_json::Value {
+    checkpoints().snapshot("checkpoint")
+}
+
+/// How often the checkpointer folds the WAL back into the database file.
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The WAL is cut back to this size when it is reset. Without a limit it keeps
+/// its high-water mark: after one stretch in which checkpoints could not keep
+/// up, dev carried a 230 MB WAL next to a 100 MB database.
+const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
+
+/// Folds the WAL back into the database file from its own thread and
+/// connection, so that work is never done under the writer mutex.
+///
+/// SQLite's automatic checkpoint runs inside the commit that crosses
+/// `wal_autocheckpoint` pages (1,000 by default): whichever caller happens to
+/// commit then — a one-row FUSE update, a task acknowledgement — holds the
+/// writer while about 4 MB is copied into the database file and the file is
+/// synced. Under a busy disk that is 100-250 ms on dev, scattered over the
+/// cheapest writes (remaining.md 4). A PASSIVE checkpoint takes no write lock
+/// and runs alongside the writer, so the writer connection turns the automatic
+/// one off and this thread does it once a second instead.
+struct Checkpointer {
+    stop: Option<mpsc::Sender<()>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Checkpointer {
+    fn start(path: &Path) -> Result<Self, DatabaseError> {
+        let conn = Connection::open(path)?;
+        Database::configure(&conn)?;
+        // Another checkpoint in progress (an operator's shell) is not worth
+        // waiting for: the next tick tries again.
+        conn.busy_timeout(Duration::from_millis(100))?;
+        let (stop, ticks) = mpsc::channel::<()>();
+        let handle = std::thread::Builder::new()
+            .name("sqlite-checkpoint".into())
+            .spawn(move || {
+                while let Err(mpsc::RecvTimeoutError::Timeout) = ticks.recv_timeout(CHECKPOINT_INTERVAL) {
+                    let started = Instant::now();
+                    match conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get::<_, i64>(1)) {
+                        Ok(frames) if frames > 0 => checkpoints().record(started.elapsed()),
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::debug!(source = "DB", %error, "WAL checkpoint failed; the next tick retries")
+                        }
+                    }
+                }
+            })?;
+        Ok(Self { stop: Some(stop), handle: Some(handle) })
+    }
+}
+
+impl Drop for Checkpointer {
+    fn drop(&mut self) {
+        // Dropping the sender wakes the thread with `Disconnected`.
+        drop(self.stop.take());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Process-wide record of how long the writer is held, and from where.
+static WRITER_HOLD: std::sync::OnceLock<WriterHoldStats> = std::sync::OnceLock::new();
+
+fn writer_hold() -> &'static WriterHoldStats {
+    WRITER_HOLD.get_or_init(WriterHoldStats::default)
+}
+
+/// Snapshot of how long the shared writer is held, with the call sites that
+/// hold it longest in total, for `/system/stats`. The wait histogram says
+/// that FUSE is stalled; this says behind whom.
+pub fn writer_hold_stats() -> serde_json::Value {
+    writer_hold().snapshot()
+}
+
+/// A cheap log2-bucketed histogram of durations.
 ///
 /// One writer connection means one queue: while the photo scan commits a batch
 /// of upserts, the FUSE dispatch thread's next metadata write — and therefore
 /// the whole mount — is stopped behind it, and vice versa
 /// (remaining.md 4). Whether that matters is a question about the
-/// tail, not the mean, so this keeps a cheap log2-bucketed histogram that
-/// `/system/stats` reports as percentiles. Counters only: no allocation, no
-/// lock, nothing on the acquisition path but a clock read and two atomic adds.
+/// tail, not the mean, so `/system/stats` reports these as percentiles, for
+/// the wait to get the writer and for the time it is held. Counters only: no
+/// allocation, no lock, nothing on the path but a clock read and two atomic adds.
 #[derive(Debug, Default)]
-pub struct WriterWaitStats {
-    /// Bucket `i` counts waits in `[2^(i-1), 2^i)` ms; bucket 0 is `< 1 ms`.
+pub struct Log2Histogram {
+    /// Bucket `i` counts durations in `[2^(i-1), 2^i)` ms; bucket 0 is `< 1 ms`.
     buckets: [AtomicU64; WAIT_BUCKETS],
     total_us: AtomicU64,
     max_us: AtomicU64,
@@ -203,11 +297,11 @@ pub struct WriterWaitStats {
 /// Buckets up to `2^15` ms ≈ 32 s; anything longer lands in the last one.
 const WAIT_BUCKETS: usize = 16;
 
-/// A single wait longer than this is logged: it means someone held the writer
-/// for most of a second, which on the FUSE side is a visible stall.
+/// A single wait or hold longer than this is logged: it means someone held
+/// the writer for most of a second, which on the FUSE side is a visible stall.
 const SLOW_WRITER_WAIT: Duration = Duration::from_millis(500);
 
-impl WriterWaitStats {
+impl Log2Histogram {
     fn record(&self, waited: Duration) {
         let micros = waited.as_micros().min(u64::MAX as u128) as u64;
         self.total_us.fetch_add(micros, Ordering::Relaxed);
@@ -222,9 +316,11 @@ impl WriterWaitStats {
     }
 
     /// Snapshot as JSON: totals plus the p50/p90/p99 upper bucket bounds in
-    /// milliseconds. Percentiles are bucket bounds, so they read as "at most
-    /// this many ms", which is the honest resolution of a log2 histogram.
-    pub fn snapshot(&self) -> serde_json::Value {
+    /// milliseconds, under keys named for `kind` (`total_wait_ms`,
+    /// `p99_hold_ms_at_most`, ...). Percentiles are bucket bounds, so they read
+    /// as "at most this many ms", which is the honest resolution of a log2
+    /// histogram.
+    pub fn snapshot(&self, kind: &str) -> serde_json::Value {
         let counts: Vec<u64> = self
             .buckets
             .iter()
@@ -245,14 +341,106 @@ impl WriterWaitStats {
             }
             None
         };
-        serde_json::json!({
-            "acquisitions": total,
-            "total_wait_ms": self.total_us.load(Ordering::Relaxed) / 1000,
-            "max_wait_ms": self.max_us.load(Ordering::Relaxed) / 1000,
-            "p50_wait_ms_at_most": percentile(0.50),
-            "p90_wait_ms_at_most": percentile(0.90),
-            "p99_wait_ms_at_most": percentile(0.99),
-        })
+        let mut out = serde_json::Map::new();
+        out.insert("acquisitions".into(), total.into());
+        out.insert(format!("total_{kind}_ms"), (self.total_us.load(Ordering::Relaxed) / 1000).into());
+        out.insert(format!("max_{kind}_ms"), (self.max_us.load(Ordering::Relaxed) / 1000).into());
+        for (name, p) in [("p50", 0.50), ("p90", 0.90), ("p99", 0.99)] {
+            out.insert(format!("{name}_{kind}_ms_at_most"), percentile(p).into());
+        }
+        serde_json::Value::Object(out)
+    }
+}
+
+/// How long the writer is held, overall and per call site.
+///
+/// Recorded when a [`WriterGuard`] is dropped, which is still under the writer
+/// mutex, so the per-site map is only ever touched by one thread at a time and
+/// its own lock is never contended.
+#[derive(Debug, Default)]
+struct WriterHoldStats {
+    times: Log2Histogram,
+    sites: Mutex<HashMap<&'static Location<'static>, SiteHold>>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct SiteHold {
+    count: u64,
+    total_us: u64,
+    max_us: u64,
+}
+
+/// Call sites listed in the snapshot, the ones holding the writer longest in total.
+const HOLD_SITES_REPORTED: usize = 15;
+
+impl WriterHoldStats {
+    fn record(&self, held: Duration, at: &'static Location<'static>) {
+        self.times.record(held);
+        let micros = held.as_micros().min(u64::MAX as u128) as u64;
+        let mut sites = self.sites.lock();
+        let site = sites.entry(at).or_default();
+        site.count += 1;
+        site.total_us += micros;
+        site.max_us = site.max_us.max(micros);
+    }
+
+    fn snapshot(&self) -> serde_json::Value {
+        let mut sites: Vec<(&'static Location<'static>, SiteHold)> =
+            self.sites.lock().iter().map(|(at, site)| (*at, *site)).collect();
+        sites.sort_by(|a, b| b.1.total_us.cmp(&a.1.total_us));
+        let mut out = self.times.snapshot("hold");
+        out["longest_in_total"] = sites
+            .into_iter()
+            .take(HOLD_SITES_REPORTED)
+            .map(|(at, site)| {
+                serde_json::json!({
+                    "at": format!("{}:{}", at.file(), at.line()),
+                    "count": site.count,
+                    "total_ms": site.total_us / 1000,
+                    "max_ms": site.max_us / 1000,
+                })
+            })
+            .collect();
+        out
+    }
+}
+
+/// The shared writer, lent out by [`Database::writer`]. Derefs to the
+/// connection. When it is dropped it records how long it was held and where
+/// it was taken (`#[track_caller]` through the stores' own `writer()`), and
+/// logs a hold long enough to have stalled the mount.
+pub struct WriterGuard<'a> {
+    conn: MutexGuard<'a, Connection>,
+    acquired: Instant,
+    at: &'static Location<'static>,
+}
+
+impl Deref for WriterGuard<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl DerefMut for WriterGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+impl Drop for WriterGuard<'_> {
+    fn drop(&mut self) {
+        let held = self.acquired.elapsed();
+        writer_hold().record(held, self.at);
+        if held >= SLOW_WRITER_WAIT {
+            tracing::warn!(
+                source = "DB",
+                held_ms = held.as_millis() as u64,
+                at = %self.at,
+                "held the shared SQLite writer long enough to stall other \
+                 writers (FUSE metadata writes included)"
+            );
+        }
     }
 }
 
@@ -292,6 +480,11 @@ impl Database {
         Self::require_fts5(&conn)?;
         Self::migrate(&mut conn, &path)?;
         conn.busy_timeout(WRITER_BUSY_TIMEOUT)?;
+        // Checkpoints happen on the checkpointer's thread, not in our commits.
+        conn.execute_batch(&format!(
+            "PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = {WAL_SIZE_LIMIT_BYTES};"
+        ))?;
+        let checkpointer = Checkpointer::start(&path)?;
         let mut readers = Vec::with_capacity(reader_pool_size());
         for _ in 0..reader_pool_size() {
             readers.push(Mutex::new(Self::open_reader_at(&path)?));
@@ -302,6 +495,7 @@ impl Database {
             readers,
             next_reader: AtomicUsize::new(0),
             temp_dir: None,
+            checkpointer: Some(checkpointer),
         })
     }
 
@@ -325,15 +519,18 @@ impl Database {
 
     /// The shared write connection.
     ///
-    /// Every wait for it is measured (see [`WriterWaitStats`]) so the cost of
-    /// having only one is visible rather than inferred.
-    pub fn writer(&self) -> MutexGuard<'_, Connection> {
-        if let Some(guard) = self.writer.try_lock() {
+    /// Every wait for it and every hold of it is measured (see
+    /// [`writer_wait_stats`] and [`writer_hold_stats`]) so the cost of having
+    /// only one is visible rather than inferred.
+    #[track_caller]
+    pub fn writer(&self) -> WriterGuard<'_> {
+        let at = Location::caller();
+        if let Some(conn) = self.writer.try_lock() {
             writer_wait().record(Duration::ZERO);
-            return guard;
+            return WriterGuard { conn, acquired: Instant::now(), at };
         }
         let started = Instant::now();
-        let guard = self.writer.lock();
+        let conn = self.writer.lock();
         let waited = started.elapsed();
         writer_wait().record(waited);
         if waited >= SLOW_WRITER_WAIT {
@@ -344,7 +541,7 @@ impl Database {
                  stalling other writers (FUSE metadata writes included)"
             );
         }
-        guard
+        WriterGuard { conn, acquired: Instant::now(), at }
     }
 
 
@@ -684,7 +881,7 @@ mod tests {
 
     #[test]
     fn writer_wait_stats_bucket_and_report_percentiles() {
-        let stats = WriterWaitStats::default();
+        let stats = Log2Histogram::default();
         // 90 fast acquisitions and a 10% slow tail: the point of the histogram
         // is that the tail shows up in p99 while the mean stays flat.
         for _ in 0..90 {
@@ -693,7 +890,7 @@ mod tests {
         for _ in 0..10 {
             stats.record(Duration::from_millis(700));
         }
-        let snapshot = stats.snapshot();
+        let snapshot = stats.snapshot("wait");
         assert_eq!(snapshot["acquisitions"], 100);
         assert_eq!(snapshot["p50_wait_ms_at_most"], 1);
         assert_eq!(snapshot["max_wait_ms"], 700);
@@ -701,7 +898,7 @@ mod tests {
         assert_eq!(snapshot["p90_wait_ms_at_most"], 1);
         assert_eq!(snapshot["p99_wait_ms_at_most"], 1024);
 
-        let empty = WriterWaitStats::default().snapshot();
+        let empty = Log2Histogram::default().snapshot("wait");
         assert_eq!(empty["acquisitions"], 0);
         assert!(empty["p99_wait_ms_at_most"].is_null());
     }
@@ -718,6 +915,59 @@ mod tests {
             after > before,
             "the acquisition should have been counted ({before} -> {after})"
         );
+    }
+
+    /// The hold record names the line that took the writer, so a long
+    /// transaction can be found from `/system/stats`.
+    #[test]
+    fn holding_the_writer_is_timed_at_the_call_site() {
+        let db = Database::open_temp().unwrap();
+        let line = line!() + 2;
+        {
+            let _guard = db.writer();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let stats = writer_hold_stats();
+        let here = format!("{}:{line}", file!());
+        let site = stats["longest_in_total"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|site| site["at"] == here.as_str())
+            .unwrap_or_else(|| panic!("{here} not in {stats}"));
+        assert!(site["max_ms"].as_u64().unwrap() >= 20, "{site}");
+    }
+
+    /// The writer never checkpoints in a commit; the background thread folds
+    /// the WAL back within a tick or two.
+    #[test]
+    fn the_wal_is_checkpointed_off_the_writer() {
+        let db = Database::open_temp().unwrap();
+        let auto: i64 = db
+            .writer()
+            .query_row("PRAGMA wal_autocheckpoint", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(auto, 0);
+        {
+            let conn = db.writer();
+            conn.execute_batch("CREATE TABLE IF NOT EXISTS t (x BLOB)").unwrap();
+            for _ in 0..200 {
+                conn.execute("INSERT INTO t VALUES (zeroblob(4096))", []).unwrap();
+            }
+        }
+        let before = checkpoint_stats()["acquisitions"].as_u64().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while checkpoint_stats()["acquisitions"].as_u64().unwrap() == before {
+            assert!(Instant::now() < deadline, "no checkpoint within 5 s");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // Everything in the WAL is now in the database file.
+        let (log, done): (i64, i64) = db
+            .open_connection()
+            .unwrap()
+            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| Ok((row.get(1)?, row.get(2)?)))
+            .unwrap();
+        assert_eq!(log, done);
     }
 
     #[test]
