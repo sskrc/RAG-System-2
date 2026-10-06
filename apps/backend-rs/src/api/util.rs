@@ -534,6 +534,78 @@ fn client_ip_from(forwarded_for: Option<&str>, real_ip: Option<&str>) -> String 
         .collect()
 }
 
+/// Scheme, host and port of a URL, as a browser compares origins (the
+/// scheme's default port filled in). `None` for anything but http(s).
+fn web_origin(url: &str) -> Option<(String, String, u16)> {
+    let url = url::Url::parse(url.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    Some((url.scheme().to_string(), host, url.port_or_known_default()?))
+}
+
+/// Whether a request's `Origin` is this site (security-review-2026-10-06.md
+/// SR-49): APP_PUBLIC_URL, or the host the request was sent to — the
+/// proxy's X-Forwarded-Host or the browser's own Host — at the same port. A
+/// page cannot choose either header, so a page on another port of the same
+/// host (to which the browser still sends the Lax session cookie) does not
+/// pass. No `Origin` passes: a browser always sends one with a WebSocket
+/// handshake, so a request without it is not a page's. `null` does not.
+pub fn origin_is_this_site(headers: &axum::http::HeaderMap) -> bool {
+    let Some(origin) = headers.get(axum::http::header::ORIGIN) else {
+        return true;
+    };
+    let Some((origin_scheme, origin_host, origin_port)) =
+        origin.to_str().ok().and_then(web_origin)
+    else {
+        return false;
+    };
+    if crate::common::env::env_optional_string("APP_PUBLIC_URL")
+        .and_then(|url| web_origin(&url))
+        .is_some_and(|public| public == (origin_scheme.clone(), origin_host.clone(), origin_port))
+    {
+        return true;
+    }
+    let first = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    // A Host without a port means the request's own scheme's default port.
+    let scheme = first("x-forwarded-proto")
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https"))
+        .map_or("http", |_| "https");
+    [first("x-forwarded-host"), first(axum::http::header::HOST.as_str())]
+        .into_iter()
+        .flatten()
+        .filter_map(|host| web_origin(&format!("{scheme}://{host}")))
+        .any(|(_, host, port)| host == origin_host && port == origin_port)
+}
+
+/// For WebSocket routes, before the upgrade: a WebSocket is not covered by
+/// CORS, and the browser attaches the session cookie to a handshake started
+/// by a page on another port of the same host (SR-49).
+pub async fn require_same_origin(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !origin_is_this_site(request.headers()) {
+        tracing::warn!(
+            source = "API",
+            origin = ?request.headers().get(axum::http::header::ORIGIN),
+            path = request.uri().path(),
+            "refused a WebSocket handshake from another origin"
+        );
+        return (axum::http::StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
+    }
+    next.run(request).await
+}
+
 /// Rate-limit check for public password verification: a small per-client
 /// budget (so one guesser cannot lock a link for everyone) plus a larger
 /// per-link budget (so distributed guessing is still capped). Returns the
@@ -666,6 +738,66 @@ mod authorize_unlink_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn headers(pairs: &[(&str, &str)]) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        headers
+    }
+
+    /// SR-49: only a page of this site may start a WebSocket. Another port
+    /// of the same host, another host, `null` and a scheme whose default
+    /// port differs are refused; the proxy's X-Forwarded-Host and the
+    /// browser's Host both name this site.
+    #[test]
+    fn only_this_sites_pages_pass_the_origin_check() {
+        let host = "100.89.33.65:28080";
+        let passes = |pairs: &[(&str, &str)]| origin_is_this_site(&headers(pairs));
+        assert!(passes(&[("host", host), ("origin", "http://100.89.33.65:28080")]));
+        assert!(passes(&[("host", host), ("origin", "HTTP://100.89.33.65:28080/")]));
+        assert!(passes(&[("host", host)]), "no Origin: not a page's request");
+        // The scheme is not compared: nothing else can listen on the same
+        // host and port, and a proxy's X-Forwarded-Proto may not know it.
+        for refused in [
+            "http://100.89.33.65:28081",
+            "http://100.89.33.65",
+            "http://evil.example:28080",
+            "http://100.89.33.65.evil.example:28080",
+            "null",
+            "file://",
+            "",
+        ] {
+            assert!(!passes(&[("host", host), ("origin", refused)]), "{refused:?}");
+        }
+
+        // Behind the proxy: X-Forwarded-Host (Caddy writes the public host)
+        // or the browser's Host, at the request's scheme's default port.
+        let proxied = [
+            ("host", "127.0.0.1:3000"),
+            ("x-forwarded-host", "files.example"),
+            ("x-forwarded-proto", "https"),
+        ];
+        let with_origin = |origin: &str| {
+            let mut pairs = proxied.to_vec();
+            pairs.push(("origin", origin));
+            passes(&pairs)
+        };
+        assert!(with_origin("https://files.example"));
+        assert!(with_origin("https://FILES.example:443"));
+        assert!(!with_origin("http://files.example"), "port 80 is another origin");
+        assert!(!with_origin("https://files.example:8443"));
+        assert!(!with_origin("https://sub.files.example"));
+        assert!(passes(&[
+            ("host", "localhost:28080"),
+            ("x-forwarded-host", host),
+            ("origin", "http://localhost:28080"),
+        ]));
+    }
 
     #[test]
     fn internal_token_is_refused_from_behind_the_proxy_or_a_public_peer() {

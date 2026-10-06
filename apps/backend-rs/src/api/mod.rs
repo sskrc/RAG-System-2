@@ -413,9 +413,12 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
                 .put(files::update_file_content)
                 .layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
         )
+        // Origin checked before the upgrade: the browser sends the session
+        // cookie with a handshake from another port of the host (SR-49).
         .route(
             "/api/v1/internal/files/:uuid/editor/ws",
-            get(editor_collab::websocket_events),
+            get(editor_collab::websocket_events)
+                .layer(axum::middleware::from_fn(util::require_same_origin)),
         )
         .route(
             "/api/v1/internal/files/:uuid/editor/save",
@@ -1734,6 +1737,69 @@ mod auth_middleware_tests {
                 .await
                 .unwrap();
             assert_eq!(response.status(), expected, "{name}");
+        }
+    }
+
+    /// SR-49 over a real connection: the collab WebSocket upgrades (101)
+    /// for this site's page and for a client without Origin, and is refused
+    /// before the upgrade for a page on another port or host.
+    #[tokio::test]
+    async fn the_collab_websocket_refuses_other_origins_before_the_upgrade() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let file = test_support::make_inode(
+            2,
+            crate::common::metadata::ROOT_INODE,
+            "notes.txt",
+            crate::common::inode::FileKind::File,
+            20_000,
+        );
+        state.metadata.save_inode(Arc::new(file)).unwrap();
+        state.metadata.link_child(crate::common::metadata::ROOT_INODE, "notes.txt", 2).unwrap();
+        let cookie = session_cookie(&state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+
+        let handshake = |origin: Option<String>| {
+            let cookie = cookie.clone();
+            async move {
+                let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+                let mut request = format!(
+                    "GET /api/v1/internal/files/uuid-2/editor/ws?client_id=c1 HTTP/1.1\r\n\
+                     Host: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+                     Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+                     Cookie: {cookie}\r\n"
+                );
+                if let Some(origin) = origin {
+                    request.push_str(&format!("Origin: {origin}\r\n"));
+                }
+                request.push_str("\r\n");
+                stream.write_all(request.as_bytes()).await.unwrap();
+                let mut buffer = vec![0u8; 1024];
+                let read = tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut buffer))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                String::from_utf8_lossy(&buffer[..read]).lines().next().unwrap_or_default().to_string()
+            }
+        };
+        let switching = "HTTP/1.1 101 Switching Protocols";
+        assert_eq!(handshake(Some(format!("http://{addr}"))).await, switching);
+        assert_eq!(handshake(None).await, switching);
+        let other_port = format!("http://127.0.0.1:{}", addr.port().wrapping_add(1));
+        for refused in [other_port.as_str(), "http://evil.example", "null"] {
+            assert_eq!(handshake(Some(refused.to_string())).await, "HTTP/1.1 403 Forbidden", "{refused}");
         }
     }
 

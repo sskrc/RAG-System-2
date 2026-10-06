@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 44 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 43 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 20 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 24 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 23 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -330,17 +330,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 元の候補: OUT-6
 
 ## low
-
-### SR-49 共同編集の WebSocket が Origin を検査せず、同一サイトの別オリジン (同じホストの別ポートなど) から Cookie 付きで乗っ取れる
-
-- 攻撃者: サーバーのローカル利用者。前提: アプリと同一サイトのオリジンで攻撃者がスクリプトを動かせること (平文 HTTP で IP 公開の既定構成なら、同じ IP の別ポート。Authentik など同居サービスの XSS を含む)。
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:971`、`apps/backend-rs/src/api/editor_collab.rs:989`、`apps/backend-rs/src/api/mod.rs:402`
-
-共同編集の WebSocket (websocket_events) は X-User-ID で check_writable を見るだけで、Origin を要求のホストと突き合わせずに upgrade する。WebSocket には CORS が掛からず、同一サイト (同じ IP の別ポート、兄弟サブドメイン、同居する Authentik など) からは SameSite=Lax の rag_session が付くので、そのオリジンで動くスクリプトが被害者の書けるテキストファイルの全文を読み、Yjs の更新で書き換えられる。
-
-検証: build_router の CorsLayer は通常の要求の応答にしか効かず WebSocket の Origin を見ないこと、axum の WebSocketUpgrade も Origin を検査しないこと、editor_collab.rs に Origin の比較が無いことを確かめた。別サイトからは Cookie が付かず、平文 HTTP の既定構成で同じ IP の別ポートを使える者は AUTH-4 で Cookie そのものを取れるので、上乗せは HTTPS の兄弟オリジンの場合に限られ、low のまま。
-
-元の候補: AUTH-9
 
 ### SR-50 DELETE /fs/files/:ino は名前の無い inode (parent_id = 0) を認可なしで消す
 
