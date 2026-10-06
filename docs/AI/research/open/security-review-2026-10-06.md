@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 70 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 68 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 35 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 33 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -322,17 +322,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 
 元の候補: SANDBOX-2
 
-### SR-28 アーカイブの中身一覧 (tar.gz / tar.bz2 / tar / lzh / cab) にエントリ数・展開量・時間の上限が無く、公開共有からも呼べる
-
-- 攻撃者: 一般ユーザー・共有リンクの受け手。前提: 対象のアーカイブを置ける (自分のフォルダ、または書き込み可の共有)。公開共有経由なら共有リンク
-- 場所: `apps/backend-rs/src/api/files.rs:1320`、`apps/backend-rs/src/api/files.rs:1356`、`apps/backend-rs/src/api/files.rs:1430`、`apps/backend-rs/src/api/files.rs:1465`、`apps/backend-rs/src/api/shares.rs:3903`、`apps/backend-rs/src/api/shares.rs:1736`
-
-list_archive_contents は .tar.gz/.tgz/.tar.bz2/.tbz2/.bz2 を GzDecoder/BzDecoder で最後まで展開しながら全エントリを Vec<ArchiveEntry> に積み、1 つの JSON で返す。エントリ数・展開量・時間のどれにも上限が無く、spawn_blocking なので要求を切っても止まらない。tar はエントリごとに 512 バイトのヘッダしか要らず (GNU の長い名前なら名前ごと保持)、deflate の約 1000 倍・bzip2 ではそれよりはるかに高い展開率で、小さなファイルからバックエンドのメモリと CPU を使い切れる。公開共有の /archive/contents も同じ関数を共有の作成者の名義で呼ぶ。
-
-検証: zip・lzh・rar・cab・7z の一覧はヘッダ/中央ディレクトリを読むだけでファイルサイズに比例し (7z は sevenz-rust2 の bounded_count)、展開に比例するのは tar 系だけであること、api/mod.rs に TimeoutLayer が無いこと、公開共有の経路が resolve_public_share_target の後に同じ関数へ渡ることを確かめた。認証済みの利用者 (または書き込み可の公開共有の受け手) による DoS なので medium のまま。
-
-元の候補: MEDIA-2
-
 ### SR-30 docx/pptx/xlsx/odt のテキスト抽出が ZIP のエントリを上限なしでメモリに展開する (zip 爆弾で索引の worker が落ちる)
 
 - 攻撃者: 一般ユーザー・細工ファイル。前提: RAG の索引が有効。ファイルを置けること (自分のフォルダ、または書き込み可の共有)
@@ -354,17 +343,6 @@ generate_thumbnail_data の最後の分岐 (jpg/png/gif/webp/bmp など ImageMag
 検証: 並列数は MAX_THUMBNAIL_WORKERS=20 ではなく、読む前に取る media-job のスロット (2〜8) で決まること、RAM+swap を超える 1 回の確保は std::fs::read の try_with_capacity でエラー (None) になり abort しないので、落ちるのは空きメモリ前後の大きさのときであることを確かめた。認証済みの利用者による DoS なので medium のまま。
 
 元の候補: MEDIA-5
-
-### SR-33 大きな ZIP の中央ディレクトリの件数で zip crate が先に確保する量がファイルサイズの数倍になり、確保に失敗するとバックエンドごと abort する
-
-- 攻撃者: 一般ユーザー・共有リンクの受け手・細工ファイル。前提: 数 GB のファイルを置けること (チャンクアップロード・SMB/WebDAV)。ホストの RAM + swap が確保量より小さいこと (overcommit_memory=0 の既定では、1 回の確保が RAM + swap を超えると失敗する)
-- 場所: `apps/backend-rs/src/api/files.rs:648`、`apps/backend-rs/src/common/metadata_extractor.rs:194`、`apps/backend-rs/src/workers/thumbnail_worker.rs:85`、`apps/backend-rs/src/workers/thumbnail_worker.rs:162`、`apps/backend-rs/src/api/shares.rs:3903`
-
-zip 8.6.0 の read_central_header は、EOCD64 の件数が中央ディレクトリの開始位置以下なら Vec::with_capacity(number_of_files) で ZipFileData (フィールドから見て 1 件 200 バイト強) を先に確保し、spec.rs の整合性の検査は「件数 x 46 + 開始位置 <= EOCD64 の位置」だけなので、ファイルサイズのおよそ 5 倍の確保を許す。バックエンドはサイズを見ずに ZipArchive::new を呼ぶ (サムネイルの worker の refresh_zip_metadata → scan_zip_for_gerber、アーカイブの一覧、公開共有の /archive/contents)。確保に失敗すると Rust は abort するので、数 GB の .zip を置くと root のバックエンド (Web/WebDAV/FUSE) がプロセスごと落ち、起動後の reconcile pass が同じファイルで落ち直しうる。
-
-検証: 確保したメモリは触られず、最初の中央ヘッダの署名の検査で失敗して解放されるので、落ちるのは確保そのものが拒まれるとき (overcommit_memory=0 で RAM+swap を超える、または 2) だけ。このホストは vm.overcommit_memory=1 なので確保は通り、ここでは落ちない。クォータは無く大きなファイルを置けることは確かめた。認証済みの利用者による DoS で構成に依存するので medium のまま。
-
-元の候補: MEDIA-9
 
 ### SR-34 索引ワーカーの監査ログが全部 uid 1000 の行として書かれ、uid 1000 の一般ユーザーに全利用者のファイル名・フルパス・uuid が見える
 

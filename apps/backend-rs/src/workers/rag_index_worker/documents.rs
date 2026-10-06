@@ -138,7 +138,7 @@ fn xlsx_sheet_pattern() -> &'static Regex {
 pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
     use std::io::Cursor;
     let mut warnings = Vec::new();
-    let mut archive = match zip::ZipArchive::new(Cursor::new(data)) {
+    let mut archive = match crate::common::zip_open::open(Cursor::new(data)) {
         Ok(archive) => archive,
         Err(error) => {
             return DocumentTextResult {

@@ -636,30 +636,208 @@ fn emulator_system_for_rom_ext(ext: &str) -> Option<&'static str> {
     }
 }
 
+/// The most entries an archive listing returns, and the most name bytes in
+/// them; past either the listing stops and says so (`X-Archive-Truncated`).
+const ARCHIVE_LIST_MAX_ENTRIES: usize = 10_000;
+const ARCHIVE_LIST_MAX_NAME_BYTES: usize = 8 * 1024 * 1024;
+/// The longest name listed; a longer one is cut (a tar's GNU long name can be
+/// as long as the archive).
+const ARCHIVE_LIST_MAX_NAME: usize = 4096;
+/// The most a listing reads through a tar after decompression. A tar lists
+/// only by reading past every entry, and compression lets a small file stand
+/// for far more: the whole stream was decompressed for one listing, with no
+/// end even after the request went away (security-review-2026-10-06.md SR-28).
+const ARCHIVE_LIST_MAX_READ: u64 = 256 * 1024 * 1024;
+/// Listings at once. Each may read up to [`ARCHIVE_LIST_MAX_READ`], and the
+/// public share's listing reaches it without an account.
+static ARCHIVE_LIST_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// The entries of an archive, and whether a limit cut the list short.
+#[derive(Default)]
+struct ArchiveListing {
+    entries: Vec<ArchiveEntry>,
+    name_bytes: usize,
+    truncated: bool,
+}
+
+impl ArchiveListing {
+    /// Add an entry named `name` (raw bytes, cut at [`ARCHIVE_LIST_MAX_NAME`]);
+    /// `false` once the listing is full, which marks it truncated.
+    fn push(&mut self, name: &[u8], size: u64, is_dir: bool, last_modified: Option<String>, encrypted: bool) -> bool {
+        let name = &name[..name.len().min(ARCHIVE_LIST_MAX_NAME)];
+        if self.entries.len() >= ARCHIVE_LIST_MAX_ENTRIES
+            || self.name_bytes + name.len() > ARCHIVE_LIST_MAX_NAME_BYTES
+        {
+            self.truncated = true;
+            return false;
+        }
+        self.name_bytes += name.len();
+        self.entries.push(ArchiveEntry {
+            name: String::from_utf8_lossy(name).into_owned(),
+            size,
+            is_dir,
+            last_modified,
+            encrypted,
+        });
+        true
+    }
+}
+
+/// Reads at most `left` bytes of `inner`, then reports the end, setting `cut`
+/// if there was more. Seeks pass through uncounted: a seek skips the bytes it
+/// would otherwise read.
+struct CappedReader<'a, R> {
+    inner: R,
+    left: u64,
+    cut: &'a std::cell::Cell<bool>,
+}
+
+impl<'a, R> CappedReader<'a, R> {
+    fn new(inner: R, left: u64, cut: &'a std::cell::Cell<bool>) -> Self {
+        Self { inner, left, cut }
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for CappedReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            let mut probe = [0u8; 1];
+            if self.inner.read(&mut probe)? > 0 {
+                self.cut.set(true);
+            }
+            return Ok(0);
+        }
+        let room = buf.len().min(usize::try_from(self.left).unwrap_or(usize::MAX));
+        let read = self.inner.read(&mut buf[..room])?;
+        self.left -= read as u64;
+        Ok(read)
+    }
+}
+
+impl<R: std::io::Seek> std::io::Seek for CappedReader<'_, R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
 /// Lists a ZIP from its central directory without decrypting anything:
 /// `by_index` refuses an encrypted entry, which used to fail the whole listing
 /// (remaining.md W-27). `by_index_raw` reads the same name, size and date.
 fn list_zip_entries<R: std::io::Read + std::io::Seek>(
     reader: R,
-) -> Result<Vec<ArchiveEntry>, String> {
-    let mut archive = zip::ZipArchive::new(reader).map_err(|e| e.to_string())?;
-    let mut entries = Vec::with_capacity(archive.len());
+    listing: &mut ArchiveListing,
+) -> Result<(), String> {
+    let mut archive = crate::common::zip_open::open(reader)?;
     for i in 0..archive.len() {
         let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
-        entries.push(ArchiveEntry {
-            name: file.name().to_string(),
-            size: file.size(),
-            is_dir: file.is_dir(),
-            last_modified: file.last_modified().map(|d| d.to_string()),
-            encrypted: file.encrypted(),
-        });
+        let last_modified = file.last_modified().map(|d| d.to_string());
+        if !listing.push(file.name().as_bytes(), file.size(), file.is_dir(), last_modified, file.encrypted()) {
+            break;
+        }
     }
-    Ok(entries)
+    Ok(())
+}
+
+/// The entries of a tar, until the end, a listing limit, or the read limit
+/// (`cut`, set by the [`CappedReader`] under `entries`).
+fn list_tar_entries<R: std::io::Read>(
+    entries: tar::Entries<'_, R>,
+    cut: &std::cell::Cell<bool>,
+    listing: &mut ArchiveListing,
+) -> Result<(), String> {
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            // The read limit ends the stream mid-entry.
+            Err(_) if cut.get() => break,
+            Err(e) => return Err(e.to_string()),
+        };
+        let header = entry.header();
+        let last_modified = header.mtime().ok().map(|t| t.to_string());
+        let is_dir = header.entry_type().is_dir();
+        if !listing.push(&entry.path_bytes(), entry.size(), is_dir, last_modified, false) {
+            break;
+        }
+    }
+    if cut.get() {
+        listing.truncated = true;
+    }
+    Ok(())
+}
+
+/// The listing of the archive at `path`, by the format its `filename`
+/// (lowercased) names, reading at most `max_read` bytes through a tar.
+fn list_archive(path: &std::path::Path, filename: &str, max_read: u64) -> Result<ArchiveListing, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut listing = ArchiveListing::default();
+    let cut = std::cell::Cell::new(false);
+
+    if is_zip_container(filename) {
+        list_zip_entries(file, &mut listing)?;
+    } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
+        let mut archive = tar::Archive::new(CappedReader::new(flate2::read::GzDecoder::new(file), max_read, &cut));
+        list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
+    } else if filename.ends_with(".tar") {
+        // Seeks past each entry's data instead of reading it.
+        let mut archive = tar::Archive::new(CappedReader::new(file, max_read, &cut));
+        list_tar_entries(archive.entries_with_seek().map_err(|e| e.to_string())?, &cut, &mut listing)?;
+    } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
+        let mut reader = std::io::BufReader::new(file);
+        // delharc::LhaError is generic, use std::io::Error as the generic argument
+        while let Some(header) = delharc::LhaHeader::read(&mut reader)
+            .map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())?
+        {
+            let name = header.parse_pathname_to_str();
+            let last_modified = Some(header.last_modified.to_string());
+            if !listing.push(name.as_bytes(), header.original_size, header.is_directory(), last_modified, false) {
+                break;
+            }
+        }
+    } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
+        // unrar::Archive::new expects a reference
+        let archive = unrar::Archive::new(path)
+            .open_for_listing()
+            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+        for entry in archive {
+            let entry = entry.map_err(|e: unrar::error::UnrarError| e.to_string())?;
+            let name = entry.filename.to_string_lossy();
+            if !listing.push(name.as_bytes(), entry.unpacked_size, entry.is_directory(), None, false) {
+                break;
+            }
+        }
+    } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
+        let reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
+            .map_err(|e| e.to_string())?;
+        let archive = reader.archive();
+        for entry in &archive.files {
+            if !listing.push(entry.name().as_bytes(), entry.size(), entry.is_directory(), None, false) {
+                break;
+            }
+        }
+    } else if filename.ends_with(".tar.bz2")
+        || filename.ends_with(".tbz2")
+        || filename.ends_with(".bz2")
+    {
+        let mut archive = tar::Archive::new(CappedReader::new(bzip2::read::BzDecoder::new(file), max_read, &cut));
+        list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
+    } else if filename.ends_with(".cab") {
+        let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
+        'folders: for folder in cabinet.folder_entries() {
+            for file in folder.file_entries() {
+                if !listing.push(file.name().as_bytes(), file.uncompressed_size() as u64, false, None, false) {
+                    break 'folders;
+                }
+            }
+        }
+    } else {
+        return Err("Unsupported archive format".to_string());
+    }
+    Ok(listing)
 }
 
 fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionResponse, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut archive = crate::common::zip_open::open(file)?;
 
     let mut file_count: u64 = 0;
     let mut standard_rom_candidates: Vec<(String, &'static str, u64)> = Vec::new();
@@ -792,7 +970,9 @@ mod rom_detection_tests {
     #[test]
     fn an_encrypted_entry_is_listed_and_marked() {
         let bytes = zip_with_encrypted_entry("secret.txt");
-        let entries = list_zip_entries(std::io::Cursor::new(bytes)).unwrap();
+        let mut listing = ArchiveListing::default();
+        list_zip_entries(std::io::Cursor::new(bytes), &mut listing).unwrap();
+        let entries = listing.entries;
         let summary: Vec<(&str, u64, bool)> = entries
             .iter()
             .map(|e| (e.name.as_str(), e.size, e.encrypted))
@@ -834,6 +1014,88 @@ mod rom_detection_tests {
 
         let detection = detection.unwrap();
         assert_eq!(detection.system.as_deref(), None, "{}", detection.reason);
+    }
+}
+
+/// security-review-2026-10-06.md SR-28: a listing stops at its limits and
+/// says it did.
+#[cfg(test)]
+mod archive_listing_limit_tests {
+    use super::*;
+    use std::io::Read;
+
+    fn tar_gz(path: &std::path::Path, entries: &[(&str, usize)]) {
+        let file = std::fs::File::create(path).unwrap();
+        let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+        let mut builder = tar::Builder::new(encoder);
+        for (name, size) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(*size as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, name, std::io::repeat(0).take(*size as u64)).unwrap();
+        }
+        builder.into_inner().unwrap().finish().unwrap();
+    }
+
+    fn scratch() -> crate::common::scratch::ScratchPath {
+        crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-archive-limits").unwrap()
+    }
+
+    #[test]
+    fn a_listing_stops_at_the_entry_limit() {
+        let dir = scratch();
+        let path = dir.path().join("many.tar.gz");
+        let names: Vec<String> = (0..=ARCHIVE_LIST_MAX_ENTRIES).map(|n| format!("f{n}")).collect();
+        let entries: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 0)).collect();
+        tar_gz(&path, &entries);
+        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ).unwrap();
+        assert_eq!(listing.entries.len(), ARCHIVE_LIST_MAX_ENTRIES);
+        assert!(listing.truncated);
+    }
+
+    /// A megabyte of zeros compresses to almost nothing; the listing reads
+    /// no further than its limit through it, and lists what came before.
+    #[test]
+    fn a_listing_stops_at_the_read_limit() {
+        let dir = scratch();
+        let path = dir.path().join("bomb.tar.gz");
+        tar_gz(&path, &[("first", 10), ("zeros", 1024 * 1024), ("after", 10)]);
+        let listing = list_archive(&path, "bomb.tar.gz", 64 * 1024).unwrap();
+        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, vec!["first", "zeros"]);
+        assert!(listing.truncated);
+
+        let whole = list_archive(&path, "bomb.tar.gz", ARCHIVE_LIST_MAX_READ).unwrap();
+        assert_eq!(whole.entries.len(), 3);
+        assert!(!whole.truncated);
+    }
+
+    /// An uncompressed tar is listed by seeking past each entry's data, so a
+    /// large entry does not count against the read limit.
+    #[test]
+    fn a_plain_tar_seeks_past_its_data() {
+        let dir = scratch();
+        let path = dir.path().join("plain.tar");
+        let mut builder = tar::Builder::new(std::fs::File::create(&path).unwrap());
+        for (name, size) in [("big", 1024 * 1024u64), ("next", 1)] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(size);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, name, std::io::repeat(0).take(size)).unwrap();
+        }
+        builder.into_inner().unwrap();
+        let listing = list_archive(&path, "plain.tar", 64 * 1024).unwrap();
+        assert_eq!(listing.entries.len(), 2);
+        assert!(!listing.truncated);
+    }
+
+    #[test]
+    fn a_long_name_is_cut() {
+        let mut listing = ArchiveListing::default();
+        assert!(listing.push(&vec![b'a'; ARCHIVE_LIST_MAX_NAME * 4], 0, false, None, false));
+        assert_eq!(listing.entries[0].name.len(), ARCHIVE_LIST_MAX_NAME);
     }
 }
 
@@ -1343,124 +1605,21 @@ pub async fn list_archive_contents(
 
     let filename = inode.name.to_lowercase();
 
-    // 3. Read entries based on extension
-    let res = tokio::task::spawn_blocking(move || -> Result<Vec<ArchiveEntry>, String> {
-        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-        let mut entries = Vec::new();
-
-        if is_zip_container(&filename) {
-            entries = list_zip_entries(file)?;
-        } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
-            let tar = flate2::read::GzDecoder::new(file);
-            let mut archive = tar::Archive::new(tar);
-            for entry in archive.entries().map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
-                let path = entry.path().map_err(|e| e.to_string())?;
-                entries.push(ArchiveEntry {
-                    name: path.to_string_lossy().to_string(),
-                    size: entry.size(),
-                    is_dir: entry.header().entry_type().is_dir(),
-                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".tar") {
-            let mut archive = tar::Archive::new(file);
-            for entry in archive.entries().map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
-                let path = entry.path().map_err(|e| e.to_string())?;
-                entries.push(ArchiveEntry {
-                    name: path.to_string_lossy().to_string(),
-                    size: entry.size(),
-                    is_dir: entry.header().entry_type().is_dir(),
-                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
-            let mut reader = std::io::BufReader::new(file);
-            // delharc::LhaError is generic, use std::io::Error as the generic argument
-            while let Some(header) = delharc::LhaHeader::read(&mut reader)
-                .map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())?
-            {
-                entries.push(ArchiveEntry {
-                    name: header.parse_pathname_to_str(),
-                    size: header.original_size,
-                    is_dir: header.is_directory(),
-                    last_modified: Some(header.last_modified.to_string()),
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-            // unrar::Archive::new expects a reference
-            let archive = unrar::Archive::new(&path)
-                .open_for_listing()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-            for entry in archive {
-                let entry = entry.map_err(|e: unrar::error::UnrarError| e.to_string())?;
-                entries.push(ArchiveEntry {
-                    // entry.filename is a PathBuf, convert to String
-                    name: entry.filename.to_string_lossy().into_owned(),
-                    size: entry.unpacked_size,
-                    is_dir: entry.is_directory(),
-                    last_modified: None,
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-            let reader =
-                sevenz_rust2::ArchiveReader::open(&path, sevenz_rust2::Password::empty())
-                    .map_err(|e| e.to_string())?;
-            let archive = reader.archive();
-            for entry in &archive.files {
-                entries.push(ArchiveEntry {
-                    name: entry.name().to_string(),
-                    size: entry.size(),
-                    is_dir: entry.is_directory(),
-                    last_modified: None,
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".tar.bz2")
-            || filename.ends_with(".tbz2")
-            || filename.ends_with(".bz2")
-        {
-            let bz = bzip2::read::BzDecoder::new(file);
-            let mut archive = tar::Archive::new(bz);
-            for entry in archive.entries().map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
-                let path = entry.path().map_err(|e| e.to_string())?;
-                entries.push(ArchiveEntry {
-                    name: path.to_string_lossy().to_string(),
-                    size: entry.size(),
-                    is_dir: entry.header().entry_type().is_dir(),
-                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
-                    encrypted: false,
-                });
-            }
-        } else if filename.ends_with(".cab") {
-            let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
-            for folder in cabinet.folder_entries() {
-                for file in folder.file_entries() {
-                    entries.push(ArchiveEntry {
-                        name: file.name().to_string(),
-                        size: file.uncompressed_size() as u64,
-                        is_dir: false,
-                        last_modified: None,
-                        encrypted: false,
-                    });
-                }
-            }
-        } else {
-            return Err("Unsupported archive format".to_string());
-        }
-
-        Ok(entries)
-    })
-    .await;
+    // 3. Read entries based on extension, one of a few listings at a time
+    let Ok(_slot) = ARCHIVE_LIST_SLOTS.acquire().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let res =
+        tokio::task::spawn_blocking(move || list_archive(&path, &filename, ARCHIVE_LIST_MAX_READ)).await;
 
     match res {
-        Ok(Ok(entries)) => (StatusCode::OK, Json(entries)).into_response(),
+        Ok(Ok(listing)) if listing.truncated => (
+            StatusCode::OK,
+            [("X-Archive-Truncated", "true")],
+            Json(listing.entries),
+        )
+            .into_response(),
+        Ok(Ok(listing)) => (StatusCode::OK, Json(listing.entries)).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -3728,7 +3887,7 @@ pub async fn get_archive_file_content(
         let file = std::fs::File::open(&physical_path).map_err(|e| e.to_string())?;
 
         if is_zip_container(&filename) {
-            let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+            let mut archive = crate::common::zip_open::open(file)?;
             let entry = match archive.by_name(&target_path) {
                 Ok(e) => e,
                 Err(zip::result::ZipError::FileNotFound) => {

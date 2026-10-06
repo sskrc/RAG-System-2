@@ -205,7 +205,7 @@ fn gerber_entries(names: impl IntoIterator<Item = String>) -> Option<Vec<String>
 
 fn scan_zip_for_gerber(path: &Path) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
-    let archive = zip::ZipArchive::new(file).ok()?;
+    let archive = crate::common::zip_open::open(file).ok()?;
 
     // From the central directory: `by_index` skips an encrypted entry
     // (remaining.md W-27), and only the names are needed here.

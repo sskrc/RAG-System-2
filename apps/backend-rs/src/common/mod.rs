@@ -42,3 +42,4 @@ pub mod thumbnail;
 pub mod transcription;
 pub mod util;
 pub mod video_frames;
+pub mod zip_open;
