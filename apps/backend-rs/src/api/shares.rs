@@ -255,6 +255,24 @@ pub async fn create_photo_album_share(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Photo album not found".to_string()))?;
 
+    // Write on each photo, as a file or folder share needs Write on what it
+    // shares: seeing a photo was enough to put it on a public link
+    // (security-review-2026-10-06.md SR-57). Photos added later are held to
+    // the same rule while the album is shared (`add_album_items`).
+    let asset_ids = state
+        .photo_store
+        .list_album_asset_ids(album_id, uid)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    for asset_id in asset_ids {
+        let writable = matches!(
+            state.photo_store.get_asset(asset_id),
+            Ok(Some(asset)) if crate::api::photos::asset_writable_by(&state, &asset, uid)
+        );
+        if !writable {
+            return Ok(crate::api::photos::album_photo_not_writable());
+        }
+    }
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -283,7 +301,8 @@ pub async fn create_photo_album_share(
             "allow_write": false,
             "allow_photo_mode": true,
             "is_photo_album": true,
-        })));
+        }))
+        .into_response());
     }
 
     let token = Uuid::new_v4().to_string().replace('-', "");
@@ -308,7 +327,8 @@ pub async fn create_photo_album_share(
         "allow_write": false,
         "allow_photo_mode": true,
         "is_photo_album": true,
-    })))
+    }))
+    .into_response())
 }
 
 pub async fn list_photo_album_shares(
@@ -4649,6 +4669,82 @@ mod public_disclosure_tests {
         assert_eq!(json["units"][0]["source_text"], "hello");
         let text = json.to_string();
         assert!(!text.contains("/home/alice"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod album_share_write_tests {
+    use super::*;
+    use crate::api::test_support::{seed_photo_asset, test_state};
+    use crate::common::inode::Permission;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(axum::http::HeaderName::from_static("x-user-id"), uid.to_string().parse().unwrap());
+        headers
+    }
+
+    async fn share(state: &Arc<ApiState>, album_id: i64, uid: u32) -> (StatusCode, serde_json::Value) {
+        let request = CreateShareRequest {
+            password: None,
+            expires_in_seconds: None,
+            allow_write: None,
+            allow_photo_mode: None,
+        };
+        let response = create_photo_album_share(State(state.clone()), Path(album_id), as_user(uid), Json(request))
+            .await
+            .into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+    }
+
+    async fn add(state: &Arc<ApiState>, album_id: i64, uid: u32, asset_id: i64) -> StatusCode {
+        let request: crate::api::photos::PhotoAlbumItemsRequest =
+            serde_json::from_value(serde_json::json!({ "asset_ids": [asset_id] })).unwrap();
+        crate::api::photos::add_album_items(as_user(uid), Path(album_id), State(state.clone()), Json(request))
+            .await
+            .into_response()
+            .status()
+    }
+
+    /// security-review-2026-10-06.md SR-57: an album share needs Write on
+    /// every photo in it, as a file or folder share needs Write on what it
+    /// shares; while it is shared, a photo its owner may only read cannot
+    /// go in.
+    #[tokio::test]
+    async fn a_shared_album_holds_only_photos_its_owner_may_write() {
+        let state = test_state();
+        for (ino, name, owner, readers) in [
+            (10u64, "mine.jpg", 20_001u32, Vec::<&str>::new()),
+            (11, "theirs-readable.jpg", 20_002, vec!["20001"]),
+            (12, "mine-too.jpg", 20_001, Vec::new()),
+        ] {
+            seed_photo_asset(&state, ino, name, "image", None);
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            for reader in readers {
+                inode.acl.entries.insert(reader.to_string(), vec![Permission::Read]);
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
+        assert_eq!(add(&state, album.id, 20_001, 10).await, StatusCode::OK);
+        assert_eq!(add(&state, album.id, 20_001, 11).await, StatusCode::OK, "not shared yet");
+
+        let (status, body) = share(&state, album.id, 20_001).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "album_photo_not_writable");
+        assert!(state.metadata.list_shares_for_photo_album(album.id).unwrap().is_empty());
+
+        state.photo_store.remove_album_items(album.id, 20_001, &[11]).unwrap();
+        let (status, body) = share(&state, album.id, 20_001).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["token"].is_string());
+
+        assert_eq!(add(&state, album.id, 20_001, 11).await, StatusCode::FORBIDDEN, "shared now");
+        assert_eq!(add(&state, album.id, 20_001, 12).await, StatusCode::OK);
+        assert_eq!(state.photo_store.list_album_asset_ids(album.id, 20_001).unwrap().len(), 2);
     }
 }
 

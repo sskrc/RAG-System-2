@@ -220,6 +220,30 @@ pub(crate) fn require_similarity_group_visible(
     }
 }
 
+/// Whether `uid` may write the file behind `asset`: its owner, Write by its
+/// ACL, or an admin (the rule [`require_asset_writable`] answers with).
+pub(crate) fn asset_writable_by(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
+    match state.metadata.get_inode(asset.ino) {
+        Ok(Some(inode)) => inode.owner_uid == uid || crate::api::util::check_writable(state, &inode, uid),
+        _ => false,
+    }
+}
+
+/// The refusal for an album share that would hold a photo its creator may
+/// only read: a share of a file or a folder needs Write on it, and an album
+/// share asked nothing past seeing each photo (security-review-2026-10-06.md
+/// SR-57). The code lets the screen say why.
+pub(crate) fn album_photo_not_writable() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        axum::Json(serde_json::json!({
+            "error": "album_photo_not_writable",
+            "detail": "A shared album can hold only photos its owner may write",
+        })),
+    )
+        .into_response()
+}
+
 /// For a request that throws away or rebuilds what was derived from a photo
 /// (the preview, the index): `uid` sees it (else 404) and may change it:
 /// Write on the file, its owner or an admin (else 403). Seeing it was

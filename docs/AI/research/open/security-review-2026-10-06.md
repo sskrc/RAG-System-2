@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 18 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 17 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 8 | 人物の一覧の見せすぎ、アルバムの共有が書き込み権を見ない、run_code の作業ディレクトリ |
+| low | 7 | 人物の一覧の見せすぎ、共有の解決の負荷、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -216,17 +216,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 元の候補: INFRA-10
 
 ## low
-
-### SR-57 写真アルバムの共有は書き込み権を求めず、読めるだけの写真を公開リンクにできる (ファイルの共有・公開ページとの不一致)
-
-- 攻撃者: 一般ユーザー。前提: 写真機能と共有が有効 (どちらも既定 true)
-- 場所: `apps/backend-rs/src/api/shares.rs:98`、`apps/backend-rs/src/api/shares.rs:238`、`apps/backend-rs/src/api/photos/albums.rs:223`、`apps/backend-rs/src/api/shares.rs:994`、`apps/backend-rs/src/api/pages.rs:135`
-
-ファイル・フォルダの共有 (create_share の can_write) と公開ページ (check_writable) は対象への書き込み権を要求するが、create_photo_album_share はアルバムの所有 (get_album(album_id, uid)) だけを見て、add_album_items も asset_visible_in_photo_index (ファイルでは所有者か ACL で見える=読める) だけで追加を許す。配信時は album_share_entries が check_visible(asset_inode, created_by) で絞るので、読めるだけの他人の写真を未認証の公開リンクに載せられる。読める人は複製して再配布もできるので境界を越える読み取りではなく、方針の不一致 (多層防御)。
-
-検証: create_share・pages.rs の書き込み権の確認、create_photo_album_share と add_album_items、配信側の album_share_entries / build_album_share_inode の check_visible を読み、ファイルの check_visible は is_visible_by_owner_or_acl (読み取りに相当) であること、アルバムの共有について書き込み権を不要とした判断の記録が docs/AI に無いことを確かめた。
-
-元の候補: SHARE-5
 
 ### SR-58 共有の uuid 解決が、フォルダ共有でも毎回共有ルートの全件 readdir をする (未認証の要求 1 本あたりの負荷が大きい)
 

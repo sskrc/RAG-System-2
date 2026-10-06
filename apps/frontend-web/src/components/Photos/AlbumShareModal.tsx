@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
-import { readError } from './photoShared';
+import { isAlbumPhotoNotWritable, readError } from './photoShared';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { PhotoAlbum } from './AlbumsView';
 
@@ -109,10 +109,9 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
         }
       }
     } catch (requestError: unknown) {
-      setError(readError(
-        requestError,
-        t('photos.albums.shareErrors.create'),
-      ));
+      setError(isAlbumPhotoNotWritable(requestError)
+        ? t('photos.albums.shareErrors.notWritable')
+        : readError(requestError, t('photos.albums.shareErrors.create')));
     } finally {
       setCreating(false);
     }

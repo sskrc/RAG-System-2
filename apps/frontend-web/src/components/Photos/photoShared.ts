@@ -1,4 +1,4 @@
-import { api, errorMessage } from '../../lib/api';
+import { api, errorMessage, isApiError } from '../../lib/api';
 
 export interface PhotoAsset {
   id: number;
@@ -45,6 +45,14 @@ export interface PhotoAsset {
 
 /** The photo views' name for `errorMessage` (it read an axios `response` the ApiError does not have). */
 export const readError = (e: unknown, fallback: string) => errorMessage(e, fallback);
+
+/**
+ * The server refused because a shared album may hold only photos its owner
+ * can write (security-review-2026-10-06.md SR-57): when the album is shared,
+ * or when a photo is added to a shared one.
+ */
+export const isAlbumPhotoNotWritable = (e: unknown) =>
+  isApiError(e) && e.status === 403 && e.code === 'album_photo_not_writable';
 
 export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
   if (asset.thumbnail_url) return asset.thumbnail_url;

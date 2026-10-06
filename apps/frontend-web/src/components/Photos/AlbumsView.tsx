@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { galleryThumbnailUrl, readError } from './photoShared';
+import { galleryThumbnailUrl, isAlbumPhotoNotWritable, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
@@ -147,7 +147,9 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
       await apiClient.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
       onAdded({ ...album, item_count: album.item_count + assetIds.length });
     } catch (requestError: unknown) {
-      setError(readError(requestError, t('photos.albums.errors.add')));
+      setError(isAlbumPhotoNotWritable(requestError)
+        ? t('photos.albums.errors.addNotWritable')
+        : readError(requestError, t('photos.albums.errors.add')));
     } finally {
       setBusyId(null);
     }

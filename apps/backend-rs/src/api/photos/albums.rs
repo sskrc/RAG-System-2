@@ -224,6 +224,23 @@ pub async fn add_album_items(
             return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
         }
     }
+    // A shared album is a public link to every photo in it: what goes in
+    // must be its owner's to share, as the share itself asked (SR-57).
+    let shared = match state.metadata.list_shares_for_photo_album(album_id) {
+        Ok(shares) => !shares.is_empty(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if shared {
+        for asset_id in &asset_ids {
+            let writable = matches!(
+                state.photo_store.get_asset(*asset_id),
+                Ok(Some(asset)) if asset_writable_by(&state, &asset, uid)
+            );
+            if !writable {
+                return album_photo_not_writable();
+            }
+        }
+    }
     let changed_count = match state.photo_store.add_album_items(album_id, uid, &asset_ids) {
         Ok(changed_count) => changed_count,
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),

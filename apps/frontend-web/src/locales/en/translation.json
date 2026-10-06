@@ -1662,7 +1662,8 @@
                 "load": "Failed to load share links",
                 "create": "Failed to create share link",
                 "copy": "Failed to copy share link",
-                "delete": "Failed to delete share link"
+                "delete": "Failed to delete share link",
+                "notWritable": "An album holding photos you cannot write cannot be shared. Take those photos out of the album first."
             },
             "errors": {
                 "load": "Failed to load albums",
@@ -1671,6 +1672,7 @@
                 "update": "Failed to update album",
                 "delete": "Failed to delete album",
                 "add": "Failed to add photos to album",
+                "addNotWritable": "Only photos you can write can be added to a shared album.",
                 "remove": "Failed to remove photos from album",
                 "cover": "Failed to set album cover"
             }
