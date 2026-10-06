@@ -89,16 +89,19 @@ fn parse_tiff_orientation(tiff: &[u8]) -> Option<u16> {
     None
 }
 
+/// One exiftool read or rewrite of a photo's tags; a wedged one is killed
+/// (security-review-2026-10-06.md SR-71).
+const EXIFTOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Reads the numeric EXIF Orientation tag (1-8) directly from the file via exiftool.
 /// Returns 1 (normal) if the file has no orientation tag or exiftool fails.
 pub fn read_orientation_numeric(path: &Path) -> u16 {
     let Some(path_str) = path.to_str() else {
         return 1;
     };
-    let output = Command::new("exiftool")
-        .args(["-n", "-Orientation", "-s3", path_str])
-        .output();
-    match output {
+    let mut command = Command::new("exiftool");
+    command.args(["-n", "-Orientation", "-s3", path_str]);
+    match crate::common::process::run_blocking(command, EXIFTOOL_LIMIT) {
         Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
             .trim()
             .parse::<u16>()
@@ -118,16 +121,16 @@ pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
     let path_str = path
         .to_str()
         .ok_or_else(|| "Invalid file path".to_string())?;
-    let output = Command::new("exiftool")
-        .args([
-            "-n",
-            &format!("-Orientation={orientation}"),
-            "-overwrite_original",
-            "-P",
-            path_str,
-        ])
-        .output()
-        .map_err(|e| format!("exiftool failed to start: {e}"))?;
+    let mut command = Command::new("exiftool");
+    command.args([
+        "-n",
+        &format!("-Orientation={orientation}"),
+        "-overwrite_original",
+        "-P",
+        path_str,
+    ]);
+    let output = crate::common::process::run_blocking(command, EXIFTOOL_LIMIT)
+        .map_err(|e| format!("exiftool {e}"))?;
     if output.status.success() {
         Ok(())
     } else {

@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 73 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 72 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
 | medium | 37 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 35 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -801,17 +801,6 @@ severity の見直し: medium→low: run_code は既定で無効、コンテナ�
 検証: code_sandbox.rs の作成の順と権限、成果物の読み取り (read_regular_file_capped の O_NOFOLLOW)、rag-ai ユニットの PrivateTmp=yes、rag-backend に PrivateTmp が無いこと、FS_CODE_SANDBOX_ENABLED の既定 false を確かめた。
 
 元の候補: SANDBOX-1
-
-### SR-71 写真のプレビュー変換・顔の切り抜き・フレームレートの probe・exiftool が時間の上限なしで動き、共有の media-job スロットを握り続けられる (PA-159/PA-249 の型の取りこぼし)
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: 写真の派生物の生成が有効。ファイルを置けること
-- 場所: `apps/backend-rs/src/api/photos/preview.rs:1206`、`apps/backend-rs/src/api/photos/preview.rs:1245`、`apps/backend-rs/src/api/photos/preview.rs:1399`、`apps/backend-rs/src/api/photos/preview.rs:548`、`apps/backend-rs/src/api/photos/preview.rs:1459`、`apps/backend-rs/src/api/photos/preview.rs:1504`、`apps/backend-rs/src/common/exif_orientation.rs:98`、`apps/backend-rs/src/workers/rag_index_worker/video.rs:8`、`apps/backend-rs/src/workers/rag_index_worker/video.rs:113`、`apps/backend-rs/src/workers/media_jobs.rs:33`
-
-写真の動画プレビュー変換 (preview.rs の run_command で libvpx-vp9/av1_nvenc の全編エンコード)、probe_video_frame_rate の ffprobe、顔の切り抜きの ffmpeg、exif_orientation の exiftool、索引ワーカーの video.rs の ffprobe/ffmpeg は、common/process.rs の時間の上限付きの実行を使わず `.output()` で終わるまで待つ。多くは全クラス共有の media-job スロット (最大 8、クラスごとの予約なし) を取った後で動くので、極端に長い (フレーム数の多い) 動画を数本置くと、その間はサムネイル・変換・索引のフレーム抽出が全員分待たされる。
-
-検証: media_jobs.rs のゲートが 1 つでクラスは優先度だけ (予約なし) であること、PA-159/PA-249 で他の呼び出しは run_blocking/run_media_command に移ったがここは残っていることを確かめた。入力は通常のファイルで ffmpeg/ffprobe は有限の時間で終わり、プロセスも落ちず、長い動画を正当に置いても同じ待ちが起きるので、堅牢化として low のまま。
-
-元の候補: MEDIA-7
 
 ### SR-72 公開共有の /ai/summary と /ai/transcript が、作成者の絶対パス・ACL の uid 一覧・所有者 uid を未認証の受け手に返す (PA-177 の取りこぼし)
 

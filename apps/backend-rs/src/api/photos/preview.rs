@@ -544,21 +544,30 @@ fn parse_ffprobe_frame_rate(value: &str) -> Option<f64> {
     }
 }
 
+/// One header read for the preview.
+const VIDEO_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// One frame out of a video, or one picture re-encoded.
+const SINGLE_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// A video's preview, the NVENC attempt and the VP9 fallback together. They
+/// run inside a media-job slot shared with every user's thumbnails and
+/// conversions, so a video slower than this to encode gets no preview rather
+/// than holding the slot (security-review-2026-10-06.md SR-71).
+const VIDEO_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
 pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
-    let output = crate::common::ffmpeg::ffprobe_blocking(source)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=avg_frame_rate,r_frame_rate",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .output()
-        .ok()?;
+    let mut command = crate::common::ffmpeg::ffprobe_blocking(source);
+    command.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=avg_frame_rate,r_frame_rate",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+    ]);
+    let output = crate::common::process::run_blocking(command, VIDEO_PROBE_LIMIT).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -1238,11 +1247,16 @@ pub(crate) async fn generate_photo_preview_file(
                 VideoPreviewEncoder::Av1Nvenc,
                 VideoPreviewEncoder::LibvpxVp9,
             ];
+            let deadline = std::time::Instant::now() + VIDEO_PREVIEW_LIMIT;
             let mut last_error = None;
             for encoder in attempts {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    break;
+                }
                 let args =
                     build_video_preview_args(encoder, source, temp, &video_filter_chain, quality);
-                match run_ffmpeg(&args) {
+                match run_ffmpeg(&args, left) {
                     Ok(()) => {
                         last_error = None;
                         break;
@@ -1338,7 +1352,7 @@ pub(crate) async fn generate_photo_preview_file(
                             "webp".to_string(),
                             temp.to_string(),
                         ]);
-                        run_ffmpeg(&ffmpeg_args).map_err(|ffmpeg_error| {
+                        run_ffmpeg(&ffmpeg_args, SINGLE_FRAME_LIMIT).map_err(|ffmpeg_error| {
                             format!(
                                 "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
                                 imagemagick_error, ffmpeg_error
@@ -1397,12 +1411,13 @@ pub(crate) fn run_imagemagick(args: &[String]) -> Result<(), String> {
     Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
 }
 
-/// ffmpeg with `args`, whose inputs came from `common::ffmpeg::input_args`.
-pub(crate) fn run_ffmpeg(args: &[String]) -> Result<(), String> {
-    let output = crate::common::ffmpeg::ffmpeg_blocking()
-        .args(args)
-        .output()
-        .map_err(|e| format!("ffmpeg failed to start: {}", e))?;
+/// ffmpeg with `args`, whose inputs came from `common::ffmpeg::input_args`,
+/// killed after `limit`. Called from a blocking thread.
+pub(crate) fn run_ffmpeg(args: &[String], limit: std::time::Duration) -> Result<(), String> {
+    let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+    command.args(args);
+    let output = crate::common::process::run_blocking(command, limit)
+        .map_err(|error| format!("ffmpeg {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -1443,12 +1458,12 @@ pub(crate) async fn generate_face_thumbnail_data(
                 .frame_ms
                 .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
                 .unwrap_or_else(|| "1".to_string());
-            let output = crate::common::ffmpeg::ffmpeg_blocking()
+            let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+            command
                 .args(["-ss", seek.as_str()])
                 .args(crate::common::ffmpeg::input_args(path.to_owned()))
-                .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
-                .output()
-                .ok()?;
+                .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+            let output = crate::common::process::run_blocking(command, SINGLE_FRAME_LIMIT).ok()?;
             if !output.status.success() || output.stdout.is_empty() {
                 return None;
             }
@@ -1474,12 +1489,12 @@ pub(crate) async fn generate_face_thumbnail_data(
             let png_data = if let Some(output) = run_imagemagick_output(&args) {
                 output
             } else if matches!(ext.as_str(), "apng" | "avif") {
-                let output = crate::common::ffmpeg::ffmpeg_blocking()
+                let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+                command
                     .args(["-hide_banner", "-loglevel", "error", "-y"])
                     .args(crate::common::ffmpeg::input_args(path.to_owned()))
-                    .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
-                    .output()
-                    .ok()?;
+                    .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+                let output = crate::common::process::run_blocking(command, SINGLE_FRAME_LIMIT).ok()?;
                 if !output.status.success() || output.stdout.is_empty() {
                     return None;
                 }

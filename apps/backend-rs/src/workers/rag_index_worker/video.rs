@@ -4,19 +4,25 @@
 
 use super::*;
 
+/// A header read, and one seeked frame. Killed past these rather than
+/// holding the index worker (and, for the frame, a media-job slot) for as
+/// long as a pathological file takes (security-review-2026-10-06.md SR-71).
+const VIDEO_PROBE_LIMIT: Duration = Duration::from_secs(60);
+const VIDEO_FRAME_LIMIT: Duration = Duration::from_secs(120);
+
 pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let output = crate::common::ffmpeg::ffprobe(path)
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .output()
+    let mut command = crate::common::ffmpeg::ffprobe(path);
+    command.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+    ]);
+    let output = crate::common::process::run(command, VIDEO_PROBE_LIMIT)
         .await
-        .map_err(|error| format!("ffprobe execution failed: {error}"))?;
+        .map_err(|error| format!("ffprobe {error}"))?;
 
     if !output.status.success() {
         return Ok(None);
@@ -109,13 +115,15 @@ pub(super) async fn extract_video_frame(
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let output = crate::common::ffmpeg::ffmpeg()
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    command
         .args(["-hide_banner", "-loglevel", "error", "-ss", &timestamp])
         .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
-        .output()
+        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+    // The slot is held until ffmpeg is gone (common::process).
+    let output = crate::common::process::run(command, VIDEO_FRAME_LIMIT)
         .await
-        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+        .map_err(|error| format!("ffmpeg {error}"))?;
 
     if !output.status.success() || output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

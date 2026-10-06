@@ -1493,6 +1493,21 @@ fn photo_embedding_detail(
     parts.join(" · ")
 }
 
+/// The benchmark sample as the mono 16 kHz WAV whisper.cpp reads. The
+/// sample is a short clip; a wedged ffmpeg is killed, not waited on.
+async fn normalize_whisper_sample(sample: &str, wav: &str) -> Result<std::process::Output, String> {
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .args(crate::common::ffmpeg::input_args(sample.to_string()))
+        .arg("-ar")
+        .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
+        .args(["-ac", "1", "-c:a", "pcm_s16le", "-y", wav]);
+    crate::common::process::run(command, std::time::Duration::from_secs(10 * 60))
+        .await
+        .map_err(|error| format!("ffmpeg {error}"))
+}
+
 async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
     let model = config
         .model
@@ -1519,24 +1534,6 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
     let json_prefix_str = json_prefix.to_string_lossy().to_string();
     let max_len = config.max_len.to_string();
     let threads = config.threads.to_string();
-    let sample_rate = TRANSCRIPTION_SAMPLE_RATE.to_string();
-    let mut ffmpeg_args = vec![
-        "-hide_banner".to_string(),
-        "-loglevel".to_string(),
-        "error".to_string(),
-        "-nostdin".to_string(),
-    ];
-    ffmpeg_args.extend(crate::common::ffmpeg::input_args(sample_path.clone()));
-    ffmpeg_args.extend([
-        "-ar".to_string(),
-        sample_rate.clone(),
-        "-ac".to_string(),
-        "1".to_string(),
-        "-c:a".to_string(),
-        "pcm_s16le".to_string(),
-        "-y".to_string(),
-        wav_path_str.clone(),
-    ]);
     let whisper_args = vec![
         "-m".to_string(),
         model.clone(),
@@ -1553,14 +1550,7 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
         threads.clone(),
     ];
 
-    let ffmpeg_output = {
-        let mut command = crate::common::ffmpeg::ffmpeg();
-        command
-            .args(&ffmpeg_args)
-            .output()
-            .await
-            .map_err(|error| format!("ffmpeg execution failed: {error}"))?
-    };
+    let ffmpeg_output = normalize_whisper_sample(&sample_path, &wav_path_str).await?;
     if !ffmpeg_output.status.success() {
         let stderr = String::from_utf8_lossy(&ffmpeg_output.stderr)
             .trim()

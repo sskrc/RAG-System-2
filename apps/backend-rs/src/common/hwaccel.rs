@@ -30,17 +30,19 @@ impl FfmpegHwAccel {
 
 static PROBE: OnceLock<Option<FfmpegHwAccel>> = OnceLock::new();
 
+/// One device probe: a few frames of black. A driver that hangs here is
+/// killed and counts as not working.
+const DEVICE_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn device_works(init_args: &[&str]) -> bool {
-    crate::common::ffmpeg::ffmpeg_blocking()
+    let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+    command
         .args(["-hide_banner", "-v", "error"])
         .args(init_args)
         .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
-        .args(["-frames:v", "1", "-f", "null", "-"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
+        .args(["-frames:v", "1", "-f", "null", "-"]);
+    crate::common::process::run_blocking(command, DEVICE_PROBE_LIMIT)
+        .is_ok_and(|output| output.status.success())
 }
 
 /// The working ffmpeg hardware accelerator for this process, if any.

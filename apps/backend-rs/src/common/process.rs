@@ -281,4 +281,63 @@ mod tests {
         assert!(run_gated(gate, command, Duration::from_millis(200), MediaJobClass::Index).await.is_err());
         assert_eq!(held.load(Ordering::SeqCst), 0);
     }
+
+    /// A function that builds an ffmpeg, ffprobe, exiftool or ImageMagick
+    /// command hands it to a runner here (or returns it), and never waits on
+    /// it itself: the photo preview, the face crop, the frame-rate probe,
+    /// exiftool and the index worker's frames did, with no limit, inside a
+    /// media-job slot (security-review-2026-10-06.md SR-71). Read from the
+    /// source, a function at a time.
+    #[test]
+    fn no_media_tool_is_waited_on_without_a_limit() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        const BUILDERS: &[&str] = &[
+            "ffmpeg::ffmpeg(",
+            "ffmpeg::ffmpeg_blocking(",
+            "ffmpeg::ffprobe(",
+            "ffmpeg::ffprobe_blocking(",
+            "Command::new(\"exiftool\")",
+            "imagemagick::command(",
+        ];
+        const WAITS: &[&str] = &[".output()", ".status()", ".spawn()", "wait_with_output"];
+        let starts_fn = |line: &str| {
+            let mut rest = line.trim_start();
+            for prefix in ["pub(crate) ", "pub(super) ", "pub ", "const ", "async ", "unsafe "] {
+                rest = rest.strip_prefix(prefix).unwrap_or(rest);
+            }
+            rest.starts_with("fn ")
+        };
+        let mut found = Vec::new();
+        for (rel, path) in rust_sources() {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let mut function: Option<(usize, String)> = None;
+            let mut regions = Vec::new();
+            for (n, line) in production_lines(&text) {
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                if starts_fn(line) {
+                    regions.extend(function.take());
+                    function = Some((n, String::new()));
+                }
+                if let Some((_, body)) = function.as_mut() {
+                    body.push_str(line);
+                    body.push('\n');
+                }
+            }
+            regions.extend(function);
+            for (n, body) in regions {
+                let builds = BUILDERS.iter().any(|builder| body.contains(builder));
+                let waits = WAITS.iter().any(|wait| body.contains(wait));
+                if builds && waits {
+                    found.push(format!("{rel}:{}", n + 1));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "run media tools through common::process (a limit, and the slot held until the child is gone):\n{}",
+            found.join("\n")
+        );
+    }
 }
