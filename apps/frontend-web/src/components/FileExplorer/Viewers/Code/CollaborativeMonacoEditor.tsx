@@ -15,7 +15,7 @@ import {
     type CollabStatus,
     type EditorCursorSnapshot,
 } from './collabSession';
-import { createNameTag, fillNameTag, remoteCursorCss } from './collabCursors';
+import { createNameTag, fillNameTag, peerName, remoteCursorCss } from './collabCursors';
 
 export type TextChangeSource = 'local' | 'remote' | 'initial' | 'reset';
 
@@ -263,7 +263,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     const getBindRefusedSnapshot = useCallback(() => bindRefusedRef.current === fileUuid, [fileUuid]);
     const bindRefused = useSyncExternalStore(subscribeToSessionState, getBindRefusedSnapshot);
     const editorOptions = useMemo(() => ({
-        readOnly: readOnly || bindRefused,
+        readOnly: readOnly || bindRefused || status === 'revoked',
         fontSize,
         minimap: { enabled: true },
         scrollBeyondLastLine: false,
@@ -281,7 +281,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             horizontalScrollbarSize: 0,
             ignoreHorizontalScrollbarInContentHeight: true,
         },
-    }), [readOnly, bindRefused, fontSize]);
+    }), [readOnly, bindRefused, status, fontSize]);
 
     const emitChange = useCallback((content: string, source: TextChangeSource) => {
         const session = sessionRef.current;
@@ -367,7 +367,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             if (!position) return;
             shown.add(clientKey);
             const userInfo = asRecord(asRecord(state).user);
-            const name = String(userInfo.name || userInfo.username || `Client ${clientKey}`).trim();
+            const name = peerName(state, clientKey);
             let tag = tags.get(clientKey);
             if (!tag) {
                 const node = createNameTag(document);
@@ -625,6 +625,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         ? null
         : status === 'refused'
             ? t('preview.collabUnavailable')
+            : status === 'revoked'
+                ? t('preview.collabRevoked')
             : (status === 'connecting' && !isReady
                 ? t('preview.collabConnecting')
                 : t('preview.collabReconnecting'));

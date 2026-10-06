@@ -1,4 +1,4 @@
-use super::util::extract_uid;
+use super::util::{check_writable, extract_uid};
 use crate::api::ApiState;
 use crate::common::util::is_text_content;
 use axum::{
@@ -32,6 +32,10 @@ const ACTIVE_AWARENESS_TTL_MS: u64 = 30_000;
 /// switches and short disconnects can rejoin without losing unsaved state.
 const SESSION_GRACE: Duration = Duration::from_secs(120);
 const BROADCAST_CAPACITY: usize = 512;
+/// How often a connection asks again whether its user may still write the
+/// file, besides the ACL / attribute / delete events (SR-52): an admin grant
+/// that runs out or an event lost to lag sends nothing.
+const ACCESS_RECHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub enum CollabBroadcastEvent {
@@ -54,6 +58,29 @@ pub enum CollabBroadcastEvent {
     Notice {
         code: &'static str,
     },
+    /// The file's ACL, mode, owner or existence changed: every connection
+    /// asks again whether its user may still write it (SR-52). Not sent to
+    /// the clients.
+    AccessChanged,
+}
+
+/// Who a connection is, as the server knows it: the session's uid and the
+/// name it is shown under. Peers see this name, not one the client chose
+/// (security-review-2026-10-06.md SR-56).
+#[derive(Debug, Clone)]
+struct CollabIdentity {
+    uid: u32,
+    name: String,
+}
+
+impl CollabIdentity {
+    /// The account name, as `/user/info` gives it to the client.
+    fn of(uid: u32) -> Self {
+        let name = users::get_user_by_uid(uid)
+            .map(|user| user.name().to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("UID {uid}"));
+        Self { uid, name }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -391,6 +418,14 @@ impl CollabManager {
         Ok(())
     }
 
+    /// Tells the file's connections to ask again whether their users may
+    /// still write it (SR-52).
+    pub async fn access_changed(&self, file_uuid: &str) {
+        if let Some(session) = self.existing_session(file_uuid).await {
+            let _ = session.event_tx.send(CollabBroadcastEvent::AccessChanged);
+        }
+    }
+
     pub async fn disconnect_client(self: &Arc<Self>, file_uuid: &str, client_id: &str) {
         let Some(session) = self.existing_session(file_uuid).await else {
             return;
@@ -573,13 +608,15 @@ impl CollabSession {
         Ok(())
     }
 
-    async fn record_awareness_update(&self, client_id: &str, update: String) -> Result<(), String> {
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(update.trim())
-            .map_err(|err| format!("Invalid awareness update: {}", err))?;
-        if decoded.is_empty() {
-            return Err("Awareness update is empty".to_string());
-        }
+    /// Stores and relays a client's awareness, with the user in it replaced
+    /// by who the connection is ([`stamp_awareness`]).
+    async fn record_awareness_update(
+        &self,
+        client_id: &str,
+        update: String,
+        identity: &CollabIdentity,
+    ) -> Result<(), String> {
+        let update = stamp_awareness(&update, identity)?;
 
         let now = now_ms();
         let mut inner = self.inner.lock().await;
@@ -784,6 +821,66 @@ fn write_var_u64(out: &mut Vec<u8>, mut value: u64) {
     }
 }
 
+fn read_var_string<'a>(buf: &'a [u8], pos: &mut usize) -> Option<&'a str> {
+    let len = usize::try_from(read_var_u64(buf, pos)?).ok()?;
+    let end = pos.checked_add(len)?;
+    let text = std::str::from_utf8(buf.get(*pos..end)?).ok()?;
+    *pos = end;
+    Some(text)
+}
+
+/// A y-protocols awareness update with the user in every state set to who
+/// the connection is: `user.name` and `user.uid` from the session, the colour
+/// and client id the client chose kept, anything else in `user` dropped. The
+/// update used to be relayed as sent, so a participant could show its cursor
+/// under someone else's name (security-review-2026-10-06.md SR-56). A removal
+/// (`null`) passes as it is.
+fn stamp_awareness(update_b64: &str, identity: &CollabIdentity) -> Result<String, String> {
+    let invalid = || "Invalid awareness update".to_string();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(update_b64.trim())
+        .map_err(|err| format!("Invalid awareness update: {}", err))?;
+    if bytes.is_empty() {
+        return Err("Awareness update is empty".to_string());
+    }
+    let mut pos = 0;
+    let count = read_var_u64(&bytes, &mut pos).ok_or_else(invalid)?;
+    if count == 0 || count > 64 {
+        return Err(invalid());
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 64);
+    write_var_u64(&mut out, count);
+    for _ in 0..count {
+        let client = read_var_u64(&bytes, &mut pos).ok_or_else(invalid)?;
+        let clock = read_var_u64(&bytes, &mut pos).ok_or_else(invalid)?;
+        let state = read_var_string(&bytes, &mut pos).ok_or_else(invalid)?;
+        let mut value: serde_json::Value = serde_json::from_str(state).map_err(|_| invalid())?;
+        if let Some(fields) = value.as_object_mut() {
+            let chosen = fields.remove("user");
+            let mut user = serde_json::Map::new();
+            for kept in ["color", "clientId"] {
+                if let Some(field) = chosen.as_ref().and_then(|user| user.get(kept)) {
+                    user.insert(kept.to_string(), field.clone());
+                }
+            }
+            user.insert("name".to_string(), serde_json::Value::String(identity.name.clone()));
+            user.insert("uid".to_string(), serde_json::Value::from(identity.uid));
+            fields.insert("user".to_string(), serde_json::Value::Object(user));
+        } else if !value.is_null() {
+            return Err(invalid());
+        }
+        let state = value.to_string();
+        write_var_u64(&mut out, client);
+        write_var_u64(&mut out, clock);
+        write_var_u64(&mut out, state.len() as u64);
+        out.extend_from_slice(state.as_bytes());
+    }
+    if pos != bytes.len() {
+        return Err(invalid());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
 /// Builds a y-protocols awareness update that removes every client contained
 /// in `update_b64` (their last-known awareness state).
 fn craft_awareness_removal(update_b64: &str) -> Option<String> {
@@ -837,8 +934,9 @@ fn snapshot_json(snapshot: &CollabSnapshot) -> SnapshotMessage<'_> {
     }
 }
 
-fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
-    match event {
+/// What a client is sent for `event`; `None` for the server's own.
+fn collab_event_json(event: CollabBroadcastEvent) -> Option<serde_json::Value> {
+    Some(match event {
         CollabBroadcastEvent::DocUpdate { client_id, updates } => {
             serde_json::json!({ "type": "doc_update", "client_id": client_id, "updates": updates })
         }
@@ -851,7 +949,34 @@ fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
         CollabBroadcastEvent::Notice { code } => {
             serde_json::json!({ "type": "notice", "code": code })
         }
+        CollabBroadcastEvent::AccessChanged => return None,
+    })
+}
+
+/// Close code for "you may no longer write this file" (SR-52). The client
+/// stops reconnecting on it, as on [`COLLAB_REFUSED_CLOSE_CODE`].
+const COLLAB_REVOKED_CLOSE_CODE: u16 = 4403;
+
+/// Whether `uid` may still write the file. A failed read keeps the
+/// connection; the next event or tick asks again.
+fn still_writable(state: &ApiState, file_uuid: &str, uid: u32) -> bool {
+    match state.metadata.get_inode_by_uuid(file_uuid) {
+        Ok(Some(inode)) => check_writable(state, &inode, uid),
+        Ok(None) => false,
+        Err(_) => true,
     }
+}
+
+async fn close_revoked(sender: &mut futures::stream::SplitSink<WebSocket, Message>) {
+    let _ = sender
+        .send(Message::Text(error_json("You can no longer edit this file")))
+        .await;
+    let _ = sender
+        .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+            code: COLLAB_REVOKED_CLOSE_CODE,
+            reason: "access revoked".into(),
+        })))
+        .await;
 }
 
 fn error_json(message: impl Into<String>) -> String {
@@ -867,16 +992,26 @@ async fn send_json_message<T: Serialize>(
     sender.send(Message::Text(text)).await
 }
 
+/// One participant's socket. Its write access was checked before the
+/// upgrade, and is asked again whenever the file's ACL, mode, owner or
+/// existence changes, and once a minute: a user taken off the file kept
+/// receiving and sending edits until it disconnected (SR-52).
+#[allow(clippy::too_many_arguments)]
 async fn handle_editor_socket(
     socket: WebSocket,
     state: Arc<ApiState>,
     session: Arc<CollabSession>,
     file_uuid: String,
     client_id: String,
+    identity: CollabIdentity,
     snapshot: CollabSnapshot,
     mut broadcast_rx: broadcast::Receiver<CollabBroadcastEvent>,
 ) {
     let (mut sender, mut receiver) = socket.split();
+    let mut recheck = tokio::time::interval_at(
+        tokio::time::Instant::now() + ACCESS_RECHECK_INTERVAL,
+        ACCESS_RECHECK_INTERVAL,
+    );
 
     if send_json_message(&mut sender, &snapshot_json(&snapshot))
         .await
@@ -884,6 +1019,12 @@ async fn handle_editor_socket(
     {
         loop {
             tokio::select! {
+                _ = recheck.tick() => {
+                    if !still_writable(&state, &file_uuid, identity.uid) {
+                        close_revoked(&mut sender).await;
+                        break;
+                    }
+                }
                 incoming = receiver.next() => {
                     let Some(incoming) = incoming else {
                         break;
@@ -902,7 +1043,7 @@ async fn handle_editor_socket(
                                     }
                                 }
                                 Ok(CollabClientWsMessage::AwarenessUpdate { update }) => {
-                                    if let Err(err) = session.record_awareness_update(&client_id, update).await {
+                                    if let Err(err) = session.record_awareness_update(&client_id, update, &identity).await {
                                         let _ = sender.send(Message::Text(error_json(err))).await;
                                     }
                                 }
@@ -934,12 +1075,26 @@ async fn handle_editor_socket(
                 }
                 broadcast_message = broadcast_rx.recv() => {
                     match broadcast_message {
+                        Ok(CollabBroadcastEvent::AccessChanged) => {
+                            if !still_writable(&state, &file_uuid, identity.uid) {
+                                close_revoked(&mut sender).await;
+                                break;
+                            }
+                        }
                         Ok(event) => {
-                            if send_json_message(&mut sender, &collab_event_json(event)).await.is_err() {
+                            let Some(message) = collab_event_json(event) else {
+                                continue;
+                            };
+                            if send_json_message(&mut sender, &message).await.is_err() {
                                 break;
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            // A missed event may have been an access change.
+                            if !still_writable(&state, &file_uuid, identity.uid) {
+                                close_revoked(&mut sender).await;
+                                break;
+                            }
                             // This receiver missed events; recover with a full
                             // snapshot (applying it client-side is a merge, so
                             // no local state is lost).
@@ -1029,14 +1184,17 @@ pub async fn websocket_events(
     };
 
     let client_id = client_id.to_string();
+    let identity = CollabIdentity::of(uid);
     // Yrs updates for a text document are small; a hard ceiling keeps one
     // client from forcing a multi-hundred-MB frame into memory.
     ws.max_message_size(EDITOR_WS_MAX_MESSAGE_BYTES)
         .max_frame_size(EDITOR_WS_MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| async move {
             let (snapshot, receiver) = session.connect_and_snapshot(&client_id).await;
-            handle_editor_socket(socket, state, session, file_uuid, client_id, snapshot, receiver)
-                .await
+            handle_editor_socket(
+                socket, state, session, file_uuid, client_id, identity, snapshot, receiver,
+            )
+            .await
         })
         .into_response()
 }
@@ -1135,6 +1293,22 @@ pub async fn save_document(
     Json(serde_json::json!({ "content": content })).into_response()
 }
 
+/// An ACL, mode, owner or attribute change on `ino`: its open collaborative
+/// session, if any, re-checks every participant (SR-52).
+pub async fn handle_access_event(state: Arc<ApiState>, ino: u64) {
+    let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
+        return;
+    };
+    if let Some(file_uuid) = inode
+        .file_uuid
+        .as_deref()
+        .map(str::trim)
+        .filter(|uuid| !uuid.is_empty())
+    {
+        state.editor_collab.access_changed(file_uuid).await;
+    }
+}
+
 pub async fn handle_file_modified_event(state: Arc<ApiState>, ino: u64) {
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(inode)) => inode,
@@ -1211,6 +1385,77 @@ mod tests {
         assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
         assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
         assert_eq!(&bytes[pos..pos + 4], b"null");
+    }
+
+    fn awareness_update(entries: &[(u64, u64, &str)]) -> String {
+        let mut update = Vec::new();
+        write_var_u64(&mut update, entries.len() as u64);
+        for (client, clock, state) in entries {
+            write_var_u64(&mut update, *client);
+            write_var_u64(&mut update, *clock);
+            write_var_u64(&mut update, state.len() as u64);
+            update.extend_from_slice(state.as_bytes());
+        }
+        base64::engine::general_purpose::STANDARD.encode(update)
+    }
+
+    fn awareness_states(update_b64: &str) -> Vec<(u64, u64, serde_json::Value)> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(update_b64).unwrap();
+        let mut pos = 0;
+        let count = read_var_u64(&bytes, &mut pos).unwrap();
+        let states = (0..count)
+            .map(|_| {
+                let client = read_var_u64(&bytes, &mut pos).unwrap();
+                let clock = read_var_u64(&bytes, &mut pos).unwrap();
+                let state = read_var_string(&bytes, &mut pos).unwrap();
+                (client, clock, serde_json::from_str(state).unwrap())
+            })
+            .collect();
+        assert_eq!(pos, bytes.len());
+        states
+    }
+
+    /// SR-56: whatever name a participant puts in its awareness, the peers
+    /// get the one its session has. Its colour and cursor stay; a removal
+    /// passes; something that is not an awareness update is refused.
+    #[test]
+    fn a_participant_is_shown_under_its_sessions_name() {
+        let identity = CollabIdentity {
+            uid: 20_000,
+            name: "carol".to_string(),
+        };
+        let sent = awareness_update(&[(
+            7,
+            3,
+            r##"{"user":{"name":"alice (admin)","username":"alice","uid":1000,"color":"#ff0000","clientId":"c1"},"selection":{"anchor":1,"head":2}}"##,
+        )]);
+        let stamped = awareness_states(&stamp_awareness(&sent, &identity).unwrap());
+        assert_eq!(stamped.len(), 1);
+        let (client, clock, state) = &stamped[0];
+        assert_eq!((*client, *clock), (7, 3));
+        assert_eq!(
+            state["user"],
+            serde_json::json!({"name": "carol", "uid": 20_000, "color": "#ff0000", "clientId": "c1"})
+        );
+        assert_eq!(state["selection"]["head"], 2);
+
+        let nameless = awareness_update(&[(7, 4, r#"{"cursor":null}"#)]);
+        let stamped = awareness_states(&stamp_awareness(&nameless, &identity).unwrap());
+        assert_eq!(stamped[0].2["user"]["name"], "carol");
+
+        let removal = awareness_update(&[(7, 5, "null")]);
+        let stamped = awareness_states(&stamp_awareness(&removal, &identity).unwrap());
+        assert!(stamped[0].2.is_null());
+
+        for refused in [
+            awareness_update(&[(7, 6, "not json")]),
+            awareness_update(&[(7, 6, "\"a string\"")]),
+            awareness_update(&[]),
+            base64::engine::general_purpose::STANDARD.encode([1u8, 7, 6, 200]),
+            format!("{sent}AAAA"),
+        ] {
+            assert!(stamp_awareness(&refused, &identity).is_err(), "{refused}");
+        }
     }
 
     /// The cases both sides test: here against `EditorText`, and in

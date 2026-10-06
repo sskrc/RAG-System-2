@@ -107,11 +107,16 @@ export const adoptServerDocument = (doc: Y.Doc, text: Y.Text, serverUpdate: Uint
  * `refused`: the server will not open a session for this file (too large,
  * not UTF-8, not text - close code 4400). No reconnecting; the editor edits
  * on its own and saves through the plain PUT (PA-82).
+ * `revoked`: the user may no longer write the file - its ACL changed, or it
+ * was deleted (close code 4403, security-review-2026-10-06.md SR-52). No
+ * reconnecting either; the editor turns read-only.
  */
-export type CollabStatus = 'connecting' | 'connected' | 'offline' | 'refused';
+export type CollabStatus = 'connecting' | 'connected' | 'offline' | 'refused' | 'revoked';
 
 /** editor_collab.rs `COLLAB_REFUSED_CLOSE_CODE`. */
 const COLLAB_REFUSED_CLOSE_CODE = 4400;
+/** editor_collab.rs `COLLAB_REVOKED_CLOSE_CODE`. */
+const COLLAB_REVOKED_CLOSE_CODE = 4403;
 export type CollabContentSource = 'initial' | 'local' | 'remote';
 
 export interface EditorCursorSnapshot {
@@ -422,6 +427,10 @@ export class CollabSession {
             this.socket = null;
             if (event.code === COLLAB_REFUSED_CLOSE_CODE) {
                 this.setStatus('refused');
+                return;
+            }
+            if (event.code === COLLAB_REVOKED_CLOSE_CODE) {
+                this.setStatus('revoked');
                 return;
             }
             this.setStatus('offline');

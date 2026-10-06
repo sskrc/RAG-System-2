@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 35 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 33 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 16 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
+| low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
 
@@ -319,28 +319,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 元の候補: (段 5 の修正の作業中に見つけた)
 
 ## low
-
-### SR-52 共同編集の WebSocket は接続時にしか権限を確かめず、取り消し後も読み書きが続く
-
-- 攻撃者: 一般ユーザー。前提: 利用者がいったん正当に書き込み権を持っていたこと
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:989`、`apps/backend-rs/src/api/editor_collab.rs:870`、`apps/backend-rs/src/api/editor_collab.rs:510`、`apps/backend-rs/src/api/editor_collab.rs:1056`
-
-共同編集の WebSocket は upgrade の前に一度だけ check_writable を見て、handle_editor_socket・apply_doc_updates は uid を持たず、AclUpdated などの FsEvent を受けて接続を見直す処理も無い (editor_collab.rs は FsEvent を購読していない)。ACL を外された利用者も、接続を切るまで変更を受け取り、DocUpdate を送り続けられ、その編集はほかの書き手の保存 (save_document は保存した人の権限だけを見る) でディスクに書かれる。
-
-検証: editor_collab.rs の check_writable の呼び出しが upgrade の前 (989) と save_document (1056) だけであること、FsEvent の購読が無く送信 (1122) しかしないことを確かめた。いったん正当に権限を持っていた利用者に限られるので low のまま。
-
-元の候補: FILEAPI-5
-
-### SR-56 共同編集の awareness はクライアントの名乗りをそのまま中継し、サーバーが本人を刻まない
-
-- 攻撃者: 一般ユーザー。前提: 同じファイルの書き込み権
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:576`、`apps/backend-rs/src/api/editor_collab.rs:989`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/CollaborativeMonacoEditor.tsx:328`
-
-record_awareness_update は awareness の更新を base64 で復号して空でないかだけ確かめ、そのまま保存して全員に中継する。フロントは相手の user.name をそのまま名前札に使うので、同じファイルの書き込み権を持つ参加者は別人の名前を名乗れる (なりすまし表示)。候補の impact にある「CSS への差し込みはフロントで既に防いでいる」は正しくなく、名前のエスケープには FRONT-6 の穴がある。
-
-検証: record_awareness_update の中身と、join の権限検査 (check_writable)、フロントの名前の取り出しを確かめた。
-
-元の候補: FILEAPI-9
 
 ### SR-57 写真アルバムの共有は書き込み権を求めず、読めるだけの写真を公開リンクにできる (ファイルの共有・公開ページとの不一致)
 

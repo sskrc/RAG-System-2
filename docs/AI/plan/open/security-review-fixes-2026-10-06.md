@@ -13,13 +13,13 @@
 | 3 | AI チャットの外向きの経路と確認待ち | 13 | 13 |
 | 4 | メディア処理の入力と上限 | 8 | 8 |
 | 5 | 認証とセッション | 6 | 6 |
-| 6 | ファイル API と共同編集 | 11 | 7 |
+| 6 | ファイル API と共同編集 | 11 | 9 |
 | 7 | WebDAV・FUSE・ストレージのバックエンド | 9 | 0 |
 | 8 | 写真と共有 | 9 | 0 |
 | 9 | RAG の索引ワーカーとタスクキュー | 7 | 0 |
 | 10 | run_code のサンドボックス | 2 | 0 |
 | 11 | プロセスの分離と構築 | 9 | 5 |
-| 計 | | 87 | 52 |
+| 計 | | 87 | 54 |
 
 ## 進め方
 
@@ -115,11 +115,11 @@
 | SR-13 | medium | /logs の limit を 1〜1000 に切り、一般ユーザーの絞り込みは SQL で行い、spawn_blocking で読む | ✅ |
 | SR-50 | low | 名前の無い inode の DELETE は管理者だけにする | ✅ |
 | SR-51 | low | system の stats・services・office-status は管理者だけにし、ai/status は一般ユーザーに URL とエラー文を返さない | ✅ |
-| SR-52 | low | 共同編集の接続は、ACL・属性の変更と削除で check_writable をやり直し、外れた接続を閉じる | ⬜ |
+| SR-52 | low | 共同編集の接続は、ACL・属性の変更と削除で check_writable をやり直し、外れた接続を閉じる | ✅ |
 | SR-53 | low | 子孫からだけ見えるフォルダのメタデータは、ACL と xattr を空にして返す | ✅ |
 | SR-54 | low | 見えない inode には 404、見えて書けないときだけ 403 にそろえる | ✅ |
 | SR-55 | low | 変換結果の Content-Disposition は filename* で組み、unwrap をやめる | ✅ |
-| SR-56 | low | 共同編集の awareness の名前は、サーバーが接続の uid から引いて配る | ⬜ |
+| SR-56 | low | 共同編集の awareness の名前は、サーバーが接続の uid から引いて配る | ✅ |
 | SR-73 | low | 要約の SSE は事件ごとに可視性を見直す | ✅ |
 | SR-87 | medium | Cookie で認証した GET・HEAD・OPTIONS 以外の要求には、Origin か Sec-Fetch-Site: same-origin を求める (内部トークン・WebDAV の Basic・WOPI のトークンの経路は対象外) | ⬜ |
 

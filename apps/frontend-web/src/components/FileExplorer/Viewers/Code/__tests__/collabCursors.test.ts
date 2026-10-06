@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createNameTag, fillNameTag, remoteCursorCss } from '../collabCursors';
+import { createNameTag, fillNameTag, peerName, remoteCursorCss } from '../collabCursors';
 
 // security-review-2026-10-06.md SR-78: a peer's name went into a <style> in
 // document.head as a `content` string, and a form feed ended that string.
@@ -30,6 +30,15 @@ describe('peer carets in the shared editor', () => {
         expect(document.head.innerHTML).toBe(before);
     });
 
+    // SR-56: the server writes `user.name` from the peer's session; nothing
+    // else the peer put in its state is shown as its name.
+    it('shows a peer under the name the server wrote, and nothing else it sent', () => {
+        expect(peerName({ user: { name: 'carol', username: 'alice (admin)' } }, 7)).toBe('carol');
+        expect(peerName({ user: { username: 'alice (admin)' } }, 7)).toBe('Client 7');
+        expect(peerName({ user: { name: 42 } }, 7)).toBe('Client 7');
+        expect(peerName(null, 7)).toBe('Client 7');
+    });
+
     it('is how the editor draws names: none goes into its stylesheet', () => {
         // jsdom's URL is not node's, so the path is joined rather than resolved as a URL.
         const source = readFileSync(
@@ -39,5 +48,7 @@ describe('peer carets in the shared editor', () => {
         expect(source).not.toMatch(/content:\s*"/);
         expect(source).not.toContain('escapeCssContent');
         expect(source).toContain('fillNameTag(');
+        expect(source).toContain('peerName(state, clientKey)');
+        expect(source).not.toContain('userInfo.username');
     });
 });

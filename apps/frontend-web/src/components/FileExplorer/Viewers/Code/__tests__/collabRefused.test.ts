@@ -53,6 +53,17 @@ describe('a refused collaborative session', () => {
         expect(await saveCollabDocument('too-big')).toBe(false);
     });
 
+    // SR-52: the server closes a connection whose user may no longer write
+    // the file with 4403. Reconnecting would only be refused again.
+    it('stops reconnecting once write access is taken away', async () => {
+        const { acquireCollabSession } = await loadSession();
+        const session = acquireCollabSession('revoked');
+        FakeSocket.made[0].onclose?.({ code: 4403, reason: 'access revoked' });
+        expect(session.getStatus()).toBe('revoked');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(FakeSocket.made).toHaveLength(1);
+    });
+
     it('still reconnects after an ordinary close', async () => {
         const { acquireCollabSession } = await loadSession();
         const session = acquireCollabSession('dropped');

@@ -33,6 +33,18 @@ export const remoteCursorCss = (clientKey: number, color: string): string => `
   z-index: 8;
 }`;
 
+/**
+ * The name a peer's caret is shown under: `user.name` of its awareness state,
+ * which the server writes from the peer's session over whatever the peer sent
+ * (editor_collab.rs `stamp_awareness`, security-review-2026-10-06.md SR-56).
+ * No other field the peer chose is read as who it is.
+ */
+export const peerName = (state: unknown, clientKey: number): string => {
+    const user = state && typeof state === 'object' ? (state as { user?: unknown }).user : undefined;
+    const name = user && typeof user === 'object' ? (user as { name?: unknown }).name : undefined;
+    return (typeof name === 'string' ? name.trim() : '') || `Client ${clientKey}`;
+};
+
 /** A name tag node (`.collab-name-tag` in index.css), empty until filled. */
 export const createNameTag = (doc: Document): HTMLDivElement => {
     const node = doc.createElement('div');

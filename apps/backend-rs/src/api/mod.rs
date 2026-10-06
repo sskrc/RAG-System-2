@@ -342,6 +342,19 @@ pub async fn start_api_server(
                     Ok(crate::common::event::FsEvent::FileModified { ino, .. }) => {
                         editor_collab::handle_file_modified_event(watcher_state.clone(), ino).await;
                     }
+                    // Who may still write the file is asked again on each of
+                    // its connections (SR-52). chmod and chown come as
+                    // AclUpdated too.
+                    Ok(crate::common::event::FsEvent::AclUpdated { ino, .. })
+                    | Ok(crate::common::event::FsEvent::AttributesChanged { ino, .. }) => {
+                        editor_collab::handle_access_event(watcher_state.clone(), ino).await;
+                    }
+                    Ok(crate::common::event::FsEvent::FileDeleted {
+                        file_uuid: Some(file_uuid),
+                        ..
+                    }) => {
+                        watcher_state.editor_collab.access_changed(&file_uuid).await;
+                    }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -1811,6 +1824,148 @@ mod auth_middleware_tests {
         for refused in [other_port.as_str(), "http://evil.example", "null"] {
             assert_eq!(handshake(Some(refused.to_string())).await, "HTTP/1.1 403 Forbidden", "{refused}");
         }
+    }
+
+    /// One server frame (unmasked) from the front of `buf`: opcode, payload
+    /// and the bytes it took.
+    fn parse_ws_frame(buf: &[u8]) -> Option<(u8, Vec<u8>, usize)> {
+        if buf.len() < 2 {
+            return None;
+        }
+        let (mut len, mut pos) = ((buf[1] & 0x7f) as usize, 2);
+        if len == 126 {
+            len = u16::from_be_bytes([*buf.get(2)?, *buf.get(3)?]) as usize;
+            pos = 4;
+        } else if len == 127 {
+            len = u64::from_be_bytes(buf.get(2..10)?.try_into().ok()?) as usize;
+            pos = 10;
+        }
+        let payload = buf.get(pos..pos + len)?.to_vec();
+        Some((buf[0] & 0x0f, payload, pos + len))
+    }
+
+    /// A WebSocket to the collab route of `file_uuid`, as the session in
+    /// `cookie`; `None` when the upgrade was refused. Returns the stream and
+    /// what arrived after the handshake.
+    async fn open_collab_socket(
+        addr: std::net::SocketAddr,
+        file_uuid: &str,
+        client_id: &str,
+        cookie: &str,
+    ) -> (tokio::net::TcpStream, Vec<u8>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "GET /api/v1/internal/files/{file_uuid}/editor/ws?client_id={client_id} HTTP/1.1\r\n\
+             Host: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Cookie: {cookie}\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut received = Vec::new();
+        let end = loop {
+            if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") {
+                break end + 4;
+            }
+            let mut buffer = [0u8; 4096];
+            let read = tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut buffer))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(read > 0, "closed during the handshake");
+            received.extend_from_slice(&buffer[..read]);
+        };
+        let head = String::from_utf8_lossy(&received[..end]).to_string();
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        (stream, received.split_off(end))
+    }
+
+    /// The next frame, or `None` when nothing came within `wait`.
+    async fn next_ws_frame(
+        stream: &mut tokio::net::TcpStream,
+        pending: &mut Vec<u8>,
+        wait: std::time::Duration,
+    ) -> Option<(u8, Vec<u8>)> {
+        use tokio::io::AsyncReadExt;
+        loop {
+            if let Some((opcode, payload, used)) = parse_ws_frame(pending) {
+                pending.drain(..used);
+                return Some((opcode, payload));
+            }
+            let mut buffer = [0u8; 4096];
+            let read = tokio::time::timeout(wait, stream.read(&mut buffer)).await.ok()?.unwrap();
+            if read == 0 {
+                return None;
+            }
+            pending.extend_from_slice(&buffer[..read]);
+        }
+    }
+
+    /// SR-52: when a file's ACL changes, each collab connection asks again
+    /// whether its user may still write it. The one taken off the file is
+    /// closed with 4403; the owner's stays open.
+    #[tokio::test]
+    async fn a_collab_connection_is_closed_when_its_write_access_goes() {
+        use crate::common::inode::{Acl, Permission};
+        let (state, pool) = test_support::test_state_with_pool();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"shared notes\n").unwrap();
+        let mut acl = Acl::default();
+        acl.entries
+            .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
+        let file = state
+            .metadata
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .unwrap();
+        let file_uuid = file.file_uuid.clone().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+
+        let wait = std::time::Duration::from_secs(10);
+        let editor = session_cookie_for(&state, 20_000, false);
+        let (mut editor_socket, mut editor_pending) =
+            open_collab_socket(addr, &file_uuid, "editor", &editor).await;
+        let (opcode, snapshot) = next_ws_frame(&mut editor_socket, &mut editor_pending, wait).await.unwrap();
+        assert_eq!(opcode, 1);
+        assert!(String::from_utf8_lossy(&snapshot).contains("\"snapshot\""));
+        let owner = session_cookie_for(&state, 1001, false);
+        let (mut owner_socket, mut owner_pending) =
+            open_collab_socket(addr, &file_uuid, "owner", &owner).await;
+        assert!(next_ws_frame(&mut owner_socket, &mut owner_pending, wait).await.is_some());
+
+        let revoke = crate::common::metadata::InodeUpdate {
+            acl: Some(Acl::default()),
+            ..Default::default()
+        };
+        assert!(state.metadata.update_inode(file.id, &revoke).unwrap());
+        editor_collab::handle_access_event(state.clone(), file.id).await;
+
+        let close = loop {
+            let (opcode, payload) = next_ws_frame(&mut editor_socket, &mut editor_pending, wait)
+                .await
+                .expect("the revoked connection is told and closed");
+            if opcode == 8 {
+                break payload;
+            }
+        };
+        assert_eq!(u16::from_be_bytes([close[0], close[1]]), 4403);
+        let quiet = std::time::Duration::from_millis(300);
+        assert!(
+            next_ws_frame(&mut owner_socket, &mut owner_pending, quiet).await.is_none(),
+            "the owner's connection stays"
+        );
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// SR-48: the logout route deletes the session's row, so the cookie it
