@@ -126,10 +126,21 @@ pub fn replace_user_file_from_file(path: &Path, source: &Path) -> io::Result<()>
 }
 
 fn replace_user_file_with(path: &Path, fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    let original = fs::metadata(path)?;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    // The name itself: a symlink is not replaced, and its target is not
+    // written through it (the backend is root, security-review-2026-10-06.md
+    // SR-18). `metadata` followed it, and the in-place branch truncated
+    // whatever it pointed at.
+    let original = fs::symlink_metadata(path)?;
+    if original.file_type().is_symlink() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a symbolic link is not replaced"));
+    }
     if original.nlink() > 1 {
-        let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?;
         fill(&mut file)?;
         return file.sync_all();
     }

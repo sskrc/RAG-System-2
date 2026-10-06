@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 23 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 22 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 12 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 11 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 11 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
@@ -109,17 +109,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
 
 元の候補: VFS-3, INFRA-2, OUT-2
-
-### SR-18 fs バックエンドが最後の名前の symlink を辿るので、そのディレクトリに symlink を置ける者がいると root のバックエンド経由でホストの任意のファイルを読み書きできる
-
-- 攻撃者: サーバーのローカル利用者。前提: fs バックエンドが設定されていて、そのディレクトリにバックエンド以外の誰か (ホストのユーザー、別のサービス、ホスト側のバインドマウント) が symlink を作れること。
-- 場所: `apps/backend-rs/src/storage/local_fs_backend.rs:87`、`apps/backend-rs/src/storage/local_fs_backend.rs:152`、`apps/backend-rs/src/storage/local_fs_backend.rs:173`、`apps/backend-rs/src/storage/local_fs_backend.rs:224`、`apps/backend-rs/src/storage/local_fs_backend.rs:250`、`apps/backend-rs/src/storage/local_fs_backend.rs:337`、`apps/backend-rs/src/storage/local_fs_backend.rs:544`、`apps/backend-rs/src/storage/durable.rs:129`、`apps/backend-rs/src/api/files.rs:1216`、`async-setup.sh:3772`
-
-fs バックエンドは名前の最後の要素の symlink を辿る。lookup は safe_child_path で親だけを canonicalize して exists() で判定し、get_inode は fs::metadata (辿る) なので symlink は File / Directory として返る。open は O_NOFOLLOW 無しで、root で動くバックエンドが先を開く。ACL は `*` に Read/Write (VFS-4) なので、そのディレクトリに symlink を置ける者 (T7・別サービス) がいれば、アプリの利用者として、また FUSE (allow_other) 経由でローカルアカウント自身が、root でしか読めないファイルを読み、O_TRUNC で書き換えられる。読んだ限りでは、ディレクトリを指す symlink も止まらない。readdir は symlink を含むパス (root/link/child) をそのまま ino_to_path に登録し、uuid / ino で引く Web API (files.rs:1216 の get_local_path) はそれを開く (止まるのは FUSE の lookup だけ)。save_inode の set_permissions も symlink を辿るので、所有者扱いの uid 1000 か管理者の chmod が先のファイルの mode を root で変える。
-
-検証: safe_child_path・lookup・readdir・get_inode・file_attr_to_kind・open・truncate・save_inode・durable::replace_user_file_with、Web の get_file_content_impl を読んだ。replace_user_file の rename は symlink 自体を置き換えるので安全だが、nlink>1 の分岐と FUSE の open (O_TRUNC) は先に書く。rag-backend.service に User= が無く root で動くこと、FUSE / Web / WebDAV からこのバックエンドに symlink を作る経路が無い (next_inode が Err) ことも確かめた。
-
-元の候補: VFS-5
 
 ### SR-21 写真の一覧・検索の next_offset が見えない写真の行も数えるので、任意の絞り込み (パス・住所・GPS 範囲・日付・人物 id) に合う他人の非公開の写真の件数を数えられる
 

@@ -4,15 +4,17 @@ use crate::common::inode::{Acl, FileKind, Inode};
 use crate::common::metadata::{MetadataStore, ROOT_INODE};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::path::{Component, Path, PathBuf};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::SystemTime;
-
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 
 const WEB_DAV_XATTR_PREFIX: &str = "user.webdav.prop.";
 
@@ -44,6 +46,9 @@ pub struct LocalFSBackend {
 
 impl LocalFSBackend {
     pub fn new(root_path: PathBuf, access: BackendAccess) -> Self {
+        // Its own path, once: every path below is the root plus names, and
+        // nothing below the root is followed (`open_beneath`).
+        let root_path = root_path.canonicalize().unwrap_or(root_path);
         let mut ino_to_path = HashMap::new();
         let _root_ino = Self::path_to_ino(&root_path);
         ino_to_path.insert(ROOT_INODE, root_path.clone());
@@ -94,25 +99,126 @@ impl LocalFSBackend {
     /// Validate `name` and join it to `parent_path`, guaranteeing the result
     /// stays inside the backend root. Defense in depth on top of API-boundary
     /// checks: even a malformed/absolute/`..` name cannot escape the root.
+    /// Lexical: the paths here are the root plus names, and nothing is
+    /// resolved until `open_beneath` opens it.
     fn safe_child_path(&self, parent_path: &Path, name: &str) -> BackendResult<PathBuf> {
         validate_component_name(name)?;
-        // The parent must already resolve under the (canonical) root; assert the
-        // joined path is still contained.
-        let root = self
-            .root_path
-            .canonicalize()
-            .unwrap_or_else(|_| self.root_path.clone());
-        let canonical_parent = parent_path
-            .canonicalize()
-            .map_err(|e| format!("Cannot resolve parent path: {}", e))?;
-        if !canonical_parent.starts_with(&root) {
+        if !parent_path.starts_with(&self.root_path) {
             return Err("Parent directory escapes storage root".into());
         }
-        let dest_path = canonical_parent.join(name);
-        if !dest_path.starts_with(&root) {
-            return Err("Resolved path escapes storage root".into());
+        Ok(parent_path.join(name))
+    }
+
+    /// `name` (one component) in `dir`, with `flags`; the caller adds
+    /// O_NOFOLLOW where a symlink must not be followed.
+    fn openat(dir: &fs::File, name: &OsStr, flags: libc::c_int, mode: libc::mode_t) -> io::Result<fs::File> {
+        let name = std::ffi::CString::new(name.as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a name with a NUL byte"))?;
+        // SAFETY: a valid directory descriptor and a NUL-terminated name.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC, mode) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
         }
-        Ok(dest_path)
+        // SAFETY: a descriptor just opened, owned by nobody else.
+        Ok(unsafe { fs::File::from_raw_fd(fd) })
+    }
+
+    /// The path of what `file` refers to, through its descriptor: opening,
+    /// chmod-ing or reading attributes through it reaches that very inode,
+    /// whatever has been renamed or swapped at its path since.
+    fn fd_path(file: &fs::File) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    }
+
+    /// `path` (the root or below it) opened with `flags`, one component at a
+    /// time, without following a symbolic link in any of them: the
+    /// directories are opened O_NOFOLLOW | O_DIRECTORY and the last name with
+    /// O_NOFOLLOW (with O_PATH, a symlink there is opened as itself).
+    ///
+    /// The backend runs as root, and anyone who can make a symlink in the
+    /// directory (a host user, another service, a bind mount) could point a
+    /// name at any file of the host: lookup tested `exists()`, get_inode
+    /// read `metadata()`, open, truncate and chmod all followed it, so the
+    /// app's users read and overwrote files only root may, and through the
+    /// mount the local account could do it itself (security-review-2026-10-06.md
+    /// SR-18). A directory swapped for a symlink half way is refused the
+    /// same way, at whatever step it is met.
+    fn open_beneath(&self, path: &Path, flags: libc::c_int) -> io::Result<fs::File> {
+        let below = path
+            .strip_prefix(&self.root_path)
+            .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "outside the backend's root"))?;
+        let names = below
+            .components()
+            .map(|component| match component {
+                Component::Normal(name) => Ok(name),
+                _ => Err(io::Error::new(io::ErrorKind::InvalidInput, "not a plain name")),
+            })
+            .collect::<io::Result<Vec<&OsStr>>>()?;
+        let root = std::ffi::CString::new(self.root_path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a root with a NUL byte"))?;
+        // The root itself may be a link the admin chose; nothing below it is.
+        // SAFETY: a NUL-terminated path.
+        let fd = unsafe { libc::open(root.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened, owned by nobody else.
+        let mut dir = unsafe { fs::File::from_raw_fd(fd) };
+        let Some((last, parents)) = names.split_last() else {
+            return Self::openat(&dir, OsStr::new("."), flags, 0o644);
+        };
+        for name in parents {
+            dir = Self::openat(&dir, name, libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
+        }
+        Self::openat(&dir, last, flags | libc::O_NOFOLLOW, 0o644)
+    }
+
+    /// The directory holding `path`, opened beneath the root (O_PATH), and
+    /// `path`'s last name: for the calls that act on a name in a directory
+    /// (rename, unlink, create), which then never follow a symlink above it.
+    fn parent_beneath(&self, path: &Path) -> io::Result<(fs::File, OsString)> {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the root has no parent"));
+        };
+        if path == self.root_path {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the root has no parent"));
+        }
+        let dir = self.open_beneath(parent, libc::O_PATH | libc::O_DIRECTORY)?;
+        Ok((dir, name.to_os_string()))
+    }
+
+    /// A symbolic link's target, read from its O_PATH descriptor.
+    fn symlink_target(link: &fs::File) -> Option<String> {
+        let mut buf = vec![0u8; libc::PATH_MAX as usize];
+        // SAFETY: an empty name reads the link the descriptor refers to; the
+        // buffer is as long as said.
+        let read = unsafe { libc::readlinkat(link.as_raw_fd(), c"".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        if read < 0 {
+            return None;
+        }
+        buf.truncate(read as usize);
+        String::from_utf8(buf).ok()
+    }
+
+    /// fsync the directory `dir` refers to (an O_PATH descriptor cannot be
+    /// synced itself).
+    fn sync_dir(dir: &fs::File) -> io::Result<()> {
+        fs::File::open(Self::fd_path(dir))?.sync_all()
+    }
+
+    /// Remove the name `path`: a directory with everything below it, a file
+    /// or a symlink (not what it points at). Through the parent's descriptor,
+    /// so a directory above swapped for a symlink cannot send the removal
+    /// elsewhere (SR-18); `remove_dir_all` does not follow links below.
+    fn remove_path(&self, path: &Path) -> io::Result<()> {
+        let (dir, name) = self.parent_beneath(path)?;
+        let entry = Self::fd_path(&dir).join(name);
+        match fs::symlink_metadata(&entry) {
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(&entry),
+            Ok(_) => fs::remove_file(&entry),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     fn path_for_inode(&self, inode: &Inode) -> Option<PathBuf> {
@@ -135,7 +241,6 @@ impl LocalFSBackend {
         ino
     }
 
-    #[cfg(unix)]
     fn load_xattrs(path: &Path) -> HashMap<String, Vec<u8>> {
         let mut xattrs = HashMap::new();
         if let Ok(list) = xattr::list(path) {
@@ -154,16 +259,11 @@ impl LocalFSBackend {
         xattrs
     }
 
-    #[cfg(not(unix))]
-    fn load_xattrs(_path: &Path) -> HashMap<String, Vec<u8>> {
-        HashMap::new()
-    }
-
     fn file_attr_to_kind(metadata: &fs::Metadata) -> FileKind {
-        if metadata.is_dir() {
-            FileKind::Directory
-        } else if metadata.is_symlink() {
+        if metadata.is_symlink() {
             FileKind::Symlink
+        } else if metadata.is_dir() {
+            FileKind::Directory
         } else {
             FileKind::File
         }
@@ -180,12 +280,22 @@ impl MetadataStore for LocalFSBackend {
             None => return Ok(None),
         };
 
-        let attr = match fs::metadata(&path) {
+        // The entry itself: a symlink is a symlink, and a path through one
+        // is no entry at all (SR-18).
+        let Ok(handle) = self.open_beneath(&path, libc::O_PATH) else {
+            return Ok(None);
+        };
+        let attr = match handle.metadata() {
             Ok(a) => a,
             Err(_) => return Ok(None),
         };
 
         let kind = Self::file_attr_to_kind(&attr);
+        let (symlink_target, xattrs) = if kind == FileKind::Symlink {
+            (Self::symlink_target(&handle), HashMap::new())
+        } else {
+            (None, Self::load_xattrs(&Self::fd_path(&handle)))
+        };
         let name = path
             .file_name()
             .unwrap_or_default()
@@ -198,10 +308,7 @@ impl MetadataStore for LocalFSBackend {
             self.register_path(parent_path.to_path_buf())
         };
 
-        #[cfg(unix)]
         let mode = attr.permissions().mode() & 0o7777;
-        #[cfg(not(unix))]
-        let mode = 0o755;
         let mut inode = Inode {
             id: ino,
             parent_id,
@@ -221,10 +328,10 @@ impl MetadataStore for LocalFSBackend {
             crtime: attr.created().unwrap_or(SystemTime::now()),
             nlink: 1,
             rdev: 0,
-            xattrs: Self::load_xattrs(&path),
+            xattrs,
             flags: 0,
             inline_pattern: None,
-            symlink_target: None,
+            symlink_target,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         };
 
@@ -244,7 +351,8 @@ impl MetadataStore for LocalFSBackend {
             return Ok(None);
         };
         let child_path = self.safe_child_path(&parent_path, name)?;
-        if !child_path.exists() {
+        // The name itself, link or not; `exists()` asked about its target.
+        if self.open_beneath(&child_path, libc::O_PATH).is_err() {
             return Ok(None);
         }
         Ok(Some(self.register_path(child_path)))
@@ -258,14 +366,16 @@ impl MetadataStore for LocalFSBackend {
         let Some(parent_path) = self.get_path(parent) else {
             return Ok(Vec::new());
         };
-        if !parent_path.is_dir() {
+        // A directory, not a symlink to one: `is_dir()` and `read_dir`
+        // followed it and listed wherever it pointed (SR-18).
+        let Ok(dir) = self.open_beneath(&parent_path, libc::O_RDONLY | libc::O_DIRECTORY) else {
             return Ok(Vec::new());
-        }
+        };
         let mut out = Vec::new();
-        for entry in fs::read_dir(&parent_path)? {
+        for entry in fs::read_dir(Self::fd_path(&dir))? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_string();
-            let ino = self.register_path(entry.path());
+            let ino = self.register_path(parent_path.join(entry.file_name()));
             out.push(crate::common::metadata::DirEntry { name, ino });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -282,7 +392,7 @@ impl MetadataStore for LocalFSBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(parent_path) = self.get_path(parent) {
             let child_path = self.safe_child_path(&parent_path, name)?;
-            if child_path.exists() {
+            if self.open_beneath(&child_path, libc::O_PATH).is_ok() {
                 let mut cache = self.ino_to_path.lock();
                 cache.insert(child, child_path);
             }
@@ -314,10 +424,28 @@ impl MetadataStore for LocalFSBackend {
             .ok_or_else(|| format!("Parent inode {} is not mapped", new_parent))?;
         let from = self.safe_child_path(&old_parent_path, old_name)?;
         let to = self.safe_child_path(&new_parent_path, new_name)?;
-        if to.exists() {
-            return Err(format!("'{}' already exists", new_name).into());
+        // Names in directories opened beneath the root (SR-18), and never
+        // over an existing name, a dangling symlink included.
+        let from_dir = self.open_beneath(&old_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
+        let to_dir = self.open_beneath(&new_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
+        let (old_c, new_c) = (std::ffi::CString::new(old_name)?, std::ffi::CString::new(new_name)?);
+        // SAFETY: valid directory descriptors and NUL-terminated names.
+        let renamed = unsafe {
+            libc::renameat2(
+                from_dir.as_raw_fd(),
+                old_c.as_ptr(),
+                to_dir.as_raw_fd(),
+                new_c.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if renamed != 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EEXIST) {
+                return Err(format!("'{}' already exists", new_name).into());
+            }
+            return Err(error.into());
         }
-        fs::rename(&from, &to)?;
         let mut cache = self.ino_to_path.lock();
         let ino = Self::path_to_ino(&from);
         cache.insert(ino, to);
@@ -363,31 +491,38 @@ impl MetadataStore for LocalFSBackend {
             .path_for_inode(&inode)
             .unwrap_or_else(|| self.root_path.clone());
 
-        let mut cache = self.ino_to_path.lock();
-        cache.insert(inode.id, path.clone());
+        self.ino_to_path.lock().insert(inode.id, path.clone());
 
-        #[cfg(unix)]
-        {
-            // The backend is root: set-user-ID and set-group-ID bits a user
-            // asked for would make root's file run as root (SR-17).
-            let permissions = fs::Permissions::from_mode(inode.mode & SETTABLE_MODE_BITS);
-            let _ = fs::set_permissions(&path, permissions);
+        // The entry itself, through its descriptor: chmod and the attribute
+        // calls follow a symlink, and root's chmod changed the mode of
+        // whatever one pointed at (SR-18). A link has neither to set.
+        let Ok(handle) = self.open_beneath(&path, libc::O_PATH) else {
+            return Ok(());
+        };
+        if handle.metadata().map(|meta| meta.file_type().is_symlink()).unwrap_or(true) {
+            return Ok(());
+        }
+        let target = Self::fd_path(&handle);
 
-            if let Ok(existing) = xattr::list(&path) {
-                for attr in existing {
-                    let Ok(name) = attr.into_string() else {
-                        continue;
-                    };
-                    if name.starts_with(WEB_DAV_XATTR_PREFIX) {
-                        let _ = xattr::remove(&path, &name);
-                    }
+        // The backend is root: set-user-ID and set-group-ID bits a user
+        // asked for would make root's file run as root (SR-17).
+        let permissions = fs::Permissions::from_mode(inode.mode & SETTABLE_MODE_BITS);
+        let _ = fs::set_permissions(&target, permissions);
+
+        if let Ok(existing) = xattr::list(&target) {
+            for attr in existing {
+                let Ok(name) = attr.into_string() else {
+                    continue;
+                };
+                if name.starts_with(WEB_DAV_XATTR_PREFIX) {
+                    let _ = xattr::remove(&target, &name);
                 }
             }
+        }
 
-            for (name, value) in &inode.xattrs {
-                if name.starts_with(WEB_DAV_XATTR_PREFIX) {
-                    let _ = xattr::set(&path, name, value);
-                }
+        for (name, value) in &inode.xattrs {
+            if name.starts_with(WEB_DAV_XATTR_PREFIX) {
+                let _ = xattr::set(&target, name, value);
             }
         }
 
@@ -396,11 +531,7 @@ impl MetadataStore for LocalFSBackend {
 
     fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(path) = self.get_path(ino) {
-            if path.is_dir() {
-                fs::remove_dir_all(path)?;
-            } else {
-                fs::remove_file(path)?;
-            }
+            self.remove_path(&path)?;
         }
         Ok(())
     }
@@ -479,16 +610,22 @@ impl MetadataStore for LocalFSBackend {
             None => return Ok(0),
         };
 
+        // From the entry's descriptor, so a symlink (or one above it) is not
+        // walked into (SR-18); the walk follows no link below it.
+        let Ok(handle) = self.open_beneath(&path, libc::O_PATH) else {
+            return Ok(0);
+        };
+        let meta = handle.metadata()?;
         let mut total = 0;
-        if path.is_dir() {
-            for entry in walkdir::WalkDir::new(path) {
+        if meta.is_dir() {
+            for entry in walkdir::WalkDir::new(Self::fd_path(&handle)) {
                 let entry: walkdir::DirEntry = entry?;
                 if entry.file_type().is_file() {
                     total += entry.metadata()?.len();
                 }
             }
-        } else {
-            total = fs::metadata(path)?.len();
+        } else if meta.is_file() {
+            total = meta.len();
         }
         Ok(total)
     }
@@ -560,8 +697,15 @@ impl MetadataStore for LocalFSBackend {
         Ok(())
     }
 
+    /// Callers open this path themselves (downloads, previews, indexing):
+    /// only a regular file or a directory reached without a symlink below
+    /// the root is handed out (SR-18). They open it by path, so a component
+    /// swapped for a symlink between this check and their open is not caught
+    /// here; the backend's own opens are (`open_beneath`).
     fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf> {
-        self.get_path(ino)
+        let path = self.get_path(ino)?;
+        let meta = self.open_beneath(&path, libc::O_PATH).ok()?.metadata().ok()?;
+        (meta.is_file() || meta.is_dir()).then_some(path)
     }
 
     fn get_storage_mode(&self) -> crate::common::inode::StorageMode {
@@ -585,26 +729,11 @@ impl StorageBackend for LocalFSBackend {
             .get(&ino)
             .ok_or(libc::ENOENT)?
             .clone();
-        let mut options = std::fs::OpenOptions::new();
-        let acc_mode = flags & libc::O_ACCMODE;
-        if acc_mode == libc::O_RDONLY || acc_mode == libc::O_RDWR {
-            options.read(true);
-        }
-        if acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR {
-            options.write(true);
-        }
-        if (flags & libc::O_APPEND) != 0 {
-            options.append(true);
-        }
-        if (flags & libc::O_TRUNC) != 0 {
-            options.truncate(true);
-        }
-        if (flags & libc::O_CREAT) != 0 {
-            options.create(true);
-        }
-
-        let file = options
-            .open(path)
+        // Not through a symlink, at the end or above it (SR-18): root opened
+        // (and with O_TRUNC emptied) whatever one pointed at.
+        let passed = flags & (libc::O_ACCMODE | libc::O_APPEND | libc::O_TRUNC | libc::O_CREAT);
+        let file = self
+            .open_beneath(&path, passed)
             .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
         Ok(Box::new(crate::storage::backend::StdFile(file)))
     }
@@ -620,13 +749,9 @@ impl StorageBackend for LocalFSBackend {
     }
 
     fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut mapping = self.ino_to_path.lock();
-        if let Some(path) = mapping.remove(&ino) {
-            if path.is_file() {
-                std::fs::remove_file(path)?;
-            } else if path.is_dir() {
-                std::fs::remove_dir_all(path)?;
-            }
+        let removed = self.ino_to_path.lock().remove(&ino);
+        if let Some(path) = removed {
+            self.remove_path(&path)?;
         }
         Ok(())
     }
@@ -645,24 +770,30 @@ impl StorageBackend for LocalFSBackend {
         let parent_path = self
             .get_path(parent)
             .ok_or_else(|| format!("Parent inode {} is not mapped", parent))?;
-        if !parent_path.is_dir() {
-            return Err("Parent is not a directory".into());
-        }
-
         let dest_path = self.safe_child_path(&parent_path, name)?;
-        if dest_path.exists() {
-            return Err(format!("'{}' already exists", name).into());
-        }
-        if let Some(dir) = dest_path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        super::durable::durable_copy(source_path, &dest_path)?;
-
-        #[cfg(unix)]
-        {
-            let permissions = fs::Permissions::from_mode(mode & SETTABLE_MODE_BITS);
-            let _ = fs::set_permissions(&dest_path, permissions);
-        }
+        // Created new in the directory opened beneath the root: O_EXCL with
+        // O_NOFOLLOW fails on any name already there, a dangling symlink
+        // included. `exists()` said no to one, and the copy then wrote
+        // wherever it pointed, as root (SR-18).
+        let dir = self
+            .open_beneath(&parent_path, libc::O_PATH | libc::O_DIRECTORY)
+            .map_err(|_| "Parent is not a directory")?;
+        let mut dest = match Self::openat(
+            &dir,
+            OsStr::new(name),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW,
+            mode & 0o777,
+        ) {
+            Ok(dest) => dest,
+            Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
+                return Err(format!("'{}' already exists", name).into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        io::copy(&mut fs::File::open(source_path)?, &mut dest)?;
+        dest.set_permissions(fs::Permissions::from_mode(mode & SETTABLE_MODE_BITS))?;
+        dest.sync_all()?;
+        Self::sync_dir(&dir)?;
 
         let ino = self.register_path(dest_path);
         self.get_inode(ino)?
@@ -675,7 +806,8 @@ impl StorageBackend for LocalFSBackend {
         let path = self
             .get_path(ino)
             .ok_or_else(|| format!("Inode {} is not mapped", ino))?;
-        super::durable::replace_user_file(&path, content)?;
+        let (dir, name) = self.parent_beneath(&path)?;
+        super::durable::replace_user_file(&Self::fd_path(&dir).join(name), content)?;
         self.get_inode(ino)?
             .ok_or_else(|| format!("Inode {} not found", ino).into())
     }
@@ -685,7 +817,8 @@ impl StorageBackend for LocalFSBackend {
         let path = self
             .get_path(ino)
             .ok_or_else(|| format!("Inode {} is not mapped", ino))?;
-        super::durable::replace_user_file_from_file(&path, source)?;
+        let (dir, name) = self.parent_beneath(&path)?;
+        super::durable::replace_user_file_from_file(&Self::fd_path(&dir).join(name), source)?;
         self.get_inode(ino)?
             .ok_or_else(|| format!("Inode {} not found", ino).into())
     }
@@ -702,20 +835,23 @@ impl StorageBackend for LocalFSBackend {
         let parent_path = self
             .get_path(parent)
             .ok_or_else(|| format!("Parent inode {} is not mapped", parent))?;
-        if !parent_path.is_dir() {
-            return Err("Parent is not a directory".into());
-        }
-
         let dest_path = self.safe_child_path(&parent_path, name)?;
-        if dest_path.exists() {
-            return Err(format!("'{}' already exists", name).into());
+        // In the directory opened beneath the root (SR-18); mkdir never
+        // follows a name already there.
+        let dir = self
+            .open_beneath(&parent_path, libc::O_PATH | libc::O_DIRECTORY)
+            .map_err(|_| "Parent is not a directory")?;
+        let entry = Self::fd_path(&dir).join(name);
+        match fs::create_dir(&entry) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(format!("'{}' already exists", name).into());
+            }
+            Err(error) => return Err(error.into()),
         }
-        fs::create_dir(&dest_path)?;
-
-        #[cfg(unix)]
-        {
+        if let Ok(created) = Self::openat(&dir, OsStr::new(name), libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0) {
             let permissions = fs::Permissions::from_mode(mode & SETTABLE_MODE_BITS);
-            let _ = fs::set_permissions(&dest_path, permissions);
+            let _ = fs::set_permissions(Self::fd_path(&created), permissions);
         }
 
         let ino = self.register_path(dest_path);
@@ -728,9 +864,10 @@ impl StorageBackend for LocalFSBackend {
         ino: u64,
         size: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mapping = self.ino_to_path.lock();
-        if let Some(path) = mapping.get(&ino) {
-            let file = std::fs::OpenOptions::new().write(true).open(path)?;
+        let path = self.ino_to_path.lock().get(&ino).cloned();
+        if let Some(path) = path {
+            // Not through a symlink (SR-18).
+            let file = self.open_beneath(&path, libc::O_WRONLY)?;
             file.set_len(size)?;
         }
         Ok(())
@@ -809,5 +946,80 @@ mod tests {
         let mode = std::fs::metadata(root.join("a.txt")).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode, 0o755);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SR-18: no name is followed through a symlink, at the end of a path or
+    /// above it. A link is listed as a link; opening, truncating, chmod-ing,
+    /// replacing or creating over it leave its target alone; a directory
+    /// that becomes a link half way is no way out; and callers are not given
+    /// a path through one.
+    #[test]
+    fn a_symlink_leads_nowhere_outside_the_root() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let base = std::env::temp_dir().join(format!("rag-localfs-links-{}", uuid::Uuid::new_v4()));
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), b"root only").unwrap();
+        std::fs::set_permissions(outside.join("secret.txt"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(outside.join("file"), b"outside").unwrap();
+        std::fs::write(root.join("sub").join("file"), b"inside").unwrap();
+        symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+        symlink(&outside, root.join("linkdir")).unwrap();
+        symlink(outside.join("new.txt"), root.join("dangling")).unwrap();
+        let secret = || std::fs::read(outside.join("secret.txt")).unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+
+        let link = backend.lookup(ROOT_INODE, "link.txt").unwrap().expect("the link is an entry");
+        let inode = backend.get_inode(link).unwrap().unwrap();
+        assert_eq!(inode.kind, FileKind::Symlink);
+        assert_eq!(inode.symlink_target.as_deref(), outside.join("secret.txt").to_str());
+        assert_eq!(backend.open(link, libc::O_RDONLY).err(), Some(libc::ELOOP));
+        assert!(backend.open(link, libc::O_WRONLY | libc::O_TRUNC).is_err());
+        assert!(backend.truncate(link, 0).is_err());
+        assert!(StorageBackend::replace_file_contents(&backend, link, b"overwritten").is_err());
+        let chmod = crate::common::metadata::InodeUpdate { mode: Some(0o666), ..Default::default() };
+        let _ = backend.update_inode(link, &chmod);
+        assert_eq!(secret(), b"root only");
+        let mode = std::fs::metadata(outside.join("secret.txt")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the target's mode");
+        assert!(backend.get_local_path(link).is_none());
+
+        let linkdir = backend.lookup(ROOT_INODE, "linkdir").unwrap().unwrap();
+        assert!(backend.readdir(linkdir).unwrap().is_empty(), "not listed through the link");
+        assert_eq!(backend.lookup(linkdir, "secret.txt").unwrap(), None);
+        assert_eq!(backend.get_recursive_size(linkdir).unwrap(), 0);
+
+        // Creating or renaming over a dangling link writes nothing outside.
+        let source = base.join("upload");
+        std::fs::write(&source, b"upload").unwrap();
+        let created = StorageBackend::import_file(&backend, ROOT_INODE, "dangling", &source, 0, 0, 0o644, Acl::default(), None);
+        assert!(created.unwrap_err().to_string().contains("already exists"));
+        assert!(!outside.join("new.txt").exists());
+        std::fs::write(root.join("real.txt"), b"real").unwrap();
+        assert!(backend.rename_entry(ROOT_INODE, "real.txt", ROOT_INODE, "dangling").is_err());
+        assert!(!outside.join("new.txt").exists());
+
+        // A directory swapped for a link after its file was seen.
+        let sub = backend.lookup(ROOT_INODE, "sub").unwrap().unwrap();
+        let file = backend.lookup(sub, "file").unwrap().unwrap();
+        assert!(backend.get_inode(file).unwrap().is_some());
+        std::fs::rename(root.join("sub"), root.join("sub.old")).unwrap();
+        symlink(&outside, root.join("sub")).unwrap();
+        assert!(backend.get_inode(file).unwrap().is_none());
+        assert!(backend.open(file, libc::O_RDWR).is_err());
+        assert!(backend.get_local_path(file).is_none());
+        let _ = StorageBackend::remove_inode_data(&backend, file);
+        assert_eq!(std::fs::read(outside.join("file")).unwrap(), b"outside", "not removed through the link");
+
+        // What is really below the root still works.
+        let real = backend.lookup(ROOT_INODE, "real.txt").unwrap().unwrap();
+        StorageBackend::replace_file_contents(&backend, real, b"replaced").unwrap();
+        assert_eq!(std::fs::read(root.join("real.txt")).unwrap(), b"replaced");
+        let mut handle = backend.open(real, libc::O_RDONLY).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut handle, &mut text).unwrap();
+        assert_eq!(text, "replaced");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
