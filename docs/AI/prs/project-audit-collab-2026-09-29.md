@@ -1,7 +1,7 @@
 # 監査 段 5: 共同編集・保存で文書を壊さない (2026-09-29)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 5。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 5。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
 PA-33 (エポック) は段の外で先に入っている ([collab-edit-doubling-on-restart-2026-09-29.md](collab-edit-doubling-on-restart-2026-09-29.md))。
 
 ## PA-186 (critical): BOM 付き・改行混在の文書で、打った文字が保存される文書の別の位置に入る

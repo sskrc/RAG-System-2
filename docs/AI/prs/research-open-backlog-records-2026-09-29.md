@@ -1,6 +1,6 @@
 # research/open の記録を今のコードに合わせる (2026-09-29)
 
-方針: [research-open-backlog-2026-09-29.md](../plan/open/research-open-backlog-2026-09-29.md) の段 A。文書だけで、コードは変えていない。
+方針: [research-open-backlog-2026-09-29.md](../plan/done/research-open-backlog-2026-09-29.md) の段 A。文書だけで、コードは変えていない。
 
 ## 変えたもの
 

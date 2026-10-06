@@ -1,6 +1,6 @@
 # 段 B: 小さく独立したもの (2026-09-29)
 
-方針: [research-open-backlog-2026-09-29.md](../plan/open/research-open-backlog-2026-09-29.md) の段 B。1 件ずつコミットし、ここに追記する。
+方針: [research-open-backlog-2026-09-29.md](../plan/done/research-open-backlog-2026-09-29.md) の段 B。1 件ずつコミットし、ここに追記する。
 
 ## 36. AI チャットの道具定義の場所の引数
 

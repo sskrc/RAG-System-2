@@ -1,7 +1,7 @@
 # 監査 段 13: 写真の検索と索引 (バックエンド) (2026-09-30)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 13。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 13。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
 
 ## PA-19 (high)・PA-20 (high): チャットの photo_search が、検索語の無い検索で 0 件を返し、`people_match=all` で人物の条件を落とす
 

@@ -420,7 +420,7 @@ FACE_SERVICE_URL|cb|http://127.0.0.1:8602|顔認識サービスのURL (リモー
 CLIP_SERVICE_URL|cb|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
 WHISPER_SERVICE_URL|cb|http://127.0.0.1:8604|文字起こしサービスのURL (リモートノード可)
 SSSD_DOMAIN|c|authentik|sssd のドメイン名
-SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|sssd が参照する LDAP URI
+SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
 AUTHENTIK_BOOTSTRAP_PASSWORD|c|!secret:24|Authentik 初期管理者パスワード (自動生成)
 AUTHENTIK_BOOTSTRAP_TOKEN|c|!secret:36|Authentik ブートストラップAPIトークン (自動生成)
@@ -807,6 +807,14 @@ source_config() {
     true|false|1|0|yes|no|on|off) ;;
     *) die "FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q} は真偽値ではありません (true か false)" ;;
   esac
+
+  # SSSD_LDAP_URI には SSSD の bind パスワードと、WebDAV の Basic 認証で backend が
+  # bind する利用者のパスワードが送られる。平文の ldap:// はループバックだけにし、
+  # それ以外は ldaps:// にする (証明書はどちらのクライアントも検証する。PA-303)。
+  ldap_loopback_re='^ldap://(localhost|127(\.[0-9]{1,3}){3}|\[::1\])(:[0-9]+)?/?$'
+  if [[ "${SSSD_LDAP_URI,,}" != ldaps://* && ! "${SSSD_LDAP_URI,,}" =~ $ldap_loopback_re ]]; then
+    die "SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}: ループバック以外の LDAP には ldaps:// を使ってください (ldap:// ではパスワードが平文で流れます)"
+  fi
 
   # --- 表では表現できない導出値 ---
   RAG_DATA_DIR_HOST_MOUNT=false
@@ -2370,7 +2378,9 @@ ldap_default_bind_dn = ${bind_dn}
 ldap_default_authtok_type = password
 ldap_default_authtok = ${AUTHENTIK_LDAP_BIND_PASSWORD}
 ldap_id_use_start_tls = false
-ldap_tls_reqcert = never
+# ldaps:// のときに証明書を検証する (backend の LDAP クライアントと同じ判断)。
+# 既定の ldap://127.0.0.1 は TLS を使わないので、この行は効かない。
+ldap_tls_reqcert = demand
 ldap_user_search_base = ou=users,${AUTHENTIK_LDAP_BASE_DN}
 ldap_schema = rfc2307bis
 ldap_user_object_class = user

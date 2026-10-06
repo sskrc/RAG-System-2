@@ -1,11 +1,11 @@
 # 監査の段 4 (一部): 信頼できない内容をアプリのオリジンで動かさない (2026-09-28)
 
 方針: [project-audit-fixes-2026-09-26.md](../plan/done/project-audit-fixes-2026-09-26.md) の段 4。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の PA-153・PA-39・PA-193・PA-234・PA-222・PA-175・PA-185・PA-231 (直したので本文から消した)。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) の PA-153・PA-39・PA-193・PA-234・PA-222・PA-175・PA-185・PA-231 (直したので本文から消した)。
 
 実装は 2026-09-27 (f9c7501・f98625d・0b5d2cd)。そのときは段 4 が終わるまで記録を書かなかった。
 2026-09-28 に plan を「済んだ分」と「残り」に分けたので、済んだ 8 件の記録をここに書いた。
-残りの PA-38・PA-193 の残り・SPA の CSP は [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 4 にある。
+残りの PA-38・PA-193 の残り・SPA の CSP は [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 4 にある。
 
 ## 入ったもの
 

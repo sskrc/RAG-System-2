@@ -1,6 +1,6 @@
 # 写真検索のテキスト retriever の足切りで、手前の 1 件より後ろを捨てない (2026-09-29)
 
-監査の PA-88。方針は [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 13。
+監査の PA-88。方針は [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 13。
 
 ## 何が起きていたか
 

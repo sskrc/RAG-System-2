@@ -1,7 +1,7 @@
 # 監査の段 1: ユーザーの HTML / SVG / XML を返す応答を 1 か所で守る (2026-09-27)
 
 方針: [project-audit-fixes-2026-09-26.md](../plan/done/project-audit-fixes-2026-09-26.md) の段 1。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の PA-1・PA-2・PA-3・PA-4・PA-29 (直したので本文から消した)。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) の PA-1・PA-2・PA-3・PA-4・PA-29 (直したので本文から消した)。
 
 ユーザーのファイルのバイト列を、名前から決めた Content-Type でそのまま返す応答は、アプリと同じオリジンで開かれる。
 HTML や SVG なら中のスクリプトが閲覧者のセッションで動く。`CSP: sandbox` で守っていたのは通常の本文の経路だけで、

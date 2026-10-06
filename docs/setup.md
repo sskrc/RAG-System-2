@@ -69,8 +69,9 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 ## 認証の自動設定
 
-- Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します ([authentik-config/bootstrap.yaml](../authentik-config/bootstrap.yaml) がテンプレート)
-- SSSD — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします ([sssd-config/sssd.conf](../sssd-config/sssd.conf))
+- Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します (async-setup.sh の `configure_authentik`)
+- SSSD — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします。`/etc/sssd/sssd.conf` はセットアップのたびに async-setup.sh の `configure_sssd` が書き直します
+- LDAP への接続 — SSSD と、WebDAV の Basic 認証を検証する backend は、どちらも `SSSD_LDAP_URI` (既定 `ldap://127.0.0.1:389`、同じコンテナのアウトポスト) へ接続します。ループバックの外を指すときは `ldaps://` にします。平文の `ldap://` ではパスワードが平文で流れるので、セットアップが止めます。`ldaps://` の証明書はどちらも検証します (SSSD は `ldap_tls_reqcert = demand`、backend は OS の信頼ストア)。自己署名の証明書なら、その CA をコンテナの信頼ストア (`update-ca-certificates`) に入れます
 
 ## 設定ファイル (rag-dev.toml / rag-deploy.toml)
 

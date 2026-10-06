@@ -1,6 +1,6 @@
 # SPA に `script-src` の CSP を付けると何が壊れるか (2026-10-05)
 
-全体監査の計画 ([project-audit-fixes-remaining-2026-09-28.md](../../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 4 の任意の項目) で、SPA の応答に
+全体監査の計画 ([project-audit-fixes-remaining-2026-09-28.md](../../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 4 の任意の項目) で、SPA の応答に
 `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付けられるかを、コードを読んで調べた。
 ビルドも実機の確認もしていない (読み取りだけ。`dist/` は 2026-09-19 のビルドで、`src/` はそれより新しいので、`src/` と `node_modules` の grep で補った)。
 

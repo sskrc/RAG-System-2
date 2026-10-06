@@ -1,7 +1,7 @@
 # 監査 段 20: 利用者向け文書 (2026-10-05)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 20。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 20。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
 
 ## 進め方
 
@@ -56,3 +56,19 @@
 - 文書の 1 文ごとに、コードの該当箇所 (ファイルと行) を見て合っているかを決めた。照合は文書ごとに読み取り専用の調査役に表を作らせ、直す文の根拠 (既定値・定数・経路・ユニット) はこちらでもう一度コードを開いて確かめた (例: `MODEL_QUEUES`・`UNREACHABLE_RELEASE_DELAY_SECONDS = 60`・`REACHABILITY_TTL`・`wait_for_gpu_slots` の 120 × 0.5 秒・`configured_slot_count`・`native_binaries.rs` の候補の順・`pages.rs` の 401 / 410 / index・`content_type_for_name` に tsx が無いこと・`write_systemd_services` のユニット)。
 - `scripts/check-settings-registry.sh`: (a)〜(c)・(e)・(f) とも OK (`@doc-stale` を消した後も、文書が案内する設定名はすべて表か許可リストにある)。
 - リンク先の見出し (`setup.md#ai-専用ノード-ai-サービスの分離ホスティング`・`ai-features.md#エンドポイントとグループ`・`sharing.md#smb-ネットワーク共有`・`sharing.md#web-公開-pages`) が実在することを確かめた。
+
+## PA-303 (low): 使われていない雛形と、生成する SSSD の設定の証明書検証 (2026-10-06)
+
+README と setup.md が設定の雛形として案内していた `sssd-config/sssd.conf` と `authentik-config/bootstrap.yaml` は、セットアップのどこからも読まれていなかった。実際の設定は async-setup.sh の `configure_sssd` (heredoc で `/etc/sssd/sssd.conf` を書く) と `configure_authentik` (Authentik の API を呼ぶ) が作る。雛形の sssd.conf は証明書の検証を `demand` に強めていたが、生成される設定は `ldap_tls_reqcert = never` のままだった。
+
+- **雛形を消した**: `sssd-config/` と `authentik-config/` を消し、README のリポジトリ構成の 2 行と、setup.md・architecture.md のリンクを、生成する関数 (setup.md の「認証の自動設定」) に向け直した。
+- **生成する設定を `demand` にした**: `ldap_tls_reqcert` は TLS のセッションでだけ効く (sssd-ldap(5))。既定の `ldap://127.0.0.1:389` (StartTLS 無し) では効かないので、既定の構成の動作は変わらない。`ldaps://` のときは、`never` だと偽の証明書でも受け入れていた。`demand` は sssd の既定値 (`hard`) でもある。同じ URI に接続する backend の LDAP クライアント (WebDAV の Basic 認証。ldap3 + rustls + OS の信頼ストア) は前から証明書を検証していたので、2 つのクライアントの判断がそろう。
+- **平文の `ldap://` をループバックに限った**: `SSSD_LDAP_URI` には SSSD の bind パスワードと、WebDAV の認証で backend が bind する利用者のパスワードが送られる。セットアップの設定の読み込みで、`ldaps://` でもループバック (`localhost`・`127.x.x.x`・`[::1]`) の `ldap://` でもない値は止める。設定表の説明と setup.md に、`ldaps://` にすることと、自己署名の証明書なら CA をコンテナの信頼ストアに入れることを書いた。
+
+### 確認 (PA-303)
+
+- dev のコンテナで `ldapwhoami` (匿名、読むだけ) を `LDAPTLS_REQCERT=demand` で試した。平文の `ldap://127.0.0.1:389` は接続でき、断られたのは匿名の bind が許されていないため (エラー 50) だった。StartTLS を強制すると、アウトポストの自己署名の証明書で検証に失敗した (`never` ならこれを受け入れる)。
+- 生成する heredoc を仮の値で展開した sssd.conf を ini として読み、`reqcert = demand`・StartTLS 無し・URI を確かめた (コンテナに `sssctl` は無い)。
+- URI の判定を 13 の値で確かめた (通す: `ldap://127.0.0.1:389`・`ldap://localhost/`・`ldap://[::1]:389`・`ldaps://` の 2 つ ほか。止める: `ldap://10.0.0.5:389`・`ldap://127.evil.com:389`・`ldap://ldap.example.com`・`ldapi://`・空 ほか)。
+- CI と同じ検査: `bash -n` (ホスト側とコンテナ側の heredoc)・`scripts/check-settings-registry.sh`・`docs/settings-reference.toml` が設定表と一致すること。
+- 使い捨ての LXD コンテナでの新規セットアップと再セットアップは通していない。変わったのは、ホスト側の URI の判定 (上で確かめた) と、生成する sssd.conf の 1 行と注記だけ。

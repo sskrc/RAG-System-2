@@ -1,7 +1,7 @@
 # 監査 段 19: モバイルアプリ (2026-09-30)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 19。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 19。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
 
 ## PA-157 (high)・PA-173 (medium)・PA-174 (medium): 同期済みの記録が「名前が 409 だった」「端末の asset id」だけで、送っていない写真を自動削除できた
 

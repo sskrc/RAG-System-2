@@ -1,9 +1,9 @@
 # research/open に残っているものの進め方 — 残り (2026-10-05)
 
-> **2026-10-05 に済んだ。** 進捗表は全部 ✅。「行わない / ユーザーの作業」の行の項目は、この計画では行わない (共有の dev ではできない、利用者の判断が要る、分類器が拒否した、sudo が要る)。それぞれ [remaining.md](../../research/open/remaining.md) と [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) に残っている。
+> **2026-10-05 に済んだ。** 進捗表は全部 ✅。「行わない / ユーザーの作業」の行の項目は、この計画では行わない (共有の dev ではできない、利用者の判断が要る、分類器が拒否した、sudo が要る)。それぞれ [remaining.md](../../research/open/remaining.md) と [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) に残っている。
 
 元の計画: [research-open-backlog-2026-09-29.md](research-open-backlog-2026-09-29.md) (段 A と段 B の 4 件は済んだので、そちらは done に移した)。
-調査: [remaining.md](../../research/open/remaining.md)・[project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md)・[spa-csp-blockers-2026-10-05.md](../../research/done/spa-csp-blockers-2026-10-05.md)。
+調査: [remaining.md](../../research/open/remaining.md)・[project-audit-2026-09-25.md](../../research/done/project-audit-2026-09-25.md)・[spa-csp-blockers-2026-10-05.md](../../research/done/spa-csp-blockers-2026-10-05.md)。
 SPA の CSP の段は [spa-csp-2026-10-05.md](spa-csp-2026-10-05.md) で追う (直し方はこの文書の「決めたこと」で改めた)。
 
 ## 今の状態 (2026-10-05 に今のコードと照らし合わせた)

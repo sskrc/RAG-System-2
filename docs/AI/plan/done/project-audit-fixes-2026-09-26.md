@@ -1,9 +1,9 @@
 # 全体監査 (PA-n) の修正方針 (2026-09-26)
 
-調査: [project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md) (2026-09-26 に全件を再検証済み)。
+調査: [project-audit-2026-09-25.md](../../research/done/project-audit-2026-09-25.md) (2026-09-26 に全件を再検証済み)。
 
 **段 0〜3 の全部と段 4 の 8 件を、2026-09-27 に直した。この文書には、その済んだ部分だけを残した (2026-09-28 に分けた)。**
-残りの段 4〜21 (279 件) の方針・順番・決めること・検証の手順は [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) にある。
+残りの段 4〜21 (279 件) の方針・順番・決めること・検証の手順は [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) にある。
 
 ## 決めたこと
 
@@ -101,4 +101,4 @@ AI チャットの削除で親を確かめていない件は、段 6 の PA-8 �
 - [x] ✅ **PA-185** (low・S) 添付の URL はメールが変わったときだけ作り、変わったら前の分を revoke する (PA-175 と同じファイル)。 **→ 2026-09-27**: EmailPreview の添付 URL を useMemo で email ごとに 1 回作り、変わるとき・アンマウントで revoke する (描画のたびに作らない)。MsgPreview は effect 内で作るので元から問題なし
 - [x] ✅ **PA-231** (medium・S) createAssetResolver で、自オリジン以外の http(s):// と // を素通しせず遮断する。X3D の srcdoc にも CSP を足す。 **→ 2026-09-27**: createAssetResolver は normalizeAssetReference が弾いた参照のうち data:/blob:/解決済み URL だけ通し、外部 (http(s)/`//`/file:) は data:, にして遮断する。X3dPreview の srcdoc に CSP を足し (script/style は自オリジン、img/media/connect は blob:/data: のみ)、外部テクスチャの取得を止めた。テストを更新
 
-残りの 3 つ (PA-193 の残り・PA-38・任意の SPA の CSP) は、[project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) の段 4 に移した。
+残りの 3 つ (PA-193 の残り・PA-38・任意の SPA の CSP) は、[project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) の段 4 に移した。

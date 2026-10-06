@@ -1,6 +1,6 @@
 # 写真の索引: 作れないものは作れないと記録し、VP9 の時刻をデコーダから取る (2026-09-29)
 
-監査の PA-305・PA-310・PA-311・PA-312・PA-313。方針は [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 13。
+監査の PA-305・PA-310・PA-311・PA-312・PA-313。方針は [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 13。
 PA-310〜313 は、画像検索と動画の検索の実機検証 (2026-09-28) で見つけたもの。
 
 ## 何が起きていたか

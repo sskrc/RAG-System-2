@@ -1,7 +1,7 @@
 # 監査 段 4 の残り: HTML プレビューの埋め込み (PA-38・PA-189) (2026-09-29)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 4 と段 17 の PA-189 (同じ effect を触るので同じ PR)。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の PA-38・PA-189 (直したので本文から消した)。段 4 の前半は [project-audit-untrusted-content-2026-09-28.md](project-audit-untrusted-content-2026-09-28.md)。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 4 と段 17 の PA-189 (同じ effect を触るので同じ PR)。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) の PA-38・PA-189 (直したので本文から消した)。段 4 の前半は [project-audit-untrusted-content-2026-09-28.md](project-audit-untrusted-content-2026-09-28.md)。
 
 ## 入ったもの
 

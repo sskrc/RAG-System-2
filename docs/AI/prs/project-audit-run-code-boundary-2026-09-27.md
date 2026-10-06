@@ -1,7 +1,7 @@
 # 監査の段 3: run_code と AI の操作の境界 (2026-09-27)
 
 方針: [project-audit-fixes-2026-09-26.md](../plan/done/project-audit-fixes-2026-09-26.md) の段 3。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) の PA-5・PA-52・PA-54・PA-17 (直したので本文から消した)。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) の PA-5・PA-52・PA-54・PA-17 (直したので本文から消した)。
 
 ## 入ったもの
 

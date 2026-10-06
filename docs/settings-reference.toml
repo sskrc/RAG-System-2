@@ -788,7 +788,7 @@
 ## sssd のドメイン名
 #SSSD_DOMAIN = "authentik"
 
-## sssd が参照する LDAP URI
+## SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 #SSSD_LDAP_URI = "ldap://127.0.0.1:389"
 
 ## sssd 起動待ちのタイムアウト秒

@@ -1,7 +1,7 @@
 # media_jobs のゲートをプロセス間で共有する (PA-203) の方針 (2026-09-30)
 
-調査: [project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md) の PA-203。
-元の計画: [project-audit-fixes-remaining-2026-09-28.md](../open/project-audit-fixes-remaining-2026-09-28.md) の段 11 (規模 L なので、「決めること」のとおりここに切り出した。結果は元の計画の PA-203 の行に書く)。
+調査: [project-audit-2026-09-25.md](../../research/done/project-audit-2026-09-25.md) の PA-203。
+元の計画: [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) の段 11 (規模 L なので、「決めること」のとおりここに切り出した。結果は元の計画の PA-203 の行に書く)。
 
 ## 何を直すか
 

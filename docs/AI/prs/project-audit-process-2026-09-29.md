@@ -1,7 +1,7 @@
 # 監査 段 10: プロセスを止めない (2026-09-29)
 
-方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md) の段 10。
-調査: [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
+方針: [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md) の段 10。
+調査: [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) (直した項目は本文から消した)。1 件ずつコミットし、ここに追記する。
 
 段 10 の前の基準として、remaining.md 4 の unlink ループを測って remaining.md に書いた (p99 6 ms 前後、writer の待ちの p99 2 ms 以下。共有 dev なので写真の全再索引は重ねていない)。段 10 の後にもう一度測る。
 

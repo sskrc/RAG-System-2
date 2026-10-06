@@ -7,7 +7,7 @@
 
 ## 監査で直すもの (ここでは直さない)
 
-照合の途中で見つけた不具合は、監査の文書 ([project-audit-2026-09-25.md](../../research/open/project-audit-2026-09-25.md)) に載せた。
+照合の途中で見つけた不具合は、監査の文書 ([project-audit-2026-09-25.md](../../research/done/project-audit-2026-09-25.md)) に載せた。
 直すのは [project-audit-fixes-remaining-2026-09-28.md](project-audit-fixes-remaining-2026-09-28.md) の段 13・14。
 
 | 監査 | 中身 | 元の計画の項目 |

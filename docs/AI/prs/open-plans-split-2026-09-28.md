@@ -16,7 +16,7 @@ research も同じ形にした。済んだ部分の事実を残りに縮める�
 
 | 元の文書 | done に残したもの | open に移したもの |
 | --- | --- | --- |
-| plan `project-audit-fixes-2026-09-26.md` | 段 0〜3 と段 4 の 8 件、決めた 2 件 | [project-audit-fixes-remaining-2026-09-28.md](../plan/open/project-audit-fixes-remaining-2026-09-28.md): 段 4〜21 の 279 件、進め方・順番・決めること・検証 |
+| plan `project-audit-fixes-2026-09-26.md` | 段 0〜3 と段 4 の 8 件、決めた 2 件 | [project-audit-fixes-remaining-2026-09-28.md](../plan/done/project-audit-fixes-remaining-2026-09-28.md): 段 4〜21 の 279 件、進め方・順番・決めること・検証 |
 | plan `image-search-unified-2026-09-20.md` | 段 0〜4・6 (撤去した段 5・6-B・6-C は撤去と明記) | [image-search-unified-remaining-2026-09-28.md](../plan/open/image-search-unified-remaining-2026-09-28.md): 段 7 と漏れた 8 項目 |
 | plan `video-search-2026-09-20.md` | 段 1〜5 | [video-search-remaining-2026-09-28.md](../plan/done/video-search-remaining-2026-09-28.md): 2-C・2-D・段 6 |
 | plan `ai-chat-multi-session-2026-09-23.md` | 段 1〜4 | [ai-chat-multi-session-remaining-2026-09-28.md](../plan/open/ai-chat-multi-session-remaining-2026-09-28.md): 任意の段 5 |
@@ -24,8 +24,8 @@ research も同じ形にした。済んだ部分の事実を残りに縮める�
 | plan `yomitoku-ocr-speedup-2026-09-21.md` | 段 1 と「採らない案」 | [yomitoku-ocr-speedup-remaining-2026-09-28.md](../plan/open/yomitoku-ocr-speedup-remaining-2026-09-28.md): 段 2〜6 |
 | plan `photo-auto-albums-2026-09-19.md` | 全部 (行わない) | — |
 | plan `agent-tooling-2026-09-17.md` | 全部 (行わない) | — |
-| research `ai-chat-session-storage-2026-09-23.md` | 全部 (直す前の状態の記録) | [ai-chat-session-storage-remaining-2026-09-28.md](../research/open/ai-chat-session-storage-remaining-2026-09-28.md): 元の 4 と 7 |
-| research `yomitoku-ocr-slow-2026-09-21.md` | 全部 | [yomitoku-ocr-slow-remaining-2026-09-28.md](../research/open/yomitoku-ocr-slow-remaining-2026-09-28.md): 検出器・AR デコード・版の上限 |
+| research `ai-chat-session-storage-2026-09-23.md` | 全部 (直す前の状態の記録) | [ai-chat-session-storage-remaining-2026-09-28.md](../research/done/ai-chat-session-storage-remaining-2026-09-28.md): 元の 4 と 7 |
+| research `yomitoku-ocr-slow-2026-09-21.md` | 全部 | [yomitoku-ocr-slow-remaining-2026-09-28.md](../research/done/yomitoku-ocr-slow-remaining-2026-09-28.md): 検出器・AR デコード・版の上限 |
 | research `image-search-architecture-2026-09-20.md` | 全部 (残りの 2 つは監査の PA-305・PA-309 へ) | — |
 | research `video-search-2026-09-20.md`・`video-search-prior-art-2026-09-20.md` | 全部 (残りの 1 つは video の remaining の 2-D へ) | — |
 | research `photo-auto-albums-2026-09-19.md`・`agent-tooling-2026-09-17.md` | 全部 (行わない) | — |
@@ -36,7 +36,7 @@ done に移した文書には、冒頭に「何を実施したか・何をどこ
 
 ## 監査に足したもの
 
-照合で見つけた不具合を、監査の続きの番号で [project-audit-2026-09-25.md](../research/open/project-audit-2026-09-25.md) に足した。手でコードを読んで確かめたもので、別のエージェントの検証はしていない。
+照合で見つけた不具合を、監査の続きの番号で [project-audit-2026-09-25.md](../research/done/project-audit-2026-09-25.md) に足した。手でコードを読んで確かめたもので、別のエージェントの検証はしていない。
 
 | ID | severity | 中身 | 直す段 |
 | --- | --- | --- | --- |

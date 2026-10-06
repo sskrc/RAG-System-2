@@ -115,7 +115,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 - Web UI: Authentik への OIDC ログイン。セッションは暗号化された Cookie に保存し、管理者権限は OIDC のロールクレーム (`FS_OIDC_ADMIN_ROLES`) から判定します。WebDAV / SMB / FUSE では NSS のグループ所属から判定します ([sharing.md](sharing.md#smb-ネットワーク共有))
 - WebDAV: Basic 認証を Authentik の LDAP アウトポストへの bind で検証します
 - SMB (`FS_SMB_ENABLED=true` 時): NTLMv2 は Samba の側にパスワードのハッシュが無いと検証できないため、backend が WebDAV 認証の成功時と設定ページの有効化ダイアログで `smbpasswd` を使って Samba (tdbsam) へ同期します。ユーザー名・パスワードは Web と同じです ([sharing.md](sharing.md#smb-ネットワーク共有))
-- POSIX への対応付け: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([sssd-config/](../sssd-config/))
+- POSIX への対応付け: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([setup.md](setup.md#認証の自動設定))
 - 認証を無効にしたとき (`auth_enabled=false`): 全リクエストが固定 UID (`FS_NO_AUTH_UID`、デフォルト 1000。0 は拒否) の管理者として扱われます
 
 ## Office (Collabora) 連携
