@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
+import { isLocalImageSrc } from '../Markdown/imagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
 import { getStatusString } from '../../services/ConversionService';
 import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
@@ -232,7 +233,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia />
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isLocalImageSrc} />
             </div>
         );
     };
@@ -796,7 +797,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         )}
                         {info?.report && (
                             <div className="chat-subagent-report">
-                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia />
+                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={isLocalImageSrc} />
                             </div>
                         )}
                         {info?.error && (

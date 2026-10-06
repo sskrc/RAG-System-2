@@ -11,6 +11,7 @@ import { useConfig } from '../../contexts/ConfigContext';
 import { getStatusString } from '../../services/ConversionService';
 import { getJobStatus as getImageUpscaleJobStatus } from '../../services/ImageUpscaleService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
+import { isLocalImageSrc } from '../Markdown/imagePolicy';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -2618,7 +2619,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             onOpenVideoAt={openVideoAt}
                                         />
                                     )}
-                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters zoomableMedia />
+                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isLocalImageSrc} />
                                     {msg.role === 'assistant' && (
                                         <PresentedFiles
                                             items={msg.presentedFiles || []}

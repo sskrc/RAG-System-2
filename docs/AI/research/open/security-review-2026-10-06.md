@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 81 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 80 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -19,14 +19,14 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 3 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
+| high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 38 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
 - **SR-2・SR-3 (high)**: WOPI の PutFile と共有へのアップロードが、トークンを確かめる前に本文を最大 1 GiB までメモリに読む。未認証の要求を並べるだけで、FUSE・SMB・WebDAV を抱えたバックエンドがメモリ不足で落ちる。前回の PA-13 (ルートごとの本文の上限) の取りこぼし。
-- **SR-4・SR-6 (high)**: チャットの外向きの経路のうち、確認待ちを通らないものが 2 つ残っている。yt-dlp の情報取得と検索は、モデルが選んだ URL へそのまま要求を出す。回答のマークダウン画像は、外部の URL を自動で読み込む (SPA の CSP に `img-src` が無い)。読ませたファイルや Web ページの中の指示で、読んだ内容を URL に載せて外へ送れる。
+- **SR-4 (high)**: チャットの外向きの経路のうち、確認待ちを通らないものが残っている。yt-dlp の情報取得と検索は、モデルが選んだ URL へそのまま要求を出す。読ませたファイルや Web ページの中の指示で、読んだ内容を URL に載せて外へ送れる。
 - **SR-5 (high)**: ffmpeg と ffprobe が、入力の形式を中身から選ぶ。中身が `ffconcat version 1.0` で始まる自分のファイルを変換に掛けると、同じプールにある他人のブロブを uuid で読み込める。被害者のファイルの uuid が要るが、uuid は SR-34 の監査ログなどから漏れる。
 
 ## くり返し出た型
@@ -115,17 +115,6 @@ dispatch_tool の yt_dlp_info と yt_dlp_search は pending_operation を作ら�
 検証: HLS は segment の allowed_extensions で拡張子の無いブロブを開けず、http 等は file の既定 whitelist で拒まれるので SSRF は無いこと、concat の safe_filename が uuid 形の名前と '/' 区切りを通し '.' 始まりと '..' だけを拒むこと、convert の出力は呼び手の書き込める元フォルダに呼び手の所有で登録されることを確かめた。成り立つ条件は、被害者の file_uuid (乱数 122 ビット) を知っていること (過去の共有・RAG-1 の uid 1000 の監査ログ等)、両方のブロブが同じプールのディレクトリにあること (単一プールの既定構成、または同じミラーのグループ)、変換が有効 (既定 true) なこと。
 
 元の候補: MEDIA-1
-
-### SR-6 AI チャットの応答のマークダウン画像が外部 URL を自動で読み込み、プロンプトインジェクションで会話やファイルの中身を承認なしに外へ送れる
-
-- 攻撃者: プロンプトインジェクション。前提: 被害者がチャットで攻撃者の書いたファイル・検索結果を読ませる。LLM がインジェクションに従う (モデル依存だが既知の現実的な攻撃筋)
-- 場所: `apps/frontend-web/src/components/AIChat/AIChat.tsx:2621`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:235`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:799`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:113`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:696`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:720`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:800`、`apps/frontend-web/src/components/common/ZoomableImage.tsx:31`、`async-setup.sh:3517`
-
-チャットの回答本文 (AIChat.tsx:2621 の msg.content、ToolTraceView の途中の回答 235 とサブエージェントの報告 799) は GrowiMarkdownPreview で描かれ、urlTransform は resolveAssetUrl が無いので defaultUrlTransform だけ (https: を通す)、rehype-sanitize の img も defaultSchema の src (http/https) のまま、ZoomableMarkdownImage→ZoomableImage は <img src> をそのまま置く。raw HTML の <img src=https://…> も rehype-raw→sanitize を通る。SPA の CSP に img-src が無く、バックエンドの ai_chat にも回答のマークダウン画像や外部 URL を落とす処理が無いので、プロンプトインジェクション (read_file・search_rag・open_original_file・web_search で読んだ攻撃者の文) に従ってモデルが会話や読んだファイルの中身をクエリに載せた画像を書くと、確認待ちを経ずクリックも無しに外部へ GET が飛ぶ (CHAT-1 をまとめた)。
-
-検証: GrowiMarkdownPreview の urlTransform・sanitizeSchema・components の img 差し替え、ZoomableImage、Caddy の SPA_CONTENT_SECURITY_POLICY と index.html (meta CSP 無し) を読み、ai_chat 側に回答本文のフィルタが無いことを grep で確かめた。止める処理は見つからなかった。
-
-元の候補: FRONT-1, CHAT-1
 
 ## medium
 

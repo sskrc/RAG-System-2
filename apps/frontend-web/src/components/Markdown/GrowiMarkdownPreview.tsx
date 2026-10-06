@@ -16,6 +16,7 @@ import MediaLightbox from '../common/MediaLightbox';
 import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
+import { withoutDisallowedSvgResources } from './imagePolicy';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
@@ -64,6 +65,16 @@ interface GrowiMarkdownPreviewProps {
      * a chart past reading. An image inside a link stays a link.
      */
     zoomableMedia?: boolean;
+    /**
+     * Which images the document may load by itself. An image whose URL fails
+     * it becomes a link to that URL, a PlantUML diagram whose server fails it
+     * shows its source and a link, and a Mermaid diagram loses the references
+     * that fail it. The AI chat passes `isLocalImageSrc` (imagePolicy.ts,
+     * security-review-2026-10-06.md SR-6); a file preview leaves it out.
+     *
+     * Pass a module-level function: it keys the memoized components below.
+     */
+    allowImageSrc?: (src: string) => boolean;
 }
 
 interface MermaidDiagramProps {
@@ -76,6 +87,9 @@ interface PlantUmlDiagramProps {
     source: string;
     zoomable: boolean;
 }
+
+/** `allowImageSrc` of the document being rendered, for the parts drawn below it. */
+const ImageSrcPolicyContext = React.createContext<((src: string) => boolean) | null>(null);
 
 
 const bootstrapClassNamePattern = /^(?:growi-md-alert(?:--[a-z]+)?|accordion(?:-.+)?|alert(?:-.+)?|badge|breadcrumb(?:-.+)?|btn(?:-.+)?|card(?:-.+)?|clearfix|collapse(?:-.+)?|container(?:-.+)?|dropdown(?:-.+)?|figure(?:-.+)?|font-monospace|form(?:-.+)?|grid|hstack|input-group(?:-.+)?|lead|link(?:-.+)?|list-group(?:-.+)?|modal(?:-.+)?|nav(?:-.+)?|navbar(?:-.+)?|object-fit(?:-.+)?|offcanvas(?:-.+)?|opacity-.+|overflow(?:-.+)?|pagination(?:-.+)?|pe-.+|popover(?:-.+)?|position(?:-.+)?|progress(?:-.+)?|ps-.+|ratio(?:-.+)?|row(?:-.+)?|row-cols(?:-.+)?|shadow(?:-.+)?|spinner(?:-.+)?|stretched-link|table(?:-.+)?|text(?:-.+)?|toast(?:-.+)?|tooltip(?:-.+)?|translate-middle(?:-.+)?|user-select-.+|visually-hidden(?:-.+)?|vr|vstack|z-.+|[mp][trblxyse]?-(?:auto|0|1|2|3|4|5)|align-(?:content|items|self)(?:-.+)?|bg(?:-.+)?|border(?:-.+)?|bottom-\d+|col(?:-.+)?|d(?:-.+)?|end-\d+|flex(?:-.+)?|float(?:-.+)?|fs-\d|fst-.+|fw-.+|gap-(?:0|1|2|3|4|5)|h-(?:25|50|75|100|auto)|justify-content(?:-.+)?|lh-.+|m[wh]-100|min-v[hw]-100|rounded(?:-.+)?|start-\d+|task-list-item|contains-task-list|footnotes|sr-only|top-\d+|v[hw]-100|w-(?:25|50|75|100|auto))$/;
@@ -424,6 +438,7 @@ const CodeBlockCopyButton: React.FC<{ code: string }> = ({ code }) => {
 
 const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomable }) => {
     const { t } = useTranslation();
+    const allowImageSrc = useContext(ImageSrcPolicyContext);
     const [svg, setSvg] = useState('');
     const [enlarged, setEnlarged] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -452,7 +467,9 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
                 });
                 const result = await mermaid.render(renderId, chart);
                 if (!cancelled) {
-                    setSvg(result.svg);
+                    // `A@{ img: "https://..." }` and a `style` line can name a
+                    // URL, and the picture goes into the app's own DOM.
+                    setSvg(allowImageSrc ? withoutDisallowedSvgResources(result.svg, allowImageSrc) : result.svg);
                     setError(null);
                 }
             } catch (err) {
@@ -475,7 +492,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [chart, variant]);
+    }, [allowImageSrc, chart, variant]);
 
     if (error) {
         return (
@@ -529,6 +546,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
 
 const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) => {
     const { t } = useTranslation();
+    const allowImageSrc = useContext(ImageSrcPolicyContext);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     // PlantUML renders server-side, so a diagram is only as available as the
     // server. Administrators can point this at their own; on a closed network
@@ -553,6 +571,9 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) =
         }
     }, [source, serverUrl]);
     const imageError = rendered.url !== '' && failedUrl === rendered.url;
+    // The diagram's source is the URL: drawing it sends what the document
+    // says to that server (security-review-2026-10-06.md SR-6).
+    const imageRefused = rendered.url !== '' && allowImageSrc !== null && !allowImageSrc(rendered.url);
 
     if (service.isLoading) return null;
 
@@ -576,6 +597,18 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) =
                         {t('preview.markdown.openPlantUml')}
                     </a>
                 )}
+            </div>
+        );
+    }
+
+    if (imageRefused) {
+        return (
+            <div className="growi-md-plantuml-error">
+                <div className="growi-md-plantuml-error-title">{t('preview.markdown.plantUmlExternal')}</div>
+                <pre><code>{source}</code></pre>
+                <a href={rendered.url} target="_blank" rel="noopener noreferrer">
+                    {t('preview.markdown.openPlantUml')}
+                </a>
             </div>
         );
     }
@@ -692,11 +725,35 @@ const MarkdownLink: React.FC<React.ComponentProps<'a'> & { node?: unknown }> = (
     );
 };
 
-/** A picture in the document that opens in the lightbox (`zoomableMedia`). */
-const ZoomableMarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown }> = ({ node, src, alt, ...props }) => {
+/**
+ * A picture `allowImageSrc` refused, as a link to it: nothing is fetched until
+ * the reader opens it. Inside a link it is only the text, since the link is
+ * already there.
+ */
+const RefusedMarkdownImage: React.FC<{ src: string; alt?: string }> = ({ src, alt }) => {
+    const { t } = useTranslation();
+    const insideLink = useContext(InsideLinkContext);
+    const title = t('preview.markdown.externalImage', { url: src });
+    if (insideLink) return <span title={title}>{alt || src}</span>;
+    return (
+        <a href={src} target="_blank" rel="noopener noreferrer" title={title}>
+            {alt || src}
+        </a>
+    );
+};
+
+/**
+ * A picture in the document: refused by `allowImageSrc` it becomes a link,
+ * with `zoomableMedia` it opens in the lightbox.
+ */
+const MarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown; zoomable: boolean }> = ({ node, src, alt, zoomable, ...props }) => {
     void node;
     const insideLink = useContext(InsideLinkContext);
-    if (insideLink || typeof src !== 'string' || !src) return <img src={src} alt={alt} {...props} />;
+    const allowImageSrc = useContext(ImageSrcPolicyContext);
+    if (typeof src === 'string' && src && allowImageSrc && !allowImageSrc(src)) {
+        return <RefusedMarkdownImage src={src} alt={alt} />;
+    }
+    if (!zoomable || insideLink || typeof src !== 'string' || !src) return <img src={src} alt={alt} {...props} />;
     return (
         <ZoomableImage
             src={src}
@@ -708,7 +765,11 @@ const ZoomableMarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unk
     );
 };
 
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, zoomableMedia = false }) => {
+type MarkdownImageProps = React.ComponentProps<'img'> & { node?: unknown };
+const ZoomableMarkdownImage: React.FC<MarkdownImageProps> = (props) => <MarkdownImage {...props} zoomable />;
+const PlainMarkdownImage: React.FC<MarkdownImageProps> = (props) => <MarkdownImage {...props} zoomable={false} />;
+
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, zoomableMedia = false, allowImageSrc }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
@@ -782,8 +843,10 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 </code>
             );
         },
-        ...(zoomableMedia ? { a: MarkdownLink, img: ZoomableMarkdownImage } : {}),
-    }), [resolvedVariant, zoomableMedia]);
+        ...(zoomableMedia || allowImageSrc
+            ? { a: MarkdownLink, img: zoomableMedia ? ZoomableMarkdownImage : PlainMarkdownImage }
+            : {}),
+    }), [allowImageSrc, resolvedVariant, zoomableMedia]);
 
     return (
         // `data-theme` only when a caller overrode the app theme: the attribute
@@ -794,14 +857,16 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
             className={`markdown-content growi-markdown${className ? ` ${className}` : ''}`}
             {...(variant ? { 'data-theme': variant } : {})}
         >
-            <ReactMarkdown
-                urlTransform={urlTransform}
-                remarkPlugins={GROWI_REMARK_PLUGINS}
-                rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
-                components={components}
-            >
-                {processedContent}
-            </ReactMarkdown>
+            <ImageSrcPolicyContext.Provider value={allowImageSrc ?? null}>
+                <ReactMarkdown
+                    urlTransform={urlTransform}
+                    remarkPlugins={GROWI_REMARK_PLUGINS}
+                    rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
+                    components={components}
+                >
+                    {processedContent}
+                </ReactMarkdown>
+            </ImageSrcPolicyContext.Provider>
         </div>
     );
 };
