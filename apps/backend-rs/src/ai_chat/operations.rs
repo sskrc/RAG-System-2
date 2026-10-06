@@ -1172,6 +1172,13 @@ pub(super) async fn execute_pending_operation(
         | "create_directory" => execute_edit_operation(state, uid, operation).await,
         "ffmpeg_convert" => execute_ffmpeg_operation(state, uid, operation).await,
         "image_upscale" => execute_image_upscale_operation(state, uid, operation).await,
+        // A card made before the admin took the tools out does not run
+        // after (security-review-2026-10-06.md SR-4).
+        kind if kind.starts_with("yt_dlp_") && !chat_ytdlp_enabled(state) => {
+            Err(YTDLP_DISABLED.to_string())
+        }
+        "yt_dlp_info" => execute_yt_dlp_info_operation(operation).await,
+        "yt_dlp_search" => execute_yt_dlp_search_operation(operation).await,
         "yt_dlp_download" | "yt_dlp_download_search" => {
             execute_yt_dlp_operation(state, uid, operation).await
         }

@@ -93,6 +93,7 @@ import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
+import { buildOperationFollowUpText as buildFollowUpText, type OperationOutcome } from './operationFollowUp';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -1132,60 +1133,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         setMessages((prev) => updateOperationCard(prev, operationId, updateTrace, updateMessage));
     };
 
-    const truncateInlineText = (value: unknown, maxLength: number) => {
-        const text = typeof value === 'string' ? value.trim() : '';
-        if (!text) return '';
-        return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
-    };
-
-    // These strings are sent to the model, not shown in the UI, so they follow
-    // the language the user has the app in — the backend's system prompt is
-    // resolved from the same value (remaining.md W-8).
     const buildOperationResumeRequestText = () => t('chat.prompts.resumeRequest');
 
     const buildOperationFollowUpText = (
         operation: Record<string, any>,
-        outcome: 'approved' | 'rejected' | 'error',
+        outcome: OperationOutcome,
         detail = '',
-    ) => {
-        const preview = operation?.preview && typeof operation.preview === 'object'
-            ? operation.preview as Record<string, any>
-            : {};
-        const target = operation?.target && typeof operation.target === 'object'
-            ? operation.target as Record<string, any>
-            : {};
-        const lines = [
-            outcome === 'approved'
-                ? t('chat.prompts.outcomeApproved')
-                : outcome === 'rejected'
-                    ? t('chat.prompts.outcomeRejected')
-                    : t('chat.prompts.outcomeError'),
-            t('chat.prompts.operationKind', { kind: truncateInlineText(operation?.kind, 64) || 'operation' }),
-        ];
-        const summary = truncateInlineText(preview.summary, 400);
-        const warning = truncateInlineText(preview.warning, 300);
-        const targetPath = truncateInlineText(target.path, 256);
-        if (summary) {
-            lines.push(t('chat.prompts.operationSummary', { summary }));
-        }
-        if (targetPath) {
-            lines.push(t('chat.prompts.operationTarget', { target: targetPath }));
-        }
-        if (warning && outcome !== 'approved') {
-            lines.push(t('chat.prompts.operationWarning', { warning }));
-        }
-        if (detail) {
-            lines.push(t('chat.prompts.operationResult', { detail: truncateInlineText(detail, 700) }));
-        }
-        lines.push(
-            outcome === 'approved'
-                ? t('chat.prompts.followUpApproved')
-                : outcome === 'rejected'
-                    ? t('chat.prompts.followUpRejected')
-                    : t('chat.prompts.followUpError'),
-        );
-        return lines.join('\n');
-    };
+    ) => buildFollowUpText(t, operation, outcome, detail);
 
     /** Where an approval was clicked: the view, and the model that conversation answers with. */
     type OperationOrigin = ViewStamp & { modelId: string | null };

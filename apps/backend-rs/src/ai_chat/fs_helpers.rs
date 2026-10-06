@@ -665,14 +665,19 @@ pub(super) fn extract_http_url(text: &str) -> Option<String> {
     }
 }
 
-pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String> {
+/// The part of `validate_public_http_url` that needs no lookup: a complete
+/// http(s) URL, a standard port, and no private address written as the host.
+/// A card is checked with this alone: resolving the host there would send
+/// the name to a DNS server before the user's click
+/// (security-review-2026-10-06.md SR-4).
+pub(super) fn check_public_http_url_shape(raw_url: &str) -> Result<url::Url, String> {
     let parsed = url::Url::parse(raw_url.trim())
         .map_err(|_| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err("yt-dlp URL は http/https の完全な URL にしてください".to_string());
     }
     if allow_private_ytdlp_urls() {
-        return Ok(());
+        return Ok(parsed);
     }
 
     // Restrict to the standard web ports. This is defense-in-depth against SSRF:
@@ -694,6 +699,19 @@ pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String
         if is_blocked_public_url_ip(ip) {
             return Err("private/loopback/link-local URL は yt-dlp で利用できません".to_string());
         }
+    }
+    Ok(parsed)
+}
+
+pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String> {
+    let parsed = check_public_http_url_shape(raw_url)?;
+    if allow_private_ytdlp_urls() {
+        return Ok(());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
+    if host.parse::<std::net::IpAddr>().is_ok() {
         return Ok(());
     }
 

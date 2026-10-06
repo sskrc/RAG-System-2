@@ -194,6 +194,9 @@
 ## AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 #FS_AI_CHAT_FULL_ACCESS_ENABLED = "true"
 
+## AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
+#FS_AI_CHAT_YTDLP_ENABLED = "true"
+
 ## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を有効にするか。docker と CODE_SANDBOX_IMAGE の像が要る
 #FS_CODE_SANDBOX_ENABLED = "false"
 

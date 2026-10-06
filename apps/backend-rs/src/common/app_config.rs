@@ -30,6 +30,10 @@ pub struct AppConfig {
     /// (chat-code-execution-2026-09-24.md). Off unless an admin turns it on.
     #[serde(default)]
     pub code_sandbox_enabled: bool,
+    /// The chat's yt-dlp tools (security-review-2026-10-06.md SR-4). Off
+    /// takes them out of the tool list; on, every call still waits for the
+    /// user's click.
+    pub ai_chat_ytdlp_enabled: bool,
     pub ai_processing_enabled: bool,
     pub image_ai_processing_enabled: bool,
     pub yomitoku_ocr_enabled: bool,
@@ -89,6 +93,7 @@ impl Default for AppConfig {
             image_upscale_enabled: true,
             ai_chat_full_access_enabled: true,
             code_sandbox_enabled: false,
+            ai_chat_ytdlp_enabled: true,
             ai_processing_enabled: true,
             image_ai_processing_enabled: true,
             yomitoku_ocr_enabled: true,

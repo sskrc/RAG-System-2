@@ -594,6 +594,9 @@ pub struct Config {
     /// Whether the chat may run model-written Python in a container
     /// (chat-code-execution-2026-09-24.md). `None` = off.
     pub code_sandbox_enabled: Option<bool>,
+    /// Whether the chat offers the yt-dlp tools at all
+    /// (security-review-2026-10-06.md SR-4). `None` = offered.
+    pub ai_chat_ytdlp_enabled: Option<bool>,
     pub ai_processing_enabled: Option<bool>,
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
@@ -715,6 +718,7 @@ impl Config {
         let image_upscale_enabled = env_bool("FS_IMAGE_UPSCALE_ENABLED");
         let ai_chat_full_access_enabled = env_bool("FS_AI_CHAT_FULL_ACCESS_ENABLED");
         let code_sandbox_enabled = env_bool("FS_CODE_SANDBOX_ENABLED");
+        let ai_chat_ytdlp_enabled = env_bool("FS_AI_CHAT_YTDLP_ENABLED");
         let ai_processing_enabled = env_bool("FS_AI_PROCESSING_ENABLED");
         let image_ai_processing_enabled = env_bool("FS_IMAGE_AI_PROCESSING_ENABLED");
         let yomitoku_ocr_enabled = env_bool("FS_YOMITOKU_OCR_ENABLED");
@@ -820,6 +824,7 @@ impl Config {
             image_upscale_enabled,
             ai_chat_full_access_enabled,
             code_sandbox_enabled,
+            ai_chat_ytdlp_enabled,
             ai_processing_enabled,
             image_ai_processing_enabled,
             yomitoku_ocr_enabled,

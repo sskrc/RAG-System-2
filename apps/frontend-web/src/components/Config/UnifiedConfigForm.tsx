@@ -677,6 +677,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   label={t('settings.ai.codeSandboxEnabled')}
                   description={t('settings.ai.codeSandboxEnabledDesc')}
                 />
+                <ToggleRow
+                  name="ai_chat_ytdlp_enabled"
+                  checked={config.ai_chat_ytdlp_enabled}
+                  onChange={handleChange}
+                  label={t('settings.ai.chatYtdlpEnabled')}
+                  description={t('settings.ai.chatYtdlpEnabledDesc')}
+                />
               </div>
 
               <div

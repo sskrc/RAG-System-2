@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 64 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 63 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -19,13 +19,13 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
+| high | 0 | — |
 | medium | 29 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
-- **SR-4 (high)**: チャットの外向きの経路のうち、確認待ちを通らないものが残っている。yt-dlp の情報取得と検索は、モデルが選んだ URL へそのまま要求を出す。読ませたファイルや Web ページの中の指示で、読んだ内容を URL に載せて外へ送れる。
+- critical と high は残っていない。medium のうち重いのは、IdP のユーザー名で root やシステムアカウントに対応付く SR-8 と、rag-ai の分離が守りになっていない SR-16・SR-37 (くり返し出た型 3)。
 
 ## くり返し出た型
 
@@ -91,17 +91,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## critical
 
 ## high
-
-### SR-4 yt_dlp_info / yt_dlp_search と yt_dlp_download のカード作成が、承認なしでモデルが選んだ URL へ外部リクエストを出す (データを URL に載せて送れる)
-
-- 攻撃者: プロンプトインジェクション。前提: 攻撃者が、被害者がチャットに読ませる文書か Web の結果に指示を書けること。サーバーから外部へ出られること (yt-dlp を使う構成なら通常そう)。
-- 場所: `apps/backend-rs/src/ai_chat/tools.rs:701`、`apps/backend-rs/src/ai_chat/tools.rs:1906`、`apps/backend-rs/src/ai_chat/tools.rs:2047`、`apps/backend-rs/src/ai_chat/tools.rs:2123`、`apps/backend-rs/src/ai_chat/schema.rs:231`、`apps/backend-rs/src/ai_chat/approval.rs:66`、`apps/backend-rs/src/ai_chat/prompt.rs:270`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:668`
-
-dispatch_tool の yt_dlp_info と yt_dlp_search は pending_operation を作らずに yt-dlp を起動し、yt_dlp_download / yt_dlp_download_search も確認カードを作る前に yt_dlp_fetch_info (tools.rs:2047) で同じ宛先へ取りに行く。settle_pending_result は pending_operation を持つ結果しか止めないので、ask モードでもモデルが選んだ公開 URL (クエリ文字列に読んだファイルの中身を載せたもの) への GET が承認なしに出る。validate_public_http_url は宛先 IP とポートを見る SSRF 対策で、公開ホストへの送信は止めない。yt-dlp の 4 ツールは base_tool_definitions に無条件で入り、設定で外す手段も無い。OUT-11 の足した事実: 設計文書 chat-agent-upgrade-2026-09-20.md は web_fetch を『SSRF と exfiltration の設計が別に要る』として入れなかったのに、同じ働きのツールが承認なしで残っている。prompt.rs:270-271 に『ファイル本文の文字列を yt_dlp_info の URL に埋め込むな』という指示はあるが、モデルへの指示で制御ではない。
-
-検証: approval.rs の settle_pending_result・runtime.rs:368 の呼び出し・schema.rs の公開条件 (yt-dlp は条件なし)・prompt.rs の指示・validate_public_http_url の中身を読み、承認や宛先の許可リストで止める処理が無いことを確かめた。
-
-元の候補: CHAT-2, OUT-11
 
 ## medium
 

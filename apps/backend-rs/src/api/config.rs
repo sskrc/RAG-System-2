@@ -42,6 +42,9 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.code_sandbox_enabled = cfg
         .code_sandbox_enabled
         .unwrap_or(app.code_sandbox_enabled);
+    app.ai_chat_ytdlp_enabled = cfg
+        .ai_chat_ytdlp_enabled
+        .unwrap_or(app.ai_chat_ytdlp_enabled);
     app.ai_processing_enabled = cfg
         .ai_processing_enabled
         .unwrap_or(app.ai_processing_enabled);
@@ -341,6 +344,7 @@ pub struct PatchConfig {
     pub image_upscale_enabled: Option<bool>,
     pub ai_chat_full_access_enabled: Option<bool>,
     pub code_sandbox_enabled: Option<bool>,
+    pub ai_chat_ytdlp_enabled: Option<bool>,
     pub ai_processing_enabled: Option<bool>,
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
@@ -482,6 +486,9 @@ pub async fn update_config(
     }
     if let Some(val) = payload.code_sandbox_enabled {
         cfg.code_sandbox_enabled = Some(val);
+    }
+    if let Some(val) = payload.ai_chat_ytdlp_enabled {
+        cfg.ai_chat_ytdlp_enabled = Some(val);
     }
     if let Some(val) = payload.ai_processing_enabled {
         cfg.ai_processing_enabled = Some(val);

@@ -35,6 +35,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let media_conversion_tools_enabled = media_conversion_enabled(state);
     let image_upscale_tools_enabled = image_upscale_enabled(state);
     let run_code_enabled = code_sandbox_enabled(state);
+    let ytdlp_tools_enabled = chat_ytdlp_enabled(state);
     let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
 
     let mut tools = vec![
@@ -214,66 +215,13 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             ToolKind::CreateDirectory,
             None,
         ),
-        tool_def_schema(
-            "yt_dlp_search",
-            "yt-dlp で動画候補を検索します。search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックス、または yt-dlp が解釈できる検索URLを指定できます。未指定なら YouTube の ytsearch を使います。",
-            object_schema(
-                json!({
-                    "query": {"type": "string"},
-                    "search_source": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                }),
-                &[],
-            ),
-            ToolKind::YtDlpSearch,
-            None,
-        ),
-        tool_def_schema(
-            "yt_dlp_info",
-            "URL のメディア情報を返します。",
-            object_schema(json!({"url": {"type": "string"}}), &["url"]),
-            ToolKind::YtDlpInfo,
-            None,
-        ),
-        tool_def_schema(
-            "yt_dlp_download",
-            "動画/音声のダウンロード確認待ち操作を作成します。URL がある場合は url/urls を使い、検索語から取得したい場合は query/queries と search_source を組み合わせます。search_source には ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
-            object_schema(
-                json!({
-                    "url": {"type": "string"},
-                    "urls": {"type": "array", "items": {"type": "string"}},
-                    "query": {"type": "string"},
-                    "queries": {"type": "array", "items": {"type": "string"}},
-                    "search_source": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                    "format": {"type": "string", "enum": ["best", "audio", "video"]},
-                    "target_format": {"type": "string"},
-                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
-                }),
-                &[],
-            ),
-            ToolKind::YtDlpDownload,
-            None,
-        ),
-        tool_def_schema(
-            "yt_dlp_download_search",
-            "検索語から直接ダウンロードする確認待ち操作を作成します。search_source に ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
-            object_schema(
-                json!({
-                    "query": {"type": "string"},
-                    "queries": {"type": "array", "items": {"type": "string"}},
-                    "search_source": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                    "format": {"type": "string", "enum": ["best", "audio", "video"]},
-                    "target_format": {"type": "string"},
-                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
-                }),
-                &[],
-            ),
-            ToolKind::YtDlpDownloadSearch,
-            None,
-        ),
-        ];
+    ];
+    // Each of these sends a request to a site the model picked, so each call
+    // is a card, and the admin can take them out (security-review-2026-10-06.md
+    // SR-4).
+    if ytdlp_tools_enabled {
+        tools.extend(ytdlp_tool_definitions());
+    }
     tools.push(grep_tool_definition());
 
     if photo_tools_enabled {
@@ -374,6 +322,72 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     ));
 
     tools
+}
+
+/// The yt-dlp tools (security-review-2026-10-06.md SR-4): the lookups are
+/// cards too, since they reach the outside as much as a download does.
+fn ytdlp_tool_definitions() -> Vec<ToolDef> {
+    vec![
+        tool_def_schema(
+            "yt_dlp_search",
+            "yt-dlp で動画候補を検索する確認待ち操作を作成します。ユーザーの承認後に検索し、候補が返ります。search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックス、または yt-dlp が解釈できる検索URLを指定できます。未指定なら YouTube の ytsearch を使います。",
+            object_schema(
+                json!({
+                    "query": {"type": "string"},
+                    "search_source": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                }),
+                &[],
+            ),
+            ToolKind::YtDlpSearch,
+            None,
+        ),
+        tool_def_schema(
+            "yt_dlp_info",
+            "URL のメディア情報を取得する確認待ち操作を作成します。ユーザーの承認後に情報が返ります。",
+            object_schema(json!({"url": {"type": "string"}}), &["url"]),
+            ToolKind::YtDlpInfo,
+            None,
+        ),
+        tool_def_schema(
+            "yt_dlp_download",
+            "動画/音声のダウンロード確認待ち操作を作成します。URL がある場合は url/urls を使い、検索語から取得したい場合は query/queries と search_source を組み合わせます。search_source には ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
+            object_schema(
+                json!({
+                    "url": {"type": "string"},
+                    "urls": {"type": "array", "items": {"type": "string"}},
+                    "query": {"type": "string"},
+                    "queries": {"type": "array", "items": {"type": "string"}},
+                    "search_source": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "format": {"type": "string", "enum": ["best", "audio", "video"]},
+                    "target_format": {"type": "string"},
+                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
+                }),
+                &[],
+            ),
+            ToolKind::YtDlpDownload,
+            None,
+        ),
+        tool_def_schema(
+            "yt_dlp_download_search",
+            "検索語から直接ダウンロードする確認待ち操作を作成します。search_source に ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
+            object_schema(
+                json!({
+                    "query": {"type": "string"},
+                    "queries": {"type": "array", "items": {"type": "string"}},
+                    "search_source": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "format": {"type": "string", "enum": ["best", "audio", "video"]},
+                    "target_format": {"type": "string"},
+                    "output_path": {"type": "string", "description": YT_DLP_OUTPUT_PATH_DESCRIPTION},
+                }),
+                &[],
+            ),
+            ToolKind::YtDlpDownloadSearch,
+            None,
+        ),
+    ]
 }
 
 /// `run_code` (chat-code-execution-2026-09-24.md).

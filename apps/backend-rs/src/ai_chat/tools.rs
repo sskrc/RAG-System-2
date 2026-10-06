@@ -691,18 +691,22 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
+        // Every yt-dlp call sends a request to a site the model picked, so
+        // each one is a card, the lookups included: a URL can carry what the
+        // model has read (security-review-2026-10-06.md SR-4).
+        name if name.starts_with("yt_dlp_") && !chat_ytdlp_enabled(state) => {
+            Err(YTDLP_DISABLED.to_string())
+        }
         "yt_dlp_search" => {
             let query = query_text_from_value(&call.arguments);
             let search_source = field_str_any(&call.arguments, &["search_source", "source"]);
             let limit = as_usize(call.arguments.get("limit"), 5).clamp(1, 20);
-            let result = yt_dlp_search_impl(&call.id, step, &query, search_source, limit).await?;
-            Ok(result)
+            yt_dlp_search_pending(&call.id, step, &query, search_source, limit)
         }
         "yt_dlp_info" => {
             let url =
                 field_str(&call.arguments, "url").ok_or_else(|| "url is required".to_string())?;
-            let result = yt_dlp_info_impl(&call.id, step, url).await?;
-            Ok(result)
+            yt_dlp_info_pending(&call.id, step, url)
         }
         "yt_dlp_download" => {
             yt_dlp_download_pending(
@@ -714,7 +718,6 @@ pub(super) async fn dispatch_tool(
                 5,
                 selected_parent_path,
             )
-            .await
         }
         "yt_dlp_download_search" => {
             yt_dlp_download_pending(
@@ -726,7 +729,6 @@ pub(super) async fn dispatch_tool(
                 1,
                 selected_parent_path,
             )
-            .await
         }
         "media_search" => {
             if !photo_explorer_enabled(state) {
@@ -1903,15 +1905,37 @@ pub(super) async fn photo_people_impl(
     Ok(result)
 }
 
-async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
+/// Refused when the admin has taken the yt-dlp tools out
+/// (`ai_chat_ytdlp_enabled`, security-review-2026-10-06.md SR-4).
+pub(super) const YTDLP_DISABLED: &str = "yt-dlp tools are disabled";
+
+/// What every yt-dlp card warns: the request goes to a site the model chose,
+/// and whatever it put in the URL or the search words goes with it.
+const YTDLP_REQUEST_WARNING: &str =
+    "外部サイトへ要求を送ります。URL や検索語に、読んだファイルの内容が入っていないか確かめてください。";
+
+/// The shape a value must have before it goes on a card. Only the shape:
+/// resolving the host here would already send the name, and whatever the
+/// model put in it, to a DNS server before the click
+/// (security-review-2026-10-06.md SR-4). The host is resolved when the card
+/// runs (`yt_dlp_fetch_info`, `execute_yt_dlp_operation`).
+fn check_ytdlp_source_shape(source: &str) -> Result<(), String> {
     if source.trim().is_empty() {
         return Err("url or query is required".to_string());
     }
     if is_http_url_like(source) {
-        validate_public_http_url(source).await?;
+        check_public_http_url_shape(source)?;
     } else if source.starts_with('-') {
         // Never let a value be interpreted as a yt-dlp option flag.
         return Err("invalid source".to_string());
+    }
+    Ok(())
+}
+
+async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
+    check_ytdlp_source_shape(source)?;
+    if is_http_url_like(source) {
+        validate_public_http_url(source).await?;
     }
     let output = run_ytdlp_command(&[
         "--dump-single-json",
@@ -1953,17 +1977,38 @@ fn parse_ytdlp_json(bytes: &[u8]) -> Result<Value, String> {
     Err("yt-dlp の情報 JSON を解析できませんでした".to_string())
 }
 
-pub(super) async fn yt_dlp_info_impl(
+/// `yt_dlp_info`: a card that looks the URL up once the user clicks.
+pub(super) fn yt_dlp_info_pending(
     call_id: &str,
     step: usize,
     url: &str,
 ) -> Result<ToolResult, String> {
-    if url.trim().is_empty() {
+    let url = url.trim();
+    if url.is_empty() {
         return Err("url is required".to_string());
     }
+    check_ytdlp_source_shape(url)?;
+    let summary = format!("yt-dlp で次の URL の情報を取得します: {url}");
+    let pending = pending_operation(
+        "yt_dlp_info",
+        json!({"url": url}),
+        url.to_string(),
+        url.to_string(),
+        summary.clone(),
+        YTDLP_REQUEST_WARNING,
+    );
+    Ok(ToolResult::pending("yt_dlp_info", call_id, step, summary, pending))
+}
+
+/// Runs an approved `yt_dlp_info` card. `context` is what the model reads.
+pub(super) async fn execute_yt_dlp_info_operation(operation: &Value) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let url = field_str(args, "url")
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| "url is required".to_string())?;
     let payload = yt_dlp_fetch_info(url).await?;
-    let mut lines = Vec::new();
-    lines.push("yt_dlp_info:".to_string());
+    let mut lines = vec!["yt_dlp_info:".to_string()];
     if let Some(title) = payload.get("title").and_then(Value::as_str) {
         lines.push(format!("title: {title}"));
     }
@@ -1976,12 +2021,15 @@ pub(super) async fn yt_dlp_info_impl(
     if let Some(webpage_url) = payload.get("webpage_url").and_then(Value::as_str) {
         lines.push(format!("url: {webpage_url}"));
     }
-    let mut result = ToolResult::ok("yt_dlp_info", call_id, step, lines.join("\n"));
-    result.raw = Some(payload);
-    Ok(result)
+    Ok(json!({
+        "status": "executed",
+        "action": "yt_dlp_info",
+        "context": lines.join("\n"),
+        "target": {"path": url},
+    }))
 }
 
-async fn yt_dlp_download_pending(
+fn yt_dlp_download_pending(
     tool_name: &str,
     call_id: &str,
     step: usize,
@@ -2044,12 +2092,10 @@ async fn yt_dlp_download_pending(
     } else {
         return Err("url, urls, query, or queries is required".to_string());
     };
-    let info = yt_dlp_fetch_info(&source).await?;
-    let title = info
-        .get("title")
-        .and_then(Value::as_str)
-        .or_else(|| info.get("fulltitle").and_then(Value::as_str))
-        .unwrap_or(&label);
+    // No look-up of the title before the card any more: it was a request to
+    // the same site, sent without the click (security-review-2026-10-06.md
+    // SR-4). The card names the URL or the search instead.
+    check_ytdlp_source_shape(&source)?;
     let pending_search_source = if pending_url.is_empty() {
         search_source
     } else {
@@ -2078,24 +2124,14 @@ async fn yt_dlp_download_pending(
         "query_only": query_only,
     });
     let summary = format!(
-        "{}\nURL/検索: {}\n保存先: {}",
-        title,
-        if pending_url.is_empty() {
-            &pending_query
-        } else {
-            &pending_url
-        },
+        "URL/検索: {}\n保存先: {}",
+        source,
         if output_path.is_empty() {
             parent_path
         } else {
             output_path
         }
     );
-    let summary = if let Some(search_source) = pending_search_source {
-        format!("{summary}\nsearch_source: {search_source}")
-    } else {
-        summary
-    };
     let pending = pending_operation(
         tool_name,
         pending_args,
@@ -2104,14 +2140,14 @@ async fn yt_dlp_download_pending(
         } else {
             output_path.to_string()
         },
-        title.to_string(),
-        format!("yt-dlp ダウンロードを開始します: {title}"),
-        "外部サイトへアクセスし、ダウンロード結果をストレージへ保存します。",
+        label.clone(),
+        format!("yt-dlp ダウンロードを開始します: {source}"),
+        YTDLP_REQUEST_WARNING,
     );
     let mut result = ToolResult::pending(tool_name, call_id, step, summary, pending);
     result.raw = Some(json!({
         "operation": "download_preview",
-        "title": title,
+        "title": label,
         "source": source,
         "path": output_path,
         "parent_path": parent_path,
@@ -2120,7 +2156,8 @@ async fn yt_dlp_download_pending(
     Ok(result)
 }
 
-pub(super) async fn yt_dlp_search_impl(
+/// `yt_dlp_search`: a card that runs the search once the user clicks.
+pub(super) fn yt_dlp_search_pending(
     call_id: &str,
     step: usize,
     query: &str,
@@ -2128,10 +2165,36 @@ pub(super) async fn yt_dlp_search_impl(
     limit: usize,
 ) -> Result<ToolResult, String> {
     let search = build_ytdlp_search_source(search_source, query, limit)?;
-    if let Some(source) = search_source.filter(|source| is_http_url_like(source)) {
-        validate_public_http_url(source).await?;
+    check_ytdlp_source_shape(&search)?;
+    let summary = format!("yt-dlp で検索します: {search}");
+    let pending = pending_operation(
+        "yt_dlp_search",
+        json!({
+            "query": normalize_whitespace(query),
+            "search_source": search_source,
+            "limit": limit.clamp(1, 20),
+        }),
+        search.clone(),
+        search,
+        summary.clone(),
+        YTDLP_REQUEST_WARNING,
+    );
+    Ok(ToolResult::pending("yt_dlp_search", call_id, step, summary, pending))
+}
+
+/// Runs an approved `yt_dlp_search` card. `context` lists the candidates
+/// for the model.
+pub(super) async fn execute_yt_dlp_search_operation(operation: &Value) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let query = field_str(args, "query").unwrap_or("");
+    let search_source = field_str(args, "search_source");
+    let limit = as_usize(args.get("limit"), 5).clamp(1, 20);
+    let search = build_ytdlp_search_source(search_source, query, limit)?;
+    check_ytdlp_source_shape(&search)?;
+    if is_http_url_like(&search) {
+        validate_public_http_url(&search).await?;
     }
-    let playlist_end = limit.clamp(1, 20).to_string();
+    let playlist_end = limit.to_string();
     let output = run_ytdlp_command(&[
         "--dump-single-json",
         "--flat-playlist",
@@ -2154,8 +2217,7 @@ pub(super) async fn yt_dlp_search_impl(
         .cloned()
         .unwrap_or_default();
     let mut lines = vec![format!("yt_dlp_search: {search}")];
-    let mut result = ToolResult::ok("yt_dlp_search", call_id, step, String::new());
-    let mut candidates = Vec::new();
+    let mut count = 0usize;
     for (index, entry) in entries.into_iter().take(limit).enumerate() {
         let title = entry
             .get("title")
@@ -2166,28 +2228,23 @@ pub(super) async fn yt_dlp_search_impl(
             .and_then(Value::as_str)
             .or_else(|| entry.get("url").and_then(Value::as_str))
             .unwrap_or("");
-        lines.push(format!("{}. {} - {}", index + 1, title, url));
-        candidates.push(json!({
-            "index": index + 1,
-            "title": title,
-            "url": url,
-            "uploader": entry.get("uploader").cloned().unwrap_or(Value::Null),
-            "duration": entry.get("duration").cloned().unwrap_or(Value::Null),
-            "extractor": entry.get("extractor_key").cloned().or_else(|| entry.get("extractor").cloned()).unwrap_or(Value::Null),
-        }));
+        let mut line = format!("{}. {} - {}", index + 1, title, url);
+        if let Some(uploader) = entry.get("uploader").and_then(Value::as_str) {
+            line.push_str(&format!(" ({uploader})"));
+        }
+        lines.push(line);
+        count += 1;
     }
-    result.content = lines.join("\n");
-    result.file_count = Some(candidates.len());
-    result.raw = Some(json!({
-        "operation": "search",
-        "query": query,
-        "search_source": search_source,
-        "search": search,
-        "result_count": candidates.len(),
-        "candidates": candidates,
-        "raw": payload,
-    }));
-    Ok(result)
+    if count == 0 {
+        lines.push("候補は見つかりませんでした。".to_string());
+    }
+    Ok(json!({
+        "status": "executed",
+        "action": "yt_dlp_search",
+        "context": lines.join("\n"),
+        "result_count": count,
+        "target": {"path": search},
+    }))
 }
 
 #[cfg(test)]
@@ -2362,13 +2419,139 @@ mod yt_dlp_list_tests {
     async fn a_list_is_refused_not_cut_to_its_first() {
         let args = json!({"urls": ["https://example.com/a", "https://example.com/b"]});
         let error = yt_dlp_download_pending("yt_dlp_download", "c1", 1, &args, false, 5, "/")
-            .await
             .unwrap_err();
         assert!(error.contains("https://example.com/a") && error.contains("https://example.com/b"), "{error}");
         let args = json!({"queries": ["cats", "dogs"]});
         let error = yt_dlp_download_pending("yt_dlp_search", "c2", 1, &args, true, 5, "/")
-            .await
             .unwrap_err();
         assert!(error.contains("2 件") && error.contains("dogs"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod yt_dlp_card_tests {
+    use super::*;
+
+    fn call(name: &str, arguments: Value) -> ParsedToolCall {
+        ParsedToolCall {
+            id: format!("call-{name}"),
+            name: name.to_string(),
+            arguments,
+        }
+    }
+
+    /// security-review-2026-10-06.md SR-4: every yt-dlp tool, the lookups
+    /// included, hands back a card and sends nothing before the click. The
+    /// hosts are `.invalid`, which never resolve: a lookup (the old title
+    /// fetch, or the DNS check) would have failed the call instead.
+    #[tokio::test]
+    async fn every_ytdlp_tool_waits_for_the_click() {
+        let state = crate::api::test_support::test_state();
+        let ask = ApprovalPolicy::default();
+        for (name, arguments) in [
+            ("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"})),
+            (
+                "yt_dlp_search",
+                json!({"query": "", "search_source": "https://leak-secret-words.invalid/search"}),
+            ),
+            ("yt_dlp_search", json!({"query": "secret words"})),
+            ("yt_dlp_download", json!({"url": "https://leak-secret-words.invalid/v"})),
+            ("yt_dlp_download_search", json!({"query": "secret words"})),
+        ] {
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                dispatch_tool(&state, 1000, &call(name, arguments.clone()), 1, "/", None, None),
+            )
+            .await
+            .expect("no request is waited on")
+            .unwrap_or_else(|error| panic!("{name} {arguments}: {error}"));
+            let pending = result.pending_operation.clone().expect("a card");
+            assert_eq!(pending["kind"], name, "{arguments}");
+            let warning = pending["preview"]["warning"].as_str().unwrap_or("");
+            assert!(warning.contains("外部サイト"), "{name}: {warning}");
+            // Ask mode leaves the card for the user.
+            let (_, still_pending) = settle_pending_result(&state, 1000, &ask, result).await;
+            assert!(still_pending.is_some(), "{name}");
+        }
+    }
+
+    /// The card is where the host is first resolved: running it checks the
+    /// name before yt-dlp starts.
+    #[tokio::test]
+    async fn the_host_is_resolved_when_the_card_runs() {
+        let state = crate::api::test_support::test_state();
+        let card = call("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"}));
+        let pending = dispatch_tool(&state, 1000, &card, 1, "/", None, None)
+            .await
+            .unwrap()
+            .pending_operation
+            .unwrap();
+        let error = execute_pending_operation(&state, 1000, &pending).await.unwrap_err();
+        assert!(error.contains("解決できません"), "{error}");
+    }
+
+    /// Values that were refused before the card still are: a private
+    /// address, another port, an option flag.
+    #[tokio::test]
+    async fn a_card_is_not_made_for_a_refused_value() {
+        let state = crate::api::test_support::test_state();
+        for url in [
+            "http://127.0.0.1/x",
+            "http://10.0.0.5/x",
+            "https://example.com:6333/x",
+            "-o/tmp/x",
+        ] {
+            let result =
+                dispatch_tool(&state, 1000, &call("yt_dlp_info", json!({"url": url})), 1, "/", None, None)
+                    .await;
+            assert!(result.is_err(), "{url}");
+        }
+    }
+
+    /// `ai_chat_ytdlp_enabled = false` takes the tools out of the list, and
+    /// neither a call nor a card made before the switch runs.
+    #[tokio::test]
+    async fn the_admin_can_take_the_tools_out() {
+        let state = crate::api::test_support::test_state_routed();
+        let names = |state: &Arc<ApiState>| {
+            base_tool_definitions(state)
+                .into_iter()
+                .map(|tool| tool.name)
+                .filter(|name| name.starts_with("yt_dlp_"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&state).len(), 4);
+        let card = dispatch_tool(
+            &state,
+            1000,
+            &call("yt_dlp_info", json!({"url": "https://example.com/watch"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .pending_operation
+        .unwrap();
+
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_chat_ytdlp_enabled = Some(false);
+        state.config_store.save(&config).unwrap();
+        assert!(names(&state).is_empty());
+        let error = dispatch_tool(
+            &state,
+            1000,
+            &call("yt_dlp_info", json!({"url": "https://example.com/watch"})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error, YTDLP_DISABLED);
+        let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
+        assert_eq!(error, YTDLP_DISABLED);
     }
 }

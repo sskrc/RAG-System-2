@@ -101,6 +101,7 @@ export interface UnifiedConfig {
   image_upscale_enabled: boolean;
   ai_chat_full_access_enabled: boolean;
   code_sandbox_enabled: boolean;
+  ai_chat_ytdlp_enabled: boolean;
   api_port: number;
   ai_processing_enabled: boolean;
   image_ai_processing_enabled: boolean;
@@ -192,6 +193,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   image_upscale_enabled: true,
   ai_chat_full_access_enabled: true,
   code_sandbox_enabled: false,
+  ai_chat_ytdlp_enabled: true,
   api_port: 3000,
   ai_processing_enabled: true,
   image_ai_processing_enabled: true,

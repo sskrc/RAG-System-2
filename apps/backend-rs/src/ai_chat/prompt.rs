@@ -279,7 +279,9 @@ pub(super) fn system_prompt(
 
 /// How the destructive tools behave this turn (chat-agent-upgrade-2026-09-20.md).
 pub(super) fn approval_instruction(approval: &ApprovalPolicy) -> String {
-    const DESTRUCTIVE: &str = "edit_file_replace, edit_file_lines, write_file, move_file, delete_file, create_directory, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, image_upscale";
+    // The yt-dlp lookups are here too: they send a request out like a
+    // download does (security-review-2026-10-06.md SR-4).
+    const DESTRUCTIVE: &str = "edit_file_replace, edit_file_lines, write_file, move_file, delete_file, create_directory, yt_dlp_info, yt_dlp_search, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, image_upscale";
     if approval.full_access {
         return format!(
             "現在は【フルアクセス】モードです。{DESTRUCTIVE} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、削除・上書き・移動の前に read_file / inspect_file / list_files で対象を確かめ、依頼された範囲だけを変更してください。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"

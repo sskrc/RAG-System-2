@@ -2536,6 +2536,8 @@
             "aiEndpointRemove": "Remove endpoint",
             "chatGroupTitle": "AI Chat",
             "chatGroupDescription": "How much the chat may do without asking.",
+            "chatYtdlpEnabled": "Let the chat use yt-dlp",
+            "chatYtdlpEnabledDesc": "Offers the chat the tools that look up, search and download videos. Every request to an outside site, looking up and searching included, waits for a confirmation click. Check the URL on the card before running it, so instructions hidden in a file cannot send its contents out inside the URL. Off removes the tools from the list.",
             "chatFullAccessEnabled": "Allow \"full access\" in the chat",
             "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
             "codeSandboxEnabled": "Let the chat run code",

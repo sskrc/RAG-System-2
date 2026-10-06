@@ -253,6 +253,7 @@ fn main() {
             config.image_upscale_enabled = Some(payload.image_upscale_enabled);
             config.ai_chat_full_access_enabled = Some(payload.ai_chat_full_access_enabled);
             config.code_sandbox_enabled = Some(payload.code_sandbox_enabled);
+            config.ai_chat_ytdlp_enabled = Some(payload.ai_chat_ytdlp_enabled);
             config.photo_preview_max_edge = Some(payload.photo_preview_max_edge);
             config.photo_preview_webp_quality = Some(payload.photo_preview_webp_quality);
             config.photo_preview_video_crf = Some(fs::common::config::clamp_photo_preview_video_crf(
