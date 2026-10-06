@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 58 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 57 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 32 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 31 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -586,17 +586,6 @@ visible_people と list_face_clusters は人物・クラスタを残すか落と
 検証: load_person の COUNT が可視性を見ないこと、visible_people / list_face_clusters が値を直さないこと、patch/merge の応答も同じ構造体であることを確かめた。PA-22 は共有の人物を見せること自体を意図どおりとしたが、件数・隠れたクラスタの扱いの記録は無い。
 
 元の候補: PHOTO-5
-
-### SR-64 ライブのターンの中継表と 1 会話 1 ターンの錠が、会話の持ち主を確かめる前に session_id だけで登録される
-
-- 攻撃者: 一般ユーザー。前提: 他人の会話の id (UUIDv4) を知っていること。通常の API では他人の id は見えないので、ログや画面の共有などからの漏れが前提。
-- 場所: `apps/backend-rs/src/ai_chat/runtime.rs:1360`、`apps/backend-rs/src/ai_chat/runtime.rs:1402`、`apps/backend-rs/src/ai_chat/persistence.rs:50`、`apps/backend-rs/src/ai_chat/persistence.rs:280`、`apps/backend-rs/src/ai_chat/live_turns.rs:44`、`apps/backend-rs/src/ai_chat/live_turns.rs:121`
-
-chat は SessionTurnGuard::acquire (active_turns を session_id だけで引く) と with_sse_stream の relay_turn (live_turns に session_id で上書き登録) を、begin_turn の get_session(session_id, uid) による持ち主の確認より前に行う。begin_turn が None でもループは記録なしで走り続けるので、他人の会話 id を知る一般ユーザーは、その会話を 409 で塞ぎ続けられ、持ち主が follow_turn (持ち主の確認は通る) で読みに来ると自分のターンのイベントを持ち主の画面に流せる。持ち主のターンが走っている間は acquire が先に 409 を返すので、走行中のターンの横取りはできない。確認カードは攻撃者の uid で登録されるので、持ち主が押しても実行されない。
-
-検証: acquire・relay_turn・follow_turn・begin_turn の順序と、begin_turn が None のときに run_chat_request が止まらないこと、走行中は acquire が先に弾くことを確かめた。会話 id は UUIDv4 で通常の API からは他人のものが見えないので low のまま。
-
-元の候補: CHAT-5
 
 ### SR-65 確認待ちの操作の上限 1000 件が全ユーザー共通で、1 人が大量に作ると他人の確認待ちが古い順に消える
 

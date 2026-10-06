@@ -1399,6 +1399,37 @@ pub async fn chat(
         .get(axum::http::header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
+    // The conversation has to be the caller's before anything is keyed by its
+    // id. The one-turn lock and the relay used to come first, so whoever knew
+    // the id could hold someone's conversation at 409 and stream their own
+    // turn into what its owner follows (security-review-2026-10-06.md SR-64).
+    if let Some(session_id) = request
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        match state.ai_chat_store.get_session(session_id, uid) {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({
+                        "error": "session_not_found",
+                        "detail": "Chat session not found",
+                    })),
+                )
+                    .into_response();
+            }
+            Err(error) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": error.to_string()})),
+                )
+                    .into_response();
+            }
+        }
+    }
     let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref(), uid) else {
         // A code the page tells apart from a failed connection, so it can say
         // the previous answer is still being written and keep the message
@@ -1574,5 +1605,45 @@ mod stop_tests {
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
         assert_eq!(answer.status, MessageStatus::Stopped);
         assert!(SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(), "free for the next turn");
+    }
+}
+
+#[cfg(test)]
+mod session_owner_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-64: a turn sent into someone else's
+    /// conversation is refused before the lock and the relay are taken, so
+    /// the owner's next turn and their follow are untouched.
+    #[tokio::test]
+    async fn a_turn_for_someone_elses_conversation_takes_nothing() {
+        let state = crate::api::test_support::test_state();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "2000".parse().unwrap());
+        let request = ChatRequest {
+            text: "hello".to_string(),
+            session_id: Some(session.id.clone()),
+            ..Default::default()
+        };
+        let response = chat(headers, State(state.clone()), Json(request))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(turn_has_reader(&session.id), None, "no relay was registered");
+        assert!(
+            SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(),
+            "the owner's conversation is not locked"
+        );
+        // An id that is nobody's is refused the same way.
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let request = ChatRequest {
+            text: "hello".to_string(),
+            session_id: Some("no-such-session".to_string()),
+            ..Default::default()
+        };
+        let response = chat(headers, State(state), Json(request)).await.into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
