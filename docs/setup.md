@@ -49,6 +49,26 @@
 - `shift=true` のマウントが使えない構成では、コンテナの root (ホストでは uid 1000000 など) がディレクトリを自分の物にできません。セットアップが止まり、`sudo chown` の行を出します
 - POSIX ACL の無いファイルシステム (`acltype=off` の ZFS など) では、0711 にして警告を出します。このときホストの利用者は、名前を知っているパス (`files/`・`metadata/` など) を開けます
 
+### HTTPS で公開する
+
+既定の `APP_PUBLIC_URL` は平文の http です。このとき、ログインのセッションの Cookie には Secure が付きません (`FS_COOKIE_SECURE` の既定は URL のスキームに従う)。危険は 2 つあります。
+
+- Cookie が暗号化されずに流れ、経路の途中で読めます
+- Cookie はポートで分けられないので、ブラウザーは同じホストの別のポートにも送ります。そのホストにログインできる人が空いたポートで待ち受ければ、利用者のセッションを受け取り、そのまま使えます
+
+セットアップは、http のときに完了の表示でこの危険を出します。
+コンテナの中の Caddy は平文の HTTP だけを話すので、TLS は前に置いたプロキシで終端します。
+
+1. TLS を終端するプロキシをホストの前に置きます。中継先は、アプリが `PUBLIC_BIND_ADDRESS:APP_SERVICE_PORT`、Authentik が `PUBLIC_BIND_ADDRESS:AUTHENTIK_SERVICE_PORT` です。Tailscale なら、たとえば次のようにします
+
+   ```bash
+   tailscale serve --bg --https=443 http://100.89.33.65:28080
+   tailscale serve --bg --https=8443 http://100.89.33.65:29000
+   ```
+
+2. `APP_PUBLIC_URL` と `AUTHENTIK_PUBLIC_URL` を、そのプロキシの `https://` の URL にします
+3. セットアップを流し直します。Cookie に Secure が付き、Caddy は HSTS のヘッダを送ります
+
 ## Docker サポートサービス
 
 Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/support-services/docker-compose.yml`、セットアップ時に生成) として起動します。すべてループバックにのみバインドされます。

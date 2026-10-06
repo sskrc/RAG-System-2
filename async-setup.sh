@@ -4481,6 +4481,7 @@ Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-frontend-dev
 
 EOF
+    print_plain_http_warning
     return
   fi
 
@@ -4508,6 +4509,37 @@ Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
   lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml ps
+
+EOF
+  print_plain_http_warning
+}
+
+# With a plain-HTTP APP_PUBLIC_URL (the default), the session cookie has no
+# Secure attribute (FS_COOKIE_SECURE follows the scheme), so it crosses the
+# network in the clear, and since cookies are not kept apart by port, the
+# browser also sends it to whatever listens on another port of the same host
+# (security-review-2026-10-06.md SR-10). HTTPS cannot be forced from here, so
+# the summary says so and how to switch.
+print_plain_http_warning() {
+  [[ "${APP_PUBLIC_URL,,}" == http://* ]] || return 0
+  local host="${APP_PUBLIC_URL#*://}"
+  host="${host%%/*}"
+  if [[ "$host" == \[* ]]; then host="${host%%]*}]"; else host="${host%:*}"; fi
+  cat <<EOF
+WARNING: APP_PUBLIC_URL ($APP_PUBLIC_URL) が平文の http です。
+  - ログインのセッションの Cookie が暗号化されずに流れ、経路の途中で読めます。
+  - Cookie はポートで分けられないので、ブラウザーは同じホスト ($host) の
+    別のポートにも Cookie を送ります。そのホストにログインできる人が空いたポートで
+    待ち受ければ、利用者のセッションを受け取ってそのまま使えます。
+  https にするには:
+  1. TLS を終端するプロキシをこのホストの前に置く (例: tailscale serve、証明書を
+     持った Caddy や nginx)。中継先はアプリが $PUBLIC_BIND_ADDRESS:$APP_SERVICE_PORT、
+     Authentik が $PUBLIC_BIND_ADDRESS:$AUTHENTIK_SERVICE_PORT。
+  2. $CONFIG_FILE の APP_PUBLIC_URL と AUTHENTIK_PUBLIC_URL を、そのプロキシの
+     https:// の URL にする。
+  3. ./async-setup.sh を流し直す。https の URL なら、Cookie に Secure が付き、
+     HSTS のヘッダも送ります。
+  詳しくは docs/setup.md の「HTTPS で公開する」。
 
 EOF
 }
