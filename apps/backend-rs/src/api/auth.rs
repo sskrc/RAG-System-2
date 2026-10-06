@@ -232,6 +232,58 @@ fn decode_session_value_at(
     })
 }
 
+/// The first uid Authentik's LDAP provider hands out (its `uid_start_number`,
+/// AUTHENTIK_LDAP_UID_START in the setup). A directory account is this plus
+/// the user's id in Authentik.
+const DEFAULT_DIRECTORY_UID_START: u32 = 10_000;
+/// Below this are the host's own accounts (login.defs `UID_MIN`), whatever
+/// the start is set to.
+const MIN_DIRECTORY_UID_START: u32 = 1_000;
+
+fn directory_uid_start() -> u32 {
+    env_optional_u64("AUTHENTIK_LDAP_UID_START")
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(DEFAULT_DIRECTORY_UID_START)
+        .max(MIN_DIRECTORY_UID_START)
+}
+
+/// Whether a uid found by a name the IdP or the directory vouched for may
+/// be logged in as (security-review-2026-10-06.md SR-8). The name goes
+/// through NSS, where /etc/passwd comes before sssd: a directory user who
+/// could choose `root` or `www-data` as a name would become that local
+/// account, and uid 0 is an admin unconditionally. Only Authentik's LDAP
+/// range passes, without the overflow ids (`nobody`, `(uid_t)-1`).
+pub(crate) fn directory_uid_allowed(uid: u32) -> bool {
+    directory_uid_allowed_from(uid, directory_uid_start())
+}
+
+fn directory_uid_allowed_from(uid: u32, start: u32) -> bool {
+    uid != 0 && uid >= start && !matches!(uid, 65_534 | 65_535 | 4_294_967_294 | u32::MAX)
+}
+
+/// The host uid an OIDC login with `username` (preferred_username) becomes.
+fn host_uid_for_login(username: &str) -> Result<u32, (StatusCode, String)> {
+    let Some(user) = users::get_user_by_name(username) else {
+        return Err((
+            StatusCode::FORBIDDEN,
+            format!("User '{}' is not registered on the host system.", username),
+        ));
+    };
+    let uid = user.uid();
+    if !directory_uid_allowed(uid) {
+        tracing::warn!(
+            username,
+            uid,
+            "refused a login whose name is a local or system account, not a directory one"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            format!("User '{}' is not a directory account.", username),
+        ));
+    }
+    Ok(uid)
+}
+
 fn sanitize_return_to(value: Option<&str>) -> String {
     let fallback = || "/".to_string();
     let Some(value) = value else {
@@ -718,17 +770,8 @@ pub async fn callback_handler(
         ));
     };
 
-    // Get the corresponding system UID
-    let uid = match users::get_user_by_name(&username) {
-        Some(u) => u.uid(),
-        None => {
-            // User does not exist on the Linux host
-            return Err((
-                StatusCode::FORBIDDEN,
-                format!("User '{}' is not registered on the host system.", username),
-            ));
-        }
-    };
+    // Get the corresponding system UID: only a directory account (SR-8).
+    let uid = host_uid_for_login(&username)?;
 
     // Re-verify the same token with the role claims typed in. Signature and
     // nonce are checked again (cheap: keys are cached with the provider
@@ -911,6 +954,38 @@ mod tests {
         assert!(!has_oidc_admin_role(&none));
         crate::common::env::set_for_test(ENV_OIDC_ADMIN_ROLES, None);
         assert!(!has_oidc_admin_role(&many));
+    }
+
+    /// SR-8: a name the IdP vouched for becomes a uid only inside the
+    /// directory's range. root, the system accounts and nobody are local
+    /// accounts that a chosen user name would otherwise land on.
+    #[test]
+    fn only_directory_uids_can_be_logged_in_as() {
+        for refused in [0, 1, 33, 999, 1000, 9_999, 65_534, 65_535, 4_294_967_294, u32::MAX] {
+            assert!(!directory_uid_allowed_from(refused, 10_000), "{refused}");
+        }
+        for allowed in [10_000, 10_001, 12_345, 65_533, 70_000] {
+            assert!(directory_uid_allowed_from(allowed, 10_000), "{allowed}");
+        }
+
+        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("20000"));
+        assert!(!directory_uid_allowed(10_001));
+        assert!(directory_uid_allowed(20_000));
+        // A start below the host's own accounts does not let them in.
+        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("0"));
+        assert!(!directory_uid_allowed(0) && !directory_uid_allowed(999));
+        assert!(directory_uid_allowed(1_000));
+        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", None);
+        assert!(!directory_uid_allowed(1_000) && directory_uid_allowed(10_000));
+
+        // Through the real NSS: these names exist in /etc/passwd.
+        for local in ["root", "nobody", "daemon"] {
+            let (status, message) = host_uid_for_login(local).unwrap_err();
+            assert_eq!(status, StatusCode::FORBIDDEN, "{local}");
+            assert!(message.contains("not a directory account"), "{local}: {message}");
+        }
+        let (status, _) = host_uid_for_login("no-such-user-sr8").unwrap_err();
+        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[test]

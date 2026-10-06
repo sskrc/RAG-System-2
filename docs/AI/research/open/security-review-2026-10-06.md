@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 50 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 48 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,12 +21,12 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 24 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 22 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 26 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
-- critical と high は残っていない。medium のうち重いのは、IdP のユーザー名で root やシステムアカウントに対応付く SR-8 と、rag-ai の分離が守りになっていない SR-16・SR-37 (くり返し出た型 3)。
+- critical と high は残っていない。medium のうち重いのは、rag-ai の分離が守りになっていない SR-16・SR-37 (くり返し出た型 3)。
 
 ## くり返し出た型
 
@@ -94,28 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-8 OIDC / WebDAV のログインが IdP のユーザー名をそのままホストのアカウント名として引き、root (uid 0) やシステムアカウントにも対応付ける
-
-- 攻撃者: 一般ユーザー。前提: IdP でユーザーが自分のユーザー名を変えられる設定 (Authentik の『Allow users to change username』)、自己登録 (enrollment) フロー、ソシャルログインの自動作成などで、利用者が任意のユーザー名を取れること。Authentik の新しい版の既定では利用者はユーザー名を変えられないので、既定構成のままなら成立しない。
-- 場所: `apps/backend-rs/src/api/auth.rs:711`、`apps/backend-rs/src/api/auth.rs:722`、`apps/backend-rs/src/api/mod.rs:1225`、`apps/backend-rs/src/api/mod.rs:102`、`async-setup.sh:2411`、`scripts/setup/configure_authentik.py:198`
-
-OIDC の callback (auth.rs:722) は preferred_username を、WebDAV (mod.rs:1225) は LDAP の bind に通った cn を、そのまま users::get_user_by_name でホストの NSS から引き、uid の範囲 (0・システムアカウント・LDAP の AUTHENTIK_LDAP_UID_START 未満) を拒まない。WebDAV は LDAP の uidNumber より先にローカルの名前を見るので、sssd の filter_users=root は効かず /etc/passwd の root (uid 0) が返り、is_admin_uid は uid 0 を無条件に管理者とする。Authentik でローカルアカウントと同名のユーザー名を利用者が取れる構成なら、その uid (root なら管理者) に入れる。
-
-検証: configure_authentik.py は sub_mode=user_username で自己登録やユーザー名の変更を有効にしていないこと、nsswitch と sssd の filter_users=root が files の root を落とさないこと、uid 0 を拒む処理が auth.rs・mod.rs・is_admin_uid のどこにも無いことを確かめた。既定の Authentik では利用者がユーザー名を選べないので、珍しい構成が要る medium のまま。VFS-10 (WebDAV 側の同じ根) をまとめた。
-
-元の候補: AUTH-2, VFS-10
-
-### SR-9 WebDAV の Basic 認証に試行回数の制限が無く、インターネットから SSO のパスワードを総当たりできる
-
-- 攻撃者: 未認証。前提: /dav が公開サイトから届くこと (既定の CADDY_PROXY_ROUTES に入っている)。Authentik 側に評判 (reputation) ポリシー等の総当たり対策を別に入れていないこと (configure_authentik.py は入れていない)。MFA を LDAP の bind フローで必須にしている利用者には効かない。
-- 場所: `apps/backend-rs/src/api/mod.rs:1403`、`apps/backend-rs/src/api/mod.rs:1183`、`apps/backend-rs/src/api/mod.rs:1214`、`apps/backend-rs/src/api/util.rs:552`、`async-setup.sh:3411`、`scripts/setup/configure_authentik.py:285`
-
-auth_middleware の /dav 分岐は Basic の資格情報を受けるたびに spawn_blocking で authenticate_webdav_with_authentik を呼び、キャッシュは成功した組だけを持つので、失敗した試行は毎回 Authentik の LDAP outpost への simple_bind になる。送信元・利用者名ごとの失敗回数の制限も遅延も無く (共有・公開ページのパスワードにある password_rate_limited_for / note_failed_password は WebDAV から呼ばれない)、Caddy の /dav も reverse_proxy だけなので、未認証のまま公開サイトから SSO のパスワードをオンラインで総当たり・スプレーできる。当たればその利用者のファイルを全部読み書きでき、SMB 有効時は smbpasswd にも同期される。大量の失敗は blocking プール (LdapConn::new はタイムアウト無し) と LDAP outpost も占有する。
-
-検証: build_router と Cargo.toml に governor・ConcurrencyLimit などの制限層が無いこと、password_rate_limited_for の呼び出しが pages.rs と shares.rs だけであること、configure_authentik.py が LDAP の bind フローに評判ポリシーを結び付けていないことを確かめた。mfa_support=false のときに MFA を持つ利用者がパスワードだけで bind できるかは Authentik の動作次第で、静的には確かめていない。VFS-2 をまとめた。
-
-元の候補: AUTH-3, VFS-2
 
 ### SR-10 平文 HTTP の既定構成ではセッション Cookie に Secure も __Host- も無く、同じホストの別ポートで待つローカル利用者に送られる
 

@@ -1180,10 +1180,81 @@ fn webdav_auth_cache_ttl() -> std::time::Duration {
     })
 }
 
-pub(crate) fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Option<u32> {
+/// Why a WebDAV login did not give a uid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebdavLoginFailure {
+    /// The directory said no (wrong password, unknown name), or the name is
+    /// not an account that may be logged in as (SR-8). Counted.
+    Rejected,
+    /// The directory could not be asked: down, or slower than
+    /// `WEBDAV_LDAP_TIMEOUT`. Not counted, so an outage does not leave
+    /// everybody locked out once it is over.
+    Unavailable,
+    /// Too many failures from this client or for this name; the directory
+    /// was not asked (SR-9).
+    Throttled { retry_after_secs: u64 },
+}
+
+/// Failed WebDAV logins allowed per client address in the window of
+/// `common::util` (5 minutes): the same budget as a share's password.
+const WEBDAV_MAX_FAILURES_PER_CLIENT: u32 = crate::common::util::PASSWORD_MAX_ATTEMPTS;
+/// Failed logins allowed per user name in the window, from every client
+/// together: what caps a guesser spread over many addresses. Low, because
+/// the password is the user's SSO password; reaching it shuts that user out
+/// of WebDAV until the window ends, not out of the Web UI.
+const WEBDAV_MAX_FAILURES_PER_USER: u32 = 30;
+/// How long one step with the directory (connect, bind, search) may take.
+/// Without it a silent LDAP server held a blocking thread per request.
+const WEBDAV_LDAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn webdav_attempt_keys(username: &str, client: &str) -> (String, String) {
+    let name: String = username.trim().to_lowercase().chars().take(256).collect();
+    (format!("webdav-client:{client}"), format!("webdav-user:{name}"))
+}
+
+/// A WebDAV (or SMB-enable) password check with the directory, counted
+/// against the client address and the user name (security-review-2026-10-06.md
+/// SR-9): past either budget it answers `Throttled` without asking LDAP, so
+/// the SSO password cannot be guessed online through /dav. Blocking.
+pub(crate) fn webdav_login(
+    username: &str,
+    password: &str,
+    client: &str,
+) -> Result<u32, WebdavLoginFailure> {
+    webdav_login_with(username, password, client, authenticate_webdav_with_authentik)
+}
+
+fn webdav_login_with(
+    username: &str,
+    password: &str,
+    client: &str,
+    authenticate: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
+) -> Result<u32, WebdavLoginFailure> {
+    use crate::common::util::{clear_password_attempts, note_failed_password, password_rate_limited_with};
     if username.trim().is_empty() || password.is_empty() {
-        return None;
+        return Err(WebdavLoginFailure::Rejected);
     }
+    // Before the cache too: a cached password answered while the budget was
+    // spent would tell a guesser which guess was right.
+    let (client_key, user_key) = webdav_attempt_keys(username, client);
+    if let Some(retry_after_secs) = password_rate_limited_with(&client_key, WEBDAV_MAX_FAILURES_PER_CLIENT)
+        .or_else(|| password_rate_limited_with(&user_key, WEBDAV_MAX_FAILURES_PER_USER))
+    {
+        return Err(WebdavLoginFailure::Throttled { retry_after_secs });
+    }
+    let result = authenticate(username, password);
+    match result {
+        Ok(_) => clear_password_attempts(&client_key),
+        Err(WebdavLoginFailure::Rejected) => {
+            note_failed_password(&client_key);
+            note_failed_password(&user_key);
+        }
+        Err(_) => {}
+    }
+    result
+}
+
+fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Result<u32, WebdavLoginFailure> {
     let ttl = webdav_auth_cache_ttl();
     if ttl.is_zero() {
         return authenticate_webdav_uncached(username, password);
@@ -1193,7 +1264,7 @@ pub(crate) fn authenticate_webdav_with_authentik(username: &str, password: &str)
     if let Ok(cache) = webdav_auth_cache().lock() {
         if let Some(entry) = cache.get(&fingerprint) {
             if entry.expires_at > now {
-                return Some(entry.uid);
+                return Ok(entry.uid);
             }
         }
     }
@@ -1208,38 +1279,68 @@ pub(crate) fn authenticate_webdav_with_authentik(username: &str, password: &str)
             },
         );
     }
-    Some(uid)
+    Ok(uid)
 }
 
-fn authenticate_webdav_uncached(username: &str, password: &str) -> Option<u32> {
-    let (ldap_uri, base_dn) = authentik_ldap_config()?;
-    let user_dn = format!(
-        "cn={},ou=users,{}",
-        ldap_escape_dn_value(username.trim()),
-        base_dn
-    );
+fn authenticate_webdav_uncached(username: &str, password: &str) -> Result<u32, WebdavLoginFailure> {
+    let (ldap_uri, base_dn) = authentik_ldap_config().ok_or(WebdavLoginFailure::Unavailable)?;
+    authenticate_with_ldap(&ldap_uri, &base_dn, username, password, WEBDAV_LDAP_TIMEOUT)
+}
 
-    let mut ldap = ldap3::LdapConn::new(&ldap_uri).ok()?;
-    ldap.simple_bind(&user_dn, password).ok()?.success().ok()?;
+fn authenticate_with_ldap(
+    ldap_uri: &str,
+    base_dn: &str,
+    username: &str,
+    password: &str,
+    timeout: std::time::Duration,
+) -> Result<u32, WebdavLoginFailure> {
+    let unavailable = |step: &str, error: ldap3::LdapError| {
+        tracing::warn!(source = "API", step, %error, "WebDAV login: the directory did not answer");
+        WebdavLoginFailure::Unavailable
+    };
+    let name = username.trim();
+    let user_dn = format!("cn={},ou=users,{}", ldap_escape_dn_value(name), base_dn);
 
-    if let Some(user) = users::get_user_by_name(username.trim()) {
-        return Some(user.uid());
+    let settings = ldap3::LdapConnSettings::new().set_conn_timeout(timeout);
+    let mut ldap = ldap3::LdapConn::with_settings(settings, ldap_uri)
+        .map_err(|error| unavailable("connect", error))?;
+    let bind = ldap
+        .with_timeout(timeout)
+        .simple_bind(&user_dn, password)
+        .map_err(|error| unavailable("bind", error))?;
+    if bind.rc != 0 {
+        return Err(WebdavLoginFailure::Rejected);
     }
 
-    let (entries, _result) = ldap
-        .search(
-            &user_dn,
-            ldap3::Scope::Base,
-            "(objectClass=*)",
-            vec!["uidNumber"],
-        )
-        .ok()?
-        .success()
-        .ok()?;
-    entries
-        .into_iter()
-        .map(ldap3::SearchEntry::construct)
-        .find_map(|entry| uid_from_ldap_entry(&entry.attrs))
+    let uid = match users::get_user_by_name(name) {
+        Some(user) => user.uid(),
+        None => {
+            let ldap3::SearchResult(entries, result) = ldap
+                .with_timeout(timeout)
+                .search(&user_dn, ldap3::Scope::Base, "(objectClass=*)", vec!["uidNumber"])
+                .map_err(|error| unavailable("search", error))?;
+            if result.rc != 0 {
+                return Err(WebdavLoginFailure::Rejected);
+            }
+            entries
+                .into_iter()
+                .map(ldap3::SearchEntry::construct)
+                .find_map(|entry| uid_from_ldap_entry(&entry.attrs))
+                .ok_or(WebdavLoginFailure::Rejected)?
+        }
+    };
+    // The bind proved the password of the directory's `cn=<name>`, but NSS
+    // may answer that name from /etc/passwd first (SR-8).
+    if !auth::directory_uid_allowed(uid) {
+        tracing::warn!(
+            source = "API",
+            username = name,
+            uid,
+            "refused a WebDAV login whose name is a local or system account, not a directory one"
+        );
+        return Err(WebdavLoginFailure::Rejected);
+    }
+    Ok(uid)
 }
 
 fn parse_basic_auth(headers: &axum::http::HeaderMap) -> Option<(String, String)> {
@@ -1268,6 +1369,28 @@ fn unauthorized_response(path: &str) -> axum::response::Response {
     } else {
         axum::http::StatusCode::UNAUTHORIZED.into_response()
     }
+}
+
+/// The address a WebDAV login is counted against: the proxy's last hop
+/// (`util::client_ip`), or the TCP peer for a request that did not come
+/// through the proxy.
+fn webdav_client(req: &axum::extract::Request) -> String {
+    let forwarded = util::client_ip(req.headers());
+    if forwarded != "unknown" {
+        return forwarded;
+    }
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip().to_string())
+        .unwrap_or(forwarded)
+}
+
+fn webdav_throttled_response(retry_after_secs: u64) -> axum::response::Response {
+    axum::response::Response::builder()
+        .status(axum::http::StatusCode::TOO_MANY_REQUESTS)
+        .header(axum::http::header::RETRY_AFTER, retry_after_secs.max(1).to_string())
+        .body(axum::body::Body::from("Too many failed logins. Retry later."))
+        .unwrap()
 }
 
 pub async fn auth_middleware(
@@ -1402,19 +1525,22 @@ pub async fn auth_middleware(
     let path = req.uri().path();
     if path.starts_with("/dav") {
         if let Some((username, password)) = parse_basic_auth(req.headers()) {
+            let client = webdav_client(&req);
             let auth_result = tokio::task::spawn_blocking(move || {
-                let uid = authenticate_webdav_with_authentik(&username, &password);
-                if uid.is_some() {
+                let login = webdav_login(&username, &password, &client);
+                if login.is_ok() {
                     // Authentik just verified this plaintext; mirror it into
                     // Samba so the same credentials keep working over SMB.
                     smb::sync_after_webdav_auth(&username, &password);
                 }
-                uid
+                login
             })
             .await
-            .ok()
-            .flatten();
-            if let Some(uid) = auth_result {
+            .unwrap_or(Err(WebdavLoginFailure::Unavailable));
+            if let Err(WebdavLoginFailure::Throttled { retry_after_secs }) = auth_result {
+                return Err(webdav_throttled_response(retry_after_secs));
+            }
+            if let Ok(uid) = auth_result {
                 if let Ok(header_val) = axum::http::HeaderValue::from_str(&uid.to_string()) {
                     req.headers_mut().insert("X-User-ID", header_val);
                     req.headers_mut().insert(
@@ -1576,5 +1702,257 @@ mod auth_middleware_tests {
             .unwrap();
         assert_eq!(dav.status(), StatusCode::UNAUTHORIZED);
         assert!(dav.headers().contains_key(header::WWW_AUTHENTICATE));
+    }
+}
+
+#[cfg(test)]
+mod webdav_login_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tower::ServiceExt;
+
+    /// One BER element: tag, definite length, content.
+    fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        match content.len() {
+            len @ 0..=127 => out.push(len as u8),
+            len @ 128..=255 => out.extend([0x81, len as u8]),
+            len => out.extend([0x82, (len >> 8) as u8, len as u8]),
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    fn ldap_result(tag: u8, rc: u8) -> Vec<u8> {
+        tlv(tag, &[tlv(0x0a, &[rc]), tlv(0x04, b""), tlv(0x04, b"")].concat())
+    }
+
+    /// One LDAPMessage off the wire: its message id and operation tag.
+    fn read_message(stream: &mut std::net::TcpStream) -> Option<(Vec<u8>, u8)> {
+        let mut head = [0u8; 2];
+        stream.read_exact(&mut head).ok()?;
+        let len = if head[1] < 0x80 {
+            head[1] as usize
+        } else {
+            let mut bytes = vec![0u8; (head[1] & 0x7f) as usize];
+            stream.read_exact(&mut bytes).ok()?;
+            bytes.iter().fold(0usize, |len, byte| (len << 8) | *byte as usize)
+        };
+        let mut content = vec![0u8; len];
+        stream.read_exact(&mut content).ok()?;
+        let id_len = content[1] as usize;
+        Some((content[2..2 + id_len].to_vec(), content[2 + id_len]))
+    }
+
+    /// A directory that answers every bind with `bind_rc` and every search
+    /// with one entry carrying `uid_number` (or none). `silent` never
+    /// answers at all. Counts the connections it is asked over.
+    struct FakeLdap {
+        uri: String,
+        connections: Arc<AtomicUsize>,
+    }
+
+    fn fake_ldap(bind_rc: u8, uid_number: Option<&'static str>, silent: bool) -> FakeLdap {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let uri = format!("ldap://{}", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counter = connections.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                counter.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    while let Some((id, op)) = read_message(&mut stream) {
+                        if silent {
+                            continue;
+                        }
+                        let id = tlv(0x02, &id);
+                        let replies = match op {
+                            0x60 => vec![ldap_result(0x61, bind_rc)],
+                            0x63 => {
+                                let mut replies = Vec::new();
+                                if let Some(uid) = uid_number {
+                                    let attribute = tlv(
+                                        0x30,
+                                        &[tlv(0x04, b"uidNumber"), tlv(0x31, &tlv(0x04, uid.as_bytes()))].concat(),
+                                    );
+                                    replies.push(tlv(
+                                        0x64,
+                                        &[tlv(0x04, b"cn=x,ou=users,dc=test"), tlv(0x30, &attribute)].concat(),
+                                    ));
+                                }
+                                replies.push(ldap_result(0x65, 0));
+                                replies
+                            }
+                            _ => return,
+                        };
+                        for reply in replies {
+                            if stream.write_all(&tlv(0x30, &[id.clone(), reply].concat())).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        FakeLdap { uri, connections }
+    }
+
+    const BASE: &str = "dc=test";
+    const QUICK: Duration = Duration::from_secs(3);
+
+    /// SR-8: a password the directory accepts does not make the name's
+    /// local account loginable. root answers from /etc/passwd as uid 0; a
+    /// name only the directory knows takes its uidNumber, inside the range.
+    #[test]
+    fn a_directory_bind_only_logs_in_as_a_directory_uid() {
+        let accepts = fake_ldap(0, Some("20000"), false);
+        for local in ["root", "nobody", "daemon"] {
+            assert_eq!(
+                authenticate_with_ldap(&accepts.uri, BASE, local, "pw", QUICK),
+                Err(WebdavLoginFailure::Rejected),
+                "{local}"
+            );
+        }
+        assert_eq!(authenticate_with_ldap(&accepts.uri, BASE, "sr8-ldap-only", "pw", QUICK), Ok(20_000));
+        for uid_number in ["0", "999", "65534"] {
+            let ldap = fake_ldap(0, Some(uid_number), false);
+            assert_eq!(
+                authenticate_with_ldap(&ldap.uri, BASE, "sr8-ldap-only", "pw", QUICK),
+                Err(WebdavLoginFailure::Rejected),
+                "{uid_number}"
+            );
+        }
+        let no_uid = fake_ldap(0, None, false);
+        assert_eq!(
+            authenticate_with_ldap(&no_uid.uri, BASE, "sr8-ldap-only", "pw", QUICK),
+            Err(WebdavLoginFailure::Rejected)
+        );
+        let refuses = fake_ldap(49, Some("20000"), false);
+        assert_eq!(
+            authenticate_with_ldap(&refuses.uri, BASE, "sr8-ldap-only", "pw", QUICK),
+            Err(WebdavLoginFailure::Rejected)
+        );
+    }
+
+    /// SR-9: a directory that never answers gives up within the timeout
+    /// instead of holding the blocking thread.
+    #[test]
+    fn a_silent_directory_times_out() {
+        let silent = fake_ldap(0, None, true);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            authenticate_with_ldap(&silent.uri, BASE, "someone", "pw", Duration::from_millis(300)),
+            Err(WebdavLoginFailure::Unavailable)
+        );
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        assert_eq!(silent.connections.load(Ordering::SeqCst), 1);
+        // Nothing listening at all.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let uri = format!("ldap://{}", closed.local_addr().unwrap());
+        drop(closed);
+        assert_eq!(
+            authenticate_with_ldap(&uri, BASE, "someone", "pw", Duration::from_millis(300)),
+            Err(WebdavLoginFailure::Unavailable)
+        );
+    }
+
+    /// SR-9: failures are counted per client and per name; past either
+    /// budget the directory is not asked. An outage is not counted, and a
+    /// success clears the client's count.
+    #[test]
+    fn failed_logins_are_throttled_before_the_directory_is_asked() {
+        let asked = AtomicUsize::new(0);
+        let rejected = |_: &str, _: &str| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Err(WebdavLoginFailure::Rejected)
+        };
+        for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT {
+            assert_eq!(webdav_login_with("sr9-a", "guess", "192.0.2.1", rejected), Err(WebdavLoginFailure::Rejected));
+        }
+        let throttled = webdav_login_with("sr9-a", "guess", "192.0.2.1", rejected);
+        assert!(matches!(throttled, Err(WebdavLoginFailure::Throttled { retry_after_secs }) if retry_after_secs > 0));
+        // Another name from the same client is throttled too.
+        assert!(matches!(
+            webdav_login_with("sr9-other", "guess", "192.0.2.1", rejected),
+            Err(WebdavLoginFailure::Throttled { .. })
+        ));
+        assert_eq!(asked.load(Ordering::SeqCst), WEBDAV_MAX_FAILURES_PER_CLIENT as usize);
+
+        // One name from many clients: the name's budget ends it, whatever
+        // the case and spaces.
+        asked.store(0, Ordering::SeqCst);
+        for i in 0..WEBDAV_MAX_FAILURES_PER_USER {
+            let name = if i % 2 == 0 { "sr9-b" } else { " SR9-B " };
+            let _ = webdav_login_with(name, "guess", &format!("198.51.100.{i}"), rejected);
+        }
+        assert!(matches!(
+            webdav_login_with("sr9-b", "guess", "203.0.113.9", rejected),
+            Err(WebdavLoginFailure::Throttled { .. })
+        ));
+        assert_eq!(asked.load(Ordering::SeqCst), WEBDAV_MAX_FAILURES_PER_USER as usize);
+
+        // An outage counts against nobody.
+        let down = |_: &str, _: &str| Err(WebdavLoginFailure::Unavailable);
+        for _ in 0..WEBDAV_MAX_FAILURES_PER_USER + 5 {
+            assert_eq!(webdav_login_with("sr9-c", "pw", "192.0.2.3", down), Err(WebdavLoginFailure::Unavailable));
+        }
+        // A success clears the client's count (not the name's).
+        let ok = |_: &str, _: &str| Ok(20_000);
+        for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT - 1 {
+            let _ = webdav_login_with("sr9-d", "guess", "192.0.2.4", rejected);
+        }
+        assert_eq!(webdav_login_with("sr9-d", "pw", "192.0.2.4", ok), Ok(20_000));
+        for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT - 1 {
+            assert_eq!(webdav_login_with("sr9-e", "guess", "192.0.2.4", rejected), Err(WebdavLoginFailure::Rejected));
+        }
+        // Empty credentials never reach the directory.
+        assert_eq!(webdav_login_with("", "pw", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(webdav_login_with("sr9-f", "", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
+    }
+
+    /// SR-9 through the middleware and a directory on the wire: once the
+    /// client's budget is spent, /dav answers 429 and no connection reaches
+    /// LDAP.
+    #[tokio::test]
+    async fn dav_answers_429_without_asking_the_directory() {
+        let ldap = fake_ldap(49, None, false);
+        crate::common::env::set_for_test("SSSD_LDAP_URI", Some(&ldap.uri));
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let app = axum::Router::new()
+            .route("/dav/*path", axum::routing::any(|| async { "reached" }))
+            .layer(axum::middleware::from_fn_with_state(state, auth_middleware));
+        let basic = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("sr9-wire:guess")
+        );
+        let request = || {
+            Request::get("/dav/home/a.txt")
+                .header(header::AUTHORIZATION, &basic)
+                .header("x-forwarded-for", "203.0.113.50")
+                .body(Body::empty())
+                .unwrap()
+        };
+        for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT {
+            let response = app.clone().oneshot(request()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(ldap.connections.load(Ordering::SeqCst), WEBDAV_MAX_FAILURES_PER_CLIENT as usize);
+        let response = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(ldap.connections.load(Ordering::SeqCst), WEBDAV_MAX_FAILURES_PER_CLIENT as usize);
+        crate::common::env::set_for_test("SSSD_LDAP_URI", None);
     }
 }

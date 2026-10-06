@@ -197,6 +197,12 @@ pub struct EnableSmbRequest {
     pub password: String,
 }
 
+enum SmbEnableFailure {
+    InvalidCredentials,
+    Throttled(u64),
+    Sync(String),
+}
+
 pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> impl IntoResponse {
     if !smb_enabled() {
         return (
@@ -213,16 +219,23 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
             .into_response();
     };
 
+    // Counted like a WebDAV login (SR-9): this form checks the user's SSO
+    // password too, so a stolen session must not make it a guessing oracle.
+    let client = super::util::client_ip(&headers);
     let result = {
         let username = username.clone();
         tokio::task::spawn_blocking(move || {
-            if super::authenticate_webdav_with_authentik(&username, &req.password).is_none() {
-                return Err(None);
+            match super::webdav_login(&username, &req.password, &client) {
+                Ok(_) => {}
+                Err(super::WebdavLoginFailure::Throttled { retry_after_secs }) => {
+                    return Err(SmbEnableFailure::Throttled(retry_after_secs));
+                }
+                Err(_) => return Err(SmbEnableFailure::InvalidCredentials),
             }
-            sync_password_if_changed(&username, &req.password).map_err(Some)
+            sync_password_if_changed(&username, &req.password).map_err(SmbEnableFailure::Sync)
         })
         .await
-        .unwrap_or_else(|e| Err(Some(format!("sync task panicked: {e}"))))
+        .unwrap_or_else(|e| Err(SmbEnableFailure::Sync(format!("sync task panicked: {e}"))))
     };
 
     match result {
@@ -236,12 +249,18 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
         // 400, not 401: the session is fine, the password typed into the form
         // is not. The web client reads any 401 as an expired session and
         // redirects to sign-in, which hid this error (PA-244).
-        Err(None) => (
+        Err(SmbEnableFailure::InvalidCredentials) => (
             axum::http::StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": "invalid_credentials" })),
         )
             .into_response(),
-        Err(Some(message)) => {
+        Err(SmbEnableFailure::Throttled(retry_after_secs)) => (
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            [(axum::http::header::RETRY_AFTER, retry_after_secs.max(1).to_string())],
+            Json(serde_json::json!({ "error": "too_many_attempts" })),
+        )
+            .into_response(),
+        Err(SmbEnableFailure::Sync(message)) => {
             log_smb(
                 "ERROR",
                 format!("SMB credential sync failed for '{username}': {message}"),
