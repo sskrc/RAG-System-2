@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 12 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 11 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 6 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力)、索引ワーカーの監査ログが uid 1000 の行になる |
+| medium | 5 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力) |
 | low | 6 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
 
 ## まず読むもの
@@ -120,17 +120,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 検証: run_python の docker 引数・出力の読み方・作業ディレクトリの場所、rag-backend.service に PrivateTmp が無いこと、run_code が実行の前に確認待ちを作らないこと、セマフォが無いこと (grep) を確かめた。既定は無効 (code_sandbox_enabled の既定 false) で、有効な構成での認証済みユーザーの DoS なので medium のまま。
 
 元の候補: SANDBOX-2
-
-### SR-34 索引ワーカーの監査ログが全部 uid 1000 の行として書かれ、uid 1000 の一般ユーザーに全利用者のファイル名・フルパス・uuid が見える
-
-- 攻撃者: 一般ユーザー。前提: Web にログインできる管理者でない利用者の uid が 1000 であること (NSS で引いた名前がホストの最初のローカルユーザーと同じ、または AUTHENTIK_LDAP_UID_START を 1000 以下にした構成)。AI 処理が有効。
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/backend.rs:790`、`apps/backend-rs/src/workers/rag_index_worker/backend.rs:28`、`apps/backend-rs/src/workers/rag_index_worker/backend.rs:599`、`apps/backend-rs/src/api/logs.rs:30`、`apps/backend-rs/src/api/logs.rs:46`、`apps/backend-rs/src/api/logs.rs:90`、`apps/backend-rs/src/api/logs.rs:119`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:835`、`apps/backend-rs/src/api/mod.rs:763`
-
-索引ワーカーの log_index_event は、どの利用者のファイルでも `backend.post_log(1000, ...)` で監査ログを書き、detail には build_index_log_detail が uuid・ファイル名・仮想のフルパス・task_id・エラー文を入れる。受け側の post_log は渡された uid をそのまま行の所有者にし、GET /api/fs/logs と /logs/events は管理者でなければ `entry.uid == uid` だけで絞るので、管理者でない uid 1000 の利用者には全利用者の索引対象のファイル名・パス・uuid が継続的に見える。変換の失敗 (ffmpeg_worker.rs) も uid 1000 固定で、変換元のブロブのパス (uuid を含む) と ffmpeg のエラー文を書く (OUT-13 の指摘)。漏れた uuid は MEDIA-1 の前提 (他人の file_uuid を知ること) を満たす。
-
-検証: post_log が ensure_internal_request (全権トークン) の後に req.uid をそのまま使うこと、get_logs/stream_logs の絞り込みが uid の一致だけで可視性を見ないこと、/api/v1/internal/logs が一般ユーザーの GET を通すこと、is_admin_uid に uid 1000 を特別扱いする分岐が無いことを確かめた。uid 1000 の一般ユーザーがいる構成 (NSS でホストの最初のユーザー名と同じ名前、UID の開始値を下げた LDAP) が要る (async-setup.sh の既定 AUTHENTIK_LDAP_UID_START=10000 の Authentik 構成では普通いない) ので medium のまま。
-
-元の候補: RAG-1, OUT-13
 
 ### SR-38 索引ワーカーが信頼できないファイルに対して起動する pdftotext・soffice・ffmpeg・ffprobe・whisper-cli が、全権の FS_INTERNAL_API_TOKEN と QDRANT_API_KEY を環境ごと引き継ぐ
 

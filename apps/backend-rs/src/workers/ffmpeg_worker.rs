@@ -220,6 +220,7 @@ impl ConversionManager {
                 format,
                 options,
                 metadata.clone(),
+                owner_uid,
                 &task_cancel,
             )
             .await;
@@ -738,6 +739,7 @@ impl ConversionManager {
         format: String,
         options: Option<HashMap<String, String>>,
         metadata: Arc<dyn MetadataStore>,
+        owner_uid: u32,
         cancel: &CancellationToken,
     ) {
         let duration = Self::get_duration(&source).await.unwrap_or(0.0);
@@ -828,11 +830,14 @@ impl ConversionManager {
                     job.status = JobStatus::Failed(err_msg.clone());
                 }
             }
-            // Log failure
+            // Log failure, as the row of the user who started the job (like
+            // its START row): it names the source blob and ffmpeg's error,
+            // and was written as uid 1000 for anyone with that uid to read
+            // (security-review-2026-10-06.md SR-34).
             let _ = metadata.log_audit(crate::common::audit::AuditEntry {
                 id: None,
                 timestamp: std::time::SystemTime::now(),
-                uid: 1000, // Should probably pass UID to run_ffmpeg, but for now 1000
+                uid: owner_uid,
                 gid: 1000,
                 action: "ERROR".to_string(),
                 path: source.clone(),
@@ -905,6 +910,46 @@ mod tests {
             .output()
             .unwrap();
         assert!(still_running.stdout.is_empty(), "ffmpeg is still running");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SR-34: a failed conversion's audit row belongs to the user who
+    /// started the job, not to uid 1000.
+    #[tokio::test]
+    async fn a_failed_conversion_is_logged_as_its_owners_row() {
+        let dir = std::env::temp_dir().join(format!("rag-convert-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("not-media");
+        std::fs::write(&source, b"plain text, not a sound").unwrap();
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let job_id = manager.start_job(
+            source.to_string_lossy().into_owned(),
+            "audio",
+            "mp3".to_string(),
+            None,
+            "out.mp3".to_string(),
+            1,
+            2000,
+            false,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let error_rows = loop {
+            let rows: Vec<_> = state
+                .metadata
+                .get_audit_logs(50, None, None)
+                .unwrap()
+                .into_iter()
+                .filter(|row| row.action == "ERROR")
+                .collect();
+            if !rows.is_empty() {
+                break rows;
+            }
+            assert!(std::time::Instant::now() < deadline, "the failure was not logged");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        assert!(matches!(manager.get_job(&job_id).unwrap().status, super::JobStatus::Failed(_)));
+        assert!(error_rows.iter().all(|row| row.uid == 2000), "{error_rows:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

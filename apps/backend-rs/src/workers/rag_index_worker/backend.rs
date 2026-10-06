@@ -614,9 +614,21 @@ impl BackendClient {
         }
     }
 
-    pub(super) async fn post_log(&self, uid: u32, action: &str, path: &str, status: i32, detail: &str) {
+    /// An audit row about `file_uuid`. The backend makes it the file's
+    /// owner's row, or the system's (uid 0, admins only) when there is no
+    /// file; this worker has no user of its own to write it as
+    /// (security-review-2026-10-06.md SR-34).
+    pub(super) async fn post_log(
+        &self,
+        file_uuid: Option<&str>,
+        action: &str,
+        path: &str,
+        status: i32,
+        detail: &str,
+    ) {
         let payload = json!({
-            "uid": uid,
+            "uid": 0,
+            "file_uuid": file_uuid,
             "action": action,
             "path": path,
             "status": status,
@@ -805,7 +817,7 @@ pub(super) async fn log_index_event(
         tracing::error!(action = action.to_lowercase(), status, "AI index: {detail}");
     }
     backend
-        .post_log(1000, action, &target, status, &detail)
+        .post_log(file_uuid, action, &target, status, &detail)
         .await;
 }
 

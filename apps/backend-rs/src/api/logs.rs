@@ -34,8 +34,14 @@ fn clamp_limit(limit: usize) -> usize {
     limit.clamp(1, MAX_LOG_LIMIT)
 }
 
+/// The owner of audit rows no user is behind (a worker's run on a file that
+/// is gone, a worker's own failure). uid 0 is an admin, and no one logs in as
+/// it (SR-8), so these rows reach admins only.
+pub(crate) const SYSTEM_AUDIT_UID: u32 = 0;
+
 /// Who may see which audit entries: admins see everything, everyone else only
-/// their own actions. `None` means "no filter".
+/// their own actions (rows of their uid; never the system's). `None` means
+/// "no filter".
 fn audit_uid_filter(state: &ApiState, headers: &HeaderMap) -> Option<u32> {
     let uid = extract_uid(headers);
     if state.is_admin_uid(uid) {
@@ -124,6 +130,24 @@ pub struct InternalLogRequest {
     pub path: String,
     pub status: i32,
     pub detail: Option<String>,
+    /// The file the row is about. When given, the row belongs to the file's
+    /// owner, whatever `uid` says.
+    #[serde(default)]
+    pub file_uuid: Option<String>,
+}
+
+/// Whose row a worker's log entry becomes: the owner of the file it names,
+/// or the system's when that file is gone. The index worker used to write
+/// every row as uid 1000, and a user with that uid saw every user's file
+/// names and paths in their log (security-review-2026-10-06.md SR-34).
+fn audit_row_uid(state: &ApiState, req: &InternalLogRequest) -> u32 {
+    match req.file_uuid.as_deref().filter(|uuid| !uuid.is_empty()) {
+        Some(uuid) => match state.metadata.get_inode_by_uuid(uuid) {
+            Ok(Some(inode)) => inode.owner_uid,
+            _ => SYSTEM_AUDIT_UID,
+        },
+        None => req.uid,
+    }
 }
 
 /// Workers append audit rows on behalf of a user. Because the request names an
@@ -140,7 +164,7 @@ pub async fn post_log(
     let entry = crate::common::audit::AuditEntry {
         id: None,
         timestamp: std::time::SystemTime::now(),
-        uid: req.uid,
+        uid: audit_row_uid(&state, &req),
         gid: 1000, // Default group
         action: req.action,
         path: req.path,
@@ -206,5 +230,74 @@ mod tests {
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
         let paths: Vec<&str> = rows.iter().map(|row| row["path"].as_str().unwrap()).collect();
         assert_eq!(paths, ["f3", "f0"]);
+    }
+
+    /// SR-34: a worker's row about a file belongs to the file's owner, and
+    /// one about a file that is gone to the system. An ordinary user sees the
+    /// rows of their own files only; the admin sees all of them.
+    #[tokio::test]
+    async fn a_workers_row_belongs_to_the_files_owner() {
+        let state = test_state();
+        for (ino, owner) in [(10, 1000), (11, 2000)] {
+            let mut inode = crate::api::test_support::make_inode(
+                ino,
+                crate::common::metadata::ROOT_INODE,
+                &format!("f{ino}"),
+                crate::common::inode::FileKind::File,
+                owner,
+            );
+            inode.file_uuid = Some(format!("blob-{ino}"));
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        let request = |file_uuid: Option<&str>| InternalLogRequest {
+            // What the index worker sends: the system, and the file.
+            uid: SYSTEM_AUDIT_UID,
+            action: "INDEXED".to_string(),
+            path: file_uuid.unwrap_or("worker").to_string(),
+            status: 0,
+            detail: None,
+            file_uuid: file_uuid.map(str::to_string),
+        };
+        assert_eq!(audit_row_uid(&state, &request(Some("blob-10"))), 1000);
+        assert_eq!(audit_row_uid(&state, &request(Some("blob-11"))), 2000);
+        assert_eq!(audit_row_uid(&state, &request(Some("deleted"))), SYSTEM_AUDIT_UID);
+        assert_eq!(audit_row_uid(&state, &request(None)), SYSTEM_AUDIT_UID);
+        // A caller that names a user and no file keeps its uid.
+        let named = InternalLogRequest { uid: 3000, ..request(None) };
+        assert_eq!(audit_row_uid(&state, &named), 3000);
+
+        for file_uuid in [Some("blob-10"), Some("blob-11"), Some("deleted"), None] {
+            let req = request(file_uuid);
+            let mut row = entry(audit_row_uid(&state, &req), &req.path);
+            row.action = req.action;
+            state.metadata.log_audit(row).unwrap();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 4 {
+            assert!(std::time::Instant::now() < deadline, "audit rows were not written");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let seen_by = |uid: u32| {
+            let state = state.clone();
+            async move {
+                let mut headers = HeaderMap::new();
+                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+                let response = get_logs(
+                    headers,
+                    State(state),
+                    Query(LogQuery { limit: 50, since_id: None }),
+                )
+                .await;
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+                let mut paths: Vec<String> =
+                    rows.iter().map(|row| row["path"].as_str().unwrap().to_string()).collect();
+                paths.sort();
+                paths
+            }
+        };
+        assert_eq!(seen_by(1000).await, ["blob-10"]);
+        assert_eq!(seen_by(2000).await, ["blob-11"]);
+        assert_eq!(seen_by(SYSTEM_AUDIT_UID).await, ["blob-10", "blob-11", "deleted", "worker"]);
     }
 }
