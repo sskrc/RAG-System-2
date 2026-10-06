@@ -3,7 +3,7 @@
 調査: [yomitoku-ocr-slow-2026-09-21.md](../../research/done/yomitoku-ocr-slow-2026-09-21.md)。
 
 **段 1 は 2026-09-21 に実施した** (記録は [yomitoku-dataloader-workers-2026-09-21.md](../../prs/yomitoku-dataloader-workers-2026-09-21.md))。
-段 2〜6 は [yomitoku-ocr-speedup-remaining-2026-09-28.md](../open/yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した (2026-09-28)。
+段 2〜6 は [yomitoku-ocr-speedup-remaining-2026-09-28.md](yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した (2026-09-28)。
 
 ## 方針
 
@@ -41,7 +41,7 @@ forkserver) と Yomitoku の DataLoader の作り方が噛み合っていない�
 
 ## 段 2〜6
 
-[yomitoku-ocr-speedup-remaining-2026-09-28.md](../open/yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した。
+[yomitoku-ocr-speedup-remaining-2026-09-28.md](yomitoku-ocr-speedup-remaining-2026-09-28.md) に移した。
 
 ---
 

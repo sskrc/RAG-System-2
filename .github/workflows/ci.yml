@@ -7,6 +7,7 @@
 # - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             本番の Caddy と dev の Vite の中継の経路の突き合わせも
+#             README と docs/ の相対リンク (ファイルと見出し) が切れていないかも
 # cargo fmt --check は現状クリーンでないため載せていない。
 name: CI
 
@@ -101,6 +102,8 @@ jobs:
         run: |
           ./async-setup.sh settings --toml >/tmp/settings-reference.toml
           diff -u docs/settings-reference.toml /tmp/settings-reference.toml
+      - name: 文書のリンク切れ (docs/AI の文書は open と done を行き来する)
+        run: scripts/check-doc-links.py
 
   audit:
     name: audit (cargo audit / pnpm audit)

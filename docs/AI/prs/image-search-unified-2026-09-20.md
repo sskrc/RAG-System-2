@@ -149,4 +149,4 @@ vitest は node 環境のみでコンポーネントを描画しない)。
 
 **追記 (2026-09-28)**: dev は 2026-09-21 に作り直した。`ai-worker.env` は SigLIP 2 になり、`metadata.db` にも新しい表と列がある (dev を読んで確かめた)。
 上の 1・2 はもう当たらない。チップと似た写真は 2026-09-21 に撤去した。
-残りの検証と、実装から漏れた項目は [image-search-unified-remaining-2026-09-28.md](../plan/open/image-search-unified-remaining-2026-09-28.md) にある。
+残りの検証と、実装から漏れた項目は [image-search-unified-remaining-2026-09-28.md](../plan/done/image-search-unified-remaining-2026-09-28.md) にある。

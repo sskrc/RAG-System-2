@@ -7,7 +7,7 @@
 **段 0〜4・6 は 2026-09-20〜21 に実施した** (記録は [image-search-unified-2026-09-20.md](../../prs/image-search-unified-2026-09-20.md))。
 段 5 (ラベル) と 6-B・6-C (似た写真・ラベルチップ) は 2026-09-21 に撤去した ([photo-search-cut-and-feature-removal-2026-09-21.md](photo-search-cut-and-feature-removal-2026-09-21.md))。
 2026-09-28 に今のコードと照合して、実装済みの項目にチェックを入れ、計画と違う形で入ったところを「→ 実装:」で注記した。
-入っていない部分と段 7 (実機検証) は [image-search-unified-remaining-2026-09-28.md](../open/image-search-unified-remaining-2026-09-28.md) に移した。
+入っていない部分と段 7 (実機検証) は [image-search-unified-remaining-2026-09-28.md](image-search-unified-remaining-2026-09-28.md) に移した。
 
 | 提案 | 段 |
 | --- | --- |
@@ -261,7 +261,7 @@
 
 ## 段 7. 実機検証と記録
 
-[image-search-unified-remaining-2026-09-28.md](../open/image-search-unified-remaining-2026-09-28.md) に移した。2026-09-21 に dev で、足切りの前後の件数と CDP での目視 (電車・夜景・ケーキ) まではやった。
+[image-search-unified-remaining-2026-09-28.md](image-search-unified-remaining-2026-09-28.md) に移した。2026-09-21 に dev で、足切りの前後の件数と CDP での目視 (電車・夜景・ケーキ) まではやった。
 利用者向け文書 (`docs/ai-features.md`・`docs/architecture.md`) の更新は 2026-09-28 に済ませた。
 
 ## 気を付けること

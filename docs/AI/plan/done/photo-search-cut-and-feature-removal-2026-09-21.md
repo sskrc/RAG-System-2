@@ -1,7 +1,7 @@
 # 写真検索: 足切りを入れ、「似た写真」とカテゴリチップを廃止する (2026-09-21)
 
 調査: [research/done/photo-search-no-relevance-cut-2026-09-21.md](../../research/done/photo-search-no-relevance-cut-2026-09-21.md)。
-関連: [plan/done/image-search-unified-2026-09-20.md](image-search-unified-2026-09-20.md) (段 7 は [image-search-unified-remaining-2026-09-28.md](../open/image-search-unified-remaining-2026-09-28.md) に移した)。
+関連: [plan/done/image-search-unified-2026-09-20.md](image-search-unified-2026-09-20.md) (段 7 は [image-search-unified-remaining-2026-09-28.md](image-search-unified-remaining-2026-09-28.md) に移した)。
 
 ユーザー指示 (2026-09-21):
 
