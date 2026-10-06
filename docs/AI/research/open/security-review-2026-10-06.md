@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 27 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 26 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 14 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 13 | 公開共有と人物の一覧の見せすぎ、FUSE の ACL の `*` がローカルのアカウントに効く、写真の SSE が可視性を見ない |
+| low | 12 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、共同編集の client_id |
 
 ## まず読むもの
 
@@ -284,17 +284,6 @@ ensure_under_share_root はアルバム用の『一覧に含まれるか』の�
 検証: share_children がアルバムでなければ readdir を返すこと、ensure_under_share_root の分岐に album 判定が無いこと、公開共有の経路にパスワード試行以外のレート制限が無いことを確かめた。
 
 元の候補: SHARE-6
-
-### SR-61 FUSE マウントは allow_other でルートを 0777 に見せるため、ACL の `*` (アプリの全利用者のつもり) がホストのローカルアカウント全部 (サービス用ユーザーを含む) に効く
-
-- 攻撃者: サーバーのローカル利用者。前提: ホストに、アプリの利用者以外のローカルアカウントで動くプロセスがあること。
-- 場所: `apps/backend-rs/src/main.rs:878`、`apps/backend-rs/src/vfs/def.rs:593`、`apps/backend-rs/src/common/inode.rs:181`、`apps/backend-rs/src/common/inode.rs:221`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:287`、`async-setup.sh:3808`
-
-FUSE は AllowOther で DefaultPermissions 無し、perm は常に 0o777 なので、カーネルは何も絞らない。権限は lookup / open などで、uid ごとに ACL を引いて決まるだけになる。Inode::check_acl と is_visible_by_owner_or_acl は `*` を uid を問わず許すので、アプリの利用者のつもりの `*` が、コンテナ内のアプリ外のローカルアカウントにも効く (rag-ai で動く AI 系ユニット、ollama などのサービス用ユーザー)。AI 系ユニットの hardening (ProtectSystem=full・PrivateTmp) は /mnt/rag を隠さない。全員に公開したファイルを読め、`*` に Write のあるフォルダに書けるので、細工ファイルを解析するプロセスが乗っ取られたときの足場になる。
-
-検証: main.rs のマウントオプション、def.rs の file_attr、inode.rs の check_acl / is_visible_by_owner_or_acl、SQLite のルートの ACL (`*` に Read+Execute) を読んだ。async-setup.sh の AI 系ユニットに InaccessiblePaths が無いことも確かめた。SMB は smbd が tdbsam の利用者だけを通すので対象外。remaining.md と PA-132 の文書にも、ローカルアカウントを意図して許すという記述は無い。
-
-元の候補: VFS-9
 
 ### SR-62 写真の SSE が AssetDeleted を可視性を見ずに全員へ流し、dir_prefix の一致で他人のフォルダに写真があったか (いつ消えたか) を判定できる
 

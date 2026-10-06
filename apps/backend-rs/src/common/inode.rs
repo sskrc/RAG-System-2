@@ -196,6 +196,19 @@ impl Inode {
         required: Permission,
         admin_uids: &std::collections::HashSet<u32>,
     ) -> bool {
+        self.check_acl_as(uid, required, admin_uids, true)
+    }
+
+    /// [`Self::check_acl`], with `wildcard` saying whether the ACL's `*`
+    /// speaks for `uid`. Over the mount it speaks only for the app's users,
+    /// not for every local account (security-review-2026-10-06.md SR-61).
+    pub fn check_acl_as(
+        &self,
+        uid: u32,
+        required: Permission,
+        admin_uids: &std::collections::HashSet<u32>,
+        wildcard: bool,
+    ) -> bool {
         // 1. Root Implementation
         if uid == 0 {
             return true;
@@ -224,7 +237,7 @@ impl Inode {
         if self.acl.entries.get(&uid.to_string()).is_some_and(grants) {
             return true;
         }
-        if self.acl.entries.get("*").is_some_and(grants) {
+        if wildcard && self.acl.entries.get("*").is_some_and(grants) {
             return true;
         }
 
@@ -258,13 +271,19 @@ impl Inode {
     /// it anyway. The SQL twin (`append_asset_visibility_filter`) and the
     /// search indexes' read principals follow the same rule.
     pub fn is_visible_by_owner_or_acl(&self, uid: u32) -> bool {
+        self.is_visible_by_owner_or_acl_as(uid, true)
+    }
+
+    /// [`Self::is_visible_by_owner_or_acl`], with `wildcard` saying whether
+    /// the ACL's `*` speaks for `uid` ([`Self::check_acl_as`]).
+    pub fn is_visible_by_owner_or_acl_as(&self, uid: u32, wildcard: bool) -> bool {
         let reads = |principal: &str| {
             self.acl
                 .entries
                 .get(principal)
                 .is_some_and(|perms| perms.contains(&Permission::Read))
         };
-        self.owner_uid == uid || reads(&uid.to_string()) || reads("*")
+        self.owner_uid == uid || reads(&uid.to_string()) || (wildcard && reads("*"))
     }
 
     /// Principals (uid strings, or "*") that can see this inode directly:

@@ -683,22 +683,37 @@ impl VirtualFS {
             || crate::common::no_auth::is_operator(uid)
     }
 
+    /// Whether an ACL's `*` speaks for `uid` here. The mount is `allow_other`
+    /// with every mode reported as 0777, so the kernel lets any local account
+    /// in and these checks are all there is. `*` means the app's users - the
+    /// directory's uid range logins come from (SR-8) - not the service users
+    /// (rag-ai, ollama) and other local accounts beside them
+    /// (security-review-2026-10-06.md SR-61). Root and admins pass every
+    /// check anyway; the uid an ACL names, or the owner, passes whatever
+    /// its range.
+    fn wildcard_applies(uid: u32) -> bool {
+        crate::common::directory_accounts::directory_uid_allowed(uid)
+    }
+
     /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
     /// for directories, because something below it is visible to them.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
         // Admins are handled by `is_admin_uid` right below, so the inode
         // check only needs owner/ACL.
-        if inode.is_visible(uid, &std::collections::HashSet::new()) {
+        let wildcard = Self::wildcard_applies(uid);
+        if uid == 0 || inode.is_visible_by_owner_or_acl_as(uid, wildcard) {
             return true;
         }
         if self.is_admin_uid(uid) {
             return true;
         }
         inode.kind == FileKind::Directory
-            && self
-                .metadata
-                .is_visible_via_descendants(inode.id, uid)
-                .unwrap_or(false)
+            && if wildcard {
+                self.metadata.is_visible_via_descendants(inode.id, uid)
+            } else {
+                self.metadata.is_visible_via_descendants_named(inode.id, uid)
+            }
+            .unwrap_or(false)
     }
 
     /// For an inode [`Self::is_visible`] passed: whether `uid` sees it only
@@ -706,7 +721,9 @@ impl VirtualFS {
     /// its owner or a reader its ACL names. The FUSE twin of the Web's
     /// `seen_only_through_descendants` (security-review-2026-10-06.md SR-53).
     pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
-        !(uid == 0 || inode.is_visible_by_owner_or_acl(uid) || self.is_admin_uid(uid))
+        !(uid == 0
+            || inode.is_visible_by_owner_or_acl_as(uid, Self::wildcard_applies(uid))
+            || self.is_admin_uid(uid))
     }
 
     /// [`Inode::can_change_acl`] for a FUSE caller (root counts as admin).
@@ -791,7 +808,12 @@ impl VirtualFS {
         uid: u32,
         required: crate::common::inode::Permission,
     ) -> bool {
-        if inode.check_acl(uid, required, &std::collections::HashSet::new()) {
+        if inode.check_acl_as(
+            uid,
+            required,
+            &std::collections::HashSet::new(),
+            Self::wildcard_applies(uid),
+        ) {
             return true;
         }
         self.is_admin_uid(uid)
@@ -1068,13 +1090,13 @@ mod tests {
         let (vfs, _root) = create_test_vfs();
         let mut acl = HashMap::new();
         acl.insert("*".to_string(), vec![Permission::Read, Permission::Write]);
-        let shared = directory(1001, 0o1777, acl.clone());
-        let mut theirs = create_test_inode(1003, Some(acl));
+        let shared = directory(20_001, 0o1777, acl.clone());
+        let mut theirs = create_test_inode(20_003, Some(acl));
         theirs.id = 2;
 
-        assert_eq!(vfs.authorize_unlink(1002, 1002, &shared, &theirs), Err(libc::EPERM));
-        assert_eq!(vfs.authorize_unlink(1003, 1003, &shared, &theirs), Ok(()), "its owner");
-        assert_eq!(vfs.authorize_unlink(1001, 1001, &shared, &theirs), Ok(()), "the folder's owner");
+        assert_eq!(vfs.authorize_unlink(20_002, 20_002, &shared, &theirs), Err(libc::EPERM));
+        assert_eq!(vfs.authorize_unlink(20_003, 20_003, &shared, &theirs), Ok(()), "its owner");
+        assert_eq!(vfs.authorize_unlink(20_001, 20_001, &shared, &theirs), Ok(()), "the folder's owner");
         assert_eq!(vfs.authorize_unlink(0, 0, &shared, &theirs), Ok(()), "root");
     }
 
@@ -1354,14 +1376,61 @@ mod tests {
         let (vfs, _temp) = create_test_vfs();
         let mut entries = HashMap::new();
         entries.insert("*".to_string(), vec![Permission::Read]);
-        let inode = create_test_inode(1000, Some(entries));
+        let inode = create_test_inode(20_001, Some(entries));
 
-        // Random user 9999 should have read access due to wildcard
-        assert!(vfs.is_visible(&inode, 9999, 9999));
-        assert!(vfs.check_acl(&inode, 9999, Permission::Read));
+        // Any app user (the directory's range) reads it through the wildcard
+        assert!(vfs.is_visible(&inode, 20_500, 20_500));
+        assert!(vfs.check_acl(&inode, 20_500, Permission::Read));
 
         // But not Write/Delete
-        assert!(!vfs.check_acl(&inode, 9999, Permission::Write));
+        assert!(!vfs.check_acl(&inode, 20_500, Permission::Write));
+    }
+
+    /// SR-61: over the mount, `*` is the app's users (the directory's uid
+    /// range), not every local account: a service user (rag-ai, ollama) or
+    /// the host's first user gets nothing from it, while the uids an ACL
+    /// names and the owner keep their access, whatever their range. The uids
+    /// stay on the same side of every start the auth tests set at the same
+    /// time (1000 to 20000).
+    #[test]
+    fn the_wildcard_does_not_reach_local_accounts() {
+        let (vfs, _temp) = create_test_vfs();
+        let public = HashMap::from([
+            ("*".to_string(), vec![Permission::Read, Permission::Write, Permission::Execute]),
+            ("1002".to_string(), vec![Permission::Read]),
+        ]);
+        let file = create_test_inode(1001, Some(public.clone()));
+        let folder = directory(1001, 0o755, public);
+
+        for local in [999, 500, 65_534, 65_535] {
+            assert!(!vfs.is_visible(&file, local, local), "{local}");
+            assert!(!vfs.check_acl(&file, local, Permission::Read), "{local}");
+            assert!(!vfs.check_acl(&folder, local, Permission::Write), "{local}");
+            assert!(!vfs.check_acl(&folder, local, Permission::Execute), "{local}");
+        }
+        assert!(vfs.is_visible(&file, 20_000, 20_000), "an app user");
+        assert!(vfs.check_acl(&folder, 20_000, Permission::Write), "an app user");
+        assert!(vfs.is_visible(&file, 1002, 1002), "named in the ACL");
+        assert!(!vfs.check_acl(&file, 1002, Permission::Write), "only what it is named for");
+        assert!(vfs.is_visible(&file, 1001, 1001), "its owner");
+        assert!(vfs.check_acl(&file, 0, Permission::Write), "root");
+
+        // Nor does it open a folder through a public file below it.
+        let make = |ino: u64, parent: u64, name: &str, kind: crate::common::inode::FileKind, acl: HashMap<String, Vec<Permission>>| {
+            let mut inode = VirtualFS::new_inode(
+                ino, name.to_string(), None, kind, parent, 0, 0, 1001, 1001, 0o700, 0, None,
+                crate::common::inode::StorageMode::Object,
+            );
+            inode.acl.entries = acl;
+            vfs.metadata.create_linked_inode(Arc::new(inode), parent, name).unwrap();
+        };
+        make(30, ROOT_INODE, "private", crate::common::inode::FileKind::Directory, HashMap::new());
+        let everyone = HashMap::from([("*".to_string(), vec![Permission::Read])]);
+        make(31, 30, "public.txt", crate::common::inode::FileKind::File, everyone);
+        vfs.refresh_visibility_from(30);
+        let private = vfs.metadata.get_inode(30).unwrap().unwrap();
+        assert!(vfs.is_visible(&private, 20_000, 20_000), "an app user sees the way down");
+        assert!(!vfs.is_visible(&private, 999, 999), "a local account does not");
     }
 
     #[test]

@@ -332,6 +332,17 @@ pub trait MetadataStore: Send + Sync {
         Ok(false)
     }
 
+    /// [`Self::is_visible_via_descendants`] counting only what names `uid`
+    /// itself, not `*`: for a caller the ACL's `*` does not speak for (a
+    /// local account on the mount, security-review-2026-10-06.md SR-61).
+    fn is_visible_via_descendants_named(
+        &self,
+        _ino: u64,
+        _uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(false)
+    }
+
     /// Recompute the descendant-visibility sets of `from` and its ancestors
     /// after a change below `from` (create, delete, move, ACL edit). Returns
     /// `(ino, parent_ino)` for every directory whose set changed so callers

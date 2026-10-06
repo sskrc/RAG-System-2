@@ -461,6 +461,21 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[idx].is_visible_via_descendants(self.to_local_ino(ino), uid)
     }
 
+    fn is_visible_via_descendants_named(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(ino) {
+            return Ok(true);
+        }
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(false),
+        };
+        self.backends[idx].is_visible_via_descendants_named(self.to_local_ino(ino), uid)
+    }
+
     fn refresh_visibility(
         &self,
         from: u64,

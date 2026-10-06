@@ -336,34 +336,15 @@ fn claims_from_row(
     })
 }
 
-/// The first uid Authentik's LDAP provider hands out (its `uid_start_number`,
-/// AUTHENTIK_LDAP_UID_START in the setup). A directory account is this plus
-/// the user's id in Authentik.
-const DEFAULT_DIRECTORY_UID_START: u32 = 10_000;
-/// Below this are the host's own accounts (login.defs `UID_MIN`), whatever
-/// the start is set to.
-const MIN_DIRECTORY_UID_START: u32 = 1_000;
-
-fn directory_uid_start() -> u32 {
-    env_optional_u64("AUTHENTIK_LDAP_UID_START")
-        .and_then(|value| u32::try_from(value).ok())
-        .unwrap_or(DEFAULT_DIRECTORY_UID_START)
-        .max(MIN_DIRECTORY_UID_START)
-}
-
 /// Whether a uid found by a name the IdP or the directory vouched for may
 /// be logged in as (security-review-2026-10-06.md SR-8). The name goes
 /// through NSS, where /etc/passwd comes before sssd: a directory user who
 /// could choose `root` or `www-data` as a name would become that local
 /// account, and uid 0 is an admin unconditionally. Only Authentik's LDAP
 /// range passes, without the overflow ids (`nobody`, `(uid_t)-1`).
-pub(crate) fn directory_uid_allowed(uid: u32) -> bool {
-    directory_uid_allowed_from(uid, directory_uid_start())
-}
-
-fn directory_uid_allowed_from(uid: u32, start: u32) -> bool {
-    uid != 0 && uid >= start && !matches!(uid, 65_534 | 65_535 | 4_294_967_294 | u32::MAX)
-}
+pub(crate) use crate::common::directory_accounts::directory_uid_allowed;
+#[cfg(test)]
+use crate::common::directory_accounts::directory_uid_allowed_from;
 
 /// The host uid an OIDC login with `username` (preferred_username) becomes.
 fn host_uid_for_login(username: &str) -> Result<u32, (StatusCode, String)> {

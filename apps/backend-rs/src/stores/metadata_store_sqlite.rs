@@ -1073,6 +1073,18 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(hit.is_some())
     }
 
+    fn is_visible_via_descendants_named(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
+        let conn = self.reader();
+        let hit: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM inode_visibility WHERE ino = ?1 AND principal = ?2 LIMIT 1",
+                params![ino as i64, uid.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(hit.is_some())
+    }
+
     fn refresh_visibility(&self, from: u64) -> Result<Vec<(u64, u64)>, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;

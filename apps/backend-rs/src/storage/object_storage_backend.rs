@@ -246,6 +246,13 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.is_visible_via_descendants(ino, uid)
     }
+    fn is_visible_via_descendants_named(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.is_visible_via_descendants_named(ino, uid)
+    }
     fn refresh_visibility(
         &self,
         from: u64,
