@@ -305,7 +305,7 @@ pub(super) fn backup_inode_file(
         return Ok(None);
     };
     let source = readable.path();
-    let size = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
+    let size = std::fs::metadata(source).map(|m| m.len()).unwrap_or(0);
     if size > edit_backup_max_file_bytes() {
         return Ok(None);
     }
@@ -314,7 +314,7 @@ pub(super) fn backup_inode_file(
     std::fs::create_dir_all(&uuid_dir)
         .map_err(|e| format!("バックアップディレクトリを作成できません: {e}"))?;
     let backup_path = uuid_dir.join(format!("{}.bak", unix_millis()));
-    std::fs::copy(&source, &backup_path)
+    std::fs::copy(source, &backup_path)
         .map_err(|e| format!("編集前バックアップに失敗したため操作を中断しました: {e}"))?;
     prune_backups(&uuid_dir, edit_backup_keep());
     append_backup_index(

@@ -207,7 +207,7 @@ fn walk_and_grep(
             return;
         };
         let read_path = readable.path();
-        let Ok(bytes) = std::fs::read(&read_path) else {
+        let Ok(bytes) = std::fs::read(read_path) else {
             return;
         };
         stats.files_scanned += 1;
