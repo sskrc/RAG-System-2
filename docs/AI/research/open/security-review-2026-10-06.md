@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 66 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 65 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 31 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 30 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -380,17 +380,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag_index_worker 配下と common/process.rs の Command 生成をすべて見て、env_clear/env_remove が無いこと (backend-rs 全体で env_remove は native_binaries.rs:687 のプローブ 1 か所だけ)、run_blocking が環境に触らないことを確かめた。
 
 元の候補: RAG-11
-
-### SR-39 公開ページ (/pages) が利用者の .js を text/javascript で同じオリジンから返すので、SPA の CSP の script-src 'self' / worker-src 'self' を越える部品になる
-
-- 攻撃者: 一般ユーザー。前提: 公開ページが有効 (既定)。悪用には別の HTML 注入が要る (単独では XSS にならない)
-- 場所: `apps/backend-rs/src/api/pages.rs:27`、`apps/backend-rs/src/api/pages.rs:483`、`apps/backend-rs/src/api/pages.rs:139`、`apps/backend-rs/src/api/files.rs:236`、`apps/backend-rs/src/api/files.rs:249`、`apps/backend-rs/src/common/media_types.rs:214`、`async-setup.sh:3412`、`async-setup.sh:3517`
-
-/pages/<slug> は content_type_for_name (mime_guess で .js/.mjs は JavaScript の型) をそのまま Content-Type にし、guard_user_content_with は nosniff を付けるだけで .js には sandbox CSP も付けない (is_active_content_type は HTML/XML だけ)。served_content_type による text/plain 化 (PA-193) は公開ページだけ意図的に外していて、/pages は Caddy の同じサイトに載るので、自分のファイルへの書き込み権だけで公開できる一般ユーザーの .js が、SPA の CSP の script-src 'self' / worker-src 'self' を通る同じオリジンのスクリプトになる。単独では XSS にならないが、FRONT-5 (メールの添付の blob: 文書は作った側の CSP を受け継ぎ、外部の絶対 URL の <script src> だけ通る) と組めばアプリのオリジンでスクリプトが動く (SHARE-3 をまとめた)。
-
-検証: pages.rs の published_file_builder と 3 か所の呼び出し、guard_user_content_with、served_content_type のコメント、Caddy の CADDY_PROXY_ROUTES の /pages と SPA_CONTENT_SECURITY_POLICY を読んだ。応答に付く CSP は読み込んだ側の文書での実行を止めないので、止める処理は無い。publish_page は check_writable と allow_publishing (既定 true) だけを見る。
-
-元の候補: FRONT-3, SHARE-3
 
 ### SR-41 RAG_DATA_DIR (ホストのデータディレクトリ) の権限をセットアップが絞らず、shift=true のマウントで中身が host root の 0644/0755 になるため、ホストの一般ユーザーが全利用者のファイル・metadata.db・Qdrant のデータを読める (dev では 0777 で入れ替えもできる)
 

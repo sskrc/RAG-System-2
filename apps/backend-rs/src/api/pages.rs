@@ -24,14 +24,43 @@ const PUBLISHED_PAGE_CSP: &str =
 /// working, but without `allow-same-origin` the document gets an opaque origin
 /// and cannot read the viewer's cookies or make credentialed same-origin API
 /// calls on their behalf.
+///
+/// The answer depends on the fetch metadata ([`fetched_as_app_script`]), so
+/// a browser's cache must not hand a copy fetched as a page to a script tag.
 fn published_file_builder(content_type: &str) -> axum::http::response::Builder {
     crate::api::files::guard_user_content_with(
         axum::response::Response::builder()
             .status(StatusCode::OK)
-            .header(axum::http::header::CONTENT_TYPE, content_type),
+            .header(axum::http::header::CONTENT_TYPE, content_type)
+            .header(axum::http::header::VARY, "Sec-Fetch-Site, Sec-Fetch-Dest"),
         content_type,
         PUBLISHED_PAGE_CSP,
     )
+}
+
+/// Whether the browser is fetching a published file to run it as a script
+/// or a worker of an app page: `Sec-Fetch-Site: same-origin` with a script
+/// destination. `/pages` is on the app's origin, so the SPA's CSP
+/// (`script-src 'self'`, `worker-src 'self'`) let a user's published `.js`
+/// run as the app's own script wherever HTML could be injected
+/// (security-review-2026-10-06.md SR-39). A published page's own scripts
+/// still load: its document is sandboxed to an opaque origin, so its
+/// requests arrive as `cross-site`. A browser that sends no fetch metadata
+/// is not refused.
+fn fetched_as_app_script(headers: &HeaderMap) -> bool {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_ascii_lowercase())
+    };
+    header("sec-fetch-site").as_deref() == Some("same-origin")
+        && header("sec-fetch-dest").is_some_and(|dest| {
+            matches!(
+                dest.as_str(),
+                "script" | "worker" | "sharedworker" | "serviceworker" | "audioworklet" | "paintworklet" | "xslt"
+            )
+        })
 }
 
 fn publishing_enabled(state: &Arc<ApiState>) -> bool {
@@ -315,6 +344,9 @@ pub async fn serve_page(
     OriginalUri(orig): OriginalUri,
     Path(path): Path<String>,
 ) -> impl IntoResponse {
+    if fetched_as_app_script(&headers) {
+        return (StatusCode::FORBIDDEN, "Published files are not scripts of this site").into_response();
+    }
     if !publishing_enabled(&state) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -741,9 +773,13 @@ mod tests {
     }
 
     async fn serve(state: &Arc<ApiState>, path: &str) -> axum::response::Response {
+        serve_with(state, path, HeaderMap::new()).await
+    }
+
+    async fn serve_with(state: &Arc<ApiState>, path: &str, headers: HeaderMap) -> axum::response::Response {
         serve_page(
             State(state.clone()),
-            HeaderMap::new(),
+            headers,
             OriginalUri(format!("/pages/{path}").parse().unwrap()),
             Path(path.to_string()),
         )
@@ -821,6 +857,34 @@ mod tests {
         let text = body_text(response).await;
         assert!(text.contains("\"slug\":\"a\""));
         assert!(!text.contains("\"slug\":\"b\""));
+    }
+
+    /// security-review-2026-10-06.md SR-39: an app page cannot load a
+    /// published file as its script or worker; the page's own (sandboxed,
+    /// so cross-site) loads, navigations and browsers without fetch metadata
+    /// are served.
+    #[tokio::test]
+    async fn an_app_page_cannot_load_a_published_file_as_a_script() {
+        let state = test_state();
+        seed(&state);
+        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+        let fetch = |site: &str, dest: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("Sec-Fetch-Site", site.parse().unwrap());
+            headers.insert("Sec-Fetch-Dest", dest.parse().unwrap());
+            headers
+        };
+        for dest in ["script", "worker", "sharedworker", "serviceworker", "audioworklet", "paintworklet", "xslt"] {
+            let response = serve_with(&state, "t/", fetch("same-origin", dest)).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{dest}");
+        }
+        for (site, dest) in [("cross-site", "script"), ("same-origin", "document"), ("same-origin", "iframe"), ("none", "document")] {
+            let response = serve_with(&state, "t/", fetch(site, dest)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{site} {dest}");
+        }
+        let served = serve(&state, "t/").await;
+        assert_eq!(served.status(), StatusCode::OK);
+        assert_eq!(served.headers()["Vary"], "Sec-Fetch-Site, Sec-Fetch-Dest");
     }
 
     #[test]
