@@ -280,6 +280,21 @@ cmd_upload() {
 
 # ----------------------------------------------------------------- fetch ----
 
+# トークンは 0600 の一時ファイルに書いたヘッダとして curl に渡す (-H @file)。
+# -H の引数に直に書くと、取得の間 (資産は数 GB で長い) 同じホストのほかの
+# 利用者から /proc/<pid>/cmdline で読める。curl が引数から消すのは -u などの
+# 値だけで、-H は消さない (security-review-2026-10-06.md SR-81)。
+# printf は bash の組み込みなので、書き込みでもコマンドラインには載らない。
+AUTH_HEADER_FILE=""
+ensure_auth_header_file() {
+  local token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  [[ -n "$token" && -z "$AUTH_HEADER_FILE" ]] || return 0
+  # mktemp は 0600 で作る
+  AUTH_HEADER_FILE="$(mktemp "${TMPDIR:-/tmp}/github-auth-header.XXXXXX")"
+  trap 'rm -f "$AUTH_HEADER_FILE"' EXIT
+  printf 'Authorization: Bearer %s\n' "$token" >"$AUTH_HEADER_FILE"
+}
+
 download_asset() {
   # $1: アセット名  $2: 保存先
   local name="$1" out="$2" repo tag
@@ -294,9 +309,9 @@ download_asset() {
 
   # gh が無い場合は API 経由。private リポジトリでは browser_download_url は
   # 使えないため、アセット ID を引いて octet-stream で取得する
-  local token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  ensure_auth_header_file
   local -a auth=()
-  [[ -n "$token" ]] && auth=(-H "Authorization: Bearer $token")
+  [[ -n "$AUTH_HEADER_FILE" ]] && auth=(-H "@$AUTH_HEADER_FILE")
   log "ダウンロード中 (curl): $name"
   local asset_id
   asset_id="$(curl -fsSL "${auth[@]}" \

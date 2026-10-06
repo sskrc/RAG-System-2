@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 52 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 51 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 24 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 28 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 27 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -639,17 +639,6 @@ install_ollama は ollama.com/install.sh を、install_rust は sh.rustup.rs を
 検証: 各取得箇所を読んだ。候補の「TLS の外の経路 (鍵サーバー)」は当たらない (鍵サーバーも https で取る) が、指紋を照合しない点は事実。native-stack・web-assets・realesrgan・Caddy の鍵は sha256 か指紋で照合している。
 
 元の候補: INFRA-6
-
-### SR-81 native-stack / web-assets の取得で、gh が無いとき GITHUB_TOKEN を curl の -H 'Authorization: Bearer …' としてコマンドラインに載せるため、ダウンロードの間 (9.6GB 級で長い) ホストの他のユーザーから ps / /proc/<pid>/cmdline で読める
-
-- 攻撃者: サーバーのローカル利用者。前提: gh が使えず GITHUB_TOKEN/GH_TOKEN を設定した取得 (private リポジトリ)。ホストに他のログインユーザーがいること (hidepid の無い /proc)。
-- 場所: `scripts/native-stack-dist.sh:299`、`scripts/native-stack-dist.sh:306`、`scripts/web-assets-dist.sh:185`、`scripts/web-assets-dist.sh:192`
-
-native-stack-dist.sh と web-assets-dist.sh の download_asset は、gh が無いか未ログインのとき GITHUB_TOKEN/GH_TOKEN を curl の -H 'Authorization: Bearer ...' としてコマンドラインに渡す (curl_fetch も引数をそのまま渡す) ので、取得の間 (資産は数 GB) 同じホストの他の利用者から /proc/<pid>/cmdline で読める。curl が自分で消すのは -u などの値だけで -H は消さない。
-
-検証: 両スクリプトの download_asset と curl_fetch を読んだ。ホストの /proc に hidepid があるかは環境次第で静的には確かめられない。
-
-元の候補: INFRA-7
 
 ### SR-82 コンテナの /opt/rag-system (root がビルド・実行するコードと docker-compose.yml の置き場) が、root が tar を展開する既定の --same-owner でホストの uid 1000 のまま作られ、コンテナの uid 1000 (ubuntu) が書ける
 
