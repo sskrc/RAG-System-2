@@ -19,6 +19,18 @@ use crate::workers::task_queue::Task;
 pub const DEFAULT_MAX_ATTEMPTS: i64 = 5;
 /// Failed tasks are pruned after this many seconds (7 days).
 const FAILED_TASK_TTL_SECONDS: i64 = 7 * 24 * 3600;
+/// What a task that used up its attempts without its worker ever reporting
+/// back is parked with. A worker that dies on an input (a decompression bomb,
+/// a parser crash) never calls `fail()`, and its restart used to hand the same
+/// task back for the next incarnation to die on, forever, with every other
+/// file's indexing stuck behind it (security-review-2026-10-06.md SR-35).
+const EXHAUSTED_ERROR: &str = "the worker stopped while running it repeatedly";
+
+/// The claim's read of one queue: the oldest due pending rows, in the order
+/// `idx_task_queue_claim_order` keeps them.
+const CLAIM_QUERY: &str = "SELECT id, payload, attempts, parent_id IS NOT NULL FROM task_queue
+     WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
+     ORDER BY created_at, id LIMIT ?3";
 
 /// What `enqueue_with_outcome` did with the id it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,35 +346,51 @@ impl TaskQueueStore {
     ) -> Result<Vec<Task>, rusqlite::Error> {
         let mut claimed = Vec::new();
         for queue in queues {
-            let rows: Vec<(String, String)> = {
-                let mut statement = tx.prepare_cached(
-                    "SELECT id, payload FROM task_queue
-                     WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
-                     ORDER BY created_at, id LIMIT ?3",
-                )?;
-                let mapped = statement.query_map(params![queue, now, limit as i64], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-                mapped.collect::<Result<Vec<_>, _>>()?
-            };
-            for (id, payload) in rows {
-                tx.execute(
-                    "UPDATE task_queue SET status = 'running', claimed_by = ?2,
-                            attempts = attempts + 1, lease_expires_at = ?3, updated_at = ?4,
-                            claimed_at = ?4
-                     WHERE id = ?1",
-                    params![id, worker, now + lease_seconds as i64, now],
-                )?;
-                match serde_json::from_str::<Task>(&payload) {
-                    Ok(task) => claimed.push(task),
-                    Err(error) => {
-                        tx.execute(
-                            "UPDATE task_queue SET status = 'failed', last_error = ?2,
-                                    updated_at = ?3
-                             WHERE id = ?1",
-                            params![id, format!("unparsable payload: {error}"), now],
-                        )?;
+            // A row that is out of attempts is parked instead of claimed, and
+            // the read goes again for the places it left in the batch.
+            loop {
+                let wanted = limit.saturating_sub(claimed.len());
+                if wanted == 0 {
+                    break;
+                }
+                let rows: Vec<(String, String, i64, bool)> = {
+                    let mut statement = tx.prepare_cached(CLAIM_QUERY)?;
+                    let mapped = statement.query_map(params![queue, now, wanted as i64], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?;
+                    mapped.collect::<Result<Vec<_>, _>>()?
+                };
+                if rows.is_empty() {
+                    break;
+                }
+                let mut parked_any = false;
+                for (id, payload, attempts, is_child) in rows {
+                    if attempts >= DEFAULT_MAX_ATTEMPTS {
+                        Self::park_exhausted_in_tx(tx, &id, is_child, now)?;
+                        parked_any = true;
+                        continue;
                     }
+                    tx.execute(
+                        "UPDATE task_queue SET status = 'running', claimed_by = ?2,
+                                attempts = attempts + 1, lease_expires_at = ?3, updated_at = ?4,
+                                claimed_at = ?4
+                         WHERE id = ?1",
+                        params![id, worker, now + lease_seconds as i64, now],
+                    )?;
+                    match serde_json::from_str::<Task>(&payload) {
+                        Ok(task) => claimed.push(task),
+                        Err(error) => {
+                            tx.execute(
+                                "UPDATE task_queue SET status = 'failed', last_error = ?2,
+                                        updated_at = ?3
+                                 WHERE id = ?1",
+                                params![id, format!("unparsable payload: {error}"), now],
+                            )?;
+                        }
+                    }
+                }
+                if !parked_any {
+                    break;
                 }
             }
             if !claimed.is_empty() {
@@ -370,6 +398,31 @@ impl TaskQueueStore {
             }
         }
         Ok(claimed)
+    }
+
+    /// Park a task that has used up its attempts. A child reports the error
+    /// as its result, so its parent finalizes instead of waiting forever
+    /// (PA-85); any other task becomes `failed` and drops its children's
+    /// results (PA-97). Used where a task is found out of attempts without
+    /// its worker having said why: a claim, and a worker's restart.
+    fn park_exhausted_in_tx(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        is_child: bool,
+        now: i64,
+    ) -> Result<(), rusqlite::Error> {
+        if is_child {
+            let result = serde_json::json!({"error": EXHAUSTED_ERROR}).to_string();
+            return Self::complete_child_in_tx(tx, id, &result, now);
+        }
+        tx.execute(
+            "UPDATE task_queue SET status = 'failed', claimed_by = NULL, lease_expires_at = NULL,
+                    last_error = ?2, updated_at = ?3
+             WHERE id = ?1",
+            params![id, EXHAUSTED_ERROR, now],
+        )?;
+        tx.execute("DELETE FROM task_results WHERE parent_id = ?1", params![id])?;
+        Ok(())
     }
 
     /// Type, serialized task and status of one queued task, without claiming
@@ -1034,17 +1087,43 @@ impl TaskQueueStore {
     /// Startup recovery for a restarted worker: return its still-"running"
     /// tasks to the queue and drop any slots/markers it held, instead of
     /// waiting for the leases to expire.
-    pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
+    ///
+    /// A task that has already been claimed `DEFAULT_MAX_ATTEMPTS` times is
+    /// parked instead: the worker died with it in hand that many times, and
+    /// handing it back is how one crashing input stopped the queue for
+    /// good (security-review-2026-10-06.md SR-35). Returns the ids of the
+    /// top-level tasks parked as `failed`, so the caller can record them
+    /// against their files the way a failed ack does.
+    pub fn reset_worker(&self, worker: &str) -> Result<Vec<String>, rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.writer();
-        conn.execute(
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let exhausted: Vec<(String, bool)> = {
+            let mut statement = tx.prepare(
+                "SELECT id, parent_id IS NOT NULL FROM task_queue
+                 WHERE claimed_by = ?1 AND status = 'running' AND attempts >= ?2",
+            )?;
+            let rows = statement.query_map(params![worker, DEFAULT_MAX_ATTEMPTS], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut parked = Vec::new();
+        for (id, is_child) in exhausted {
+            Self::park_exhausted_in_tx(&tx, &id, is_child, now)?;
+            if !is_child {
+                parked.push(id);
+            }
+        }
+        tx.execute(
             "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
                     lease_expires_at = NULL, updated_at = ?2
              WHERE claimed_by = ?1 AND status = 'running'",
             params![worker, now],
         )?;
-        conn.execute("DELETE FROM queue_slots WHERE holder = ?1", params![worker])?;
-        Ok(())
+        tx.execute("DELETE FROM queue_slots WHERE holder = ?1", params![worker])?;
+        tx.commit()?;
+        Ok(parked)
     }
 
     fn prune_failed(&self) -> Result<(), rusqlite::Error> {
@@ -1103,11 +1182,7 @@ mod tests {
         let store = TaskQueueStore::new_in_memory().unwrap();
         let conn = store.reader();
         let mut statement = conn
-            .prepare(
-                "EXPLAIN QUERY PLAN SELECT id, payload FROM task_queue
-                 WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2
-                 ORDER BY created_at, id LIMIT ?3",
-            )
+            .prepare(&format!("EXPLAIN QUERY PLAN {CLAIM_QUERY}"))
             .unwrap();
         let plan: Vec<String> = statement
             .query_map(params!["tasks:x", 0i64, 1i64], |row| row.get::<_, String>(3))
@@ -1317,6 +1392,73 @@ mod tests {
             .unwrap()
             .is_none());
         let (_, _, status) = store.peek("a").unwrap().unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    /// SR-35: a child its worker keeps dying on reports the error to its
+    /// parent on the restart after its last attempt, so the parent goes on
+    /// to its phase 2 instead of waiting, and the child is not handed out
+    /// again.
+    #[test]
+    fn a_child_its_worker_keeps_dying_on_reports_to_its_parent() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        store
+            .enqueue("tasks:rag_index", &make_task("parent", "rag_index"))
+            .unwrap();
+        let index = vec!["tasks:rag_index".to_string()];
+        let parent = store.claim(&index, "w", 60).unwrap().unwrap();
+        store
+            .spawn_children(
+                &parent.id,
+                &[("tasks:ollama".to_string(), make_task("parent:caption", "ollama"))],
+            )
+            .unwrap();
+        let ollama = vec!["tasks:ollama".to_string()];
+        for attempt in 1..=DEFAULT_MAX_ATTEMPTS {
+            let child = store.claim(&ollama, "w", 60).unwrap();
+            assert_eq!(child.unwrap().id, "parent:caption", "attempt {attempt}");
+            let parked = store.reset_worker("w").unwrap();
+            // Only top-level tasks are named: a child's failure is its
+            // parent's to report.
+            assert!(parked.is_empty());
+        }
+        assert!(store.claim(&ollama, "w", 60).unwrap().is_none());
+        let results = store.child_results("parent").unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1.contains(EXHAUSTED_ERROR), "{results:?}");
+        let (_, _, status) = store.peek("parent").unwrap().unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    /// SR-35: a row already out of attempts when it is found pending (an
+    /// older worker-reset put it back) is parked by the claim, and the claim
+    /// hands out the next one in its place.
+    #[test]
+    fn a_claim_parks_a_row_out_of_attempts_and_takes_the_next() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        for id in ["a-spent", "b-fresh", "c-fresh"] {
+            store
+                .enqueue("tasks:rag_index", &make_task(id, "rag_index"))
+                .unwrap();
+        }
+        store
+            .writer()
+            .execute(
+                "UPDATE task_queue SET attempts = ?1 WHERE id = 'a-spent'",
+                params![DEFAULT_MAX_ATTEMPTS],
+            )
+            .unwrap();
+        let batch = store.claim_many("tasks:rag_index", "w", 60, 2).unwrap();
+        assert_eq!(
+            batch.iter().map(|task| task.id.as_str()).collect::<Vec<_>>(),
+            vec!["b-fresh", "c-fresh"]
+        );
+        let (_, _, status) = store.peek("a-spent").unwrap().unwrap();
+        assert_eq!(status, "failed");
+        // A restart with attempts left gives everything back, and parks
+        // nothing.
+        assert!(store.reset_worker("w").unwrap().is_empty());
+        let (_, _, status) = store.peek("b-fresh").unwrap().unwrap();
         assert_eq!(status, "pending");
     }
 

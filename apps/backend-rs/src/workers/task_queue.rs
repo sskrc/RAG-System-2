@@ -248,8 +248,12 @@ impl TaskQueue {
         outcome
     }
 
-    pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
-        self.store.reset_worker(worker)
+    /// Returns the ids of the tasks parked as `failed` for being out of
+    /// attempts (see `TaskQueueStore::reset_worker`).
+    pub fn reset_worker(&self, worker: &str) -> Result<Vec<String>, rusqlite::Error> {
+        let outcome = self.store.reset_worker(worker);
+        self.signal_work();
+        outcome
     }
 
     pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {

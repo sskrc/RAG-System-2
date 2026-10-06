@@ -374,10 +374,28 @@ pub async fn reset_worker(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
-    match state.task_queue.reset_worker(&request.worker_id) {
+    match recover_worker(&state, &request.worker_id) {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+/// Give a restarted worker's tasks back, and record the ones it kept dying on
+/// (parked by the store for being out of attempts) against their files like a
+/// failed ack, so the reconcile pass does not revive them every cycle for the
+/// worker to die on again (security-review-2026-10-06.md SR-35).
+fn recover_worker(state: &super::ApiState, worker_id: &str) -> Result<(), rusqlite::Error> {
+    for task_id in state.task_queue.reset_worker(worker_id)? {
+        if let Some((RagTaskKind::Index, uuid)) = rag_task_target(state, &task_id) {
+            record_rag_index_state(state, &uuid, "failed", None);
+        }
+        tracing::warn!(
+            task_id,
+            worker = worker_id,
+            "a task was parked: its worker stopped while running it on every attempt"
+        );
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -744,6 +762,56 @@ mod tests {
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
         record_index_ack(&state, "blob-c", None, Some((1, 1)));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
+    }
+
+    /// SR-35: a file the index worker dies on is claimed at most
+    /// `DEFAULT_MAX_ATTEMPTS` times. The restart after the last one parks it,
+    /// records it as failed (so the reconcile pass leaves it until it is
+    /// written again) and the next file is claimed.
+    #[tokio::test]
+    async fn a_file_the_worker_keeps_dying_on_is_parked_and_recorded() {
+        use crate::stores::task_queue_store::DEFAULT_MAX_ATTEMPTS;
+        let state = crate::api::test_support::test_state();
+        for (ino, uuid) in [(10, "bomb"), (11, "next")] {
+            let mut inode = crate::api::test_support::make_inode(
+                ino,
+                crate::common::metadata::ROOT_INODE,
+                uuid,
+                crate::common::inode::FileKind::File,
+                1000,
+            );
+            inode.file_uuid = Some(uuid.to_string());
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state
+                .metadata
+                .link_child(crate::common::metadata::ROOT_INODE, uuid, ino)
+                .unwrap();
+        }
+        let task = |uuid: &str| crate::workers::task_queue::Task {
+            id: crate::workers::task_queue::rag_index_task_id(uuid),
+            task_type: "rag_index".to_string(),
+            payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),
+        };
+        state.task_queue.enqueue(&task("bomb")).await.unwrap();
+        state.task_queue.enqueue(&task("next")).await.unwrap();
+        let queues = vec!["tasks:rag_index".to_string()];
+        for _ in 0..DEFAULT_MAX_ATTEMPTS {
+            let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
+            assert_eq!(claimed.unwrap().id, "rag_index:bomb");
+            // The worker dies; systemd starts it again.
+            recover_worker(&state, "rag-index-worker").unwrap();
+        }
+        let (_, _, status) = state.task_queue.peek("rag_index:bomb").unwrap().unwrap();
+        assert_eq!(status, "failed");
+        let recorded = state.metadata.get_rag_index_state("bomb").unwrap();
+        assert_eq!(recorded.map(|row| row.status).as_deref(), Some("failed"));
+        let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
+        assert_eq!(claimed.unwrap().id, "rag_index:next");
+        // A restart with an attempt left gives the task back, unrecorded.
+        recover_worker(&state, "rag-index-worker").unwrap();
+        let (_, _, status) = state.task_queue.peek("rag_index:next").unwrap().unwrap();
+        assert_eq!(status, "pending");
+        assert!(state.metadata.get_rag_index_state("next").unwrap().is_none());
     }
 
     /// The wait is what turns 2 s polling into one held request
