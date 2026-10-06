@@ -563,17 +563,6 @@ pub trait MetadataStore: Send + Sync {
         &self,
         entry: crate::common::audit::AuditEntry,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// Write several audit rows at once (a single transaction where the
-    /// store supports it). The FUSE audit thread batches through this.
-    fn log_audit_batch(
-        &self,
-        entries: Vec<crate::common::audit::AuditEntry>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for entry in entries {
-            self.log_audit(entry)?;
-        }
-        Ok(())
-    }
     fn get_audit_logs(
         &self,
         limit: usize,

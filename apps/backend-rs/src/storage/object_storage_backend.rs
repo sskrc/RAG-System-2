@@ -137,12 +137,6 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.log_audit(entry)
     }
-    fn log_audit_batch(
-        &self,
-        entries: Vec<crate::common::audit::AuditEntry>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.log_audit_batch(entries)
-    }
     fn get_audit_logs(
         &self,
         limit: usize,

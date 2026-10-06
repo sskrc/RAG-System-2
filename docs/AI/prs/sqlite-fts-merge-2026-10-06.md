@@ -1,6 +1,6 @@
 # 写真検索の全文インデックスの併合を、書き込みの外の上限付きの手順にする (2026-10-06)
 
-調査: [remaining.md](../research/open/remaining.md) の 4。方針: [sqlite-writer-holds-2026-10-06.md](../plan/open/sqlite-writer-holds-2026-10-06.md) の 1。
+調査: [remaining.md](../research/open/remaining.md) の 4。方針: [sqlite-writer-holds-2026-10-06.md](../plan/done/sqlite-writer-holds-2026-10-06.md) の 1。
 
 ## 何をしたか
 

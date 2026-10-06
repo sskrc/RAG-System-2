@@ -325,6 +325,11 @@ impl VirtualFS {
     }
 
     pub fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
+        // Unlinked, its blob about to go (`queue_removal`).
+        if self.is_being_removed(ino) {
+            reply.error(libc::ENOENT);
+            return;
+        }
         let inode_arc = match self.metadata.get_inode(ino) {
             Ok(Some(i)) => i,
             _ => {

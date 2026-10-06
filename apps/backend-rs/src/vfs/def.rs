@@ -1,10 +1,7 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -25,12 +22,10 @@ pub const WRITE_METADATA_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the sizes of open handles that stopped writing are written.
 const IDLE_SIZE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Bounded queue between the FUSE dispatch thread and the audit writer
-/// thread. When it is full the entry is dropped (and counted) rather than
-/// stalling the mount: the audit trail is best-effort under overload.
-const AUDIT_QUEUE_CAPACITY: usize = 65_536;
-/// Rows written per transaction by the audit thread.
-const AUDIT_BATCH_MAX: usize = 512;
+/// Bounded queue between the FUSE dispatch thread and the removal thread.
+/// Unlike the audit queue nothing is dropped when it is full: the caller
+/// removes the inode itself (see `queue_removal`).
+const REMOVAL_QUEUE_CAPACITY: usize = 4_096;
 
 pub struct DirEntrySnapshot {
     pub name: String,
@@ -82,6 +77,13 @@ impl OpenedFile {
     }
 }
 
+/// What the FUSE dispatch thread sends to the removal thread.
+enum RemovalRequest {
+    Inode(u64),
+    #[cfg(test)]
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+
 pub struct OpenedDir {
     pub ino: u64,
     pub entries: Vec<DirEntrySnapshot>,
@@ -99,17 +101,23 @@ pub struct VirtualFS {
     /// Inodes whose last name is gone while a handle still holds them: kept
     /// until that handle's `release` (see `remove_unnamed_inode`).
     pub orphans: Mutex<std::collections::HashSet<u64>>,
+    /// Nameless inodes no handle holds, waiting for the removal thread.
+    /// `open` refuses them as if they were already gone.
+    removing: Arc<Mutex<std::collections::HashSet<u64>>>,
+    /// The blob and the row of a nameless inode are removed on a dedicated
+    /// thread: deleting a blob also unlinks its thumbnails and previews in
+    /// the directories the thumbnailer is writing into, and during an
+    /// ingest that held a FUSE unlink for 0.2–0.5 s (remaining.md 4). The
+    /// nameless row is the durable record: if the process stops before the
+    /// thread gets to it, the next start removes it (`remove_nameless_inodes`).
+    removal_tx: std::sync::mpsc::SyncSender<RemovalRequest>,
     pub next_fh: u64,
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
     pub admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    /// Audit rows go through this queue to a dedicated thread so a FUSE
-    /// callback never performs a synchronous `INSERT` (see `log_action`).
-    audit_tx: std::sync::mpsc::SyncSender<AuditEntry>,
     /// Shared with the config API so a change applies without a remount.
     audit_level: Arc<AuditLevelHandle>,
-    audit_dropped: AtomicU64,
 }
 
 impl VirtualFS {
@@ -120,12 +128,18 @@ impl VirtualFS {
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
-        let (audit_tx, audit_rx) = std::sync::mpsc::sync_channel::<AuditEntry>(AUDIT_QUEUE_CAPACITY);
-        let audit_metadata = metadata.clone();
-        std::thread::Builder::new()
-            .name("fuse-audit".into())
-            .spawn(move || Self::run_audit_writer(audit_metadata, audit_rx))
-            .expect("failed to spawn the FUSE audit thread");
+        let (removal_tx, removal_rx) =
+            std::sync::mpsc::sync_channel::<RemovalRequest>(REMOVAL_QUEUE_CAPACITY);
+        let removing = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        {
+            let metadata = metadata.clone();
+            let removing = removing.clone();
+            std::thread::Builder::new()
+                .name("fuse-removals".into())
+                // Ends with the filesystem (the last sender).
+                .spawn(move || Self::run_removals(metadata, removing, removal_rx))
+                .expect("failed to spawn the FUSE removal thread");
+        }
 
         let open_files = Arc::new(Mutex::new(HashMap::new()));
         let size_writes = Arc::new(Mutex::new(()));
@@ -154,35 +168,43 @@ impl VirtualFS {
             size_writes,
             open_dirs: Mutex::new(HashMap::new()),
             orphans: Mutex::new(std::collections::HashSet::new()),
+            removing,
+            removal_tx,
             next_fh: 1,
             admin_uids,
             event_tx,
-            audit_tx,
             audit_level,
-            audit_dropped: AtomicU64::new(0),
         }
     }
 
-    /// Drain the audit queue into `audit_logs` in batches. Blocks on the first
-    /// entry, then takes whatever else is already queued (up to
-    /// `AUDIT_BATCH_MAX`) so a burst of lookups becomes one transaction.
-    fn run_audit_writer(
+    /// Remove the queued nameless inodes one by one, in the order they lost
+    /// their last name.
+    fn run_removals(
         metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
-        rx: std::sync::mpsc::Receiver<AuditEntry>,
+        removing: Arc<Mutex<std::collections::HashSet<u64>>>,
+        rx: std::sync::mpsc::Receiver<RemovalRequest>,
     ) {
-        while let Ok(first) = rx.recv() {
-            let mut batch = Vec::with_capacity(64);
-            batch.push(first);
-            while batch.len() < AUDIT_BATCH_MAX {
-                match rx.try_recv() {
-                    Ok(entry) => batch.push(entry),
-                    Err(_) => break,
+        while let Ok(request) = rx.recv() {
+            match request {
+                RemovalRequest::Inode(ino) => {
+                    Self::remove_inode_now(&metadata, ino);
+                    removing.lock().remove(&ino);
+                }
+                #[cfg(test)]
+                RemovalRequest::Flush(done) => {
+                    let _ = done.send(());
                 }
             }
-            if let Err(e) = metadata.log_audit_batch(batch) {
-                tracing::warn!("audit log batch write failed: {}", e);
-            }
         }
+    }
+
+    fn remove_inode_now(
+        metadata: &crate::storage::routing_metadata_store::RoutingMetadataStore,
+        ino: u64,
+    ) {
+        // Data first: remove_inode_data needs the row to find the blob.
+        let _ = metadata.remove_inode_data(ino);
+        let _ = metadata.remove_inode(ino);
     }
 
     pub fn save_metadata(&self) {
@@ -228,15 +250,9 @@ impl VirtualFS {
             status,
             detail: None,
         };
-        if self.audit_tx.try_send(entry).is_err() {
-            let dropped = self.audit_dropped.fetch_add(1, Ordering::Relaxed) + 1;
-            if dropped == 1 || dropped.is_multiple_of(10_000) {
-                tracing::warn!(
-                    "audit queue full; {} FUSE audit entries dropped so far",
-                    dropped
-                );
-            }
-        }
+        // Queued for the store's audit thread: a FUSE callback never
+        // performs a synchronous `INSERT`.
+        let _ = self.metadata.log_audit(entry);
     }
 
     /// Broadcast `AclUpdated` for every directory whose descendant-visibility
@@ -343,9 +359,7 @@ impl VirtualFS {
             self.orphans.lock().insert(ino);
             return;
         }
-        // Data first: remove_inode_data needs the row to find the blob.
-        let _ = self.metadata.remove_inode_data(ino);
-        let _ = self.metadata.remove_inode(ino);
+        self.queue_removal(ino);
     }
 
     /// After a handle on `ino` closed: whether `ino` is an orphan, removing it
@@ -356,10 +370,38 @@ impl VirtualFS {
         }
         if !self.has_open_handle(ino) {
             self.orphans.lock().remove(&ino);
-            let _ = self.metadata.remove_inode_data(ino);
-            let _ = self.metadata.remove_inode(ino);
+            self.queue_removal(ino);
         }
         true
+    }
+
+    /// Hand a nameless inode no handle holds to the removal thread. FUSE
+    /// requests are handled one at a time on this thread, so marking it
+    /// before replying keeps a later `open` from reaching it (an `open` can
+    /// still arrive for a path the caller resolved before the unlink). With
+    /// the queue full the caller removes it itself, waiting instead of
+    /// letting the queue grow.
+    fn queue_removal(&self, ino: u64) {
+        self.removing.lock().insert(ino);
+        if self.removal_tx.try_send(RemovalRequest::Inode(ino)).is_err() {
+            Self::remove_inode_now(&self.metadata, ino);
+            self.removing.lock().remove(&ino);
+        }
+    }
+
+    /// Whether `ino` lost its last name and is waiting to be removed.
+    pub fn is_being_removed(&self, ino: u64) -> bool {
+        self.removing.lock().contains(&ino)
+    }
+
+    /// Wait until every removal queued so far is done.
+    #[cfg(test)]
+    pub(crate) fn flush_removals(&self) {
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        self.removal_tx
+            .send(RemovalRequest::Flush(done_tx))
+            .expect("the removal thread lives as long as the filesystem");
+        done_rx.recv().expect("the removal thread answers a flush");
     }
 
     /// Whether some handle on `ino` is open for writing (its `release` will
@@ -872,7 +914,7 @@ mod tests {
     }
 
     /// PA-69: a file unlinked while open stays (nameless) until its last
-    /// handle closes; one nobody holds goes at once.
+    /// handle closes; one nobody holds goes at once (on the removal thread).
     #[test]
     fn an_open_file_outlives_its_last_name_until_it_is_closed() {
         let (vfs, _root) = create_test_vfs();
@@ -905,13 +947,18 @@ mod tests {
             vfs.metadata.unlink_child(ROOT_INODE, name).unwrap();
             vfs.remove_unnamed_inode(ino);
         }
+        assert!(!vfs.is_being_removed(10), "an orphan is not queued");
+        vfs.flush_removals();
         assert!(vfs.metadata.get_inode(10).unwrap().is_some(), "held open");
         assert!(vfs.metadata.get_inode(11).unwrap().is_none(), "nobody held it");
+        assert!(!vfs.is_being_removed(11), "done");
 
         assert!(vfs.settle_orphan(10), "still an orphan while open");
+        vfs.flush_removals();
         assert!(vfs.metadata.get_inode(10).unwrap().is_some());
         vfs.open_files.lock().remove(&1);
         assert!(vfs.settle_orphan(10));
+        vfs.flush_removals();
         assert!(vfs.metadata.get_inode(10).unwrap().is_none(), "gone with the last handle");
         assert!(!vfs.settle_orphan(10));
     }

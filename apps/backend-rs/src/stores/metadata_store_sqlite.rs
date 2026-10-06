@@ -15,7 +15,7 @@ use crate::common::metadata::{DirEntry, MetadataStore, ROOT_INODE};
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,8 +24,18 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// Audit rows older than this are deleted. Override with
 /// `RAG_AUDIT_LOG_RETENTION_DAYS` (0 or negative keeps everything).
 const DEFAULT_AUDIT_LOG_RETENTION_DAYS: i64 = 365;
-/// How often `log_audit` re-runs the retention sweep.
+/// How often the audit thread re-runs the retention sweep.
 const AUDIT_PRUNE_INTERVAL_SECS: i64 = 3600;
+/// Bounded queue in front of the audit thread. When it is full the entry is
+/// dropped (and counted) rather than stalling the caller: the audit trail is
+/// best-effort under overload.
+const AUDIT_QUEUE_CAPACITY: usize = 65_536;
+/// Rows written per transaction by the audit thread.
+const AUDIT_BATCH_MAX: usize = 512;
+/// How long the audit thread gathers after the first row of a batch. FUSE
+/// operations arrive one at a time, and draining only what was already
+/// queued wrote nearly every row in its own transaction.
+const AUDIT_LINGER: std::time::Duration = std::time::Duration::from_millis(100);
 /// Rows per `IN (...)` chunk when loading inodes in bulk.
 const BULK_CHUNK: usize = 500;
 
@@ -78,7 +88,141 @@ pub struct SqliteMetadataStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
-    last_audit_prune: AtomicI64,
+    audit: AuditWriter,
+}
+
+enum AuditMessage {
+    Entry(crate::common::audit::AuditEntry),
+    #[cfg(test)]
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+
+/// Every audit row (FUSE, the API, the workers' `POST /internal/logs`) is
+/// queued here and written in batches on the `audit-log` thread, so no
+/// caller commits a single row on the shared writer. The RAG index worker's
+/// events alone were about 24,000 one-row commits in ten minutes of an
+/// ingest (remaining.md 4).
+struct AuditWriter {
+    tx: Option<std::sync::mpsc::SyncSender<AuditMessage>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    dropped: AtomicU64,
+}
+
+impl AuditWriter {
+    fn spawn(db: Arc<Database>) -> Self {
+        let (tx, rx) = std::sync::mpsc::sync_channel(AUDIT_QUEUE_CAPACITY);
+        let thread = std::thread::Builder::new()
+            .name("audit-log".into())
+            .spawn(move || run_audit_writer(&db, rx))
+            .expect("failed to spawn the audit log thread");
+        Self {
+            tx: Some(tx),
+            thread: Some(thread),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    fn push(&self, entry: crate::common::audit::AuditEntry) {
+        let Some(tx) = &self.tx else {
+            return;
+        };
+        if tx.try_send(AuditMessage::Entry(entry)).is_err() {
+            let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped.is_multiple_of(10_000) {
+                tracing::warn!("audit queue full; {} audit entries dropped so far", dropped);
+            }
+        }
+    }
+}
+
+impl Drop for AuditWriter {
+    /// Write what is queued, then let the database go.
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Block on the first message, then gather for `AUDIT_LINGER` (up to
+/// `AUDIT_BATCH_MAX` rows) so the rows of that stretch share a transaction.
+fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) {
+    // `SqliteMetadataStore::new` swept just before spawning this thread.
+    let mut last_prune = now_secs();
+    while let Ok(first) = rx.recv() {
+        let deadline = std::time::Instant::now() + AUDIT_LINGER;
+        let mut batch = Vec::with_capacity(64);
+        #[cfg(test)]
+        let mut flushes = Vec::new();
+        let mut next = Some(first);
+        while let Some(message) = next {
+            match message {
+                AuditMessage::Entry(entry) => batch.push(entry),
+                #[cfg(test)]
+                AuditMessage::Flush(done) => {
+                    flushes.push(done);
+                    break;
+                }
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            next = if batch.len() < AUDIT_BATCH_MAX && !left.is_zero() {
+                // A closed queue ends the gathering; the outer `recv` then
+                // ends the thread once this batch is written.
+                rx.recv_timeout(left).ok()
+            } else {
+                None
+            };
+        }
+        if !batch.is_empty() {
+            if let Err(e) = write_audit_batch(db, &mut last_prune, batch) {
+                tracing::warn!("audit log batch write failed: {}", e);
+            }
+        }
+        #[cfg(test)]
+        for done in flushes {
+            let _ = done.send(());
+        }
+    }
+}
+
+fn write_audit_batch(
+    db: &Database,
+    last_prune: &mut i64,
+    entries: Vec<crate::common::audit::AuditEntry>,
+) -> rusqlite::Result<()> {
+    let mut conn = db.writer();
+    let tx = crate::stores::db::begin_write(&mut conn)?;
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for entry in entries {
+            let ts = entry
+                .timestamp
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            stmt.execute(params![
+                ts,
+                entry.uid,
+                entry.gid,
+                entry.action,
+                entry.path,
+                entry.status,
+                entry.detail,
+            ])?;
+        }
+    }
+    // Retention sweep, at most once per interval, inside the same
+    // transaction on the writer we hold.
+    let now = now_secs();
+    if now - *last_prune >= AUDIT_PRUNE_INTERVAL_SECS {
+        *last_prune = now;
+        prune_audit_logs(&tx)?;
+    }
+    tx.commit()
 }
 
 impl SqliteMetadataStore {
@@ -95,14 +239,23 @@ impl SqliteMetadataStore {
         self.db.writer()
     }
 
+    /// Wait until every audit row queued so far is written.
+    #[cfg(test)]
+    pub(crate) fn flush_audit(&self) {
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        let tx = self.audit.tx.as_ref().expect("the audit thread runs until drop");
+        tx.send(AuditMessage::Flush(done_tx)).expect("the audit thread is alive");
+        done_rx.recv().expect("the audit thread answers a flush");
+    }
+
     /// Schema and PRAGMAs are owned by [`Database`]; this only opens the
     /// store's read connection and seeds the root inode.
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
         prune_audit_logs(&db.writer())?;
 
         let store = Self {
+            audit: AuditWriter::spawn(db.clone()),
             db,
-            last_audit_prune: AtomicI64::new(now_secs()),
         };
 
         if store.get_inode(ROOT_INODE)?.is_none() {
@@ -1236,50 +1389,9 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    /// Queued for the `audit-log` thread; returns at once.
     fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
-        self.log_audit_batch(vec![entry])
-    }
-
-    fn log_audit_batch(
-        &self,
-        entries: Vec<crate::common::audit::AuditEntry>,
-    ) -> Result<(), BoxError> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        {
-            let mut stmt = tx.prepare_cached(
-                "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            for entry in entries {
-                let ts = entry
-                    .timestamp
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
-                stmt.execute(params![
-                    ts,
-                    entry.uid,
-                    entry.gid,
-                    entry.action,
-                    entry.path,
-                    entry.status,
-                    entry.detail,
-                ])?;
-            }
-        }
-        // Retention sweep, at most once per interval, inside the same
-        // transaction on the writer we hold.
-        let now = now_secs();
-        let last = self.last_audit_prune.load(Ordering::Relaxed);
-        if now - last >= AUDIT_PRUNE_INTERVAL_SECS {
-            self.last_audit_prune.store(now, Ordering::Relaxed);
-            prune_audit_logs(&tx)?;
-        }
-        tx.commit()?;
+        self.audit.push(entry);
         Ok(())
     }
 
@@ -2213,6 +2325,42 @@ mod tests {
         let logs = store.get_audit_logs(10, None).unwrap();
         assert_eq!(logs.len(), 1);
         assert_eq!(logs[0].action, "new");
+    }
+
+    /// Logging an audit row never waits for the writer: the row is queued
+    /// and the `audit-log` thread writes the queue once the writer is free
+    /// (remaining.md 4).
+    #[test]
+    fn audit_rows_are_written_off_the_caller() {
+        let store = Arc::new(store());
+        let entry = |i: usize| crate::common::audit::AuditEntry {
+            id: None,
+            timestamp: SystemTime::now(),
+            uid: 1000,
+            gid: 1000,
+            action: "START".to_string(),
+            path: format!("f{i}"),
+            status: 0,
+            detail: None,
+        };
+        let held = store.writer();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let logger = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                for i in 0..1_000 {
+                    store.log_audit(entry(i)).unwrap();
+                }
+                done_tx.send(()).unwrap();
+            })
+        };
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("log_audit returned while another caller held the writer");
+        drop(held);
+        logger.join().unwrap();
+        store.flush_audit();
+        assert_eq!(store.get_audit_logs(2_000, None).unwrap().len(), 1_000);
     }
 
     #[test]

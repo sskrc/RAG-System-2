@@ -1000,13 +1000,6 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[0].log_audit(entry)
     }
 
-    fn log_audit_batch(
-        &self,
-        entries: Vec<crate::common::audit::AuditEntry>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].log_audit_batch(entries)
-    }
-
     fn get_audit_logs(
         &self,
         limit: usize,
