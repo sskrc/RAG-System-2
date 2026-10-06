@@ -174,11 +174,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         setSelectedRegionId(null);
     }
     const ocrStatusMessage = ocrMetadataStatus === 'loading'
-        ? t('preview.ocrSelection.loading', 'Loading OCR...')
+        ? t('preview.ocrSelection.loading')
         : (ocrMetadataStatus === 'error'
-            ? t('preview.ocrSelection.loadFailed', 'Failed to load OCR')
+            ? t('preview.ocrSelection.loadFailed')
             : (ocrMetadataStatus === 'empty'
-                ? t('preview.ocrSelection.noData', 'No OCR data available')
+                ? t('preview.ocrSelection.noData')
                 : null));
     const supportsPointerEvents = typeof window !== 'undefined' && 'PointerEvent' in window;
 
@@ -1241,13 +1241,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const showOcrOverlay = ocrSelectionActive && Boolean(naturalSize) && !rotationTransient && rotationDegrees === 0;
     const selectedRegionText = selectedRegion?.kind === 'figure' ? '' : (selectedRegion?.text.trim() ?? '');
     const selectedRegionDisplayText = selectedRegion?.kind === 'figure'
-        ? t('preview.ocrSelection.image', 'Image')
+        ? t('preview.ocrSelection.image')
         : (selectedRegionText.length > 0
             ? selectedRegionText
-            : (ocrStatusMessage ?? (ocrFallbackText || t('preview.ocrSelection.tapToCopy', 'Tap a region to copy'))));
+            : (ocrStatusMessage ?? (ocrFallbackText || t('preview.ocrSelection.tapToCopy'))));
     const selectedRegionActionLabel = selectedRegion?.kind === 'figure'
-        ? t('preview.copyImage', 'Copy Image')
-        : t('preview.copyText', 'Copy Text');
+        ? t('preview.copyImage')
+        : t('preview.copyText');
     const canCopySelectedRegion = selectedRegion
         ? (selectedRegion.kind === 'figure' || selectedRegion.text.trim().length > 0)
         : false;
@@ -1485,7 +1485,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             color: copyState === 'failed' ? 'var(--on-media-danger)' : 'var(--on-media-text-muted)',
                             minHeight: '18px',
                         }}>
-                            {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed', 'Copy failed') : '')}
+                            {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed') : '')}
                         </div>
                     </div>
                 </div>

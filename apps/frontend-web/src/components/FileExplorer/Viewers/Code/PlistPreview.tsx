@@ -163,7 +163,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
 
     if (error || data === undefined) {
         return (
-            <StatusPane tone="error">{error || t('preview.plist.parseError', 'plist を解析できませんでした')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.plist.parseError')}</StatusPane>
         );
     }
 
@@ -174,8 +174,8 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
                 <span className="vw-bar-title">{filename}</span>
                 <span className="vw-bar-note">
                     {format === 'binary'
-                        ? t('preview.plist.binaryFormat', 'バイナリ形式')
-                        : t('preview.plist.xmlFormat', 'XML 形式')}
+                        ? t('preview.plist.binaryFormat')
+                        : t('preview.plist.xmlFormat')}
                 </span>
             </div>
             {/* `.vw-code` supplies the mono face and the plain ink the syntax

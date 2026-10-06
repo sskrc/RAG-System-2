@@ -75,6 +75,28 @@ describe('translation catalogs', () => {
         expect([...JA].filter((key) => !EN.has(key)).sort()).toEqual([]);
     });
 
+    /**
+     * `t('a.b', 'Text')` or `t('a.b', { defaultValue: 'Text' })` with a
+     * literal key. The catalogs always have the key (the first test), so the
+     * fallback is never shown, and a copy nobody sees goes stale: 48 of 718
+     * matched neither language when they were removed
+     * (doc-code-mismatches-2026-10-06.md). The catalog is the only place for
+     * the text. A key built at run time (`` t(`kind.${k}`, k) ``) keeps its
+     * fallback, since the catalog may not have it.
+     */
+    it('keeps no inline fallback for a literal key', () => {
+        const FALLBACK_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1\s*,\s*(?:['"`]|\{[^}]*\bdefaultValue\s*:)/g;
+        const found: string[] = [];
+        for (const file of collectSourceFiles(SRC)) {
+            const source = readFileSync(file, 'utf-8');
+            for (const match of source.matchAll(FALLBACK_CALL)) {
+                const line = source.slice(0, match.index).split('\n').length;
+                found.push(`${file.slice(SRC.length)}:${line} ${match[2]}`);
+            }
+        }
+        expect(found).toEqual([]);
+    });
+
     it('resolves the error boundary strings, which have no inline fallback', () => {
         for (const key of [
             'errors.boundary.title',

@@ -1555,7 +1555,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div style={{ padding: 'var(--space-4)', background: 'var(--surface-color)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', fontSize: 'var(--text-2)' }}>
                                 <div><span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
                                 <div style={{ marginTop: 'var(--space-2)' }}>
-                                    <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.captionModels', 'RAG index')}:</span>{' '}
+                                    <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.captionModels')}:</span>{' '}
                                     {Array.isArray(status?.models?.caption?.selected) && status.models.caption.selected.length > 0
                                         ? status.models.caption.selected.map((row: { model: string; provider: string }) => `${row.model} (${row.provider})`).join(', ')
                                         : describeRuntime(status?.models?.caption)}
@@ -1786,7 +1786,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
                             {config?.allow_publishing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.disabled', 'Publishing is disabled')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.disabled')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesLoading && publishedPages.length === 0 && (
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.loading')}</p>
@@ -1865,7 +1865,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <Globe size={16} />
-                                {t('dashboard.shares.title', 'Shared Links')}
+                                {t('dashboard.shares.title')}
                             </h3>
                             <span style={{
                                 fontSize: 'var(--text-2)',
@@ -1879,13 +1879,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
                             {config?.allow_sharing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.disabled', 'Sharing is disabled')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.disabled')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.loading', 'Loading...')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.loading')}</p>
                             )}
                             {config?.allow_sharing !== false && !sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.empty', 'No shared links')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.empty')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesError && shares.length === 0 && (
                                 <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{sharesError}</p>
@@ -1932,14 +1932,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 target="_blank"
                                                 rel="noreferrer"
                                                 className="ui-pill-action"
-                                                title={t('dashboard.shares.open', 'Open')}
+                                                title={t('dashboard.shares.open')}
                                             >
                                                 <ExternalLink size={12} />
                                             </a>
                                             <button
                                                 onClick={() => void copyShareUrl(s.token)}
                                                 className={`ui-pill-action${copiedToken === s.token ? ' is-done' : ''}`}
-                                                title={t('dashboard.shares.copy', 'Copy')}
+                                                title={t('dashboard.shares.copy')}
                                             >
                                                 {copiedToken === s.token ? <Check size={12} /> : <Copy size={12} />}
                                             </button>

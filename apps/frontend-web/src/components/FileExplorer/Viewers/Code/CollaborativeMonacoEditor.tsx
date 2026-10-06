@@ -571,8 +571,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         : status === 'refused'
             ? t('preview.collabUnavailable')
             : (status === 'connecting' && !isReady
-                ? t('preview.collabConnecting', '接続中…')
-                : t('preview.collabReconnecting', '再接続中…'));
+                ? t('preview.collabConnecting')
+                : t('preview.collabReconnecting'));
 
     return (
         <div style={{ position: 'relative', width: '100%', height: '100%' }}>

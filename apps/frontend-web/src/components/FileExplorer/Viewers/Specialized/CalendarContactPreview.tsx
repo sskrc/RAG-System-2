@@ -199,7 +199,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                         <Calendar size={18} />
                         <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                            {t('preview.calendar.eventCount', '{{count}} 件の予定', { count: events?.length || 0 })}
+                            {t('preview.calendar.eventCount', { count: events?.length || 0 })}
                         </span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -215,7 +215,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                     {event.summary}
                                     {event.recurring && (
                                         <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
-                                            {t('preview.calendar.recurring', '繰り返し')}
+                                            {t('preview.calendar.recurring')}
                                         </span>
                                     )}
                                 </div>
@@ -244,7 +244,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                         ))}
                         {(events || []).length === 0 && (
                             <StatusPane tone="info" padded>
-                                {t('preview.calendar.noEvents', '予定が見つかりませんでした')}
+                                {t('preview.calendar.noEvents')}
                             </StatusPane>
                         )}
                     </div>
@@ -274,7 +274,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                 <User size={20} color="var(--on-solid)" />
                             </div>
                             <div style={{ minWidth: 0 }}>
-                                <div style={{ fontWeight: 'var(--weight-semibold)' }}>{contact.fullName || t('preview.vcard.noName', '(名前なし)')}</div>
+                                <div style={{ fontWeight: 'var(--weight-semibold)' }}>{contact.fullName || t('preview.vcard.noName')}</div>
                                 {(contact.title || contact.org) && (
                                     <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                                         {[contact.title, contact.org].filter(Boolean).join(' · ')}
@@ -324,7 +324,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                        one thing this call site needs that no class carries. */
                     <div style={{ gridColumn: '1 / -1' }}>
                         <StatusPane tone="info" padded>
-                            {t('preview.vcard.noContacts', '連絡先が見つかりませんでした')}
+                            {t('preview.vcard.noContacts')}
                         </StatusPane>
                     </div>
                 )}

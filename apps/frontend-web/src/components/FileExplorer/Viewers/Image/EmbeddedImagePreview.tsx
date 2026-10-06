@@ -96,7 +96,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                 if (ext === 'clip') {
                     const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                     const png = extractLargestPng(await res.arrayBuffer());
-                    if (!png) throw new Error(t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした'));
+                    if (!png) throw new Error(t('preview.embedded.noPreviewFound'));
                     setEntryName('embedded thumbnail');
                     setBlobUrl(png, false);
                     return;
@@ -112,7 +112,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                     const hit = files.find(f => pattern.test(f.name));
                     if (hit) { matched = hit.name; break; }
                 }
-                if (!matched) throw new Error(t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした'));
+                if (!matched) throw new Error(t('preview.embedded.noPreviewFound'));
 
                 const extractRes = await apiFetch(buildArchiveExtractUrl(fileUuid, matched, shareToken));
                 const blob = await extractRes.blob();
@@ -143,7 +143,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
 
     if (error || !previewUrl) {
         return (
-            <StatusPane tone="info" stacked padded icon={<AlertCircle size={32} />}>{error || t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした')}</StatusPane>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={32} />}>{error || t('preview.embedded.noPreviewFound')}</StatusPane>
         );
     }
 
@@ -168,7 +168,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         <div className="vw-shell">
             {!compact && (
                 <div className="vw-bar">
-                    <span className="vw-bar-title">{t('preview.embedded.flattenedPreview', '統合プレビュー')}: {entryName}</span>
+                    <span className="vw-bar-title">{t('preview.embedded.flattenedPreview')}: {entryName}</span>
                     <a
                         href={previewUrl}
                         download={`${filename}.png`}

@@ -439,7 +439,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 }
             } catch (fetchError) {
                 if (!cancelled) {
-                    setError(t('preview.transcriptUnavailable', 'Transcript is unavailable for this file.'));
+                    setError(t('preview.transcriptUnavailable'));
                 }
                 console.error('Failed to load transcript:', fetchError);
             } finally {
@@ -571,7 +571,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     fontWeight: 'var(--weight-bold)',
                 }}>
                     <FileText size={14} />
-                    <span>{t('preview.transcript', 'Transcript')}</span>
+                    <span>{t('preview.transcript')}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     <div style={{
@@ -585,15 +585,15 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
                     }}>
-                        {t('preview.transcriptLineCount', '{{count}} lines', { count: segments.length })}
+                        {t('preview.transcriptLineCount', { count: segments.length })}
                     </div>
                     {onSubtitlesChange && (
                         <button
                             type="button"
                             onClick={() => onSubtitlesChange(!subtitles)}
                             aria-pressed={subtitles}
-                            aria-label={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
-                            title={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
+                            aria-label={subtitles ? t('preview.transcriptSubtitleHide') : t('preview.transcriptSubtitleShow')}
+                            title={subtitles ? t('preview.transcriptSubtitleHide') : t('preview.transcriptSubtitleShow')}
                             className="ui-icon-button ui-icon-button--round"
                             // Only the "on" branch is written, so while the
                             // toggle is off React sets nothing and the class
@@ -612,8 +612,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         <button
                             type="button"
                             onClick={onClose}
-                            aria-label={t('common.close', 'Close')}
-                            title={t('common.close', 'Close')}
+                            aria-label={t('common.close')}
+                            title={t('common.close')}
                             className="ui-icon-button ui-icon-button--round"
                         >
                             <X size={14} />
@@ -636,7 +636,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     // `filled={false}`: the panel already paints its own
                     // ground, and the pane's --viewer-canvas would cover it.
                     <StatusPane tone="loading" filled={false}>
-                        {t('preview.transcriptLoading', 'Loading transcript...')}
+                        {t('preview.transcriptLoading')}
                     </StatusPane>
                 )}
 
@@ -648,7 +648,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
 
                 {!loading && !error && segments.length === 0 && (
                     <div className="status-pane" style={noticeStyle}>
-                        {t('preview.transcriptEmpty', 'No transcript available.')}
+                        {t('preview.transcriptEmpty')}
                     </div>
                 )}
 

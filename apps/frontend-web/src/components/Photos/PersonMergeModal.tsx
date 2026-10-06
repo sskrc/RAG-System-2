@@ -126,12 +126,11 @@ const PersonMergeModal: React.FC<{
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
-                      {t('photos.personView.mergeWindowTitle', 'Merge into existing person')}
+                      {t('photos.personView.mergeWindowTitle')}
                     </h3>
                     <div className="ui-text-ellipsis" style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
                       {t('photos.personView.mergeWindowSubtitle', {
-                        name: currentPersonName || t('photos.unknown.face', 'Unknown face'),
-                        defaultValue: 'Choose a person to merge {{name}} into',
+                        name: currentPersonName || t('photos.unknown.face'),
                       })}
                     </div>
                   </div>
@@ -146,8 +145,8 @@ const PersonMergeModal: React.FC<{
                     padding: 'var(--space-2)',
                     flex: '0 0 auto',
                   }}
-                  aria-label={t('common.close', 'Close')}
-                  title={t('common.close', 'Close')}
+                  aria-label={t('common.close')}
+                  title={t('common.close')}
                 >
                   <X size={20} />
                 </button>
@@ -160,7 +159,7 @@ const PersonMergeModal: React.FC<{
                     value={search}
                     onChange={(e) => onSearchChange(e.target.value)}
                     className="glass-input"
-                    placeholder={t('photos.personView.mergeSearch', 'Search people')}
+                    placeholder={t('photos.personView.mergeSearch')}
                     style={{ paddingLeft: 'var(--space-9)' }}
                   />
                 </div>
@@ -183,14 +182,14 @@ const PersonMergeModal: React.FC<{
                     }}
                   >
                     <Users size={32} />
-                    <div>{t('photos.personView.mergeEmpty', 'No matching people')}</div>
+                    <div>{t('photos.personView.mergeEmpty')}</div>
                   </div>
                 ) : (
                   <div className="merge-card-grid" style={{ display: 'grid', gap: 'var(--space-5)' }}>
                     {candidates.map((person) => {
                       const busy = busyTargetId === person.id;
                       const personName = visiblePhotoPersonName(person);
-                      const accessibleName = personName || t('photos.unknown.face', 'Unknown face');
+                      const accessibleName = personName || t('photos.unknown.face');
                       return (
                         <button
                           key={person.id}
@@ -222,7 +221,7 @@ const PersonMergeModal: React.FC<{
                               {personName || '\u00a0'}
                             </div>
                             <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
-                              {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
+                              {t('photos.personView.photosCount', { count: person.asset_count })}
                             </div>
                           </div>
                           {busy && <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-secondary)' }} />}

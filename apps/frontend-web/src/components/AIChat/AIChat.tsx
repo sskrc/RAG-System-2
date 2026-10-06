@@ -802,7 +802,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     /** "Downloading the model... 42% (1.1 GB / 2.6 GB)"; bytes are per blob, as `ollama pull` shows them. */
     const formatDownloadStage = (progress: Message['statusProgress']) => {
-        const label = t('chat.stageModelDownloading', 'Downloading the model...');
+        const label = t('chat.stageModelDownloading');
         if (!progress) return label;
         const percent = Math.min(100, Math.floor((progress.completed / progress.total) * 100));
         return `${label} ${percent}% (${formatSize(progress.completed)} / ${formatSize(progress.total)})`;
@@ -925,7 +925,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 type: 'assistant_text',
                 tool: 'assistant',
                 step,
-                label: t('chat.assistantLabel', { defaultValue: 'Assistant' }),
+                label: t('chat.assistantLabel'),
                 content,
                 discarded: typeof parsed.discarded === 'string' && parsed.discarded ? parsed.discarded : undefined,
             };
@@ -2631,11 +2631,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             {msg.statusStage === 'transcribing'
                                                 ? `${t('chat.stageTranscribing')}${msg.statusDetail ? ` — ${msg.statusDetail}` : ''}`
                                                 : msg.statusStage === 'queue_wait'
-                                                ? t('chat.stageQueueWait', 'Waiting for the GPU queue...')
+                                                ? t('chat.stageQueueWait')
                                                 : msg.statusStage === 'model_downloading'
                                                     ? formatDownloadStage(msg.statusProgress)
                                                     : msg.statusStage === 'model_loading'
-                                                        ? t('chat.stageModelLoading', 'Loading the model...')
+                                                        ? t('chat.stageModelLoading')
                                                         : t('chat.thinking')}
                                         </div>
                                     )}
@@ -2728,7 +2728,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         disabled={loading}
                                         aria-haspopup="listbox"
                                         aria-expanded={modelMenuOpen}
-                                        aria-label={t('chat.modelSwitcher', 'Model')}
+                                        aria-label={t('chat.modelSwitcher')}
                                         title={activeChatModel ? `${activeChatModel.provider} · ${activeChatModel.model} · ${activeChatModel.url}` : undefined}
                                     >
                                         <span className="ui-text-ellipsis">{activeChatModel?.label}</span>
@@ -2738,7 +2738,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         <motion.div
                                             className="chat-model-menu"
                                             role="listbox"
-                                            aria-label={t('chat.modelSwitcher', 'Model')}
+                                            aria-label={t('chat.modelSwitcher')}
                                             initial={{ opacity: 0, scale: 0.97, y: 6 }}
                                             animate={{ opacity: 1, scale: 1, y: 0 }}
                                             transition={{ duration: 0.12, ease: 'easeOut' }}

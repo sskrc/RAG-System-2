@@ -97,13 +97,13 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (loading) {
         return (
-            <StatusPane tone="loading">{t('preview.gzip.decompressing', '解凍中…')}</StatusPane>
+            <StatusPane tone="loading">{t('preview.gzip.decompressing')}</StatusPane>
         );
     }
 
     if (error || !inner) {
         return (
-            <StatusPane tone="error">{error || t('preview.gzip.error', '解凍に失敗しました')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.gzip.error')}</StatusPane>
         );
     }
 
@@ -138,7 +138,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
             <FileArchive size={40} />
             <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{innerName}</div>
             <div style={{ fontSize: 'var(--text-3)' }}>
-                {t('preview.gzip.binaryInner', '解凍後のファイルはバイナリです ({{size}})', { size: formatSize(inner.size) })}
+                {t('preview.gzip.binaryInner', { size: formatSize(inner.size) })}
             </div>
             <a
                 href={inner.url}
@@ -146,7 +146,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--accent-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', textDecoration: 'none' }}
             >
                 <Download size={16} />
-                {t('preview.gzip.downloadDecompressed', '解凍済みファイルをダウンロード')}
+                {t('preview.gzip.downloadDecompressed')}
             </a>
         </div>
     );

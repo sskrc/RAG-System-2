@@ -87,7 +87,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         try {
                             const parsed = await new PostalMime().parse(raw);
                             items.push({
-                                subject: parsed.subject || t('preview.email.noSubject', '(件名なし)'),
+                                subject: parsed.subject || t('preview.email.noSubject'),
                                 from: addressToString(parsed.from),
                                 date: parsed.date || null,
                                 raw,
@@ -177,7 +177,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         <Mail size={18} />
                         <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                            {t('preview.email.messageCount', '{{count}} 件のメッセージ', { count: mailboxItems?.length || 0 })}
+                            {t('preview.email.messageCount', { count: mailboxItems?.length || 0 })}
                         </span>
                     </div>
                     {/* A bordered group on the viewer ground, i.e. `.vw-card`. Its
@@ -203,7 +203,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                             /* `filled={false}`: the pane sits inside the card above, and
                                `--viewer-canvas` would paint the card's own surface out. */
                             <StatusPane filled={false} padded>
-                                {t('preview.email.emptyMailbox', 'メッセージが見つかりませんでした')}
+                                {t('preview.email.emptyMailbox')}
                             </StatusPane>
                         )}
                     </div>
@@ -243,20 +243,20 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 0, marginBottom: 'var(--space-4)', fontSize: 'var(--text-3)' }}
                     >
                         <ChevronLeft size={14} />
-                        {t('preview.email.backToList', 'メッセージ一覧へ戻る')}
+                        {t('preview.email.backToList')}
                     </button>
                 )}
                 <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
-                    {email.subject || t('preview.email.noSubject', '(件名なし)')}
+                    {email.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has
                     always used, so From / To / CC / Date line up under the
                     subject instead of shrinking to each label's own width. */}
                 <div className="vw-kv" style={{ '--kv-key': '64px' }}>
-                    {headerRow(t('preview.email.from', '差出人'), addressToString(email.from))}
-                    {headerRow(t('preview.email.to', '宛先'), addressListToString(email.to))}
-                    {headerRow(t('preview.email.cc', 'CC'), addressListToString(email.cc))}
-                    {headerRow(t('preview.email.date', '日時'), email.date ? new Date(email.date).toLocaleString() : null)}
+                    {headerRow(t('preview.email.from'), addressToString(email.from))}
+                    {headerRow(t('preview.email.to'), addressListToString(email.to))}
+                    {headerRow(t('preview.email.cc'), addressListToString(email.cc))}
+                    {headerRow(t('preview.email.date'), email.date ? new Date(email.date).toLocaleString() : null)}
                 </div>
                 {email.attachments.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
@@ -304,7 +304,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                        and follows the theme. Pinning it light would leave a
                        text-only mail glaring white inside a dark app. */
                     <pre className="vw-scroll" style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
-                        {email.text || t('preview.email.emptyBody', '(本文なし)')}
+                        {email.text || t('preview.email.emptyBody')}
                     </pre>
                 )}
             </div>

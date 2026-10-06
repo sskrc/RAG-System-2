@@ -938,7 +938,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 <Loader2 size={28} />
                             </motion.div>
                             <span style={{ fontSize: 'var(--text-2)', letterSpacing: '0.02em', color: 'var(--on-media-text-muted)' }}>
-                                {t('preview.loadingOriginal', 'Loading original')}
+                                {t('preview.loadingOriginal')}
                             </span>
                         </div>
                     </div>
@@ -1050,8 +1050,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
                     <button
                         onClick={toggleTranscript}
-                        aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
-                        title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        aria-label={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
+                        title={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
                         className={`vw-media-btn${showTranscript ? ' is-active' : ''}`}
                         style={{
                             // Framed, unlike the transport's bare glyph buttons, so the two
@@ -1075,8 +1075,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             onClick={toggleSpeedMenu}
                             aria-haspopup="menu"
                             aria-expanded={speedMenuOpen}
-                            aria-label={t('preview.playbackSpeed', 'Playback speed')}
-                            title={t('preview.playbackSpeed', 'Playback speed')}
+                            aria-label={t('preview.playbackSpeed')}
+                            title={t('preview.playbackSpeed')}
                             className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''}`}
                             style={{
                                 border: '1px solid var(--on-media-border)',
@@ -1095,7 +1095,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         {speedMenuOpen && (
                             <div
                                 role="menu"
-                                aria-label={t('preview.playbackSpeed', 'Playback speed')}
+                                aria-label={t('preview.playbackSpeed')}
                                 className="vw-plate vw-plate--menu"
                                 style={{
                                     position: 'absolute',
@@ -1112,7 +1112,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 }}
                             >
                                 <div className="vw-plate-dim" style={{ padding: 'var(--space-3) var(--space-5) var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                                    {t('preview.playbackSpeed', 'Playback speed')}
+                                    {t('preview.playbackSpeed')}
                                 </div>
                                 {PLAYBACK_RATE_OPTIONS.map((rate) => {
                                     const selected = rate === playbackRate;
@@ -1129,7 +1129,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                                 fontVariantNumeric: 'tabular-nums',
                                             }}
                                         >
-                                            <span>{rate === 1 ? t('preview.playbackSpeedNormal', 'Normal') : formatPlaybackRate(rate)}</span>
+                                            <span>{rate === 1 ? t('preview.playbackSpeedNormal') : formatPlaybackRate(rate)}</span>
                                             {selected && <Check size={16} />}
                                         </button>
                                     );
@@ -1149,11 +1149,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             aria-haspopup={isSlimTransport ? 'dialog' : undefined}
                             aria-expanded={isSlimTransport ? volumeMenuOpen : undefined}
                             aria-label={isSlimTransport
-                                ? t('preview.volume', 'Volume')
-                                : (volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute'))}
+                                ? t('preview.volume')
+                                : (volume === 0 ? t('preview.unmute') : t('preview.mute'))}
                             title={isSlimTransport
-                                ? t('preview.volume', 'Volume')
-                                : (volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute'))}
+                                ? t('preview.volume')
+                                : (volume === 0 ? t('preview.unmute') : t('preview.mute'))}
                             // The open popover used to be signalled by a fill, which an inline
                             // `background` would now take away from the class's hover; the
                             // accent colour of `.is-active` says the same thing.
@@ -1169,7 +1169,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 max="1"
                                 step="0.01"
                                 value={volume}
-                                aria-label={t('preview.volume', 'Volume')}
+                                aria-label={t('preview.volume')}
                                 onChange={(e) => applyVolume(parseFloat(e.target.value))}
                                 style={{ width: '80px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}
                             />
@@ -1179,7 +1179,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         {isSlimTransport && volumeMenuOpen && (
                             <div
                                 role="dialog"
-                                aria-label={t('preview.volume', 'Volume')}
+                                aria-label={t('preview.volume')}
                                 className="vw-plate vw-plate--menu"
                                 style={{
                                     position: 'absolute',
@@ -1191,8 +1191,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 <button
                                     type="button"
                                     onClick={toggleMute}
-                                    aria-label={volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute')}
-                                    title={volume === 0 ? t('preview.unmute', 'Unmute') : t('preview.mute', 'Mute')}
+                                    aria-label={volume === 0 ? t('preview.unmute') : t('preview.mute')}
+                                    title={volume === 0 ? t('preview.unmute') : t('preview.mute')}
                                     className="vw-media-btn"
                                 >
                                     {volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
@@ -1203,7 +1203,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     max="1"
                                     step="0.01"
                                     value={volume}
-                                    aria-label={t('preview.volume', 'Volume')}
+                                    aria-label={t('preview.volume')}
                                     autoFocus
                                     onChange={(e) => applyVolume(parseFloat(e.target.value))}
                                     style={{ width: '120px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}

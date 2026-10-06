@@ -99,10 +99,10 @@ const JobMonitoringWidget: React.FC = () => {
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                         <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: activeCount === 0 && failedCount > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
                             {activeCount > 0
-                                ? t('jobs.processingCount', { count: activeCount, defaultValue: `Processing ${activeCount} tasks...` })
+                                ? t('jobs.processingCount', { count: activeCount })
                                 : failedCount > 0
                                     ? t('jobs.failedCount', { count: failedCount })
-                                    : t('jobs.allComplete', { defaultValue: 'All Tasks Complete' })}
+                                    : t('jobs.allComplete')}
                         </span>
                         {activeCount > 0 && failedCount > 0 && (
                             <span style={{ fontSize: 'var(--text-2)', color: 'var(--warning)' }}>
@@ -220,11 +220,11 @@ const JobMonitoringWidget: React.FC = () => {
                             <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
                                 {activeCount > 0 && (
                                     <button className="job-monitor-btn-clear job-monitor-btn-clear--danger" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllConversions(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1 }}>
-                                        {t('jobs.cancelAll', { defaultValue: 'Cancel All' })}
+                                        {t('jobs.cancelAll')}
                                     </button>
                                 )}
                                 <button className="job-monitor-btn-clear" onClick={handleClearAll} style={{ flex: 1 }}>
-                                    {t('jobs.clearAll', { defaultValue: 'Clear All' })}
+                                    {t('jobs.clearAll')}
                                 </button>
                             </div>
                         </div>

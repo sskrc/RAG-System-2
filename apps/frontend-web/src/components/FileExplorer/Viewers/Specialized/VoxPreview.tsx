@@ -274,7 +274,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
             {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
             {!compact && stats && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
-                    {filename} · {t('preview.vox.stats', '{{voxels}} ボクセル / {{models}} モデル', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
+                    {filename} · {t('preview.vox.stats', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
                 </div>
             )}
             <div ref={mountRef} style={{ width: '100%', height: '100%' }} />

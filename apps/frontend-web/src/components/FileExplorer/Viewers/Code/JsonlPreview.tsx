@@ -46,7 +46,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
 
     if (rows.length === 0) {
         return (
-            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.jsonl.noRecords', 'JSON レコードが見つかりませんでした')}</StatusPane>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.jsonl.noRecords')}</StatusPane>
         );
     }
 
@@ -59,8 +59,8 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
                 so this is `.vw-note` rather than anything in the syntax family. */}
             {(totalLines > MAX_ROWS || invalidLines > 0) && (
                 <div className="vw-note vw-note--ruled">
-                    {totalLines > MAX_ROWS && t('preview.jsonl.truncated', '先頭 {{max}} 行のみ表示 (全 {{total}} 行)', { max: MAX_ROWS, total: totalLines })}
-                    {invalidLines > 0 && ` · ${t('preview.jsonl.invalidLines', '{{count}} 行をパースできませんでした', { count: invalidLines })}`}
+                    {totalLines > MAX_ROWS && t('preview.jsonl.truncated', { max: MAX_ROWS, total: totalLines })}
+                    {invalidLines > 0 && ` · ${t('preview.jsonl.invalidLines', { count: invalidLines })}`}
                 </div>
             )}
             {/* Same grid as the parquet viewer: `.vw-table` owns the sticky

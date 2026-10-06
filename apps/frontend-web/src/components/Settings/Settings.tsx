@@ -150,7 +150,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
   // Read the latest translation without making the one-shot config load re-run
   // (and reset `loading` / discard unsaved edits) whenever the language changes.
-  const loadErrorMessage = useEffectEvent(() => t('settings.load_error', 'Failed to load settings'));
+  const loadErrorMessage = useEffectEvent(() => t('settings.load_error'));
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -247,7 +247,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         extensions: Array.isArray(data?.extensions) ? data.extensions : [],
       });
     } catch (error) {
-      setPhotoSettingsError(readApiError(error, t('settings.photo_index.load_error', 'Failed to load image settings')));
+      setPhotoSettingsError(readApiError(error, t('settings.photo_index.load_error')));
     } finally {
       setPhotoSettingsLoading(false);
     }
@@ -310,10 +310,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         directories: Array.isArray(data?.directories) ? data.directories : [],
         extensions: Array.isArray(data?.extensions) ? data.extensions : [],
       });
-      setStatus({ type: 'success', message: t('settings.photo_index.save_success', 'Image settings updated successfully') });
+      setStatus({ type: 'success', message: t('settings.photo_index.save_success') });
       setPhotoSettingsOpen(false);
     } catch (error) {
-      setPhotoSettingsError(readApiError(error, t('settings.photo_index.save_error', 'Failed to save image settings')));
+      setPhotoSettingsError(readApiError(error, t('settings.photo_index.save_error')));
     } finally {
       setPhotoSettingsSaving(false);
     }
@@ -330,7 +330,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       if (!isPhysical) setRootAclDialogOpen(true);
     } catch (error) {
       console.error('Failed to fetch root ACL:', error);
-      setStatus({ type: 'error', message: t('settings.root_acl_load_error', 'Failed to load root ACL') });
+      setStatus({ type: 'error', message: t('settings.root_acl_load_error') });
     } finally {
       setRootAclLoading(false);
     }
@@ -359,10 +359,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         }
       }
       if (onConfigChange) await onConfigChange();
-      setStatus({ type: 'success', message: t('settings.save_success', 'Settings updated successfully') });
+      setStatus({ type: 'success', message: t('settings.save_success') });
     } catch (error) {
       console.error('Failed to update config:', error);
-      setStatus({ type: 'error', message: t('settings.save_error', 'Failed to update settings') });
+      setStatus({ type: 'error', message: t('settings.save_error') });
     } finally {
       setSaving(false);
     }
@@ -378,8 +378,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       gap: 'var(--space-6)'
     }}>
       <div>
-        <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.root_acl_title', 'Root ACL (/)')}</div>
-        <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc', 'Manage ACL entries for the root directory.')}</div>
+        <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.root_acl_title')}</div>
+        <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc')}</div>
       </div>
       <div className="settings-acl-actions" style={{
         display: 'flex',
@@ -387,14 +387,14 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         gap: 'var(--space-4)'
       }}>
         <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action settings-acl-button">
-          {rootAclLoading ? t('common.loading', 'Loading...') : t('settings.edit_root_acl', 'Edit Root ACL')}
+          {rootAclLoading ? t('common.loading') : t('settings.edit_root_acl')}
         </button>
-        {isPhysicalRoot && <div className="settings-acl-note" style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
+        {isPhysicalRoot && <div className="settings-acl-note" style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', }}>{t('settings.physical_root_notice')}</div>}
       </div>
     </div>
   ) : null;
 
-  if (isAdmin && loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
+  if (isAdmin && loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading')}</div>;
   // The admin's own copy once loaded (it reflects a save at once), the shell
   // config otherwise.
   const photoExplorerEnabled = config?.photo_explorer_enabled ?? shellConfig?.photo_explorer_enabled ?? false;
@@ -416,19 +416,19 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
           <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{t('sidebar.menu.settings')}</h2>
-          <p style={{ color: 'var(--text-muted)' }}>{t('settings.description', 'Manage individual and system configuration.')}</p>
+          <p style={{ color: 'var(--text-muted)' }}>{t('settings.description')}</p>
         </div>
       </div>
 
       <div className="settings-stack" style={{ display: 'flex', flexDirection: 'column' }}>
         <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-            <Palette size={20} /> {t('settings.appearance.title', 'Appearance')}
+            <Palette size={20} /> {t('settings.appearance.title')}
           </h3>
           <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
-            {t('settings.appearance.desc', 'Choose the app theme. "System" follows your OS appearance setting.')}
+            {t('settings.appearance.desc')}
           </p>
-          <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title', 'Appearance')}>
+          <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title')}>
             {THEME_PREFERENCES.map((option) => {
               const Icon = THEME_ICONS[option] ?? Palette;
               return (
@@ -448,19 +448,19 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
           {preference === 'system' && (
             <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-              {t('settings.appearance.systemResolved', 'Currently following your system: {{theme}}', {
+              {t('settings.appearance.systemResolved', {
                 theme: t(`settings.appearance.${theme}`, themeLabel(theme)),
               })}
             </div>
           )}
           <div style={{ marginTop: 'var(--space-6)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
-            {t('settings.appearance.viewerNote', 'File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground.')}
+            {t('settings.appearance.viewerNote')}
           </div>
         </section>
 
         <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-            <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
+            <Languages size={20} /> {t('settings.personal_lang')}
           </h3>
           <div className="settings-lang-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
             <button onClick={() => handleLanguageChange('ja')} className="glass settings-lang-button" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)' }}>{t('settings.languageOptions.ja')}</button>
@@ -468,8 +468,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
           <div className="settings-theme-row" style={{ marginTop: 'var(--space-8)', display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.show_hidden', 'Show Hidden Files')}</div>
-              <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc', 'Show files and folders starting with a dot.')}</div>
+              <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.show_hidden')}</div>
+              <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc')}</div>
             </div>
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
@@ -481,7 +481,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 className="ui-secondary-action settings-quick-button"
               >
                 <ImageIcon size={16} />
-                {t('settings.photo_index.button', '画像に対する設定')}
+                {t('settings.photo_index.button')}
               </button>
             )}
             <button
@@ -490,7 +490,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               className="ui-secondary-action settings-quick-button"
             >
               <Keyboard size={16} />
-              {t('settings.shortcuts.button', 'Keyboard shortcuts')}
+              {t('settings.shortcuts.button')}
             </button>
           </div>
         </section>
@@ -499,10 +499,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
             <div style={{ minWidth: 0 }}>
               <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                <Link2 size={20} /> {t('settings.webdav.title', 'WebDAV / DAV')}
+                <Link2 size={20} /> {t('settings.webdav.title')}
               </h3>
               <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
-                {t('settings.webdav.description', 'Use the same account as the web frontend in any DAV-compatible app to sync and edit files.')}
+                {t('settings.webdav.description')}
               </p>
             </div>
           </div>
@@ -510,7 +510,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                {t('settings.webdav.url_label', 'URL')}
+                {t('settings.webdav.url_label')}
               </div>
               <div
                 style={{
@@ -535,7 +535,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               className="ui-secondary-action settings-form-button"
             >
               {davCopiedAt ? <Check size={16} /> : <Copy size={16} />}
-              {davCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
+              {davCopiedAt ? t('common.copied') : t('common.copy')}
             </button>
           </div>
         </section>
@@ -545,12 +545,12 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
               <div style={{ minWidth: 0 }}>
                 <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                  <HardDrive size={20} /> {t('settings.smb.title', 'SMB / ネットワーク共有')}
+                  <HardDrive size={20} /> {t('settings.smb.title')}
                 </h3>
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
                   {smbStatus.provisioned
-                    ? t('settings.smb.description_ready', 'Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。SMBは同期した時点のパスワードを使い続けるため、Authentikでパスワードを変更したら再同期してください。')
-                    : t('settings.smb.description', 'ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。')}
+                    ? t('settings.smb.description_ready')
+                    : t('settings.smb.description')}
                 </p>
               </div>
             </div>
@@ -558,7 +558,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                  {t('settings.smb.address_label', '共有パス')}
+                  {t('settings.smb.address_label')}
                 </div>
                 <div
                   style={{
@@ -583,7 +583,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 className="ui-secondary-action settings-form-button"
               >
                 {smbCopiedAt ? <Check size={16} /> : <Copy size={16} />}
-                {smbCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
+                {smbCopiedAt ? t('common.copied') : t('common.copy')}
               </button>
               <button
                 type="button"
@@ -592,8 +592,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               >
                 <HardDrive size={16} />
                 {smbStatus.provisioned
-                  ? t('settings.smb.resync_button', 'パスワードを再同期')
-                  : t('settings.smb.enable_button', 'SMBアクセスを有効化')}
+                  ? t('settings.smb.resync_button')
+                  : t('settings.smb.enable_button')}
               </button>
             </div>
           </section>
@@ -601,28 +601,28 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
         <section className="glass settings-card">
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-            <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
+            <Wifi size={20} /> {t('settings.network_status')}
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
             <div className="settings-speed-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
-                <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
+                <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed')}</div>
+                <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing')}</div>
               </div>
               <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass settings-speed-button" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1 }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
-                {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
+                {testingSpeed ? t('common.testing') : t('settings.retest')}
               </button>
             </div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.save_data', 'Data Saver (Save-Data)')}: {saveData === null ? t('common.unknown', 'Unknown') : saveData ? t('common.enabled', 'Enabled') : t('common.disabled', 'Disabled')}</div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.effective_type', 'Effective Type')}: {effectiveType ?? t('common.unknown', 'Unknown')}</div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.connection_type', 'Connection Type')}: {connectionType ?? t('common.unknown', 'Unknown')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.save_data')}: {saveData === null ? t('common.unknown') : saveData ? t('common.enabled') : t('common.disabled')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.effective_type')}: {effectiveType ?? t('common.unknown')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.connection_type')}: {connectionType ?? t('common.unknown')}</div>
           </div>
         </section>
 
         {isAdmin && !config && (
           <section className="glass settings-card">
-            <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>
+            <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error')}</div>
           </section>
         )}
 
@@ -635,7 +635,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               saving={saving}
               error={status?.type === 'error' ? status.message : null}
               onSubmit={handleSubmit}
-              submitLabel={saving ? t('settings.saving', 'Saving...') : t('settings.save', 'Save All Changes')}
+              submitLabel={saving ? t('settings.saving') : t('settings.save')}
               beforeBackendsSection={rootAclSection}
             />
 
@@ -662,7 +662,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             className="modal-sheet"
             role="dialog"
             aria-modal="true"
-            aria-label={t('settings.photo_index.title', 'Image settings')}
+            aria-label={t('settings.photo_index.title')}
             style={{
               width: 'min(920px, 100%)',
               maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
@@ -684,15 +684,15 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, fontWeight: 'var(--weight-bold)' }}>
                 <SlidersHorizontal size={18} />
                 <span className="ui-text-ellipsis" >
-                  {t('settings.photo_index.title', 'Image settings')}
+                  {t('settings.photo_index.title')}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setPhotoSettingsOpen(false)}
                 className="ui-icon-button ui-icon-button--framed"
-                aria-label={t('common.close', 'Close')}
-                title={t('common.close', 'Close')}
+                aria-label={t('common.close')}
+                title={t('common.close')}
               >
                 <X size={16} />
               </button>
@@ -702,7 +702,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               {photoSettingsLoading ? (
                 <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
                   <Loader2 size={18} className="animate-spin" />
-                  {t('common.loading', 'Loading...')}
+                  {t('common.loading')}
                 </div>
               ) : photoSettings ? (
                 <>
@@ -720,8 +720,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             ? <X size={16} strokeWidth={3} style={{ color: 'var(--danger)' }} />
                             : <Check size={16} strokeWidth={3} style={{ color: 'var(--success)' }} />}
                           {mode === 'blacklist'
-                            ? t('settings.photo_index.blacklist', 'ブラックリスト')
-                            : t('settings.photo_index.whitelist', 'ホワイトリスト')}
+                            ? t('settings.photo_index.blacklist')
+                            : t('settings.photo_index.whitelist')}
                         </button>
                       ))}
                     </div>
@@ -732,13 +732,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
                     >
                       <RefreshCw size={16} />
-                      {t('photos.buttons.refresh', 'Refresh')}
+                      {t('photos.buttons.refresh')}
                     </button>
                   </section>
 
                   <section>
                     <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                      <FileType size={16} /> {t('settings.photo_index.extensions', '拡張子')}
+                      <FileType size={16} /> {t('settings.photo_index.extensions')}
                     </h4>
                     {photoSettings.extensions.length > 0 ? (
                       <div className="settings-ext-grid" style={{ display: 'grid', gap: 'var(--space-4)' }}>
@@ -767,13 +767,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                         ))}
                       </div>
                     ) : (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('settings.photo_index.no_extensions', '拡張子がありません')}</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('settings.photo_index.no_extensions')}</div>
                     )}
                   </section>
 
                   <section>
                     <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                      <FolderTree size={16} /> {t('settings.photo_index.directories', 'フォルダ')}
+                      <FolderTree size={16} /> {t('settings.photo_index.directories')}
                     </h4>
                     <div className="settings-ext-list" style={{ overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
                       {photoSettings.directories.map((dir) => (
@@ -805,7 +805,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                       ))}
                       {photoSettings.directories.length === 0 && (
                         <div style={{ padding: 'var(--space-6)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                          {t('settings.photo_index.no_directories', '画像のあるフォルダがありません')}
+                          {t('settings.photo_index.no_directories')}
                         </div>
                       )}
                     </div>
@@ -826,7 +826,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 onClick={() => setPhotoSettingsOpen(false)}
                 className="ui-secondary-action"
               >
-                {t('common.cancel', 'Cancel')}
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -835,7 +835,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 className="ui-primary-action"
               >
                 {photoSettingsSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                {photoSettingsSaving ? t('settings.saving', 'Saving...') : t('common.save', 'Save')}
+                {photoSettingsSaving ? t('settings.saving') : t('common.save')}
               </button>
             </div>
           </div>

@@ -75,7 +75,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         <div
             ref={scrollContainerRef}
             className="scrollbar-hidden"
-            aria-label={t('explorer.breadcrumbs', 'Current folder path')}
+            aria-label={t('explorer.breadcrumbs')}
             style={{
                 display: 'flex',
                 alignItems: 'center',

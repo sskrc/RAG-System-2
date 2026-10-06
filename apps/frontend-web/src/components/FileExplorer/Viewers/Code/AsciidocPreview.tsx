@@ -59,7 +59,7 @@ const AsciidocPreview: React.FC<AsciidocPreviewProps> = ({ value }) => {
 
     if (error) {
         return (
-            <StatusPane tone="error" icon={<AlertCircle size={28} />}>{t('preview.asciidoc.renderError', 'AsciiDoc のレンダリングに失敗しました')}: {error}</StatusPane>
+            <StatusPane tone="error" icon={<AlertCircle size={28} />}>{t('preview.asciidoc.renderError')}: {error}</StatusPane>
         );
     }
 

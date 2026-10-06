@@ -108,7 +108,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   }, [personPickerOpen]);
 
   const personFilterOptions: SearchPersonFilterOption[] = [
-    { key: 'all', kind: 'all', id: null, label: t('photos.anyPerson', 'Any person'), count: null, faceId: null },
+    { key: 'all', kind: 'all', id: null, label: t('photos.anyPerson'), count: null, faceId: null },
     ...people.map((person) => ({
       key: `person-${person.id}`,
       kind: 'person' as const,
@@ -123,10 +123,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   ));
   const singleSelectedPerson = selectedPersonFilters.length === 1 ? selectedPersonFilters[0] : null;
   const personFilterLabel = selectedPersonFilters.length === 0
-    ? t('photos.anyPerson', 'Any person')
+    ? t('photos.anyPerson')
     : selectedPersonFilters.length === 1
       ? selectedPersonFilters[0].label
-      : t('photos.search.selectedPeople', { count: selectedPersonFilters.length, defaultValue: '{{count}} people' });
+      : t('photos.search.selectedPeople', { count: selectedPersonFilters.length });
   const selectPersonFilter = (option: SearchPersonFilterOption) => {
     if (option.kind === 'person') {
       onChange({
@@ -163,7 +163,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             {...queryField.input}
             className="glass-input"
             style={{ paddingLeft: 'var(--space-9)' }}
-            placeholder={t('photos.searchPlaceholder', 'Search photos')}
+            placeholder={t('photos.searchPlaceholder')}
           />
         </div>
         <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
@@ -257,8 +257,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       }}
                     >
                       {mode === 'any'
-                        ? t('photos.search.matchAny', 'Any (OR)')
-                        : t('photos.search.matchAll', 'All together (AND)')}
+                        ? t('photos.search.matchAny')
+                        : t('photos.search.matchAll')}
                     </button>
                   ))}
                 </div>
@@ -314,7 +314,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       </span>
                       {option.count !== null && (
                         <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
-                          {t('photos.personView.photosCount', { count: option.count, defaultValue: '{{count}} photos' })}
+                          {t('photos.personView.photosCount', { count: option.count })}
                         </span>
                       )}
                     </span>
@@ -350,7 +350,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               cameraField.input.onKeyDown(e);
             }}
             className="glass-input"
-            placeholder={t('photos.cameraPlaceholder', 'Camera')}
+            placeholder={t('photos.cameraPlaceholder')}
             autoComplete="off"
           />
           {showCameraSuggestions && (
@@ -383,7 +383,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                     fontSize: 'var(--text-2)',
                   }}
                 >
-                  {t('photos.empty.noCameraMatches', 'No matching cameras')}
+                  {t('photos.empty.noCameraMatches')}
                 </div>
               ) : (
                 cameraSuggestions.map((option) => {
@@ -426,8 +426,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           onClick={onOpenMapPicker}
           aria-pressed={!!gpsBounds}
           title={gpsBounds
-            ? `${t('photos.mapFilter.active', 'Map area filter active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
-            : t('photos.mapFilter.button', 'Filter by map area')}
+            ? `${t('photos.mapFilter.active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
+            : t('photos.mapFilter.button')}
           className="glass-input"
           style={{
             minHeight: '43px',
@@ -447,8 +447,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'var(--accent-on-soft)' : undefined }} />
           <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
             {gpsBounds
-              ? t('photos.mapFilter.active', 'Map area filter active')
-              : t('photos.mapFilter.placeholder', 'Location (pick on map)')}
+              ? t('photos.mapFilter.active')
+              : t('photos.mapFilter.placeholder')}
           </span>
         </button>
         <SelectMenu
@@ -456,16 +456,16 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           onChange={(value) => {
             if (isMediaTypeFilter(value)) onChange({ mediaType: value });
           }}
-          ariaLabel={t('photos.mediaFilter.label', 'Type')}
+          ariaLabel={t('photos.mediaFilter.label')}
           options={[
-            { value: '', label: t('photos.mediaFilter.all', 'All'), icon: Images },
-            { value: 'image', label: t('photos.mediaFilter.image', 'Photos'), icon: ImageIcon },
-            { value: 'video', label: t('photos.mediaFilter.video', 'Videos'), icon: Film },
+            { value: '', label: t('photos.mediaFilter.all'), icon: Images },
+            { value: 'image', label: t('photos.mediaFilter.image'), icon: ImageIcon },
+            { value: 'video', label: t('photos.mediaFilter.video'), icon: Film },
           ]}
         />
-        <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
+        <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder')} ariaLabel={t('photos.dateFromPlaceholder')} />
         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
-          <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
+          <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder')} ariaLabel={t('photos.dateToPlaceholder')} />
           {(queryField.input.value || cameraDraft || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || mediaType) && (
             <button
               onClick={() => {
@@ -484,8 +484,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 });
               }}
               className="glass"
-              aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
-              title={t('photos.buttons.clearFilters', 'Clear filters')}
+              aria-label={t('photos.buttons.clearFilters')}
+              title={t('photos.buttons.clearFilters')}
               style={{ width: '42px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer' }}
             >
               <X size={16} />

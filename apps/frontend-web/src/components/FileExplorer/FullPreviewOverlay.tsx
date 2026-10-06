@@ -586,7 +586,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const handlePrev = React.useCallback(() => {
         if (shouldWarnOnUnsaved) {
-            if (!window.confirm(t('preview.discardChangesConfirm', "未保存の変更があります。破棄して移動しますか？"))) return;
+            if (!window.confirm(t('preview.discardChangesConfirm'))) return;
         }
         setDirection(-1);
         onPrev?.();
@@ -594,7 +594,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const handleNext = React.useCallback(() => {
         if (shouldWarnOnUnsaved) {
-            if (!window.confirm(t('preview.discardChangesConfirm', "未保存の変更があります。破棄して移動しますか？"))) return;
+            if (!window.confirm(t('preview.discardChangesConfirm'))) return;
         }
         setDirection(1);
         onNext?.();
@@ -1225,10 +1225,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         });
         if (!response.ok) {
             const message = (await response.text()).trim();
-            throw new Error(message || t(
-                'preview.mediaInfo.faceActions.actionFailed',
-                'The operation failed',
-            ));
+            throw new Error(message || t('preview.mediaInfo.faceActions.actionFailed'));
         }
         if (response.status === 204) return null;
         return response.json();
@@ -1267,10 +1264,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             });
         } else {
             if (face.effective_cluster_id == null) {
-                throw new Error(t(
-                    'preview.mediaInfo.faceActions.noCluster',
-                    'This face has no assignable face group',
-                ));
+                throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
             }
             await requestPhotoApi('/people', {
                 method: 'POST',
@@ -1324,10 +1318,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             }) as PreviewPhotoFace;
             targetClusterId = moved.effective_cluster_id ?? null;
             if (targetClusterId == null) {
-                throw new Error(t(
-                    'preview.mediaInfo.faceActions.noCluster',
-                    'This face has no assignable face group',
-                ));
+                throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
             }
             await requestPhotoApi(`/face-clusters/${targetClusterId}/person`, {
                 method: 'POST',
@@ -1536,7 +1527,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         }}
                                     >
                                         {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
-                                        {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved', t('conversion.widget.saved')))}
+                                        {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved'))}
                                         {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--danger)', marginLeft: 'var(--space-2)' }} />}
                                     </button>
                                 )}
@@ -1548,11 +1539,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             handleToggleInlineInfo();
                                         }}
                                         title={previewSection === 'info'
-                                            ? t('preview.mediaInfo.backToImage', 'Back to image')
-                                            : t('preview.mediaInfo.title', 'Info')}
+                                            ? t('preview.mediaInfo.backToImage')
+                                            : t('preview.mediaInfo.title')}
                                         aria-label={previewSection === 'info'
-                                            ? t('preview.mediaInfo.backToImage', 'Back to image')
-                                            : t('preview.mediaInfo.title', 'Info')}
+                                            ? t('preview.mediaInfo.backToImage')
+                                            : t('preview.mediaInfo.title')}
                                         className="ui-secondary-action"
                                         style={{ padding: 'var(--space-4)', flexShrink: 0 }}
                                     >
@@ -1727,8 +1718,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             rotateBy(-90);
                                                         }}
                                                         disabled={isRotating}
-                                                        title={t('preview.rotate.left', 'Rotate left 90°')}
-                                                        aria-label={t('preview.rotate.left', 'Rotate left 90°')}
+                                                        title={t('preview.rotate.left')}
+                                                        aria-label={t('preview.rotate.left')}
                                                         className="ui-secondary-action"
                                                         style={{
                                                             width: '36px',
@@ -1754,8 +1745,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             rotateBy(90);
                                                         }}
                                                         disabled={isRotating}
-                                                        title={t('preview.rotate.right', 'Rotate right 90°')}
-                                                        aria-label={t('preview.rotate.right', 'Rotate right 90°')}
+                                                        title={t('preview.rotate.right')}
+                                                        aria-label={t('preview.rotate.right')}
                                                         className="ui-secondary-action"
                                                         style={{
                                                             width: '36px',

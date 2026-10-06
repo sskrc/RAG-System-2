@@ -44,7 +44,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                 : undefined;
             const message = error instanceof Error && error.message
                 ? error.message
-                : (t('hooks.renameFailed', { defaultValue: 'Rename failed' }) as string);
+                : (t('hooks.renameFailed') as string);
             setErrorState({
                 kind: errorCode === 'NAME_CONFLICT' ? 'conflict' : 'generic',
                 message,
@@ -130,7 +130,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             <div style={{ minWidth: 0, flex: 1 }}>
                                 <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', marginBottom: 'var(--space-2)' }}>
                                     {errorState.kind === 'conflict'
-                                        ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
+                                        ? t('shared.actions.renameConflict.title')
                                         : t('common.error')}
                                 </div>
                                 <div style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
@@ -138,9 +138,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                 </div>
                                 {errorState.kind === 'conflict' && (
                                     <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--danger)' }}>
-                                        {t('shared.actions.renameConflict.hint', {
-                                            defaultValue: 'Choose a different name and try again.',
-                                        })}
+                                        {t('shared.actions.renameConflict.hint')}
                                     </div>
                                 )}
                             </div>

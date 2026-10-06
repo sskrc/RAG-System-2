@@ -61,7 +61,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                     .sort(naturalCompare);
                 if (cancelled) return;
                 if (imageEntries.length === 0) {
-                    setError(t('preview.comic.noPages', 'アーカイブ内に画像が見つかりませんでした'));
+                    setError(t('preview.comic.noPages'));
                 } else {
                     setPages(imageEntries);
                 }
@@ -187,14 +187,14 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                     <div className="vw-bar-actions">
                         <button
                             onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
-                            title={t('preview.comic.toggleSpread', '見開き切替')}
+                            title={t('preview.comic.toggleSpread')}
                             className={`ui-icon-button${layout === 'spread' ? ' is-active' : ''}`}
                         >
                             {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
                         </button>
                         <button
                             onClick={() => setRightToLeft(v => !v)}
-                            title={t('preview.comic.readingDirection', '読む方向 (右→左 / 左→右)')}
+                            title={t('preview.comic.readingDirection')}
                             className="ui-icon-button"
                             style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
                         >
@@ -202,7 +202,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                         </button>
                         <button
                             onClick={() => setShowThumbnails(v => !v)}
-                            title={t('preview.comic.thumbnails', 'サムネイル一覧')}
+                            title={t('preview.comic.thumbnails')}
                             className={`ui-icon-button${showThumbnails ? ' is-active' : ''}`}
                         >
                             <Grid3x3 size={16} />
@@ -237,12 +237,12 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={rightToLeft ? goForward : goBack}
                             style={{ ...navButtonStyle, left: 0 }}
-                            aria-label={rightToLeft ? t('preview.comic.nextPage', '次のページ') : t('preview.comic.prevPage', '前のページ')}
+                            aria-label={rightToLeft ? t('preview.comic.nextPage') : t('preview.comic.prevPage')}
                         />
                         <button
                             onClick={rightToLeft ? goBack : goForward}
                             style={{ ...navButtonStyle, right: 0 }}
-                            aria-label={rightToLeft ? t('preview.comic.prevPage', '前のページ') : t('preview.comic.nextPage', '次のページ')}
+                            aria-label={rightToLeft ? t('preview.comic.prevPage') : t('preview.comic.nextPage')}
                         />
                         {/* The page is media: its ground is `--media-ground`, fixed in
                             every theme, because a comic page is judged against a

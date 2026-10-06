@@ -113,7 +113,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                     <Table2 size={16} />
                     <span className="vw-bar-title">{filename}</span>
                     <span className="vw-bar-note">
-                        {t('preview.parquet.stats', '{{rows}} 行 × {{cols}} 列', { rows: totalRows.toLocaleString(), cols: columns.length })}
+                        {t('preview.parquet.stats', { rows: totalRows.toLocaleString(), cols: columns.length })}
                         {fileSizeBytes ? ` · ${formatSize(fileSizeBytes)}` : ''}
                     </span>
                     {totalPages > 1 && (

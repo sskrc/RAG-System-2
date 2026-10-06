@@ -46,7 +46,7 @@ const ShortcutHelp: React.FC = () => {
             <div
                 role="dialog"
                 aria-modal="true"
-                aria-label={t('shortcuts.title', 'キーボードショートカット')}
+                aria-label={t('shortcuts.title')}
                 style={{
                     position: 'fixed', inset: 0, zIndex: 'var(--z-help)', display: 'flex',
                     alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', pointerEvents: 'none',
@@ -72,17 +72,17 @@ const ShortcutHelp: React.FC = () => {
                         <Keyboard size={18} color="var(--info)" />
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
-                                {t('shortcuts.title', 'キーボードショートカット')}
+                                {t('shortcuts.title')}
                             </div>
                             <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
-                                {t('shortcuts.subtitle', '有効なキーは画面の状態で切り替わります（プレビュー中はプレビューのキーが優先）。')}
+                                {t('shortcuts.subtitle')}
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={close}
                             className="ui-icon-button ui-icon-button--framed"
-                            aria-label={t('common.close', '閉じる')}
+                            aria-label={t('common.close')}
                         >
                             <X size={15} />
                         </button>
@@ -120,7 +120,7 @@ const ShortcutHelp: React.FC = () => {
                             ))}
                         </div>
                         <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
-                            {t('shortcuts.editorNote', 'テキストエディタを開いているときは VS Code 準拠のキーが有効です（Ctrl+K Ctrl+S で一覧）。')}
+                            {t('shortcuts.editorNote')}
                         </p>
                     </div>
                 </div>

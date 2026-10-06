@@ -127,7 +127,7 @@ export function useDuplicateDelete({
       await onDeleted();
       onGroupsChange(prune);
     } catch (e: unknown) {
-      onError(readError(e, t('photos.errors.deleteDuplicates', 'Failed to delete duplicate photos')));
+      onError(readError(e, t('photos.errors.deleteDuplicates')));
     } finally {
       setDeleting(false);
     }

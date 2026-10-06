@@ -230,7 +230,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                 <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
                 <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.05em' }}>
-                    {t('preview.loadingPreview', 'Loading XCF Preview...')} ({loadProgress}%)
+                    {t('preview.loadingPreview')} ({loadProgress}%)
                 </span>
             </div>
         </div>

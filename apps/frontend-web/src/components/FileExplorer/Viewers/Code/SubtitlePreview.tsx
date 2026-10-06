@@ -131,7 +131,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
 
     if (cues.length === 0) {
         return (
-            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.subtitle.noCues', '字幕キューが見つかりませんでした')}</StatusPane>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.subtitle.noCues')}</StatusPane>
         );
     }
 
@@ -148,9 +148,9 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                     <Captions size={18} />
-                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.subtitle.title', '字幕 / 歌詞')}</span>
+                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.subtitle.title')}</span>
                     <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                        {t('preview.subtitle.stats', '{{count}} キュー / {{duration}}', {
+                        {t('preview.subtitle.stats', {
                             count: cues.length,
                             duration: formatMediaTime(totalDuration),
                         })}

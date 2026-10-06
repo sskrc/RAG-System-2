@@ -84,10 +84,10 @@ const DuplicateDeleteModal: React.FC<{
               >
                 <div style={{ minWidth: 0 }}>
                   <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
-                    {t('photos.duplicates.title', '重複削除')}
+                    {t('photos.duplicates.title')}
                   </h3>
                   <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
-                    {t('photos.duplicates.subtitle', { count: items.length, defaultValue: '{{count}}枚のうち残す画像を選択' })}
+                    {t('photos.duplicates.subtitle', { count: items.length })}
                   </div>
                 </div>
                 <button
@@ -101,8 +101,8 @@ const DuplicateDeleteModal: React.FC<{
                     padding: 'var(--space-2)',
                     flex: '0 0 auto',
                   }}
-                  aria-label={t('common.close', 'Close')}
-                  title={t('common.close', 'Close')}
+                  aria-label={t('common.close')}
+                  title={t('common.close')}
                 >
                   <X size={20} />
                 </button>
@@ -147,7 +147,7 @@ const DuplicateDeleteModal: React.FC<{
                           <VideoDurationBadge
                             mediaType={asset.media_type}
                             durationMs={asset.duration_ms}
-                            label={t('preview.mediaInfo.video', 'Video')}
+                            label={t('preview.mediaInfo.video')}
                           />
                           <span
                             style={{
@@ -175,7 +175,7 @@ const DuplicateDeleteModal: React.FC<{
                             {asset.filename}
                           </div>
                           <div style={{ marginTop: 'var(--space-1)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
-                            {selected ? t('photos.duplicates.keep', '保持') : t('photos.duplicates.delete', '削除')}
+                            {selected ? t('photos.duplicates.keep') : t('photos.duplicates.delete')}
                           </div>
                         </div>
                       </button>
@@ -195,15 +195,15 @@ const DuplicateDeleteModal: React.FC<{
                 }}
               >
                 <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
-                  {t('photos.duplicates.deleteCount', { count: deleteCount, defaultValue: '{{count}}枚を削除' })}
+                  {t('photos.duplicates.deleteCount', { count: deleteCount })}
                 </span>
                 <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
                   <button onClick={onClose} disabled={deleting} className="ui-secondary-action">
-                    <X size={15} /> {t('common.cancel', 'Cancel')}
+                    <X size={15} /> {t('common.cancel')}
                   </button>
                   <button onClick={onConfirm} disabled={!canConfirm} className="ui-primary-action">
                     {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                    {t('photos.duplicates.confirm', '選択外を削除')}
+                    {t('photos.duplicates.confirm')}
                   </button>
                 </div>
               </div>

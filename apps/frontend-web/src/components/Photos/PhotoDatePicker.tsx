@@ -150,8 +150,8 @@ const PhotoDatePicker: React.FC<{
               type="button"
               onClick={() => stepView(-1)}
               className="glass"
-              aria-label={t('photos.calendar.previous', 'Previous')}
-              title={t('photos.calendar.previous', 'Previous')}
+              aria-label={t('photos.calendar.previous')}
+              title={t('photos.calendar.previous')}
               style={{ height: '32px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronLeft size={16} />
@@ -160,8 +160,8 @@ const PhotoDatePicker: React.FC<{
               type="button"
               onClick={() => setViewMode((mode) => (mode === 'days' ? 'months' : 'years'))}
               disabled={viewMode === 'years'}
-              aria-label={t('photos.calendar.zoomOut', 'Wider range')}
-              title={viewMode === 'years' ? undefined : t('photos.calendar.zoomOut', 'Wider range')}
+              aria-label={t('photos.calendar.zoomOut')}
+              title={viewMode === 'years' ? undefined : t('photos.calendar.zoomOut')}
               className="ui-text-ellipsis"
               style={{
                 border: 'none',
@@ -182,8 +182,8 @@ const PhotoDatePicker: React.FC<{
               type="button"
               onClick={() => stepView(1)}
               className="glass"
-              aria-label={t('photos.calendar.next', 'Next')}
-              title={t('photos.calendar.next', 'Next')}
+              aria-label={t('photos.calendar.next')}
+              title={t('photos.calendar.next')}
               style={{ height: '32px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronRight size={16} />
@@ -315,7 +315,7 @@ const PhotoDatePicker: React.FC<{
               className="ui-secondary-action"
               style={{ minHeight: '32px', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', opacity: todayDisabled ? 0.45 : 1 }}
             >
-              {t('photos.calendar.today', 'Today')}
+              {t('photos.calendar.today')}
             </button>
             {value && (
               <button
@@ -328,7 +328,7 @@ const PhotoDatePicker: React.FC<{
                 style={{ minHeight: '32px', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)' }}
               >
                 <X size={13} />
-                {t('common.clear', 'Clear')}
+                {t('common.clear')}
               </button>
             )}
           </div>

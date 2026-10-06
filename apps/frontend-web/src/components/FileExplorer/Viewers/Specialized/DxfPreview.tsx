@@ -421,7 +421,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
             {!compact && !loading && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
-                    {filename} · {t('preview.dxf.entityCount', '{{value}} エンティティ', { value: entityCount.toLocaleString() })}
+                    {filename} · {t('preview.dxf.entityCount', { value: entityCount.toLocaleString() })}
                     {truncated && <span className="vw-plate-warning"> · {t('preview.dxf.blocksLimited')}</span>}
                 </div>
             )}

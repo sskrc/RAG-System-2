@@ -189,7 +189,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={36} />
-                <strong>{t('preview.musicXmlLoadFailed', 'MusicXMLを読み込めませんでした')}</strong>
+                <strong>{t('preview.musicXmlLoadFailed')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{error}</span>
             </div>
         );
@@ -205,9 +205,9 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
                     active={viewMode}
                     onChange={setViewMode as any}
                     items={[
-                        { key: 'score', label: <><Music size={14} />{t('preview.score', 'SCORE')}</> },
-                        { key: 'daw', label: <><Play size={14} />{t('preview.daw', 'DAW')}</> },
-                        { key: 'code', label: <><Code size={14} />{t('preview.code', 'CODE')}</> },
+                        { key: 'score', label: <><Music size={14} />{t('preview.score')}</> },
+                        { key: 'daw', label: <><Play size={14} />{t('preview.daw')}</> },
+                        { key: 'code', label: <><Code size={14} />{t('preview.code')}</> },
                     ]}
                 />
             </div>

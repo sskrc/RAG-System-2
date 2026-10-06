@@ -34,7 +34,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
     if (!canEmbedPdf()) {
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
-                <span>{t('preview.pdf.noBuiltInViewer', 'このブラウザは PDF の埋め込み表示に対応していません')}</span>
+                <span>{t('preview.pdf.noBuiltInViewer')}</span>
                 <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
                     <a
                         href={url}
@@ -43,7 +43,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
                         style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none' }}
                     >
                         <ExternalLink size={14} />
-                        {t('preview.openInNewTab', '新しいタブで開く')}
+                        {t('preview.openInNewTab')}
                     </a>
                     <a
                         href={url}
@@ -51,7 +51,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
                         style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none' }}
                     >
                         <Download size={14} />
-                        {t('preview.downloadFile', 'ダウンロード')}
+                        {t('preview.downloadFile')}
                     </a>
                 </div>
             </div>

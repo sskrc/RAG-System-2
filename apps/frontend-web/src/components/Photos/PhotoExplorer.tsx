@@ -164,7 +164,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     ? { personId: null, clusterId: null }
     : getPhotoSubjectFromUrl();
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
-  const unknownDate = t('photos.unknown.date', 'Unknown date');
+  const unknownDate = t('photos.unknown.date');
   const [tab, setTab] = useState<PhotoTab>(
     () => initialPhotoSubject.personId != null || initialPhotoSubject.clusterId != null
       ? 'people'
@@ -250,7 +250,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setPeople(Array.isArray(peopleRes.data) ? peopleRes.data : []);
       setClusters(clusterList);
     } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadPeople', 'Failed to load people')));
+      setError(readError(e, t('photos.errors.loadPeople')));
     }
   }, [apiBasePath, t]);
 
@@ -260,7 +260,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       const { data } = await apiClient.get(`${apiBasePath}/similarity/groups`, { params: { status: 'pending', limit: 80 } });
       setSimilarGroups(photoListPage<SimilarityGroup>(data, 'groups').items);
     } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadSimilarGroups', 'Failed to load similar photos')));
+      setError(readError(e, t('photos.errors.loadSimilarGroups')));
     }
   }, [apiBasePath, t]);
 
@@ -336,8 +336,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     onError: (e) => setError(readError(
       e,
       galleryFusedOrder
-        ? t('photos.errors.search', 'Search failed')
-        : t('photos.errors.loadAssets', 'Failed to load photo assets'),
+        ? t('photos.errors.search')
+        : t('photos.errors.loadAssets'),
     )),
   });
   const assets = gallery.items;
@@ -372,7 +372,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       return photoAssetsPage(data, offset);
     },
     onStart: () => setError(null),
-    onError: (e) => setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets'))),
+    onError: (e) => setError(readError(e, t('photos.errors.loadAssets'))),
   });
   const personAssets = personQuery.items;
   const { reload: reloadPersonAssets, setItems: setPersonAssets } = personQuery;
@@ -420,7 +420,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setDetail(data);
       return data;
     } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadDetail', 'Failed to load photo detail')));
+      setError(readError(e, t('photos.errors.loadDetail')));
       return null;
     }
   }, [apiBasePath, t]);
@@ -670,7 +670,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       const { data } = await apiClient.post<PhotoAsset>(`${apiBasePath}/assets/${asset.id}/preview/regenerate`);
       replaceVisibleAsset(data);
     } catch (e: unknown) {
-      const message = readError(e, t('photos.errors.regeneratePreview', 'Failed to regenerate preview'));
+      const message = readError(e, t('photos.errors.regeneratePreview'));
       // 403: a photo shared read-only. Nothing was thrown away, so the
       // preview is still what it was (PA-204); only say why.
       const refused = isApiError(e) && e.status === 403;
@@ -703,7 +703,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     if (busy) {
       return (
         <span
-          title={t('photos.preview.generating', 'Generating preview')}
+          title={t('photos.preview.generating')}
           style={{
             position: 'absolute',
             right: 8,
@@ -731,7 +731,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       <button
         type="button"
         onClick={(event) => void regeneratePreview(asset, event)}
-        title={asset.derivative_error || t('photos.preview.retry', 'Regenerate preview')}
+        title={asset.derivative_error || t('photos.preview.retry')}
         style={{
           position: 'absolute',
           right: 8,
@@ -1152,8 +1152,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         readError(
           e,
           activeFocusType === 'cluster'
-            ? t('photos.errors.createPerson', 'Failed to create person')
-            : t('photos.errors.updatePerson', 'Failed to update person'),
+            ? t('photos.errors.createPerson')
+            : t('photos.errors.updatePerson'),
         ),
       );
     } finally {
@@ -1200,8 +1200,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         readError(
           e,
           activeFocusType === 'cluster'
-            ? t('photos.errors.assignCluster', 'Failed to assign face cluster')
-            : t('photos.errors.mergePeople', 'Failed to merge people'),
+            ? t('photos.errors.assignCluster')
+            : t('photos.errors.mergePeople'),
         ),
       );
     } finally {
@@ -1251,7 +1251,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     key: 'add-to-album',
     label: t('photos.albums.addSelected', {
       count: selectedPhotoIds.size,
-      defaultValue: 'Add {{count}} to album',
     }),
     icon: <FolderOpen size={18} />,
     onClick: () => setAlbumPickerOpen(true),
@@ -1263,7 +1262,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       open={canSelectPhotos && photoSelectionMode}
       selectedCount={selectedPhotoIds.size}
       alignRight={selectionToolbarAlignRight}
-      closeLabel={t('common.cancel', 'Cancel')}
+      closeLabel={t('common.cancel')}
       onClose={photoSelection.clearSelection}
       actions={photoSelectionActions}
     />
@@ -1316,7 +1315,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
           <div>
             <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-bold)', margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-              <ImageIcon size={24} /> {t('sidebar.menu.photos', 'Photos')}
+              <ImageIcon size={24} /> {t('sidebar.menu.photos')}
             </h2>
             <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
               {summaryText}
@@ -1338,12 +1337,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           className="photo-tabs"
           style={{ gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))` }}
         >
-          {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
-          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
-          {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
-          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
-          {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
-          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
+          {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline'))}
+          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums'))}
+          {tabButton('people', <Users size={16} />, t('photos.tabs.people'))}
+          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places'))}
+          {tabButton('search', <Search size={16} />, t('photos.tabs.search'))}
+          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar'))}
         </div>
       </div>
 
@@ -1413,13 +1412,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         <VideoDurationBadge
           mediaType={asset.media_type}
           durationMs={asset.duration_ms}
-          label={t('preview.mediaInfo.video', 'Video')}
+          label={t('preview.mediaInfo.video')}
         />
         {matchMs !== null && (
           <span
             className="photo-match-badge"
-            title={t('photos.search.matchedAt', { time: timecodeLabel(matchMs), defaultValue: 'Matched at {{time}}' })}
-            aria-label={t('photos.search.matchedAt', { time: timecodeLabel(matchMs), defaultValue: 'Matched at {{time}}' })}
+            title={t('photos.search.matchedAt', { time: timecodeLabel(matchMs) })}
+            aria-label={t('photos.search.matchedAt', { time: timecodeLabel(matchMs) })}
           >
             <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />
             {timecodeLabel(matchMs)}
@@ -1458,7 +1457,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const searchPersonCandidateTile = (person: PhotoPerson) => {
     const faceId = getPersonAvatarFaceId(person);
     const personName = visiblePhotoPersonName(person);
-    const accessibleName = personName || t('photos.unknown.face', 'Unknown face');
+    const accessibleName = personName || t('photos.unknown.face');
     return (
       <button
         key={person.id}
@@ -1487,7 +1486,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             {personName || '\u00a0'}
           </span>
           <span className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
-            {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
+            {t('photos.personView.photosCount', { count: person.asset_count })}
           </span>
         </span>
       </button>
@@ -1497,7 +1496,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   if (activeFocusPerson) {
     const activePerson = activeFocusPerson;
     const activePersonName = visiblePhotoPersonName(activePerson);
-    const activePersonAccessibleName = activePersonName || t('photos.unknown.face', 'Unknown face');
+    const activePersonAccessibleName = activePersonName || t('photos.unknown.face');
     const isClusterView = activeFocusType === 'cluster';
     const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
     return (
@@ -1524,7 +1523,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                      {t('photos.personView.name', 'Name')}
+                      {t('photos.personView.name')}
                     </div>
                     {canEditPeople ? (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0 }}>
@@ -1540,7 +1539,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                           }}
                           className="glass-input"
                           style={{ minWidth: 0 }}
-                          placeholder={t('photos.placeholders.name', 'Name')}
+                          placeholder={t('photos.placeholders.name')}
                         />
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'nowrap' }}>
                           <button
@@ -1551,8 +1550,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                           >
                             <GitMerge size={16} />
                             {isClusterView
-                              ? t('photos.personView.assignToPerson', 'Assign to existing person')
-                              : t('photos.personView.merge', 'Merge into another person')}
+                              ? t('photos.personView.assignToPerson')
+                              : t('photos.personView.merge')}
                           </button>
                           <button
                             onClick={() => void savePersonName()}
@@ -1561,7 +1560,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                             style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}
                           >
                             {personNameSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                            {t('common.save', 'Save')}
+                            {t('common.save')}
                           </button>
                         </div>
                       </div>
@@ -1595,11 +1594,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 marginTop: 'var(--space-5)',
               }}>
                 <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.photos', 'Photos')}</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.photos')}</span>
                   <strong style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{activePerson.asset_count}</strong>
                 </div>
                 <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.clusters', 'Clusters')}</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.clusters')}</span>
                   <strong style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{activePerson.cluster_ids.length}</strong>
                 </div>
                 <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
@@ -1611,19 +1610,18 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
             <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.personView.photosTitle', 'Photos')}</strong>
+                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.personView.photosTitle')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                   {/* While pages remain, what is loaded is not the total. */}
                   {t('photos.personView.photosCount', {
                     count: personQuery.hasMore ? Math.max(activePerson.asset_count, personAssets.length) : personAssets.length,
-                    defaultValue: '{{count}} photos',
                   })}
                 </span>
               </div>
               {personQuery.loading && personAssets.length === 0 ? (
-                <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
+                <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
               ) : personAssets.length === 0 && !personQuery.hasMore ? (
-                <EmptyState icon={<ImageIcon size={42} />} label={t('photos.personView.noPhotos', 'No photos for this person')} />
+                <EmptyState icon={<ImageIcon size={42} />} label={t('photos.personView.noPhotos')} />
               ) : (
                 <>
                   <div className="photo-person-grid" style={{ display: 'grid', gridTemplateColumns: personGridColumns }}>
@@ -1717,7 +1715,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                     fontSize: 'var(--text-2)',
                   }}
                 >
-                  {t('photos.search.degradedClip', 'Semantic (image) search is temporarily unavailable; only text matching is in use.')}
+                  {t('photos.search.degradedClip')}
                 </div>
               )}
             </>
@@ -1738,9 +1736,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
           {tab === 'timeline' && (
             gallery.loading && assets.length === 0 ? (
-              <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
+              <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
             ) : groupedAssets.length === 0 && !gallery.hasMore ? (
-              <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
+              <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos')} />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {groupedAssets.map(([label, items]) => (
@@ -1766,7 +1764,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                     >
                       <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{label}</span>
                       <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                        {t('photos.counts.items', { count: items.length, defaultValue: '{{count}} items' })}
+                        {t('photos.counts.items', { count: items.length })}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
@@ -1792,9 +1790,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               {searchPeopleCandidates.length > 0 && (
                 <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.search.peopleCandidates', 'People matches')}</strong>
+                    <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.search.peopleCandidates')}</strong>
                     <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
-                      {t('photos.counts.items', { count: searchPeopleCandidates.length, defaultValue: '{{count}} items' })}
+                      {t('photos.counts.items', { count: searchPeopleCandidates.length })}
                     </span>
                   </div>
                   <div className="photo-candidate-grid"
@@ -1808,7 +1806,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 </section>
               )}
               {gallery.loading && assets.length === 0 ? (
-                <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
+                <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
               ) : (
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
@@ -1866,7 +1864,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                       </div>
                       {!shareToken && (
                         <button onClick={() => duplicateDelete.open(group)} className="ui-secondary-action">
-                          <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates', '重複削除')}
+                          <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates')}
                         </button>
                       )}
                     </div>
@@ -1876,7 +1874,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                   </section>
                 );
               })}
-              {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar', 'No similar groups')} />}
+              {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar')} />}
             </div>
           )}
 

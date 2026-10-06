@@ -30,7 +30,7 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
                 const { default: mpegts } = await import('mpegts.js');
                 if (cancelled) return;
                 if (!mpegts.isSupported()) {
-                    setError(t('preview.mpegts.unsupported', 'このブラウザは MSE 再生に対応していません'));
+                    setError(t('preview.mpegts.unsupported'));
                     return;
                 }
 

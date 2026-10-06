@@ -121,10 +121,10 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                     {title || filename}
                 </span>
                 {location && <span className="vw-bar-note">{location}</span>}
-                <button onClick={() => void viewRef.current?.goLeft()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.prevPage', '前のページ')}>
+                <button onClick={() => void viewRef.current?.goLeft()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.prevPage')}>
                     <ChevronLeft size={16} />
                 </button>
-                <button onClick={() => void viewRef.current?.goRight()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.nextPage', '次のページ')}>
+                <button onClick={() => void viewRef.current?.goRight()} className="ui-icon-button ui-icon-button--framed" aria-label={t('preview.ebook.nextPage')}>
                     <ChevronRight size={16} />
                 </button>
             </div>

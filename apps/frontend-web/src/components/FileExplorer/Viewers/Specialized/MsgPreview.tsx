@@ -119,7 +119,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
 
     if (error || !msg) {
         return (
-            <StatusPane tone="error">{error || t('preview.msg.parseError', 'メッセージを解析できませんでした')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.msg.parseError')}</StatusPane>
         );
     }
 
@@ -146,16 +146,16 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
             <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-bar)' }}>
                 <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
-                    {msg.subject || t('preview.email.noSubject', '(件名なし)')}
+                    {msg.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has
                     always used, so From / To / CC / Date line up under the
                     subject instead of shrinking to each label's own width. */}
                 <div className="vw-kv" style={{ '--kv-key': '64px' }}>
-                    {headerRow(t('preview.email.from', '差出人'), msg.from)}
-                    {headerRow(t('preview.email.to', '宛先'), msg.to)}
-                    {headerRow(t('preview.email.cc', 'CC'), msg.cc)}
-                    {headerRow(t('preview.email.date', '日時'), msg.date ? new Date(msg.date).toLocaleString() : null)}
+                    {headerRow(t('preview.email.from'), msg.from)}
+                    {headerRow(t('preview.email.to'), msg.to)}
+                    {headerRow(t('preview.email.cc'), msg.cc)}
+                    {headerRow(t('preview.email.date'), msg.date ? new Date(msg.date).toLocaleString() : null)}
                 </div>
                 {msg.attachments.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
@@ -204,7 +204,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                        and follows the theme. Pinning it light would leave a
                        text-only message glaring white inside a dark app. */
                     <pre className="vw-scroll" style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
-                        {msg.bodyText || t('preview.email.emptyBody', '(本文なし)')}
+                        {msg.bodyText || t('preview.email.emptyBody')}
                     </pre>
                 )}
             </div>

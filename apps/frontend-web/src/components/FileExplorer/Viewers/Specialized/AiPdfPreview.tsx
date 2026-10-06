@@ -77,7 +77,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <AlertCircle size={32} />
                 <span>
-                    {error || t('preview.ai.legacyFormat', 'この .ai ファイルは PDF 互換データを含んでいないため表示できません')}
+                    {error || t('preview.ai.legacyFormat')}
                 </span>
                 <a
                     href={buildContentUrl(fileUuid, shareToken)}
@@ -85,7 +85,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
                     style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none', marginTop: 'var(--space-4)' }}
                 >
                     <Download size={14} />
-                    {t('preview.downloadFile', 'ダウンロード')}
+                    {t('preview.downloadFile')}
                 </a>
             </div>
         );

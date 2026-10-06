@@ -104,7 +104,6 @@ interface UnifiedConfigFormProps {
 
 const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t, i18n } = useTranslation();
-  const ai = (key: string, fallback: string) => t(`settings.ai.${key}`, fallback);
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
@@ -125,14 +124,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     return {
       value: service,
       icon: info?.icon,
-      label: ai(`endpointServices.${service}.label`, info?.label ?? service),
-      meta: ai(`endpointServices.${service}.meta`, info?.meta ?? ''),
+      label: t(`settings.ai.endpointServices.${service}.label`, info?.label ?? service),
+      meta: t(`settings.ai.endpointServices.${service}.meta`, info?.meta ?? ''),
     };
   });
   const auditLevelOptions: SelectMenuOption[] = [
-    { value: 'off', icon: ShieldOff, label: t('settings.audit_level_off', 'Off') },
-    { value: 'write', icon: Pencil, label: t('settings.audit_level_write', 'Write operations only (default)') },
-    { value: 'all', icon: ListTree, label: t('settings.audit_level_all', 'All operations (including reads)') },
+    { value: 'off', icon: ShieldOff, label: t('settings.audit_level_off') },
+    { value: 'write', icon: Pencil, label: t('settings.audit_level_write') },
+    { value: 'all', icon: ListTree, label: t('settings.audit_level_all') },
   ];
 
   useEffect(() => {
@@ -346,7 +345,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </h3>
         <div className="config-grid-260" style={{ display: 'grid', gap: 'var(--space-7)' }}>
           <div>
-            <label className="ui-field-label">{t('setup.fields.instanceName', 'Instance Name')}</label>
+            <label className="ui-field-label">{t('setup.fields.instanceName')}</label>
             <input type="text" name="instance_name" value={config.instance_name} onChange={handleChange} className="glass-input" placeholder="RAG-System" />
           </div>
           <div>
@@ -355,7 +354,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               className="ui-field-label"
               style={{ visibility: 'hidden' }}
             >
-              {t('setup.fields.favicon', 'Favicon')}
+              {t('setup.fields.favicon')}
             </label>
             <input
               ref={faviconInputRef}
@@ -383,7 +382,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 whiteSpace: 'nowrap',
               }}
             >
-              {t('setup.fields.faviconButton', 'ファビコンを設定')}
+              {t('setup.fields.faviconButton')}
             </button>
           </div>
           <div>
@@ -411,7 +410,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           </h3>
           <div className="config-grid-240" style={{ display: 'grid', gap: 'var(--space-7)' }}>
             <div>
-              <label className="ui-field-label">{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
+              <label className="ui-field-label">{t('setup.fields.mountPoint')}</label>
               <input type="text" name="mount_point" value={config.mount_point} onChange={handleChange} placeholder="/mnt/fuse" className="glass-input" required />
             </div>
           </div>
@@ -423,10 +422,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
         <div className="config-section-head" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-8)' }}>
           <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)', margin: 0 }}>
-            <Database size={22} /> {t('setup.sections.backends', 'Storage Backends (Virtual Root)')}
+            <Database size={22} /> {t('setup.sections.backends')}
           </h3>
           <button className="config-add-button" type="button" onClick={addBackend} style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-3)' }}>
-            <Plus size={16} /> {t('setup.fields.addBackend', 'Add Backend')}
+            <Plus size={16} /> {t('setup.fields.addBackend')}
           </button>
         </div>
 
@@ -480,7 +479,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
                     <Settings size={14} style={{ color: 'var(--success)', opacity: 0.7 }} />
-                    <label style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)' }}>{t('setup.fields.backendPath', 'Storage Directory Path (Local File System)')}</label>
+                    <label style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)' }}>{t('setup.fields.backendPath')}</label>
                   </div>
                   <input type="text" value={backend.path || ''} onChange={(e) => handleBackendChange(index, 'path', e.target.value)} className="glass-input" placeholder="/home/user/my_docs" />
                 </div>
@@ -549,9 +548,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               ) : (
                 <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
                   <div className="config-pool-head" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-7)' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage', 'Physical Storage Pools (RAID)')}</label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage')}</label>
                     <button className="config-add-button" type="button" onClick={() => addPoolToBackend(index)} style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)' }}>
-                      <Plus size={14} /> {t('setup.fields.addStorage', 'Add Pool')}
+                      <Plus size={14} /> {t('setup.fields.addStorage')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -572,7 +571,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
         <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
-          <Shield size={22} /> {ai('sectionTitle', 'AI Settings')}
+          <Shield size={22} /> {t('settings.ai.sectionTitle')}
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
           <div
@@ -586,11 +585,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               name="ai_processing_enabled"
               checked={config.ai_processing_enabled}
               onChange={handleChange}
-              label={ai('processingEnabled', 'RAG AI Processing')}
-              description={ai(
-                'processingDescription',
-                'Enable the AI worker and unlock the nested image/OCR and Ollama settings.'
-              )}
+              label={t('settings.ai.processingEnabled')}
+              description={t('settings.ai.processingDescription')}
             />
 
             <div
@@ -614,9 +610,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <Cpu size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('mediaProcessingGroupTitle', 'Media Processing')}</div>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{t('settings.ai.mediaProcessingGroupTitle')}</div>
                     <div className="ui-field-hint">
-                      {ai('mediaProcessingDescription', 'Per-model switches for indexing: image captioning, OCR and audio/video transcription.')}
+                      {t('settings.ai.mediaProcessingDescription')}
                     </div>
                   </div>
                 </div>
@@ -625,24 +621,24 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     name="image_ai_processing_enabled"
                     checked={config.image_ai_processing_enabled}
                     onChange={handleChange}
-                    label={ai('imageAnalysisEnabled', 'Image/OCR Analysis')}
-                    description={ai('imageAnalysisEnabledDesc', 'Enable vision-based analysis for image files.')}
+                    label={t('settings.ai.imageAnalysisEnabled')}
+                    description={t('settings.ai.imageAnalysisEnabledDesc')}
                     disabled={!config.ai_processing_enabled}
                   />
                   <ToggleRow
                     name="yomitoku_ocr_enabled"
                     checked={config.yomitoku_ocr_enabled}
                     onChange={handleChange}
-                    label={ai('yomitokuOcrEnabled', 'Yomitoku OCR Engine')}
-                    description={ai('yomitokuOcrEnabledDesc', 'Use Yomitoku to extract text from images.')}
+                    label={t('settings.ai.yomitokuOcrEnabled')}
+                    description={t('settings.ai.yomitokuOcrEnabledDesc')}
                     disabled={disableAiChildren}
                   />
                   <ToggleRow
                     name="whisper_transcription_enabled"
                     checked={config.whisper_transcription_enabled}
                     onChange={handleChange}
-                    label={ai('whisperTranscriptionEnabled', 'Whisper Transcription')}
-                    description={ai('whisperTranscriptionEnabledDesc', 'Transcribe audio and video files with whisper.cpp during indexing.')}
+                    label={t('settings.ai.whisperTranscriptionEnabled')}
+                    description={t('settings.ai.whisperTranscriptionEnabledDesc')}
                     disabled={disableAiChildren}
                   />
                 </div>
@@ -661,9 +657,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <MessageSquare size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{ai('chatGroupTitle', 'AI Chat')}</div>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{t('settings.ai.chatGroupTitle')}</div>
                     <div className="ui-field-hint">
-                      {ai('chatGroupDescription', 'How much the chat may do without asking.')}
+                      {t('settings.ai.chatGroupDescription')}
                     </div>
                   </div>
                 </div>
@@ -671,15 +667,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   name="ai_chat_full_access_enabled"
                   checked={config.ai_chat_full_access_enabled}
                   onChange={handleChange}
-                  label={ai('chatFullAccessEnabled', 'Allow "full access" in the chat')}
-                  description={ai('chatFullAccessEnabledDesc', 'Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.')}
+                  label={t('settings.ai.chatFullAccessEnabled')}
+                  description={t('settings.ai.chatFullAccessEnabledDesc')}
                 />
                 <ToggleRow
                   name="code_sandbox_enabled"
                   checked={config.code_sandbox_enabled}
                   onChange={handleChange}
-                  label={ai('codeSandboxEnabled', 'Let the chat run code')}
-                  description={ai('codeSandboxEnabledDesc', 'Gives the chat a run_code tool that executes model-written Python in a throwaway container with no network, a read-only root filesystem and CPU, memory and time limits, so it can compute answers and draw charts. Needs Docker and the sandbox image built by setup. Writing results back into storage stays off unless FS_CODE_SANDBOX_SAVE_ENABLED is on, and always asks first.')}
+                  label={t('settings.ai.codeSandboxEnabled')}
+                  description={t('settings.ai.codeSandboxEnabledDesc')}
                 />
               </div>
 
@@ -697,10 +693,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
-                      {ai('indexingGroupTitle', 'RAG Indexing Controls')}
+                      {t('settings.ai.indexingGroupTitle')}
                     </div>
                     <div className="ui-field-hint">
-                      {ai('indexingGroupDescription', 'Control the indexing cadence and image sizing used by the AI worker.')}
+                      {t('settings.ai.indexingGroupDescription')}
                     </div>
                   </div>
                 </div>
@@ -717,7 +713,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <div className="ui-field-hint">{t('settings.ai.ocrDeviceHint')}</div>
                   </div>
                   <div>
-                    <label className="ui-field-label">{ai('idleGraceSeconds', 'Idle Grace Seconds')}</label>
+                    <label className="ui-field-label">{t('settings.ai.idleGraceSeconds')}</label>
                     <input
                       type="number"
                       min={0}
@@ -731,7 +727,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     />
                   </div>
                   <div>
-                    <label className="ui-field-label">{ai('maxImagePixels', 'Max Image Pixels')}</label>
+                    <label className="ui-field-label">{t('settings.ai.maxImagePixels')}</label>
                     <input
                       type="number"
                       min={1}
@@ -746,7 +742,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div>
                     <label className="ui-field-label">
-                      {ai('videoFrameIntervalSeconds', 'Video Frame Interval (seconds)')}
+                      {t('settings.ai.videoFrameIntervalSeconds')}
                     </label>
                     <input
                       type="number"
@@ -760,15 +756,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       disabled={disableAiChildren}
                     />
                     <div className="ui-field-hint">
-                      {ai(
-                        'videoFrameIntervalDescription',
-                        'Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.'
-                      )}
+                      {t('settings.ai.videoFrameIntervalDescription')}
                     </div>
                   </div>
                   <div>
                     <label className="ui-field-label">
-                      {ai('indexBatchSize', 'Index Batch Size')}
+                      {t('settings.ai.indexBatchSize')}
                     </label>
                     <input
                       type="number"
@@ -782,15 +775,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       disabled={disableAiChildren}
                     />
                     <div className="ui-field-hint">
-                      {ai(
-                        'indexBatchSizeDescription',
-                        'Files indexed per stage-major batch: all captions run first, then all OCR, so only one heavy model is loaded at a time.'
-                      )}
+                      {t('settings.ai.indexBatchSizeDescription')}
                     </div>
                   </div>
                   <div>
                     <label className="ui-field-label">
-                      {ai('aiEndpoints', 'AI Service Endpoints')}
+                      {t('settings.ai.aiEndpoints')}
                     </label>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                       {parseAiEndpoints(config.ai_endpoints).map((entry, index, entries) => {
@@ -811,7 +801,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 compact
                                 value={entry.service}
                                 options={endpointServiceOptions}
-                                ariaLabel={ai('aiEndpointService', 'Service')}
+                                ariaLabel={t('settings.ai.aiEndpointService')}
                                 disabled={disableAiChildren}
                                 onChange={(service) => {
                                   const nowLlm = isLlmService(service);
@@ -851,14 +841,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 }}
                                 disabled={disableAiChildren}
                                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 'var(--space-2)' }}
-                                title={ai('aiEndpointRemove', 'Remove endpoint')}
+                                title={t('settings.ai.aiEndpointRemove')}
                               >
                                 <Trash2 size={14} />
                               </button>
                             </div>
                             {llm && (
                               <div className="config-endpoint-model-row">
-                                <label className="ui-field-label" style={{ margin: 0 }}>{ai('endpointModel', 'Model')}</label>
+                                <label className="ui-field-label" style={{ margin: 0 }}>{t('settings.ai.endpointModel')}</label>
                                 <input
                                   type="text"
                                   className="glass-input"
@@ -874,7 +864,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   type="text"
                                   className="glass-input"
                                   value={entry.label || ''}
-                                  placeholder={entry.model ? `${entry.model} @ ${entry.group || 'gpu1'}` : ai('endpointLabelPlaceholder', 'Display name (optional)')}
+                                  placeholder={entry.model ? `${entry.model} @ ${entry.group || 'gpu1'}` : t('settings.ai.endpointLabelPlaceholder')}
                                   disabled={disableAiChildren}
                                   onChange={(e) => {
                                     const value = e.target.value;
@@ -893,7 +883,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     disabled={disableAiChildren || !entry.model}
                                     onChange={(e) => updateRow(e.target.checked ? { caption: true } : {}, e.target.checked ? [] : ['caption'])}
                                   />
-                                  {ai('endpointCaption', 'Use for RAG index (captions)')}
+                                  {t('settings.ai.endpointCaption')}
                                 </label>
                                 <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', cursor: 'pointer' }}>
                                   <input
@@ -910,11 +900,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                       setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
                                     }}
                                   />
-                                  {ai('endpointChatDefault', 'Chat default')}
+                                  {t('settings.ai.endpointChatDefault')}
                                 </label>
                                 {entry.service === 'openai' && (
                                   <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}>
-                                    {ai('endpointTemperature', 'Temperature')}
+                                    {t('settings.ai.endpointTemperature')}
                                     <input
                                       type="text"
                                       inputMode="decimal"
@@ -930,9 +920,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 {entry.service === 'openai' && (
                                   <label
                                     style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}
-                                    title={ai('endpointContextLengthHint', 'Context window in tokens. Needed for the chat ring on hosted APIs; llama-server reports its own.')}
+                                    title={t('settings.ai.endpointContextLengthHint')}
                                   >
-                                    {ai('endpointContextLength', 'Context length')}
+                                    {t('settings.ai.endpointContextLength')}
                                     <input
                                       type="text"
                                       inputMode="numeric"
@@ -956,14 +946,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                             {entry.service === 'openai' && (
                               <div className="config-endpoint-key-row">
                                 <label className="ui-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                  <Key size={12} /> {ai('aiEndpointApiKey', 'API key')}
+                                  <Key size={12} /> {t('settings.ai.aiEndpointApiKey')}
                                 </label>
                                 <input
                                   type="password"
                                   autoComplete="off"
                                   className="glass-input"
                                   value={entry.api_key || ''}
-                                  placeholder={ai('aiEndpointApiKeyPlaceholder', 'sk-... (empty for a local llama-server)')}
+                                  placeholder={t('settings.ai.aiEndpointApiKeyPlaceholder')}
                                   disabled={disableAiChildren}
                                   onChange={(e) => {
                                     const value = e.target.value;
@@ -989,21 +979,18 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', width: 'fit-content' }}
                       >
                         <Plus size={14} />
-                        {ai('aiEndpointAdd', 'Add endpoint')}
+                        {t('settings.ai.aiEndpointAdd')}
                       </button>
                     </div>
                     <div className="ui-field-hint">
-                      {ai(
-                        'aiEndpointsDescription',
-                        'Each AI service runs as its own process. Endpoints sharing a group (gpu1, remote1, ...) never run at the same time: the scheduler evicts the previous model before the next one loads. Chat always uses the first ollama entry.'
-                      )}
+                      {t('settings.ai.aiEndpointsDescription')}
                     </div>
                   </div>
                   <ToggleRow
                     name="ai_index_require_idle"
                     checked={config.ai_index_require_idle}
                     onChange={handleChange}
-                    label={ai('requireIdleBeforeIndexing', 'Require Idle Before Indexing')}
+                    label={t('settings.ai.requireIdleBeforeIndexing')}
                     disabled={disableAiChildren}
                   />
                 </div>
@@ -1016,11 +1003,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               name="photo_explorer_enabled"
               checked={config.photo_explorer_enabled}
               onChange={handleChange}
-              label={ai('photoExplorerEnabled', 'Photo Explorer')}
-              description={ai(
-                'photoExplorerDescription',
-                'Controls face grouping, duplicate detection, lightweight previews, and video face analysis. RAG image/OCR indexing uses the Image / OCR settings above.'
-              )}
+              label={t('settings.ai.photoExplorerEnabled')}
+              description={t('settings.ai.photoExplorerDescription')}
             />
             <div className="config-indent config-grid-220"
               style={{
@@ -1034,42 +1018,42 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 name="photo_face_detection_enabled"
                 checked={config.photo_face_detection_enabled}
                 onChange={handleChange}
-                label={ai('photoFaceDetectionEnabled', 'Face Detection')}
+                label={t('settings.ai.photoFaceDetectionEnabled')}
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
                 name="photo_derivative_generation_enabled"
                 checked={config.photo_derivative_generation_enabled}
                 onChange={handleChange}
-                label={ai('photoDerivativeGenerationEnabled', 'Generate lightweight previews')}
+                label={t('settings.ai.photoDerivativeGenerationEnabled')}
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
                 name="photo_heic_high_quality_enabled"
                 checked={config.photo_heic_high_quality_enabled}
                 onChange={handleChange}
-                label={ai('photoHeicHighQualityEnabled', 'Generate high-quality HEIC PNG')}
+                label={t('settings.ai.photoHeicHighQualityEnabled')}
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
                 name="photo_similarity_detection_enabled"
                 checked={config.photo_similarity_detection_enabled}
                 onChange={handleChange}
-                label={ai('photoSimilarityDetectionEnabled', 'Similarity Detection')}
+                label={t('settings.ai.photoSimilarityDetectionEnabled')}
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
                 name="photo_semantic_search_enabled"
                 checked={config.photo_semantic_search_enabled}
                 onChange={handleChange}
-                label={ai('photoSemanticSearchEnabled', 'Semantic (image) search')}
+                label={t('settings.ai.photoSemanticSearchEnabled')}
                 disabled={disablePhotoChildren}
               />
               <ToggleRow
                 name="photo_video_analysis_enabled"
                 checked={config.photo_video_analysis_enabled}
                 onChange={handleChange}
-                label={ai('photoVideoAnalysisEnabled', 'Video Analysis')}
+                label={t('settings.ai.photoVideoAnalysisEnabled')}
                 disabled={disablePhotoChildren}
               />
             </div>
@@ -1089,17 +1073,17 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
-                    {ai('photoPreviewTuningTitle', 'Preview Tuning')}
+                    {t('settings.ai.photoPreviewTuningTitle')}
                   </div>
                   <div className="ui-field-hint">
-                    {ai('photoPreviewTuningDescription', 'Adjust the size and quality used when lightweight previews are generated.')}
+                    {t('settings.ai.photoPreviewTuningDescription')}
                   </div>
                 </div>
               </div>
               <div className="config-grid-3col" style={{ display: 'grid', gap: 'var(--space-5)' }}>
                 <div>
                   <label className="ui-field-label">
-                    {ai('photoPreviewMaxEdge', 'Image preview max edge (px)')}
+                    {t('settings.ai.photoPreviewMaxEdge')}
                   </label>
                   <input
                     type="number"
@@ -1112,12 +1096,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disablePhotoChildren}
                   />
                   <div className="ui-field-hint">
-                    {ai('photoPreviewMaxEdgeDesc', '0 disables resizing.')}
+                    {t('settings.ai.photoPreviewMaxEdgeDesc')}
                   </div>
                 </div>
                 <div>
                   <label className="ui-field-label">
-                    {ai('photoPreviewWebpQuality', 'Image WebP quality')}
+                    {t('settings.ai.photoPreviewWebpQuality')}
                   </label>
                   <input
                     type="number"
@@ -1131,12 +1115,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disablePhotoChildren}
                   />
                   <div className="ui-field-hint">
-                    {ai('photoPreviewWebpQualityDesc', 'Higher values keep more detail and use more space.')}
+                    {t('settings.ai.photoPreviewWebpQualityDesc')}
                   </div>
                 </div>
                 <div>
                   <label className="ui-field-label">
-                    {ai('photoPreviewVideoQuality', 'Video WebM CRF')}
+                    {t('settings.ai.photoPreviewVideoQuality')}
                   </label>
                   <input
                     type="number"
@@ -1150,7 +1134,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disablePhotoChildren}
                   />
                   <div className="ui-field-hint">
-                    {ai('photoPreviewVideoQualityDesc', '0 to 63. Higher values are lower quality and smaller files; 63 is the smallest.')}
+                    {t('settings.ai.photoPreviewVideoQualityDesc')}
                   </div>
                 </div>
               </div>
@@ -1161,26 +1145,26 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
         <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
-          <Settings size={22} /> {t('settings.mediaTools.title', 'Media Tools')}
+          <Settings size={22} /> {t('settings.mediaTools.title')}
         </h3>
         <div className="glass config-card">
           <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-5)' }}>
-            {t('settings.mediaTools.description', 'Control whether the UI exposes media conversion and image upscaling actions.')}
+            {t('settings.mediaTools.description')}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
             <ToggleRow
               name="media_conversion_enabled"
               checked={config.media_conversion_enabled}
               onChange={handleChange}
-              label={t('settings.mediaTools.mediaConversionEnabled', 'Media Conversion')}
-              description={t('settings.mediaTools.mediaConversionEnabledDesc', 'Show the media conversion menu item and enable the conversion endpoints.')}
+              label={t('settings.mediaTools.mediaConversionEnabled')}
+              description={t('settings.mediaTools.mediaConversionEnabledDesc')}
             />
             <ToggleRow
               name="image_upscale_enabled"
               checked={config.image_upscale_enabled}
               onChange={handleChange}
-              label={t('settings.mediaTools.imageUpscaleEnabled', 'Image Upscaling')}
-              description={t('settings.mediaTools.imageUpscaleEnabledDesc', 'Show the image upscaling menu item and enable the high-resolution tools.')}
+              label={t('settings.mediaTools.imageUpscaleEnabled')}
+              description={t('settings.mediaTools.imageUpscaleEnabledDesc')}
             />
           </div>
         </div>
@@ -1198,12 +1182,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <Shield size={22} /> {t('setup.sections.security')}
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', maxWidth: '500px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_sharing', 'Allow Sharing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_sharing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_publishing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('setup.fields.oidc')}</div></label>
           <div>
             <label htmlFor="audit_level" className="ui-field-label">
-              {t('settings.audit_level', 'FUSE audit log level')}
+              {t('settings.audit_level')}
             </label>
             <div style={{ maxWidth: '360px' }}>
               <SelectMenu
@@ -1214,7 +1198,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               />
             </div>
             <div className="ui-field-hint">
-              {t('settings.audit_level_desc', 'How much of the FUSE / SMB activity is written to the audit log. "All" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.')}
+              {t('settings.audit_level_desc')}
             </div>
           </div>
         </div>
@@ -1223,7 +1207,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <div className="config-auth-grid config-card" style={{ marginTop: 'var(--space-8)', borderRadius: 'var(--radius-3)', background: 'var(--info-soft)', border: '1px solid var(--info-border)', display: 'grid' }}>
             <div className="config-auth-span"><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Link size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
             <div><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Key size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
-            <div><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Lock size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={config.oidc_client_secret_configured ? String(t('setup.fields.secretConfigured', 'Configured — leave blank to keep')) : undefined} /></div>
+            <div><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Lock size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={config.oidc_client_secret_configured ? String(t('setup.fields.secretConfigured')) : undefined} /></div>
             <div className="config-auth-span"><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Globe size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
           </div>
         )}

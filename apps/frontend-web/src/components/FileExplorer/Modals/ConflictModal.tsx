@@ -96,7 +96,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     fontWeight: 'var(--weight-semibold)',
                                 }}
                             >
-                                {t('common.conflict.skip', { defaultValue: 'Skip' })}
+                                {t('common.conflict.skip')}
                             </button>
                             <button
                                 className="ui-quiet-action"

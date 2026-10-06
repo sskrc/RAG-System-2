@@ -173,7 +173,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                                     className="ui-icon-button"
                                     onClick={onClose}
                                     disabled={busy}
-                                    aria-label={t('common.close', 'Close')}
+                                    aria-label={t('common.close')}
                                 >
                                     <X size={20} />
                                 </button>

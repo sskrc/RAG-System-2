@@ -135,7 +135,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
 
                 const parts = parseMhtml(buffer);
                 const htmlPart = parts.find(p => p.contentType === 'text/html');
-                if (!htmlPart) throw new Error(t('preview.mhtml.noHtml', 'HTML パートが見つかりませんでした'));
+                if (!htmlPart) throw new Error(t('preview.mhtml.noHtml'));
 
                 let doc = new TextDecoder(htmlPart.charset || 'utf-8', { fatal: false }).decode(htmlPart.body as BufferSource);
 
@@ -188,7 +188,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
 
     if (error || !html) {
         return (
-            <StatusPane tone="error">{error || t('preview.mhtml.parseError', 'MHTML を解析できませんでした')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.mhtml.parseError')}</StatusPane>
         );
     }
 

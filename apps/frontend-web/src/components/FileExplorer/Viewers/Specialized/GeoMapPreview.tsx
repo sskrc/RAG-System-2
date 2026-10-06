@@ -1109,7 +1109,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 fontWeight: 'var(--weight-semibold)',
             }}>
                 <Route size={13} />
-                {formatCount(documentData?.features.length || 0, t('preview.geoMap.feature', 'feature'), t('preview.geoMap.features', 'features'))}
+                {formatCount(documentData?.features.length || 0, t('preview.geoMap.feature'), t('preview.geoMap.features'))}
             </span>
             <span style={{
                 display: 'inline-flex',
@@ -1123,7 +1123,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 fontWeight: 'var(--weight-semibold)',
             }}>
                 <MapPin size={13} />
-                {formatCount(documentData?.pointCount || 0, t('preview.geoMap.point', 'point'), t('preview.geoMap.points', 'points'))}
+                {formatCount(documentData?.pointCount || 0, t('preview.geoMap.point'), t('preview.geoMap.points'))}
             </span>
             {documentData && formatDistance(documentData.distanceMeters) && (
                 <span style={{
@@ -1149,7 +1149,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
                 <span style={{ fontSize: 'var(--text-3)' }}>
-                    {t('preview.geoMap.loading', 'Loading map preview...')}
+                    {t('preview.geoMap.loading')}
                 </span>
             </div>
         </div>
@@ -1179,11 +1179,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', maxWidth: '420px' }}>
                 <Route size={compact ? 24 : 34} />
                 <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>
-                    {t('preview.geoMap.noCoordinates', 'No coordinates found in this file.')}
+                    {t('preview.geoMap.noCoordinates')}
                 </strong>
                 {rawText && !compact && (
                     <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
-                        {t('preview.geoMap.noDataHint', 'The raw source is still available in the Raw tab.')}
+                        {t('preview.geoMap.noDataHint')}
                     </span>
                 )}
             </div>
@@ -1193,14 +1193,14 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const renderMap = () => {
         if (fetchError) {
             return renderError(
-                t('preview.geoMap.fetchFailed', 'Failed to load map data.'),
+                t('preview.geoMap.fetchFailed'),
                 fetchError
             );
         }
 
         if (parseError) {
             return renderError(
-                t('preview.geoMap.parseFailed', 'Could not parse this map file.'),
+                t('preview.geoMap.parseFailed'),
                 parseError
             );
         }
@@ -1378,7 +1378,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 {primaryStart && (
                     <div
-                        title={t('preview.geoMap.start', 'Start')}
+                        title={t('preview.geoMap.start')}
                         style={{
                             position: 'absolute',
                             left: `${pointToScreen(primaryStart).x}px`,
@@ -1425,7 +1425,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 {primaryEnd && (!primaryStart || !pointsEqual(primaryStart, primaryEnd)) && (
                     <div
-                        title={t('preview.geoMap.end', 'End')}
+                        title={t('preview.geoMap.end')}
                         style={{
                             position: 'absolute',
                             left: `${pointToScreen(primaryEnd).x}px`,
@@ -1493,7 +1493,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             onPointerDown={stopMapControlPointer}
                             onClick={fitToData}
                             disabled={!documentData?.bounds}
-                            title={t('preview.geoMap.fit', 'Fit to data')}
+                            title={t('preview.geoMap.fit')}
                             style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
                         >
                             <Crosshair size={16} />
@@ -1504,7 +1504,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(-1)}
                             disabled={!documentData?.bounds}
-                            title={t('preview.geoMap.zoomOut', 'Zoom out')}
+                            title={t('preview.geoMap.zoomOut')}
                             style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
                         >
                             <Minus size={16} />
@@ -1515,7 +1515,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(1)}
                             disabled={!documentData?.bounds}
-                            title={t('preview.geoMap.zoomIn', 'Zoom in')}
+                            title={t('preview.geoMap.zoomIn')}
                             style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
                         >
                             <Plus size={16} />
@@ -1527,7 +1527,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 rel="noreferrer"
                                 className="vw-media-btn"
                                 onPointerDown={stopMapControlPointer}
-                                title={t('preview.geoMap.openMap', 'Open in OpenStreetMap')}
+                                title={t('preview.geoMap.openMap')}
                                 /* `.vw-media-btn` already centres its glyph, so
                                    only the square footprint and the anchor's
                                    underline reset stay here. */
@@ -1562,7 +1562,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             it visible over dark aerial imagery, the blur and
                             `--on-media-text`. */}
                         <div className="vw-plate">
-                            {t('preview.geoMap.attribution', 'Map data © OpenStreetMap contributors')}
+                            {t('preview.geoMap.attribution')}
                         </div>
                     </div>
                 )}
@@ -1581,7 +1581,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         pointerEvents: 'none',
                     }}>
                         <div className="vw-plate">
-                            {formatCount(documentData.features.length, t('preview.geoMap.segment', 'segment'), t('preview.geoMap.segments', 'segments'))}
+                            {formatCount(documentData.features.length, t('preview.geoMap.segment'), t('preview.geoMap.segments'))}
                         </div>
                     </div>
                 )}
@@ -1636,7 +1636,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     if (fetchError) {
         return renderError(
-            t('preview.geoMap.fetchFailed', 'Failed to load map data.'),
+            t('preview.geoMap.fetchFailed'),
             fetchError
         );
     }
@@ -1683,8 +1683,8 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             active={viewMode}
                             onChange={setViewMode}
                             items={[
-                                { key: 'map', label: <><Map size={14} />{t('preview.geoMap.map', 'Map')}</> },
-                                { key: 'raw', label: <><FileText size={14} />{t('preview.geoMap.raw', 'Raw')}</> },
+                                { key: 'map', label: <><Map size={14} />{t('preview.geoMap.map')}</> },
+                                { key: 'raw', label: <><FileText size={14} />{t('preview.geoMap.raw')}</> },
                             ]}
                         />
                     )}

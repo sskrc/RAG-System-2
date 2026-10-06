@@ -124,7 +124,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
                 } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
                     video.src = manifestUrl;
                 } else {
-                    setError(t('preview.playlist.hlsUnsupported', 'このブラウザは HLS 再生に対応していません'));
+                    setError(t('preview.playlist.hlsUnsupported'));
                 }
             } catch (e) {
                 if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -414,7 +414,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     if (error || !playlist) {
         return (
-            <StatusPane tone="error">{error || t('preview.playlist.parseError', 'プレイリストを解析できませんでした')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.playlist.parseError')}</StatusPane>
         );
     }
 
@@ -435,7 +435,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         <ListMusic size={18} />
                         <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
-                            {t('preview.playlist.hlsStream', 'HLS ストリーム')}
+                            {t('preview.playlist.hlsStream')}
                         </span>
                     </div>
                     <HlsPlayer
@@ -444,7 +444,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         fetchLocationText={fetchLocationText}
                     />
                     <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-5)' }}>
-                        {t('preview.playlist.hlsSegments', 'セグメント参照 {{count}} 件(同じフォルダ内のファイルを解決して再生します)', { count: playlist.entries.length })}
+                        {t('preview.playlist.hlsSegments', { count: playlist.entries.length })}
                     </div>
                 </div>
             </div>
@@ -461,7 +461,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             {playlist.cueTitle || filename}
                         </span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
-                            {t('preview.playlist.stats', '{{count}} トラック ({{playable}} 再生可能)', { count: playlist.entries.length, playable: playableCount })}
+                            {t('preview.playlist.stats', { count: playlist.entries.length, playable: playableCount })}
                         </span>
                     </div>
                     <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
@@ -530,7 +530,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             /* `filled={false}`: this is the inside of the track
                                card, not a pane covering the viewer canvas. */
                             <StatusPane tone="info" filled={false} padded>
-                                {t('preview.playlist.empty', 'トラックが見つかりませんでした')}
+                                {t('preview.playlist.empty')}
                             </StatusPane>
                         )}
                     </div>

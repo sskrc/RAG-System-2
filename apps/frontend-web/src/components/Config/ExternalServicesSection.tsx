@@ -114,25 +114,19 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
         <div className="glass config-card">
             <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <Globe size={18} />
-                {t('settings.externalServices.title', 'External services')}
+                {t('settings.externalServices.title')}
             </h3>
             <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-6)' }}>
-                {t(
-                    'settings.externalServices.description',
-                    'A few viewers reach hosts outside this system. Turn this off on a closed network: the viewers then say so instead of waiting on a host they cannot reach.'
-                )}
+                {t('settings.externalServices.description')}
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
                 <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 'var(--weight-semibold)' }}>
-                        {t('settings.externalServices.enabled', 'Allow viewers to contact external hosts')}
+                        {t('settings.externalServices.enabled')}
                     </div>
                     <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                        {t(
-                            'settings.externalServices.enabledDesc',
-                            'Applies to every host below, including ones on your own network.'
-                        )}
+                        {t('settings.externalServices.enabledDesc')}
                     </div>
                 </div>
                 <label className="switch">
@@ -160,17 +154,14 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                     style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}
                 >
                     <ShieldAlert size={16} />
-                    {t('settings.externalServices.dataSent.title', 'Features that send data to external services')}
+                    {t('settings.externalServices.dataSent.title')}
                 </h4>
                 {/* --text-secondary, not --text-muted: this panel's wash is
                     load-bearing (it is a warning about data leaving the system),
                     so it stays - and muted on it measures 3.97:1 in dark. Body
                     text inside a tinted notice is not muted text. */}
                 <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)', margin: 'var(--space-3) 0 var(--space-2)' }}>
-                    {t(
-                        'settings.externalServices.dataSent.description',
-                        'Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.'
-                    )}
+                    {t('settings.externalServices.dataSent.description')}
                 </p>
                 {EXTERNAL_SERVICE_IDS.map((id) => {
                     const urlKey = externalServiceUrlKey(id);
@@ -186,16 +177,16 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                                 <div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{name}</div>
                                 <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
-                                    {t('settings.externalServices.dataSent.destination', 'Destination')}:{' '}
+                                    {t('settings.externalServices.dataSent.destination')}:{' '}
                                     {host ? (
                                         <code>{host}</code>
                                     ) : (
-                                        <em>{t('settings.externalServices.dataSent.noDestination', 'none (URL blank)')}</em>
+                                        <em>{t('settings.externalServices.dataSent.noDestination')}</em>
                                     )}
-                                    {host && isDefault ? ` (${t('settings.externalServices.dataSent.defaultDestination', 'default')})` : ''}
+                                    {host && isDefault ? ` (${t('settings.externalServices.dataSent.defaultDestination')})` : ''}
                                 </div>
                                 <div style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
-                                    {t('settings.externalServices.dataSent.sends', 'What is sent')}:{' '}
+                                    {t('settings.externalServices.dataSent.sends')}:{' '}
                                     {t(`settings.externalServices.dataSent.features.${id}.sends`, DATA_SENT[id].fallbackSends)}
                                 </div>
                             </div>
@@ -244,10 +235,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
             </div>
 
             <div style={{ marginTop: 'var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
-                {t(
-                    'settings.externalServices.blankNote',
-                    'Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.'
-                )}
+                {t('settings.externalServices.blankNote')}
             </div>
         </div>
     );

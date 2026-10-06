@@ -427,12 +427,11 @@ const SharedView: React.FC = () => {
                 throw Object.assign(
                     new Error(t('shared.actions.renameConflict.message', {
                         name: nextName,
-                        defaultValue: `"${nextName}" already exists. Please choose a different name.`,
                     }) as string),
                     { code: 'NAME_CONFLICT' }
                 );
             }
-            throw new Error(t('hooks.renameFailed', { defaultValue: 'Rename failed' }) as string);
+            throw new Error(t('hooks.renameFailed') as string);
         } finally {
             setWriteBusy(false);
         }

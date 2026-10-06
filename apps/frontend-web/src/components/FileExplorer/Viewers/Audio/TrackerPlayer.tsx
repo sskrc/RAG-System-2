@@ -106,7 +106,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                     }
                 });
                 player.onError(err => {
-                    if (!cancelled) setError(t('preview.tracker.decodeError', 'モジュールのデコードに失敗しました ({{type}})', { type: err.type }));
+                    if (!cancelled) setError(t('preview.tracker.decodeError', { type: err.type }));
                 });
                 player.setVol(volume);
             } catch (e) {
@@ -185,7 +185,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                     <div style={{ minWidth: 0 }}>
                         <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-4)' }}>{title}</div>
                         <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
-                            {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile', 'トラッカーモジュール')}
+                            {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile')}
                         </div>
                     </div>
                 </div>
@@ -214,7 +214,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                 <span>{formatMediaTime(position)}</span>
                                 {patternPos && (
                                     <span>
-                                        {t('preview.tracker.position', 'Order {{order}} / Pattern {{pattern}} / Row {{row}}', patternPos)}
+                                        {t('preview.tracker.position', patternPos)}
                                     </span>
                                 )}
                                 <span>{duration ? formatMediaTime(duration) : '--:--'}</span>
@@ -259,7 +259,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                         {!compact && meta?.message?.trim() && (
                             <div className="vw-card vw-scroll" style={{ maxHeight: '180px', overflowY: 'auto' }}>
                                 <div className="vw-card-label">
-                                    {t('preview.tracker.songMessage', 'ソングメッセージ')}
+                                    {t('preview.tracker.songMessage')}
                                 </div>
                                 {/* `.vw-code`: the song message is the module author
                                     talking, often as ASCII art, so it wants the

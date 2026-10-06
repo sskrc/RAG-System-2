@@ -620,7 +620,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
         return (
             <div className="status-pane status-pane--filled">
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
-                {!compact && <span>{t('preview.epub.loading', 'EPUBを読み込み中...')}</span>}
+                {!compact && <span>{t('preview.epub.loading')}</span>}
             </div>
         );
     }
@@ -629,8 +629,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={compact ? 28 : 48} />
-                <strong>{t('preview.epub.errorTitle', 'EPUBを表示できません')}</strong>
-                {!compact && <p style={{ color: 'var(--text-muted)', maxWidth: '520px' }}>{error || t('preview.epub.invalid', 'このEPUBは読み込めませんでした。')}</p>}
+                <strong>{t('preview.epub.errorTitle')}</strong>
+                {!compact && <p style={{ color: 'var(--text-muted)', maxWidth: '520px' }}>{error || t('preview.epub.invalid')}</p>}
             </div>
         );
     }
@@ -646,7 +646,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                     <div style={{ padding: 'var(--space-6) var(--space-6) var(--space-5)', borderBottom: '1px solid var(--border-color)' }}>
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: 'var(--space-4)' }}>
                             <BookOpen size={18} />
-                            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{t('preview.epub.book', 'EPUB')}</span>
+                            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{t('preview.epub.book')}</span>
                         </div>
                         <h3 style={{ margin: 0, fontSize: 'var(--text-4)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>{book.title || filename}</h3>
                         {book.creator && <p style={{ margin: 'var(--space-4) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{book.creator}</p>}
@@ -699,7 +699,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         {!compact && (
                             <button
                                 onClick={() => setTocOpen((open) => !open)}
-                                title={t('preview.epub.toggleToc', '目次を表示/非表示')}
+                                title={t('preview.epub.toggleToc')}
                                 className="ui-icon-button ui-icon-button--framed"
                             >
                                 <List size={16} />
@@ -711,7 +711,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                             </div>
                             {!compact && (
                                 <div className="vw-bar-note">
-                                    {t('preview.epub.chapterPosition', '{{current}} / {{total}}', { current: chapterIndex + 1, total: book.chapters.length })}
+                                    {t('preview.epub.chapterPosition', { current: chapterIndex + 1, total: book.chapters.length })}
                                 </div>
                             )}
                         </div>
@@ -726,7 +726,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                             disabled={!canGoPrev}
                             className="ui-icon-button ui-icon-button--framed"
                             style={{ cursor: canGoPrev ? 'pointer' : 'default', opacity: canGoPrev ? 1 : 0.4 }}
-                            title={t('preview.epub.previous', '前の章')}
+                            title={t('preview.epub.previous')}
                         >
                             <ChevronLeft size={18} />
                         </button>
@@ -735,7 +735,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                             disabled={!canGoNext}
                             className="ui-icon-button ui-icon-button--framed"
                             style={{ cursor: canGoNext ? 'pointer' : 'default', opacity: canGoNext ? 1 : 0.4 }}
-                            title={t('preview.epub.next', '次の章')}
+                            title={t('preview.epub.next')}
                         >
                             <ChevronRight size={18} />
                         </button>

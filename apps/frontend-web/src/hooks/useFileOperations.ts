@@ -288,11 +288,10 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
                 throw createRenameConflictError(
                     t('shared.actions.renameConflict.message', {
                         name: newName,
-                        defaultValue: `"${newName}" already exists. Please choose a different name.`,
                     }) as string
                 );
             }
-            throw new Error(t('hooks.renameFailed', { defaultValue: 'Rename failed' }) as string);
+            throw new Error(t('hooks.renameFailed') as string);
         }
     }, [t]);
 

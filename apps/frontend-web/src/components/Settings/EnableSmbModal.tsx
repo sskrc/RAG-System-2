@@ -41,9 +41,9 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
         } catch (err) {
             const status = errorStatus(err);
             if ((status === 400 && isApiError(err) && err.code === 'invalid_credentials') || status === 401) {
-                setError(t('settings.smb.invalid_password', 'パスワードが正しくありません。'));
+                setError(t('settings.smb.invalid_password'));
             } else {
-                setError(t('settings.smb.enable_failed', 'SMBアクセスの有効化に失敗しました。'));
+                setError(t('settings.smb.enable_failed'));
             }
         } finally {
             setSubmitting(false);
@@ -55,12 +55,12 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             isOpen={isOpen}
             onClose={onClose}
             icon={<HardDrive size={20} />}
-            title={t('settings.smb.modal_title', 'SMBアクセスを有効化')}
+            title={t('settings.smb.modal_title')}
             width="420px"
             showClose={false}
         >
             <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
-                {t('settings.smb.modal_description', 'SMBはパスワードの確認をAuthentikに任せられないため、ここで入力したログインパスワードをSMBに同期します。以後は同じユーザー名とパスワードでSMB共有にアクセスできます。')}
+                {t('settings.smb.modal_description')}
             </p>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
@@ -82,7 +82,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     type="password"
                     value={password}
                     autoComplete="current-password"
-                    placeholder={t('settings.smb.password_placeholder', 'ログインパスワード')}
+                    placeholder={t('settings.smb.password_placeholder')}
                     onChange={(e) => setPassword(e.target.value)}
                     onKeyDown={(e) => {
                         if (e.key === 'Escape') onClose();
@@ -113,7 +113,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         style={{ flex: 1, padding: 'var(--space-4)', display: 'flex', opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
-                        {t('settings.smb.enable_confirm', '有効化')}
+                        {t('settings.smb.enable_confirm')}
                     </button>
                 </div>
             </form>

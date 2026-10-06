@@ -202,7 +202,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
 
                 if (cancelled) return;
                 if (parsed.length === 0) {
-                    setError(t('preview.certificate.parseError', '証明書を解析できませんでした'));
+                    setError(t('preview.certificate.parseError'));
                 } else {
                     setItems(parsed);
                 }
@@ -282,7 +282,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                                 )}
                                 {valid === false && (
                                     <span style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
-                                        {expired ? t('preview.certificate.expired', '期限切れ') : t('preview.certificate.notYetValid', '有効期間前')}
+                                        {expired ? t('preview.certificate.expired') : t('preview.certificate.notYetValid')}
                                     </span>
                                 )}
                             </div>
@@ -293,15 +293,15 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                                    other; `.vw-kv` shrinks to fit by default,
                                    which is right for a lone card and wrong here. */
                                 <div className="vw-kv" style={{ '--kv-key': '130px' }}>
-                                    {infoRow(t('preview.certificate.subject', 'サブジェクト'), item.subject.join(', '))}
-                                    {infoRow(t('preview.certificate.issuer', '発行者'), item.issuer.join(', '))}
-                                    {infoRow(t('preview.certificate.serial', 'シリアル番号'), item.serialNumber)}
-                                    {infoRow(t('preview.certificate.validFrom', '有効期間 (開始)'), item.notBefore?.toLocaleString())}
-                                    {infoRow(t('preview.certificate.validTo', '有効期間 (終了)'), item.notAfter?.toLocaleString())}
-                                    {infoRow(t('preview.certificate.signatureAlgorithm', '署名アルゴリズム'), item.signatureAlgorithm)}
-                                    {infoRow(t('preview.certificate.publicKey', '公開鍵'), item.publicKeyAlgorithm)}
+                                    {infoRow(t('preview.certificate.subject'), item.subject.join(', '))}
+                                    {infoRow(t('preview.certificate.issuer'), item.issuer.join(', '))}
+                                    {infoRow(t('preview.certificate.serial'), item.serialNumber)}
+                                    {infoRow(t('preview.certificate.validFrom'), item.notBefore?.toLocaleString())}
+                                    {infoRow(t('preview.certificate.validTo'), item.notAfter?.toLocaleString())}
+                                    {infoRow(t('preview.certificate.signatureAlgorithm'), item.signatureAlgorithm)}
+                                    {infoRow(t('preview.certificate.publicKey'), item.publicKeyAlgorithm)}
                                     {infoRow('SAN', item.subjectAltNames.join(', '))}
-                                    {infoRow(t('preview.certificate.extensions', '拡張'), item.extensions.join(', '))}
+                                    {infoRow(t('preview.certificate.extensions'), item.extensions.join(', '))}
                                 </div>
                             )}
                         </div>

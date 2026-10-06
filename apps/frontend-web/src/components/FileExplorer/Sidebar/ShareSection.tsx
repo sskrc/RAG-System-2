@@ -633,7 +633,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                         </>
                                                     ) : (
                                                         <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
-                                                            {String(t('sidebar.shareByOtherUser', "Another user's link"))}
+                                                            {String(t('sidebar.shareByOtherUser'))}
                                                         </span>
                                                     )}
                                                     <button

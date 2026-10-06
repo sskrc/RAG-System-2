@@ -42,7 +42,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
             <div
                 role="dialog"
                 aria-modal="true"
-                aria-label={t('editorShortcuts.title', 'キーボードショートカット')}
+                aria-label={t('editorShortcuts.title')}
                 style={{
                     position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
                     alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', pointerEvents: 'none',
@@ -64,17 +64,17 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                         <Keyboard size={18} color="var(--info)" />
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
-                                {t('editorShortcuts.title', 'キーボードショートカット')}
+                                {t('editorShortcuts.title')}
                             </div>
                             <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
-                                {t('editorShortcuts.subtitle', 'VS Code 準拠。★ はこのアプリ独自の割り当てです。')}
+                                {t('editorShortcuts.subtitle')}
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={onClose}
                             className="ui-icon-button ui-icon-button--framed"
-                            aria-label={t('common.close', '閉じる')}
+                            aria-label={t('common.close')}
                         >
                             <X size={15} />
                         </button>
@@ -113,7 +113,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                             ))}
                         </div>
                         <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
-                            {t('editorShortcuts.browserNote', 'Ctrl+W / Ctrl+N / Ctrl+T / Ctrl+Tab などはブラウザが予約しているため割り当てできません。ファイルの移動は Shift+N / Shift+P（エディタの外）を使ってください。')}
+                            {t('editorShortcuts.browserNote')}
                         </p>
                     </div>
                 </div>

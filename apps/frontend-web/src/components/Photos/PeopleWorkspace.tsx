@@ -142,7 +142,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
     } catch (error: unknown) {
       setWorkspaceError(readError(
         error,
-        t('photos.peopleWorkspace.errors.loadGroups', 'Failed to load groups'),
+        t('photos.peopleWorkspace.errors.loadGroups'),
       ));
     } finally {
       setGroupsLoading(false);
@@ -421,13 +421,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       setGroupNameDraft('');
       setNotice(t(
         'photos.peopleWorkspace.overview.renamed',
-        'Renamed the group to “{{name}}”',
         { name: nextName },
       ));
     } catch (error: unknown) {
       onError(readError(
         error,
-        t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+        t('photos.peopleWorkspace.errors.saveGroup'),
       ));
     } finally {
       setBusy(false);
@@ -446,13 +445,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       await onReload();
       setNotice(t(
         'photos.peopleWorkspace.overview.deleted',
-        'Deleted the group “{{name}}”',
         { name: deletedGroupName },
       ));
     } catch (error: unknown) {
       onError(readError(
         error,
-        t('photos.peopleWorkspace.errors.deleteGroup', 'Failed to delete group'),
+        t('photos.peopleWorkspace.errors.deleteGroup'),
       ));
     } finally {
       setBusy(false);
@@ -664,7 +662,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
   const visiblePersonName = (person: PeopleWorkspacePerson) => (
     person.is_unnamed
-      ? t('photos.unknown.face', 'Unknown face')
+      ? t('photos.unknown.face')
       : person.display_name
   );
 
@@ -689,7 +687,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             : materializeClusterAsPerson(target.id),
         ]);
         const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
-          name: t('photos.peopleWorkspace.overview.newFolderName', 'New group'),
+          name: t('photos.peopleWorkspace.overview.newFolderName'),
           parent_group_ids: [],
           members: [sourcePersonId, targetPersonId],
           exclusive_members: true,
@@ -698,12 +696,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         showGroup(data.id);
         setNotice(t(
           'photos.peopleWorkspace.overview.created',
-          'Created a group for {{first}} and {{second}}',
           {
             first: visiblePersonName(person),
             second: targetPerson
               ? visiblePersonName(targetPerson)
-              : t('photos.unknown.face', 'Unknown face'),
+              : t('photos.unknown.face'),
           },
         ));
       } else {
@@ -717,7 +714,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         showGroup(targetGroup.id);
         setNotice(t(
           'photos.peopleWorkspace.overview.added',
-          'Moved {{person}} to {{group}}',
           { person: visiblePersonName(person), group: targetGroup.name },
         ));
       }
@@ -730,8 +726,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       onError(readError(
         error,
         target.kind !== 'group'
-          ? t('photos.peopleWorkspace.errors.createGroup', 'Failed to create group')
-          : t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+          ? t('photos.peopleWorkspace.errors.createGroup')
+          : t('photos.peopleWorkspace.errors.saveGroup'),
       ));
     } finally {
       setBusy(false);
@@ -750,13 +746,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       returnToPeopleList();
       setNotice(t(
         'photos.peopleWorkspace.overview.movedOutside',
-        'Moved {{person}} out of the group',
         { person: visiblePersonName(person) },
       ));
     } catch (error: unknown) {
       onError(readError(
         error,
-        t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+        t('photos.peopleWorkspace.errors.saveGroup'),
       ));
     } finally {
       setBusy(false);
@@ -811,10 +806,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         aria-label={personLabel}
         aria-grabbed={dragging}
         title={canEdit
-          ? t(
-            'photos.peopleWorkspace.overview.personDragTitle',
-            'Hold and drag to move this person',
-          )
+          ? t('photos.peopleWorkspace.overview.personDragTitle')
           : personLabel}
         onClick={(event) => {
           if (suppressClickRef.current) {
@@ -915,7 +907,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         data-people-drop-id={group.id}
         aria-label={t(
           'photos.peopleWorkspace.overview.openFolder',
-          'Open {{name}}',
           { name: group.name },
         )}
         onClick={() => {
@@ -1002,7 +993,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           fontSize: 'var(--text-1)',
           pointerEvents: 'none',
         }}>
-          {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', {
+          {t('photos.peopleWorkspace.groups.memberCount', {
             count: group.members.length,
           })}
         </span>
@@ -1043,7 +1034,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         {rootGroups.map(renderGroupTile)}
         {visiblePeople.map(renderPersonTile)}
         {unnamedClusters.map((cluster) => {
-          const unknownFaceLabel = t('photos.unknown.face', 'Unknown face');
+          const unknownFaceLabel = t('photos.unknown.face');
           const dragPerson: PeopleWorkspacePerson = {
             id: -cluster.id,
             display_name: '',
@@ -1081,10 +1072,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               aria-label={unknownFaceLabel}
               aria-grabbed={dragging}
               title={canEdit
-                ? t(
-                  'photos.peopleWorkspace.overview.personDragTitle',
-                  'Hold and drag to move this person',
-                )
+                ? t('photos.peopleWorkspace.overview.personDragTitle')
                 : unknownFaceLabel}
               style={{
                 width: '100%',
@@ -1171,7 +1159,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           }}>
             <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
               <Users size={34} />
-              {t('photos.empty.noPeople', 'No named people')}
+              {t('photos.empty.noPeople')}
             </span>
           </div>
         )}
@@ -1180,8 +1168,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       {(loading || busy) && (
         <span className="people-busy-badge"
           aria-label={busy
-            ? t('photos.peopleWorkspace.overview.moving', 'Moving')
-            : t('common.loading', 'Loading')}
+            ? t('photos.peopleWorkspace.overview.moving')
+            : t('common.loading')}
           style={{
             position: 'absolute',
             top: 8,
@@ -1238,14 +1226,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   type="button"
                   onClick={() => !busy && returnToPeopleList()}
                   disabled={busy}
-                  aria-label={t(
-                    'photos.peopleWorkspace.groups.back',
-                    'Back to people',
-                  )}
-                  title={t(
-                    'photos.peopleWorkspace.groups.back',
-                    'Back to people',
-                  )}
+                  aria-label={t('photos.peopleWorkspace.groups.back')}
+                  title={t('photos.peopleWorkspace.groups.back')}
                   style={{
                     width: 32,
                     height: 32,
@@ -1288,7 +1270,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         value={groupNameDraft}
                         autoFocus
                         maxLength={100}
-                        aria-label={t('photos.peopleWorkspace.groups.name', 'Name')}
+                        aria-label={t('photos.peopleWorkspace.groups.name')}
                         onFocus={(event) => event.currentTarget.select()}
                         onChange={(event) => setGroupNameDraft(event.target.value)}
                         onKeyDown={(event) => {
@@ -1324,8 +1306,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         type="button"
                         onClick={() => void saveGroupName()}
                         disabled={busy || !groupNameDraft.trim()}
-                        aria-label={t('common.save', 'Save')}
-                        title={t('common.save', 'Save')}
+                        aria-label={t('common.save')}
+                        title={t('common.save')}
                         style={{
                           width: 30,
                           height: 30,
@@ -1347,8 +1329,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         type="button"
                         onClick={cancelGroupRename}
                         disabled={busy}
-                        aria-label={t('common.cancel', 'Cancel')}
-                        title={t('common.cancel', 'Cancel')}
+                        aria-label={t('common.cancel')}
+                        title={t('common.cancel')}
                         style={{
                           width: 30,
                           height: 30,
@@ -1386,8 +1368,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           type="button"
                           onClick={startGroupRename}
                           disabled={busy}
-                          aria-label={t('common.rename', 'Rename')}
-                          title={t('common.rename', 'Rename')}
+                          aria-label={t('common.rename')}
+                          title={t('common.rename')}
                           style={{
                             width: 27,
                             height: 27,
@@ -1413,7 +1395,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     color: 'var(--text-secondary)',
                     fontSize: 'var(--text-2)',
                   }}>
-                    {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', {
+                    {t('photos.peopleWorkspace.groups.memberCount', {
                       count: openGroupMembers.length,
                     })}
                   </span>
@@ -1430,8 +1412,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     type="button"
                     onClick={() => setDeleteConfirmOpen(true)}
                     disabled={busy}
-                    aria-label={t('common.delete', 'Delete')}
-                    title={t('common.delete', 'Delete')}
+                    aria-label={t('common.delete')}
+                    title={t('common.delete')}
                     style={{
                       height: 32,
                       padding: '0 var(--space-4)',
@@ -1450,15 +1432,15 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     }}
                   >
                     <Trash2 size={16} />
-                    <span>{t('common.delete', 'Delete')}</span>
+                    <span>{t('common.delete')}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => !busy && returnToPeopleList()}
                   disabled={busy}
-                  aria-label={t('common.close', 'Close')}
-                  title={t('common.close', 'Close')}
+                  aria-label={t('common.close')}
+                  title={t('common.close')}
                   style={{
                     width: 32,
                     height: 32,
@@ -1498,7 +1480,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 }}>
                   <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
                     <Folder size={42} />
-                    {t('photos.peopleWorkspace.overview.emptyFolder', 'This group is empty')}
+                    {t('photos.peopleWorkspace.overview.emptyFolder')}
                   </span>
                 </div>
               )}
@@ -1520,7 +1502,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               fontWeight: 'var(--weight-bold)',
               pointerEvents: 'none',
             }}>
-              {t('photos.peopleWorkspace.overview.releaseOutside', 'Release to move outside')}
+              {t('photos.peopleWorkspace.overview.releaseOutside')}
             </div>
           )}
         </div>
@@ -1572,7 +1554,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     fontWeight: 'var(--weight-bold)',
                   }}
                 >
-                  {t('photos.peopleWorkspace.groups.deleteTitle', 'Delete group')}
+                  {t('photos.peopleWorkspace.groups.deleteTitle')}
                 </h3>
                 <p
                   id="people-group-delete-description"
@@ -1585,7 +1567,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 >
                   {t(
                     'photos.peopleWorkspace.groups.deleteConfirm',
-                    'Delete “{{name}}”? People and child groups will remain.',
                     { name: openGroup.name },
                   )}
                 </p>
@@ -1607,7 +1588,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     padding: 'var(--space-4) var(--space-5)',
                   }}
                 >
-                  {t('common.cancel', 'Cancel')}
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1635,7 +1616,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   {busy
                     ? <Loader2 size={16} className="animate-spin" />
                     : <Trash2 size={16} />}
-                  {t('common.delete', 'Delete')}
+                  {t('common.delete')}
                 </button>
               </div>
             </div>
@@ -1767,7 +1748,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     onError(null);
     try {
       const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
-        name: t('photos.peopleWorkspace.groups.newName', 'New group'),
+        name: t('photos.peopleWorkspace.groups.newName'),
         parent_group_ids: parentGroupId ? [parentGroupId] : [],
         members: [],
       });
@@ -1777,7 +1758,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         setExpanded((current) => new Set(current).add(parentGroupId));
       }
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.createGroup', 'Failed to create group')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.createGroup')));
     } finally {
       setSaving(false);
     }
@@ -1797,7 +1778,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
       });
       await onReload();
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.saveGroup')));
     } finally {
       setSaving(false);
     }
@@ -1807,7 +1788,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     if (!selectedGroup) return;
     if (!window.confirm(t(
       'photos.peopleWorkspace.groups.deleteConfirm',
-      'Delete “{{name}}”? People and child groups will remain.',
       { name: selectedGroup.name },
     ))) return;
     setSaving(true);
@@ -1817,7 +1797,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
       setSelectedGroupId(null);
       await onReload();
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.deleteGroup', 'Failed to delete group')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.deleteGroup')));
     } finally {
       setSaving(false);
     }
@@ -1918,9 +1898,9 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                   {group.name}
                 </strong>
                 <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-                  {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', { count: group.members.length })}
+                  {t('photos.peopleWorkspace.groups.memberCount', { count: group.members.length })}
                   {group.parent_group_ids.length > 1
-                    ? ` · ${t('photos.peopleWorkspace.groups.multiParent', '{{count}} parents', { count: group.parent_group_ids.length })}`
+                    ? ` · ${t('photos.peopleWorkspace.groups.multiParent', { count: group.parent_group_ids.length })}`
                     : ''}
                 </span>
               </span>
@@ -1952,10 +1932,10 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
           <div>
             <strong style={{ display: 'block', fontSize: 'var(--text-3)' }}>
-              {t('photos.peopleWorkspace.groups.structure', 'Group structure')}
+              {t('photos.peopleWorkspace.groups.structure')}
             </strong>
             <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-              {t('photos.peopleWorkspace.groups.structureHint', 'A group can appear under multiple parents')}
+              {t('photos.peopleWorkspace.groups.structureHint')}
             </span>
           </div>
           {canEdit && (
@@ -1964,7 +1944,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               className="ui-primary-action"
               onClick={() => void createGroup()}
               disabled={saving}
-              title={t('photos.peopleWorkspace.groups.addRoot', 'Add top-level group')}
+              title={t('photos.peopleWorkspace.groups.addRoot')}
               style={{ padding: 'var(--space-4)' }}
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
@@ -1990,7 +1970,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           >
             <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
               <FolderTree size={32} />
-              {t('photos.peopleWorkspace.groups.empty', 'Create a group')}
+              {t('photos.peopleWorkspace.groups.empty')}
             </span>
           </button>
         ) : (
@@ -2002,7 +1982,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         {people.length > 0 && (
           <div style={{ marginTop: 'var(--space-5)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
-              {t('photos.peopleWorkspace.groups.unassigned', 'Not in any group')}
+              {t('photos.peopleWorkspace.groups.unassigned')}
               {' · '}
               {people.filter((person) => !assignedPersonIds.has(person.id)).length}
             </span>
@@ -2015,7 +1995,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
             <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)', textAlign: 'center' }}>
               <GitBranch size={34} />
-              {t('photos.peopleWorkspace.groups.select', 'Select a group to edit its relationships')}
+              {t('photos.peopleWorkspace.groups.select')}
             </span>
           </div>
         ) : (
@@ -2026,7 +2006,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 <div style={{ minWidth: 0 }}>
                   <strong className="ui-text-ellipsis" style={{ display: 'block' }}>{selectedGroup.name}</strong>
                   <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
-                    ID {selectedGroup.id} · {selectedGroup.child_group_ids.length} {t('photos.peopleWorkspace.groups.children', 'child groups')}
+                    ID {selectedGroup.id} · {selectedGroup.child_group_ids.length} {t('photos.peopleWorkspace.groups.children')}
                   </span>
                 </div>
               </div>
@@ -2037,17 +2017,17 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                     className="ui-secondary-action"
                     onClick={() => void createGroup(selectedGroup.id)}
                     disabled={saving}
-                    title={t('photos.peopleWorkspace.groups.addChild', 'Add child group')}
+                    title={t('photos.peopleWorkspace.groups.addChild')}
                     style={{ padding: 'var(--space-4)' }}
                   >
                     <Plus size={15} />
-                    {!isMobile && t('photos.peopleWorkspace.groups.child', 'Child')}
+                    {!isMobile && t('photos.peopleWorkspace.groups.child')}
                   </button>
                   <button
                     type="button"
                     onClick={() => void deleteGroup()}
                     disabled={saving}
-                    title={t('common.delete', 'Delete')}
+                    title={t('common.delete')}
                     style={{
                       padding: 'var(--space-4)',
                       borderRadius: 'var(--radius-2)',
@@ -2064,12 +2044,12 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </div>
 
             <label>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.name', 'Name')}</span>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.name')}</span>
               <input className="glass-input" value={name} onChange={(event) => setName(event.target.value)} disabled={!canEdit} />
             </label>
 
             <label>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.description', 'Description')}</span>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.description')}</span>
               <textarea
                 className="glass-input"
                 rows={2}
@@ -2081,7 +2061,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </label>
 
             <div>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.parents', 'Parent groups (multiple allowed)')}</span>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.parents')}</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
                 {groups.filter((group) => group.id !== selectedGroup.id).map((group) => {
                   const disabled = descendantIds.has(group.id);
@@ -2111,14 +2091,14 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 })}
                 {groups.length <= 1 && (
                   <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                    {t('photos.peopleWorkspace.groups.noParents', 'No other groups yet')}
+                    {t('photos.peopleWorkspace.groups.noParents')}
                   </span>
                 )}
               </div>
             </div>
 
             <div>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members', 'People')}</span>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members')}</span>
               <div className="people-group-members-grid" style={{
                 display: 'grid',
                 gap: 'var(--space-3)',
@@ -2159,7 +2139,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 style={{ alignSelf: 'flex-end' }}
               >
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                {t('common.save', 'Save')}
+                {t('common.save')}
               </button>
             )}
           </div>
@@ -2210,7 +2190,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
       setFaces(Array.isArray(data?.faces) ? data.faces : []);
       setSelectedFaceIds(new Set());
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.loadFaces', 'Failed to load faces')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.loadFaces')));
     } finally {
       setLoading(false);
     }
@@ -2264,7 +2244,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
       )));
       await refreshAfterAction();
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.excludeFaces', 'Failed to exclude faces')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.excludeFaces')));
     } finally {
       setBusyAction(null);
     }
@@ -2282,7 +2262,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
       });
       await refreshAfterAction();
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.assignFaces', 'Failed to assign faces')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.assignFaces')));
     } finally {
       setBusyAction(null);
     }
@@ -2302,7 +2282,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
       setNewPersonName('');
       await refreshAfterAction();
     } catch (error: unknown) {
-      onError(readError(error, t('photos.peopleWorkspace.errors.createPerson', 'Failed to create person')));
+      onError(readError(error, t('photos.peopleWorkspace.errors.createPerson')));
     } finally {
       setBusyAction(null);
     }
@@ -2318,10 +2298,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
     >
       <section style={{ ...panelStyle, padding: 'var(--space-5)', minWidth: 0 }}>
         <strong style={{ display: 'block', fontSize: 'var(--text-3)' }}>
-          {t('photos.peopleWorkspace.faces.clusters', 'Recognized face groups')}
+          {t('photos.peopleWorkspace.faces.clusters')}
         </strong>
         <span style={{ display: 'block', marginTop: 'var(--space-1)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
-          {t('photos.peopleWorkspace.faces.clustersHint', 'Choose a group that contains a wrong match')}
+          {t('photos.peopleWorkspace.faces.clustersHint')}
         </span>
         <div className="people-cluster-list" style={{ display: 'flex', gap: 'var(--space-3)' }}>
           {clusters.map((cluster) => {
@@ -2353,10 +2333,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <strong className="ui-text-ellipsis" style={{ display: 'block', fontSize: 'var(--text-2)' }}>
-                    {cluster.person_name || t('photos.peopleWorkspace.faces.unknown', 'Unassigned')}
+                    {cluster.person_name || t('photos.peopleWorkspace.faces.unknown')}
                   </strong>
                   <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>
-                    {t('photos.peopleWorkspace.faces.faceCount', '{{count}} faces', { count: cluster.face_count })}
+                    {t('photos.peopleWorkspace.faces.faceCount', { count: cluster.face_count })}
                     {' · '}
                     #{cluster.id}
                   </span>
@@ -2371,17 +2351,17 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
       <section style={{ ...panelStyle, padding: 'var(--pad-card)', minWidth: 0 }}>
         {!activeCluster ? (
           <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
-            {t('photos.peopleWorkspace.faces.empty', 'No face groups')}
+            {t('photos.peopleWorkspace.faces.empty')}
           </div>
         ) : (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-5)' }}>
               <div>
                 <strong style={{ display: 'block' }}>
-                  {activeCluster.person_name || t('photos.peopleWorkspace.faces.unknown', 'Unassigned')}
+                  {activeCluster.person_name || t('photos.peopleWorkspace.faces.unknown')}
                 </strong>
                 <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-                  {t('photos.peopleWorkspace.faces.selectHint', 'Select incorrect faces, then exclude or move them')}
+                  {t('photos.peopleWorkspace.faces.selectHint')}
                 </span>
               </div>
               <button
@@ -2392,8 +2372,8 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               >
                 <Check size={15} />
                 {allSelected
-                  ? t('photos.peopleWorkspace.faces.clearSelection', 'Clear')
-                  : t('photos.peopleWorkspace.faces.selectAll', 'Select all')}
+                  ? t('photos.peopleWorkspace.faces.clearSelection')
+                  : t('photos.peopleWorkspace.faces.selectAll')}
               </button>
             </div>
 
@@ -2485,11 +2465,11 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 }}
               >
                 {busyAction === 'exclude' ? <Loader2 size={16} className="animate-spin" /> : <ShieldX size={16} />}
-                {t('photos.peopleWorkspace.faces.exclude', 'Exclude selected')}
+                {t('photos.peopleWorkspace.faces.exclude')}
               </button>
 
               <div>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.assignExisting', 'Assign to an existing person')}</span>
+                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.assignExisting')}</span>
                 <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
                   <select
                     className="glass-input"
@@ -2497,7 +2477,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     onChange={(event) => setTargetPersonId(event.target.value ? Number(event.target.value) : '')}
                     style={{ minWidth: 0 }}
                   >
-                    <option value="">{t('photos.peopleWorkspace.faces.choosePerson', 'Choose person')}</option>
+                    <option value="">{t('photos.peopleWorkspace.faces.choosePerson')}</option>
                     {people.map((person) => (
                       <option key={person.id} value={person.id}>
                         {person.is_unnamed ? '\u00a0' : person.display_name}
@@ -2509,7 +2489,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     className="ui-primary-action"
                     onClick={() => void assignSelected()}
                     disabled={selectedIds.length === 0 || targetPersonId === '' || busyAction !== null}
-                    title={t('photos.peopleWorkspace.faces.move', 'Separate and assign')}
+                    title={t('photos.peopleWorkspace.faces.move')}
                     style={{ padding: 'var(--space-4) var(--space-5)' }}
                   >
                     {busyAction === 'assign' ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
@@ -2518,13 +2498,13 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </div>
 
               <div>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.createDifferent', 'Separate as a different person')}</span>
+                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.createDifferent')}</span>
                 <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
                   <input
                     className="glass-input"
                     value={newPersonName}
                     onChange={(event) => setNewPersonName(event.target.value)}
-                    placeholder={t('photos.peopleWorkspace.faces.newPersonName', 'New person name')}
+                    placeholder={t('photos.peopleWorkspace.faces.newPersonName')}
                     style={{ minWidth: 0 }}
                   />
                   <button
@@ -2532,7 +2512,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     className="ui-primary-action"
                     onClick={() => void createPersonFromSelected()}
                     disabled={selectedIds.length === 0 || !newPersonName.trim() || busyAction !== null}
-                    title={t('photos.peopleWorkspace.faces.create', 'Create and assign')}
+                    title={t('photos.peopleWorkspace.faces.create')}
                     style={{ padding: 'var(--space-4) var(--space-5)' }}
                   >
                     {busyAction === 'create' ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
@@ -2543,10 +2523,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
 
             <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-1)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <GitBranch size={12} />
-              {t(
-                'photos.peopleWorkspace.faces.reversibleHint',
-                'Moving selected faces creates a new face group, so merged people can be separated again.',
-              )}
+              {t('photos.peopleWorkspace.faces.reversibleHint')}
             </div>
           </>
         )}

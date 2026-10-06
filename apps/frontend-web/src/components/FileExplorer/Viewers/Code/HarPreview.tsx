@@ -80,7 +80,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                 const har = await res.json();
                 if (cancelled) return;
                 const list = har?.log?.entries;
-                if (!Array.isArray(list)) throw new Error(t('preview.har.invalid', 'HAR ログが見つかりませんでした'));
+                if (!Array.isArray(list)) throw new Error(t('preview.har.invalid'));
                 setEntries(list);
             } catch (e) {
                 if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -138,7 +138,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                 <Activity size={16} />
                 <span className="vw-bar-title">{filename}</span>
                 <span className="vw-bar-note">
-                    {t('preview.har.requestCount', '{{count}} リクエスト', { count: entries.length })}
+                    {t('preview.har.requestCount', { count: entries.length })}
                 </span>
             </div>
             <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
@@ -149,13 +149,13 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                     <thead>
                         <tr>
                             {[
-                                t('preview.har.name', '名前'),
-                                t('preview.har.method', 'メソッド'),
-                                t('preview.har.status', 'ステータス'),
-                                t('preview.har.type', '種類'),
-                                t('preview.har.size', 'サイズ'),
-                                t('preview.har.time', '時間'),
-                                t('preview.har.waterfall', 'ウォーターフォール'),
+                                t('preview.har.name'),
+                                t('preview.har.method'),
+                                t('preview.har.status'),
+                                t('preview.har.type'),
+                                t('preview.har.size'),
+                                t('preview.har.time'),
+                                t('preview.har.waterfall'),
                             ].map((label, i) => (
                                 <th key={i}>{label}</th>
                             ))}
@@ -218,8 +218,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                                 <div className="vw-code" style={{ wordBreak: 'break-all', marginBottom: 'var(--space-2)' }}>
                                                     {entry.request.url}
                                                 </div>
-                                                {headerBlock(t('preview.har.requestHeaders', 'リクエストヘッダー'), entry.request.headers)}
-                                                {headerBlock(t('preview.har.responseHeaders', 'レスポンスヘッダー'), entry.response.headers)}
+                                                {headerBlock(t('preview.har.requestHeaders'), entry.request.headers)}
+                                                {headerBlock(t('preview.har.responseHeaders'), entry.response.headers)}
                                             </td>
                                         </tr>
                                     )}
@@ -232,7 +232,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                     already on the viewer canvas, so it has nothing to cover. */}
                                 <td colSpan={7}>
                                     <StatusPane tone="info" filled={false} padded>
-                                        {t('preview.har.empty', 'エントリがありません')}
+                                        {t('preview.har.empty')}
                                     </StatusPane>
                                 </td>
                             </tr>

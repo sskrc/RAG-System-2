@@ -232,10 +232,10 @@ const MapAreaPicker: React.FC<{
             <div style={{ minWidth: 0 }}>
               <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <MapPin size={16} />
-                {t('photos.mapFilter.title', 'Select map area')}
+                {t('photos.mapFilter.title')}
               </h3>
               <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
-                {t('photos.mapFilter.hint', 'Pan and zoom the map, then apply the visible area.')}
+                {t('photos.mapFilter.hint')}
               </div>
             </div>
             <button
@@ -248,8 +248,8 @@ const MapAreaPicker: React.FC<{
                 padding: 'var(--space-2)',
                 flex: '0 0 auto',
               }}
-              aria-label={t('common.close', 'Close')}
-              title={t('common.close', 'Close')}
+              aria-label={t('common.close')}
+              title={t('common.close')}
             >
               <X size={20} />
             </button>
@@ -285,7 +285,7 @@ const MapAreaPicker: React.FC<{
                 }}
               >
                 <MapPin size={12} />
-                {t('photos.mapFilter.areaCount', { count: visibleCount, defaultValue: '{{count}} photos in this area' })}
+                {t('photos.mapFilter.areaCount', { count: visibleCount })}
               </div>
             )}
           </div>
@@ -303,19 +303,19 @@ const MapAreaPicker: React.FC<{
             <div>
               {bounds && (
                 <button onClick={onClear} className="ui-secondary-action">
-                  <Trash2 size={15} /> {t('photos.mapFilter.clear', 'Clear area')}
+                  <Trash2 size={15} /> {t('photos.mapFilter.clear')}
                 </button>
               )}
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
               <button onClick={onClose} className="ui-secondary-action">
-                <X size={15} /> {t('common.cancel', 'Cancel')}
+                <X size={15} /> {t('common.cancel')}
               </button>
               <button onClick={applyVisibleArea} className="ui-primary-action">
                 <Check size={15} />
-                {t('photos.mapFilter.apply', 'Use visible area')}
+                {t('photos.mapFilter.apply')}
                 {visibleCount !== null
-                  ? ` (${t('photos.mapFilter.applyCount', { count: visibleCount, defaultValue: '{{count}} photos' })})`
+                  ? ` (${t('photos.mapFilter.applyCount', { count: visibleCount })})`
                   : ''}
               </button>
             </div>

@@ -92,7 +92,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
             <div
                 role="dialog"
                 aria-modal="true"
-                aria-label={t('editorShortcuts.languagePickerTitle', '言語モードの選択')}
+                aria-label={t('editorShortcuts.languagePickerTitle')}
                 onKeyDown={handleKeyDown}
                 style={{
                     position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
@@ -115,7 +115,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                             setQuery(event.target.value);
                             setActiveIndex(0);
                         }}
-                        placeholder={t('editorShortcuts.languagePickerPlaceholder', '言語モードを選択（入力で絞り込み）')}
+                        placeholder={t('editorShortcuts.languagePickerPlaceholder')}
                         style={{
                             padding: 'var(--space-5)',
                             background: 'transparent',
@@ -166,7 +166,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                         ))}
                         {matches.length === 0 && (
                             <li className="status-pane status-pane--padded" style={{ fontSize: 'var(--text-2)' }}>
-                                {t('editorShortcuts.languagePickerEmpty', '一致する言語モードがありません')}
+                                {t('editorShortcuts.languagePickerEmpty')}
                             </li>
                         )}
                     </ul>

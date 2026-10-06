@@ -206,10 +206,10 @@ const PlacesView: React.FC<{
   const geoAssets = useMemo(() => data?.geo_assets ?? [], [data]);
 
   const groupingLabels: Record<PlaceGrouping, string> = {
-    fine: t('photos.places.groupingFine', 'Fine'),
-    normal: t('photos.places.groupingNormal', 'Normal'),
-    wide: t('photos.places.groupingWide', 'Wide'),
-    region: t('photos.places.groupingRegion', 'Region'),
+    fine: t('photos.places.groupingFine'),
+    normal: t('photos.places.groupingNormal'),
+    wide: t('photos.places.groupingWide'),
+    region: t('photos.places.groupingRegion'),
   };
 
   const changeGrouping = useCallback((next: PlaceGrouping) => {
@@ -294,7 +294,6 @@ const PlacesView: React.FC<{
         ...seed,
         display_label: `${placeDisplayLabel(seed)} ${t('photos.places.groupedSuffix', {
           count: members.length - 1,
-          defaultValue: '+{{count}} places',
         })}`,
         labels: Array.from(new Set(labels)),
         asset_count: members.reduce((sum, m) => sum + m.asset_count, 0),
@@ -334,7 +333,7 @@ const PlacesView: React.FC<{
           }
         })
         .catch((e: unknown) => {
-          if (!cancelled && !silent) setError(readError(e, t('photos.errors.loadPlaces', 'Failed to load places')));
+          if (!cancelled && !silent) setError(readError(e, t('photos.errors.loadPlaces')));
         })
         .finally(() => {
           if (!cancelled && !silent) setLoading(false);
@@ -378,7 +377,7 @@ const PlacesView: React.FC<{
         setPlaceHasMore(typeof response?.has_more === 'boolean' ? response.has_more : batch.length >= PLACE_PAGE_SIZE);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
+        if (!cancelled) setError(readError(e, t('photos.errors.loadAssets')));
       })
       .finally(() => {
         if (!cancelled) setPlaceLoading(false);
@@ -413,7 +412,7 @@ const PlacesView: React.FC<{
       }
     } catch (e: unknown) {
       if (requestId !== placeRequestSeqRef.current) return;
-      setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
+      setError(readError(e, t('photos.errors.loadAssets')));
     } finally {
       setPlaceLoadingMore(false);
     }
@@ -430,7 +429,7 @@ const PlacesView: React.FC<{
         onOpenAsset(response.asset, [response.asset]);
       }
     } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadDetail', 'Failed to load photo detail')));
+      setError(readError(e, t('photos.errors.loadDetail')));
     }
   }, [apiBasePath, onOpenAsset, t]);
 
@@ -532,7 +531,7 @@ const PlacesView: React.FC<{
       <VideoDurationBadge
         mediaType={asset.media_type}
         durationMs={asset.duration_ms}
-        label={t('preview.mediaInfo.video', 'Video')}
+        label={t('preview.mediaInfo.video')}
       />
       {/* サムネイルの上に載るチェック。未選択時の下地・縁・ラベルは
           on-media 系(全テーマ同値)。選択時の塗りは単色なのでそのまま。 */}
@@ -552,13 +551,13 @@ const PlacesView: React.FC<{
   ) : null;
 
   if (loading && !data) {
-    return <PlacesEmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />;
+    return <PlacesEmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />;
   }
 
   if (selection) {
     const selectionLabel = selection.type === 'place'
       ? placeDisplayLabel(selection.place)
-      : selection.label ?? t('photos.places.mapCluster', 'Selected map area');
+      : selection.label ?? t('photos.places.mapCluster');
     const selectionCount = selection.type === 'place' ? selection.place.asset_count : selection.count;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
@@ -569,13 +568,13 @@ const PlacesView: React.FC<{
             <span className="ui-text-ellipsis" >{selectionLabel}</span>
           </div>
           <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-            {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
+            {t('photos.personView.photosCount', { count: selectionCount })}
           </div>
         </div>
         {placeLoading && placeAssets.length === 0 ? (
-          <PlacesEmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
+          <PlacesEmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
         ) : placeAssets.length === 0 ? (
-          <PlacesEmptyState icon={<ImageIcon size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
+          <PlacesEmptyState icon={<ImageIcon size={42} />} label={t('photos.empty.noPhotos')} />
         ) : (
           <>
             <div className="places-grid" style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: gridGap }}>
@@ -590,7 +589,7 @@ const PlacesView: React.FC<{
                   className="ui-secondary-action"
                 >
                   {placeLoadingMore ? <Loader2 size={15} className="animate-spin" /> : null}
-                  {t('photos.places.loadMore', 'Load more')}
+                  {t('photos.places.loadMore')}
                 </button>
               </div>
             )}
@@ -606,7 +605,7 @@ const PlacesView: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {errorBanner}
       {!hasAnything ? (
-        <PlacesEmptyState icon={<MapPin size={42} />} label={t('photos.places.empty', 'No photos with location info yet')} />
+        <PlacesEmptyState icon={<MapPin size={42} />} label={t('photos.places.empty')} />
       ) : (
         <>
           {geoAssets.length > 0 && (
@@ -640,7 +639,7 @@ const PlacesView: React.FC<{
                   pointerEvents: 'none',
                 }}
               >
-                {t('photos.places.geoCount', { count: data?.geo_asset_total ?? geoAssets.length, defaultValue: '{{count}} photos on map' })}
+                {t('photos.places.geoCount', { count: data?.geo_asset_total ?? geoAssets.length })}
               </div>
             </section>
           )}
@@ -648,13 +647,13 @@ const PlacesView: React.FC<{
           {groupedPlaces.length > 0 && (
             <section>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', margin: 'var(--space-1) var(--space-1) var(--space-4)', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.places.title', 'Places')}</strong>
+                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.places.title')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
-                  {t('photos.places.count', { count: groupedPlaces.length, defaultValue: '{{count}} places' })}
+                  {t('photos.places.count', { count: groupedPlaces.length })}
                 </span>
                 <div
                   role="group"
-                  aria-label={t('photos.places.grouping', 'Grouping size')}
+                  aria-label={t('photos.places.grouping')}
                   style={{
                     marginLeft: 'auto',
                     display: 'flex',
@@ -757,7 +756,7 @@ const PlacesView: React.FC<{
                           {displayLabel}
                         </span>
                         <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)' }}>
-                          {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}
+                          {t('photos.personView.photosCount', { count: place.asset_count })}
                           {rangeLabel ? ` · ${rangeLabel}` : ''}
                         </span>
                       </span>

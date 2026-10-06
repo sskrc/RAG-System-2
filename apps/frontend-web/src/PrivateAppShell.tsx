@@ -209,7 +209,7 @@ const AppContent = () => {
   }
 
   if (isLoading) {
-    return <div className="ui-loading-note">{t('app.loadingSession', { defaultValue: 'Loading session...' })}</div>;
+    return <div className="ui-loading-note">{t('app.loadingSession')}</div>;
   }
 
   if (!isAuthenticated) {
@@ -217,7 +217,7 @@ const AppContent = () => {
       <div className="flex w-full flex-col items-center justify-center h-full text-center" style={{ gap: 'var(--space-8)' }}>
         <h1 className="text-primary app-auth-title" style={{ marginBottom: 'var(--space-4)' }}>{config?.instance_name?.trim() || 'RAG-System'}</h1>
         <p className="text-muted app-auth-subtitle">
-          {t('app.authenticating', { defaultValue: 'Authenticating...' })}
+          {t('app.authenticating')}
         </p>
       </div>
     );

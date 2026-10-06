@@ -629,7 +629,7 @@ const FaceActionOverlay: React.FC<{
                 if (!cancelled) {
                     setError(loadError instanceof Error
                         ? loadError.message
-                        : t('preview.mediaInfo.faceActions.loadPeopleFailed', 'Failed to load people'));
+                        : t('preview.mediaInfo.faceActions.loadPeopleFailed'));
                 }
             })
             .finally(() => {
@@ -657,7 +657,7 @@ const FaceActionOverlay: React.FC<{
         } catch (actionError: unknown) {
             setError(actionError instanceof Error
                 ? actionError.message
-                : t('preview.mediaInfo.faceActions.actionFailed', 'The operation failed'));
+                : t('preview.mediaInfo.faceActions.actionFailed'));
         } finally {
             setBusy(false);
         }
@@ -768,7 +768,7 @@ const FaceActionOverlay: React.FC<{
                             fontWeight: 'var(--weight-bold)',
                             color: 'var(--text-primary)',
 }}>
-                            {personName || t('preview.mediaInfo.faceActions.unnamed', 'Name not set')}
+                            {personName || t('preview.mediaInfo.faceActions.unnamed')}
                         </span>
                     </div>
 
@@ -784,7 +784,7 @@ const FaceActionOverlay: React.FC<{
                         >
                             <Pencil size={17} />
                             <span style={{ flex: 1 }}>
-                                {t('preview.mediaInfo.faceActions.setName', 'Set name')}
+                                {t('preview.mediaInfo.faceActions.setName')}
                             </span>
                             <ChevronRight size={16} />
                         </button>
@@ -801,7 +801,7 @@ const FaceActionOverlay: React.FC<{
                             }}
                         >
                             <ExternalLink size={17} />
-                            {t('preview.mediaInfo.faceActions.jump', 'Open in People')}
+                            {t('preview.mediaInfo.faceActions.jump')}
                         </button>
                     )}
 
@@ -816,10 +816,7 @@ const FaceActionOverlay: React.FC<{
                             }}
                         >
                             <AlertTriangle size={17} />
-                            {t(
-                                'preview.mediaInfo.faceActions.notFace',
-                                'This is not a human face',
-                            )}
+                            {t('preview.mediaInfo.faceActions.notFace')}
                         </button>
                     )}
 
@@ -840,7 +837,6 @@ const FaceActionOverlay: React.FC<{
 }}>
                                 {t('preview.mediaInfo.faceActions.notPerson', {
                                     name: personName,
-                                    defaultValue: 'This is not {{name}}',
                                 })}
                             </span>
                             <ChevronRight size={16} />
@@ -860,12 +856,11 @@ const FaceActionOverlay: React.FC<{
             || person.display_name.toLowerCase().includes(search.trim().toLowerCase())
         ));
     const dialogTitle = mode === 'name'
-        ? t('preview.mediaInfo.faceActions.setName', 'Set name')
+        ? t('preview.mediaInfo.faceActions.setName')
         : mode === 'not-face'
-            ? t('preview.mediaInfo.faceActions.notFace', 'This is not a human face')
+            ? t('preview.mediaInfo.faceActions.notFace')
             : t('preview.mediaInfo.faceActions.notPerson', {
                 name: personName,
-                defaultValue: 'This is not {{name}}',
             });
 
     return createPortal(
@@ -922,7 +917,7 @@ const FaceActionOverlay: React.FC<{
                         className="ui-secondary-action"
                         onClick={onClose}
                         disabled={busy}
-                        aria-label={t('common.close', 'Close')}
+                        aria-label={t('common.close')}
                         style={{ width: 34, height: 34, padding: 0 }}
                     >
                         <X size={17} />
@@ -952,10 +947,7 @@ const FaceActionOverlay: React.FC<{
                                 className="glass-input"
                                 value={nameDraft}
                                 onChange={(event) => setNameDraft(event.target.value)}
-                                placeholder={t(
-                                    'preview.mediaInfo.faceActions.namePlaceholder',
-                                    'Person name',
-                                )}
+                                placeholder={t('preview.mediaInfo.faceActions.namePlaceholder')}
                                 disabled={busy}
                             />
                             <button
@@ -965,7 +957,7 @@ const FaceActionOverlay: React.FC<{
                                 style={{ alignSelf: 'flex-end' }}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                                {t('common.save', 'Save')}
+                                {t('common.save')}
                             </button>
                         </form>
                     )}
@@ -978,10 +970,7 @@ const FaceActionOverlay: React.FC<{
                                 fontSize: 'var(--text-3)',
                                 lineHeight: 'var(--leading-normal)',
                             }}>
-                                {t(
-                                    'preview.mediaInfo.faceActions.notFaceConfirm',
-                                    'Remove this detection from People? This only affects this face.',
-                                )}
+                                {t('preview.mediaInfo.faceActions.notFaceConfirm')}
                             </p>
                             <button
                                 type="button"
@@ -1005,7 +994,7 @@ const FaceActionOverlay: React.FC<{
                                 }}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <AlertTriangle size={16} />}
-                                {t('preview.mediaInfo.faceActions.notFace', 'This is not a human face')}
+                                {t('preview.mediaInfo.faceActions.notFace')}
                             </button>
                         </>
                     )}
@@ -1018,10 +1007,7 @@ const FaceActionOverlay: React.FC<{
                                 fontSize: 'var(--text-3)',
                                 lineHeight: 'var(--leading-normal)',
                             }}>
-                                {t(
-                                    'preview.mediaInfo.faceActions.chooseDestination',
-                                    'Assign this face to another person, or leave it unassigned.',
-                                )}
+                                {t('preview.mediaInfo.faceActions.chooseDestination')}
                             </p>
                             <div style={{ position: 'relative' }}>
                                 <Search
@@ -1039,10 +1025,7 @@ const FaceActionOverlay: React.FC<{
                                     className="glass-input"
                                     value={search}
                                     onChange={(event) => setSearch(event.target.value)}
-                                    placeholder={t(
-                                        'preview.mediaInfo.faceActions.searchPeople',
-                                        'Search people',
-                                    )}
+                                    placeholder={t('preview.mediaInfo.faceActions.searchPeople')}
                                     style={{ paddingLeft: 'var(--space-9)' }}
                                     disabled={busy}
                                 />
@@ -1075,10 +1058,7 @@ const FaceActionOverlay: React.FC<{
                                         color: 'var(--text-muted)',
                                         fontSize: 'var(--text-3)',
                                     }}>
-                                        {t(
-                                            'preview.mediaInfo.faceActions.noPeople',
-                                            'No other people found',
-                                        )}
+                                        {t('preview.mediaInfo.faceActions.noPeople')}
                                     </div>
                                 ) : filteredPeople.map((person) => (
                                     <button
@@ -1159,7 +1139,7 @@ const FaceActionOverlay: React.FC<{
                                 }}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <UserRoundX size={16} />}
-                                {t('preview.mediaInfo.faceActions.unassign', 'Leave unassigned')}
+                                {t('preview.mediaInfo.faceActions.unassign')}
                             </button>
                         </>
                     )}
@@ -1329,7 +1309,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
         : null;
 
     const peopleFaces = useMemo(() => {
-        const unknownPerson = t('preview.mediaInfo.unknownPerson', 'Unknown');
+        const unknownPerson = t('preview.mediaInfo.unknownPerson');
         // Videos carry one face record per sampled frame, so collapse records
         // that resolve to the same person/cluster into a single chip.
         const byIdentity = new Map<string, PreviewPhotoFace>();
@@ -1375,9 +1355,9 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
             lat={gpsLat}
             lon={gpsLon}
             placeLabel={locationLabel}
-            title={t('preview.mediaInfo.map', 'Map')}
-            openLabel={t('preview.mediaInfo.openMap', 'Open map')}
-            unavailableLabel={t('preview.mediaInfo.mapUnavailable', 'Map preview unavailable')}
+            title={t('preview.mediaInfo.map')}
+            openLabel={t('preview.mediaInfo.openMap')}
+            unavailableLabel={t('preview.mediaInfo.mapUnavailable')}
         />
     ) : null;
 
@@ -1446,7 +1426,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                             padding: 'var(--space-4)',
                             flexShrink: 0,
                         }}
-                        aria-label={t('common.close', 'Close')}
+                        aria-label={t('common.close')}
                     >
                         <X size={18} />
                     </button>
@@ -1489,7 +1469,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         fontWeight: 'var(--weight-bold)',
                     }}>
                         <User size={13} />
-                        {t('preview.mediaInfo.peopleCount', { count: faceTotal, defaultValue: '{{count}} faces' })}
+                        {t('preview.mediaInfo.peopleCount', { count: faceTotal })}
                     </span>
                 )}
             </div>
@@ -1513,7 +1493,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                             gap: 'var(--space-4)',
                         }}>
                             <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                                {t('preview.mediaInfo.overview', 'Overview')}
+                                {t('preview.mediaInfo.overview')}
                             </strong>
                         </div>
                         <div className="glass" style={{
@@ -1572,15 +1552,15 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 {hasPhotoMeta && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                            {t('preview.mediaInfo.camera', 'Camera')}
+                            {t('preview.mediaInfo.camera')}
                         </strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            {lensModel && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.lens', 'Lens')} value={lensModel} compact variant="row" />}
-                            {iso && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.iso', 'ISO')} value={iso} compact variant="row" />}
-                            {aperture && <MetadataItem icon={<Aperture size={14} />} label={t('preview.mediaInfo.aperture', 'Aperture')} value={aperture} compact variant="row" />}
-                            {exposure && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.exposure', 'Exposure')} value={exposure} compact variant="row" />}
-                            {focalLength && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.focalLength', 'Focal length')} value={focalLength} compact variant="row" />}
-                            {orientation && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.orientation', 'Orientation')} value={orientation} compact variant="row" />}
+                            {lensModel && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.lens')} value={lensModel} compact variant="row" />}
+                            {iso && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.iso')} value={iso} compact variant="row" />}
+                            {aperture && <MetadataItem icon={<Aperture size={14} />} label={t('preview.mediaInfo.aperture')} value={aperture} compact variant="row" />}
+                            {exposure && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.exposure')} value={exposure} compact variant="row" />}
+                            {focalLength && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.focalLength')} value={focalLength} compact variant="row" />}
+                            {orientation && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.orientation')} value={orientation} compact variant="row" />}
                         </div>
                     </section>
                 )}
@@ -1588,15 +1568,15 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 {hasVideoMeta && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                            {t('preview.mediaInfo.video', 'Video')}
+                            {t('preview.mediaInfo.video')}
                         </strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            {durationMs != null && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.duration', 'Duration')} value={formatMediaTime(durationMs / 1000)} compact variant="row" />}
-                            {width && height && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.resolution', 'Resolution')} value={`${width} × ${height}`} compact variant="row" />}
-                            {formatFps(videoFrameRate) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate', 'Frame rate')} value={formatFps(videoFrameRate) as string} compact variant="row" />}
-                            {asText(videoStream?.codec_long_name || videoStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.videoCodec', 'Video codec')} value={asText(videoStream?.codec_long_name || videoStream?.codec_name) as string} compact variant="row" />}
-                            {asText(audioStream?.codec_long_name || audioStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.audioCodec', 'Audio codec')} value={asText(audioStream?.codec_long_name || audioStream?.codec_name) as string} compact variant="row" />}
-                            {asText(videoStream?.pix_fmt) && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.pixelFormat', 'Pixel format')} value={asText(videoStream?.pix_fmt) as string} compact variant="row" />}
+                            {durationMs != null && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.duration')} value={formatMediaTime(durationMs / 1000)} compact variant="row" />}
+                            {width && height && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.resolution')} value={`${width} × ${height}`} compact variant="row" />}
+                            {formatFps(videoFrameRate) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate')} value={formatFps(videoFrameRate) as string} compact variant="row" />}
+                            {asText(videoStream?.codec_long_name || videoStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.videoCodec')} value={asText(videoStream?.codec_long_name || videoStream?.codec_name) as string} compact variant="row" />}
+                            {asText(audioStream?.codec_long_name || audioStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.audioCodec')} value={asText(audioStream?.codec_long_name || audioStream?.codec_name) as string} compact variant="row" />}
+                            {asText(videoStream?.pix_fmt) && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.pixelFormat')} value={asText(videoStream?.pix_fmt) as string} compact variant="row" />}
                         </div>
                     </section>
                 )}
@@ -1604,15 +1584,15 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 {hasLocation && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                            {t('preview.mediaInfo.location', 'Location')}
+                            {t('preview.mediaInfo.location')}
                         </strong>
                         {locationMap}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            {locationLabel && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.place', 'Place')} value={locationLabel} compact variant="row" />}
-                            {fullAddress && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.address', 'Address')} value={fullAddress} compact variant="row" />}
-                            {postalCode && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.postalCode', 'Postal code')} value={postalCode} compact variant="row" />}
-                            {coordinates && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.coordinates', 'Coordinates')} value={coordinates} compact variant="row" />}
-                            {gpsAlt != null && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.altitude', 'Altitude')} value={`${gpsAlt} m`} compact variant="row" />}
+                            {locationLabel && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.place')} value={locationLabel} compact variant="row" />}
+                            {fullAddress && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.address')} value={fullAddress} compact variant="row" />}
+                            {postalCode && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.postalCode')} value={postalCode} compact variant="row" />}
+                            {coordinates && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.coordinates')} value={coordinates} compact variant="row" />}
+                            {gpsAlt != null && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.altitude')} value={`${gpsAlt} m`} compact variant="row" />}
                         </div>
                     </section>
                 )}
@@ -1620,7 +1600,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 {hasPeople && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                            {t('preview.mediaInfo.people', 'People')}
+                            {t('preview.mediaInfo.people')}
                         </strong>
                         <div style={{
                             display: 'flex',
@@ -1650,7 +1630,6 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                         'preview.mediaInfo.faceActions.openMenu',
                                         {
                                             name: face.accessibleName,
-                                            defaultValue: 'Open actions for {{name}}',
                                         },
                                     )}
                                 />
@@ -1688,7 +1667,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     if (isInline) {
         return (
             <>
-                <div className="media-info-inline" aria-label={t('preview.mediaInfo.title', 'Info')}>
+                <div className="media-info-inline" aria-label={t('preview.mediaInfo.title')}>
                     {content}
                 </div>
                 {faceActionOverlay}
@@ -1705,7 +1684,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         className="media-info-sheet"
                         role="dialog"
                         aria-modal="true"
-                        aria-label={t('preview.mediaInfo.title', 'Info')}
+                        aria-label={t('preview.mediaInfo.title')}
                         initial={{ y: '100%', opacity: 0.9 }}
                         animate={{ y: 0, opacity: 1 }}
                         exit={{ y: '100%', opacity: 0.9 }}

@@ -386,8 +386,6 @@ cd / && rm -rf /mnt/rag/_t
 
 読んで確認したうえで、指摘しないもの。
 
-- **i18n の `t('key', '日本語')` 形式 181 箇所** — 全キーが `translation.json` に存在し、
-  `translationKeys.test.ts` が守っている。インラインのデフォルトは到達しない。
 - **ai-worker のブロッキング処理** — `asyncio.to_thread` で正しくオフロードされている。
 - **`stores/db.rs` の writer 設計** — `BEGIN IMMEDIATE` 統一と `WRITER_BUSY_TIMEOUT` (500ms) の
   根拠がコメントで明示されていて、判断が追える。

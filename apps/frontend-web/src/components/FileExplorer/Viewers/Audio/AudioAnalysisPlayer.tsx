@@ -645,7 +645,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         seekTo(el.currentTime + direction * FRAME_STEP_SECONDS);
     };
 
-    const volumeHint = (level: number) => `${t('preview.volume', 'Volume')} ${Math.round(level * 100)}%`;
+    const volumeHint = (level: number) => `${t('preview.volume')} ${Math.round(level * 100)}%`;
 
     const adjustVolume = (delta: number) => {
         // Step from the remembered level, so nudging up while muted unmutes at
@@ -653,13 +653,13 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         const next = Math.min(1, Math.max(0, volume + delta));
         setVolume(next);
         setIsMuted(next === 0);
-        flashShortcutHint(next === 0 ? t('preview.mute', 'Mute') : volumeHint(next));
+        flashShortcutHint(next === 0 ? t('preview.mute') : volumeHint(next));
     };
 
     const toggleMute = () => {
         const nextMuted = !isMuted;
         setIsMuted(nextMuted);
-        flashShortcutHint(nextMuted ? t('preview.mute', 'Mute') : volumeHint(volume));
+        flashShortcutHint(nextMuted ? t('preview.mute') : volumeHint(volume));
     };
 
     const stepPlaybackRate = (direction: -1 | 1) => {
@@ -673,8 +673,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         const next = !showSubtitles;
         setShowSubtitles(next);
         flashShortcutHint(next
-            ? t('preview.transcriptSubtitleShow', 'Show subtitles')
-            : t('preview.transcriptSubtitleHide', 'Hide subtitles'));
+            ? t('preview.transcriptSubtitleShow')
+            : t('preview.transcriptSubtitleHide'));
     };
 
     // YouTube-compatible keys, live only while the player root holds focus.
@@ -712,7 +712,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 accentColor: 'var(--accent-primary)',
                 cursor: 'pointer'
             }}
-            aria-label={t('preview.audio.seekPosition', 'Seek position')}
+            aria-label={t('preview.audio.seekPosition')}
         />
     );
 
@@ -1009,8 +1009,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     <button
                         onClick={toggleTranscript}
-                        aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
-                        title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        aria-label={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
+                        title={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
                         className="ui-icon-button ui-icon-button--bordered"
                         // The "open" fill and tint are passed only in that branch
                         // and left `undefined` otherwise, so the class keeps its

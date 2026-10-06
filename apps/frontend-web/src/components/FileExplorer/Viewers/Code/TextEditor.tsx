@@ -408,13 +408,13 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     }), [toggleViewMode]);
 
     const shortcutLabels = useMemo(() => ({
-        togglePreview: t('editorShortcuts.keys.togglePreview', 'プレビュー表示の切り替え'),
-        toggleSplit: t('editorShortcuts.keys.toggleSplit', '分割表示の切り替え'),
-        fontZoomIn: t('editorShortcuts.keys.fontZoomIn', 'フォントを拡大'),
-        fontZoomOut: t('editorShortcuts.keys.fontZoomOut', 'フォントを縮小'),
-        fontZoomReset: t('editorShortcuts.keys.fontZoomReset', 'フォントサイズを既定に戻す'),
-        changeLanguage: t('editorShortcuts.keys.changeLanguage', '言語モードの変更'),
-        shortcutHelp: t('editorShortcuts.keys.shortcutHelp', 'ショートカット一覧を表示'),
+        togglePreview: t('editorShortcuts.keys.togglePreview'),
+        toggleSplit: t('editorShortcuts.keys.toggleSplit'),
+        fontZoomIn: t('editorShortcuts.keys.fontZoomIn'),
+        fontZoomOut: t('editorShortcuts.keys.fontZoomOut'),
+        fontZoomReset: t('editorShortcuts.keys.fontZoomReset'),
+        changeLanguage: t('editorShortcuts.keys.changeLanguage'),
+        shortcutHelp: t('editorShortcuts.keys.shortcutHelp'),
     }), [t]);
 
     const disposeShortcutsRef = useRef<(() => void) | null>(null);
@@ -429,10 +429,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         disposeShortcutsRef.current = null;
     }, []);
 
-    const runtimeErrorMessage = t(
-        'preview.textEditor.tsxRuntimeUnavailable',
-        'プレビュー用のランタイム (React) を読み込めませんでした。ページを再読み込みしても直らない場合は管理者に連絡してください。'
-    );
+    const runtimeErrorMessage = t('preview.textEditor.tsxRuntimeUnavailable');
 
     const tsxPreviewContent = useMemo(() => {
         if (!isTsx) return '';
@@ -698,7 +695,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     );
 
     const previewLabel = isHtml || isTsx ? t('preview.plateMode') : t('preview.preview');
-    const previewTabLabel = t('preview.plate', 'Plate');
+    const previewTabLabel = t('preview.plate');
     const previewIcon = isHtml || isTsx ? <Play size={14} /> : <Eye size={14} />;
 
     const startSplitResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -743,13 +740,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             {htmlHasScripts && !htmlScriptsRun && (
                 <div className="vw-html-preview__notice" role="status">
                     <span>
-                        {t('preview.htmlScriptsStopped', {
-                            defaultValue:
-                                'Scripts in this page are not run: they could send the files it shows out of the preview.',
-                        })}
+                        {t('preview.htmlScriptsStopped')}
                     </span>
                     <button type="button" className="ui-secondary-action" onClick={() => setScriptsAllowedFor(scriptsKey)}>
-                        {t('preview.htmlRunScripts', { defaultValue: 'Run scripts' })}
+                        {t('preview.htmlRunScripts')}
                     </button>
                 </div>
             )}
@@ -769,7 +763,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                 // Scripts run from a page of its own: a srcDoc would inherit
                 // the app's CSP, which allows no inline script.
                 <ScriptedPreviewFrame
-                    title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+                    title={t('preview.htmlPreview')}
                     sandbox="allow-scripts allow-popups"
                     html={htmlSrcDoc}
                     className="vw-paper-frame vw-paper-frame--fill"
@@ -777,7 +771,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                 />
             ) : (
                 <iframe
-                    title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+                    title={t('preview.htmlPreview')}
                     sandbox="allow-popups"
                     srcDoc={htmlSrcDoc}
                     className="vw-paper-frame vw-paper-frame--fill"
@@ -812,7 +806,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         </div>
     ) : isTsx ? (
         <ScriptedPreviewFrame
-            title={t('preview.tsxPreview', { defaultValue: 'TSX Preview' })}
+            title={t('preview.tsxPreview')}
             sandbox="allow-scripts allow-popups"
             html={tsxPreviewContent}
             className="vw-paper-frame vw-paper-frame--fill"
@@ -904,7 +898,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             <JsonNode data={structuredData} label="root" isRoot={true} />
         </div>
     ) : (
-        <StatusPane tone="error">{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</StatusPane>
+        <StatusPane tone="error">{t('preview.invalidDataStructure')}</StatusPane>
     );
 
     // The editor pane stays mounted in every view mode (edit / preview /
@@ -950,7 +944,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                             <div
                                 className="text-editor-split-resizer"
                                 role="separator"
-                                aria-label={t('preview.resizeSplit', 'Resize split')}
+                                aria-label={t('preview.resizeSplit')}
                                 aria-valuemin={20}
                                 aria-valuemax={80}
                                 aria-valuenow={Math.round(splitRatio)}

@@ -50,7 +50,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
                 const parsed = await res.json();
                 if (cancelled) return;
                 if (!parsed || !Array.isArray(parsed.elements)) {
-                    throw new Error(t('preview.excalidraw.invalid', 'Excalidraw シーンではありません'));
+                    throw new Error(t('preview.excalidraw.invalid'));
                 }
                 setScene(parsed);
             } catch (e) {
@@ -71,7 +71,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
 
     if (error || !scene) {
         return (
-            <StatusPane tone="error">{error || t('preview.excalidraw.parseError', 'シーンを読み込めませんでした')}</StatusPane>
+            <StatusPane tone="error">{error || t('preview.excalidraw.parseError')}</StatusPane>
         );
     }
 

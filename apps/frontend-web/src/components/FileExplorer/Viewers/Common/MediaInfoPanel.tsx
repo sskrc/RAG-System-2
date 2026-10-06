@@ -108,38 +108,38 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
                     let rows: Array<[string, string]> = [];
                     if (type === 'General') {
                         rows = pickFields(data, [
-                            ['Format', t('preview.mediaInfoPanel.format', 'フォーマット')],
-                            ['Format_Profile', t('preview.mediaInfoPanel.profile', 'プロファイル')],
-                            ['Duration_String', t('preview.mediaInfoPanel.duration', '長さ')],
-                            ['OverallBitRate_String', t('preview.mediaInfoPanel.bitrate', 'ビットレート')],
-                            ['Title', t('preview.mediaInfoPanel.title', 'タイトル')],
-                            ['Encoded_Application_String', t('preview.mediaInfoPanel.writingApp', '作成アプリ')],
+                            ['Format', t('preview.mediaInfoPanel.format')],
+                            ['Format_Profile', t('preview.mediaInfoPanel.profile')],
+                            ['Duration_String', t('preview.mediaInfoPanel.duration')],
+                            ['OverallBitRate_String', t('preview.mediaInfoPanel.bitrate')],
+                            ['Title', t('preview.mediaInfoPanel.title')],
+                            ['Encoded_Application_String', t('preview.mediaInfoPanel.writingApp')],
                         ]);
                     } else if (type === 'Video') {
                         rows = pickFields(data, [
-                            ['Format', t('preview.mediaInfoPanel.codec', 'コーデック')],
-                            ['Format_Profile', t('preview.mediaInfoPanel.profile', 'プロファイル')],
-                            ['Width', t('preview.mediaInfoPanel.width', '幅')],
-                            ['Height', t('preview.mediaInfoPanel.height', '高さ')],
-                            ['FrameRate', t('preview.mediaInfoPanel.frameRate', 'フレームレート')],
-                            ['BitRate_String', t('preview.mediaInfoPanel.bitrate', 'ビットレート')],
-                            ['BitDepth', t('preview.mediaInfoPanel.bitDepth', 'ビット深度')],
-                            ['ColorSpace', t('preview.mediaInfoPanel.colorSpace', '色空間')],
+                            ['Format', t('preview.mediaInfoPanel.codec')],
+                            ['Format_Profile', t('preview.mediaInfoPanel.profile')],
+                            ['Width', t('preview.mediaInfoPanel.width')],
+                            ['Height', t('preview.mediaInfoPanel.height')],
+                            ['FrameRate', t('preview.mediaInfoPanel.frameRate')],
+                            ['BitRate_String', t('preview.mediaInfoPanel.bitrate')],
+                            ['BitDepth', t('preview.mediaInfoPanel.bitDepth')],
+                            ['ColorSpace', t('preview.mediaInfoPanel.colorSpace')],
                         ]);
                     } else if (type === 'Audio') {
                         rows = pickFields(data, [
-                            ['Format', t('preview.mediaInfoPanel.codec', 'コーデック')],
-                            ['Channels', t('preview.mediaInfoPanel.channels', 'チャンネル数')],
-                            ['SamplingRate_String', t('preview.mediaInfoPanel.samplingRate', 'サンプリングレート')],
-                            ['BitRate_String', t('preview.mediaInfoPanel.bitrate', 'ビットレート')],
-                            ['BitDepth', t('preview.mediaInfoPanel.bitDepth', 'ビット深度')],
-                            ['Duration_String', t('preview.mediaInfoPanel.duration', '長さ')],
+                            ['Format', t('preview.mediaInfoPanel.codec')],
+                            ['Channels', t('preview.mediaInfoPanel.channels')],
+                            ['SamplingRate_String', t('preview.mediaInfoPanel.samplingRate')],
+                            ['BitRate_String', t('preview.mediaInfoPanel.bitrate')],
+                            ['BitDepth', t('preview.mediaInfoPanel.bitDepth')],
+                            ['Duration_String', t('preview.mediaInfoPanel.duration')],
                         ]);
                     } else {
                         rows = pickFields(data, [
-                            ['Format', t('preview.mediaInfoPanel.format', 'フォーマット')],
-                            ['Language_String', t('preview.mediaInfoPanel.language', '言語')],
-                            ['Title', t('preview.mediaInfoPanel.title', 'タイトル')],
+                            ['Format', t('preview.mediaInfoPanel.format')],
+                            ['Language_String', t('preview.mediaInfoPanel.language')],
+                            ['Title', t('preview.mediaInfoPanel.title')],
                         ]);
                     }
                     if (rows.length > 0) views.push({ type, rows });
@@ -162,7 +162,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
         // --viewer-canvas fill would punch a hole in it.
         return (
             <StatusPane tone="loading" filled={false} padded>
-                {t('preview.mediaInfoPanel.analyzing', 'メディア情報を解析中…')}
+                {t('preview.mediaInfoPanel.analyzing')}
             </StatusPane>
         );
     }
@@ -176,7 +176,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
         <div style={{ width: '100%', textAlign: 'left' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}>
                 <Info size={14} />
-                {t('preview.mediaInfoPanel.title2', 'メディア情報')}
+                {t('preview.mediaInfoPanel.title2')}
                 {typeof fileSizeBytes === 'number' && fileSizeBytes > 0 && (
                     <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>({formatSize(fileSizeBytes)})</span>
                 )}
