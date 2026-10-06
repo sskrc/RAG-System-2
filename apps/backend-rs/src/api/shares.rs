@@ -3564,7 +3564,7 @@ pub async fn get_public_share_download(
                 .into_response();
 
         // Add Content-Disposition as attachment
-        let content_disposition = attachment_disposition(&inode.name);
+        let content_disposition = crate::api::util::attachment_disposition(&inode.name);
         response.headers_mut().insert(
             axum::http::header::CONTENT_DISPOSITION,
             axum::http::HeaderValue::from_str(&content_disposition).unwrap(),
@@ -3709,31 +3709,8 @@ async fn build_zip_download_response(
     Ok(crate::api::files::stream_zip_response(
         state.clone(),
         files_to_zip,
-        attachment_disposition(&filename),
+        crate::api::util::attachment_disposition(&filename),
     ))
-}
-
-fn attachment_disposition(filename: &str) -> String {
-    let fallback = filename
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_graphic() && ch != '"' && ch != '\\' && ch != ';' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>();
-    let fallback = if fallback.trim_matches('_').is_empty() {
-        "download".to_string()
-    } else {
-        fallback
-    };
-    format!(
-        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
-        fallback,
-        crate::api::util::percent_encode_component(filename)
-    )
 }
 
 /// Resolve a share token to its file. `headers` carries the browser cookies

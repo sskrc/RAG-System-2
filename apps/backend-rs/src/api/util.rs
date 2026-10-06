@@ -685,6 +685,34 @@ pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: 
     tracing::error!(source = "API", ino, uuid, path, "{message}");
 }
 
+/// `Content-Disposition: attachment` for a file name the server did not
+/// choose: an ASCII `filename` with every quote, backslash, `;` and control
+/// character replaced, and the real name in `filename*` (RFC 5987). Always a
+/// valid header value, whatever the name holds — FUSE and SMB create names the
+/// Web's name check never saw (security-review-2026-10-06.md SR-55).
+pub(crate) fn attachment_disposition(filename: &str) -> String {
+    let fallback = filename
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_graphic() && ch != '"' && ch != '\\' && ch != ';' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    let fallback = if fallback.trim_matches('_').is_empty() {
+        "download".to_string()
+    } else {
+        fallback
+    };
+    format!(
+        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+        fallback,
+        percent_encode_component(filename)
+    )
+}
+
 /// Percent-encode a string for a URL component or an RFC 5987
 /// `filename*=UTF-8''...` value: everything outside the unreserved set goes
 /// to `%XX`.

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 37 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 36 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 18 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
+| low | 17 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
 
@@ -330,17 +330,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 検証: editor_collab.rs の check_writable の呼び出しが upgrade の前 (989) と save_document (1056) だけであること、FsEvent の購読が無く送信 (1122) しかしないことを確かめた。いったん正当に権限を持っていた利用者に限られるので low のまま。
 
 元の候補: FILEAPI-5
-
-### SR-55 変換結果のダウンロードが Content-Disposition をファイル名からそのまま組み、作れないと panic する
-
-- 攻撃者: 一般ユーザー。前提: 変換元の名前に制御文字か引用符が入ること
-- 場所: `apps/backend-rs/src/api/convert.rs:133`、`apps/backend-rs/src/api/convert.rs:292`、`apps/backend-rs/src/api/convert.rs:293`、`apps/backend-rs/src/common/names.rs:35`
-
-download_job_result は output_filename (変換元の inode 名の stem + 拡張子) をそのまま attachment; filename="…" に入れ、HeaderValue::from_str(..).unwrap() で組む。Web の名前検査 (validate_component_name) は制御文字を拒むが FUSE/SMB で作った名前には掛からないので、制御文字を含む名前のファイルを変換するとそのハンドラが panic して応答が切れ、二重引用符は Web から作った名前でも filename を途中で切る。
-
-検証: output_filename の出所 (convert.rs:133 の source_stem)、validate_component_name の呼び出し元に vfs (FUSE) が無いこと、Cargo.toml が panic=abort でなく CatchPanic も無いので panic はその接続のタスクだけで済むことを確かめた。改行は from_str を通らないので別ヘッダの注入はできない。影響は変換した本人の 1 要求で low のまま。
-
-元の候補: FILEAPI-8
 
 ### SR-56 共同編集の awareness はクライアントの名乗りをそのまま中継し、サーバーが本人を刻まない
 

@@ -290,12 +290,47 @@ pub async fn download_job_result(
     let filename = job
         .output_filename
         .unwrap_or_else(|| "download.bin".to_string());
-    let mut headers = axum::http::HeaderMap::new();
-    headers.insert(
-        axum::http::header::CONTENT_DISPOSITION,
-        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename))
-            .unwrap(),
-    );
+    (
+        [(axum::http::header::CONTENT_DISPOSITION, result_disposition(&filename))],
+        body,
+    )
+        .into_response()
+}
 
-    (headers, body).into_response()
+/// The download's header. The name is the source's stem, which can hold a
+/// quote or a control character (a name made over FUSE or SMB): put straight
+/// into `filename="..."` it cut the name short, or made the header invalid and
+/// the `unwrap` panicked the request (security-review-2026-10-06.md SR-55).
+fn result_disposition(filename: &str) -> axum::http::HeaderValue {
+    axum::http::HeaderValue::from_str(&super::util::attachment_disposition(filename))
+        .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SR-55: a result named after a source with a quote, a control
+    /// character or non-ASCII text still gets a valid header, with the whole
+    /// name in `filename*` and nothing that ends `filename="..."` early.
+    #[test]
+    fn a_result_name_from_any_source_makes_a_valid_header() {
+        for (name, encoded) in [
+            ("report\".mp3", "report%22.mp3"),
+            ("line\nbreak.mp4", "line%0Abreak.mp4"),
+            ("ctrl\u{1}.wav", "ctrl%01.wav"),
+            ("議事録.mp3", "%E8%AD%B0%E4%BA%8B%E9%8C%B2.mp3"),
+        ] {
+            let value = result_disposition(name);
+            let text = value.to_str().expect("an ASCII header value");
+            assert!(text.contains(&format!("filename*=UTF-8''{encoded}")), "{text}");
+            let fallback = text
+                .strip_prefix("attachment; filename=\"")
+                .and_then(|rest| rest.split_once("\"; filename*="))
+                .map(|(fallback, _)| fallback)
+                .unwrap_or_else(|| panic!("one quoted fallback in {text}"));
+            assert!(!fallback.contains(['"', '\\', ';']), "{text}");
+            assert!(fallback.chars().all(|ch| ch.is_ascii_graphic()), "{text}");
+        }
+    }
 }
