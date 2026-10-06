@@ -385,9 +385,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    // Persist configuration to DB for next boot
+    // Persist configuration to DB for next boot. Fatal: the API reads its
+    // auth switch from this table on every request, and starting with the
+    // table unsaved served whatever an empty one meant
+    // (security-review-2026-10-06.md SR-47).
     if let Err(e) = config_store.save(&config) {
-        tracing::warn!(error = %e, "failed to persist the system configuration");
+        tracing::error!(error = %e, "failed to persist the system configuration; not starting");
+        std::process::exit(1);
     }
 
     // Seed the no-auth verdict before the mount comes up: the API middleware

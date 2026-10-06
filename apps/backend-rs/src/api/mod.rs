@@ -1399,12 +1399,23 @@ pub async fn auth_middleware(
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
     // Fail closed on config-load errors: a failure to read the config must never
-    // silently degrade the whole API to unauthenticated access. An explicit
-    // `auth_enabled = false` (or a not-yet-configured store) still enables the
-    // intended single-user no-auth mode.
+    // silently degrade the whole API to unauthenticated access. Only the saved
+    // settings turn on the single-user no-auth mode. An empty table is not
+    // "auth off": main saves the settings before serving and stops if that
+    // fails, so an empty table here means they were lost, and reading it as
+    // off made every request the admin (security-review-2026-10-06.md SR-47).
     let auth_enabled = match state.config_store.load() {
         Ok(Some(config)) => config.auth_enabled.unwrap_or(false),
-        Ok(None) => false,
+        Ok(None) => {
+            static WARN_EMPTY: std::sync::Once = std::sync::Once::new();
+            WARN_EMPTY.call_once(|| {
+                tracing::error!(
+                    source = "API",
+                    "the settings table is empty; requiring authentication"
+                );
+            });
+            true
+        }
         Err(error) => {
             tracing::error!(
                 source = "API",
@@ -1666,6 +1677,21 @@ mod auth_middleware_tests {
         assert_ne!(status("POST", command, BODY_LIMIT_PUBLIC + 1).await, too_large);
         let chat = "/api/v1/internal/ai/chat";
         assert_ne!(status("POST", chat, BODY_LIMIT_DEFAULT + 1).await, too_large);
+    }
+
+    /// SR-47: an empty settings table is not "auth off": a request with no
+    /// credentials is refused instead of running as the no-auth admin.
+    #[tokio::test]
+    async fn an_empty_settings_table_requires_authentication() {
+        let state = test_support::test_state();
+        assert!(state.config_store.load().unwrap().is_none());
+        for path in ["/api/v1/internal/ping", "/dav/home/a.txt"] {
+            let response = app(state.clone())
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
     }
 
     #[tokio::test]

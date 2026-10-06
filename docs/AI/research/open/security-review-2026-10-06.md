@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 48 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 47 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 22 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 26 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 25 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -354,17 +354,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 元の候補: OUT-6
 
 ## low
-
-### SR-47 auth_middleware が設定 DB の空 (Ok(None)) を認証無効と読み、起動時の保存失敗を WARN で流すので、FS_AUTH_ENABLED=true でも全要求が管理者になりうる
-
-- 攻撃者: 未認証。前提: 設定 DB が空の状態で起動し、最初の保存が失敗すること。一度でも保存できていれば古い行が残るので起きない。
-- 場所: `apps/backend-rs/src/api/mod.rs:1282`、`apps/backend-rs/src/main.rs:388`、`apps/backend-rs/src/stores/config_store.rs:100`
-
-auth_middleware は config_store.load() の Ok(None) (設定の表が空) を auth_enabled=false と読み、要求ごとに no_auth::set_auth_disabled(true) を出す。main.rs は起動時の config_store.save の失敗を warn で流して起動を続けるので、表が空のまま保存に失敗すると、env が FS_AUTH_ENABLED=true でも全要求が無認証の運用者 (管理者) として通り、FUSE/SMB の判定も同じになる。読み込みエラーは閉じる側に倒しているのに、空の表だけ開く側に倒れている。
-
-検証: save は 1 つのトランザクションなので途中まで書かれて auth_enabled だけが欠けることは無いこと、ConfigStore::new が CREATE TABLE と DELETE を先に実行するので読み取り専用の DB や作成時のディスク満杯は起動前に panic で止まることを確かめた。成立するのは new の後から save までの間に書けなくなる (ディスク満杯・外部のロックが 5 秒を超える) ときに限られ、low のまま。
-
-元の候補: AUTH-7
 
 ### SR-48 ログアウトしてもセッション Cookie はサーバー側で失効せず、フロントチャネルログアウトは管理者の付与も消さない
 
