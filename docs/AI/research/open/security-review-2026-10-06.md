@@ -173,6 +173,8 @@ tmpfiles.d で /run/rag-system/native-backends/{llama,whisper} が rag-ai の持
 
 severity の見直し: medium→low: 候補の書き込み (root の ggml が symlink を辿って切り詰める) は今の配布物では起きず、残るのは root が rag-ai の書けるディレクトリのファイルを symlink を辿って読む点だけのため
 
+2026-10-07 の時点: root が状態のファイル (`<backend>.selected` と launcher の記録) を読むところは、`O_NOFOLLOW` で開いて通常ファイルかを確かめるようになった (5637133c)。残っているのは、使われていない `patch_native_backend_sources` が async-setup.sh に残っていること。
+
 検証: patch_native_backend_sources の呼び出し元を git grep (定義だけ)、prebuilt の全ファイルを文字列で検索、.selected を書く Rust のコードが無いこと (write_launcher_selection は rag-ai の launcher だけ) を確かめた。GitHub Releases の配布物そのものは取っていないので、手元の木と同じであることは静的には確かめられない。
 
 元の候補: OUT-8

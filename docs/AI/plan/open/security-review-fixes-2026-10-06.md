@@ -166,7 +166,7 @@
 | SR-38 | medium | 索引ワーカーの子の起動を 1 つにまとめ、環境を空にしてから要る変数だけ入れる | ✅ |
 | SR-74 | low | 埋め込みサーバー (llama-server) に、専用の API キーを付ける | ✅ |
 | SR-76 | low | 検索と要約で、索引の指紋と今の inode の (size, mtime) が食い違う点は本文を返さない | ✅ |
-| SR-84 | low | 使われていない patch_native_backend_sources を消し、root が状態のファイルを読むときは O_NOFOLLOW で開いて通常ファイルか確かめる | ⬜ |
+| SR-84 | low | 使われていない patch_native_backend_sources を消し、root が状態のファイルを読むときは O_NOFOLLOW で開いて通常ファイルか確かめる (読み方は入った。関数の削除が残る: prs の「段 9」の「残り」) | ⬜ |
 | SR-93 | low | 変換・高解像度化・チャットのメディアも、開いた File (か、その fd) をジョブまで持たせ、パスで開き直さない (SR-91 の残り) | ✅ |
 | SR-94 | low | 写真に結び付かない PeopleChanged は、その人物を見られる人と管理者にだけ流す (SR-62 の残り) | ✅ |
 
