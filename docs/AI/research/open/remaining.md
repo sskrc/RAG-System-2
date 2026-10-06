@@ -46,14 +46,15 @@
 SQLite の書き込み接続は `Database::writer()` の 1 本なので、誰かが長く握ると、FUSE のメタデータ書き込み (= マウント全体) がその分待つ。
 `GET /system/stats` の `database` に、待ち (`writer_wait`)・握った時間 (`writer_hold`。取った行ごとの合計と最大を `longest_in_total` に上位 15)・背後のチェックポイント (`checkpoint`) が出る。
 
-**2026-10-06 に dev で測った** (写真 767 枚の再インデックス中に、FUSE で 300 回の作成と削除を 20 秒ごと)。安い書き込み (1 行の FUSE 更新・タスクの完了) が 130〜250 ms 握ることがあり、原因は commit の中で走る SQLite の自動チェックポイントだった。チェックポイントを専用のスレッドに移して直した ([sqlite-writer-checkpoint-2026-10-06.md](../../prs/sqlite-writer-checkpoint-2026-10-06.md))。
+**2026-10-06 に dev で測った** (写真 767 枚の再インデックス中に、FUSE で 300 回の作成と削除を 20 秒ごと)。安い書き込み (1 行の FUSE 更新・タスクの完了) が 130〜250 ms 握ることがあり、原因は commit の中で走る SQLite の自動チェックポイントだった。チェックポイントを専用のスレッドに移して直した ([sqlite-writer-checkpoint-2026-10-06.md](../../prs/sqlite-writer-checkpoint-2026-10-06.md))。写真検索の全文インデックス (FTS5) のセグメントの併合も、書き込みの中から、上限付きの別の手順に移した ([sqlite-fts-merge-2026-10-06.md](../../prs/sqlite-fts-merge-2026-10-06.md))。直し方と進捗は [sqlite-writer-holds-2026-10-06.md](../../plan/open/sqlite-writer-holds-2026-10-06.md)。
 
 **残り**:
 
-- **まだ長いトランザクション** (同じ測定で): `photo_store/search.rs` の `update_search_text` (FTS5 の行の差し替え、最大 289 ms。下の取り込みの試験では最大 994 ms で、取り込みの山の中でいちばん長かった。900 回の平均は 1.4 ms なので、ときどき走る FTS5 のセグメントのマージを疑う)・`photo_store/assets.rs` の `apply_index_result` (顔と CLIP の結果の反映、最大 248 ms)・`metadata_store_sqlite.rs` の `log_audit_batch` (最大 208 ms)。監査ログのうち `api/logs.rs` のサービスのログ (「Auto-queued RAG index task」など) は 1 行ずつ commit していて、16 分で約 9 万回取る。FUSE の監査と同じく、背後のスレッドでまとめて書ける。
+- **まだ長いトランザクション**: いちばん長いのは `photo_store/assets.rs` の `apply_index_result` (顔と CLIP の結果の反映。再インデックスで最大 248 ms、FTS5 を直した後の 300 枚の取り込みで最大 1,091 ms・128 回で合計 1.5 秒)。次が `metadata_store_sqlite.rs` の `log_audit_batch` (最大 187〜444 ms)。監査ログのうち `api/logs.rs` のサービスのログ (「Auto-queued RAG index task」など) は 1 行ずつ commit していて、16 分で約 9 万回取る。FUSE の監査と同じく、背後のスレッドでまとめて書ける。
 - **書き込み待ちでない unlink の 1 秒の止まり**: 起動時のスキャン中と、動画のキーフレームの抽出中に、unlink だけが 0.4〜1.1 秒止まった (その間の `writer_wait` の最大は 288 ms、作成は止まっていない)。blob のファイルの削除が、忙しいディスクで ext4 のジャーナルを待っていると見ているが、FUSE の unlink の中の時間を分けて測らないと分からない。
 - **大量の取り込み**: 新しい写真を数千枚まとめて置く試験は、1 回目にホストのメモリを使い切って落ちた (サムネイル・キャプション・OCR が一斉に走り、そこにビルドと古いブラウザが重なった)。そのときの最初の 4 分 (詰まる前) で、unlink の p99 は約 7 ms → 90〜330 ms、`writer_wait` の最大は 0.8 秒。
-  チェックポイントを外へ出した後に、静止画 300 枚で測り直した (2026-10-06、空きメモリで止まる監視つき)。複製は 5.8 秒で終わり、その 30〜75 秒後の 1 分ほど、unlink の p99 が 14 → 27 → 194 ms、最大 1.0 秒、作成の最大 517 ms、`writer_wait` の最大 899 ms になった。握った側は FTS5 の更新 (最大 994 ms)・`log_audit_batch` (444 ms)・タスクの登録 (`task_queue_store.rs:102`、278 ms)・派生の状態の更新 (`photo_store/assets.rs` の `mark_asset_derivative_status`、185 ms)・メディアのメタデータ (`media_metadata.rs` の `upsert`、96 ms)。最後の 2 つは 1 行の更新なので、トランザクションの大きさではなく、取り込みで忙しいディスクの読み書きを待っていると見ている。その後は p99 2〜10 ms に戻り、300 枚の削除は数字に出なかった。数千枚は、FTS5 を直してから監視つきで段階的に。
+  チェックポイントを外へ出した後に、静止画 300 枚で測り直した (2026-10-06、空きメモリで止まる監視つき)。複製は 5.8 秒で終わり、その 30〜75 秒後の 1 分ほど、unlink の p99 が 14 → 27 → 194 ms、最大 1.0 秒、作成の最大 517 ms、`writer_wait` の最大 899 ms になった。握った側は FTS5 の更新 (最大 994 ms)・`log_audit_batch` (444 ms)・タスクの登録 (`task_queue_store.rs:102`、278 ms)・派生の状態の更新 (`photo_store/assets.rs` の `mark_asset_derivative_status`、185 ms)・メディアのメタデータ (`media_metadata.rs` の `upsert`、96 ms)。最後の 2 つは 1 行の更新なので、トランザクションの大きさではなく、取り込みで忙しいディスクの読み書きを待っていると見ている。その後は p99 2〜10 ms に戻り、300 枚の削除は数字に出なかった。
+  FTS5 を直した後に、同じ 300 枚で測り直した (2026-10-06)。複製は 38 秒かかり (直前の再起動の後の追いつきと重なった)、条件は揃っていない。FTS5 の更新の最大は 994 → 330 ms、`writer_wait` の最大は 899 → 454 ms。握った側でいちばん長いのは `apply_index_result` (1,091 ms)。unlink は、書き込み待ちでない止まりが 1.3〜1.5 秒あった。数千枚は、`apply_index_result` を直してから監視つきで段階的に。
   なお、新しい写真の顔と CLIP は、同じ GPU のグループで RAG のキャプション (300 枚で 1 時間以上) が終わるまで進まなかった (グループの排他どおりの動き)。
 - 測定の作成と削除そのものも、1 件ごとに監査ログと RAG のインデックスのタスクを作る (今回の書き込みの取得の大半)。
 

@@ -74,6 +74,15 @@ pub enum TextScope {
     Everything,
 }
 
+/// Quiet time on the queue before the full-text index is merged down: the
+/// writes merge it a step at a time as they go, and this finishes the job
+/// once an import is over, so queries read few segments.
+const SEARCH_MERGE_IDLE: Duration = Duration::from_secs(30);
+
+/// Bounded merge steps one idle pass runs at most, each in its own
+/// transaction (a few hundred pages: more than an import leaves behind).
+const SEARCH_MERGE_IDLE_STEPS: usize = 64;
+
 /// Assets a [`TextScope`] walk reads per page.
 const TEXT_SCOPE_PAGE: i64 = 500;
 
@@ -211,13 +220,65 @@ pub async fn start_photo_search_index_worker(
         "photo search index worker started"
     );
     forget_marks_of_a_lost_collection(&state, &worker.index).await;
+    configure_search_index(&state).await;
     reconcile(&state, &queue_tx).await;
     tokio::spawn(follow_photo_events(state.clone(), queue_tx.clone()));
     tokio::spawn(queue_catch_up_passes(queue_tx.clone()));
-    while let Some(job) = queue_rx.recv().await {
+    let mut merged_since_last_job = true;
+    loop {
+        let job = match tokio::time::timeout(SEARCH_MERGE_IDLE, queue_rx.recv()).await {
+            Ok(Some(job)) => job,
+            Ok(None) => break,
+            Err(_) => {
+                if !merged_since_last_job {
+                    merge_search_index_down(&state).await;
+                    merged_since_last_job = true;
+                }
+                continue;
+            }
+        };
+        merged_since_last_job = false;
         if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
             tracing::warn!(?job, %error, "photo search index job failed");
         }
+    }
+}
+
+/// Turn FTS5's automatic merging off for the full-text index (see
+/// `PhotoStore::configure_search_index`). Stored in the index, so this only
+/// matters for an index made before the setting existed, and repeating it
+/// is harmless.
+async fn configure_search_index(state: &Arc<ApiState>) {
+    let store = state.photo_store.clone();
+    match tokio::task::spawn_blocking(move || store.configure_search_index()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "could not turn off FTS5 automatic merging"),
+        Err(error) => tracing::warn!(%error, "could not turn off FTS5 automatic merging"),
+    }
+}
+
+/// Merge the full-text index down after the queue has gone quiet, a bounded
+/// step at a time, until a step finds nothing to merge.
+async fn merge_search_index_down(state: &Arc<ApiState>) {
+    let store = state.photo_store.clone();
+    let steps = tokio::task::spawn_blocking(move || {
+        let mut steps = 0;
+        while steps < SEARCH_MERGE_IDLE_STEPS {
+            match store.merge_search_index_step() {
+                Ok(true) => steps += 1,
+                Ok(false) => break,
+                Err(error) => {
+                    tracing::warn!(%error, "photo full-text index merge step failed");
+                    break;
+                }
+            }
+        }
+        steps
+    })
+    .await
+    .unwrap_or(0);
+    if steps > 0 {
+        tracing::debug!(steps, "photo full-text index merged down");
     }
 }
 

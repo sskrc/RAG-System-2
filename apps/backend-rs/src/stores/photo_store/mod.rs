@@ -382,6 +382,9 @@ pub struct PhotoStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
+    /// Lexical documents written since the last bounded merge step of the
+    /// full-text index (see `merge_search_index_step`).
+    search_writes_since_merge: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(test)]
@@ -452,6 +455,7 @@ impl PhotoStore {
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Self {
             db,
+            search_writes_since_merge: std::sync::atomic::AtomicUsize::new(0),
         })
     }
 }
@@ -732,6 +736,36 @@ mod tests {
         assert_eq!(fx.store.search_fts("はなちゃん", 10).unwrap(), vec![51]);
         // 渋谷 is there, 谷駅 is not: the bi-grams of one word must sit together.
         assert!(fx.store.search_fts("渋谷駅", 10).unwrap().is_empty());
+    }
+
+    /// With FTS5's automatic merging off, the writes leave their segments
+    /// alone and the bounded steps fold them, a step at a time, without
+    /// losing a document (remaining.md 4).
+    #[test]
+    fn the_full_text_index_is_merged_in_bounded_steps() {
+        use super::search::SEARCH_MERGE_EVERY;
+        let fx = fixture();
+        fx.store.configure_search_index().unwrap();
+        let automerge: i64 = fx
+            .store
+            .reader()
+            .query_row("SELECT v FROM photo_search_fts_config WHERE k = 'automerge'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(automerge, 0);
+
+        // One write short of a merge interval: no step has run yet.
+        let docs = SEARCH_MERGE_EVERY as i64 - 1;
+        for ino in 1..=docs {
+            fx.store.update_search_text(ino, &format!("doc{ino} shared")).unwrap();
+        }
+        assert!(fx.store.merge_search_index_step().unwrap(), "the writes left segments to merge");
+        let mut steps = 1;
+        while fx.store.merge_search_index_step().unwrap() {
+            steps += 1;
+            assert!(steps < 100, "merging never finished");
+        }
+        assert_eq!(fx.store.search_fts("doc7", 10).unwrap(), vec![7]);
+        assert_eq!(fx.store.search_fts("shared", 100).unwrap().len(), docs as usize);
     }
 
     #[test]

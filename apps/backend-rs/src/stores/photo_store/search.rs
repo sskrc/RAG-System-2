@@ -9,6 +9,12 @@
 use super::*;
 use crate::common::text_tokens;
 
+/// Lexical documents written between two bounded merge steps.
+pub const SEARCH_MERGE_EVERY: usize = 50;
+
+/// Pages of work one bounded merge step does at most.
+pub const SEARCH_MERGE_PAGES: i64 = 64;
+
 /// One asset's image vector and the payload fields the vector collection
 /// needs, read straight out of `photo_assets`.
 #[derive(Debug, Clone)]
@@ -403,6 +409,10 @@ impl PhotoStore {
     }
 
     /// Write one asset's tokenised document, replacing any previous row.
+    ///
+    /// Every [`SEARCH_MERGE_EVERY`] documents it also runs one bounded merge
+    /// step, in a transaction of its own, so the segments these writes leave
+    /// behind are folded together a little at a time.
     pub fn update_search_text(
         &self,
         ino: i64,
@@ -410,17 +420,64 @@ impl PhotoStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let document = text_tokens::fts_document(source_text);
         let kanji = text_tokens::fts_kanji(source_text);
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        tx.execute("DELETE FROM photo_search_fts WHERE rowid = ?1", params![ino])?;
-        if !document.is_empty() {
-            tx.execute(
-                "INSERT INTO photo_search_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
-                params![ino, document, kanji],
-            )?;
+        {
+            let mut conn = self.writer();
+            let tx = crate::stores::db::begin_write(&mut conn)?;
+            tx.execute("DELETE FROM photo_search_fts WHERE rowid = ?1", params![ino])?;
+            if !document.is_empty() {
+                tx.execute(
+                    "INSERT INTO photo_search_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+                    params![ino, document, kanji],
+                )?;
+            }
+            tx.commit()?;
         }
-        tx.commit()?;
+        let written = self
+            .search_writes_since_merge
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        if written >= SEARCH_MERGE_EVERY {
+            self.search_writes_since_merge
+                .store(0, std::sync::atomic::Ordering::Relaxed);
+            self.merge_search_index_step()?;
+        }
         Ok(())
+    }
+
+    /// Turn off FTS5's automatic merging for the full-text index.
+    ///
+    /// FTS5 writes every commit's changes as a new small segment and, by
+    /// default, merges segments inside the write that leaves four of them on
+    /// one level: that one write then holds the shared writer for the merge,
+    /// not just for its document. During a photo import it was the longest
+    /// writer on dev (994 ms). With automatic merging off, the merging is done
+    /// by [`Self::merge_search_index_step`] instead (remaining.md 4).
+    /// The setting is stored in the index itself; setting it again is a no-op.
+    pub fn configure_search_index(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.writer().execute(
+            "INSERT INTO photo_search_fts (photo_search_fts, rank) VALUES ('automerge', 0)",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// One bounded merge step of the full-text index, in its own transaction:
+    /// about [`SEARCH_MERGE_PAGES`] pages of work, over levels that hold four
+    /// or more segments. Returns whether it merged anything.
+    ///
+    /// It has to keep up: FTS5 still merges a whole level inside a write when
+    /// sixteen segments pile up on it (`crisismerge`). One step per
+    /// [`SEARCH_MERGE_EVERY`] documents does, with room to spare.
+    pub fn merge_search_index_step(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let before: i64 = conn.query_row("SELECT total_changes()", [], |row| row.get(0))?;
+        conn.execute(
+            "INSERT INTO photo_search_fts (photo_search_fts, rank) VALUES ('merge', ?1)",
+            params![SEARCH_MERGE_PAGES],
+        )?;
+        let after: i64 = conn.query_row("SELECT total_changes()", [], |row| row.get(0))?;
+        // FTS5: a difference of less than two means the step was a no-op.
+        Ok(after - before >= 2)
     }
 
     pub fn delete_search_text(
