@@ -1887,6 +1887,19 @@ mod auth_middleware_tests {
         client_id: &str,
         cookie: &str,
     ) -> (tokio::net::TcpStream, Vec<u8>) {
+        let (head, stream, rest) = collab_handshake(addr, file_uuid, client_id, cookie).await;
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        (stream, rest)
+    }
+
+    /// The handshake of [`open_collab_socket`], whatever it answers: the
+    /// response head, the stream and what arrived after the head.
+    async fn collab_handshake(
+        addr: std::net::SocketAddr,
+        file_uuid: &str,
+        client_id: &str,
+        cookie: &str,
+    ) -> (String, tokio::net::TcpStream, Vec<u8>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         let request = format!(
@@ -1910,8 +1923,8 @@ mod auth_middleware_tests {
             received.extend_from_slice(&buffer[..read]);
         };
         let head = String::from_utf8_lossy(&received[..end]).to_string();
-        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        (stream, received.split_off(end))
+        let rest = received.split_off(end);
+        (head, stream, rest)
     }
 
     /// The next frame, or `None` when nothing came within `wait`.
@@ -1999,6 +2012,61 @@ mod auth_middleware_tests {
             next_ws_frame(&mut owner_socket, &mut owner_pending, quiet).await.is_none(),
             "the owner's connection stays"
         );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SR-89: a client id belongs to the user connected under it. Another
+    /// user asking for the same id is refused before the upgrade, so it
+    /// cannot share the first one's count and awareness, and its leaving
+    /// does not take the first one's cursor with it.
+    #[tokio::test]
+    async fn another_user_cannot_join_under_a_connected_client_id() {
+        use crate::common::inode::{Acl, Permission};
+        let (state, pool) = test_support::test_state_with_pool();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"shared notes\n").unwrap();
+        let mut acl = Acl::default();
+        acl.entries
+            .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
+        let file = state
+            .metadata
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .unwrap();
+        let file_uuid = file.file_uuid.clone().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+
+        let wait = std::time::Duration::from_secs(10);
+        let owner = session_cookie_for(&state, 1001, false);
+        let (mut owner_socket, mut owner_pending) =
+            open_collab_socket(addr, &file_uuid, "taken-id", &owner).await;
+        assert!(next_ws_frame(&mut owner_socket, &mut owner_pending, wait).await.is_some());
+
+        let editor = session_cookie_for(&state, 20_000, false);
+        let (head, stream, _) = collab_handshake(addr, &file_uuid, "taken-id", &editor).await;
+        assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+        drop(stream);
+        // Its own id is fine, and the same user may open a second tab under
+        // the id it holds.
+        let (_editor_socket, _) = open_collab_socket(addr, &file_uuid, "editor-id", &editor).await;
+        let (_second_tab, _) = open_collab_socket(addr, &file_uuid, "taken-id", &owner).await;
+        let quiet = std::time::Duration::from_millis(300);
+        let mut frames = Vec::new();
+        while let Some((_, payload)) = next_ws_frame(&mut owner_socket, &mut owner_pending, quiet).await {
+            frames.push(String::from_utf8_lossy(&payload).into_owned());
+        }
+        assert!(frames.iter().all(|frame| !frame.contains("taken-id")), "{frames:?}");
         let _ = std::fs::remove_dir_all(&pool);
     }
 

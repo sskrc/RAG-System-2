@@ -244,6 +244,12 @@ struct CollabSessionInner {
     bom: bool,
     awareness_updates: HashMap<String, StoredAwareness>,
     active_clients: HashMap<String, usize>,
+    /// The uid each connected client id belongs to, for as long as it has a
+    /// connection. The client picks its id, and peers learn it from every
+    /// update relayed to them: another user connecting under it shared its
+    /// count and awareness, and disconnecting cleared the first user's
+    /// cursor and presence (security-review-2026-10-06.md SR-89).
+    client_owners: HashMap<String, u32>,
     /// Everyone whose text is in the document: who sent edits, and who wrote
     /// a change made outside that was merged in. Kept for the session's
     /// life, as their text stays in it (SR-12, [`Self::author`]).
@@ -500,6 +506,7 @@ impl CollabSession {
                 bom: base.bom,
                 awareness_updates: HashMap::new(),
                 active_clients: HashMap::new(),
+                client_owners: HashMap::new(),
                 contributors: Default::default(),
                 generation: 0,
             }),
@@ -528,11 +535,23 @@ impl CollabSession {
         }
     }
 
+    /// Whether `client_id` is connected as someone other than `uid` (SR-89).
+    async fn client_id_held_by_another(&self, client_id: &str, uid: u32) -> bool {
+        let inner = self.inner.lock().await;
+        inner.client_owners.get(client_id).is_some_and(|owner| *owner != uid)
+    }
+
+    /// Counts the connection in and binds `client_id` to `uid`; `None` when
+    /// another uid holds that id (SR-89), and then nothing is counted.
     async fn connect_and_snapshot(
         &self,
         client_id: &str,
-    ) -> (CollabSnapshot, broadcast::Receiver<CollabBroadcastEvent>) {
+        uid: u32,
+    ) -> Option<(CollabSnapshot, broadcast::Receiver<CollabBroadcastEvent>)> {
         let mut inner = self.inner.lock().await;
+        if *inner.client_owners.entry(client_id.to_string()).or_insert(uid) != uid {
+            return None;
+        }
         prune_stale_awareness(&mut inner);
         *inner
             .active_clients
@@ -541,7 +560,7 @@ impl CollabSession {
         inner.generation = inner.generation.wrapping_add(1);
         let receiver = self.event_tx.subscribe();
         let snapshot = self.build_snapshot(&inner, client_id);
-        (snapshot, receiver)
+        Some((snapshot, receiver))
     }
 
     /// Fresh snapshot for an already-connected client (used to recover from
@@ -565,6 +584,7 @@ impl CollabSession {
         }
 
         inner.active_clients.remove(client_id);
+        inner.client_owners.remove(client_id);
         let removed_awareness = inner.awareness_updates.remove(client_id);
         let now_empty = inner.active_clients.is_empty();
         let generation = inner.generation;
@@ -635,6 +655,11 @@ impl CollabSession {
         let missing = {
             // `Update` is !Send: decode, apply and encode without an await.
             let mut inner = self.inner.lock().await;
+            // Relayed under the id, which its owner's client takes for its
+            // own echo and skips (SR-89).
+            if inner.client_owners.get(client_id).is_some_and(|owner| *owner != uid) {
+                return Err(CLIENT_ID_IN_USE.to_string());
+            }
             inner.contributors.insert(uid);
             let before = inner.doc.transact().state_vector();
             {
@@ -1170,6 +1195,11 @@ async fn handle_editor_socket(
 /// not UTF-8, not text). The client stops reconnecting on it (collabSession.ts).
 const COLLAB_REFUSED_CLOSE_CODE: u16 = 4400;
 
+/// Close code for a client id another user is connected under (SR-89): the
+/// rare race the check before the upgrade cannot see.
+const COLLAB_CLIENT_ID_IN_USE_CLOSE_CODE: u16 = 4409;
+const CLIENT_ID_IN_USE: &str = "client_id is in use by another participant";
+
 /// Upper bound for a single collab WebSocket message / frame (16 MiB).
 const EDITOR_WS_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -1233,14 +1263,30 @@ pub async fn websocket_events(
         }
     };
 
+    // An id another user is connected under is refused, not shared (SR-89).
+    if session.client_id_held_by_another(client_id, uid).await {
+        return (StatusCode::CONFLICT, CLIENT_ID_IN_USE).into_response();
+    }
+
     let client_id = client_id.to_string();
     let identity = CollabIdentity::of(uid);
     // Yrs updates for a text document are small; a hard ceiling keeps one
     // client from forcing a multi-hundred-MB frame into memory.
     ws.max_message_size(EDITOR_WS_MAX_MESSAGE_BYTES)
         .max_frame_size(EDITOR_WS_MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| async move {
-            let (snapshot, receiver) = session.connect_and_snapshot(&client_id).await;
+        .on_upgrade(move |mut socket| async move {
+            let Some((snapshot, receiver)) = session.connect_and_snapshot(&client_id, uid).await else {
+                // Taken between the check and now. Not counted, so nothing
+                // to disconnect.
+                let _ = socket.send(Message::Text(error_json(CLIENT_ID_IN_USE))).await;
+                let _ = socket
+                    .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                        code: COLLAB_CLIENT_ID_IN_USE_CLOSE_CODE,
+                        reason: "client_id in use".into(),
+                    })))
+                    .await;
+                return;
+            };
             handle_editor_socket(
                 socket, state, session, file_uuid, client_id, identity, snapshot, receiver,
             )
@@ -1288,7 +1334,12 @@ pub async fn save_document(
                     .into_response();
             }
             if let Err(err) = session.merge_client_state(&payload.client_id, uid, update).await {
-                return (StatusCode::BAD_REQUEST, err).into_response();
+                let status = if err == CLIENT_ID_IN_USE {
+                    StatusCode::CONFLICT
+                } else {
+                    StatusCode::BAD_REQUEST
+                };
+                return (status, err).into_response();
             }
         }
     }
@@ -1588,7 +1639,7 @@ mod tests {
     async fn the_echo_of_a_save_is_recognized_for_a_bom_file() {
         let raw = "\u{feff}a\r\nb\n";
         let session = CollabSession::new(EditorText::from_file(raw));
-        let (_snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+        let (_snapshot, mut rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
         session.sync_disk_content(EditorText::from_file(raw), None).await;
         assert!(rx.try_recv().is_err(), "an echo broadcasts nothing");
 
@@ -1604,7 +1655,7 @@ mod tests {
     #[tokio::test]
     async fn a_save_merges_the_edits_the_socket_did_not_deliver() {
         let session = CollabSession::new(EditorText::from_file("hello"));
-        let (snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+        let (snapshot, mut rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
 
         let client = Doc::new();
         let text = client.get_or_insert_text(COLLAB_TEXT_NAME);
@@ -1646,7 +1697,7 @@ mod tests {
             manager.schedule_idle_cleanup(uuid.to_string(), session, 0);
         }
         let joined = manager.existing_session("joined").await.unwrap();
-        let (_snapshot, _rx) = joined.connect_and_snapshot("c1").await;
+        let (_snapshot, _rx) = joined.connect_and_snapshot("c1", 1000).await.unwrap();
 
         tokio::time::sleep(Duration::from_millis(120)).await;
         assert!(manager.existing_session("never-joined").await.is_none());
@@ -1658,7 +1709,7 @@ mod tests {
     #[tokio::test]
     async fn an_external_write_merges_with_unsaved_edits() {
         let session = CollabSession::new(EditorText::from_file("one\ntwo\nthree\nfour\nfive\n"));
-        let (_snapshot, mut rx) = session.connect_and_snapshot("c1").await;
+        let (_snapshot, mut rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
         {
             // An unsaved edit on the first line, as a participant would make it.
             let inner = session.inner.lock().await;
@@ -1691,12 +1742,12 @@ mod tests {
     #[tokio::test]
     async fn a_session_keeps_its_id_and_a_new_one_gets_another() {
         let first = CollabSession::new(EditorText::from_file("hello"));
-        let (a, _rx) = first.connect_and_snapshot("c1").await;
-        let (b, _rx2) = first.connect_and_snapshot("c2").await;
+        let (a, _rx) = first.connect_and_snapshot("c1", 1000).await.unwrap();
+        let (b, _rx2) = first.connect_and_snapshot("c2", 1000).await.unwrap();
         assert_eq!(a.session_id, b.session_id);
         assert_eq!(first.resnapshot("c1").await.session_id, a.session_id);
         let rebuilt = CollabSession::new(EditorText::from_file("hello"));
-        let (c, _rx3) = rebuilt.connect_and_snapshot("c1").await;
+        let (c, _rx3) = rebuilt.connect_and_snapshot("c1", 1000).await.unwrap();
         assert_ne!(c.session_id, a.session_id);
         let message = serde_json::to_value(snapshot_json(&c)).unwrap();
         assert_eq!(message["type"], "snapshot");
@@ -1704,10 +1755,41 @@ mod tests {
         assert_eq!(message["update"], c.update);
     }
 
+    /// SR-89: a client id is bound to the uid that connected under it while
+    /// it has a connection: another uid neither joins under it nor merges a
+    /// save under it, and once its last connection goes the id is free.
+    #[tokio::test]
+    async fn a_client_id_belongs_to_the_uid_connected_under_it() {
+        let session = CollabSession::new(EditorText::from_file("text\n"));
+        let (_snapshot, _rx) = session.connect_and_snapshot("c1", 1001).await.unwrap();
+        let (_snapshot, _rx2) = session.connect_and_snapshot("c1", 1001).await.unwrap();
+        assert!(session.client_id_held_by_another("c1", 1002).await);
+        assert!(!session.client_id_held_by_another("c1", 1001).await);
+        assert!(session.connect_and_snapshot("c1", 1002).await.is_none());
+        assert_eq!(session.inner.lock().await.active_clients.get("c1"), Some(&2), "not counted");
+
+        let update = {
+            let doc = Doc::new();
+            let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+            text.insert(&mut doc.transact_mut(), 0, "x");
+            let encoded = doc.transact().encode_state_as_update_v1(&StateVector::default());
+            base64::engine::general_purpose::STANDARD.encode(encoded)
+        };
+        assert_eq!(
+            session.merge_client_state("c1", 1002, &update).await,
+            Err(CLIENT_ID_IN_USE.to_string())
+        );
+
+        assert_eq!(session.disconnect_client("c1").await, None, "one connection left");
+        assert!(session.disconnect_client("c1").await.is_some(), "the last one");
+        assert!(!session.client_id_held_by_another("c1", 1002).await);
+        assert!(session.connect_and_snapshot("c1", 1002).await.is_some());
+    }
+
     #[tokio::test]
     async fn session_roundtrip_and_dirty_tracking() {
         let session = CollabSession::new(EditorText::from_file("hello"));
-        let (snapshot, _rx) = session.connect_and_snapshot("c1").await;
+        let (snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
         assert!(!snapshot.dirty);
 
         // Apply an edit coming from a Yjs-compatible client.

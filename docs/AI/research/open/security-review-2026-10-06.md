@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 25 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 24 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 13 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 12 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、共同編集の client_id |
+| low | 11 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -384,17 +384,6 @@ unified_photo_records は filters.query_terms の 1 件ごとに ranked_assets (
 検証: 段 3 の修正 (SR-75) の担当が tools.rs を読んで見つけ、オーケストレータが unified_photo_records の for ループと呼び出し元を読んで確かめた。
 
 元の候補: (段 3 の修正の作業中に見つけた)
-
-### SR-89 共同編集の client_id をクライアントが選ぶので、別の利用者が同じ id で接続すると相手の在席とカーソルを消せる
-
-- 攻撃者: 一般ユーザー。前提: 同じファイルの共同編集に入れること (そのファイルへの書き込み権)
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:104`、`apps/backend-rs/src/api/editor_collab.rs:556`
-
-接続の client_id はクエリ文字列 (CollabStreamQuery) からそのまま取り、active_clients と awareness_updates の鍵に使う。サーバーは client_id と接続の uid を結び付けないので、別の利用者が相手と同じ client_id で接続して切ると、disconnect_client が相手の在席の数と awareness を消す。セッションが空に見えたり、空でないのに保存の扱いが変わったりする。
-
-検証: 段 6 の修正の担当が見つけ、オーケストレータが CollabStreamQuery と disconnect_client を読んで確かめた。
-
-元の候補: (段 6 の修正の作業中に見つけた)
 
 ## 反証したもの
 
