@@ -491,6 +491,9 @@ pub(super) async fn execute_ffmpeg_operation(
     let target_format = normalize_ffmpeg_target_format(target_format)?;
     let ffmpeg_options = ffmpeg_options_from_args(args);
     let mut jobs = Vec::new();
+    let mut lines = vec![format!(
+        "変換を開始しました ({target_format})。変換後のファイルは元と同じフォルダに保存されます。"
+    )];
     for source in sources {
         let inode = ensure_conversion_output_writable(state, uid, &source).await?;
         if inode.kind == FileKind::Directory {
@@ -537,6 +540,7 @@ pub(super) async fn execute_ffmpeg_operation(
             uid,
             true,
         );
+        lines.push(format!("- {source}"));
         jobs.push(json!({
             "job_id": job_id,
             "source": source,
@@ -549,6 +553,7 @@ pub(super) async fn execute_ffmpeg_operation(
     Ok(json!({
         "status": "executed",
         "action": "ffmpeg_convert",
+        "context": lines.join("\n"),
         "jobs": jobs,
     }))
 }
@@ -580,7 +585,8 @@ pub(super) async fn execute_image_upscale_operation(
         return Err("output_path は save_to_storage=true のときだけ指定できます".to_string());
     }
 
-    let (inode, source_uuid, source_path) = resolve_image_upscale_source(state, uid, args).await?;
+    let (inode, source_uuid, source_path) =
+        resolve_pinned_image_upscale_source(state, uid, args).await?;
     let source_name = inode.name.clone();
     let source_ext = crate::common::media_types::extension_lower(&source_name);
     if source_ext
@@ -1200,6 +1206,71 @@ mod conversion_output_tests {
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
         assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod image_upscale_source_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// `/bob/pic.png` that everyone may read, inside `/bob` that only bob
+    /// may enter when `bob_closed`.
+    fn state_with_picture(bob_closed: bool) -> Arc<ApiState> {
+        let state = test_state();
+        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        if !bob_closed {
+            folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
+        }
+        let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 2000);
+        picture.acl.entries.insert("*".into(), vec![Permission::Read]);
+        for inode in [folder, picture] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+        }
+        state
+    }
+
+    /// The model names the picture by path; a uuid it sends is not a file
+    /// (doc-code-mismatches-2026-10-06.md).
+    #[tokio::test]
+    async fn the_model_names_the_picture_by_path_only() {
+        let state = state_with_picture(false);
+        let (inode, uuid, path) =
+            resolve_image_upscale_source(&state, 1000, &json!({"source": "/bob/pic.png"}))
+                .await
+                .unwrap();
+        assert_eq!((inode.id, uuid.as_str(), path.as_str()), (3, "uuid-3", "/bob/pic.png"));
+        for args in [
+            json!({"source": "uuid:uuid-3"}),
+            json!({"source": "uuid-3"}),
+            json!({"source_uuid": "uuid-3"}),
+        ] {
+            assert!(resolve_image_upscale_source(&state, 1000, &args).await.is_err(), "{args}");
+        }
+    }
+
+    /// The approved card keeps working on the file the user saw after it is
+    /// renamed, and still checks every folder above it the way a path does.
+    #[tokio::test]
+    async fn the_card_follows_a_rename_and_checks_the_folders_above() {
+        let state = state_with_picture(false);
+        let card = json!({"source": "/bob/pic.png", "source_uuid": "uuid-3"});
+        state.metadata.rename_entry(2, "pic.png", 2, "renamed.png").unwrap();
+        let (inode, _, path) = resolve_pinned_image_upscale_source(&state, 1000, &card)
+            .await
+            .unwrap();
+        assert_eq!((inode.id, path.as_str()), (3, "/bob/renamed.png"));
+
+        let closed = state_with_picture(true);
+        let err = resolve_pinned_image_upscale_source(&closed, 1000, &card)
+            .await
+            .unwrap_err();
+        assert!(err.contains("permission denied"), "{err}");
+        assert!(resolve_pinned_image_upscale_source(&closed, 2000, &card).await.is_ok());
     }
 }
 

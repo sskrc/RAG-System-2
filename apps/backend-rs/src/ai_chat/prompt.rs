@@ -151,7 +151,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
         // not wait for a confirmation that will never come.
         visible.insert("auto_approved".to_string(), Value::String(reason.clone()));
         if let Some(outcome) = &result.operation_result {
-            visible.insert("operation_result".to_string(), ai_visible_value(outcome, 0));
+            visible.insert("operation_result".to_string(), outcome_for_model(outcome));
         }
     }
     if let Some(error) = &result.error {
@@ -352,14 +352,15 @@ fn ai_visible_sources(items: &[Value], limit: usize) -> Vec<Value> {
 
 /// `workflow_state` is re-sent with every tool message, so found sources are
 /// reduced to what the model needs to refer to one again (present_files /
-/// open_original_file take paths; source_key identifies the unit).
+/// open_original_file take paths; unit_index tells two parts of one file
+/// apart).
 fn workflow_source_refs(items: &[Value], limit: usize) -> Vec<Value> {
     items
         .iter()
         .take(limit)
         .map(|item| {
             let mut out = Map::new();
-            for key in ["source_key", "filename", "path", "unit_type", "relevance"] {
+            for key in ["filename", "path", "unit_index", "unit_type", "relevance"] {
                 if let Some(value) = item.get(key).filter(|value| !value.is_null()) {
                     out.insert(key.to_string(), ai_visible_value(value, 1));
                 }
@@ -369,7 +370,7 @@ fn workflow_source_refs(items: &[Value], limit: usize) -> Vec<Value> {
         .collect()
 }
 
-fn ai_visible_value(value: &Value, depth: usize) -> Value {
+pub(super) fn ai_visible_value(value: &Value, depth: usize) -> Value {
     if depth > 5 {
         return Value::String("[truncated]".to_string());
     }
@@ -408,6 +409,33 @@ fn should_hide_ai_visible_key(key: &str) -> bool {
         || key.contains("authorization")
         || key.contains("cookie")
         || key.contains("api_key")
+        || is_internal_id_key(&key)
+}
+
+/// Inode numbers, file uuids, job and operation ids, the URLs built from
+/// them, and the hash a confirmation is checked against. The model names
+/// files by path and no tool takes any of these, so showing them only costs
+/// tokens and invites a model to copy one into an argument. The UI still
+/// gets them on the tool event (doc-code-mismatches-2026-10-06.md).
+/// `source_key` is here because a RAG chunk's key starts with its file uuid.
+fn is_internal_id_key(key: &str) -> bool {
+    matches!(
+        key,
+        "uuid"
+            | "uuids"
+            | "ino"
+            | "inode"
+            | "inode_id"
+            | "job_id"
+            | "operation_id"
+            | "source_key"
+            | "status_url"
+            | "download_url"
+            | "events_url"
+            | "expected_sha256"
+    ) || key.ends_with("_uuid")
+        || key.ends_with("_uuids")
+        || key.ends_with("_ino")
 }
 
 fn ai_visible_text(text: &str, limit: usize) -> String {
@@ -501,7 +529,8 @@ mod tests {
             source.get("caption_model").is_none(),
             "null metadata is dropped"
         );
-        assert_eq!(source["source_key"], "u1:0:text_chunk");
+        assert!(source.get("source_key").is_none(), "the key starts with the file uuid");
+        assert_eq!(source["unit_type"], "text_chunk");
         assert!(
             source["summary"].as_str().unwrap().chars().count() <= SOURCE_SUMMARY_LIMIT + 3,
             "summary is a short hint, not the chunk"
@@ -509,9 +538,92 @@ mod tests {
 
         let found = &payload["workflow_state"]["found_sources"][0];
         assert_eq!(found["path"], "/docs/議事録.txt");
-        assert_eq!(found["source_key"], "u1:0:text_chunk");
+        assert!(found.get("source_key").is_none());
         assert!(found.get("summary").is_none());
         assert!(found.get("uuid").is_none());
+    }
+
+    /// Every key under `value` and every string in it, as `path: text`.
+    fn walk(value: &Value, path: &str, out: &mut Vec<(String, Option<String>)>) {
+        match value {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    out.push((key.clone(), None));
+                    walk(child, &format!("{path}.{key}"), out);
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    walk(item, &format!("{path}[{index}]"), out);
+                }
+            }
+            Value::String(text) => out.push((path.to_string(), Some(text.clone()))),
+            _ => {}
+        }
+    }
+
+    /// The model names files by path and no tool takes an id, so none of
+    /// the ids a result carries for the UI reaches the model: not in the
+    /// sources, not in a confirmation card, not in what an operation that ran
+    /// without a click returned, not in `workflow_state`
+    /// (doc-code-mismatches-2026-10-06.md).
+    #[test]
+    fn no_internal_id_reaches_the_model() {
+        const FILE_UUID: &str = "0f8e5c2a9b7d4e1f8a6c3b2d1e0f9a8b";
+        const JOB_ID: &str = "job-7d41";
+        let mut result = ToolResult::ok("search_files", "call-1", 1, "- /docs/a.txt".to_string());
+        result.sources = vec![
+            chunk_source(&format!("{FILE_UUID}:0:text_chunk"), "本文"),
+            build_file_source("/docs/a.txt", "a.txt", Some(FILE_UUID), "file", Some(3)),
+        ];
+        let mut pending = pending_operation(
+            "image_upscale",
+            json!({"source": "/pics/a.png", "source_uuid": FILE_UUID, "model_id": "x4"}),
+            "/pics/a_x4.png".to_string(),
+            "a_x4.png".to_string(),
+            "高解像度化".to_string(),
+            "",
+        );
+        set_pending_expected_sha256(&mut pending, "ab".repeat(32));
+        result.pending_operation = Some(pending.clone());
+        result.auto_approved = Some("full_access".to_string());
+        result.operation_result = Some(json!({
+            "status": "executed",
+            "jobs": [{"job_id": JOB_ID, "source": "/a.mov", "source_uuid": FILE_UUID}],
+            "uploaded": [{"path": "/dl/v.mp4", "uuid": FILE_UUID, "size": 1}],
+            "image_upscale_jobs": [{
+                "job_id": JOB_ID,
+                "status_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}"),
+                "download_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}/download"),
+                "events_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}/events"),
+            }],
+            "ino": 42,
+            "parent_ino": 7,
+        }));
+        let mut ctx = ChatSessionState::default();
+        merge_unique_items(&mut ctx.sources, &result.sources);
+        ctx.pending_operations.push(pending);
+
+        let message = tool_result_message(&result, &ctx);
+        let payload: Value =
+            serde_json::from_str(message["content"].as_str().unwrap()).expect("json payload");
+        let mut seen = Vec::new();
+        walk(&payload, "", &mut seen);
+        for (key, text) in &seen {
+            match text {
+                None => assert!(!is_internal_id_key(&key.to_ascii_lowercase()), "key {key} reached the model"),
+                Some(text) => {
+                    assert!(!text.contains(FILE_UUID), "{key} carries the file uuid: {text}");
+                    assert!(!text.contains(JOB_ID), "{key} carries the job id: {text}");
+                }
+            }
+        }
+        // What the model does need is still there.
+        let visible = &payload["tool_result"];
+        assert_eq!(visible["sources"][1]["path"], "/docs/a.txt");
+        assert_eq!(visible["pending_operation"]["target"]["path"], "/pics/a_x4.png");
+        assert_eq!(visible["pending_operation"]["arguments"]["source"], "/pics/a.png");
+        assert_eq!(visible["operation_result"]["uploaded"][0]["path"], "/dl/v.mp4");
     }
 
     #[test]

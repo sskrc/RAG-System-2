@@ -144,7 +144,7 @@ impl MediaSource {
     }
 }
 
-/// `attachment:<id>`, `uuid:<id>`, a bare uuid or a storage path.
+/// `attachment:<id>` or a storage path (doc-code-mismatches-2026-10-06.md).
 ///
 /// Storage goes through the same resolution and ACL check as every other
 /// file tool; an attachment is found only among the conversations this uid
@@ -161,7 +161,7 @@ pub(super) async fn resolve_media_source(
     if let Some(id) = target.strip_prefix("attachment:") {
         return resolve_attachment_source(state, uid, id.trim());
     }
-    let inode = resolve_input_inode(state, uid, target).await?;
+    let inode = resolve_inode_by_path(state, target, uid).await?;
     if inode.kind == FileKind::Directory {
         return Err(format!("{target} はディレクトリです。音声か動画のファイルを指定してください"));
     }

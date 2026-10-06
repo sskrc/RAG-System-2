@@ -111,10 +111,11 @@ pub(super) async fn settle_pending_result(
     }
 }
 
-/// The outcome without the UI-only parts (`meta` repeats `operation_result`,
-/// `sources` are for the panel).
-fn outcome_for_model(outcome: &Value) -> Value {
-    match outcome {
+/// The outcome as the model sees it: without the UI-only parts (`meta`
+/// repeats `operation_result`, `sources` are for the panel) and through the
+/// same projection as every tool result, so a job's ids do not reach it.
+pub(super) fn outcome_for_model(outcome: &Value) -> Value {
+    let trimmed = match outcome {
         Value::Object(map) => Value::Object(
             map.iter()
                 .filter(|(key, _)| !matches!(key.as_str(), "meta" | "sources" | "raw"))
@@ -122,7 +123,8 @@ fn outcome_for_model(outcome: &Value) -> Value {
                 .collect(),
         ),
         other => other.clone(),
-    }
+    };
+    ai_visible_value(&trimmed, 0)
 }
 
 /// Copies the job / upload fields the frontend reads off a tool event, so an
@@ -228,5 +230,17 @@ mod tests {
         assert!(trimmed.get("sources").is_none());
         assert!(trimmed.get("raw").is_none());
         assert_eq!(trimmed["target"]["path"], "/p");
+    }
+
+    #[test]
+    fn outcome_for_model_hides_job_ids() {
+        let trimmed = outcome_for_model(&json!({
+            "status": "executed",
+            "jobs": [{"job_id": "j1", "source": "/a.mov", "source_uuid": "u1", "target_format": "mp4"}],
+        }));
+        let job = &trimmed["jobs"][0];
+        assert_eq!(job["source"], "/a.mov");
+        assert!(job.get("job_id").is_none());
+        assert!(job.get("source_uuid").is_none());
     }
 }

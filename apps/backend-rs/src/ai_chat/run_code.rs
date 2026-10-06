@@ -31,7 +31,7 @@ async fn collect_inputs(
         if target.is_empty() {
             continue;
         }
-        let inode = resolve_input_inode(state, uid, target).await?;
+        let inode = resolve_inode_by_path(state, target, uid).await?;
         if inode.kind == FileKind::Directory {
             return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
         }
@@ -94,37 +94,6 @@ fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
         }
     }
     format!("{stem}-{}", Uuid::new_v4().simple())
-}
-
-/// `path`, `uuid:<id>` or a bare uuid, the way every other file-taking tool
-/// accepts them.
-pub(super) async fn resolve_input_inode(
-    state: &Arc<ApiState>,
-    uid: u32,
-    target: &str,
-) -> Result<Arc<Inode>, String> {
-    if let Some(uuid) = target.strip_prefix("uuid:") {
-        return inode_by_uuid(state, uid, uuid.trim()).await;
-    }
-    if !target.starts_with('/') {
-        if let Ok(inode) = inode_by_uuid(state, uid, target).await {
-            return Ok(inode);
-        }
-    }
-    resolve_inode_by_path(state, target, uid).await
-}
-
-async fn inode_by_uuid(state: &Arc<ApiState>, uid: u32, uuid: &str) -> Result<Arc<Inode>, String> {
-    match state.metadata.get_inode_by_uuid(uuid) {
-        Ok(Some(inode)) => {
-            if !check_visible(state, &inode, uid) {
-                return Err("Read access denied".to_string());
-            }
-            Ok(inode)
-        }
-        Ok(None) => Err(format!("{uuid} が見つかりません")),
-        Err(error) => Err(error.to_string()),
-    }
 }
 
 /// What the model reads back. The exit status comes first because that is

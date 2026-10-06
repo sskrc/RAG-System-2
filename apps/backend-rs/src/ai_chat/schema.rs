@@ -328,11 +328,11 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
 
     if image_upscale_tools_enabled {
         let image_upscale_description = format!(
-            "画像高解像度化の確認待ち操作を作成します。source には uuid:... 形式の UUID か / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
+            "画像高解像度化の確認待ち操作を作成します。source には / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
             image_upscale_models
         );
         // One source and one destination on offer; the handler still reads
-        // `source_uuid` / `path` and `parent_path` (remaining.md 36).
+        // `path` and `parent_path` (remaining.md 36).
         tools.push(tool_def_schema(
             "image_upscale",
             &image_upscale_description,
@@ -364,7 +364,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
         object_schema(
             json!({
-                "paths": {"type": "array", "items": {"type": "string"}, "description": "提示するファイルの path か uuid。1 つでも配列にする"},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "提示するファイルの / から始まる path。1 つでも配列にする"},
                 "note": {"type": "string", "description": "提示するファイル全体への短い一言 (任意)。カードの上に 1 回だけ表示される。各ファイルの説明ではなく、回答本文と同じことは書かない"},
             }),
             &["paths"],
@@ -396,7 +396,7 @@ fn run_code_tool_definition() -> ToolDef {
 計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
 利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
 ネットワークは使えません (pip install も URL の取得も失敗します)。\
-ストレージのファイルは直接開けません。読みたいファイルは input_files に path か uuid で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
+ストレージのファイルは直接開けません。読みたいファイルは input_files に / から始まる path で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
 グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\
 入力も出力も同じディレクトリなので、絶対パスを書く必要はありません。\
 コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
@@ -407,7 +407,7 @@ fn run_code_tool_definition() -> ToolDef {
                 "input_files": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "読ませたいファイルの path か uuid。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
+                    "description": "読ませたいファイルの / から始まる path。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
                 },
                 "save_outputs": {"type": "boolean"},
                 "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},
@@ -425,7 +425,7 @@ fn run_code_tool_definition() -> ToolDef {
 /// and ffmpeg is part of every install. When whisper cannot run, the tool
 /// says so for the files that have no transcript yet.
 fn media_tool_definitions() -> Vec<ToolDef> {
-    let target_description = "音声・動画ファイルの / から始まる path か uuid:<id>、またはチャットに添付された音声・動画の attachment:<id>";
+    let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
     let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
     vec![
         tool_def_schema(
@@ -575,7 +575,9 @@ mod tests {
 
     /// One destination per tool (remaining.md 36): a folder and a name side
     /// by side, undescribed, is the shape that broke `write_file`. The
-    /// handlers still read `path` / `parent_path` / `source_uuid` / `targets`.
+    /// handlers still read `path` / `parent_path` / `targets`. `source_uuid`
+    /// is no argument at all: files are named by path only
+    /// (doc-code-mismatches-2026-10-06.md).
     #[test]
     fn save_and_present_tools_offer_one_location_argument() {
         let state = crate::api::test_support::test_state_routed();

@@ -148,50 +148,56 @@ pub(super) async fn resolve_image_upscale_output_destination(
     })
 }
 
+/// The picture the model asks `image_upscale` to work on: a storage path,
+/// like every other file argument (doc-code-mismatches-2026-10-06.md).
+/// Returns the inode, its blob uuid and its full path.
 pub(super) async fn resolve_image_upscale_source(
     state: &Arc<ApiState>,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
-    let source = field_str_any(
-        args,
-        &["source", "source_uuid", "uuid", "path", "file", "target"],
-    )
-    .ok_or_else(|| "source is required".to_string())?
-    .trim()
-    .to_string();
-    if source.is_empty() {
-        return Err("source is required".to_string());
-    }
+    let source = field_str_any(args, &["source", "path", "file", "target"])
+        .map(str::trim)
+        .filter(|source| !source.is_empty())
+        .ok_or_else(|| "source is required".to_string())?;
+    let inode = resolve_inode_by_path(state, source, uid).await?;
+    image_upscale_source_parts(state, inode, source)
+}
 
-    if let Some(uuid) = source.strip_prefix("uuid:") {
-        let source_uuid = uuid.trim();
-        if source_uuid.is_empty() {
-            return Err("Source UUID is required".to_string());
-        }
-        let inode = match state.metadata.get_inode_by_uuid(source_uuid) {
-            Ok(Some(inode)) => inode,
-            Ok(None) => return Err("Source file not found".to_string()),
-            Err(e) => return Err(e.to_string()),
-        };
-        if !check_visible(state, &inode, uid) {
-            return Err("Read access denied".to_string());
-        }
-        let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-            .unwrap_or_else(|_| inode.name.clone());
-        return Ok((inode, source_uuid.to_string(), source_path));
+/// The picture an approved `image_upscale` card works on. The card keeps the
+/// file's uuid rather than its path, so a rename between the card and the
+/// click still upscales the file the user saw. The server writes that uuid
+/// into the card and the model never sees it. The file's current path is
+/// walked again from the root, so every folder above it is checked the way
+/// a path argument is.
+pub(super) async fn resolve_pinned_image_upscale_source(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+) -> Result<(Arc<Inode>, String, String), String> {
+    let source_uuid = field_str(args, "source_uuid")
+        .map(str::trim)
+        .filter(|uuid| !uuid.is_empty())
+        .ok_or_else(|| "source_uuid is missing".to_string())?;
+    let pinned = state
+        .metadata
+        .get_inode_by_uuid(source_uuid)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Source file not found".to_string())?;
+    let path =
+        crate::util::get_full_path(state.metadata.as_ref(), pinned.id).map_err(|e| e.to_string())?;
+    let inode = resolve_inode_by_path(state, &path, uid).await?;
+    if inode.id != pinned.id {
+        return Err("Source file not found".to_string());
     }
+    image_upscale_source_parts(state, inode, &path)
+}
 
-    if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(&source) {
-        if !check_visible(state, &inode, uid) {
-            return Err("Read access denied".to_string());
-        }
-        let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-            .unwrap_or_else(|_| inode.name.clone());
-        return Ok((inode, source.clone(), source_path));
-    }
-
-    let inode = resolve_inode_by_path(state, &source, uid).await?;
+fn image_upscale_source_parts(
+    state: &Arc<ApiState>,
+    inode: Arc<Inode>,
+    requested: &str,
+) -> Result<(Arc<Inode>, String, String), String> {
     if inode.kind == FileKind::Directory {
         return Err("source is a directory".to_string());
     }
@@ -199,7 +205,7 @@ pub(super) async fn resolve_image_upscale_source(
         return Err("source file_uuid is missing".to_string());
     };
     let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| source.clone());
+        .unwrap_or_else(|_| requested.to_string());
     Ok((inode, source_uuid, source_path))
 }
 
@@ -863,7 +869,7 @@ pub(super) async fn dispatch_tool(
                 let output_filename = destination.output_filename.clone();
                 let parent_path = destination.parent_path.clone();
                 let pending_args = json!({
-                    "source": format!("uuid:{source_uuid}"),
+                    "source": source_path.clone(),
                     "source_uuid": source_uuid.clone(),
                     "model_id": model_id.clone(),
                     "save_to_storage": true,
@@ -897,7 +903,7 @@ pub(super) async fn dispatch_tool(
             }
             let output_filename = image_upscale_output_filename(&source_name, &model_id);
             let pending_args = json!({
-                "source": format!("uuid:{source_uuid}"),
+                "source": source_path.clone(),
                 "source_uuid": source_uuid.clone(),
                 "model_id": model_id.clone(),
                 "save_to_storage": false,

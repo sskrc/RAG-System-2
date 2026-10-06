@@ -857,7 +857,6 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
         "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
         "image_upscale" => &[
             "source",
-            "source_uuid",
             "path",
             "output_path",
             "parent_path",
