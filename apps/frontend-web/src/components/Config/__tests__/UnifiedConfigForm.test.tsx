@@ -55,3 +55,29 @@ describe('UnifiedConfigForm chat switches', () => {
         expect(noModelRow).not.toContain('settings.ai.endpointConfirmReads');
     });
 });
+
+describe('UnifiedConfigForm backend access', () => {
+    // security-review-2026-10-06.md SR-17: fs and gdrive carry one owner and
+    // ACL from their settings, and the form shows and edits them.
+    it('offers the owner and the ACL on fs and gdrive backends only', () => {
+        const base = defaultUnifiedConfig('ja');
+        const fs = render({
+            ...base,
+            backends: [{ name: 'docs', backend_type: 'fs', path: '/srv/docs', owner_uid: 20001, acl: { '*': ['Read', 'Execute'] } }],
+        });
+        expect(fs).toContain('setup.backend.ownerUid');
+        expect(fs).toContain('value="20001"');
+        expect(fs).toContain('value="*"');
+        expect(fs).toMatch(/<input type="checkbox" checked=""[^>]*\/>acl\.permissions\.Read/);
+        expect(fs).toMatch(/<input type="checkbox"(?! checked)[^>]*\/>acl\.permissions\.Write/);
+
+        const unset = render({ ...base, backends: [{ name: 'docs', backend_type: 'fs', path: '/srv/docs' }] });
+        expect(unset).toContain('setup.backend.noAclEntries');
+
+        const drive = render({ ...base, backends: [{ name: 'drive', backend_type: 'gdrive', google_root_folder_id: 'root' }] });
+        expect(drive).toContain('setup.backend.ownerUid');
+
+        const object = render(base);
+        expect(object).not.toContain('setup.backend.ownerUid');
+    });
+});

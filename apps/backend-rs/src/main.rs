@@ -513,8 +513,20 @@ fn main() {
                 }
                 "fs" => {
                     let path = bc.path.clone().expect("FS backend requires 'path'");
+                    // A mistyped ACL leaves the directory to admins, not open
+                    // (security-review-2026-10-06.md SR-17).
+                    let access = fs::storage::backend_access::BackendAccess::from_config(bc)
+                        .unwrap_or_else(|error| {
+                            tracing::error!(
+                                name = bc.name,
+                                %error,
+                                "the fs backend's ACL is not valid; only admins can see it"
+                            );
+                            fs::storage::backend_access::BackendAccess::admin_only()
+                        });
                     let backend = Arc::new(fs::storage::local_fs_backend::LocalFSBackend::new(
                         PathBuf::from(path),
+                        access,
                     ));
                     backend_list.push((
                         bc.name.clone(),

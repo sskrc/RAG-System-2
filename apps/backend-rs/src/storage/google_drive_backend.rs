@@ -1,6 +1,7 @@
 use crate::storage::backend::{BackendResult, StorageBackend};
+use crate::storage::backend_access::BackendAccess;
 use crate::common::config::BackendConfig;
-use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
+use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
 use crate::common::metadata::{MetadataStore, ROOT_INODE};
 use chrono::{DateTime, Utc};
 use reqwest::blocking::Client;
@@ -113,50 +114,6 @@ const MAX_ANCESTOR_LOOKUPS: usize = 64;
 /// there, so a page of files in one folder costs one walk, not one each.
 const INSIDE_FOLDER_TTL: Duration = Duration::from_secs(60);
 
-/// Owner and ACL every Drive entry carries. Drive has no uids, so these come
-/// from the backend's settings; unset, everyone may do everything, as before
-/// the settings existed (PA-76).
-struct DriveAccess {
-    owner_uid: u32,
-    owner_gid: u32,
-    acl: Acl,
-}
-
-impl DriveAccess {
-    fn from_config(config: &BackendConfig) -> Result<Self, BoxError> {
-        let entries = match &config.google_acl {
-            Some(entries) => {
-                for principal in entries.keys() {
-                    if principal != "*" && principal.parse::<u32>().is_err() {
-                        return Err(format!(
-                            "google_acl: '{principal}' is neither a uid nor \"*\""
-                        )
-                        .into());
-                    }
-                }
-                entries.clone()
-            }
-            None => HashMap::from([(
-                "*".to_string(),
-                vec![
-                    Permission::Read,
-                    Permission::Write,
-                    Permission::Delete,
-                    Permission::Execute,
-                ],
-            )]),
-        };
-        Ok(Self {
-            owner_uid: config.google_owner_uid.unwrap_or(1000),
-            owner_gid: config.google_owner_gid.unwrap_or(1000),
-            acl: Acl {
-                entries,
-                ..Acl::default()
-            },
-        })
-    }
-}
-
 /// Whether the Drive folder this backend mounts has been reached.
 ///
 /// Resolved at startup, but a failure there no longer stops the service: the
@@ -178,7 +135,10 @@ pub struct GoogleDriveBackend {
     requested_root: String,
     root: Mutex<RootState>,
     cache_dir: PathBuf,
-    access: DriveAccess,
+    /// Owner and ACL every Drive entry carries: Drive has no uids, so they
+    /// come from the backend's settings (PA-76), and unset it is admins only
+    /// (security-review-2026-10-06.md SR-17).
+    access: BackendAccess,
     ino_to_id: Mutex<HashMap<u64, String>>,
     id_to_ino: Mutex<HashMap<String, u64>>,
     /// Folders a uuid lookup found below the mounted one, and when.
@@ -224,7 +184,7 @@ impl GoogleDriveBackend {
 
         fs::create_dir_all(&cache_dir)?;
         // A mistyped ACL makes the backend unavailable, not wide open.
-        let access = DriveAccess::from_config(config)?;
+        let access = BackendAccess::from_config(config)?;
 
         let client = GoogleDriveClient::new(
             client_id,
@@ -295,11 +255,7 @@ impl GoogleDriveBackend {
             )),
             // An ACL that does not parse (maybe why it is unavailable) grants
             // nothing.
-            access: DriveAccess::from_config(config).unwrap_or(DriveAccess {
-                owner_uid: 0,
-                owner_gid: 0,
-                acl: Acl::default(),
-            }),
+            access: BackendAccess::from_config(config).unwrap_or_else(|_| BackendAccess::admin_only()),
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
             inside_folders: Mutex::new(HashMap::new()),
@@ -686,6 +642,21 @@ impl MetadataStore for GoogleDriveBackend {
         Ok(Some(Arc::new(self.drive_file_to_inode(ino, file))))
     }
 
+    /// The owner and the ACL are the settings', not the entry's to change
+    /// (SR-17); the rest goes the default way, through `save_inode`.
+    fn update_inode(&self, ino: u64, update: &crate::common::metadata::InodeUpdate) -> Result<bool, BoxError> {
+        if let Some(refusal) = self.access.refusal(update) {
+            return Err(refusal.into());
+        }
+        let Some(inode) = self.get_inode(ino)? else {
+            return Ok(false);
+        };
+        let mut inode = (*inode).clone();
+        update.apply_to(&mut inode);
+        self.save_inode(Arc::new(inode))?;
+        Ok(true)
+    }
+
     fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
         let drive_id = match self.drive_id_for_ino(inode.id) {
             Some(id) => id,
@@ -964,10 +935,10 @@ impl StorageBackend for GoogleDriveBackend {
         parent: u64,
         name: &str,
         source_path: &Path,
-        owner_uid: u32,
-        owner_gid: u32,
-        mode: u32,
-        acl: Acl,
+        _owner_uid: u32,
+        _owner_gid: u32,
+        _mode: u32,
+        _acl: Acl,
         _rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
         let parent_inode = self
@@ -985,24 +956,19 @@ impl StorageBackend for GoogleDriveBackend {
             .client
             .create_file_from_path(name, &parent_id, source_path)?;
         let ino = self.register_drive_id(&drive_file.id);
-        let mut inode = self.drive_file_to_inode(ino, drive_file);
-        inode.owner_uid = owner_uid;
-        inode.owner_gid = owner_gid;
-        inode.mode = mode;
-        inode.acl = acl;
-        inode.storage_mode = Some(StorageMode::GoogleDrive);
-
-        Ok(Arc::new(inode))
+        // The backend's owner and ACL, as every later read gives it, not the
+        // creator's (SR-17).
+        Ok(Arc::new(self.drive_file_to_inode(ino, drive_file)))
     }
 
     fn create_directory(
         &self,
         parent: u64,
         name: &str,
-        owner_uid: u32,
-        owner_gid: u32,
-        mode: u32,
-        acl: Acl,
+        _owner_uid: u32,
+        _owner_gid: u32,
+        _mode: u32,
+        _acl: Acl,
     ) -> BackendResult<Arc<Inode>> {
         let parent_inode = self
             .get_inode(parent)?
@@ -1017,14 +983,7 @@ impl StorageBackend for GoogleDriveBackend {
         let parent_id = self.parent_drive_id(parent)?;
         let drive_file = self.client.create_folder(name, &parent_id)?;
         let ino = self.register_drive_id(&drive_file.id);
-        let mut inode = self.drive_file_to_inode(ino, drive_file);
-        inode.owner_uid = owner_uid;
-        inode.owner_gid = owner_gid;
-        inode.mode = mode;
-        inode.acl = acl;
-        inode.storage_mode = Some(StorageMode::GoogleDrive);
-
-        Ok(Arc::new(inode))
+        Ok(Arc::new(self.drive_file_to_inode(ino, drive_file)))
     }
 
     fn truncate(&self, ino: u64, size: u64) -> Result<(), BoxError> {
@@ -1683,6 +1642,7 @@ fn sanitize_filename(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::inode::Permission;
 
     /// PA-32: a Drive backend that cannot start stays in the list, empty,
     /// and answers at once — no network round trip per lookup.
@@ -1797,9 +1757,9 @@ mod tests {
         let config: BackendConfig = serde_json::from_value(json!({
             "name": "drive",
             "backend_type": "gdrive",
-            "google_acl": {"*": ["Read", "Execute"], "1001": ["Read", "Write", "Delete", "Execute"]},
-            "google_owner_uid": 1001,
-            "google_owner_gid": 100,
+            "acl": {"*": ["Read", "Execute"], "1001": ["Read", "Write", "Delete", "Execute"]},
+            "owner_uid": 1001,
+            "owner_gid": 100,
         }))
         .unwrap();
         let backend = GoogleDriveBackend::unavailable(&config, "offline in the test".into());
@@ -1815,13 +1775,23 @@ mod tests {
         assert!(!entry.check_acl(1002, Permission::Write, &admins));
         assert!(entry.check_acl(1002, Permission::Read, &admins));
 
-        // Unset, everyone may do everything (the behaviour before the setting).
-        let default = DriveAccess::from_config(
+        // Unset, root's and shared with nobody: only admins see it (SR-17).
+        let unset = GoogleDriveBackend::unavailable(
             &serde_json::from_value(json!({"name": "d", "backend_type": "gdrive"})).unwrap(),
-        )
-        .unwrap();
-        assert_eq!((default.owner_uid, default.owner_gid), (1000, 1000));
-        assert_eq!(default.acl.entries["*"].len(), 4);
+            "offline in the test".into(),
+        );
+        let entry = unset.drive_file_to_inode(7, file("a", &["mounted"]));
+        assert_eq!((entry.owner_uid, entry.owner_gid), (0, 0));
+        assert!(entry.acl.entries.is_empty());
+        assert!(!entry.is_visible_by_owner_or_acl(1000));
+        assert!(!entry.check_acl(20_000, Permission::Read, &admins));
+
+        // An entry's own owner or ACL cannot be changed.
+        let take_away = crate::common::metadata::InodeUpdate {
+            acl: Some(Acl::default()),
+            ..Default::default()
+        };
+        assert!(backend.update_inode(7, &take_away).is_err());
     }
 
     /// A principal that is neither a uid nor "*" is a settings error, so the
@@ -1831,11 +1801,14 @@ mod tests {
         let config: BackendConfig = serde_json::from_value(json!({
             "name": "drive",
             "backend_type": "gdrive",
-            "google_acl": {"alice": ["Read"]},
+            "acl": {"alice": ["Read"]},
         }))
         .unwrap();
-        let error = DriveAccess::from_config(&config).err().unwrap().to_string();
+        let error = BackendAccess::from_config(&config).err().unwrap().to_string();
         assert!(error.contains("alice"), "{error}");
+        // Unavailable, it grants nothing.
+        let backend = GoogleDriveBackend::unavailable(&config, error);
+        assert!(backend.access.acl.entries.is_empty());
     }
 
     /// A stand-in for the Drive and OAuth APIs, enough for the cache:

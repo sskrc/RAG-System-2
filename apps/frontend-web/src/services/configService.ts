@@ -7,7 +7,7 @@ import {
   normalizeShellConfig,
   parseBackendsMaybeString,
 } from '../types/config';
-import type { ShellConfig, UnifiedConfig } from '../types/config';
+import type { BackendConfig, ShellConfig, UnifiedConfig } from '../types/config';
 import { externalServicesForSave } from '../config/externalServices';
 
 export interface GoogleDriveOAuthStartRequest {
@@ -149,6 +149,29 @@ export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> =>
   });
 };
 
+const isUid = (value: unknown): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+
+/**
+ * The owner and ACL of an `fs` / `gdrive` backend (SR-17). The backend
+ * refuses an ACL whose key is neither a uid nor `*` (the backend then shows
+ * nothing but to admins), so the form says so before saving.
+ */
+export const validateBackendAccess = (backend: BackendConfig): string | null => {
+  if (backend.owner_uid != null && !isUid(backend.owner_uid)) {
+    return 'owner uid must be a whole number 0 or greater';
+  }
+  if (backend.owner_gid != null && !isUid(backend.owner_gid)) {
+    return 'owner gid must be a whole number 0 or greater';
+  }
+  for (const principal of Object.keys(backend.acl ?? {})) {
+    if (principal !== '*' && !/^\d+$/.test(principal)) {
+      return `ACL entry "${principal}" must be a uid or *`;
+    }
+  }
+  return null;
+};
+
 export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' | 'runtime'): string | null => {
   if (mode === 'bootstrap' && !config.mount_point.startsWith('/')) {
     return 'Mount point must be an absolute path';
@@ -223,6 +246,13 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
 
   for (const backend of config.backends) {
     const backendLabel = backend.name?.trim() || 'Unnamed backend';
+
+    if (backend.backend_type === 'fs' || backend.backend_type === 'gdrive') {
+      const accessError = validateBackendAccess(backend);
+      if (accessError) {
+        return `${backendLabel}: ${accessError}`;
+      }
+    }
 
     if (backend.backend_type === 'fs') {
       if (!backend.path || backend.path.trim().length === 0) {

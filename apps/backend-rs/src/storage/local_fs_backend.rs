@@ -1,5 +1,6 @@
 use crate::storage::backend::{BackendResult, StorageBackend};
-use crate::common::inode::{Acl, FileKind, Inode, Permission};
+use crate::storage::backend_access::BackendAccess;
+use crate::common::inode::{Acl, FileKind, Inode};
 use crate::common::metadata::{MetadataStore, ROOT_INODE};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -15,6 +16,10 @@ use std::os::unix::fs::PermissionsExt;
 
 const WEB_DAV_XATTR_PREFIX: &str = "user.webdav.prop.";
 
+/// The mode bits a change may give a file here: the permissions and the
+/// sticky bit, not set-user-ID or set-group-ID.
+const SETTABLE_MODE_BITS: u32 = 0o1777;
+
 /// Reject file/directory names that could escape the intended parent directory
 /// when joined onto a filesystem path. A valid name is a single path component:
 /// no separators, no `.`/`..`, no NUL, and not an absolute path (which
@@ -27,6 +32,10 @@ fn validate_component_name(name: &str) -> BackendResult<()> {
 
 pub struct LocalFSBackend {
     root_path: PathBuf,
+    /// Owner and ACL every entry carries: a directory on the host has no
+    /// app users, so they come from the backend's settings, and unset it is
+    /// admins only (security-review-2026-10-06.md SR-17).
+    access: BackendAccess,
     // Transient cache to resolve Inode -> Path
     // Since we don't have a DB, we need this to handle get_inode(ino)
     // In a real stateless system, we might need a better way, but for now this works.
@@ -34,13 +43,14 @@ pub struct LocalFSBackend {
 }
 
 impl LocalFSBackend {
-    pub fn new(root_path: PathBuf) -> Self {
+    pub fn new(root_path: PathBuf, access: BackendAccess) -> Self {
         let mut ino_to_path = HashMap::new();
         let _root_ino = Self::path_to_ino(&root_path);
         ino_to_path.insert(ROOT_INODE, root_path.clone());
 
         Self {
             root_path,
+            access,
             ino_to_path: Mutex::new(ino_to_path),
         }
     }
@@ -188,14 +198,20 @@ impl MetadataStore for LocalFSBackend {
             self.register_path(parent_path.to_path_buf())
         };
 
+        #[cfg(unix)]
+        let mode = attr.permissions().mode() & 0o7777;
+        #[cfg(not(unix))]
+        let mode = 0o755;
         let mut inode = Inode {
             id: ino,
             parent_id,
             name,
             kind: kind.clone(),
-            owner_uid: 1000, // Default to 1000 for local FS
-            owner_gid: 1000,
-            mode: 0o755,
+            owner_uid: 0,
+            owner_gid: 0,
+            // The file's own mode: one made up here (0755) was written back
+            // to the file by the next attribute change.
+            mode,
             acl: crate::common::inode::Acl::default(),
             file_uuid: Some(Self::ino_to_url_uuid(ino)),
             size: attr.len(),
@@ -212,11 +228,9 @@ impl MetadataStore for LocalFSBackend {
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         };
 
-        // Grant full access
-        inode.acl.entries.insert(
-            "*".to_string(),
-            vec![Permission::Read, Permission::Write, Permission::Delete],
-        );
+        // Every entry's owner and ACL are the backend's (SR-17). They were
+        // uid 1000's with `*` reading, writing and deleting.
+        self.access.stamp(&mut inode);
 
         Ok(Some(Arc::new(inode)))
     }
@@ -321,6 +335,26 @@ impl MetadataStore for LocalFSBackend {
         }
     }
 
+    /// The owner and the ACL are the settings', not the entry's to change:
+    /// they were dropped while the change reported success (SR-17). The rest
+    /// goes the default way, through `save_inode`.
+    fn update_inode(
+        &self,
+        ino: u64,
+        update: &crate::common::metadata::InodeUpdate,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(refusal) = self.access.refusal(update) {
+            return Err(refusal.into());
+        }
+        let Some(inode) = self.get_inode(ino)? else {
+            return Ok(false);
+        };
+        let mut inode = (*inode).clone();
+        update.apply_to(&mut inode);
+        self.save_inode(Arc::new(inode))?;
+        Ok(true)
+    }
+
     fn save_inode(
         &self,
         inode: Arc<Inode>,
@@ -334,7 +368,9 @@ impl MetadataStore for LocalFSBackend {
 
         #[cfg(unix)]
         {
-            let permissions = fs::Permissions::from_mode(inode.mode & 0o7777);
+            // The backend is root: set-user-ID and set-group-ID bits a user
+            // asked for would make root's file run as root (SR-17).
+            let permissions = fs::Permissions::from_mode(inode.mode & SETTABLE_MODE_BITS);
             let _ = fs::set_permissions(&path, permissions);
 
             if let Ok(existing) = xattr::list(&path) {
@@ -624,7 +660,7 @@ impl StorageBackend for LocalFSBackend {
 
         #[cfg(unix)]
         {
-            let permissions = fs::Permissions::from_mode(mode & 0o7777);
+            let permissions = fs::Permissions::from_mode(mode & SETTABLE_MODE_BITS);
             let _ = fs::set_permissions(&dest_path, permissions);
         }
 
@@ -678,7 +714,7 @@ impl StorageBackend for LocalFSBackend {
 
         #[cfg(unix)]
         {
-            let permissions = fs::Permissions::from_mode(mode & 0o7777);
+            let permissions = fs::Permissions::from_mode(mode & SETTABLE_MODE_BITS);
             let _ = fs::set_permissions(&dest_path, permissions);
         }
 
@@ -715,9 +751,63 @@ mod tests {
     fn creating_by_inode_is_refused_up_front() {
         let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
-        let backend = LocalFSBackend::new(root.clone());
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
         assert!(backend.next_inode().is_err());
         assert!(backend.next_inode_for_parent(ROOT_INODE).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SR-17: every entry carries the settings' owner and ACL, and unset
+    /// that is root's with nobody else on it (it was uid 1000's with `*`
+    /// reading, writing and deleting). An entry's own ACL or owner cannot be
+    /// changed (it was dropped and reported done), and a chmod does not put
+    /// set-user-ID or set-group-ID bits on root's file.
+    #[test]
+    fn entries_carry_the_settings_access_and_keep_it() {
+        use crate::common::inode::Permission;
+        use crate::common::metadata::InodeUpdate;
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+        std::fs::set_permissions(root.join("a.txt"), std::fs::Permissions::from_mode(0o640)).unwrap();
+
+        let unset = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        let ino = unset.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
+        let file = unset.get_inode(ino).unwrap().unwrap();
+        assert_eq!((file.owner_uid, file.owner_gid), (0, 0));
+        assert!(file.acl.entries.is_empty());
+        assert_eq!(file.mode, 0o640, "the file's own mode");
+        assert!(!file.is_visible_by_owner_or_acl(1000));
+        assert!(!file.is_visible_by_owner_or_acl(20_000));
+
+        let shared = LocalFSBackend::new(
+            root.clone(),
+            BackendAccess {
+                owner_uid: 20_001,
+                owner_gid: 20_001,
+                acl: crate::common::inode::Acl {
+                    entries: [("*".to_string(), vec![Permission::Read])].into(),
+                    ..Default::default()
+                },
+            },
+        );
+        let ino = shared.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
+        let file = shared.get_inode(ino).unwrap().unwrap();
+        assert_eq!(file.owner_uid, 20_001);
+        assert!(file.is_visible_by_owner_or_acl(20_002));
+        assert!(!file.check_acl(20_002, Permission::Write, &Default::default()));
+
+        let take_away = InodeUpdate { acl: Some(Default::default()), ..Default::default() };
+        assert!(shared.update_inode(ino, &take_away).is_err());
+        let give_away = InodeUpdate { owner_uid: Some(20_002), ..Default::default() };
+        assert!(shared.update_inode(ino, &give_away).is_err());
+        assert_eq!(shared.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1);
+
+        let setuid = InodeUpdate { mode: Some(0o4755), ..Default::default() };
+        assert!(shared.update_inode(ino, &setuid).unwrap());
+        let mode = std::fs::metadata(root.join("a.txt")).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o755);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

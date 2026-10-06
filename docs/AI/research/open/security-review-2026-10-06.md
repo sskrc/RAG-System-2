@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 24 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 23 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 13 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 12 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 11 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
@@ -109,17 +109,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
 
 元の候補: VFS-3, INFRA-2, OUT-2
-
-### SR-17 fs バックエンド (LocalFSBackend) は ACL を持たず、全エントリを所有者 uid 1000・ACL `*` に Read/Write/Delete として返す (ACL の変更は黙って捨てる)
-
-- 攻撃者: 一般ユーザー。前提: 管理者が fs バックエンドを設定していること (既定の構成は object のみ)。複数の利用者がいること。
-- 場所: `apps/backend-rs/src/storage/local_fs_backend.rs:196`、`apps/backend-rs/src/storage/local_fs_backend.rs:215`、`apps/backend-rs/src/storage/local_fs_backend.rs:324`、`apps/backend-rs/src/storage/local_fs_backend.rs:337`、`apps/backend-rs/src/main.rs:509`、`apps/backend-rs/src/storage/google_drive_backend.rs:139`、`apps/backend-rs/src/storage/google_drive_backend.rs:150`、`apps/backend-rs/src/storage/google_drive_backend.rs:241`、`apps/backend-rs/src/bootstrap/google_oauth.rs:19`、`apps/frontend-web/src/types/config.ts:11`、`apps/frontend-web/src/components/Config/UnifiedConfigForm.tsx:206`、`apps/backend-rs/src/api/util.rs:181`、`docs/backends.md:47`
-
-ObjectStorage 以外のバックエンドはエントリごとの ACL を持たず、全エントリに全員向けの ACL を合成して返す。fs (LocalFSBackend::get_inode) は所有者 1000:1000・mode 0755・ACL `*` に Read/Write/Delete を固定で付け、設定でも変えられない。update_acl や setxattr(system.acl) の変更は、既定の update_inode から呼ばれる save_inode が捨てて成功を返す。gdrive (OUT-7 をまとめた) は DriveAccess::from_config が google_acl 未設定のとき `*` に Read/Write/Delete/Execute を付ける。設定画面 (types/config.ts の BackendConfig・UnifiedConfigForm.tsx) には google_acl / google_owner_* の欄が無く、既定のルートは root (マイドライブ全体、OAuth の範囲は drive 全体) なので、画面から足すと管理者の Drive が全利用者に読み書き削除で開く。check_visible / check_writable / FUSE の check_acl は inode の ACL をそのまま見るので、どちらのバックエンドの下でも Web・WebDAV・FUSE/SMB の全利用者に利用者の境界が無い (FUSE は allow_other なのでローカルアカウントにも効く、VFS-9)。fs では所有者扱いの uid 1000 と管理者が chmod でき、save_inode は root で実ファイルに set_permissions(mode & 0o7777) するので特殊ビットも実ファイルに付く (symlink も辿る、VFS-5)。意図について: gdrive の全許可の既定は PA-76 で互換のために残すと決めて docs/backends.md:47 に書いてある (意図された既定だが fail open)。fs は docs/backends.md に『既存ディレクトリをそのまま公開』『共有を使いたいとき向け』とあるだけで、全員に書き込み・削除を許すとはどこにも書かれていない。物理ストレージの ACL 迂回を既定オフ (fail closed) にした api/util.rs:181 の方針とも食い違うので、意図した設計とは読めない。
-
-検証: LocalFSBackend の get_inode / save_inode と MetadataStore の既定の update_inode、RoutingMetadataStore::get_inode (バックエンドの ACL をそのまま通し、マウント点の ACL を被せる処理は無い)、check_visible / check_writable、update_acl の経路、DriveAccess::from_config、フロントの BackendConfig 型と設定画面、docs/backends.md と project-audit-storage-backends-2026-09-30.md (PA-76) を読んだ。どちらも管理者が既定外のバックエンドを足す構成が前提なので medium。
-
-元の候補: VFS-4, OUT-7
 
 ### SR-18 fs バックエンドが最後の名前の symlink を辿るので、そのディレクトリに symlink を置ける者がいると root のバックエンド経由でホストの任意のファイルを読み書きできる
 

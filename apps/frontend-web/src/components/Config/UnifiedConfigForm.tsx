@@ -35,6 +35,7 @@ import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
+import BackendAccessFields from './BackendAccessFields';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 
@@ -490,6 +491,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <label style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)' }}>{t('setup.fields.backendPath')}</label>
                   </div>
                   <input type="text" value={backend.path || ''} onChange={(e) => handleBackendChange(index, 'path', e.target.value)} className="glass-input" placeholder="/home/user/my_docs" />
+                  <BackendAccessFields backend={backend} onChange={(field, value) => handleBackendChange(index, field, value)} />
                 </div>
               ) : backend.backend_type === 'gdrive' ? (
                 <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
@@ -552,6 +554,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       <input type="text" value={backend.google_cache_dir || ''} onChange={(e) => handleBackendChange(index, 'google_cache_dir', e.target.value)} className="glass-input" placeholder="/var/cache/rag-system/gdrive" />
                     </div>
                   </div>
+                  <BackendAccessFields backend={backend} onChange={(field, value) => handleBackendChange(index, field, value)} />
                 </div>
               ) : (
                 <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>

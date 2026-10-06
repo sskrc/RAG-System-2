@@ -738,11 +738,16 @@ pub struct BackendConfig {
     pub google_root_folder_id: Option<String>,   // For "gdrive"; defaults to "root"
     pub google_shared_drive_id: Option<String>,  // Optional shared drive support
     pub google_cache_dir: Option<String>,        // Optional local download cache
-    /// For "gdrive": the ACL every Drive entry carries, uid (or "*") to
-    /// permissions. Unset keeps the old default, everyone may do everything.
-    pub google_acl: Option<std::collections::HashMap<String, Vec<crate::common::inode::Permission>>>,
-    pub google_owner_uid: Option<u32>, // For "gdrive"; defaults to 1000
-    pub google_owner_gid: Option<u32>, // For "gdrive"; defaults to 1000
+    /// For "fs" and "gdrive", which keep no owner or ACL per entry: the owner
+    /// every entry has (default root, uid 0) and its group (default the
+    /// owner's uid).
+    pub owner_uid: Option<u32>,
+    pub owner_gid: Option<u32>,
+    /// For "fs" and "gdrive": the ACL every entry carries, uid (or "*") to
+    /// permissions. Unset, nobody but the owner and admins may see the
+    /// backend (`storage::backend_access`, security-review-2026-10-06.md
+    /// SR-17).
+    pub acl: Option<std::collections::HashMap<String, Vec<crate::common::inode::Permission>>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -885,9 +890,9 @@ impl Config {
                         google_root_folder_id: None,
                         google_shared_drive_id: None,
                         google_cache_dir: None,
-                        google_acl: None,
-                        google_owner_uid: None,
-                        google_owner_gid: None,
+                        owner_uid: None,
+                        owner_gid: None,
+                        acl: None,
                     }]
                 })
             });

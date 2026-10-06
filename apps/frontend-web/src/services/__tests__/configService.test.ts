@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { apiClient } from '../../lib/api';
-import { checkSetupStatus, setSetupToken, startGoogleDriveOAuth, submitSetup, uploadFavicon } from '../configService';
+import { checkSetupStatus, setSetupToken, startGoogleDriveOAuth, submitSetup, uploadFavicon, validateBackendAccess, validateUnifiedConfig } from '../configService';
 import { defaultUnifiedConfig } from '../../types/config';
 
 /** axios's adapter function type, without importing axios outside lib/api. */
@@ -83,5 +83,24 @@ describe('the setup token (SR-7)', () => {
         await uploadFavicon(new File(['x'], 'favicon.png'), 'runtime');
         await startGoogleDriveOAuth({ client_id: 'id', client_secret: 'secret' });
         expect(sent.map((request) => request.token)).toEqual([undefined, undefined]);
+    });
+});
+
+describe('backend access (SR-17)', () => {
+    it('takes uids and * as ACL keys and whole numbers as owner ids', () => {
+        const fs = { name: 'docs', backend_type: 'fs' as const, path: '/srv/docs' };
+        expect(validateBackendAccess(fs)).toBeNull();
+        expect(validateBackendAccess({ ...fs, owner_uid: 20001, owner_gid: null, acl: { '*': ['Read'], '20002': ['Read', 'Write'] } })).toBeNull();
+        expect(validateBackendAccess({ ...fs, acl: { alice: ['Read'] } })).toContain('alice');
+        expect(validateBackendAccess({ ...fs, owner_uid: -1 })).toContain('owner uid');
+        expect(validateBackendAccess({ ...fs, owner_gid: 1.5 })).toContain('owner gid');
+    });
+
+    it('refuses to save a backend whose ACL the server would not accept', () => {
+        const config = {
+            ...defaultUnifiedConfig('ja'),
+            backends: [{ name: '', backend_type: 'fs' as const, path: '/srv/docs', acl: { 'user name': ['Read' as const] } }],
+        };
+        expect(validateUnifiedConfig(config, 'runtime')).toContain('user name');
     });
 });

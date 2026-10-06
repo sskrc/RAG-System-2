@@ -8,6 +8,9 @@ export interface StoragePool {
   group: string;
 }
 
+/** What an ACL entry grants (the backend's `Permission`). */
+export type BackendPermission = 'Read' | 'Write' | 'Delete' | 'Execute' | 'Admin';
+
 export interface BackendConfig {
   name: string;
   backend_type: BackendType;
@@ -20,6 +23,15 @@ export interface BackendConfig {
   google_root_folder_id?: string;
   google_shared_drive_id?: string;
   google_cache_dir?: string;
+  /**
+   * `fs` and `gdrive` keep no owner or ACL per entry: every entry has these.
+   * Unset, the backend is root's with an empty ACL, so only admins see it
+   * (security-review-2026-10-06.md SR-17).
+   */
+  owner_uid?: number | null;
+  owner_gid?: number | null;
+  /** uid (or `*`) to what it may do. */
+  acl?: Record<string, BackendPermission[]> | null;
 }
 
 export interface AiEndpointEntry {
