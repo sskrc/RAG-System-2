@@ -385,13 +385,16 @@ pub async fn get_subtitles(
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let Some(local_path) = state
-        .storage
-        .get_read_path(&uuid)
-        .or_else(|| state.metadata.get_local_path(visible.inode.id))
-    else {
+    // As its backend opened it (SR-91).
+    let Some(readable) = crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&uuid),
+        visible.inode.id,
+    ) else {
         return (StatusCode::NO_CONTENT, "").into_response();
     };
+    let local_path = readable.path().to_path_buf();
     // Index work, behind conversions and previews; the slot is taken inside.
     match crate::common::subtitles::transcription_from_subtitles(
         &local_path,
@@ -510,15 +513,13 @@ pub async fn get_rich_metadata(
         return (StatusCode::INTERNAL_SERVER_ERROR, "Unexpected state").into_response();
     }
 
-    let path = state
-        .storage
-        .get_read_path(&uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id));
-
-    let path = match path {
-        Some(p) => p,
-        None => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    // As its backend opened it (SR-91).
+    let Some(readable) =
+        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
+    else {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
     };
+    let path = readable.path().to_path_buf();
 
     // 3. Run unified metadata extractor
     if let Some(new_meta) =

@@ -1257,6 +1257,14 @@ impl MetadataStore for RoutingMetadataStore {
         }
         self.backends[idx].get_local_path(self.to_local_ino(ino))
     }
+
+    fn open_local(&self, ino: u64) -> Option<std::fs::File> {
+        let idx = self.get_backend_index(ino)?;
+        if idx >= self.backends.len() {
+            return None;
+        }
+        self.backends[idx].open_local(self.to_local_ino(ino))
+    }
 }
 
 impl RoutingMetadataStore {

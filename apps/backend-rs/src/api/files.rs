@@ -1592,16 +1592,17 @@ pub async fn get_file_content_impl(
 
     let mime_type = crate::common::media_types::content_type_for_name(&filename);
 
-    let path = state.storage.get_read_path(&uuid).or_else(|| {
-        state
-            .metadata
-            .get_inode_by_uuid(&uuid)
-            .ok()
-            .flatten()
-            .and_then(|inode| state.metadata.get_local_path(inode.id))
-    });
+    // The file its backend opened, not a path to open again (SR-91): this
+    // serves the downloads, the previews and the index worker's reads.
+    let readable = crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&uuid),
+        inode.id,
+    );
 
-    if let Some(path) = path {
+    if let Some(readable) = readable {
+        let path = readable.path();
         // Get file size for Range support
         let file_size = match tokio::fs::metadata(&path).await {
             Ok(m) => m.len(),
@@ -1713,15 +1714,13 @@ pub async fn list_archive_contents(
         return StatusCode::NOT_FOUND.into_response();
     }
 
-    // 2. Open physical file
-    let path = match state
-        .storage
-        .get_read_path(&uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
-    {
-        Some(p) => p,
-        None => return StatusCode::NOT_FOUND.into_response(),
+    // 2. Open physical file (as its backend opened it: SR-91)
+    let Some(readable) =
+        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
+    else {
+        return StatusCode::NOT_FOUND.into_response();
     };
+    let path = readable.path().to_path_buf();
 
     let filename = inode.name.to_lowercase();
 
@@ -1775,16 +1774,13 @@ pub async fn detect_rom_type(
             .into_response();
     }
 
-    let path = match state
-        .storage
-        .get_read_path(&uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
-    {
-        Some(p) => p,
-        None => {
-            return (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response()
-        }
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    let Some(readable) =
+        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
+    else {
+        return (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response();
     };
+    let path = readable.path().to_path_buf();
 
     let result = tokio::task::spawn_blocking(move || detect_rom_from_zip_path(&path)).await;
     match result {
@@ -3696,12 +3692,15 @@ fn inherited_child_metadata(parent: &Inode, source: &Inode, uid: u32) -> (u32, u
     (owner_uid, owner_gid, mode, acl)
 }
 
-fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::path::PathBuf> {
-    inode
-        .file_uuid
-        .as_deref()
-        .and_then(|uuid| state.storage.get_read_path(uuid))
-        .or_else(|| state.metadata.get_local_path(inode.id))
+/// The file's bytes as its backend opened them (SR-91): hold it while its
+/// path is read.
+fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
+    crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        inode.file_uuid.as_deref(),
+        inode.id,
+    )
 }
 
 fn copy_inode_recursive(
@@ -3751,17 +3750,18 @@ fn copy_inode_recursive(
 
     match source.kind {
         FileKind::File => {
-            let source_path = match source_file_path(state, &source) {
-                Some(path) => path,
+            let source_file = match source_file(state, &source) {
+                Some(file) => file,
                 None => return Ok(None),
             };
+            let source_path = source_file.path();
 
             let copied_arc = state
                 .metadata
                 .import_file(
                     dest_parent_ino,
                     &copied_name,
-                    &source_path,
+                    source_path,
                     owner_uid,
                     owner_gid,
                     mode,

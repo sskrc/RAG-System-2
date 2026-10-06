@@ -38,11 +38,10 @@ async fn collect_inputs(
         let Some(uuid) = inode.file_uuid.as_deref() else {
             return Err(format!("{target} の file_uuid がありません"));
         };
-        let path = state
-            .storage
-            .get_read_path(uuid)
-            .or_else(|| state.metadata.get_local_path(inode.id))
+        // As its backend opened it (security-review-2026-10-06.md SR-91).
+        let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
             .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
+        let path = readable.path().to_path_buf();
         // The budget is checked before the read, and the read cannot exceed
         // it: `input_files` may name any visible file, videos included.
         let over_budget = || {

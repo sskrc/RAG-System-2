@@ -1381,9 +1381,10 @@ async fn handle_get(
             .into_response();
     }
 
-    let Some(read_path) = source_file_path(&state, &inode) else {
+    let Some(source) = source_file(&state, &inode) else {
         return (StatusCode::NOT_FOUND, "File content not found").into_response();
     };
+    let read_path = source.path().to_path_buf();
     let file_size = match tokio::fs::metadata(&read_path).await {
         Ok(meta) => meta.len(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -2038,12 +2039,15 @@ fn etag(inode: &Inode) -> String {
     format!("\"{:x}-{:x}-{:x}\"", inode.id, inode.size, mtime_ms)
 }
 
-fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::path::PathBuf> {
-    inode
-        .file_uuid
-        .as_deref()
-        .and_then(|uuid| state.storage.get_read_path(uuid))
-        .or_else(|| state.metadata.get_local_path(inode.id))
+/// The file's bytes as its backend opened them (SR-91): hold it while its
+/// path is read.
+fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
+    crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        inode.file_uuid.as_deref(),
+        inode.id,
+    )
 }
 
 /// Move `source`'s name `(old_parent_ino, old_name)` - the one the request
@@ -2128,14 +2132,15 @@ fn copy_inode_to_destination(
         .collect::<HashMap<_, _>>();
     match source.kind {
         FileKind::File => {
-            let source_path = source_file_path(state, &source)
+            let source_file = source_file(state, &source)
                 .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source content not found"))?;
+            let source_path = source_file.path();
             let copied = state
                 .metadata
                 .import_file(
                     dest_parent_ino,
                     dest_name,
-                    &source_path,
+                    source_path,
                     owner_uid,
                     owner_gid,
                     mode,

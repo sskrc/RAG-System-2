@@ -339,14 +339,13 @@ impl CollabManager {
             Err(err) => return Err(err.to_string()),
         };
 
-        let read_path = state
-            .storage
-            .get_read_path(file_uuid)
-            .or_else(|| state.metadata.get_local_path(inode.id));
-
-        let Some(read_path) = read_path else {
+        // As its backend opened it (security-review-2026-10-06.md SR-91).
+        let Some(readable) =
+            crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(file_uuid), inode.id)
+        else {
             return Err("File not found in any storage pool".to_string());
         };
+        let read_path = readable.path();
 
         let max_bytes = collab_max_bytes();
         if inode.size > max_bytes {

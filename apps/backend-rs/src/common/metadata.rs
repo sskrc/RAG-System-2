@@ -715,6 +715,18 @@ pub trait MetadataStore: Send + Sync {
     // Backend-specific path resolution
     fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf>;
 
+    /// The regular file behind `ino` on a backend that keeps it on this
+    /// host, opened for reading. Read this (`storage::local_read`) rather
+    /// than open `get_local_path` again: a directory on the way swapped for
+    /// a symlink between the check and the open sent root outside the
+    /// backend's root (security-review-2026-10-06.md SR-91). The default
+    /// opens that path, for a backend whose files sit where only root
+    /// writes (the Drive cache); the fs backend opens beneath its root.
+    fn open_local(&self, ino: u64) -> Option<std::fs::File> {
+        let file = std::fs::File::open(self.get_local_path(ino)?).ok()?;
+        file.metadata().ok()?.is_file().then_some(file)
+    }
+
     fn get_storage_mode(&self) -> crate::common::inode::StorageMode {
         crate::common::inode::StorageMode::Object
     }

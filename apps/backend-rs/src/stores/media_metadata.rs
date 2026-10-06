@@ -938,11 +938,13 @@ pub async fn ensure_media_metadata(
     // media_metadata is the sole source of truth for image/video metadata.
     // Rebuild missing or stale rows from the file itself so this layer never
     // depends on Photo Explorer, RAG, or another metadata projection.
-    let path = storage
-        .get_read_path(&file_uuid)
-        .or_else(|| metadata_store.get_local_path(inode.id));
-    let raw_metadata = match path {
-        Some(path) => crate::common::metadata_extractor::extract_metadata(&path, &inode.name).await,
+    // As its backend opened it (SR-91).
+    let readable =
+        crate::storage::local_read::local_read(storage, metadata_store, Some(&file_uuid), inode.id);
+    let raw_metadata = match &readable {
+        Some(readable) => {
+            crate::common::metadata_extractor::extract_metadata(readable.path(), &inode.name).await
+        }
         None => None,
     };
 

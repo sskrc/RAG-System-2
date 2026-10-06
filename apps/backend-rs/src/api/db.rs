@@ -29,7 +29,7 @@ fn resolve_visible_db_path(
     headers: &axum::http::HeaderMap,
     state: &super::ApiState,
     uuid: &str,
-) -> Result<std::path::PathBuf, axum::response::Response> {
+) -> Result<crate::storage::local_read::LocalRead, axum::response::Response> {
     let uid = extract_uid(headers);
     let inode = match state.metadata.get_inode_by_uuid(uuid) {
         Ok(Some(inode)) => inode,
@@ -39,10 +39,8 @@ fn resolve_visible_db_path(
     if !check_visible(state, &inode, uid) {
         return Err((StatusCode::NOT_FOUND, "File not found").into_response());
     }
-    state
-        .storage
-        .get_read_path(uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "File not found").into_response())
 }
 
@@ -132,11 +130,11 @@ pub async fn list_tables(
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db_path = match resolve_visible_db_path(&headers, &state, &uuid) {
-        Ok(path) => path,
+    let db = match resolve_visible_db_path(&headers, &state, &uuid) {
+        Ok(db) => db,
         Err(response) => return response,
     };
-    match with_user_database(db_path, |conn| table_names(conn).map_err(query_error)).await {
+    match with_user_database(db.path().to_path_buf(), |conn| table_names(conn).map_err(query_error)).await {
         Ok(tables) => (StatusCode::OK, Json(TableList { tables })).into_response(),
         Err(response) => response,
     }
@@ -147,14 +145,14 @@ pub async fn get_table_data(
     Path((uuid, table)): Path<(String, String)>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db_path = match resolve_visible_db_path(&headers, &state, &uuid) {
-        Ok(path) => path,
+    let db = match resolve_visible_db_path(&headers, &state, &uuid) {
+        Ok(db) => db,
         Err(response) => return response,
     };
     if table.is_empty() || table.contains('\0') {
         return (StatusCode::BAD_REQUEST, "Invalid table name").into_response();
     }
-    match with_user_database(db_path, move |conn| read_table(conn, &table)).await {
+    match with_user_database(db.path().to_path_buf(), move |conn| read_table(conn, &table)).await {
         Ok(content) => (StatusCode::OK, Json(content)).into_response(),
         Err(response) => response,
     }

@@ -78,11 +78,10 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("対象ファイルには更新用の内部IDがありません".to_string());
     };
-    let path = state
-        .storage
-        .get_read_path(uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
+    let path = readable.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > max_bytes {
         return Err(format!(
@@ -1042,11 +1041,10 @@ pub(super) async fn read_file_content(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
-    let path = state
-        .storage
-        .get_read_path(uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
+    let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
     if is_text_extension(&ext) || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
         return read_text_file_blocking(&path, max_chars);
@@ -1099,11 +1097,10 @@ pub(super) async fn analyze_original_file(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
-    let path = state
-        .storage
-        .get_read_path(uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
+    let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
     if let Some(overview) = media_overview(state, inode, &path, &display_path_of(state, inode)).await
     {

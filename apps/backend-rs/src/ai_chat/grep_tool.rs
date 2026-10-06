@@ -200,13 +200,13 @@ fn walk_and_grep(
         let Some(uuid) = inode.file_uuid.as_deref() else {
             return;
         };
-        let Some(read_path) = state
-            .storage
-            .get_read_path(uuid)
-            .or_else(|| state.metadata.get_local_path(inode.id))
+        // As its backend opened it (security-review-2026-10-06.md SR-91).
+        let Some(readable) =
+            crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         else {
             return;
         };
+        let read_path = readable.path();
         let Ok(bytes) = std::fs::read(&read_path) else {
             return;
         };

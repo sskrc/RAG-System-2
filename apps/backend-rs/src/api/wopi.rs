@@ -416,14 +416,16 @@ pub async fn get_file(
         Err((status, message)) => return (status, message).into_response(),
     };
 
-    let read_path = state
-        .storage
-        .get_read_path(&target.file_uuid)
-        .or_else(|| state.metadata.get_local_path(target.inode.id));
-
-    let Some(read_path) = read_path else {
+    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    let Some(readable) = crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&target.file_uuid),
+        target.inode.id,
+    ) else {
         return (StatusCode::NOT_FOUND, "Physical file not found").into_response();
     };
+    let read_path = readable.path();
 
     match tokio::fs::File::open(&read_path).await {
         Ok(file) => {

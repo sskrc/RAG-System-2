@@ -697,15 +697,24 @@ impl MetadataStore for LocalFSBackend {
         Ok(())
     }
 
-    /// Callers open this path themselves (downloads, previews, indexing):
-    /// only a regular file or a directory reached without a symlink below
-    /// the root is handed out (SR-18). They open it by path, so a component
-    /// swapped for a symlink between this check and their open is not caught
-    /// here; the backend's own opens are (`open_beneath`).
+    /// Only a regular file or a directory reached without a symlink below
+    /// the root is handed out (SR-18). A caller that opens this path can be
+    /// sent elsewhere by a component swapped for a symlink in between, so the
+    /// readers (downloads, previews, indexing) take `open_local` instead
+    /// (SR-91).
     fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf> {
         let path = self.get_path(ino)?;
         let meta = self.open_beneath(&path, libc::O_PATH).ok()?.metadata().ok()?;
         (meta.is_file() || meta.is_dir()).then_some(path)
+    }
+
+    /// Opened beneath the root, one name at a time without following a
+    /// symlink (`open_beneath`), and handed over open: there is no path
+    /// left to swap (security-review-2026-10-06.md SR-91).
+    fn open_local(&self, ino: u64) -> Option<std::fs::File> {
+        let path = self.get_path(ino)?;
+        let file = self.open_beneath(&path, libc::O_RDONLY).ok()?;
+        file.metadata().ok()?.is_file().then_some(file)
     }
 
     fn get_storage_mode(&self) -> crate::common::inode::StorageMode {
@@ -953,6 +962,47 @@ mod tests {
     /// replacing or creating over it leave its target alone; a directory
     /// that becomes a link half way is no way out; and callers are not given
     /// a path through one.
+    #[test]
+    fn a_reader_gets_the_file_opened_not_a_path_to_open_again() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("rag-localfs-open-{}", uuid::Uuid::new_v4()));
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join("sub").join("file"), b"inside").unwrap();
+        std::fs::write(outside.join("file"), b"root only").unwrap();
+        symlink(outside.join("file"), root.join("link")).unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        let sub = backend.lookup(ROOT_INODE, "sub").unwrap().unwrap();
+        let file = backend.lookup(sub, "file").unwrap().unwrap();
+        let link = backend.lookup(ROOT_INODE, "link").unwrap().unwrap();
+
+        // security-review-2026-10-06.md SR-91: the reader holds the file the
+        // backend opened. Swapping the directory on the way for a symlink to
+        // the outside after that changes nothing it reads; a path, opened
+        // again, would have gone there.
+        let readable = crate::storage::local_read::local_read(
+            &crate::storage::Storage::empty(),
+            &backend,
+            None,
+            file,
+        )
+        .expect("a regular file below the root");
+        assert!(readable.path().starts_with("/proc/"));
+        std::fs::rename(root.join("sub"), base.join("moved")).unwrap();
+        symlink(&outside, root.join("sub")).unwrap();
+        assert_eq!(std::fs::read(readable.path()).unwrap(), b"inside");
+        assert_eq!(std::fs::read(root.join("sub").join("file")).unwrap(), b"root only", "the old path now leads out");
+        drop(readable);
+
+        // Not opened at all: a symlink, a directory, a file through the
+        // swapped directory.
+        assert!(backend.open_local(link).is_none());
+        assert!(backend.open_local(ROOT_INODE).is_none());
+        assert!(backend.open_local(file).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn a_symlink_leads_nowhere_outside_the_root() {
         use std::os::unix::fs::{symlink, PermissionsExt};
