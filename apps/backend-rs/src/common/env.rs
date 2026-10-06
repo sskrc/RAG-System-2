@@ -79,6 +79,18 @@ pub fn environment_names() -> Vec<String> {
         .collect()
 }
 
+/// The variables (name and value) of the process now whose names `keep`
+/// accepts, for a child that starts with an emptied environment and gets
+/// these back (`common::process::clear_environment`,
+/// security-review-2026-10-06.md SR-38). Not cached, like
+/// [`environment_names`]. Names that are not UTF-8 are left out.
+pub fn environment_matching(keep: impl Fn(&str) -> bool) -> Vec<(String, std::ffi::OsString)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+        .filter(|(name, _)| keep(name))
+        .collect()
+}
+
 /// Trimmed value, or `None` when unset or blank.
 pub fn env_optional_string(name: &str) -> Option<String> {
     env_raw(name)

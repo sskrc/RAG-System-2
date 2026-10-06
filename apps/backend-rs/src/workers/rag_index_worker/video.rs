@@ -11,7 +11,7 @@ const VIDEO_PROBE_LIMIT: Duration = Duration::from_secs(60);
 const VIDEO_FRAME_LIMIT: Duration = Duration::from_secs(120);
 
 pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let mut command = crate::common::ffmpeg::ffprobe(path);
+    let mut command = contained(crate::common::ffmpeg::ffprobe(path));
     command.args([
         "-v",
         "error",
@@ -115,7 +115,7 @@ pub(super) async fn extract_video_frame(
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let mut command = crate::common::ffmpeg::ffmpeg();
+    let mut command = contained(crate::common::ffmpeg::ffmpeg());
     command
         .args(["-hide_banner", "-loglevel", "error", "-ss", &timestamp])
         .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))

@@ -137,7 +137,7 @@ pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: 
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let mut ffmpeg = crate::common::ffmpeg::ffmpeg();
+    let mut ffmpeg = contained(crate::common::ffmpeg::ffmpeg());
     ffmpeg
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(crate::common::ffmpeg::input_args(source_path.as_os_str().to_owned()))
@@ -281,7 +281,7 @@ impl WhisperRuntime {
                 continue;
             }
             let port = pick_free_port()?;
-            let mut command = Command::new(&server_bin);
+            let mut command = contained(Command::new(&server_bin));
             command.args([
                 "-m",
                 &model,
@@ -511,7 +511,7 @@ impl WhisperRuntime {
         let mut errors: Vec<String> = Vec::new();
         let mut succeeded: Option<(WhisperCandidate, String)> = None;
         for candidate in &self.candidates {
-            let mut command = Command::new(&candidate.bin);
+            let mut command = contained(Command::new(&candidate.bin));
             command.args(&whisper_args);
             if let Some(state_dir) = self.backend_state_dir.as_ref() {
                 command.env("GGML_BACKEND_STATE_DIR", state_dir);

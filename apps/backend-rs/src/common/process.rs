@@ -56,6 +56,60 @@ pub fn media_gate() -> &'static dyn MediaGate {
     &LocalGate
 }
 
+/// Names a child keeps when its environment is emptied: where programs and
+/// libraries are, the locale, the user's home and the temporary directory.
+const CHILD_ENV_NAMES: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "LD_LIBRARY_PATH",
+    "GPU_DEVICE_ORDINAL",
+];
+
+/// Prefixes of the names a child keeps too: the locale's parts, the XDG
+/// directories (soffice's profile), and the GPU runtimes' own variables
+/// (device selection and driver paths for CUDA, ROCm, Vulkan, VA-API, ggml).
+const CHILD_ENV_PREFIXES: &[&str] = &[
+    "LC_", "XDG_", "CUDA_", "NVIDIA_", "GGML_", "HIP_", "ROCR_", "HSA_", "VK_", "LIBVA_", "OMP_",
+];
+
+/// Whether a child started through [`clear_environment`] keeps `name`. No key
+/// or token of this system has one of these names.
+pub fn child_keeps_variable(name: &str) -> bool {
+    CHILD_ENV_NAMES.contains(&name)
+        || CHILD_ENV_PREFIXES
+            .iter()
+            .any(|prefix| name.len() > prefix.len() && name.starts_with(prefix))
+}
+
+/// Empty `command`'s environment down to what [`child_keeps_variable`] lets
+/// through, keeping what was set (or removed) on `command` itself, whichever
+/// side of this call that was done on. A child inherits the whole of its
+/// parent's environment otherwise: in the index worker that is the full
+/// internal token, `QDRANT_API_KEY` and the AI token, for any code that runs
+/// inside a parser to read with getenv (security-review-2026-10-06.md SR-38).
+pub fn clear_environment(command: &mut std::process::Command) {
+    let own: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> = command
+        .get_envs()
+        .map(|(name, value)| (name.to_owned(), value.map(|value| value.to_owned())))
+        .collect();
+    command.env_clear();
+    for (name, value) in crate::common::env::environment_matching(child_keeps_variable) {
+        command.env(name, value);
+    }
+    for (name, value) in own {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
 /// Run `command` to completion, collecting its output, killing it after
 /// `limit`. stdout and stderr are piped; stdin is left as the caller set it.
 pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Result<Output, RunError> {

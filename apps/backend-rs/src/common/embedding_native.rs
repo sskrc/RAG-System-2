@@ -262,6 +262,10 @@ async fn run_llama_embedding_cli(
     }
 
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The index worker runs this on the text of files anyone can upload, and
+    // its environment holds the full internal token
+    // (security-review-2026-10-06.md SR-38).
+    crate::common::process::clear_environment(command.as_std_mut());
 
     command.output().await.map_err(|error| {
         format!(

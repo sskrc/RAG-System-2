@@ -255,7 +255,7 @@ pub(super) fn run_extraction_command(
     args: &[String],
     timeout_seconds: u64,
 ) -> Result<std::process::Output, String> {
-    let mut command = std::process::Command::new(program);
+    let mut command = contained(std::process::Command::new(program));
     command.args(args).stdin(std::process::Stdio::null());
     crate::common::process::run_blocking(command, Duration::from_secs(timeout_seconds.max(1)))
         .map_err(|error| error.to_string())

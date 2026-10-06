@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 
 mod config;
+mod child;
 mod backend;
 mod qdrant;
 mod whisper;
@@ -41,6 +42,7 @@ mod scheduler;
 // exactly as they did when this was one file, without widening anything
 // beyond `rag_index_worker`.
 use config::*;
+use child::*;
 use backend::*;
 use qdrant::*;
 use whisper::*;
@@ -51,6 +53,10 @@ use video::*;
 use documents::*;
 use ingestion::*;
 use scheduler::*;
+
+// Called first thing by the worker's binary (security-review-2026-10-06.md
+// SR-38).
+pub use child::forbid_inspection;
 
 // Consumed by `workers/whisper_service.rs`, which runs the same whisper
 // runtime as a standalone service.

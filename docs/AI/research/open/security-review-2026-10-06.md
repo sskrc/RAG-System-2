@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 11 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 10 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,18 +21,18 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 5 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力) |
+| medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
 | low | 6 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
 
 ## まず読むもの
 
-- critical と high は残っていない。medium のうち重いのは、細工ファイルを解析するプロセスの分離の残り (SR-38・SR-44、くり返し出た型 3)。
+- critical と high は残っていない。medium のうち重いのは、細工ファイルを解析するプロセスの分離の残り (SR-44、くり返し出た型 3)。
 
 ## くり返し出た型
 
 1. **認証の前に本文を読む** (SR-2・SR-3・SR-83)。axum の `Bytes` や multipart の `field.text()` は、ハンドラの本体が走る前に、ルートの上限まで本文を読む。前回は上限をルートごとに分けたが、ファイルの中身を受けるルートの上限 (1 GiB) が、未認証の入口にも付いたままだった。
 2. **確認待ちを通らない外向きの経路** (SR-4・SR-6・SR-23・SR-26・SR-45・SR-66)。チャットの書き込みは確認待ちに集まった。ただ、外へ出る経路 (yt-dlp の事前取得、画像の自動読み込み、サブエージェントの委任先、MCP の「常に許可」) は確認待ちの外に残っている。プロンプトに書いた「外部送信に使うな」は制御にならない。
-3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。残っているのは、索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38)、バックエンドが変換器を root のまま動かすこと (SR-44)、バックエンドが既定の umask で 0700 のディレクトリの外に置くもの (SR-16 の残り)。
+3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38) は直った。残っているのは、バックエンドが変換器を root のまま動かすこと (SR-44)、バックエンドが既定の umask で 0700 のディレクトリの外に置くもの (SR-16 の残り)。
 4. **「読めるなら許す」の再発** (前回の型 2。SR-15・SR-22・SR-57・SR-59)。人物の改名・統合が、その人物の写真を 1 枚見られるだけで通る。WebDAV の MOVE だけがスティッキービットを見ない。アルバムの共有は書き込み権を求めない。FUSE の link は元のファイルの権限を見ない。
 5. **同一オリジンでの実行の抜け道** (前回の型 1 の変種。SR-1・SR-14・SR-39・SR-40)。ファイルを返す経路の `guard_user_content` は守られている。抜けたのは、CSP の対象から外したページ (エミュレータ・Collabora)、スクリプトとして配る公開ページの `.js`、フロントが作る `blob:` だった。
 6. **ログと状態 API の見せすぎ** (SR-24・SR-34・SR-51・SR-63・SR-72)。索引ワーカーの監査ログが uid 1000 の行として書かれ、その一般ユーザーに全員のファイル名とパスが見える。MCP の設定 (args の接続文字列など) と AI のエンドポイントの URL は、全員に返る。
@@ -120,17 +120,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 検証: run_python の docker 引数・出力の読み方・作業ディレクトリの場所、rag-backend.service に PrivateTmp が無いこと、run_code が実行の前に確認待ちを作らないこと、セマフォが無いこと (grep) を確かめた。既定は無効 (code_sandbox_enabled の既定 false) で、有効な構成での認証済みユーザーの DoS なので medium のまま。
 
 元の候補: SANDBOX-2
-
-### SR-38 索引ワーカーが信頼できないファイルに対して起動する pdftotext・soffice・ffmpeg・ffprobe・whisper-cli が、全権の FS_INTERNAL_API_TOKEN と QDRANT_API_KEY を環境ごと引き継ぐ
-
-- 攻撃者: 細工ファイル。前提: pdftotext / soffice / ffmpeg のいずれかにコード実行の欠陥があること (既知の CVE を含む)。AI 処理が有効。
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/documents.rs:232`、`apps/backend-rs/src/workers/rag_index_worker/video.rs:8`、`apps/backend-rs/src/workers/rag_index_worker/video.rs:113`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:155`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:293`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:523`、`async-setup.sh:3802`
-
-索引ワーカーが信頼できないファイルに対して起動する pdftotext・soffice (documents.rs:232 の run_extraction_command)、ffprobe/ffmpeg (video.rs)、ffmpeg・whisper-server/whisper-cli (whisper.rs) はどれも env_clear/env_remove をせず (足すのは GGML_BACKEND_STATE_DIR だけ)、索引ワーカーの環境 (backend.env 由来の FS_INTERNAL_API_TOKEN・QDRANT_API_KEY・FS_COOKIE_KEY など) をそのまま継ぐので、パーサの中でコードを動かせれば getenv だけで全権トークンを得てループバックから管理者として入れる。RAG-10 との関係: 子は親と同じ uid rag-ai なので、子の環境を空にしても /proc/<親の pid>/environ から同じ値を読める。この件の修正 (env_clear) だけでは閉じず、RAG-10 の修正 (解析の子を索引ワーカーと別の uid か名前空間で動かす) と組み合わせて初めて効く。
-
-検証: rag_index_worker 配下と common/process.rs の Command 生成をすべて見て、env_clear/env_remove が無いこと (backend-rs 全体で env_remove は native_binaries.rs:687 のプローブ 1 か所だけ)、run_blocking が環境に触らないことを確かめた。
-
-元の候補: RAG-11
 
 ### SR-43 バックエンド (コンテナの root) が実行する realesrgan-ncnn-vulkan をデータディレクトリの中 (tools/) に置いているため、RAG_DATA_DIR の親が他人に書けると (dev で実測 0777)、ホストの一般ユーザーが tools/ を差し替えてコンテナの root でコードを動かせる
 
