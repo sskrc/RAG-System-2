@@ -2531,6 +2531,13 @@
             "endpointLabelPlaceholder": "表示名 (任意)",
             "endpointCaption": "RAG index (キャプション) に使う",
             "endpointChatDefault": "チャット既定",
+            "endpointConfirmReads": "読み取りの確認",
+            "endpointConfirmReadsHint": "このモデルでチャットするとき、ファイルを読む・探すツールの結果をモデルに渡す前に、利用者の確認を求めるか。別のノードのモデルは、そのノードが乗っ取られると、利用者が見られるファイルを読み出せてしまうため、既定で確認します。",
+            "endpointConfirmReadsOptions": {
+                "auto": "自動 (別のノードなら確認)",
+                "on": "確認する",
+                "off": "確認しない"
+            },
             "endpointTemperature": "Temperature",
             "endpointContextLength": "コンテキスト長",
             "endpointContextLengthHint": "モデルのコンテキスト長 (トークン数)。チャットの入力欄に出るコンテキスト使用率の表示に使います。ホスト型 API からはこの値を取得できないため、空欄だと使用率は表示されません。llama-server では、サーバーから取得した値を優先します。",

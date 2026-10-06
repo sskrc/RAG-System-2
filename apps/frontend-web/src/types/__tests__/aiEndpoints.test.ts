@@ -14,4 +14,19 @@ describe('parseAiEndpoints', () => {
         expect(rows[2].context_length).toBeUndefined();
         expect(parseAiEndpoints(JSON.stringify(rows))[0].context_length).toBe(128000);
     });
+
+    // security-review-2026-10-06.md SR-25: a row's "confirm reads" choice
+    // survives an unrelated save, and "auto" (absent) stays absent.
+    it('keeps a row’s confirm_reads choice through a round trip', () => {
+        const rows = parseAiEndpoints(JSON.stringify([
+            { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', confirm_reads: false },
+            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'n', confirm_reads: true },
+            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'o' },
+            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'p', confirm_reads: 'yes' },
+        ]));
+        expect(rows.map((row) => row.confirm_reads)).toEqual([false, true, undefined, undefined]);
+        const again = parseAiEndpoints(JSON.stringify(rows));
+        expect(again.map((row) => row.confirm_reads)).toEqual([false, true, undefined, undefined]);
+        expect('confirm_reads' in again[2]).toBe(false);
+    });
 });

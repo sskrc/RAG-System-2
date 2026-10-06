@@ -289,6 +289,10 @@ struct SubagentRun<'a> {
     selected_parent_path: &'a str,
     parent_step: usize,
     parent_call_id: &'a str,
+    /// The parent's row wants reads confirmed: so do its children, whatever
+    /// row they run on, or a task would carry a read past the card
+    /// (security-review-2026-10-06.md SR-25).
+    parent_confirms_reads: bool,
 }
 
 fn tag_agent(mut event: Value, agent_id: &str, description: &str) -> Value {
@@ -396,6 +400,14 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                     &spec.description,
                 ))
                 .await;
+            let read_card = read_confirmation_card(
+                &row,
+                row.confirm_reads || run.parent_confirms_reads,
+                &call,
+                step,
+                run.selected_parent_path,
+                run.approval,
+            );
             let dispatched = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
                 Err(refusal)
             } else if !tool_defs.iter().any(|tool| tool.name == call.name) {
@@ -408,6 +420,8 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                         .collect::<Vec<_>>()
                         .join(", ")
                 ))
+            } else if let Some(card) = read_card {
+                Ok(card)
             } else {
                 dispatch_tool(
                     run.state,
@@ -544,6 +558,7 @@ pub(super) async fn run_task_tool(
         selected_parent_path,
         parent_step: step,
         parent_call_id: &call.id,
+        parent_confirms_reads: parent.as_ref().is_some_and(|row| row.confirm_reads),
     };
     let outcomes = futures::future::join_all(
         assignments
@@ -637,6 +652,14 @@ pub(super) async fn dispatch_parent_tool(
     ctx: &mut ChatSessionState,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
+    // A read on a row that wants each one confirmed is a card
+    // (security-review-2026-10-06.md SR-25).
+    let row = selected_chat_model(state, parent_model_id);
+    if let Some(card) = row.as_ref().and_then(|row| {
+        read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval)
+    }) {
+        return Ok(card);
+    }
     match call.name.as_str() {
         TASK_TOOL_NAME => {
             run_task_tool(
@@ -704,6 +727,7 @@ mod tests {
             chat_default: id == "a",
             temperature: None,
             context_length: None,
+            confirm_reads: false,
         }
     }
 

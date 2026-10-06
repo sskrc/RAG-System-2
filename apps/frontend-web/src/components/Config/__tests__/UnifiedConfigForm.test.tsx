@@ -30,4 +30,28 @@ describe('UnifiedConfigForm chat switches', () => {
         expect(off).toContain('type="checkbox"');
         expect(off).not.toContain('checked');
     });
+
+    // security-review-2026-10-06.md SR-25: each model row says whether its
+    // reads wait for a click.
+    it('offers the confirm-reads choice on model rows only', () => {
+        const config = {
+            ...defaultUnifiedConfig('ja'),
+            ai_endpoints: JSON.stringify([
+                { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' },
+                { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
+            ]),
+        };
+        const html = render(config);
+        const choices = html.match(/settings\.ai\.endpointConfirmReads(?!Hint|Options)/g) ?? [];
+        // The label and the menu's name, once for the one model row.
+        expect(choices.length).toBeGreaterThan(0);
+        expect(html).toContain('settings.ai.endpointConfirmReadsOptions.auto');
+        const withChoice = render({
+            ...config,
+            ai_endpoints: JSON.stringify([{ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', confirm_reads: true }]),
+        });
+        expect(withChoice).toContain('settings.ai.endpointConfirmReadsOptions.on');
+        const noModelRow = render({ ...config, ai_endpoints: JSON.stringify([{ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' }]) });
+        expect(noModelRow).not.toContain('settings.ai.endpointConfirmReads');
+    });
 });

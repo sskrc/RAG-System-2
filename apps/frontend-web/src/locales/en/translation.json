@@ -2531,6 +2531,13 @@
             "endpointLabelPlaceholder": "Display name (optional)",
             "endpointCaption": "Use for RAG index (captions)",
             "endpointChatDefault": "Chat default",
+            "endpointConfirmReads": "Confirm reads",
+            "endpointConfirmReadsHint": "When chatting with this model, ask the user before what the tools that read or search files return goes to the model. A model on another node could read out every file the user can see if that node were taken over, so such rows confirm by default.",
+            "endpointConfirmReadsOptions": {
+                "auto": "Auto (confirm on another node)",
+                "on": "Confirm",
+                "off": "Do not confirm"
+            },
             "endpointTemperature": "Temperature",
             "endpointContextLength": "Context length",
             "endpointContextLengthHint": "Context window in tokens. Needed for the chat ring on hosted APIs; llama-server reports its own.",

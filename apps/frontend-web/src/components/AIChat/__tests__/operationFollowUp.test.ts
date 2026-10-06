@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { APPROVED_RESULT_CHARS, buildOperationFollowUpText } from '../operationFollowUp';
+import { APPROVED_RESULT_CHARS, READ_RESULT_CHARS, buildOperationFollowUpText } from '../operationFollowUp';
 
 /** Echoes the result line's text, so the test reads what the model gets. */
 const t = ((key: string, options?: Record<string, unknown>) => (
@@ -28,5 +28,15 @@ describe('buildOperationFollowUpText', () => {
     it('keeps an error short', () => {
         const error = 'e'.repeat(2_000);
         expect(resultLine(buildOperationFollowUpText(t, card, 'error', error))).toBe(`${'e'.repeat(700)}…`);
+    });
+
+    // security-review-2026-10-06.md SR-25: an approved read is how the model
+    // reads the file, so it gets what a read gets in a turn.
+    it('passes an approved read on whole up to the read tools’ cap', () => {
+        const read = { kind: 'read_tool', preview: { summary: 'read_file の結果をモデルに渡します: /a.txt' } };
+        const file = 'line\n'.repeat(2_000);
+        expect(file.length).toBeGreaterThan(APPROVED_RESULT_CHARS);
+        expect(file.trim().length).toBeLessThan(READ_RESULT_CHARS);
+        expect(resultLine(buildOperationFollowUpText(t, read, 'approved', file))).toBe(file.trim());
     });
 });

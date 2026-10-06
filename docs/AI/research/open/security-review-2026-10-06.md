@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 52 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 51 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 25 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 24 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 27 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -240,17 +240,6 @@ search_assets (POST /photos/assets) と search_unified の paged_sql_search (que
 検証: PA-22 の記録 (『両方に写る人物は改名できる』は意図どおり、見えない人物への統合は 404) を読み、自動クラスタで『両方に写る』状態を作れる点・読み取り共有で変更できる点・統合で見えないクラスタごと移る点は記録に無いことを確かめた。find_or_create_face_cluster が利用者を区別しないこと、people_with_visible_assets が見える写真の顔 1 つで真になることも確かめた。
 
 元の候補: PHOTO-4
-
-### SR-25 チャットのモデルを置いた AI ノードが乗っ取られると、チャット中の利用者 (管理者なら全ストレージ) のファイルを、読み取り系ツールの呼び出しで承認なしに吸い出せる
-
-- 攻撃者: AI ノード・AI ワーカー。前提: チャットのモデル行が別ホストの AI ノードにあり、そのノードが乗っ取られていること。被害者がそのモデル行でチャットを送ること。
-- 場所: `apps/backend-rs/src/ai_chat/runtime.rs:315`、`apps/backend-rs/src/ai_chat/runtime.rs:340`、`apps/backend-rs/src/ai_chat/subagent.rs:595`、`apps/backend-rs/src/ai_chat/tools.rs:213`、`apps/backend-rs/src/api/util.rs:190`
-
-run_chat_request はモデルの応答の tool_calls をそのまま dispatch_parent_tool→dispatch_tool に渡し、read_file / grep_files / search_files / list_files / search_rag は確認待ちを作らずに利用者の uid で走り、結果は次の要求の messages として同じチャットのバックエンドへ送られる。チャットのモデル行が別ノード (RAG_NODE_ROLE=ai の Ollama) にあり、そのノードが乗っ取られると、利用者が何を聞いても任意の読み取り系の呼び出しを返して、その利用者が見えるファイル (check_visible は管理者に常に真なので管理者なら全ストレージ) を承認なしに吸い出せる。FS_AI_INTERNAL_API_TOKEN を許可リスト 1 本に絞った分離 (progress-2026-09-15.md の 12) の範囲を、チャットしている利用者の権限の分だけ越える。読み取り系に確認を要さないのは設計どおりで、モデルを置くホストをモデルと同じだけ信頼する前提が文書に書かれていないのが弱さ。なお、そのノードが OCR・CLIP・Whisper などを兼ねていれば、インデックスの時点で全ユーザーのファイルの一部はもともとそのノードに渡っている。
-
-検証: ApprovalPolicy と settle_pending_result が pending_operation の無い結果を素通しすること、読み取り系ツールが ToolResult::ok を返すこと、check_visible の管理者分岐、トークン分離の文書を確かめた。T6 の前提 (別ノードにチャットのモデル行・そのノードの侵害) が重いので medium のまま。
-
-元の候補: CHAT-7
 
 ### SR-27 run_code の標準出力・標準エラーを全部バックエンドのメモリに溜め、作業ディレクトリの bind mount に大きさの上限が無く、同時実行数の上限も無い
 

@@ -42,6 +42,12 @@ export interface AiEndpointEntry {
   temperature?: string;
   /** openai rows: context window in tokens, for hosted APIs that report none. */
   context_length?: number;
+  /**
+   * LLM rows: whether what the chat's read tools return waits for the user's
+   * click before it goes to this row (security-review-2026-10-06.md SR-25).
+   * Absent = the server decides: on for a row on another node.
+   */
+  confirm_reads?: boolean;
 }
 
 /** Rows that carry a model: the chat / caption LLMs. */
@@ -78,6 +84,7 @@ export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] =>
         if (typeof entry.context_length === 'number' && entry.context_length > 0) {
           row.context_length = Math.floor(entry.context_length);
         }
+        if (typeof entry.confirm_reads === 'boolean') row.confirm_reads = entry.confirm_reads;
         return row;
       });
   } catch {

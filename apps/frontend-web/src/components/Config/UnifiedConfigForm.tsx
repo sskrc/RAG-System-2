@@ -119,6 +119,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       ? []
       : [{ value: config.ai_ocr_device, label: config.ai_ocr_device }]),
   ];
+  // Whether a model row's reads wait for a click (security-review-2026-10-06.md
+  // SR-25). "auto" leaves the field out, and the server turns it on for a row
+  // on another node.
+  const confirmReadsOptions: SelectMenuOption[] = [
+    { value: 'auto', label: t('settings.ai.endpointConfirmReadsOptions.auto') },
+    { value: 'on', label: t('settings.ai.endpointConfirmReadsOptions.on') },
+    { value: 'off', label: t('settings.ai.endpointConfirmReadsOptions.off') },
+  ];
   const endpointServiceOptions: SelectMenuOption[] = AI_ENDPOINT_SERVICES.map((service) => {
     const info = ENDPOINT_SERVICE_INFO[service];
     return {
@@ -819,7 +827,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   // temperature belong to openai rows; model fields to LLM rows.
                                   if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
                                   if (service !== 'openai') drop.push('api_key', 'temperature', 'context_length');
-                                  if (!nowLlm) drop.push('model', 'id', 'label', 'caption', 'chat_default');
+                                  if (!nowLlm) drop.push('model', 'id', 'label', 'caption', 'chat_default', 'confirm_reads');
                                   else if (!entry.id) patch.id = randomUUID();
                                   updateRow(patch, drop);
                                 }}
@@ -908,6 +916,23 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     }}
                                   />
                                   {t('settings.ai.endpointChatDefault')}
+                                </label>
+                                <label
+                                  style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}
+                                  title={t('settings.ai.endpointConfirmReadsHint')}
+                                >
+                                  {t('settings.ai.endpointConfirmReads')}
+                                  <SelectMenu
+                                    compact
+                                    value={entry.confirm_reads === undefined ? 'auto' : entry.confirm_reads ? 'on' : 'off'}
+                                    options={confirmReadsOptions}
+                                    ariaLabel={t('settings.ai.endpointConfirmReads')}
+                                    disabled={disableAiChildren}
+                                    onChange={(value) => updateRow(
+                                      value === 'auto' ? {} : { confirm_reads: value === 'on' },
+                                      value === 'auto' ? ['confirm_reads'] : [],
+                                    )}
+                                  />
                                 </label>
                                 {entry.service === 'openai' && (
                                   <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}>

@@ -125,6 +125,12 @@ pub struct AiEndpoint {
     /// guess a share of an unknown window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_length: Option<u64>,
+    /// LLM rows: whether what the chat's read tools return waits for the
+    /// user's click before it goes to this row's model
+    /// (security-review-2026-10-06.md SR-25). Absent = on for a row on
+    /// another node (`RowReach::OtherNode`), off otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_reads: Option<bool>,
 }
 
 /// Services whose rows are LLM model rows.
@@ -162,6 +168,7 @@ impl AiEndpoint {
             chat_default: false,
             temperature: None,
             context_length: None,
+            confirm_reads: None,
         }
     }
 
@@ -291,6 +298,8 @@ pub struct LlmModel {
     pub temperature: Option<f64>,
     /// See [`AiEndpoint::context_length`].
     pub context_length: Option<u64>,
+    /// See [`AiEndpoint::confirm_reads`], with the default applied.
+    pub confirm_reads: bool,
 }
 
 impl LlmModel {
@@ -330,6 +339,9 @@ impl LlmModel {
             chat_default: endpoint.chat_default,
             temperature,
             context_length: endpoint.context_length.filter(|tokens| *tokens > 0),
+            confirm_reads: endpoint
+                .confirm_reads
+                .unwrap_or_else(|| row_reach(&endpoint.url) == RowReach::OtherNode),
         })
     }
 
@@ -343,6 +355,7 @@ impl LlmModel {
         endpoint.caption = self.caption;
         endpoint.chat_default = self.chat_default;
         endpoint.context_length = self.context_length;
+        endpoint.confirm_reads = Some(self.confirm_reads);
         endpoint
     }
 
