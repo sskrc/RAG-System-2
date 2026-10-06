@@ -1277,7 +1277,7 @@ pub(crate) async fn generate_photo_preview_file(
             if matches!(ext.as_str(), "heic" | "heif") {
                 crate::common::thumbnail::decode_heic_primary_png(&read_path, max_edge)
                     .and_then(|png| {
-                        image::load_from_memory(&png)
+                        crate::common::thumbnail::decode_image(&png)
                             .map_err(|error| format!("Decoded HEIC PNG is invalid: {error}"))
                     })
                     .and_then(|image| {
@@ -1290,7 +1290,7 @@ pub(crate) async fn generate_photo_preview_file(
             } else if ext == "jxr" {
                 crate::common::thumbnail::decode_jxr_primary_png(&read_path, max_edge)
                     .and_then(|png| {
-                        image::load_from_memory(&png)
+                        crate::common::thumbnail::decode_image(&png)
                             .map_err(|error| format!("Decoded JXR PNG is invalid: {error}"))
                     })
                     .and_then(|image| {
@@ -1305,7 +1305,7 @@ pub(crate) async fn generate_photo_preview_file(
                 let edge = max_edge.unwrap_or(SVG_UNLIMITED_PREVIEW_EDGE);
                 crate::common::thumbnail::render_svg_png(&read_path, edge)
                     .and_then(|png| {
-                        image::load_from_memory(&png)
+                        crate::common::thumbnail::decode_image(&png)
                             .map_err(|error| format!("Drawn SVG PNG is invalid: {error}"))
                     })
                     .and_then(|image| {
@@ -1467,21 +1467,21 @@ pub(crate) async fn generate_face_thumbnail_data(
             if !output.status.success() || output.stdout.is_empty() {
                 return None;
             }
-            image::load_from_memory(&output.stdout).ok()?
+            crate::common::thumbnail::decode_image(&output.stdout).ok()?
         } else if matches!(ext.as_str(), "heic" | "heif") {
             let png_data =
                 crate::common::thumbnail::decode_heic_primary_png(&read_path, None).ok()?;
-            image::load_from_memory(&png_data).ok()?
+            crate::common::thumbnail::decode_image(&png_data).ok()?
         } else if ext == "jxr" {
             let png_data =
                 crate::common::thumbnail::decode_jxr_primary_png(&read_path, None).ok()?;
-            image::load_from_memory(&png_data).ok()?
+            crate::common::thumbnail::decode_image(&png_data).ok()?
         } else if ext == "svg" {
             // Not ImageMagick, which draws SVG through MVG (PA-154).
             let png_data =
                 crate::common::thumbnail::render_svg_png(&read_path, SVG_UNLIMITED_PREVIEW_EDGE)
                     .ok()?;
-            image::load_from_memory(&png_data).ok()?
+            crate::common::thumbnail::decode_image(&png_data).ok()?
         } else if needs_imagemagick {
             // The input names its coder (PA-154).
             let input = crate::common::imagemagick::input(path, &ext, reads_first_frame(&ext))?;
@@ -1502,10 +1502,10 @@ pub(crate) async fn generate_face_thumbnail_data(
             } else {
                 return None;
             };
-            image::load_from_memory(&png_data).ok()?
+            crate::common::thumbnail::decode_image(&png_data).ok()?
         } else {
-            let image_data = std::fs::read(&read_path).ok()?;
-            let decoded = image::load_from_memory(&image_data).ok()?;
+            let image_data = crate::common::thumbnail::read_for_decode(&read_path)?;
+            let decoded = crate::common::thumbnail::decode_image(&image_data).ok()?;
             let orientation = crate::common::exif_orientation::read_orientation_numeric(&read_path);
             crate::common::exif_orientation::apply_orientation(decoded, orientation)
         };

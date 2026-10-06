@@ -48,6 +48,46 @@ pub fn thumbnail_negative_marker_is_current(marker: &Path) -> bool {
 /// How long one external decoder may run on one file.
 const DECODER_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The largest original a thumbnail or a face crop reads whole into the
+/// backend's memory to decode itself. A `.png` the size of the free memory
+/// was read in full before the image crate's limits could look at it, and
+/// the OOM killer took the backend with it (security-review-2026-10-06.md
+/// SR-31). The files ImageMagick, ffmpeg or the HEIC tool decode are read by
+/// them from disk, not held here.
+pub const MAX_IN_MEMORY_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The bytes of `path`, unless it is larger than
+/// [`MAX_IN_MEMORY_DECODE_BYTES`] (or grows past it while being read).
+pub fn read_for_decode(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size > MAX_IN_MEMORY_DECODE_BYTES {
+        tracing::debug!(path = %path.display(), size, "too large to decode in memory; no thumbnail");
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_IN_MEMORY_DECODE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_IN_MEMORY_DECODE_BYTES).then_some(bytes)
+}
+
+/// The limits an in-memory decode runs under: the ImageMagick policy's 32K
+/// pixels a side, and the image crate's 512 MiB for the pixels.
+fn decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(32 * 1024);
+    limits.max_image_height = Some(32 * 1024);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    limits
+}
+
+/// Decode `bytes` (the format from its content) under [`decode_limits`].
+pub fn decode_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(decode_limits());
+    reader.decode()
+}
+
 /// Run an ImageMagick conversion with a time limit: these run inside a
 /// media-job slot, and a wedged one held it forever (PA-159).
 fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
@@ -347,6 +387,49 @@ pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{heic_primary_cache_marker_path, heic_thumbnailer_args};
+
+    /// security-review-2026-10-06.md SR-31: an original past the limit is not
+    /// read, and the thumbnail and the face crop give up on it without
+    /// touching its bytes (the file here is sparse: its size is all claim).
+    #[tokio::test]
+    async fn an_original_past_the_limit_is_not_read() {
+        use super::{read_for_decode, MAX_IN_MEMORY_DECODE_BYTES};
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-decode-limit").unwrap();
+        let huge = dir.path().join("huge.png");
+        std::fs::File::create(&huge).unwrap().set_len(MAX_IN_MEMORY_DECODE_BYTES + 1).unwrap();
+        assert!(read_for_decode(&huge).is_none());
+        assert!(crate::api::files::generate_thumbnail_data(&huge, "png").await.is_none());
+
+        let small = dir.path().join("small.png");
+        image::RgbImage::new(4, 3).save(&small).unwrap();
+        assert!(read_for_decode(&small).is_some());
+        assert!(crate::api::files::generate_thumbnail_data(&small, "png").await.is_some());
+    }
+
+    /// The in-memory decoder has its own limits: a BMP whose header claims a
+    /// row wider than 32K pixels is refused before any pixel is read (the
+    /// image crate's defaults alone would have allowed it).
+    #[test]
+    fn the_decoder_refuses_a_picture_past_its_limits() {
+        let bmp = |width: i32| -> Vec<u8> {
+            let mut out = b"BM".to_vec();
+            out.extend(0u32.to_le_bytes()); // file size (unused)
+            out.extend(0u32.to_le_bytes());
+            out.extend(54u32.to_le_bytes()); // pixel data offset
+            out.extend(40u32.to_le_bytes()); // BITMAPINFOHEADER
+            out.extend(width.to_le_bytes());
+            out.extend(1i32.to_le_bytes());
+            out.extend(1u16.to_le_bytes());
+            out.extend(24u16.to_le_bytes());
+            out.extend([0u8; 24]);
+            out.extend(vec![0u8; (width as usize * 3).div_ceil(4) * 4]);
+            out
+        };
+        let wide = bmp(33_000);
+        assert!(image::load_from_memory(&wide).is_ok(), "the defaults alone decode it");
+        assert!(matches!(super::decode_image(&wide), Err(image::ImageError::Limits(_))));
+        assert!(super::decode_image(&bmp(16)).is_ok());
+    }
 
     #[test]
     fn heic_thumbnailer_uses_primary_image_and_requested_bound() {

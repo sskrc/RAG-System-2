@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 67 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 66 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 32 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 31 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -321,17 +321,6 @@ run_python は child.wait_with_output() で stdout/stderr を終了かタイム�
 検証: run_python の docker 引数・出力の読み方・作業ディレクトリの場所、rag-backend.service に PrivateTmp が無いこと、run_code が実行の前に確認待ちを作らないこと、セマフォが無いこと (grep) を確かめた。既定は無効 (code_sandbox_enabled の既定 false) で、有効な構成での認証済みユーザーの DoS なので medium のまま。
 
 元の候補: SANDBOX-2
-
-### SR-31 サムネイルと顔の切り抜きが、普通の画像の拡張子のファイルをサイズを見ずに丸ごとバックエンドのメモリへ読む
-
-- 攻撃者: 一般ユーザー・細工ファイル。前提: ファイルを置けること。大きなファイルを置けるだけのクォータ (クォータの有無は担当外で未確認)
-- 場所: `apps/backend-rs/src/api/files.rs:2022`、`apps/backend-rs/src/workers/thumbnail_worker.rs:139`、`apps/backend-rs/src/workers/thumbnail_worker.rs:181`、`apps/backend-rs/src/api/photos/preview.rs:1515`、`apps/backend-rs/src/workers/thumbnail_worker.rs:348`
-
-generate_thumbnail_data の最後の分岐 (jpg/png/gif/webp/bmp など ImageMagick を通らない画像) は `std::fs::read` でブロブ全体をバックエンド (root、Web/WebDAV/FUSE を 1 プロセスで持つ) のメモリへ読み、generate_for_inode も inode.size を見ない。image crate の 512MiB の上限はこの後なので効かない。顔の切り抜き (preview.rs) も同じ形。クォータは無く、チャンクアップロード・SMB・WebDAV で数 GB のファイルを置けるので、空きメモリ程度の大きさの .png を置くと確保は overcommit で通り、読み込みで OOM killer がバックエンドを落としうる。落ちると否定マーカーもカーソルも残らないので、起動 120 秒後の reconcile pass で同じファイルを読み直す。
-
-検証: 並列数は MAX_THUMBNAIL_WORKERS=20 ではなく、読む前に取る media-job のスロット (2〜8) で決まること、RAM+swap を超える 1 回の確保は std::fs::read の try_with_capacity でエラー (None) になり abort しないので、落ちるのは空きメモリ前後の大きさのときであることを確かめた。認証済みの利用者による DoS なので medium のまま。
-
-元の候補: MEDIA-5
 
 ### SR-34 索引ワーカーの監査ログが全部 uid 1000 の行として書かれ、uid 1000 の一般ユーザーに全利用者のファイル名・フルパス・uuid が見える
 

@@ -406,7 +406,7 @@ fn video_poster_frame(path: &str) -> Option<Vec<u8>> {
         if !output.status.success() || output.stdout.is_empty() {
             continue;
         }
-        match image::load_from_memory(&output.stdout) {
+        match crate::common::thumbnail::decode_image(&output.stdout) {
             Ok(frame) if frame_is_blank(&frame) => {
                 blank.get_or_insert(output.stdout);
             }
@@ -488,13 +488,13 @@ fn decode_thumbnail_image(
     raw_data: &[u8],
     needs_imagemagick: bool,
 ) -> Option<(image::DynamicImage, bool)> {
-    if let Ok(image) = image::load_from_memory(raw_data) {
+    if let Ok(image) = crate::common::thumbnail::decode_image(raw_data) {
         return Some((image, false));
     }
 
     if looks_like_heif_family_container(raw_data) {
         let png = crate::common::thumbnail::decode_heic_primary_png(read_path, Some(512)).ok()?;
-        let image = image::load_from_memory(&png).ok()?;
+        let image = crate::common::thumbnail::decode_image(&png).ok()?;
         return Some((image, false));
     }
 
@@ -513,7 +513,7 @@ fn decode_thumbnail_image(
         "png:-".to_string(),
     ];
     let output = run_thumbnail_imagemagick(&args)?;
-    let image = image::load_from_memory(&output.stdout).ok()?;
+    let image = crate::common::thumbnail::decode_image(&output.stdout).ok()?;
     Some((image, true))
 }
 
@@ -2150,8 +2150,8 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             // 3D formats do not have a generic decoder here; provide a deterministic placeholder.
             return make_3d_placeholder();
         } else {
-            // Read image normally
-            std::fs::read(&read_path_buf).ok()?
+            // Read image normally, if it is small enough to hold (SR-31)
+            crate::common::thumbnail::read_for_decode(&read_path_buf)?
         };
 
         let (mut img, baked_orientation) =

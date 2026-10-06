@@ -888,9 +888,11 @@ async fn load_image_bytes_for_analysis(
             .await
             .ok_or_else(|| format!("failed to generate thumbnail for {}", file_uuid))
     } else {
-        let bytes = tokio::fs::read(&read_path)
+        // Read whole only when small enough to hold (SR-31).
+        let bytes = tokio::task::spawn_blocking(move || crate::common::thumbnail::read_for_decode(&read_path))
             .await
-            .map_err(|error| format!("failed to read photo file {}: {}", file_uuid, error))?;
+            .map_err(|error| format!("photo read task failed: {error}"))?
+            .ok_or_else(|| format!("photo file {file_uuid} is unreadable or too large to analyze"))?;
         downscale_for_analysis(bytes).await
     }
 }
@@ -916,7 +918,7 @@ async fn downscale_for_analysis(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
         return Ok(bytes);
     }
     tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let decoded = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
+        let decoded = crate::common::thumbnail::decode_image(&bytes).map_err(|error| error.to_string())?;
         let orientation = crate::common::exif_orientation::read_orientation_from_bytes(&bytes)
             .unwrap_or(1);
         let upright = crate::common::exif_orientation::apply_orientation(decoded, orientation);
