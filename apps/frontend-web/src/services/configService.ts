@@ -1,4 +1,5 @@
-import { api, apiClient, errorStatus } from '../lib/api';
+import { api, apiClient, apiPost, errorStatus } from '../lib/api';
+import type { ApiRequestConfig } from '../lib/api';
 import {
   defaultUnifiedConfig,
   defaultShellConfig,
@@ -25,19 +26,41 @@ export interface UploadFaviconResponse {
   updated_at_ms: number;
 }
 
+/**
+ * The one-time setup token (SR-7). The backend writes it to a root-only file
+ * when the setup server starts and refuses every change without it; the
+ * wizard asks for it and hands it here.
+ */
+let setupToken = '';
+
+export const setSetupToken = (token: string): void => {
+  setupToken = token.trim();
+};
+
+const setupTokenConfig = (): ApiRequestConfig => ({
+  headers: { 'X-Setup-Token': setupToken },
+  // A wrong token is the form's error, not a session that ended.
+  skipAuthRedirect: true,
+});
+
 export const uploadFavicon = async (file: File, mode: 'bootstrap' | 'runtime'): Promise<UploadFaviconResponse> => {
   const formData = new FormData();
   formData.append('file', file);
 
-  const endpoint = mode === 'bootstrap' ? api.setup('favicon') : api.fs('config/favicon');
-  const { data } = await apiClient.post(endpoint, formData);
+  if (mode === 'bootstrap') {
+    const { data } = await apiPost<UploadFaviconResponse>(api.setup('favicon'), formData, setupTokenConfig());
+    return data;
+  }
+  const { data } = await apiClient.post(api.fs('config/favicon'), formData);
   return data;
 };
 
 export const startGoogleDriveOAuth = async (
   payload: GoogleDriveOAuthStartRequest
 ): Promise<GoogleDriveOAuthStartResponse> => {
-  const { data } = await apiClient.post(api.googleDriveOAuthStart(), payload);
+  // The same route serves the wizard (token) and the admin's settings (session).
+  const config = setupToken ? setupTokenConfig() : undefined;
+  const { data } = await apiPost<GoogleDriveOAuthStartResponse>(api.googleDriveOAuthStart(), payload, config);
   return data;
 };
 
@@ -58,10 +81,12 @@ export const getSetupDefaults = async (lang: string): Promise<UnifiedConfig> => 
   }
 };
 
-export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiDown: boolean }> => {
+export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiDown: boolean; tokenFile?: string }> => {
   try {
-    await apiClient.get(api.setup('status'));
-    return { setupRequired: true, apiDown: false };
+    const { data } = await apiClient.get(api.setup('status'));
+    // Where the setup token was written, for the wizard to name (SR-7).
+    const tokenFile = typeof data?.setup_token_file === 'string' ? data.setup_token_file : undefined;
+    return { setupRequired: true, apiDown: false, tokenFile };
   } catch (error: unknown) {
     // 404 means "already set up". No answer at all, or a 5xx from the proxy
     // in front of a stopped backend, is the API being down (the same split
@@ -84,12 +109,16 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
     db_connection: b.backend_type === 'object' ? b.db_connection || 'metadata.db' : b.db_connection,
   }));
 
-  await apiClient.post(api.setup(), {
-    ...config,
-    // The form keeps what is typed, spaces included (PA-291); trim here, once.
-    external_services: externalServicesForSave(config.external_services),
-    backends: JSON.stringify(processedBackends),
-  });
+  await apiPost(
+    api.setup(),
+    {
+      ...config,
+      // The form keeps what is typed, spaces included (PA-291); trim here, once.
+      external_services: externalServicesForSave(config.external_services),
+      backends: JSON.stringify(processedBackends),
+    },
+    setupTokenConfig()
+  );
 };
 
 export const getRuntimeConfig = async (lang: string): Promise<UnifiedConfig> => {

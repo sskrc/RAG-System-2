@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 78 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 77 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 2 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
-| medium | 39 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 38 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 37 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -117,17 +117,6 @@ dispatch_tool の yt_dlp_info と yt_dlp_search は pending_operation を作ら�
 元の候補: MEDIA-1
 
 ## medium
-
-### SR-7 初回セットアップの /api/setup が無認証のまま Caddy で公開され、先に送った人が認証の有無・バックエンドのパスを決められる
-
-- 攻撃者: 未認証。前提: バックエンドがセットアップモードで起動していて、Caddy が公開サイトを出していること。async-setup.sh は通常すべての値を env に書くのでセットアップモードは稀だが、gdrive バックエンドを足した直後 (refresh token をウィザードで取る想定) や OIDC の値が欠けた場合に起きる。運用者がウィザードを完了するまでの競争。
-- 場所: `apps/backend-rs/src/bootstrap/setup.rs:135`、`apps/backend-rs/src/bootstrap/setup.rs:193`、`apps/backend-rs/src/main.rs:213`、`apps/backend-rs/src/main.rs:240`、`apps/backend-rs/src/main.rs:346`、`apps/backend-rs/src/main.rs:509`、`async-setup.sh:3407`
-
-設定が不完全 (auth 有効で OIDC の値が空、gdrive の refresh token 無しなど) で起動すると、start_setup_server が FS_API_PORT で待ち、Caddy の "/api/setup backend -" がそれを公開サイトから無条件に中継する。handle_setup は認証・ワンタイムトークン・送信元の検査無しに最初の POST を oneshot で渡し、main.rs が auth_enabled・OIDC の issuer・backends (fs の任意パス) をそのまま設定にして保存・起動する。先に送った未認証の者が認証無効 (全要求が管理者) や root で動くバックエンドでのホストの / の公開を選べる。
-
-検証: setup.rs のルーター全体に認証層が無いこと、Caddy の caddy_proxy_handle が /api/setup に forward_auth も送信元の制限も付けないこと、main.rs の setup_required の条件と payload の適用 (mount_point の絶対パスと / の重複以外に検査が無い) を確かめた。async-setup.sh は通常すべての値を env に書くので (FS_BACKENDS の既定・OIDC の値)、成立は不完全な構成のときの競争に限られ、medium のまま。
-
-元の候補: AUTH-1
 
 ### SR-8 OIDC / WebDAV のログインが IdP のユーザー名をそのままホストのアカウント名として引き、root (uid 0) やシステムアカウントにも対応付ける
 

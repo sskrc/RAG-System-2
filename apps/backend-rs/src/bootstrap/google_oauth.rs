@@ -60,13 +60,14 @@ struct GoogleTokenResponse {
 
 static PENDING_GOOGLE_OAUTH: OnceLock<Mutex<HashMap<String, PendingGoogleOAuth>>> = OnceLock::new();
 
-pub fn setup_router<S>() -> Router<S>
+/// The setup wizard's start, before any user exists. The setup server puts
+/// it behind the setup token (SR-7); the callback is Google's redirect and
+/// is served by [`callback_router`].
+pub fn setup_start_router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    Router::new()
-        .route("/api/google-drive/oauth/start", post(start_oauth))
-        .route("/api/google-drive/oauth/callback", get(oauth_callback))
+    Router::new().route("/api/google-drive/oauth/start", post(start_oauth))
 }
 
 pub fn runtime_start_router() -> Router<Arc<crate::api::ApiState>> {

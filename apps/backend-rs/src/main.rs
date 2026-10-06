@@ -153,10 +153,10 @@ fn main() {
             std::process::exit(1);
         }
     }
-    let branding_dir = config_db_path
+    let config_dir = config_db_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join("branding");
+        .to_path_buf();
     let config_store = Arc::new(
         ConfigStore::new(config_db_path.clone()).expect("Failed to initialize system config store"),
     );
@@ -217,7 +217,7 @@ fn main() {
 
         // Start the temporary web server
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let ui_config = rt.block_on(async { fs::bootstrap::setup::start_setup_server(branding_dir).await });
+        let ui_config = rt.block_on(async { fs::bootstrap::setup::start_setup_server(config_dir).await });
 
         if let Some(payload) = ui_config {
             tracing::info!("setup finished; applying the configuration and booting");

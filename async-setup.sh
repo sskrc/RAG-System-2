@@ -3446,6 +3446,14 @@ caddy_proxy_handle() {
       pre="        uri replace /api/fs /api/v1/internal
 "
       ;;
+    /api/setup)
+      # 初回セットアップは、サーバーの上 (か SSH のトンネル) から開いたときだけ。
+      # LXD の proxy は PROXY protocol で本当の送信元を渡すので、外からは
+      # 127.0.0.1 に見えない。ワンタイムトークン (setup.rs) と二重にかける (SR-7)。
+      pre="        @setup_remote not remote_ip 127.0.0.1/32 ::1/128
+        respond @setup_remote \"setup is only reachable from the server itself\" 403
+"
+      ;;
     /api/v1/public)
       # 未認証の入口なので本文は小さく (PA-13)。共有へのアップロードだけは
       # ファイルの中身なので外す (バックエンドがルートごとに上限を持つ)。

@@ -2697,6 +2697,8 @@
             "faviconUploading": "ファビコンをアップロード中...",
             "faviconSaved": "ファビコンを更新しました。",
             "faviconError": "ファビコンの更新に失敗しました。",
+            "setupToken": "セットアップトークン",
+            "setupTokenHint": "サーバーの {{file}} に書かれた値です。root だけが読めます (例: sudo cat {{file}})。",
             "mountPoint": "VirtualFS マウントポイント",
             "dbConn": "メタデータDB名 (または接続文字列)",
             "backendName": "バックエンド名 (表示名)",
@@ -2727,7 +2729,8 @@
         },
         "loading": "セットアップを読み込み中...",
         "errors": {
-            "saveConfiguration": "設定の保存に失敗しました"
+            "saveConfiguration": "設定の保存に失敗しました",
+            "setupTokenRequired": "セットアップトークンを入力してください"
         },
         "languageOptions": {
             "ja": "日本語 (JP)",

@@ -20,6 +20,67 @@ struct SetupState {
     payload_tx: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<SetupPayload>>>>,
     shutdown_tx: tokio::sync::mpsc::Sender<()>,
     branding_assets: Arc<crate::api::branding::BrandingAssets>,
+    /// What the wizard has to send in [`SETUP_TOKEN_HEADER`] to change
+    /// anything (SR-7).
+    setup_token: String,
+    /// Where it was written, for the wizard to name.
+    setup_token_file: PathBuf,
+}
+
+/// The header carrying the one-time setup token. Whoever sent the first
+/// POST used to decide the whole configuration — auth off, any host path as
+/// a backend — while the setup server was up (SR-7). Caddy also refuses
+/// /api/setup from anywhere but the server itself; the token is what still
+/// holds when that is not in front.
+pub const SETUP_TOKEN_HEADER: &str = "x-setup-token";
+
+/// A fresh token, written to `path` readable by its owner only (the backend
+/// runs as root). An old file is replaced, never followed.
+fn write_setup_token(path: &std::path::Path) -> std::io::Result<String> {
+    use rand::RngCore;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    writeln!(file, "{token}")?;
+    Ok(token)
+}
+
+/// The routes that change something take the setup token; reading the
+/// defaults and the status do not.
+async fn require_setup_token(
+    State(state): State<Arc<SetupState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let presented = request
+        .headers()
+        .get(SETUP_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("");
+    if !crate::common::util::constant_time_eq(presented.as_bytes(), state.setup_token.as_bytes()) {
+        return (
+            StatusCode::FORBIDDEN,
+            format!(
+                "Setup token required: the value in {} on the server",
+                state.setup_token_file.display()
+            ),
+        )
+            .into_response();
+    }
+    next.run(request).await
 }
 
 fn default_true() -> bool {
@@ -120,27 +181,75 @@ pub struct SetupPayload {
     pub backends: String,
 }
 
-pub async fn start_setup_server(branding_dir: PathBuf) -> Option<SetupPayload> {
+/// Serve the first-time setup wizard until it is submitted. `config_dir`
+/// holds the branding assets and, while this runs, the setup token.
+pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::mpsc::channel(1);
     let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
-    let branding_assets = Arc::new(crate::api::branding::BrandingAssets::new(branding_dir));
+    let branding_assets = Arc::new(crate::api::branding::BrandingAssets::new(config_dir.join("branding")));
+    let setup_token_file = config_dir.join("setup-token");
+    let setup_token = match write_setup_token(&setup_token_file) {
+        Ok(token) => token,
+        Err(error) => {
+            tracing::error!(file = %setup_token_file.display(), %error, "could not write the setup token");
+            return None;
+        }
+    };
+    tracing::info!(
+        file = %setup_token_file.display(),
+        "the setup wizard asks for the token in this file (root only)"
+    );
 
     let state = Arc::new(SetupState {
         payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
         shutdown_tx,
         branding_assets,
+        setup_token,
+        setup_token_file: setup_token_file.clone(),
+    });
+    let app = setup_router(state);
+
+    let port: u16 = std::env::var("FS_API_PORT")
+        .unwrap_or_else(|_| "3000".to_string())
+        .parse()
+        .unwrap_or(3000);
+    let bind_host = std::env::var("FS_API_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let addr: SocketAddr = format!("{}:{}", bind_host, port)
+        .parse()
+        .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port)));
+
+    tracing::info!(url = %format!("http://{addr}"), "starting the first-time setup wizard");
+
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_rx.recv().await;
+        tracing::info!("setup complete; shutting down the setup server to start the main system");
     });
 
-    let app = Router::new()
-        .route("/api/setup", post(handle_setup))
-        .route("/api/setup/favicon", post(handle_favicon_upload))
-        .route(
-            "/api/setup/status",
-            get(|| async { Json(serde_json::json!({"status": "setup_required"})) }),
-        )
+    let _ = server.await;
+    let _ = std::fs::remove_file(&setup_token_file);
+
+    payload_rx.await.ok()
+}
+
+fn setup_router(state: Arc<SetupState>) -> Router {
+    let token_gate = axum::middleware::from_fn_with_state(state.clone(), require_setup_token);
+    // Status names the token file so the wizard can say where to look.
+    let status = |State(state): State<Arc<SetupState>>| async move {
+        Json(serde_json::json!({
+            "status": "setup_required",
+            "setup_token_file": state.setup_token_file,
+        }))
+    };
+    Router::new()
+        .route("/api/setup", post(handle_setup).layer(token_gate.clone()))
+        .route("/api/setup/favicon", post(handle_favicon_upload).layer(token_gate.clone()))
+        .route("/api/setup/status", get(status))
         .route("/api/setup/defaults", get(get_setup_defaults))
         .merge(public_branding_router().with_state(state.clone()))
-        .merge(crate::bootstrap::google_oauth::setup_router())
+        .merge(crate::bootstrap::google_oauth::setup_start_router().route_layer(token_gate))
+        .merge(crate::bootstrap::google_oauth::callback_router())
         .route(
             "/api/fs/config",
             get(|| async {
@@ -165,29 +274,7 @@ pub async fn start_setup_server(branding_dir: PathBuf) -> Option<SetupPayload> {
                 Json(serde_json::json!({"error": "setup_in_progress"})),
             )
         })
-        .with_state(state);
-
-    let port: u16 = std::env::var("FS_API_PORT")
-        .unwrap_or_else(|_| "3000".to_string())
-        .parse()
-        .unwrap_or(3000);
-    let bind_host = std::env::var("FS_API_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let addr: SocketAddr = format!("{}:{}", bind_host, port)
-        .parse()
-        .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port)));
-
-    tracing::info!(url = %format!("http://{addr}"), "starting the first-time setup wizard");
-
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        shutdown_rx.recv().await;
-        tracing::info!("setup complete; shutting down the setup server to start the main system");
-    });
-
-    let _ = server.await;
-
-    payload_rx.await.ok()
+        .with_state(state)
 }
 
 async fn handle_setup(
@@ -485,4 +572,91 @@ async fn get_setup_defaults() -> impl IntoResponse {
         oidc_redirect_url: cfg.oidc_redirect_url.unwrap_or_default(),
         backends,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    fn state_in(dir: &std::path::Path) -> (Arc<SetupState>, tokio::sync::oneshot::Receiver<SetupPayload>) {
+        let (shutdown_tx, _shutdown_rx) = tokio::sync::mpsc::channel(1);
+        let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
+        let setup_token_file = dir.join("setup-token");
+        let setup_token = write_setup_token(&setup_token_file).unwrap();
+        let state = Arc::new(SetupState {
+            payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
+            shutdown_tx,
+            branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
+            setup_token,
+            setup_token_file,
+        });
+        (state, payload_rx)
+    }
+
+    /// Every field the payload requires, with the auth switched off: what
+    /// the first unauthenticated POST could decide before SR-7.
+    fn payload_json() -> String {
+        serde_json::json!({
+            "mount_point": "/mnt/rag", "auth_enabled": false, "allow_sharing": true,
+            "allow_publishing": true, "photo_explorer_enabled": true, "code_sandbox_enabled": false,
+            "api_port": 3000, "ai_processing_enabled": false, "image_ai_processing_enabled": false,
+            "yomitoku_ocr_enabled": false, "ai_chat_provider": "ollama", "ai_caption_provider": "ollama",
+            "ai_embedding_provider": "local", "ai_embedding_model": "m", "ai_embedding_device": "cpu",
+            "ai_ocr_device": "cpu", "ai_index_require_idle": false, "ai_index_idle_grace_seconds": 0,
+            "ai_index_max_image_pixels": 1, "ollama_chat_model": "", "ollama_vision_model": "",
+            "default_language": "ja", "instance_name": "", "oidc_issuer_url": "", "oidc_client_id": "",
+            "oidc_client_secret": "", "oidc_redirect_url": "", "backends": "[{\"name\":\"root\",\"path\":\"/\"}]"
+        })
+        .to_string()
+    }
+
+    async fn post(state: &Arc<SetupState>, uri: &str, token: Option<&str>, body: String) -> StatusCode {
+        let mut request = axum::http::Request::post(uri).header("content-type", "application/json");
+        if let Some(token) = token {
+            request = request.header(SETUP_TOKEN_HEADER, token);
+        }
+        setup_router(state.clone())
+            .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    /// SR-7: the token sits in a root-only file; without it neither the
+    /// configuration, the favicon nor Google Drive's start is accepted.
+    #[tokio::test]
+    async fn setup_changes_need_the_one_time_token() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rag-setup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (state, mut payload_rx) = state_in(&dir);
+        let file = std::fs::metadata(&state.setup_token_file).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+        let written = std::fs::read_to_string(&state.setup_token_file).unwrap();
+        assert_eq!(written.trim(), state.setup_token);
+        assert_eq!(state.setup_token.len(), 64);
+
+        for uri in ["/api/setup", "/api/setup/favicon", "/api/google-drive/oauth/start"] {
+            assert_eq!(post(&state, uri, None, payload_json()).await, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(post(&state, uri, Some("guess"), payload_json()).await, StatusCode::FORBIDDEN, "{uri}");
+        }
+        assert!(payload_rx.try_recv().is_err(), "nothing was handed to main");
+
+        // Reading stays open: the wizard needs it before the token is typed.
+        let status = setup_router(state.clone())
+            .oneshot(axum::http::Request::get("/api/setup/status").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+
+        let token = state.setup_token.clone();
+        assert_eq!(post(&state, "/api/setup", Some(&token), payload_json()).await, StatusCode::OK);
+        assert_eq!(payload_rx.try_recv().unwrap().mount_point, "/mnt/rag");
+
+        // A second start replaces the token (and the file) instead of reusing it.
+        let (again, _rx) = state_in(&dir);
+        assert_ne!(again.setup_token, token);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

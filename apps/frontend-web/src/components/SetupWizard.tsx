@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import BackendOffline from './BackendOffline';
 import UnifiedConfigForm from './Config/UnifiedConfigForm';
 import type { UnifiedConfig } from '../types/config';
-import { checkSetupStatus, getSetupDefaults, submitSetup, validateUnifiedConfig } from '../services/configService';
+import { checkSetupStatus, getSetupDefaults, setSetupToken, submitSetup, validateUnifiedConfig } from '../services/configService';
 import { errorMessage } from '../lib/api';
 
 const SetupWizard: React.FC = () => {
@@ -15,6 +15,9 @@ const SetupWizard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [apiDown, setApiDown] = useState(false);
+  // The one-time token the backend wrote to a root-only file (SR-7).
+  const [token, setToken] = useState('');
+  const [tokenFile, setTokenFile] = useState<string | undefined>(undefined);
 
   const initialize = async () => {
     setLoading(true);
@@ -25,6 +28,7 @@ const SetupWizard: React.FC = () => {
         return;
       }
       setApiDown(status.apiDown);
+      setTokenFile(status.tokenFile);
       const defaults = await getSetupDefaults(i18n.language || 'ja');
       setConfig(defaults);
     } finally {
@@ -54,6 +58,10 @@ const SetupWizard: React.FC = () => {
     e.preventDefault();
     if (!config) return;
 
+    if (!token.trim()) {
+      setError(t('setup.errors.setupTokenRequired'));
+      return;
+    }
     const validationError = validateUnifiedConfig(config, 'bootstrap');
     if (validationError) {
       setError(validationError);
@@ -105,6 +113,23 @@ const SetupWizard: React.FC = () => {
           <div style={{ textAlign: 'center', marginBottom: 'var(--space-9)' }}>
             <h1 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)' }}>{t('setup.title')}</h1>
             <p style={{ color: 'var(--text-muted)' }}>{t('setup.subtitle')}</p>
+          </div>
+
+          <div style={{ marginBottom: 'var(--space-8)' }}>
+            <label className="ui-field-label" htmlFor="setup-token">{t('setup.fields.setupToken')}</label>
+            <input
+              id="setup-token"
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                setSetupToken(e.target.value);
+              }}
+              className="glass-input"
+              required
+            />
+            <div className="ui-field-hint">{t('setup.fields.setupTokenHint', { file: tokenFile ?? 'setup-token' })}</div>
           </div>
 
           <UnifiedConfigForm

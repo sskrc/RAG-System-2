@@ -2697,6 +2697,8 @@
             "faviconUploading": "Uploading favicon...",
             "faviconSaved": "Favicon updated.",
             "faviconError": "Failed to update favicon.",
+            "setupToken": "Setup token",
+            "setupTokenHint": "The value in {{file}} on the server, readable by root only (e.g. sudo cat {{file}}).",
             "mountPoint": "VirtualFS Mount Point",
             "dbConn": "Metadata DB Name (or Connection String)",
             "backendName": "Backend Name (Display Name)",
@@ -2727,7 +2729,8 @@
         },
         "loading": "Loading setup...",
         "errors": {
-            "saveConfiguration": "Failed to save configuration"
+            "saveConfiguration": "Failed to save configuration",
+            "setupTokenRequired": "Enter the setup token"
         },
         "languageOptions": {
             "ja": "Japanese (JP)",
