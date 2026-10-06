@@ -434,9 +434,11 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(editor_collab::websocket_events)
                 .layer(axum::middleware::from_fn(util::require_same_origin)),
         )
+        // The save reads its own body, up to a bound from the collaborative
+        // size cap, after the file and the caller's Write (SR-90).
         .route(
             "/api/v1/internal/files/:uuid/editor/save",
-            post(editor_collab::save_document).layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
+            post(editor_collab::save_document),
         )
         .route(
             "/api/v1/internal/files/:uuid/relative",

@@ -1295,17 +1295,28 @@ pub async fn websocket_events(
         .into_response()
 }
 
+/// The largest body `save_document` reads: the saving client's whole Yjs
+/// state as base64 in JSON (or the plain text when there is no session), for
+/// a file of at most `collab_max_bytes`. Four times that leaves room for the
+/// base64 and the edits a session accumulates; never below the socket's own
+/// message cap.
+fn collab_save_body_limit() -> u64 {
+    collab_max_bytes()
+        .saturating_mul(4)
+        .max(EDITOR_WS_MAX_MESSAGE_BYTES as u64)
+}
+
 pub async fn save_document(
     headers: HeaderMap,
     Path(file_uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
-    Json(payload): Json<CollabSaveRequest>,
+    request: axum::extract::Request,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    if payload.client_id.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
-    }
 
+    // The file and the caller's Write before the body: a `Json` argument read
+    // it first, up to the route's 1 GiB, whoever sent it
+    // (security-review-2026-10-06.md SR-90).
     let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
         Ok(Some(inode)) => inode,
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
@@ -1317,6 +1328,31 @@ pub async fn save_document(
             return (StatusCode::FORBIDDEN, "Write access denied").into_response()
         }
         Some(status) => return (status, "File not found").into_response(),
+    }
+
+    let limit = collab_save_body_limit();
+    let declared = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+    }
+    let body = match axum::body::to_bytes(request.into_body(), limit as usize).await {
+        Ok(body) => body,
+        Err(_) => {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
+        }
+    };
+    let payload = match serde_json::from_slice::<CollabSaveRequest>(&body) {
+        Ok(payload) => payload,
+        Err(err) => {
+            return (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {err}")).into_response()
+        }
+    };
+    drop(body);
+    if payload.client_id.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
     }
 
     // The saver's own edits first: its socket may be down, or its last
@@ -1836,5 +1872,77 @@ mod tests {
             assert_eq!(inner.current_text(), "hello brave world");
             assert!(!inner.is_dirty());
         }
+    }
+
+    /// security-review-2026-10-06.md SR-90: the save answers a missing,
+    /// unseen or unwritable file and a body declared past its cap before it
+    /// reads the body. One that passes is read, parsed and written.
+    #[tokio::test]
+    async fn a_save_is_refused_before_its_body_is_read() {
+        use crate::common::inode::{Acl, Permission};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"old").unwrap();
+        let import = |name: &str, acl: Acl| {
+            state
+                .metadata
+                .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
+                .unwrap()
+        };
+        let private = import("private.txt", Acl::default());
+        let readable = import(
+            "readable.txt",
+            Acl {
+                entries: [("1002".to_string(), vec![Permission::Read])].into(),
+                ..Acl::default()
+            },
+        );
+        let save = |uid: u32, uuid: String, length: Option<u64>, bytes: &'static [u8]| {
+            let state = state.clone();
+            async move {
+                let read = Arc::new(AtomicBool::new(false));
+                let watched = read.clone();
+                let body = axum::body::Body::from_stream(futures::stream::once(async move {
+                    watched.store(true, Ordering::SeqCst);
+                    Ok::<_, std::io::Error>(axum::body::Bytes::from_static(bytes))
+                }));
+                let mut headers = HeaderMap::new();
+                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+                if let Some(length) = length {
+                    headers.insert("content-length", length.to_string().parse().unwrap());
+                }
+                let request = axum::http::Request::post("/").body(body).unwrap();
+                let status = save_document(headers, Path(uuid), State(state), request)
+                    .await
+                    .into_response()
+                    .status();
+                (status, read.load(Ordering::SeqCst))
+            }
+        };
+        let uuid = |inode: &Arc<crate::common::inode::Inode>| inode.file_uuid.clone().unwrap();
+        let body = br#"{"client_id":"c1","content":"saved"}"#;
+
+        assert_eq!(save(1002, "no-such-uuid".into(), None, body).await, (StatusCode::NOT_FOUND, false));
+        assert_eq!(save(1002, uuid(&private), None, body).await, (StatusCode::NOT_FOUND, false));
+        assert_eq!(save(1002, uuid(&readable), None, body).await, (StatusCode::FORBIDDEN, false));
+        assert_eq!(
+            save(1001, uuid(&private), Some(collab_save_body_limit() + 1), body).await,
+            (StatusCode::PAYLOAD_TOO_LARGE, false)
+        );
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"old");
+
+        // The owner, with no session: the content is written. A broken body
+        // and a missing client_id are refused after the read.
+        assert_eq!(save(1001, uuid(&private), None, b"{not json").await, (StatusCode::BAD_REQUEST, true));
+        assert_eq!(
+            save(1001, uuid(&private), None, br#"{"client_id":" ","content":"x"}"#).await,
+            (StatusCode::BAD_REQUEST, true)
+        );
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"old");
+        assert_eq!(save(1001, uuid(&private), None, body).await, (StatusCode::OK, true));
+        assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"saved");
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

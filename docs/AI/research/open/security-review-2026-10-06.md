@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 23 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 22 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 11 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
 | low | 12 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
@@ -214,17 +214,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag-backend.service の全行、各変換器の Command 生成、backend-rs 全体の uid/gid 切り替えとサンドボックスの手段の有無、7z/exiftool の呼び出し元を確かめた。
 
 元の候補: INFRA-10
-
-### SR-90 共同編集の保存 (POST files/:uuid/editor/save) が、権限を確かめる前に本文を最大 1 GiB までメモリに読む
-
-- 攻撃者: 一般ユーザー。前提: 認証済みであること
-- 場所: `apps/backend-rs/src/api/mod.rs:438`、`apps/backend-rs/src/api/editor_collab.rs:1298`
-
-save_document は `Json(payload): Json<CollabSaveRequest>` で受けるので、ハンドラの本体の権限の判定 (write_denial) より前に、ルートの上限 (BODY_LIMIT_FILE = 1 GiB) まで本文がメモリに集まり、JSON として解析される。SR-88 (PUT files/:uuid) と同じ形で、届くのは認証済みの利用者だけ。
-
-検証: 段 7 の修正 (SR-88) の担当が見つけ、オーケストレータが save_document の引数とルートを読んで確かめた。
-
-元の候補: (段 7 の修正の作業中に見つけた)
 
 ## low
 
