@@ -1254,6 +1254,8 @@ build_and_push_payload_archive() {
   # The config files and their generated secrets stay on the host too: the
   # container gets the values through /root/rag-dev.env, and an unpacked copy
   # kept the host user's uid, i.e. a user inside the container (PA-179).
+  # The entries are recorded as root's; unpack_repo also refuses the owners
+  # (--no-same-owner), so an older archive cannot bring them back (SR-82).
   local config_name="${CONFIG_FILE##*/}"
   tar -C "$SCRIPT_DIR" \
     --exclude='rag-*.toml' \
@@ -1279,6 +1281,7 @@ build_and_push_payload_archive() {
     --exclude='setup-run*.log' \
     --exclude='setup-*.log' \
     --exclude='参考資料' \
+    --owner=0 --group=0 --numeric-owner \
     -czf "$archive" .
 
   log "Pushing repository archive to LXD"
@@ -2033,21 +2036,35 @@ unpack_repo() {
     die "/opt/rag-system is a mount point (the dev source mount?); not replacing it"
   fi
   local archive=/root/rag-system.tar.gz staging=/opt/rag-system.unpack previous=/opt/rag-system.previous
+  # The tree holds what root builds and runs (the backend's sources, the AI
+  # worker, the support services' compose file), so it belongs to root. GNU tar
+  # run by root restores the archive's owners by default, and the archive
+  # carries the host user's uid, which inside the container is a user of its
+  # own (ubuntu, uid 1000) that could then rewrite the tree
+  # (security-review-2026-10-06.md SR-82). The modes go through umask 022 as
+  # well, so nothing in the tree is writable by group or others.
+  local -a untar=(tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$staging")
+  local saved_umask
+  saved_umask="$(umask)"
+  umask 022
   rm -rf "$staging" "$previous"
   mkdir -p "$staging"
   # native-stack (about 9 GB) is unpacked again only when its manifest
   # changed; otherwise the current copy moves into the new tree, so the swap
   # does not need the disk twice.
   if [[ -d /opt/rag-system/native-stack ]] &&
-    tar -xzf "$archive" -C "$staging" ./native-stack.manifest.json 2>/dev/null &&
+    "${untar[@]}" ./native-stack.manifest.json 2>/dev/null &&
     cmp -s "$staging/native-stack.manifest.json" /opt/rag-system/native-stack.manifest.json; then
     log "Unpacking application into $staging (native-stack unchanged, kept)"
-    tar -xzf "$archive" -C "$staging" --exclude=./native-stack
+    "${untar[@]}" --exclude=./native-stack
     mv /opt/rag-system/native-stack "$staging/native-stack"
+    # A copy unpacked before SR-82 still has the host user's uid.
+    find "$staging/native-stack" \( ! -uid 0 -o ! -gid 0 \) -exec chown -h 0:0 {} +
   else
     log "Unpacking application into $staging"
-    tar -xzf "$archive" -C "$staging"
+    "${untar[@]}"
   fi
+  umask "$saved_umask"
   if [[ -e /opt/rag-system ]]; then
     mv /opt/rag-system "$previous"
   fi

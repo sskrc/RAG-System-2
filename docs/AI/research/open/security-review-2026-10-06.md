@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 51 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 50 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 24 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 27 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 26 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -639,17 +639,6 @@ install_ollama は ollama.com/install.sh を、install_rust は sh.rustup.rs を
 検証: 各取得箇所を読んだ。候補の「TLS の外の経路 (鍵サーバー)」は当たらない (鍵サーバーも https で取る) が、指紋を照合しない点は事実。native-stack・web-assets・realesrgan・Caddy の鍵は sha256 か指紋で照合している。
 
 元の候補: INFRA-6
-
-### SR-82 コンテナの /opt/rag-system (root がビルド・実行するコードと docker-compose.yml の置き場) が、root が tar を展開する既定の --same-owner でホストの uid 1000 のまま作られ、コンテナの uid 1000 (ubuntu) が書ける
-
-- 攻撃者: サーバーのローカル利用者。前提: コンテナ内で uid 1000 として動くコードが要る (既定では無い)。
-- 場所: `async-setup.sh:1257`、`async-setup.sh:2041`、`async-setup.sh:2045`、`async-setup.sh:2092`、`async-setup.sh:2144`
-
-build_and_push_payload_archive の tar に --owner=0/--numeric-owner が無く、unpack_repo はコンテナの root で tar -xzf (GNU tar は root のとき既定で持ち主を復元) するだけで --no-same-owner も展開後の chown も無いので、/opt/rag-system 以下 (アーカイブの「.」の項目で /opt/rag-system 自体も) はホストの運用者の uid (1000 など) の持ち物になる。その uid のコンテナ内のプロセスは、rag-ai が実行する apps/ai-worker/main.py、次のセットアップで root がビルドするソース、deploy/support-services (中の 0600 の compose を消して差し替えられる) を書き換えて root へ上がれる。既定ではその uid で動くプロセスは無いので多層防御の穴。
-
-検証: tar の全呼び出しと chown の全箇所 (rag-ai の HOME とデータの 3 ディレクトリだけ) を見た。コンテナに uid 1000 の利用者がいるかはイメージ次第で静的には確かめられないが、持ち主の uid はそれに関係なく残る。
-
-元の候補: INFRA-8
 
 ### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
 
