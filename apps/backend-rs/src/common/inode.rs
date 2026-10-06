@@ -300,6 +300,15 @@ impl Inode {
         users
     }
 
+    /// [`Self::direct_visible_principals`] as a sorted list, for an event
+    /// that outlives the inode: a deletion's subscribers can no longer ask
+    /// the inode who may hear of it (security-review-2026-10-06.md SR-62).
+    pub fn readers_for_event(&self) -> Vec<String> {
+        let mut readers = self.direct_visible_principals().into_iter().collect::<Vec<_>>();
+        readers.sort();
+        readers
+    }
+
     pub fn can_read(&self, uid: u32, _admin_gid: u32) -> bool {
         // Simple admin check based on UID 0 or a hypothetical admin GID if passed, but use check_acl
         let mut admins = std::collections::HashSet::new();

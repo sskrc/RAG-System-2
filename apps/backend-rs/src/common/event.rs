@@ -17,6 +17,12 @@ pub enum FsEvent {
         /// rag_delete) must receive it in the event itself.
         #[serde(default)]
         file_uuid: Option<String>,
+        /// Who could see the file: its owner and the principals its ACL gave
+        /// Read (`Inode::direct_visible_principals`). For the same reason as
+        /// the uuid: the photo stream tells only them of the deletion
+        /// (security-review-2026-10-06.md SR-62). Never sent to a client.
+        #[serde(default, skip_serializing)]
+        readers: Vec<String>,
     },
     FileModified {
         ino: u64,
@@ -90,6 +96,11 @@ pub enum PhotoEvent {
         file_uuid: String,
         virtual_path: String,
         media_type: String,
+        /// Who could see the photo, from its file's `FileDeleted` (empty when
+        /// not known: then only admins hear of it). The asset and the inode
+        /// are gone, so nothing else can say (SR-62). Never sent to a client.
+        #[serde(default, skip_serializing)]
+        readers: Vec<String>,
     },
     PeopleChanged {
         asset_id: Option<i64>,

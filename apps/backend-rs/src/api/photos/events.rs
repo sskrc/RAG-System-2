@@ -77,11 +77,36 @@ pub(crate) fn redact_photo_event_for_client(event: PhotoEvent) -> PhotoEvent {
             file_uuid: String::new(),
             virtual_path: String::new(),
             media_type,
+            readers: Vec::new(),
         },
         PhotoEvent::AssetsMoved { count, .. } => PhotoEvent::AssetsMoved {
             old_path: String::new(),
             new_path: String::new(),
             count,
+        },
+        // The gallery reloads the people or the groups on these and reads
+        // no id from them; the photo's id stays home (SR-62).
+        PhotoEvent::PeopleChanged {
+            person_ids,
+            cluster_ids,
+            reason,
+            ..
+        } => PhotoEvent::PeopleChanged {
+            asset_id: None,
+            person_ids,
+            cluster_ids,
+            reason,
+        },
+        PhotoEvent::SimilarityChanged {
+            group_id,
+            status,
+            reason,
+            ..
+        } => PhotoEvent::SimilarityChanged {
+            asset_id: None,
+            group_id,
+            status,
+            reason,
         },
         other => other,
     }
@@ -95,6 +120,8 @@ pub(crate) fn emit_photo_asset_changed(state: &crate::api::ApiState, asset: &Pho
     emit_photo_event(state, photo_asset_changed_event(asset, reason));
 }
 
+/// For an asset whose file is already gone (the rescan's leftovers): no one
+/// can say who saw it, so only admins hear of it (SR-62).
 pub(crate) fn emit_photo_asset_deleted(state: &crate::api::ApiState, asset: &PhotoAsset) {
     emit_photo_event(
         state,
@@ -104,6 +131,7 @@ pub(crate) fn emit_photo_asset_deleted(state: &crate::api::ApiState, asset: &Pho
             file_uuid: asset.file_uuid.clone(),
             virtual_path: asset.virtual_path.clone(),
             media_type: asset.media_type.clone(),
+            readers: Vec::new(),
         },
     );
 }
@@ -186,11 +214,28 @@ pub(crate) fn photo_event_relevant(
             media_type,
             ..
         } => photo_asset_event_matches(state, uid, query, *asset_id, virtual_path, media_type),
+        // Only to whoever could see the photo: that it was there, and when it
+        // went, was news to anyone else, and a prefix of their choosing
+        // turned it into a test of someone's folder names (SR-62).
         PhotoEvent::AssetDeleted {
             virtual_path,
             media_type,
+            readers,
             ..
-        } => photo_basic_event_matches(query, virtual_path, media_type),
+        } => {
+            photo_basic_event_matches(query, virtual_path, media_type)
+                && deleted_photo_was_seen_by(state, uid, readers)
+        }
+        // The same news, one event later, for a photo that is gone; one
+        // that is still there, only to who sees it.
+        PhotoEvent::PeopleChanged {
+            asset_id: Some(asset_id),
+            ..
+        }
+        | PhotoEvent::SimilarityChanged {
+            asset_id: Some(asset_id),
+            ..
+        } if !photo_still_seen_by(state, uid, *asset_id) => false,
         PhotoEvent::PeopleChanged {
             person_ids,
             cluster_ids,
@@ -215,6 +260,22 @@ pub(crate) fn photo_event_relevant(
         PhotoEvent::SimilarityChanged { .. } => {
             !query.tab.as_deref().is_some_and(|tab| tab != "similar")
         }
+    }
+}
+
+/// Whether `uid` could see a photo that is gone, from the readers its file's
+/// deletion named: an admin always; anyone else when named, or when `*` was
+/// (every app user). Nothing named: admins only.
+fn deleted_photo_was_seen_by(state: &crate::api::ApiState, uid: u32, readers: &[String]) -> bool {
+    state.is_admin_uid(uid) || readers.iter().any(|reader| reader == "*" || *reader == uid.to_string())
+}
+
+/// Whether the photo behind an event is there and `uid` sees it; one that is
+/// gone, only an admin (the deletion itself told whoever saw it).
+fn photo_still_seen_by(state: &crate::api::ApiState, uid: u32, asset_id: i64) -> bool {
+    match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset_visible_in_photo_index(state, &asset, uid),
+        _ => state.is_admin_uid(uid),
     }
 }
 
@@ -362,6 +423,55 @@ mod scope_tests {
         assert!(photo_event_relevant(&state, 1000, &scoped, &moved("/home/alice/trips/a", "/home/alice/trips/b")));
     }
 
+    /// security-review-2026-10-06.md SR-62: a photo's deletion reaches only
+    /// who could see it, as its file's deletion named them, and the events
+    /// that follow it carry no photo id and reach no one else either.
+    #[test]
+    fn a_deletion_reaches_only_who_could_see_the_photo() {
+        let state = crate::api::test_support::test_state();
+        let everywhere = query("/", None);
+        let deleted = |readers: &[&str]| PhotoEvent::AssetDeleted {
+            asset_id: 5,
+            ino: 5,
+            file_uuid: "uuid-5".into(),
+            virtual_path: "/home/bob/hospital/x.jpg".into(),
+            media_type: "image".into(),
+            readers: readers.iter().map(|reader| reader.to_string()).collect(),
+        };
+        let heard = |uid: u32, event: &PhotoEvent| photo_event_relevant(&state, uid, &everywhere, event);
+        assert!(heard(20_001, &deleted(&["20001"])), "the owner");
+        assert!(!heard(20_002, &deleted(&["20001"])), "someone else, with a prefix of /");
+        assert!(!heard(20_002, &deleted(&[])), "nobody named");
+        assert!(heard(20_002, &deleted(&["20001", "*"])), "shared with every user");
+
+        // The people and groups that follow: the photo is gone, so no one
+        // but an admin; one still there, only who sees it.
+        let people = |asset_id: Option<i64>| PhotoEvent::PeopleChanged {
+            asset_id,
+            person_ids: Vec::new(),
+            cluster_ids: Vec::new(),
+            reason: "asset_deleted".into(),
+        };
+        assert!(!heard(20_002, &people(Some(5))));
+        assert!(heard(20_002, &people(None)), "a change to no photo in particular");
+        crate::api::test_support::seed_photo_asset(&state, 6, "kept.jpg", "image", None);
+        let mut kept = (*state.metadata.get_inode(6).unwrap().unwrap()).clone();
+        kept.owner_uid = 20_001;
+        state.metadata.save_inode(Arc::new(kept)).unwrap();
+        let similar = PhotoEvent::SimilarityChanged {
+            asset_id: Some(6),
+            group_id: None,
+            status: None,
+            reason: "x".into(),
+        };
+        assert!(heard(20_001, &similar));
+        assert!(!heard(20_002, &similar));
+        let sent = serde_json::to_value(redact_photo_event_for_client(similar)).unwrap();
+        assert!(sent["asset_id"].is_null(), "{sent}");
+        let sent = serde_json::to_value(redact_photo_event_for_client(people(Some(5)))).unwrap();
+        assert!(sent["asset_id"].is_null(), "{sent}");
+    }
+
     #[test]
     fn events_leave_without_paths_or_uuids() {
         for event in [
@@ -371,6 +481,7 @@ mod scope_tests {
                 file_uuid: "uuid-secret".into(),
                 virtual_path: "/home/bob/hospital/x.jpg".into(),
                 media_type: "image".into(),
+                readers: vec!["20002".into()],
             },
             PhotoEvent::AssetsMoved {
                 old_path: "/home/bob/hospital".into(),
@@ -380,6 +491,7 @@ mod scope_tests {
         ] {
             let json = serde_json::to_string(&redact_photo_event_for_client(event)).unwrap();
             assert!(!json.contains("/home/bob") && !json.contains("uuid-secret"), "{json}");
+            assert!(!json.contains("readers") && !json.contains("20002"), "{json}");
         }
     }
 }

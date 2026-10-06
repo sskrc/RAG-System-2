@@ -868,6 +868,7 @@ impl VirtualFS {
             parent_ino: parent,
             name: name_str,
             file_uuid,
+            readers: inode.readers_for_event(),
         });
 
         reply.ok();
@@ -1042,6 +1043,7 @@ impl VirtualFS {
                         } else {
                             None
                         },
+                        readers: existing_inode.readers_for_event(),
                     });
                 }
             }

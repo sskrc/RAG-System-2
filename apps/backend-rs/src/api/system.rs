@@ -46,6 +46,7 @@ fn fs_event_for_viewer(
                 parent_ino: *parent_ino,
                 name: String::new(),
                 file_uuid: None,
+                readers: Vec::new(),
             }
         }),
         FsEvent::DirectoryDeleted { ino, parent_ino, .. } => visible(*parent_ino).then(|| {
@@ -1148,6 +1149,7 @@ mod visibility_leak_tests {
             parent_ino: 2,
             name: "bob-salary.xlsx".into(),
             file_uuid: Some("u-9".into()),
+            readers: vec!["2000".into()],
         };
         let seen = serde_json::to_string(&fs_event_for_viewer(&state, 1000, &deleted).unwrap()).unwrap();
         assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");

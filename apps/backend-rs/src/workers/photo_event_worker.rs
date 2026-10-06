@@ -47,6 +47,30 @@ enum PhotoWorkKind {
     Delete,
 }
 
+/// Who could see each file whose deletion is waiting to be processed, as its
+/// `FileDeleted` said. By the time the debounce runs out the inode is gone,
+/// and with it the owner and ACL that decide who may hear that the photo
+/// went (security-review-2026-10-06.md SR-62). Taken when the inode is
+/// processed, whichever way.
+#[derive(Default)]
+struct DeletedReaders(Mutex<HashMap<u64, Vec<String>>>);
+
+impl DeletedReaders {
+    fn note(&self, ino: u64, readers: Vec<String>) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(ino, readers);
+    }
+
+    /// Empty when nothing was noted (a deletion the catch-up pass found):
+    /// then only admins hear of it.
+    fn take(&self, ino: u64) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&ino)
+            .unwrap_or_default()
+    }
+}
+
 pub async fn start_photo_event_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
@@ -59,6 +83,7 @@ pub async fn start_photo_event_worker(
 ) {
     tracing::info!("photo event worker started, listening for FsEvents");
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
+    let deleted_readers = Arc::new(DeletedReaders::default());
 
     // What the bus dropped goes through the same queue as the events, so the
     // debounce folds a file found by both into one run.
@@ -98,6 +123,7 @@ pub async fn start_photo_event_worker(
         })
     };
 
+    let dispatcher_readers = deleted_readers.clone();
     let dispatcher = tokio::spawn(async move {
         while let Some(event) = PHOTO_CATCH_UP.recv(&mut event_rx).await {
             match event {
@@ -129,12 +155,18 @@ pub async fn start_photo_event_worker(
                         break;
                     }
                 }
-                FsEvent::FileDeleted { ino, file_uuid, .. } => {
+                FsEvent::FileDeleted {
+                    ino,
+                    file_uuid,
+                    readers,
+                    ..
+                } => {
                     // No uuid: another hard link keeps the inode and its
                     // content, so the asset stays and only follows its
                     // remaining name. Deleting it took its albums and manual
                     // face work with it (PA-26).
                     let item = if file_uuid.is_some() {
+                        dispatcher_readers.note(ino, readers);
                         PhotoWorkItem::Delete(ino)
                     } else {
                         PhotoWorkItem::Upsert(ino)
@@ -163,6 +195,7 @@ pub async fn start_photo_event_worker(
         task_queue,
         event_tx,
         queue_rx,
+        deleted_readers,
     )
     .await;
 
@@ -212,6 +245,7 @@ async fn process_photo_queue(
     task_queue: Arc<TaskQueue>,
     event_tx: broadcast::Sender<FsEvent>,
     mut queue_rx: mpsc::Receiver<PhotoWorkItem>,
+    deleted_readers: Arc<DeletedReaders>,
 ) {
     let ready = Arc::new(ReadyInodes::default());
     let (ready_tx, mut ready_rx) = mpsc::unbounded_channel::<u64>();
@@ -235,6 +269,7 @@ async fn process_photo_queue(
                     &event_tx,
                     ino,
                     kind,
+                    deleted_readers.take(ino),
                 )
                 .await;
             }
@@ -412,6 +447,7 @@ async fn run_photo_work_item(
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
     kind: PhotoWorkKind,
+    readers: Vec<String>,
 ) {
     // A delete whose inode still has a name (a hard link survived, or the
     // name came back before the debounce ran out) keeps the asset and follows
@@ -451,7 +487,7 @@ async fn run_photo_work_item(
                     storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
                 }
                 for asset in deleted_assets {
-                    emit_photo_event(event_tx, photo_asset_deleted_event(&asset));
+                    emit_photo_event(event_tx, photo_asset_deleted_event(&asset, readers.clone()));
                     emit_photo_event(
                         event_tx,
                         PhotoEvent::PeopleChanged {
@@ -665,13 +701,14 @@ fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
     }
 }
 
-fn photo_asset_deleted_event(asset: &PhotoAsset) -> PhotoEvent {
+fn photo_asset_deleted_event(asset: &PhotoAsset, readers: Vec<String>) -> PhotoEvent {
     PhotoEvent::AssetDeleted {
         asset_id: asset.id,
         ino: asset.ino,
         file_uuid: asset.file_uuid.clone(),
         virtual_path: asset.virtual_path.clone(),
         media_type: asset.media_type.clone(),
+        readers,
     }
 }
 
@@ -696,6 +733,7 @@ mod tests {
             &state.event_tx,
             ino,
             kind,
+            Vec::new(),
         )
         .await;
     }
@@ -759,6 +797,46 @@ mod tests {
         assert_eq!(ready.take(7), Some(PhotoWorkKind::Delete));
         assert_eq!(ready.take(7), None);
         assert!(ready.offer(7, PhotoWorkKind::Upsert), "after processing it can wait again");
+    }
+
+    /// SR-62: the readers a file's deletion named go on the photo's
+    /// `AssetDeleted`, which the stream uses to choose who hears of it; the
+    /// worker keeps them only until the inode is processed.
+    #[tokio::test]
+    async fn a_photos_deletion_names_who_could_see_it() {
+        let readers = DeletedReaders::default();
+        readers.note(10, vec!["20001".to_string()]);
+        assert_eq!(readers.take(10), vec!["20001".to_string()]);
+        assert!(readers.take(10).is_empty(), "taken once");
+
+        let (state, metadata) = test_state_for_workers();
+        seed_photo_asset(&state, 10, "a.jpg", "image", None);
+        state.metadata.unlink_child(1, "a.jpg").unwrap();
+        state.metadata.remove_inode(10).unwrap();
+        let mut events = state.event_tx.subscribe();
+        run_photo_work_item(
+            &metadata,
+            &state.storage,
+            &state.media_metadata_store,
+            &state.config_store,
+            &state.photo_store,
+            &state.task_queue,
+            &state.event_tx,
+            10,
+            PhotoWorkKind::Delete,
+            vec!["20001".to_string()],
+        )
+        .await;
+        let mut named = None;
+        while let Ok(event) = events.try_recv() {
+            if let FsEvent::PhotoUpdate {
+                event: PhotoEvent::AssetDeleted { asset_id, readers, .. },
+            } = event
+            {
+                named = Some((asset_id, readers));
+            }
+        }
+        assert_eq!(named, Some((10, vec!["20001".to_string()])));
     }
 
     /// PA-26: a delete while another hard link keeps the inode leaves the

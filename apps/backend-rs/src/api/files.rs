@@ -3598,6 +3598,7 @@ pub fn delete_name<'a>(
                     parent_ino: parent,
                     name,
                     file_uuid: if last_name { inode.file_uuid.clone() } else { None },
+                    readers: inode.readers_for_event(),
                 });
         }
         Ok(())

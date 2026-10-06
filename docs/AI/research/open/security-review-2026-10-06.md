@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 19 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 18 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 9 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
+| low | 8 | 人物の一覧の見せすぎ、アルバムの共有が書き込み権を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -238,17 +238,6 @@ ensure_under_share_root はアルバム用の『一覧に含まれるか』の�
 検証: share_children がアルバムでなければ readdir を返すこと、ensure_under_share_root の分岐に album 判定が無いこと、公開共有の経路にパスワード試行以外のレート制限が無いことを確かめた。
 
 元の候補: SHARE-6
-
-### SR-62 写真の SSE が AssetDeleted を可視性を見ずに全員へ流し、dir_prefix の一致で他人のフォルダに写真があったか (いつ消えたか) を判定できる
-
-- 攻撃者: 一般ユーザー。前提: 他の利用者が写真を消す時に攻撃者が SSE を開いている
-- 場所: `apps/backend-rs/src/api/photos/events.rs:189`、`apps/backend-rs/src/api/photos/events.rs:194`、`apps/backend-rs/src/api/photos/events.rs:215`、`apps/backend-rs/src/api/photos/events.rs:276`、`apps/backend-rs/src/workers/photo_event_worker.rs:669`、`apps/backend-rs/src/api/photos/assets.rs:403`
-
-photo_event_relevant の AssetDeleted 分岐は photo_basic_event_matches (media_type とクライアントが渡す dir_prefix の一致だけ) で通し、AssetChanged と違って asset_visible_in_photo_index を見ない。redact_photo_event_for_client はパスと uuid を消すが、届いたこと自体で『指定したフォルダの下に写真があり今消えた』ことと asset_id/ino/media_type が一般ユーザーに分かり、dir_prefix を変えれば他人のフォルダ名の推測を確かめられる (dir_prefix 無しなら全員の削除が届く)。PeopleChanged (person_ids/cluster_ids) と SimilarityChanged も可視性を見ずに全員へ流れる。
-
-検証: PhotoEventsQuery の scope_root が serde(skip) でクライアントから設定できないこと、AssetDeleted を出す箇所 (photo_event_worker と再スキャン) が可視性の情報を載せないこと、SSE のハンドラに uid 以外の絞り込みが無いことを確かめた。
-
-元の候補: PHOTO-3
 
 ### SR-63 人物と顔クラスタの一覧が、見える人物でも全利用者分の写真数・顔の数・隠れたクラスタの id と key・代表写真の id をそのまま返し、自分の写真を上げれば他人が付けた名前と枚数を引ける
 
