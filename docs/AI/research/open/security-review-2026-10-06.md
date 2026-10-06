@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 65 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 64 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4) |
-| medium | 30 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 29 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -159,17 +159,6 @@ GET /api/fs/logs (/api/v1/internal/logs) の LogQuery.limit は usize で上限�
 検証: audit_uid_filter が管理者かどうかを絞り込みにしか使わないこと、stream_logs は 200 件固定だが get_logs には上限が無いこと、Database::reader のプールの大きさと、全部取れなければ待つ作りを確かめた。認証済みユーザーによる DoS なので medium のまま。
 
 元の候補: FILEAPI-3, OUT-3
-
-### SR-14 Collabora のクライアント (/browser, cool.html) がアプリと同じオリジンで動き、上流の CSP も外している
-
-- 攻撃者: 細工ファイル。前提: Collabora を使う構成。Collabora クライアント側の XSS 欠陥が必要
-- 場所: `apps/backend-rs/src/api/system.rs:425`、`apps/backend-rs/src/api/system.rs:579`、`async-setup.sh:3413`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/DocumentPreview.tsx:160`
-
-Collabora の Web クライアント (/browser/*、cool.html) はアプリと同じオリジンで配信され、cool.html の上流 CSP は should_skip_response_header で落として frame-ancestors 'self' だけに置き換えている。フロントの iframe も sandbox なし (no-sandbox の理由付き) で、セッションは rag_session Cookie なので、細工文書で Collabora クライアントの XSS を踏めば、そのスクリプトが閲覧者の Cookie 付きでアプリの API を同一オリジンで呼べる。単独では悪用できず Collabora 側の欠陥が前提の多層防御の穴。
-
-検証: system.rs の CSP 置き換え、Caddy の /browser・/hosting・/cool の転送 (Cookie は上流へ送らないがブラウザからの同一オリジン fetch には付く)、DocumentPreview の iframe (sandbox なし、collaboraUrl=window.location.origin)、docs/AI と remaining.md にオリジン共有を受け入れた判断の記録が無いことを確かめた。Collabora クライアントは過去に XSS の CVE があり、筋はもっともらしいので medium のまま。
-
-元の候補: SHARE-4
 
 ### SR-15 WebDAV MOVE が移動元の親のスティッキービットを見ず、共有フォルダ (1777 相当) で他人のファイルを移動・改名でき、移動後に削除までできる
 

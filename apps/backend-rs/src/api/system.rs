@@ -371,13 +371,7 @@ pub async fn proxy_collabora_cool_html(
     };
 
     let status = response.status();
-    let mut out_headers = HeaderMap::new();
-    for (name, value) in response.headers() {
-        if should_skip_response_header(name) {
-            continue;
-        }
-        out_headers.append(name.clone(), value.clone());
-    }
+    let mut out_headers = cool_html_response_headers(response.headers());
 
     let mut bytes = match response.bytes().await {
         Ok(bytes) => bytes,
@@ -411,17 +405,59 @@ pub async fn proxy_collabora_cool_html(
         );
     }
 
-    // The iframe embedding cool.html is always same-origin (everything is
-    // funneled through the single app entry point), so a self-only framing
-    // policy is correct for every deployment. The upstream CSP is dropped in
-    // should_skip_response_header because it references Collabora's internal
-    // view of its host names.
-    out_headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("frame-ancestors 'self';"),
-    );
-
     (status, out_headers, bytes).into_response()
+}
+
+/// The headers cool.html goes out with: Collabora's, less the ones the relay
+/// re-makes, and its CSP with the framing rule rewritten ([`cool_html_csp`]).
+fn cool_html_response_headers(upstream: &HeaderMap) -> HeaderMap {
+    let mut out = HeaderMap::new();
+    for (name, value) in upstream {
+        if should_skip_response_header(name) {
+            continue;
+        }
+        out.append(name.clone(), value.clone());
+    }
+    let policies: Vec<&str> = upstream
+        .get_all(header::CONTENT_SECURITY_POLICY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    for policy in cool_html_csp(&policies) {
+        let value = HeaderValue::from_str(&policy)
+            .unwrap_or_else(|_| HeaderValue::from_static("frame-ancestors 'self'"));
+        out.append(header::CONTENT_SECURITY_POLICY, value);
+    }
+    out
+}
+
+/// cool.html's CSP: each of Collabora's policies with `frame-ancestors` set
+/// to `'self'`. Collabora names the hosts that may frame it as it sees them,
+/// while the page is always framed by the app on its own origin (everything
+/// goes through the single entry point). The rest stays: dropping the whole
+/// policy left the client, which runs on the app's origin with its cookies,
+/// free to load and send anywhere (security-review-2026-10-06.md SR-14).
+/// Without an upstream policy, the framing rule alone.
+fn cool_html_csp(upstream: &[&str]) -> Vec<String> {
+    const FRAMING: &str = "frame-ancestors 'self'";
+    if upstream.is_empty() {
+        return vec![FRAMING.to_string()];
+    }
+    upstream
+        .iter()
+        .map(|policy| {
+            let mut directives: Vec<String> = policy
+                .split(';')
+                .map(|directive| directive.split_ascii_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|directive| {
+                    let name = directive.split(' ').next().unwrap_or("");
+                    !name.is_empty() && !name.eq_ignore_ascii_case("frame-ancestors")
+                })
+                .collect();
+            directives.push(FRAMING.to_string());
+            directives.join("; ")
+        })
+        .collect()
 }
 
 fn collabora_upstream_candidates() -> Vec<String> {
@@ -607,6 +643,7 @@ fn should_skip_response_header(name: &header::HeaderName) -> bool {
         || name == header::CONTENT_ENCODING
         || name == header::TRANSFER_ENCODING
         || name == header::ETAG
+        // Re-made by cool_html_csp, framing rule rewritten.
         || name == header::CONTENT_SECURITY_POLICY
         || name == header::X_FRAME_OPTIONS
 }
@@ -935,6 +972,40 @@ mod tests {
         let query = "WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc";
         let (rebuilt, _) = build_upstream_query(Some(query), None);
         assert!(rebuilt.contains("WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc"));
+    }
+
+    /// SR-14: Collabora's CSP is kept, with only its framing rule turned to
+    /// 'self'; a response without one gets the framing rule alone.
+    #[test]
+    fn cool_html_keeps_collaboras_csp_but_frames_only_in_the_app() {
+        // As coolwsd sends it (dev, 2026-10-06), spacing and trailing `;` too.
+        let upstream = "media-src  'self' blob: https://dev.example:8080; object-src  'self'; style-src  'self'; \
+            script-src  'self' 'unsafe-eval'; frame-ancestors  dev.example:*; img-src  'self' data: dev.example:*; \
+            connect-src  'self' wss://dev.example:8080 https://dev.example:8080; font-src  'self'; default-src  'none'; ";
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(upstream).unwrap());
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("10992"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        let out = cool_html_response_headers(&headers);
+        let policies: Vec<&str> =
+            out.get_all(header::CONTENT_SECURITY_POLICY).iter().map(|value| value.to_str().unwrap()).collect();
+        assert_eq!(policies.len(), 1);
+        let policy = policies[0];
+        for kept in ["default-src 'none'", "script-src 'self' 'unsafe-eval'", "object-src 'self'", "connect-src 'self' wss://dev.example:8080"] {
+            assert!(policy.contains(kept), "{kept} in {policy}");
+        }
+        assert_eq!(policy.matches("frame-ancestors").count(), 1, "{policy}");
+        assert!(policy.ends_with("frame-ancestors 'self'"), "{policy}");
+        assert!(out.get(header::X_FRAME_OPTIONS).is_none());
+        assert!(out.get(header::CONTENT_LENGTH).is_none());
+        assert_eq!(out[header::CACHE_CONTROL], "no-store");
+
+        assert_eq!(cool_html_csp(&[]), vec!["frame-ancestors 'self'".to_string()]);
+        assert_eq!(
+            cool_html_csp(&["default-src 'none'; Frame-Ancestors https://x"]),
+            vec!["default-src 'none'; frame-ancestors 'self'".to_string()]
+        );
     }
 
     /// SR-11: the page's origin is used only when it names the host the
