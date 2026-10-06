@@ -484,7 +484,12 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
     ]
 }
 
-pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
+/// `chat_model_id`: the row the conversation runs on, which decides the rows
+/// `task` may delegate to (`delegable_rows`).
+pub(super) async fn build_tool_definitions(
+    state: &Arc<ApiState>,
+    chat_model_id: Option<&str>,
+) -> Vec<ToolDef> {
     let mut tools = base_tool_definitions(state);
     if searxng_mcp_enabled() {
         tools.push(searxng_tool_definition());
@@ -522,8 +527,10 @@ pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef
     // The turn's own bookkeeping tools (chat-agent-upgrade-2026-09-20.md).
     tools.push(todo_tool_definition());
     let models = chat_models(state);
-    if subagents_available(&models) {
-        tools.push(task_tool_definition(&models));
+    let parent = selected_chat_model(state, chat_model_id);
+    let rows = delegable_rows(&models, parent.as_ref());
+    if subagents_available(&rows) {
+        tools.push(task_tool_definition(&rows));
     }
     tools
 }

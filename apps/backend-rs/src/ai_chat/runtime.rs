@@ -36,7 +36,7 @@ pub(super) async fn run_chat_request(
     )
     .await;
     let effective_prompt = request_message_content(&request, &attachment_context);
-    let tool_defs = build_tool_definitions(&state).await;
+    let tool_defs = build_tool_definitions(&state, request.model_id.as_deref()).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();

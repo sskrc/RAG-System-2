@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 53 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 52 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,7 +20,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 25 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 27 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -371,17 +371,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag-backend.service の全行、各変換器の Command 生成、backend-rs 全体の uid/gid 切り替えとサンドボックスの手段の有無、7z/exiftool の呼び出し元を確かめた。
 
 元の候補: INFRA-10
-
-### SR-45 チャットの task (サブエージェント) が、利用者が選んだローカルの行ではなく、既定で『別グループの行』= ホスト型 API の行へ委任し、子が読んだファイルの中身を外部プロバイダへ送る
-
-- 攻撃者: プロンプトインジェクション・一般ユーザー。前提: エンドポイント表に LLM 行が 2 本以上あり、そのうち 1 本がホスト型 API (別グループ)。
-- 場所: `apps/backend-rs/src/ai_chat/subagent.rs:53`、`apps/backend-rs/src/ai_chat/subagent.rs:57`、`apps/backend-rs/src/ai_chat/subagent.rs:144`、`apps/backend-rs/src/ai_chat/subagent.rs:166`、`apps/backend-rs/src/common/openai_compat.rs:63`
-
-subagents_available は LLM 行が 2 本以上かだけを見て task を公開し、pick_subagent_row は model_id が無いと『親の id でも親のグループでもない行』を先に選ぶので、ローカルの Ollama 行 (gpu1) とホスト型 API の行 (別グループ) が並ぶ構成では、利用者がローカルの行を選んでいても子はホスト型 API で回り、read_file・grep・search_rag の結果 (利用者のファイルの中身) がその API へ送られる。委任先の選択は確認待ちにならず、モデルの判断やプロンプトインジェクションで model_id にクラウドの行を名指しさせることもできる (行の id と label はツールの説明に並ぶ)。ツールの説明に『別 GPU / 別 API』とあり、別の API への委任は意図された設計だが、利用者の行の選択を覆すことと外部送信の扱いはどこにも書かれていない。インデックスの caption は looks_remote で外部 API への送信を警告しているのに、委任の選択では使っていない。
-
-検証: subagent.rs の公開条件・行の選び方・model_id の名指し、設計文書 chat-agent-upgrade-2026-09-20.md の段 6、looks_remote の使われ方を確かめた。送り先は管理者が登録したプロバイダで攻撃者が直接読めるわけではないので high にはしない。
-
-元の候補: OUT-4
 
 ### SR-46 Google Drive のキャッシュの既定の置き場所が共有の /tmp の予測できる名前 (/tmp/rag-system-gdrive-<名前>) で、ローカルの利用者が先に作っておけば Drive の全ファイルを読め、中身の差し替えもできる
 

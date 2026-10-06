@@ -345,6 +345,77 @@ impl LlmModel {
         endpoint.context_length = self.context_length;
         endpoint
     }
+
+    /// Where the row's server is (`row_reach`).
+    pub fn reach(&self) -> RowReach {
+        row_reach(&self.url)
+    }
+
+    /// Whether `other` is served from the same scheme, host and port.
+    pub fn same_origin(&self, other: &LlmModel) -> bool {
+        match (url::Url::parse(self.url.trim()), url::Url::parse(other.url.trim())) {
+            (Ok(mine), Ok(theirs)) => mine.origin() == theirs.origin(),
+            _ => false,
+        }
+    }
+}
+
+/// Where a model row's server is, as far as its URL tells
+/// (security-review-2026-10-06.md SR-25, SR-45). What a row is given (the
+/// user's files, when the chat reads them) goes there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowReach {
+    /// A loopback host: this machine.
+    ThisMachine,
+    /// A private address, or a name on the local network: another node of
+    /// this deployment (an AI node behind its gateway, a GPU box).
+    OtherNode,
+    /// A public address, or a dotted name outside the private suffixes: a
+    /// hosted API.
+    HostedApi,
+}
+
+/// Name endings that stay on a private network (mDNS, home and Tailscale
+/// names, the reserved `.internal`).
+const PRIVATE_NAME_SUFFIXES: &[&str] = &[".local", ".lan", ".internal", ".home.arpa", ".localdomain", ".ts.net"];
+
+/// `RowReach` from a row's URL. A guess from the URL alone (no lookup): a
+/// dotted name it cannot place counts as a hosted API, the side that sends
+/// less, and an admin who runs a node under a public name sees that node
+/// treated as one.
+pub fn row_reach(url: &str) -> RowReach {
+    use std::net::IpAddr;
+    let ip_reach = |ip: IpAddr| {
+        let loopback = match ip {
+            IpAddr::V4(v4) => v4.is_loopback(),
+            IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        };
+        if loopback {
+            RowReach::ThisMachine
+        } else if crate::common::egress_proxy::is_public_address(ip) {
+            RowReach::HostedApi
+        } else {
+            RowReach::OtherNode
+        }
+    };
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
+        return RowReach::HostedApi;
+    };
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => ip_reach(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => ip_reach(IpAddr::V6(ip)),
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            if name == "localhost" || name.ends_with(".localhost") {
+                RowReach::ThisMachine
+            } else if !name.contains('.') || PRIVATE_NAME_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
+                RowReach::OtherNode
+            } else {
+                RowReach::HostedApi
+            }
+        }
+        None => RowReach::HostedApi,
+    }
 }
 
 /// Every LLM row with a model, in table order.
@@ -1287,5 +1358,31 @@ mod env_layering_tests {
         assert_eq!(merged.allow_publishing, Some(true), "a default fills a gap");
         assert_eq!(merged.allow_sharing, Some(true), "the operator's value wins");
         assert_eq!(Config::overridden_keys(&stored, &explicit), ["allow_sharing"]);
+    }
+}
+
+#[cfg(test)]
+mod row_reach_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-25 / SR-45: where a row sends what
+    /// the chat gives it.
+    #[test]
+    fn a_rows_url_says_where_it_is() {
+        for (url, reach) in [
+            ("http://127.0.0.1:11434", RowReach::ThisMachine),
+            ("http://localhost:8080/v1", RowReach::ThisMachine),
+            ("http://[::1]:11434", RowReach::ThisMachine),
+            ("http://100.119.12.1:11434", RowReach::OtherNode),
+            ("http://192.168.5.4:28090/ollama", RowReach::OtherNode),
+            ("http://gpu-box:11434", RowReach::OtherNode),
+            ("http://gpu.tail1234.ts.net:28090/ollama", RowReach::OtherNode),
+            ("http://ai.lan:11434", RowReach::OtherNode),
+            ("https://api.openai.com/v1", RowReach::HostedApi),
+            ("https://8.8.8.8/v1", RowReach::HostedApi),
+            ("not a url", RowReach::HostedApi),
+        ] {
+            assert_eq!(row_reach(url), reach, "{url}");
+        }
     }
 }

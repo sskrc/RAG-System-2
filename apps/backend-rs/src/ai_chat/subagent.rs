@@ -23,7 +23,7 @@ use super::runtime::{
     ChatGpuPriorityGuard,
 };
 use super::*;
-use crate::common::config::{find_llm_model, LlmModel};
+use crate::common::config::{find_llm_model, LlmModel, RowReach};
 
 pub(super) const TASK_TOOL_NAME: &str = "task";
 const MAX_PARALLEL_TASKS: usize = 4;
@@ -49,9 +49,30 @@ fn subagent_max_steps() -> usize {
     crate::common::env::env_positive_usize("AI_SUBAGENT_MAX_STEPS", DEFAULT_SUBAGENT_MAX_STEPS)
 }
 
-/// The tool is offered only when there is a second row to delegate to.
+/// The tool is offered only when there is a second row to delegate to
+/// (`models` being the rows `delegable_rows` leaves).
 pub(super) fn subagents_available(models: &[LlmModel]) -> bool {
     models.len() >= 2
+}
+
+/// The rows a child may run on when the conversation runs on `parent`
+/// (security-review-2026-10-06.md SR-45): the rows of this deployment (this
+/// machine or another node), and a hosted API's rows only when the parent is
+/// that same API. A child reads the user's files and sends what it read to
+/// its row, so a task must not carry them to a provider the user did not
+/// pick for the conversation. Picking that row as the chat's model is how
+/// the user says yes.
+pub(super) fn delegable_rows(models: &[LlmModel], parent: Option<&LlmModel>) -> Vec<LlmModel> {
+    models
+        .iter()
+        .filter(|row| {
+            row.reach() != RowReach::HostedApi
+                || parent.is_some_and(|parent| {
+                    parent.reach() == RowReach::HostedApi && parent.same_origin(row)
+                })
+        })
+        .cloned()
+        .collect()
 }
 
 pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
@@ -66,14 +87,14 @@ pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
             "description": {"type": "string", "description": "3〜8 語の短い見出し (UI に表示)"},
             "prompt": {"type": "string", "description": "サブエージェントへの依頼。前提・対象 path・期待する報告の形を具体的に"},
             "agent": {"type": "string", "enum": ["explore", "general"], "description": "explore=読み取り専用 / general=編集を含む全ツール"},
-            "model_id": {"type": "string", "description": "使う LLM 行の id。省略時は親と別グループの行"},
+            "model_id": {"type": "string", "description": "使う LLM 行の id。省略時は親と別グループの行。外部の API の行は、会話のモデルが同じ API のときだけ"},
         },
         "required": ["prompt"],
     });
     tool_def_schema(
         TASK_TOOL_NAME,
         &format!(
-            "サブエージェントに作業を委任します。別の LLM 行 (別 GPU / 別 API) で独立した文脈のループを回し、最終報告だけが返ります。多数のファイルを読む探索、複数の検索を試す調査、互いに独立した作業の並列実行に使ってください。agent=explore は読み取り専用 (検索・一覧・読み取り・grep・web 検索)、agent=general は編集を含む全ツール (task / todo_write / present_files 以外) を使えます。単発の検索や 1 ファイルの読み取りは自分で行ってください。tasks に複数入れると最大 {MAX_PARALLEL_TASKS} 件を並列に実行します。使える model_id: {rows}"
+            "サブエージェントに作業を委任します。別の LLM 行 (別 GPU など) で独立した文脈のループを回し、最終報告だけが返ります。多数のファイルを読む探索、複数の検索を試す調査、互いに独立した作業の並列実行に使ってください。agent=explore は読み取り専用 (検索・一覧・読み取り・grep・web 検索)、agent=general は編集を含む全ツール (task / todo_write / present_files 以外) を使えます。単発の検索や 1 ファイルの読み取りは自分で行ってください。tasks に複数入れると最大 {MAX_PARALLEL_TASKS} 件を並列に実行します。使える model_id: {rows}"
         ),
         object_schema(
             json!({
@@ -141,24 +162,35 @@ pub(super) fn specs_from_args(args: &Value) -> Result<Vec<SubagentSpec>, String>
 /// The row a child runs on: the requested one, else the `index`-th of the
 /// rows that are not the parent's, those on another GPU group first (they
 /// can run at the same time). Falls back to the parent's row when it is the
-/// only one.
+/// only one. Only `delegable_rows` are taken, the requested one included.
 pub(super) fn pick_subagent_row(
-    models: &[LlmModel],
+    all_models: &[LlmModel],
     parent: Option<&LlmModel>,
     requested: Option<&str>,
     index: usize,
 ) -> Result<LlmModel, String> {
+    let models = &delegable_rows(all_models, parent)[..];
+    let usable = || {
+        models
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     if let Some(id) = requested {
-        return find_llm_model(models, id).cloned().ok_or_else(|| {
-            format!(
-                "model_id '{id}' はエンドポイント表にありません。使える id: {}",
-                models
-                    .iter()
-                    .map(|row| row.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        });
+        if let Some(row) = find_llm_model(models, id) {
+            return Ok(row.clone());
+        }
+        if find_llm_model(all_models, id).is_some() {
+            return Err(format!(
+                "model_id '{id}' は外部の API の行なので、この会話のモデルからは委任できません。ユーザーがチャットのモデルにその API の行を選んでいるときだけ使えます。使える id: {}",
+                usable()
+            ));
+        }
+        return Err(format!(
+            "model_id '{id}' はエンドポイント表にありません。使える id: {}",
+            usable()
+        ));
     }
     let parent_id = parent.map(|row| row.id.as_str());
     let parent_group = parent.map(|row| row.group.as_str());
@@ -182,7 +214,8 @@ pub(super) fn pick_subagent_row(
 
 /// Tools the child may call for `agent`.
 pub(super) async fn subagent_tool_defs(state: &Arc<ApiState>, agent: &str) -> Vec<ToolDef> {
-    let all = build_tool_definitions(state).await;
+    // No parent row: `task` is taken out below anyway.
+    let all = build_tool_definitions(state, None).await;
     all.into_iter()
         .filter(|tool| {
             let name = tool.name.as_str();
@@ -491,11 +524,11 @@ pub(super) async fn run_task_tool(
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     let models = chat_models(state);
-    if !subagents_available(&models) {
-        return Err("サブエージェントには LLM 行が 2 本以上必要です。".to_string());
+    let parent = selected_chat_model(state, parent_model_id);
+    if !subagents_available(&delegable_rows(&models, parent.as_ref())) {
+        return Err("サブエージェントには、委任できる LLM 行が 2 本以上必要です。".to_string());
     }
     let specs = specs_from_args(&call.arguments)?;
-    let parent = selected_chat_model(state, parent_model_id);
     let mut assignments = Vec::with_capacity(specs.len());
     for (index, spec) in specs.into_iter().enumerate() {
         let row = pick_subagent_row(&models, parent.as_ref(), spec.model_id.as_deref(), index)?;
@@ -706,6 +739,54 @@ mod tests {
         assert_eq!(pick_subagent_row(&single, Some(&single[0]), None, 0).unwrap().id, "a");
         assert!(!subagents_available(&single));
         assert!(subagents_available(&models));
+    }
+
+    fn row_at(id: &str, group: &str, url: &str) -> LlmModel {
+        LlmModel {
+            provider: LlmProvider::OpenAi,
+            service: "openai".to_string(),
+            url: url.to_string(),
+            chat_default: false,
+            ..row(id, group)
+        }
+    }
+
+    /// security-review-2026-10-06.md SR-45: with a local parent, a child
+    /// never runs on a hosted API's row, by default or when the model names
+    /// it. With the hosted API as the conversation's model, its rows are
+    /// usable; another provider's still are not.
+    #[test]
+    fn a_task_stays_on_rows_the_user_already_sends_to() {
+        let models = vec![
+            row("local", "gpu1"),
+            row_at("node", "remote1", "http://100.119.12.1:8080/v1"),
+            row_at("cloud", "cloud", "https://api.openai.com/v1"),
+            row_at("cloud-mini", "cloud", "https://api.openai.com/v1"),
+            row_at("other-cloud", "cloud2", "https://api.example-llm.com/v1"),
+        ];
+        let local = &models[0];
+        for index in 0..6 {
+            let picked = pick_subagent_row(&models, Some(local), None, index).unwrap();
+            assert!(matches!(picked.id.as_str(), "local" | "node"), "{index}: {}", picked.id);
+        }
+        let error = pick_subagent_row(&models, Some(local), Some("cloud"), 0).unwrap_err();
+        assert!(error.contains("外部の API"), "{error}");
+        assert_eq!(pick_subagent_row(&models, Some(local), Some("node"), 0).unwrap().id, "node");
+        let ids = |rows: Vec<LlmModel>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        assert_eq!(ids(delegable_rows(&models, Some(local))), ["local", "node"]);
+
+        let cloud = &models[2];
+        assert_eq!(
+            pick_subagent_row(&models, Some(cloud), Some("cloud-mini"), 0).unwrap().id,
+            "cloud-mini"
+        );
+        assert!(pick_subagent_row(&models, Some(cloud), Some("other-cloud"), 0).is_err());
+        assert_eq!(ids(delegable_rows(&models, Some(cloud))), ["local", "node", "cloud", "cloud-mini"]);
+
+        // A local row and a hosted API's row: nothing to delegate to.
+        let pair = vec![row("local", "gpu1"), row_at("cloud", "cloud", "https://api.openai.com/v1")];
+        assert!(!subagents_available(&delegable_rows(&pair, Some(&pair[0]))));
+        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[1]))));
     }
 
     #[test]
