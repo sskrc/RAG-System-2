@@ -136,7 +136,7 @@ impl ConfigStore {
             ai_embedding_provider: get_s("ai_embedding_provider"),
             ai_embedding_model: get_s("ai_embedding_model"),
             ai_embedding_device: get_s("ai_embedding_device"),
-            ai_index_device_policy: get_s("ai_index_device_policy"),
+            ai_ocr_device: get_s("ai_ocr_device"),
             ai_index_require_idle: get_b("ai_index_require_idle"),
             ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
             ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
@@ -288,8 +288,8 @@ impl ConfigStore {
         upsert("ai_embedding_model", config.ai_embedding_model.clone())?;
         upsert("ai_embedding_device", config.ai_embedding_device.clone())?;
         upsert(
-            "ai_index_device_policy",
-            config.ai_index_device_policy.clone(),
+            "ai_ocr_device",
+            config.ai_ocr_device.clone(),
         )?;
         upsert(
             "ai_index_require_idle",

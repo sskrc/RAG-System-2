@@ -2504,14 +2504,6 @@
                     "flagEmbedding": "FlagEmbedding"
                 }
             },
-            "devicePolicy": "インデックス デバイスポリシー",
-            "deviceOptions": {
-                "cpu": "CPU",
-                "auto": "自動",
-                "cuda": "CUDA",
-                "xpu": "XPU",
-                "mps": "MPS"
-            },
             "embeddingModel": "埋め込みモデル",
             "embeddingDevice": "埋め込みデバイス",
             "indexingGroupTitle": "RAG インデックス設定",
@@ -2523,8 +2515,6 @@
             "indexBatchSize": "インデックスバッチサイズ",
             "indexBatchSizeDescription": "一度にまとめて処理するファイルの数。まとめた分のキャプションをすべて終えてから OCR に移るため、重いモデルは同時に 1 つしかロードされません。",
             "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
-            "indexingDeviceNoteTitle": "インデックス用デバイスの注意",
-            "indexingDeviceNote": "インデックスの処理は上のデバイスポリシーに従います。指定したデバイスが使えないときは CPU で処理します。",
             "mediaProcessingGroupTitle": "メディア処理",
             "mediaProcessingDescription": "インデックスで使うモデルを、画像キャプション・OCR・音声と動画の文字起こしごとに切り替えます。",
             "whisperTranscriptionEnabled": "Whisper 文字起こし",
@@ -2574,6 +2564,12 @@
                     "label": "CLIP",
                     "meta": "画像ベクトル (意味検索)"
                 }
+            },
+            "ocrDevice": "OCR のデバイス",
+            "ocrDeviceHint": "OCR (YomiToku) を動かすデバイスです。自動は空きメモリの多い GPU を選び、CUDA が使えないときは CPU で処理します。変えると次の OCR から変わります。キャプション・埋め込み・文字起こしのデバイスは、下の「AIサービス エンドポイント」の行で決まります。",
+            "ocrDeviceOptions": {
+                "auto": "自動",
+                "cpu": "CPU"
             }
         },
         "retry_connection": "再接続",

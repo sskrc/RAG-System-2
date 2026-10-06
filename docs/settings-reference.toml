@@ -503,7 +503,7 @@
 ## GPU に載せるレイヤ数 (999=全部)
 #AI_EMBEDDING_NATIVE_GPU_LAYERS = "999"
 
-## OCR のデバイス (auto/cuda/cpu)
+## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
 ## 旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
@@ -727,9 +727,6 @@
 
 ## インデックスバッチのサイズ
 #AI_INDEX_BATCH_SIZE = "128"
-
-## インデックスAIのデバイス選択ポリシー
-#AI_INDEX_DEVICE_POLICY = "auto"
 
 ## インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
 #AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS = "30"

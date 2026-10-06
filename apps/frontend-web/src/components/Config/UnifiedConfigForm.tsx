@@ -110,12 +110,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
   const [googleOAuthStatus, setGoogleOAuthStatus] = useState<Record<number, string>>({});
   const [faviconUploading, setFaviconUploading] = useState(false);
-  const devicePolicyOptions = [
-    { value: 'cpu', label: ai('deviceOptions.cpu', 'CPU') },
-    { value: 'auto', label: ai('deviceOptions.auto', 'Auto') },
-    { value: 'cuda', label: ai('deviceOptions.cuda', 'CUDA') },
-    { value: 'xpu', label: ai('deviceOptions.xpu', 'XPU') },
-    { value: 'mps', label: ai('deviceOptions.mps', 'MPS') },
+  // What the ai-worker's resolve_yomitoku_device understands: `cuda` does
+  // the same as `auto`, and anything else falls back to the CPU. A value set
+  // in the settings file (`cuda:1`) is offered as it is.
+  const ocrDeviceOptions: SelectMenuOption[] = [
+    { value: 'auto', label: t('settings.ai.ocrDeviceOptions.auto') },
+    { value: 'cpu', label: t('settings.ai.ocrDeviceOptions.cpu') },
+    ...(['auto', 'cpu'].includes(config.ai_ocr_device)
+      ? []
+      : [{ value: config.ai_ocr_device, label: config.ai_ocr_device }]),
   ];
   const endpointServiceOptions: SelectMenuOption[] = AI_ENDPOINT_SERVICES.map((service) => {
     const info = ENDPOINT_SERVICE_INFO[service];
@@ -703,14 +706,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                   <div>
-                    <label className="ui-field-label">{ai('devicePolicy', 'Index Device Policy')}</label>
+                    <label className="ui-field-label">{t('settings.ai.ocrDevice')}</label>
                     <SelectMenu
                       icon={Shield}
-                      value={config.ai_index_device_policy}
-                      onChange={(val: string) => setConfig((prev) => ({ ...prev, ai_index_device_policy: val }))}
-                      options={devicePolicyOptions}
+                      value={config.ai_ocr_device}
+                      onChange={(val: string) => setConfig((prev) => ({ ...prev, ai_ocr_device: val }))}
+                      options={ocrDeviceOptions}
                       disabled={disableAiChildren}
                     />
+                    <div className="ui-field-hint">{t('settings.ai.ocrDeviceHint')}</div>
                   </div>
                   <div>
                     <label className="ui-field-label">{ai('idleGraceSeconds', 'Idle Grace Seconds')}</label>
@@ -1002,12 +1006,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     label={ai('requireIdleBeforeIndexing', 'Require Idle Before Indexing')}
                     disabled={disableAiChildren}
                   />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', opacity: config.ai_processing_enabled ? 1 : 0.55 }}>
-                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)' }}>{ai('indexingDeviceNoteTitle', 'Indexing Device Note')}</div>
-                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
-                      {ai('indexingDeviceNote', 'The AI worker will prefer the configured device policy, then fall back to CPU when needed.')}
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>

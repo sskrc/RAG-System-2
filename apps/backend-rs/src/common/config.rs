@@ -605,7 +605,7 @@ pub struct Config {
     pub ai_embedding_provider: Option<String>,
     pub ai_embedding_model: Option<String>,
     pub ai_embedding_device: Option<String>,
-    pub ai_index_device_policy: Option<String>,
+    pub ai_ocr_device: Option<String>,
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
@@ -728,7 +728,7 @@ impl Config {
         let ai_embedding_provider = config_env("AI_EMBEDDING_PROVIDER").ok();
         let ai_embedding_model = config_env("AI_EMBEDDING_MODEL").ok();
         let ai_embedding_device = config_env("AI_EMBEDDING_DEVICE").ok();
-        let ai_index_device_policy = config_env("AI_INDEX_DEVICE_POLICY").ok();
+        let ai_ocr_device = config_env("AI_OCR_DEVICE").ok();
         let ai_index_require_idle = env_bool("AI_INDEX_REQUIRE_IDLE");
         let ai_index_idle_grace_seconds = config_env("AI_INDEX_IDLE_GRACE_SECONDS")
             .ok()
@@ -830,7 +830,7 @@ impl Config {
             ai_embedding_provider,
             ai_embedding_model,
             ai_embedding_device,
-            ai_index_device_policy,
+            ai_ocr_device,
             ai_index_require_idle,
             ai_index_idle_grace_seconds,
             ai_index_max_image_pixels,

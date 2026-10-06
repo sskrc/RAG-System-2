@@ -108,7 +108,8 @@ export interface UnifiedConfig {
   whisper_transcription_enabled: boolean;
   /** FUSE audit level: 'off' | 'write' | 'all' (applies live). */
   audit_level: string;
-  ai_index_device_policy: string;
+  /** AI_OCR_DEVICE: where YomiToku runs ('auto' | 'cpu' | 'cuda:<n>'). Reaches the worker through worker-config. */
+  ai_ocr_device: string;
   ai_index_require_idle: boolean;
   ai_index_idle_grace_seconds: number;
   ai_index_max_image_pixels: number;
@@ -197,7 +198,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   yomitoku_ocr_enabled: true,
   whisper_transcription_enabled: true,
   audit_level: 'write',
-  ai_index_device_policy: 'auto',
+  ai_ocr_device: 'auto',
   ai_index_require_idle: true,
   ai_index_idle_grace_seconds: 30,
   ai_index_max_image_pixels: 1536 * 1024,

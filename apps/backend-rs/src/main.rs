@@ -303,7 +303,7 @@ fn main() {
             config.ai_embedding_provider = Some(payload.ai_embedding_provider);
             config.ai_embedding_model = Some(payload.ai_embedding_model);
             config.ai_embedding_device = Some(payload.ai_embedding_device);
-            config.ai_index_device_policy = Some(payload.ai_index_device_policy);
+            config.ai_ocr_device = Some(payload.ai_ocr_device);
             config.ai_index_require_idle = Some(payload.ai_index_require_idle);
             config.ai_index_idle_grace_seconds = Some(payload.ai_index_idle_grace_seconds);
             config.ai_index_max_image_pixels = Some(payload.ai_index_max_image_pixels);

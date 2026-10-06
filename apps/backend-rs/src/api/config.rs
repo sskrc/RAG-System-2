@@ -72,8 +72,8 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     if let Some(value) = cfg.ai_embedding_device {
         app.ai_embedding_device = value;
     }
-    if let Some(value) = cfg.ai_index_device_policy {
-        app.ai_index_device_policy = value;
+    if let Some(value) = cfg.ai_ocr_device {
+        app.ai_ocr_device = value;
     }
     app.ai_index_require_idle = cfg
         .ai_index_require_idle
@@ -240,10 +240,10 @@ pub async fn get_config(
 ///
 /// The worker used to read the full admin `/config` with the shared internal
 /// token, which is why an AI node needed admin-equivalent credentials at all
-/// (remaining.md 12). These three switches are the only keys its
-/// `DEFAULT_REMOTE_CONFIG` merge ever picks up; the rest of its settings come
-/// from its own environment. Nothing here is user-specific, so the handler
-/// never looks at the caller's uid.
+/// (remaining.md 12). These switches and the OCR device are the only keys
+/// its `DEFAULT_REMOTE_CONFIG` merge ever picks up; the rest of its settings
+/// come from its own environment. Nothing here is user-specific, so the
+/// handler never looks at the caller's uid.
 #[derive(Serialize)]
 pub struct AiWorkerConfigResponse {
     pub yomitoku_ocr_enabled: bool,
@@ -253,6 +253,11 @@ pub struct AiWorkerConfigResponse {
     /// similarity detector or the semantic search needs it, so it has to see
     /// both switches, not just the one that used to own the model.
     pub photo_semantic_search_enabled: bool,
+    /// The device YomiToku runs on, under the worker's own key name. The
+    /// worker rebuilds its OCR when this changes, so the admin screen's
+    /// choice applies from the next OCR (doc-code-mismatches-2026-10-06.md).
+    #[serde(rename = "AI_OCR_DEVICE")]
+    pub ai_ocr_device: String,
 }
 
 /// GET /api/v1/internal/ai/worker-config — AI feature switches for workers.
@@ -269,6 +274,7 @@ pub async fn get_ai_worker_config(
         photo_face_detection_enabled: app.photo_face_detection_enabled,
         photo_similarity_detection_enabled: app.photo_similarity_detection_enabled,
         photo_semantic_search_enabled: app.photo_semantic_search_enabled,
+        ai_ocr_device: app.ai_ocr_device,
     })
     .into_response()
 }
@@ -345,7 +351,7 @@ pub struct PatchConfig {
     pub ai_embedding_provider: Option<String>,
     pub ai_embedding_model: Option<String>,
     pub ai_embedding_device: Option<String>,
-    pub ai_index_device_policy: Option<String>,
+    pub ai_ocr_device: Option<String>,
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
@@ -512,8 +518,8 @@ pub async fn update_config(
     if let Some(val) = payload.ai_embedding_device {
         cfg.ai_embedding_device = Some(val);
     }
-    if let Some(val) = payload.ai_index_device_policy {
-        cfg.ai_index_device_policy = Some(val);
+    if let Some(val) = payload.ai_ocr_device {
+        cfg.ai_ocr_device = Some(val);
     }
     if let Some(val) = payload.ai_index_require_idle {
         cfg.ai_index_require_idle = Some(val);
@@ -775,5 +781,30 @@ mod tests {
             &patch(r#"{"photo_preview_max_edge":1280}"#)
         ));
         assert!(!preview_settings_changed(&unset, &patch("{}")));
+    }
+
+    /// The worker reads these settings by the names its `DEFAULT_REMOTE_CONFIG`
+    /// uses (its values when the backend cannot be reached). A key sent
+    /// under another name is never read, and nothing says so, so every key
+    /// sent here must be one of those names.
+    #[test]
+    fn the_worker_knows_every_key_the_worker_config_sends() {
+        let sent = serde_json::to_value(super::AiWorkerConfigResponse {
+            yomitoku_ocr_enabled: true,
+            photo_face_detection_enabled: true,
+            photo_similarity_detection_enabled: true,
+            photo_semantic_search_enabled: true,
+            ai_ocr_device: "auto".to_string(),
+        })
+        .unwrap();
+        let worker = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ai-worker/ai_worker_common.py"),
+        )
+        .unwrap();
+        let start = worker.find("DEFAULT_REMOTE_CONFIG = {").expect("the dict");
+        let dict = &worker[start..start + worker[start..].find("\n}").expect("its end")];
+        for key in sent.as_object().unwrap().keys() {
+            assert!(dict.contains(&format!("\"{key}\":")), "the worker does not read {key}");
+        }
     }
 }

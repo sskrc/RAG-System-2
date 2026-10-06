@@ -87,7 +87,7 @@ pub struct SetupPayload {
     pub ai_embedding_provider: String,
     pub ai_embedding_model: String,
     pub ai_embedding_device: String,
-    pub ai_index_device_policy: String,
+    pub ai_ocr_device: String,
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
     pub ai_index_max_image_pixels: u64,
@@ -300,7 +300,7 @@ struct SetupDefaultsResponse {
     ai_embedding_provider: String,
     ai_embedding_model: String,
     ai_embedding_device: String,
-    ai_index_device_policy: String,
+    ai_ocr_device: String,
     ai_index_require_idle: bool,
     ai_index_idle_grace_seconds: u64,
     ai_index_max_image_pixels: u64,
@@ -433,9 +433,9 @@ async fn get_setup_defaults() -> impl IntoResponse {
         ai_embedding_device: cfg
             .ai_embedding_device
             .unwrap_or(defaults.ai_embedding_device),
-        ai_index_device_policy: cfg
-            .ai_index_device_policy
-            .unwrap_or(defaults.ai_index_device_policy),
+        ai_ocr_device: cfg
+            .ai_ocr_device
+            .unwrap_or(defaults.ai_ocr_device),
         ai_index_require_idle: cfg
             .ai_index_require_idle
             .unwrap_or(defaults.ai_index_require_idle),

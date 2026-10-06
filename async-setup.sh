@@ -325,7 +325,7 @@ AI_EMBEDDING_NATIVE_CONTEXT|cb|8192|埋め込みのコンテキスト長
 AI_EMBEDDING_NATIVE_BATCH|cb|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cb|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cb|999|GPU に載せるレイヤ数 (999=全部)
-AI_OCR_DEVICE|ca|auto|OCR のデバイス (auto/cuda/cpu)
+AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 AI_CHAT_PROVIDER|cb|ollama|旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
 AI_CAPTION_PROVIDER|cb|ollama|旧: 同上。その値のサービスの先頭行を RAG index (caption) にして行を合成する
 AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
@@ -400,7 +400,6 @@ AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピ
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
 AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cb|12|1本の動画でビジョンモデルに説明させる最大フレーム数
 AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
-AI_INDEX_DEVICE_POLICY|cba|auto|インデックスAIのデバイス選択ポリシー
 AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cb|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
 AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cb|60|pdftotext のタイムアウト秒
 AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cb|60|soffice (Office→PDF 変換) のタイムアウト秒

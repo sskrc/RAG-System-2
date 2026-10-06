@@ -2504,14 +2504,6 @@
                     "flagEmbedding": "FlagEmbedding"
                 }
             },
-            "devicePolicy": "Index Device Policy",
-            "deviceOptions": {
-                "cpu": "CPU",
-                "auto": "Auto",
-                "cuda": "CUDA",
-                "xpu": "XPU",
-                "mps": "MPS"
-            },
             "embeddingModel": "Embedding Model",
             "embeddingDevice": "Embedding Device",
             "indexingGroupTitle": "RAG Indexing Controls",
@@ -2523,8 +2515,6 @@
             "indexBatchSize": "Index Batch Size",
             "indexBatchSizeDescription": "Files indexed per stage-major batch: all captions run first, then all OCR, so only one heavy model is loaded at a time.",
             "requireIdleBeforeIndexing": "Require Idle Before Indexing",
-            "indexingDeviceNoteTitle": "Indexing Device Note",
-            "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed.",
             "mediaProcessingGroupTitle": "Media Processing",
             "mediaProcessingDescription": "Per-model switches for indexing: image captioning, OCR and audio/video transcription.",
             "whisperTranscriptionEnabled": "Whisper Transcription",
@@ -2574,6 +2564,12 @@
                     "label": "CLIP",
                     "meta": "Image vectors for semantic search"
                 }
+            },
+            "ocrDevice": "OCR device",
+            "ocrDeviceHint": "Where YomiToku OCR runs. Auto picks the GPU with the most free memory and uses the CPU when CUDA is unavailable. A change applies from the next OCR. Captions, embeddings and transcription run on the rows of the AI service endpoints below.",
+            "ocrDeviceOptions": {
+                "auto": "Auto",
+                "cpu": "CPU"
             }
         },
         "retry_connection": "Retry Connection",
