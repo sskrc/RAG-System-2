@@ -39,6 +39,16 @@
 1. bootstrap — 基本パッケージ、yt-dlp (専用 venv と更新タイマー)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
 2. workers — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
+### ホストのデータディレクトリ (RAG_DATA_DIR)
+
+`RAG_DATA_DIR` を書くと、ホストのそのディレクトリをコンテナの `RAG_CONTAINER_DATA_DIR` にマウントします。中には全利用者のファイル・metadata.db・Qdrant のデータが入るので、ホストのほかの利用者から読めないようにします。
+
+- 上のディレクトリ (親から `/` まで。シンボリックリンクの先も) に、root と実行者以外が書けると、セットアップが止まります。書ける人は、データディレクトリを別の名前に移し、自分のディレクトリと差し替えられるためです。`sudo chmod go-w <ディレクトリ>` などで絞ってから再実行します
+- ディレクトリ自体は、コンテナの root の持ち物で 0700 にします。中を通れる (一覧はできない) のは、ACL で名指しした rag-ai と ollama だけです。ホストの `getfacl` では、コンテナの中と同じ番号の uid として `user:<uid>:--x` と出ます
+- 実行者もホストから直接は中を読めません。中を見るときは `lxc exec <コンテナ名> -- ...` を使います
+- `shift=true` のマウントが使えない構成では、コンテナの root (ホストでは uid 1000000 など) がディレクトリを自分の物にできません。セットアップが止まり、`sudo chown` の行を出します
+- POSIX ACL の無いファイルシステム (`acltype=off` の ZFS など) では、0711 にして警告を出します。このときホストの利用者は、名前を知っているパス (`files/`・`metadata/` など) を開けます
+
 ## Docker サポートサービス
 
 Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/support-services/docker-compose.yml`、セットアップ時に生成) として起動します。すべてループバックにのみバインドされます。

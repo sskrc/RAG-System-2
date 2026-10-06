@@ -1192,23 +1192,76 @@ configure_lxd_data_mount() {
   if ! mkdir -p "$RAG_DATA_DIR"; then
     die "Unable to create RAG_DATA_DIR '$RAG_DATA_DIR'. Create it manually and make it writable, for example: sudo mkdir -p '$RAG_DATA_DIR' && sudo chown \$(whoami) '$RAG_DATA_DIR'"
   fi
+  local unsafe
+  unsafe="$(data_dir_unsafe_ancestors "$RAG_DATA_DIR")"
+  [[ -z "$unsafe" ]] ||
+    die "RAG_DATA_DIR ($RAG_DATA_DIR) の上に、root と $(id -un) 以外も書けるディレクトリがあります。そこに書ける人は、データディレクトリを別の名前に移し、自分のディレクトリと差し替えられます。書き込みを絞る (例: sudo chmod go-w <ディレクトリ>) か持ち主を root にしてから、再実行してください:"$'\n'"$unsafe"
 
+  local add_device=true
   if [[ -n "$existing_source" || -n "$existing_path" ]]; then
     if [[ "$existing_source" == "$RAG_DATA_DIR" && "$existing_path" == "$RAG_CONTAINER_DATA_DIR" ]]; then
       log "Using existing RAG data mount: $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR"
-      return
+      add_device=false
+    else
+      [[ "${ALLOW_DATA_MOUNT_CHANGE:-false}" == "true" ]] ||
+        die "コンテナ $LXD_CONTAINER_NAME のデータのマウントは $existing_source -> $existing_path ですが、設定は $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR です。差し替えるとサービスは新しいディレクトリのデータで動きます。設定の誤りなら直してください。本当に差し替えるときだけ ALLOW_DATA_MOUNT_CHANGE = true"
+      log "Replacing existing RAG data mount (ALLOW_DATA_MOUNT_CHANGE=true): $existing_source -> $existing_path"
+      lxc config device remove "$LXD_CONTAINER_NAME" rag-data >/dev/null
     fi
-    [[ "${ALLOW_DATA_MOUNT_CHANGE:-false}" == "true" ]] ||
-      die "コンテナ $LXD_CONTAINER_NAME のデータのマウントは $existing_source -> $existing_path ですが、設定は $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR です。差し替えるとサービスは新しいディレクトリのデータで動きます。設定の誤りなら直してください。本当に差し替えるときだけ ALLOW_DATA_MOUNT_CHANGE = true"
-    log "Replacing existing RAG data mount (ALLOW_DATA_MOUNT_CHANGE=true): $existing_source -> $existing_path"
-    lxc config device remove "$LXD_CONTAINER_NAME" rag-data >/dev/null
   fi
 
-  log "Mounting RAG data directory into LXD: $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR"
-  if ! lxc config device add "$LXD_CONTAINER_NAME" rag-data disk "source=$RAG_DATA_DIR" "path=$RAG_CONTAINER_DATA_DIR" shift=true >/dev/null 2>&1; then
-    log "idmapped data mount failed; retrying without shift=true"
-    lxc config device add "$LXD_CONTAINER_NAME" rag-data disk "source=$RAG_DATA_DIR" "path=$RAG_CONTAINER_DATA_DIR" >/dev/null
+  if [[ "$add_device" == "true" ]]; then
+    log "Mounting RAG data directory into LXD: $RAG_DATA_DIR -> $RAG_CONTAINER_DATA_DIR"
+    if ! lxc config device add "$LXD_CONTAINER_NAME" rag-data disk "source=$RAG_DATA_DIR" "path=$RAG_CONTAINER_DATA_DIR" shift=true >/dev/null 2>&1; then
+      log "idmapped data mount failed; retrying without shift=true"
+      lxc config device add "$LXD_CONTAINER_NAME" rag-data disk "source=$RAG_DATA_DIR" "path=$RAG_CONTAINER_DATA_DIR" >/dev/null
+    fi
   fi
+  claim_data_mount_root
+}
+
+# The directories above RAG_DATA_DIR that someone other than root and the
+# operator can write to, one per line (security-review-2026-10-06.md SR-41).
+# Whoever can write to one of them can rename the data directory (or a
+# directory above it) away and put one of their own in its place. Both the
+# path as written and the path it resolves to (through symlinks) are walked.
+data_dir_unsafe_ancestors() {
+  local path="$1" me dir canonical owner_mode owner mode
+  local -a dirs=()
+  me="$(id -u)"
+  canonical="$(realpath -e "$path")" || canonical="$path"
+  for dir in "$path" "$canonical"; do
+    while [[ "$dir" == /?* ]]; do
+      dir="$(dirname "$dir")"
+      dirs+=("$dir")
+    done
+  done
+  for dir in "${dirs[@]}"; do
+    if ! owner_mode="$(stat -L -c '%u %a' "$dir")"; then
+      printf '  %s (stat できない)\n' "$dir"
+      continue
+    fi
+    read -r owner mode <<<"$owner_mode"
+    if [[ "$owner" != 0 && "$owner" != "$me" ]] || (( 8#$mode & 8#022 )); then
+      printf '  %s (uid %s, mode %s)\n' "$dir" "$owner" "$mode"
+    fi
+  done | sort -u
+}
+
+# The data mount's top directory becomes the container root's (SR-41); the
+# container install narrows its mode once the service users that need to pass
+# through it exist (secure_data_mount_top). With shift=true (an idmapped mount)
+# root inside can take it over from whoever owns it on the host. Without it,
+# only a directory the host already gave to the container's root uid can be.
+# Taking it over does not change the mode, so services running from the last
+# setup keep working until then.
+claim_data_mount_root() {
+  lxc exec "$LXD_CONTAINER_NAME" -- chown 0:0 "$RAG_CONTAINER_DATA_DIR" && return 0
+  local host_root
+  host_root="$(lxc config get "$LXD_CONTAINER_NAME" volatile.idmap.current 2>/dev/null |
+    python3 -c 'import json, sys; print(next(m["Hostid"] for m in json.load(sys.stdin) if m["Isuid"] and m["Nsid"] == 0))' 2>/dev/null)" ||
+    host_root=1000000
+  die "コンテナの root が $RAG_DATA_DIR を自分の物にできません (shift=true のマウントが使えず、ホストでの持ち主がコンテナの外の uid)。ホストで sudo chown $host_root:$host_root '$RAG_DATA_DIR' (コンテナの root のホストでの uid) としてから再実行してください"
 }
 
 push_payload_support_files() {
@@ -1808,7 +1861,7 @@ install_base_packages() {
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
-    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba \
+    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
@@ -3719,6 +3772,37 @@ EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
 }
 
+# The data mount's top directory is the host's RAG_DATA_DIR, the same inode,
+# so its mode is what the host's other users get (security-review-2026-10-06.md
+# SR-41). Everything under it is written 0755/0644, so a host account could
+# read every user's files, metadata.db and Qdrant's data. Only root may list
+# it. rag-ai (tmp/index, tmp/whisper, logs/native) and ollama (the models)
+# open paths under it, so an ACL names them and lets them pass (x) without
+# listing it. Docker's services get their directories as bind mounts and never
+# walk this one. Runs once both users exist (install_ollama in the parallel
+# phase, ensure_ai_service_user in write_systemd_services); the host side
+# (claim_data_mount_root) has already made the directory root's.
+secure_data_mount_top() {
+  local dir="$RAG_CONTAINER_DATA_DIR" user acl="u::rwx,g::---,o::---" named=false
+  # Data kept in LXD's storage is out of the host users' reach.
+  mountpoint -q "$dir" || return 0
+  chown 0:0 "$dir" || die "$dir を root の物にできない (claim_data_mount_root はホストで済んだはず)"
+  for user in "$RAG_AI_USER" ollama; do
+    if id -u "$user" >/dev/null 2>&1; then
+      acl+=",u:${user}:x"
+      named=true
+    fi
+  done
+  [[ "$named" == "true" ]] && acl+=",m::x"
+  chmod 0700 "$dir" || die "$dir を 0700 にできない"
+  # --set replaces the whole ACL (a user dropped since the last setup loses
+  # its entry) and -k drops a default ACL someone put on the host directory.
+  if ! setfacl -k --set "$acl" "$dir" && [[ "$named" == "true" ]]; then
+    chmod 0711 "$dir"
+    log "WARNING: $dir に ACL を付けられないので 0711 にした (ファイルシステムが POSIX ACL に対応していない。ZFS なら acltype=posixacl)。ホストのほかの利用者は、名前を知っているパス (files/・metadata/ など) を開ける"
+  fi
+}
+
 # User= lines for those units. The GPU nodes are 0666 (ensure_lxd_gpu_device);
 # video / render are added for devices passed in some other way.
 ai_service_user_lines() {
@@ -3994,6 +4078,7 @@ workers_container() {
   run_timed_step "Writing Caddy configuration" write_caddyfile
   run_timed_step "Configuring Samba" configure_samba
   run_timed_step "Writing systemd services" write_systemd_services
+  run_timed_step "Narrowing the data mount's top directory" secure_data_mount_top
   run_timed_step "Quieting container units" quiet_container_units
 }
 

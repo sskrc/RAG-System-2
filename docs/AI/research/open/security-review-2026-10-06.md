@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 1 件を SR-86 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 47 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 46 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 22 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 21 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 25 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
@@ -289,17 +289,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: rag_index_worker 配下と common/process.rs の Command 生成をすべて見て、env_clear/env_remove が無いこと (backend-rs 全体で env_remove は native_binaries.rs:687 のプローブ 1 か所だけ)、run_blocking が環境に触らないことを確かめた。
 
 元の候補: RAG-11
-
-### SR-41 RAG_DATA_DIR (ホストのデータディレクトリ) の権限をセットアップが絞らず、shift=true のマウントで中身が host root の 0644/0755 になるため、ホストの一般ユーザーが全利用者のファイル・metadata.db・Qdrant のデータを読める (dev では 0777 で入れ替えもできる)
-
-- 攻撃者: サーバーのローカル利用者。前提: RAG_DATA_DIR を設定した構成 (既定は空で LXD のストレージに置くので該当しない。dev とテンプレートの例は設定している)。ホストに他のログインユーザーがいること。
-- 場所: `async-setup.sh:1191`、`async-setup.sh:1207`、`async-setup.sh:820`、`rag-deploy.toml.example:21`
-
-configure_lxd_data_mount は RAG_DATA_DIR を実行者の umask で mkdir -p し、disk デバイスを shift=true (失敗すれば shift なし) で足すだけで、ホスト側のモードや持ち主を確かめも絞りもしない。中身はコンテナの root が VFS-3 のとおり 0644/0755 で書くので、ホストでは root (shift なしなら 1000000) の持ち物として他のログインユーザーから全利用者のブロブ・metadata.db・system_config.db・Qdrant のデータを読める。親が他人に書けると (finder は dev で 0777 と書くが測り方は静的には確かめられない。shift なしで動かすときは運用者が広く開けがち) 同じ親の中の rename で metadata/ などを差し替えることもできる。VFS-3 と根は近い (作るときのモード) が、ホスト側のディレクトリの検査という別の直しが要るので別の件にした。INFRA-5 はこの 0777 の構成を前提にする。
-
-検証: configure_lxd_data_mount 全体を読み、chmod/chown が無いこと (chown は失敗時のメッセージの中だけ)、RAG_DATA_DIR の既定は空 (LXD のストレージ) でテンプレートの値はコメントの例であることを確かめた。
-
-元の候補: INFRA-3
 
 ### SR-42 Caddy の管理 API (localhost:2019) が既定のまま開いており、コンテナ内の root 以外のプロセス (rag-ai・ollama など) が公開サイトの設定を丸ごと差し替えられる
 
