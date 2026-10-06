@@ -2641,7 +2641,7 @@
             "title": "External services",
             "description": "A few viewers reach hosts outside this system. Turn this off on a closed network: the viewers then say so instead of waiting on a host they cannot reach.",
             "enabled": "Allow viewers to contact external hosts",
-            "enabledDesc": "Applies to every host below, including ones on your own network.",
+            "enabledDesc": "Applies to every host below, including ones on your own network and the reverse geocoder the server asks for photo place names.",
             "drawioUrl": "draw.io embed editor",
             "drawioUrlDesc": "Used to open .drawio diagrams. Point this at a self-hosted draw.io to keep editing offline.",
             "plantumlUrl": "PlantUML server",
@@ -2652,6 +2652,8 @@
             "mapTileAttributionDesc": "Credit line the tile provider requires. HTML is allowed.",
             "soundfontUrl": "Instrument data (WebAudioFont)",
             "soundfontUrlDesc": "Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.",
+            "geocodingUrl": "Reverse geocoder (Nominatim reverse)",
+            "geocodingUrlDesc": "Turns photo GPS coordinates into place names and addresses. The server connects to it, not the browser. Point this at a self-hosted Nominatim.",
             "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.",
             "dataSent": {
                 "title": "Features that send data to external services",
@@ -2676,6 +2678,10 @@
                     "soundfont": {
                         "name": "MIDI playback",
                         "sends": "Nothing from your files. Only the names of the instrument presets a MIDI file uses are requested."
+                    },
+                    "geocoding": {
+                        "name": "Photo place names (reverse geocoding)",
+                        "sends": "The GPS coordinates of everyone's photos, rounded to five decimals (about a metre). The server sends the ones without a name yet, one per second, 30 seconds after it starts and every 30 minutes."
                     }
                 }
             }
@@ -3056,7 +3062,8 @@
             "drawio": "the draw.io embed editor",
             "plantuml": "a PlantUML rendering server",
             "mapTiles": "the map tile provider",
-            "soundfont": "the instrument data host (WebAudioFont)"
+            "soundfont": "the instrument data host (WebAudioFont)",
+            "geocoding": "the reverse geocoding server"
         },
         "unavailableTitle": "Cannot reach {{service}}",
         "disabledBody": "This feature needs a host outside this system, and your administrator has turned external service access off.",

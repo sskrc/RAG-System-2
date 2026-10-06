@@ -29,7 +29,7 @@ interface Props {
 type UrlField = {
     key: Extract<
         keyof ExternalServicesConfig,
-        'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl' | 'mapTileAttribution'
+        'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl' | 'mapTileAttribution' | 'geocodingUrl'
     >;
     labelKey: string;
     fallbackLabel: string;
@@ -73,6 +73,13 @@ const FIELDS: UrlField[] = [
         descriptionKey: 'settings.externalServices.soundfontUrlDesc',
         fallbackDescription: 'Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.',
     },
+    {
+        key: 'geocodingUrl',
+        labelKey: 'settings.externalServices.geocodingUrl',
+        fallbackLabel: 'Reverse geocoder (Nominatim reverse)',
+        descriptionKey: 'settings.externalServices.geocodingUrlDesc',
+        fallbackDescription: 'Turns photo GPS coordinates into place names and addresses. The server connects to it, not the browser.',
+    },
 ];
 
 /**
@@ -96,6 +103,10 @@ const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends
     soundfont: {
         fallbackName: 'MIDI playback',
         fallbackSends: 'Nothing from your files. Only the names of the instrument presets a MIDI file uses are requested.',
+    },
+    geocoding: {
+        fallbackName: 'Photo place names (reverse geocoding)',
+        fallbackSends: "The GPS coordinates of everyone's photos, rounded to five decimals, sent by the server.",
     },
 };
 

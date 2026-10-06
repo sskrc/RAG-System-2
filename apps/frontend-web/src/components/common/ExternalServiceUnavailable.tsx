@@ -18,6 +18,7 @@ const SERVICE_LABEL_KEY: Record<ExternalServiceId, string> = {
     plantuml: 'externalServices.services.plantuml',
     mapTiles: 'externalServices.services.mapTiles',
     soundfont: 'externalServices.services.soundfont',
+    geocoding: 'externalServices.services.geocoding',
 };
 
 interface Props {

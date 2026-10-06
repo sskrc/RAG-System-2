@@ -15,13 +15,14 @@
  * answer is no.
  */
 
-export type ExternalServiceId = 'drawio' | 'plantuml' | 'mapTiles' | 'soundfont';
+export type ExternalServiceId = 'drawio' | 'plantuml' | 'mapTiles' | 'soundfont' | 'geocoding';
 
 export const EXTERNAL_SERVICE_IDS: readonly ExternalServiceId[] = [
     'drawio',
     'plantuml',
     'mapTiles',
     'soundfont',
+    'geocoding',
 ];
 
 export interface ExternalServicesConfig {
@@ -53,26 +54,35 @@ export interface ExternalServicesConfig {
     mapTileAttribution: string;
     /** Base URL for WebAudioFont instrument files; `<preset>.js` is appended. */
     soundfontUrl: string;
+    /**
+     * Nominatim `reverse` endpoint the *server* sends photo coordinates to for
+     * place names (security-review-2026-10-06.md SR-85). No viewer uses it;
+     * it lives here so the same switches stop it and the same panel
+     * discloses it. The public shell config leaves it out.
+     */
+    geocodingUrl: string;
 }
 
 export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
     enabled: true,
-    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true },
+    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true },
     drawioUrl: 'https://embed.diagrams.net',
     plantumlUrl: 'https://www.plantuml.com/plantuml/svg/',
     mapTileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     mapTileAttribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
     soundfontUrl: 'https://surikov.github.io/webaudiofontdata/sound/',
+    geocodingUrl: 'https://nominatim.openstreetmap.org/reverse',
 };
 
-export type ExternalServiceUrlKey = 'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl';
+export type ExternalServiceUrlKey = 'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl' | 'geocodingUrl';
 
 const URL_KEY_BY_SERVICE: Record<ExternalServiceId, ExternalServiceUrlKey> = {
     drawio: 'drawioUrl',
     plantuml: 'plantumlUrl',
     mapTiles: 'mapTileUrl',
     soundfont: 'soundfontUrl',
+    geocoding: 'geocodingUrl',
 };
 
 /** Which URL field a service reads; the settings UI uses it to show the destination. */
@@ -181,6 +191,7 @@ export const normalizeExternalServices = (
             trim
         ),
         soundfontUrl: readString(record, 'soundfontUrl', DEFAULT_EXTERNAL_SERVICES.soundfontUrl, trim),
+        geocodingUrl: readString(record, 'geocodingUrl', DEFAULT_EXTERNAL_SERVICES.geocodingUrl, trim),
     };
 };
 

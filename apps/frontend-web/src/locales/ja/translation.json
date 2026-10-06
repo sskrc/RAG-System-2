@@ -2641,7 +2641,7 @@
             "title": "外部サービス",
             "description": "一部のビューアは、このシステムの外にあるホストへ接続します。閉域網ではオフにしてください。オフにすると、各ビューアは届かないホストを待ち続けず、外部サービスが無効になっていることを表示します。",
             "enabled": "ビューアが外部ホストへ接続することを許可する",
-            "enabledDesc": "下のすべてのホストに適用されます (自組織のネットワーク内のホストを含む)。",
+            "enabledDesc": "下のすべてのホストに適用されます (自組織のネットワーク内のホストと、サーバーが写真の場所の名前を引く逆ジオコーディングを含む)。",
             "drawioUrl": "draw.io 埋め込みエディタ",
             "drawioUrlDesc": ".drawio 図の編集に使います。自前ホストの draw.io を指定すればオフラインでも編集できます。",
             "plantumlUrl": "PlantUML サーバー",
@@ -2652,6 +2652,8 @@
             "mapTileAttributionDesc": "タイル配信元が要求するクレジット表記。HTML を書けます。",
             "soundfontUrl": "音色データ (WebAudioFont)",
             "soundfontUrlDesc": "MIDI 再生用のサウンドフォント。無い場合は内蔵のシンセ音源で再生します。",
+            "geocodingUrl": "逆ジオコーディング (Nominatim の reverse)",
+            "geocodingUrlDesc": "写真の GPS 座標から場所の名前と住所を引きます。ブラウザではなくサーバーが接続します。自前ホストの Nominatim を指定できます。",
             "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。",
             "dataSent": {
                 "title": "外部送信が発生する機能",
@@ -2676,6 +2678,10 @@
                     "soundfont": {
                         "name": "MIDI 再生",
                         "sends": "ファイルの内容は送りません。MIDI が使う音色プリセット名だけを要求します。"
+                    },
+                    "geocoding": {
+                        "name": "写真の場所の名前 (逆ジオコーディング)",
+                        "sends": "全員の写真の GPS 座標 (小数 5 桁、約 1 m に丸めたもの)。サーバーが起動の 30 秒後と 30 分ごとに、名前の分かっていない座標を 1 秒に 1 件ずつ送ります。"
                     }
                 }
             }
@@ -3056,7 +3062,8 @@
             "drawio": "draw.io の埋め込みエディタ",
             "plantuml": "PlantUML の描画サーバー",
             "mapTiles": "地図タイルの配信元",
-            "soundfont": "音色データの配信元 (WebAudioFont)"
+            "soundfont": "音色データの配信元 (WebAudioFont)",
+            "geocoding": "逆ジオコーディングのサーバー"
         },
         "unavailableTitle": "{{service}} に接続できません",
         "disabledBody": "この機能は外部のホストを必要としますが、管理者が外部サービスへのアクセスを無効にしています。",

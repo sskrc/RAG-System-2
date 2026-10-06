@@ -242,7 +242,7 @@ FS_CODE_SANDBOX_MAX_OUTPUT_FILES|cb|8|run_code が /workspace/out に残した�
 FS_CODE_SANDBOX_MAX_OUTPUT_BYTES|cb|8388608|run_code の成果物の合計バイト上限
 FS_CODE_SANDBOX_MAX_INPUT_BYTES|cb|33554432|run_code に渡す input_files の合計バイト上限
 FS_CODE_SANDBOX_SAVE_ENABLED|cb|false|run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
-FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
+FS_EXTERNAL_SERVICES|cb||ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)

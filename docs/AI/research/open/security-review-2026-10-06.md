@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 20 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 19 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 10 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
+| low | 9 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -314,17 +314,6 @@ severity の見直し: medium→low: 候補の書き込み (root の ggml が sy
 検証: patch_native_backend_sources の呼び出し元を git grep (定義だけ)、prebuilt の全ファイルを文字列で検索、.selected を書く Rust のコードが無いこと (write_launcher_selection は rag-ai の launcher だけ) を確かめた。GitHub Releases の配布物そのものは取っていないので、手元の木と同じであることは静的には確かめられない。
 
 元の候補: OUT-8
-
-### SR-85 全利用者の写真の GPS 座標 (小数 6 桁以上の精度) が、設定で止める手段なしに公開の nominatim.openstreetmap.org へ送られる
-
-- 攻撃者: 一般ユーザー。前提: 既定の設定 (写真の機能が有効) で、GPS 付きの写真がある。
-- 場所: `apps/backend-rs/src/api/photos/places.rs:7`、`apps/backend-rs/src/api/photos/places.rs:575`、`apps/backend-rs/src/api/photos/places.rs:615`、`apps/backend-rs/src/api/photos/places.rs:695`、`apps/backend-rs/src/stores/photo_store/places.rs:9`、`apps/backend-rs/src/common/config.rs:508`
-
-spawn_place_geocode_backfill は起動 30 秒後から 30 分ごとに、利用者を問わない全写真の GPS 座標のうちキャッシュに無いものを拾い、reverse_geocode_metadata が lat/lon を f64 の全桁 (キャッシュの鍵は 6 桁だが送るのは丸めない値) で定数の https://nominatim.openstreetmap.org/reverse へ送る。宛先も有効・無効も設定に無く、止まるのは写真の機能全体 (photo_explorer_enabled) を切ったときだけ。閉じたネットワーク向けの外部送信のスイッチ FS_EXTERNAL_SERVICES (enabled:false で『どのビューアも外へ出ない』、地図タイルは『写真の座標を送る機能』として個別に切れる) はフロントだけに効き、バックエンドのこの送信は対象外。失敗した座標はキャッシュされないので、遮断されても 30 分ごとに全件を送り直す。
-
-検証: places.rs の定数・backfill のループの条件・送信の引数、設定の表と FS_EXTERNAL_SERVICES の参照先 (バックエンドは保存するだけ) を確かめた。攻撃者が得をする筋ではなく、自前ホストの想定を越える第三者への位置の送信 (プライバシー) なので low のまま。
-
-元の候補: OUT-9
 
 ### SR-91 fs バックエンドの get_local_path は確かめたパスを返し、呼び手がそのパスで開き直すので、間の symlink の差し替えを防げない
 

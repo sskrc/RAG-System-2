@@ -1046,6 +1046,63 @@ mod tests {
         let _ = tokio::fs::remove_file(&path).await;
     }
 
+    /// security-review-2026-10-06.md SR-85: the reverse geocoder answers to
+    /// the external services setting: the master switch, its own switch and
+    /// its own URL. A missing key keeps the default, a blank URL or a
+    /// setting that is not an object sends nothing.
+    #[test]
+    fn reverse_geocoding_follows_the_external_services_setting() {
+        use super::reverse_geocoding_endpoint as endpoint;
+        let default = Some(crate::common::config::DEFAULT_GEOCODING_URL.to_string());
+        assert_eq!(endpoint(""), default);
+        assert_eq!(endpoint(&crate::common::config::default_external_services_json()), default);
+        assert_eq!(endpoint(r#"{"enabled":true,"drawioUrl":"https://x"}"#), default, "a setting from before the key");
+        assert_eq!(endpoint(r#"{"enabled":false}"#), None, "the closed-network switch");
+        assert_eq!(endpoint(r#"{"services":{"geocoding":false}}"#), None, "its own switch");
+        assert_eq!(endpoint(r#"{"services":{"mapTiles":false}}"#), default, "another feature's switch");
+        assert_eq!(endpoint(r#"{"geocodingUrl":""}"#), None, "a blanked URL");
+        assert_eq!(endpoint(r#"{"geocodingUrl":"file:///etc/passwd"}"#), None);
+        assert_eq!(endpoint("not json"), None);
+        assert_eq!(endpoint("[1]"), None);
+        assert_eq!(
+            endpoint(r#"{"geocodingUrl":" http://nominatim.lan/reverse "}"#).as_deref(),
+            Some("http://nominatim.lan/reverse")
+        );
+        assert_eq!(super::coordinate_for_geocoder(35.681_236_789), "35.68124");
+        assert_eq!(super::coordinate_for_geocoder(-139.767_125_1), "-139.76713");
+    }
+
+    /// SR-85: with external services off, opening the places list does not
+    /// queue the photo's coordinates for the geocoder, and does not call
+    /// them pending.
+    #[tokio::test]
+    async fn the_places_list_sends_nothing_with_external_services_off() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        let state = test_state();
+        seed_photo_asset(&state, 30, "tokyo.jpg", "image", None);
+        let mut metadata = state.media_metadata_store.get_by_uuid("uuid-30").unwrap().unwrap();
+        metadata.gps_lat = Some(35.681_236);
+        metadata.gps_lon = Some(139.767_125);
+        state.media_metadata_store.upsert(&metadata).unwrap();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                external_services: Some(r#"{"enabled":false}"#.to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        let response = axum::response::IntoResponse::into_response(
+            super::list_place_options(as_uid(1000), axum::extract::State(state.clone())).await,
+        );
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["geo_asset_total"], 1, "{body}");
+        assert_eq!(body["pending_geocode"], 0, "{body}");
+        let key = crate::stores::photo_store::geocode_cache_key(35.681_236, 139.767_125);
+        assert!(!super::place_label_inflight().lock().unwrap().contains(&key));
+    }
+
     #[test]
     fn coordinate_like_place_label_detects_coordinate_strings() {
         assert!(coordinate_like_place_label(

@@ -297,6 +297,20 @@ pub async fn get_public_language(State(state): State<Arc<ApiState>>) -> impl Int
     })
 }
 
+/// The external services setting as the browser gets it. The reverse
+/// geocoder's URL is for the backend alone (security-review-2026-10-06.md
+/// SR-85), and an address on the LAN has no business reaching a share's
+/// anonymous visitor. Anything else goes as stored.
+fn browser_external_services(raw: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::Object(mut settings)) => {
+            settings.remove("geocodingUrl");
+            serde_json::Value::Object(settings).to_string()
+        }
+        _ => raw.to_string(),
+    }
+}
+
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let app = resolve_app_config(&state);
     let has_object_backend = app
@@ -305,7 +319,7 @@ pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl
         .any(|backend| backend.backend_type == "object");
 
     Json(PublicShellConfigResponse {
-        external_services: app.external_services,
+        external_services: browser_external_services(&app.external_services),
         default_language: app.default_language,
         instance_name: app.instance_name,
         allow_sharing: app.allow_sharing,
@@ -719,6 +733,20 @@ fn clean_patch_string(value: String) -> Option<String> {
 mod tests {
     use super::{preview_settings_changed, PatchConfig};
     use crate::common::config::Config;
+
+    /// SR-85: the public shell config carries the viewers' hosts, not the
+    /// backend's geocoder.
+    #[test]
+    fn the_browser_is_not_told_where_the_geocoder_is() {
+        let shown = super::browser_external_services(
+            r#"{"enabled":true,"geocodingUrl":"http://10.0.0.5/reverse","mapTileUrl":"https://t/{z}"}"#,
+        );
+        let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+        assert!(shown.get("geocodingUrl").is_none(), "{shown}");
+        assert_eq!(shown["mapTileUrl"], "https://t/{z}");
+        assert_eq!(shown["enabled"], true);
+        assert_eq!(super::browser_external_services("not json"), "not json");
+    }
 
     fn stored() -> Config {
         Config {

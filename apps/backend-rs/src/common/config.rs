@@ -582,8 +582,15 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
     ]
 }
 
+/// Where the photo places' reverse geocoding sends coordinates by default
+/// (`geocodingUrl` in the external services setting). The one entry the
+/// backend contacts rather than the browser (security-review-2026-10-06.md
+/// SR-85).
+pub const DEFAULT_GEOCODING_URL: &str = "https://nominatim.openstreetmap.org/reverse";
+
 /// Defaults for the third-party hosts the web UI may contact (draw.io's embed
-/// editor, a PlantUML server, OpenStreetMap tiles, WebAudioFont instruments).
+/// editor, a PlantUML server, OpenStreetMap tiles, WebAudioFont instruments),
+/// and the reverse geocoder the backend contacts for photo places.
 ///
 /// Kept as one JSON setting rather than five columns so that adding another
 /// externally hosted viewer does not mean another pass through the whole
@@ -593,6 +600,7 @@ pub fn default_external_services_json() -> String {
     serde_json::json!({
         "enabled": true,
         "drawioUrl": "https://embed.diagrams.net",
+        "geocodingUrl": DEFAULT_GEOCODING_URL,
         "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
         "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",

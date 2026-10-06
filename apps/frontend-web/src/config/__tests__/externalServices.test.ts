@@ -57,13 +57,34 @@ describe('normalizeExternalServices', () => {
         // The backend default and every install configured before 2026-09-13
         // carry no `services` key; that must not switch anything off.
         const config = normalizeExternalServices('{"enabled": true, "plantumlUrl": "https://uml.internal/svg/"}');
-        expect(config.services).toEqual({ drawio: true, plantuml: true, mapTiles: true, soundfont: true });
+        expect(config.services).toEqual({ drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true });
     });
 
     it('turns off only the features that are explicitly false', () => {
         const config = normalizeExternalServices({ services: { plantuml: false, mapTiles: 'no', extra: false } });
-        expect(config.services).toEqual({ drawio: true, plantuml: false, mapTiles: true, soundfont: true });
+        expect(config.services).toEqual({ drawio: true, plantuml: false, mapTiles: true, soundfont: true, geocoding: true });
         expect(normalizeExternalServices({ services: [false] }).services.drawio).toBe(true);
+    });
+});
+
+describe('the reverse geocoder (SR-85)', () => {
+    it('keeps its switch and URL through a save from the settings form', () => {
+        // The form saves what `normalizeExternalServices` returns; a key it
+        // did not know would be dropped, and with it the administrator's
+        // choice to switch the server's geocoding off or point it elsewhere.
+        const saved = JSON.parse(
+            externalServicesForSave('{"services":{"geocoding":false},"geocodingUrl":"http://nominatim.lan/reverse"}')
+        );
+        expect(saved.services.geocoding).toBe(false);
+        expect(saved.geocodingUrl).toBe('http://nominatim.lan/reverse');
+        expect(normalizeExternalServices('{}').geocodingUrl).toBe(DEFAULT_EXTERNAL_SERVICES.geocodingUrl);
+    });
+
+    it('is off with the master switch, like every viewer', () => {
+        expect(resolveExternalService(normalizeExternalServices({ enabled: false }), 'geocoding')).toEqual({
+            available: false,
+            reason: 'disabled',
+        });
     });
 });
 

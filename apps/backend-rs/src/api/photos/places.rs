@@ -4,8 +4,57 @@
 
 use super::*;
 
-pub(crate) const NOMINATIM_REVERSE_ENDPOINT: &str = "https://nominatim.openstreetmap.org/reverse";
 pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
+
+/// Where reverse geocoding may send a photo's coordinates, or `None` when it
+/// may not: the external services setting's master switch (`enabled`), its
+/// own switch (`services.geocoding`) and URL (`geocodingUrl`), the same
+/// three a viewer's call out answers to. The coordinates of every user's
+/// photos went to the public nominatim.openstreetmap.org with nothing to
+/// stop it short of turning the photo explorer off, and the closed-network
+/// switch reached only the browser (security-review-2026-10-06.md SR-85).
+///
+/// A missing key keeps the default (on, at OpenStreetMap), as it does for
+/// the viewers; a blanked URL turns it off. A setting that is not a JSON
+/// object sends nothing: unlike a viewer, this runs without anyone asking.
+pub(crate) fn reverse_geocoding_endpoint(external_services: &str) -> Option<String> {
+    let trimmed = external_services.trim();
+    let parsed: serde_json::Value = if trimmed.is_empty() {
+        serde_json::from_str(&crate::common::config::default_external_services_json()).ok()?
+    } else {
+        serde_json::from_str(trimmed).ok()?
+    };
+    let settings = parsed.as_object()?;
+    if settings.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
+        return None;
+    }
+    let switched_off = settings
+        .get("services")
+        .and_then(|services| services.get("geocoding"))
+        .and_then(serde_json::Value::as_bool)
+        == Some(false);
+    if switched_off {
+        return None;
+    }
+    let url = match settings.get("geocodingUrl") {
+        Some(serde_json::Value::String(url)) => url.trim().to_string(),
+        Some(_) => return None,
+        None => crate::common::config::DEFAULT_GEOCODING_URL.to_string(),
+    };
+    let parsed_url = reqwest::Url::parse(&url).ok()?;
+    matches!(parsed_url.scheme(), "http" | "https").then_some(url)
+}
+
+/// The geocoder for this moment's settings (see [`reverse_geocoding_endpoint`]).
+pub(crate) fn configured_reverse_geocoder(state: &crate::api::ApiState) -> Option<String> {
+    reverse_geocoding_endpoint(&crate::api::config::resolve_app_config(state).external_services)
+}
+
+/// A coordinate as it is sent: five decimals, about a metre, which is all a
+/// building-level lookup uses. The stored value has six or more.
+pub(crate) fn coordinate_for_geocoder(value: f64) -> String {
+    format!("{value:.5}")
+}
 
 pub(crate) static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 pub(crate) static PLACE_GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, PhotoGeocodeMetadata>>> =
@@ -182,6 +231,8 @@ pub async fn list_place_options(
     let mut geo_assets: Vec<PhotoGeoAssetResponse> = Vec::new();
     let mut geo_asset_total: i64 = 0;
     let mut pending_geocode: HashSet<String> = HashSet::new();
+    // Off, a missing name is not "pending": nothing will resolve it (SR-85).
+    let geocoder = configured_reverse_geocoder(&state);
 
     for asset in assets {
         let gps = asset
@@ -194,9 +245,9 @@ pub async fn list_place_options(
                 .lock()
                 .ok()
                 .and_then(|cache| cache.get(&cache_key).cloned());
-            if cached.is_none() {
+            if let (None, Some(geocoder)) = (&cached, &geocoder) {
                 pending_geocode.insert(cache_key.clone());
-                spawn_place_label_warmup(state.clone(), cache_key, lat, lon);
+                spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
             }
             cached
         });
@@ -573,14 +624,15 @@ pub(crate) fn build_reverse_geocoded_full_address(result: &NominatimReverseRespo
 }
 
 pub(crate) async fn reverse_geocode_metadata(
+    geocoder: &str,
     cache_key: String,
     lat: f64,
     lon: f64,
 ) -> Option<PhotoGeocodeMetadata> {
-    let lat = lat.to_string();
-    let lon = lon.to_string();
+    let lat = coordinate_for_geocoder(lat);
+    let lon = coordinate_for_geocoder(lon);
     let response = nominatim_client()
-        .get(NOMINATIM_REVERSE_ENDPOINT)
+        .get(geocoder)
         .query(&[
             ("format", "jsonv2"),
             ("addressdetails", "1"),
@@ -625,7 +677,10 @@ pub fn spawn_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
                 .flatten()
                 .and_then(|cfg| cfg.photo_explorer_enabled)
                 .unwrap_or(true);
-            if photo_explorer_enabled {
+            // Asked each sweep, so turning it off (or on) in the settings
+            // applies from the next one (SR-85).
+            let geocoder = configured_reverse_geocoder(&state);
+            if let (true, Some(geocoder)) = (photo_explorer_enabled, geocoder) {
                 hydrate_place_label_cache(&store);
                 let candidates = store.list_place_geocode_candidates().unwrap_or_default();
                 let mut seen = HashSet::new();
@@ -644,7 +699,7 @@ pub fn spawn_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
                     if cached {
                         continue;
                     }
-                    spawn_place_label_warmup(state.clone(), cache_key, lat, lon);
+                    spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
                 }
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
@@ -694,6 +749,7 @@ pub(crate) fn nominatim_serial_lock() -> &'static tokio::sync::Mutex<()> {
 
 pub(crate) fn spawn_place_label_warmup(
     state: Arc<crate::api::ApiState>,
+    geocoder: String,
     cache_key: String,
     lat: f64,
     lon: f64,
@@ -711,7 +767,14 @@ pub(crate) fn spawn_place_label_warmup(
             // Nominatim usage policy allows at most one request per second;
             // serialize warmups and keep the lock across the cooldown.
             let _serial = nominatim_serial_lock().lock().await;
-            if let Some(metadata) = reverse_geocode_metadata(cache_key.clone(), lat, lon).await {
+            // The settings may have changed while this waited for the lock.
+            let still_allowed = configured_reverse_geocoder(&state).as_deref() == Some(geocoder.as_str());
+            let resolved = if still_allowed {
+                reverse_geocode_metadata(&geocoder, cache_key.clone(), lat, lon).await
+            } else {
+                None
+            };
+            if let Some(metadata) = resolved {
                 if let Ok(mut cache) = place_geocode_cache().lock() {
                     cache.insert(cache_key.clone(), metadata.clone());
                 }
@@ -723,7 +786,9 @@ pub(crate) fn spawn_place_label_warmup(
                     enqueue_lexical_rebuild_for_place(&state, &cache_key);
                 }
             }
-            tokio::time::sleep(Duration::from_millis(1100)).await;
+            if still_allowed {
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+            }
         }
         if let Ok(mut inflight) = place_label_inflight().lock() {
             inflight.remove(&cache_key);
