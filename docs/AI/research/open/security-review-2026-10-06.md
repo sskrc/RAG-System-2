@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 14 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 13 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 9 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、写真の一覧が見えない写真も数える、上限の無い入力 (run_code の出力・キューの試行) |
+| medium | 8 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、上限の無い入力 (run_code の出力・キューの試行)、索引ワーカーの監査ログが uid 1000 の行になる |
 | low | 5 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、上書きで消した本文が索引に残る |
 
 ## まず読むもの
@@ -109,17 +109,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
 
 元の候補: VFS-3, INFRA-2, OUT-2
-
-### SR-21 写真の一覧・検索の next_offset が見えない写真の行も数えるので、任意の絞り込み (パス・住所・GPS 範囲・日付・人物 id) に合う他人の非公開の写真の件数を数えられる
-
-- 攻撃者: 一般ユーザー。前提: 写真エクスプローラが有効 (既定)。他の利用者が写真を置いている。攻撃者は認証済みの一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/assets.rs:181`、`apps/backend-rs/src/api/photos/assets.rs:194`、`apps/backend-rs/src/api/photos/assets.rs:206`、`apps/backend-rs/src/api/photos/search_unified.rs:388`、`apps/backend-rs/src/api/photos/search_unified.rs:682`、`apps/backend-rs/src/api/photos/search_unified.rs:722`、`apps/backend-rs/src/stores/photo_store/assets.rs:438`、`apps/backend-rs/src/stores/photo_store/assets.rs:529`、`apps/backend-rs/src/stores/photo_store/assets.rs:567`、`apps/backend-rs/src/api/shares.rs:2886`
-
-search_assets (POST /photos/assets) と search_unified の paged_sql_search (query 空のとき) は、ACL を付けない list_assets (付くのは index_uid の索引規則だけ、既定は全部含む) で絞り込みに一致した全利用者の行を読み、見えない行を Rust 側で捨てるが、next_offset には読んだ行数をそのまま足して返す。見える一致が無ければ next_offset = 他人の非公開の写真を含む一致件数 (1 要求 10,000 まで、offset を進めて続けられる) になり、q (filename/virtual_path/full_address/postal_code の LIKE)・places (同じ列の LIKE)・gps_bounds・日付・person_ids/cluster_ids を変えて件数の神託でパス・住所・撮影地点・日時・人物の有無を読み出せる。PHOTO-2 の事実: 写真モードのフォルダ共有の公開検索 (search_public_photo_assets) は同じ run_page に入り、base_query は payload の dir_prefixes/places/gps_bounds/person_ids をそのまま使って共有のルートに SQL で閉じ込めない (album_query_scope はフォルダ共有で None、CatalogScope::Directory は使っていない) ので、リンクを持つ未認証の受け手でも作成者以外を含む全ライブラリの件数を読める。
-
-検証: list_assets の SQL (append_user_index_filter は拡張子・フォルダの索引規則だけで ACL なし)、q/places の LIKE 列、search_assets と paged_sql_search の next_offset の足し方、ルート (/api/v1/internal/photos/assets・/photos/search、Caddy の /api/fs 書き換え以外に加工なし)、共有側の SearchScope と base_query を確かめた。この数え方を受け入れた判断の記録は docs/AI に無い (PA-59 は fill_page を同じ方式にした記録のみ)。
-
-元の候補: PHOTO-1, PHOTO-2
 
 ### SR-27 run_code の標準出力・標準エラーを全部バックエンドのメモリに溜め、作業ディレクトリの bind mount に大きさの上限が無く、同時実行数の上限も無い
 

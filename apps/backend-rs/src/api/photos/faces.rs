@@ -17,10 +17,13 @@ pub async fn list_face_clusters(
         .limit
         .unwrap_or(200)
         .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
+    // Cut in SQL from the clusters the caller sees, so the offsets count no
+    // one else's (SR-21).
+    let gate = owner_asset_gate(&state, uid);
     let page = fill_page(
         query.offset.unwrap_or(0),
         page_size,
-        |offset, limit| state.photo_store.list_face_clusters(limit, offset),
+        |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
         |clusters| {
             let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
             let visible = visible_cluster_ids(&state, &ids, uid);
@@ -329,13 +332,15 @@ pub async fn list_similarity_groups(
         .limit
         .unwrap_or(50)
         .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
+    // Cut in SQL from the groups the caller sees two photos of (SR-21).
+    let gate = owner_asset_gate(&state, uid);
     let page = fill_page(
         query.offset.unwrap_or(0),
         page_size,
         |offset, limit| {
             state
                 .photo_store
-                .list_similarity_groups(query.status.clone(), limit, offset)
+                .list_visible_similarity_groups(query.status.clone(), limit, offset, &gate)
         },
         |groups| {
             groups

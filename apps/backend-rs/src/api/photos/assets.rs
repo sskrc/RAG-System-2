@@ -146,6 +146,9 @@ pub async fn search_assets(
     cluster_keys.dedup();
 
     let page_size = payload.limit.unwrap_or(120).clamp(1, 500);
+    // Visibility in SQL, so a page and its next_offset count only what the
+    // caller sees (SR-21).
+    let gate = owner_asset_gate(&state, uid);
     let base_query = PhotoAssetQuery {
         media_type: payload.media_type,
         q: payload.query,
@@ -166,18 +169,18 @@ pub async fn search_assets(
         person_id_groups: payload.person_id_groups,
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
-        album_id: None,
-        album_owner_uid: None,
+        scope: gate.scope,
         index_uid: Some(uid),
+        visibility: Some(gate.visibility),
+        visible_foreign: gate.visible_foreign,
         limit: page_size,
         offset: 0,
     };
 
-    // ACL visibility is decided per inode after the SQL query, so one DB page
-    // can shrink below `page_size` after filtering and the client would read
-    // the short page as end-of-list. Keep scanning further DB pages until the
-    // response page is full or the rows run out, and report the consumed DB
-    // offset so the next page continues from the right row.
+    // SQL decides visibility; the check per inode below is the authority
+    // and drops nothing SQL kept unless the file changed in between. A page
+    // it shrinks is filled from the next rows, and the consumed offset says
+    // where the next page starts.
     const MAX_SCAN_ROWS: i64 = 10_000;
     let mut next_offset = payload.offset.unwrap_or(0).max(0);
     let mut scanned: i64 = 0;

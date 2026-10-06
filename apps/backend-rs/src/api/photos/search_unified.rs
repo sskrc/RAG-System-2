@@ -177,8 +177,11 @@ pub(crate) struct SearchScope<'a> {
     /// Whose ACL the vector pre-filter should express. `None` skips the
     /// pre-filter, for an admin or the physical-storage bypass.
     pub prefilter_uid: Option<u32>,
-    /// Restrict to one album, for an album share.
-    pub album_scope: Option<(i64, u32)>,
+    /// The visibility and the scope (a share's subtree or album) as SQL, so
+    /// the newest-first pages count only rows the caller may see
+    /// (security-review-2026-10-06.md SR-21). `None`: SQL lets every row
+    /// through and `visible` alone decides.
+    pub gate: Option<AssetGate>,
     /// The authority on whether a row may be returned.
     pub visible: Visibility<'a>,
 }
@@ -204,7 +207,7 @@ impl SearchScope<'_> {
             prefilter_uid: (!state.is_admin_uid(uid)
                 && !crate::api::util::physical_storage_acl_bypass_enabled())
             .then_some(uid),
-            album_scope: None,
+            gate: Some(visibility::owner_asset_gate(state, uid)),
             visible: Visibility::Owner { state, uid },
         }
     }
@@ -705,21 +708,29 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         person_id_groups: payload.person_id_groups.clone(),
         cluster_ids: payload.cluster_ids.clone(),
         cluster_keys: payload.cluster_keys.clone(),
-        album_id: scope.album_scope.map(|(album_id, _)| album_id),
-        album_owner_uid: scope.album_scope.map(|(_, owner_uid)| owner_uid),
+        scope: scope.gate.as_ref().map(|gate| gate.scope.clone()).unwrap_or_default(),
         index_uid: Some(scope.index_uid),
+        visibility: scope.gate.as_ref().map(|gate| gate.visibility),
+        visible_foreign: scope
+            .gate
+            .as_ref()
+            .map(|gate| gate.visible_foreign.clone())
+            .unwrap_or_default(),
         limit: 120,
         offset: 0,
     }
 }
 
-/// The newest-first path: SQL pages, Rust visibility, rescan until the page
-/// is full.
+/// The newest-first path: SQL pages, visibility in SQL (the scope's gate),
+/// the scope's own check per row, rescan until the page is full.
 ///
-/// ACL is decided per inode *after* the SQL query, so a DB page can shrink
-/// below the requested size and a client would read the short page as
-/// end-of-list. Keep scanning until the response page is full or the rows run
-/// out, and report the consumed DB offset so the next request resumes there.
+/// The check per row is the authority, so a DB page can still shrink below
+/// the requested size (a file changed since SQL saw it, or a scope with no
+/// gate); a client would read the short page as end-of-list. Keep scanning
+/// until the response page is full or the rows run out, and report the
+/// consumed DB offset so the next request resumes there. With the gate, that
+/// offset counts only rows the caller may see (SR-21): it used to count
+/// every match of every user.
 pub(crate) fn paged_sql_search(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
@@ -999,7 +1010,7 @@ mod tests {
             let scope = SearchScope {
                 index_uid: 1000,
                 prefilter_uid: None,
-                album_scope: None,
+                gate: None,
                 visible: Visibility::Custom(&visible),
             };
             let payload = SearchPhotosRequest {
@@ -1031,7 +1042,7 @@ mod tests {
             let scope = SearchScope {
                 index_uid: 1000,
                 prefilter_uid: None,
-                album_scope: None,
+                gate: None,
                 visible: Visibility::Custom(&visible),
             };
             let payload = SearchPhotosRequest {
@@ -1064,7 +1075,7 @@ mod tests {
             let scope = SearchScope {
                 index_uid: 1000,
                 prefilter_uid: None,
-                album_scope: None,
+                gate: None,
                 visible: Visibility::Custom(&visible),
             };
             let mut payload = SearchPhotosRequest {

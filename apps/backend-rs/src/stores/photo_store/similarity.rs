@@ -65,6 +65,48 @@ impl PhotoStore {
         Ok(groups)
     }
 
+    /// [`Self::list_similarity_groups`], of the groups with two or more
+    /// photos `gate` lets through, cut in SQL from those alone so its
+    /// offsets count nothing the caller cannot see (SR-21). The items are
+    /// all the group's: the caller still keeps only the ones it may show.
+    pub fn list_visible_similarity_groups(
+        &self,
+        status: Option<String>,
+        limit: i64,
+        offset: i64,
+        gate: &AssetGate,
+    ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let status = clean_optional(status);
+        let mut sql = format!("{SIMILARITY_GROUP_SELECT} WHERE 1 = 1");
+        let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(status) = status {
+            sql.push_str(" AND status = ?");
+            params_vec.push(Box::new(status));
+        }
+        sql.push_str(
+            " AND (SELECT COUNT(*) FROM photo_similarity_items it
+                   JOIN photo_asset_view a ON a.ino = it.asset_id
+                   WHERE it.group_id = photo_similarity_groups.id AND it.asset_id IN ",
+        );
+        push_gated_asset_ids(&mut sql, &mut params_vec, gate);
+        sql.push_str(") >= 2");
+        sql.push_str(" ORDER BY updated_at DESC, score DESC, id DESC LIMIT ? OFFSET ?");
+        params_vec.push(Box::new(limit.clamp(1, SIMILARITY_GROUPS_PAGE_MAX)));
+        params_vec.push(Box::new(offset.max(0)));
+        let params_ref = params_vec.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_ref), map_similarity_group_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut groups = Vec::with_capacity(rows.len());
+        for mut group in rows {
+            group.items = load_similarity_items(&conn, group.id)?;
+            groups.push(group);
+        }
+        Ok(groups)
+    }
+
     /// Upkeep of the pending groups, run by photo_similarity_worker: drop
     /// the ones no longer valid, then try to form groups for recently
     /// indexed photos that have none, until `target` are pending. Each photo

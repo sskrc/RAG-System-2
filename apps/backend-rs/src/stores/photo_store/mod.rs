@@ -244,11 +244,30 @@ pub struct PhotoAssetQuery {
     pub person_id_groups: Vec<Vec<i64>>,
     pub cluster_ids: Vec<i64>,
     pub cluster_keys: Vec<String>,
-    pub album_id: Option<i64>,
-    pub album_owner_uid: Option<u32>,
+    /// A share's subtree or album (`CatalogScope::Album` was `album_id` and
+    /// `album_owner_uid`).
+    pub scope: CatalogScope,
     pub index_uid: Option<u32>,
+    /// Who may see a row, decided in SQL with the photos on another backend
+    /// in `visible_foreign`. A page cut from the rows a viewer cannot see
+    /// counted them in its `next_offset`, which told how many of someone
+    /// else's photos matched any filter (security-review-2026-10-06.md
+    /// SR-21). `None`: every row.
+    pub visibility: Option<AssetVisibilityFilter>,
+    pub visible_foreign: Vec<i64>,
     pub limit: i64,
     pub offset: i64,
+}
+
+/// A listing's whole visibility rule, as SQL: the user's index rules, the
+/// visibility predicate, the photos on another backend the caller found
+/// visible, and the scope (SR-21). Built by `api::photos::asset_gate`.
+#[derive(Debug, Clone)]
+pub struct AssetGate {
+    pub index_uid: Option<u32>,
+    pub visibility: AssetVisibilityFilter,
+    pub visible_foreign: Vec<i64>,
+    pub scope: CatalogScope,
 }
 
 /// A moment in a video and what it looks like.
@@ -1366,8 +1385,7 @@ mod tests {
         );
         let scoped_assets = store
             .list_assets(PhotoAssetQuery {
-                album_id: Some(album.id),
-                album_owner_uid: Some(1000),
+                scope: CatalogScope::Album { album_id: album.id, owner_uid: 1000 },
                 limit: 20,
                 ..Default::default()
             })
@@ -1381,8 +1399,7 @@ mod tests {
         );
         assert!(store
             .list_assets(PhotoAssetQuery {
-                album_id: Some(album.id),
-                album_owner_uid: Some(2000),
+                scope: CatalogScope::Album { album_id: album.id, owner_uid: 2000 },
                 limit: 20,
                 ..Default::default()
             })
@@ -1902,6 +1919,52 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(theirs, "uuid-foreign")]
         );
+    }
+
+    /// security-review-2026-10-06.md SR-21: a listing decides visibility in
+    /// SQL, letting through a photo on another backend only when the caller
+    /// judged it visible (there is no inode row here to judge it by).
+    #[test]
+    fn a_listing_shows_in_sql_only_what_the_user_sees() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mine = fx.seed(test_asset_upsert("uuid-300", 300, "mine.jpg")).unwrap().id;
+        let theirs = fx.seed(test_asset_upsert("uuid-301", 301, "theirs.jpg")).unwrap().id;
+        let mut private = (*fx.inodes.get_inode(301).unwrap().unwrap()).clone();
+        private.owner_uid = 2000;
+        private.mode = 0o600;
+        fx.inodes.save_inode(Arc::new(private)).unwrap();
+        let foreign = store.upsert_asset(test_asset_upsert("uuid-302", 302, "foreign.jpg")).unwrap().id;
+        let as_1000 = AssetVisibilityFilter {
+            unrestricted: false,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+        let listed = |visibility: Option<AssetVisibilityFilter>, visible_foreign: Vec<i64>| {
+            let mut ids = store
+                .list_assets(PhotoAssetQuery {
+                    visibility,
+                    visible_foreign,
+                    limit: 50,
+                    ..Default::default()
+                })
+                .unwrap()
+                .into_iter()
+                .map(|asset| asset.id)
+                .collect::<Vec<_>>();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(listed(None, Vec::new()), vec![mine, theirs, foreign]);
+        assert_eq!(listed(Some(as_1000), Vec::new()), vec![mine]);
+        assert_eq!(listed(Some(as_1000), vec![foreign]), vec![mine, foreign]);
+        assert_eq!(listed(Some(as_1000), vec![theirs]), vec![mine], "naming a local row admits nothing");
+        let admin = AssetVisibilityFilter { unrestricted: true, ..as_1000 };
+        assert_eq!(listed(Some(admin), Vec::new()), vec![mine, theirs, foreign]);
+        let foreign_rows = store
+            .foreign_catalog_assets(Some(1000), as_1000, &CatalogScope::Everything)
+            .unwrap();
+        assert_eq!(foreign_rows.iter().map(|asset| asset.id).collect::<Vec<_>>(), vec![foreign]);
     }
 
     /// security-review-2026-10-06.md SR-58: the face a share's thumbnail

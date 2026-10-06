@@ -64,18 +64,31 @@ impl PhotoStore {
         Ok(face)
     }
 
-    pub fn list_face_clusters(
+    /// The shown (not hidden) clusters with a face on a photo `gate` lets
+    /// through, busiest first: a page cut in SQL from the visible ones only,
+    /// so its offsets count nothing the caller cannot see. The listing used
+    /// to cut every cluster and filter the page afterwards (SR-21).
+    pub fn list_visible_face_clusters(
         &self,
         limit: i64,
         offset: i64,
+        gate: &AssetGate,
     ) -> Result<Vec<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut stmt = conn.prepare(face_cluster_select_sql("WHERE c.status != 'hidden' ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ?1 OFFSET ?2").as_str())?;
+        let mut tail = "WHERE c.status != 'hidden' AND EXISTS (
+                SELECT 1 FROM photo_asset_faces f
+                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = c.id
+                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
+                  AND f.asset_id IN "
+            .to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        push_gated_asset_ids(&mut tail, &mut params, gate);
+        tail.push_str(") ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ? OFFSET ?");
+        params.push(Box::new(limit.clamp(1, FACE_CLUSTERS_PAGE_MAX)));
+        params.push(Box::new(offset.max(0)));
+        let mut stmt = conn.prepare(face_cluster_select_sql(&tail).as_str())?;
         let clusters = stmt
-            .query_map(
-                params![limit.clamp(1, FACE_CLUSTERS_PAGE_MAX), offset.max(0)],
-                map_face_cluster,
-            )?
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), map_face_cluster)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(clusters)
     }
@@ -885,7 +898,7 @@ pub struct SeenFaceCounts {
     pub foreign: Vec<(i64, i64, PhotoAsset)>,
 }
 
-/// The most clusters [`PhotoStore::list_face_clusters`] returns at once.
+/// The most clusters [`PhotoStore::list_visible_face_clusters`] returns at once.
 pub const FACE_CLUSTERS_PAGE_MAX: i64 = 500;
 
 /// Bound on the ids in one statement, well under SQLite's variable limit.

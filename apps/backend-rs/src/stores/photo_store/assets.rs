@@ -474,17 +474,9 @@ impl PhotoStore {
             }
         }
 
-        if let (Some(album_id), Some(owner_uid)) = (query.album_id, query.album_owner_uid) {
-            sql.push_str(
-                " AND id IN (
-                    SELECT i.asset_id
-                    FROM photo_album_items i
-                    JOIN photo_albums album ON album.id = i.album_id
-                    WHERE i.album_id = ? AND album.owner_uid = ?
-                )",
-            );
-            params.push(Box::new(album_id));
-            params.push(Box::new(owner_uid as i64));
+        append_catalog_scope(&mut sql, &mut params, &query.scope);
+        if let Some(visibility) = query.visibility {
+            append_asset_visibility_admitting(&mut sql, &mut params, visibility, &query.visible_foreign);
         }
 
         if let Some(date_from) = clean_optional(query.date_from)
@@ -823,6 +815,20 @@ impl PhotoStore {
         Ok(foreign)
     }
 
+    /// The photos on another backend that `index_uid`'s index rules and
+    /// `scope` let through: the rows the SQL visibility cannot judge, for
+    /// the caller to (`api::photos::asset_gate`). Empty for an unrestricted
+    /// filter.
+    pub fn foreign_catalog_assets(
+        &self,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)
+    }
+
     pub fn count_assets_for_index_catalog(
         &self,
         index_uid: Option<u32>,
@@ -949,6 +955,55 @@ pub(super) fn append_asset_visibility_filter(
     if visibility.unrestricted {
         return;
     }
+    sql.push_str(" AND ");
+    push_asset_visibility_predicate(sql, params, visibility);
+}
+
+/// [`append_asset_visibility_filter`], letting through the photos on another
+/// backend named in `visible_foreign` (which it would drop: there is no
+/// inode row here to judge them by).
+pub(super) fn append_asset_visibility_admitting(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    visibility: AssetVisibilityFilter,
+    visible_foreign: &[i64],
+) {
+    if visibility.unrestricted {
+        return;
+    }
+    if visible_foreign.is_empty() {
+        append_asset_visibility_filter(sql, params, visibility);
+        return;
+    }
+    sql.push_str(" AND (");
+    push_asset_visibility_predicate(sql, params, visibility);
+    sql.push_str(
+        " OR (NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
+              AND photo_asset_view.ino IN (SELECT value FROM json_each(?))))",
+    );
+    params.push(Box::new(
+        serde_json::to_string(visible_foreign).unwrap_or_else(|_| "[]".to_string()),
+    ));
+}
+
+/// `(SELECT id FROM photo_asset_view WHERE ...)`: the ids of the photos
+/// `gate` lets through, for a listing of something made of photos (face
+/// clusters, similarity groups) to ask about its own (SR-21).
+pub(super) fn push_gated_asset_ids(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, gate: &super::AssetGate) {
+    sql.push_str("(SELECT id FROM photo_asset_view WHERE 1 = 1");
+    if let Some(uid) = gate.index_uid {
+        append_user_index_filter(sql, params, uid, "");
+    }
+    append_asset_visibility_admitting(sql, params, gate.visibility, &gate.visible_foreign);
+    append_catalog_scope(sql, params, &gate.scope);
+    sql.push(')');
+}
+
+fn push_asset_visibility_predicate(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    visibility: AssetVisibilityFilter,
+) {
     // `api::util::is_physical_storage`: a non-empty, purely numeric UUID.
     let bypass = if visibility.physical_storage_bypass {
         " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
@@ -957,7 +1012,7 @@ pub(super) fn append_asset_visibility_filter(
     };
     sql.push_str(&format!(
         r#"
-        AND EXISTS (
+        EXISTS (
             SELECT 1
             FROM inodes i
             WHERE i.ino = photo_asset_view.ino

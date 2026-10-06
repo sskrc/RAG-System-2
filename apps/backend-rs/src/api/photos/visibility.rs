@@ -28,6 +28,41 @@ pub(crate) fn asset_visibility_filter(
     }
 }
 
+/// What a listing for `uid` within `scope` may show, as SQL: its index
+/// rules and visibility, and the photos on another backend that `allows`
+/// lets in (SQL has no inode row to judge those by). Listings filtered in
+/// Rust after the SQL page counted the rows they dropped in `next_offset`,
+/// which told anyone how many of other users' photos matched a filter of
+/// their choosing (security-review-2026-10-06.md SR-21).
+pub(crate) fn asset_gate(
+    state: &crate::api::ApiState,
+    uid: u32,
+    scope: CatalogScope,
+    allows: impl Fn(&PhotoAsset) -> bool,
+) -> AssetGate {
+    let visibility = asset_visibility_filter(state, uid);
+    // A failed query admits none of them rather than all.
+    let visible_foreign = state
+        .photo_store
+        .foreign_catalog_assets(Some(uid), visibility, &scope)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|asset| allows(asset))
+        .map(|asset| asset.id)
+        .collect();
+    AssetGate {
+        index_uid: Some(uid),
+        visibility,
+        visible_foreign,
+        scope,
+    }
+}
+
+/// [`asset_gate`] for a signed-in user's own library.
+pub(crate) fn owner_asset_gate(state: &crate::api::ApiState, uid: u32) -> AssetGate {
+    asset_gate(state, uid, CatalogScope::Everything, |asset| asset_visible(state, asset, uid))
+}
+
 pub(crate) fn asset_visible_in_photo_index(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
     asset_visible(state, asset, uid)
         && state

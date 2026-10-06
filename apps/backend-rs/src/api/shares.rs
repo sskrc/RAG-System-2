@@ -1533,17 +1533,6 @@ impl SharePhotoScope {
         }
     }
 
-    fn album_query_scope(&self) -> Option<(i64, u32)> {
-        match self {
-            Self::Album {
-                album_id,
-                owner_uid,
-                ..
-            } => Some((*album_id, *owner_uid)),
-            Self::Directory { .. } => None,
-        }
-    }
-
     fn directory_path(&self) -> Option<&str> {
         match self {
             Self::Directory { virtual_path } => Some(virtual_path),
@@ -2419,11 +2408,15 @@ fn list_share_photo_assets(
     query: PhotoAssetQuery,
 ) -> Result<Vec<PhotoAsset>, (StatusCode, String)> {
     let mut query = query;
+    // Scope and visibility in SQL (SR-21): a page cut before them came back
+    // short, with rows of the creator's whole library behind its offset.
+    let gate = crate::api::photos::asset_gate(state, uid, root.as_catalog_scope(), |asset| {
+        photo_asset_visible_for_share(state, root, asset, uid)
+    });
     query.index_uid = Some(uid);
-    if let Some((album_id, owner_uid)) = root.album_query_scope() {
-        query.album_id = Some(album_id);
-        query.album_owner_uid = Some(owner_uid);
-    }
+    query.scope = gate.scope;
+    query.visibility = Some(gate.visibility);
+    query.visible_foreign = gate.visible_foreign;
     state
         .photo_store
         .list_assets(query)
@@ -2694,9 +2687,10 @@ pub async fn list_public_photo_assets(
                 .map(|part| part.trim().to_string())
                 .filter(|part| !part.is_empty())
                 .collect(),
-            album_id: None,
-            album_owner_uid: None,
+            scope: CatalogScope::Everything,
             index_uid: Some(share.created_by),
+            visibility: None,
+            visible_foreign: Vec::new(),
             limit: query.limit.unwrap_or(120),
             offset: query.offset.unwrap_or(0),
         },
@@ -2906,10 +2900,17 @@ pub async fn search_public_photo_assets(
     let visible = move |asset: &crate::stores::photo_store::PhotoAsset| {
         photo_asset_visible_for_share(&share_state, &share_root, asset, creator)
     };
+    // The share's root and its creator's visibility in SQL as well: the
+    // payload's prefixes, places and people searched the creator's whole
+    // library, and the offsets counted it (security-review-2026-10-06.md
+    // SR-21).
+    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
+        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
+    });
     let scope = crate::api::photos::search_unified::SearchScope {
         index_uid: share.created_by,
         prefilter_uid: Some(share.created_by),
-        album_scope: root.album_query_scope(),
+        gate: Some(gate),
         visible: crate::api::photos::search_unified::Visibility::Custom(&visible),
     };
     let page = crate::api::photos::search_unified::run_page(&state, &scope, payload).await?;
@@ -3073,10 +3074,14 @@ pub async fn list_public_photo_face_clusters(
         .limit
         .unwrap_or(200)
         .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
+    // Cut in SQL from the clusters the share shows (SR-21).
+    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
+        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
+    });
     let (clusters, next_offset, has_more) = crate::api::photos::fill_page(
         query.offset.unwrap_or(0),
         page_size,
-        |offset, limit| state.photo_store.list_face_clusters(limit, offset),
+        |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
         |clusters: Vec<PhotoFaceCluster>| {
             let keep = clusters
                 .iter()
@@ -3157,13 +3162,17 @@ pub async fn list_public_photo_similarity_groups(
         .limit
         .unwrap_or(50)
         .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
+    // Cut in SQL from the groups the share shows two photos of (SR-21).
+    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
+        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
+    });
     let (groups, next_offset, has_more) = crate::api::photos::fill_page(
         query.offset.unwrap_or(0),
         page_size,
         |offset, limit| {
             state
                 .photo_store
-                .list_similarity_groups(query.status.clone(), limit, offset)
+                .list_visible_similarity_groups(query.status.clone(), limit, offset, &gate)
         },
         |groups| {
             groups
@@ -4780,6 +4789,70 @@ mod album_share_write_tests {
         assert_eq!(resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-10", 1000).unwrap().id, 10);
         let refused = resolve_shared_inode_by_uuid(&state, root, "uuid-11", 1000).unwrap_err();
         assert_eq!(refused.0, StatusCode::NOT_FOUND);
+    }
+}
+
+#[cfg(test)]
+mod share_search_scope_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, seed_photo_asset, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// security-review-2026-10-06.md SR-21: a shared folder's search is held
+    /// to the folder in SQL. A filter the visitor chooses (a place, a folder
+    /// above the share) neither finds nor counts the creator's photos
+    /// outside it, nor anyone else's.
+    #[tokio::test]
+    async fn a_shared_folders_search_counts_only_the_folder() {
+        let state = test_state();
+        state.metadata.save_inode(Arc::new(make_inode(30, ROOT_INODE, "trips", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "trips", 30).unwrap();
+        seed_photo_asset(&state, 31, "beach.jpg", "image", Some("病院"));
+        state.metadata.unlink_child(ROOT_INODE, "beach.jpg").unwrap();
+        state.metadata.link_child(30, "beach.jpg", 31).unwrap();
+        for ino in 40..60u64 {
+            seed_photo_asset(&state, ino, &format!("private-{ino}.jpg"), "image", Some("病院"));
+        }
+        state
+            .metadata
+            .create_share(Share {
+                token: "tok".into(),
+                inode_id: Some(30),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: None,
+            })
+            .unwrap();
+        let search = |body: serde_json::Value| {
+            let state = state.clone();
+            async move {
+                let response = search_public_photo_assets(
+                    State(state),
+                    Path("tok".to_string()),
+                    axum::http::HeaderMap::new(),
+                    Json(serde_json::from_value(body).unwrap()),
+                )
+                .await
+                .unwrap()
+                .into_response();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+            }
+        };
+
+        let page = search(serde_json::json!({"places": ["病院"], "limit": 5})).await;
+        assert_eq!(page["assets"].as_array().unwrap().len(), 1, "{page}");
+        assert_eq!(page["assets"][0]["id"], 31);
+        assert_eq!((page["next_offset"].as_i64(), page["has_more"].as_bool()), (Some(1), Some(false)));
+        let page = search(serde_json::json!({"places": ["病院"], "dir_prefixes": ["/"], "limit": 5})).await;
+        assert_eq!(page["next_offset"], 1, "{page}");
+        let page = search(serde_json::json!({"dir_prefixes": ["/private-41.jpg"], "limit": 5})).await;
+        assert_eq!((page["assets"].as_array().map(Vec::len), page["next_offset"].as_i64()), (Some(0), Some(0)), "{page}");
     }
 }
 

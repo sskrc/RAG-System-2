@@ -10,7 +10,7 @@ use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::ensure_media_metadata;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::stores::photo_store::{
-    geocode_cache_key, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    geocode_cache_key, AssetGate, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetQuery, PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };
@@ -402,6 +402,12 @@ pub struct SimilarityGroupPage<T> {
 /// (PA-59). `fetch(offset, limit)` must return `limit` rows while that many
 /// remain; `keep` answers for a whole batch, in order, so it can decide it in
 /// one query.
+///
+/// The offsets count the rows `fetch` returned, so `fetch` must already
+/// leave out what the caller may not see (an `AssetGate` in SQL): a row
+/// `keep` drops is counted, and the count of someone else's rows behind a
+/// filter was the leak (security-review-2026-10-06.md SR-21). `keep` stays
+/// the authority, for what changed between the two.
 pub(crate) fn fill_page<T, U>(
     start: i64,
     page_size: i64,
@@ -1066,6 +1072,90 @@ mod tests {
         let mut expected = vec![fx.mine, fx.mixed_mine];
         expected.sort_unstable();
         assert_eq!(seen, expected);
+    }
+
+    /// security-review-2026-10-06.md SR-21: a page and its next_offset
+    /// count only the photos the caller sees. 2000 keeps 30 private photos
+    /// named "secret"; 1000 asking for that name, by the gallery's search
+    /// or the unified one, gets nothing and an offset of 0, not 30. The
+    /// face clusters and similarity groups page the same way.
+    #[tokio::test]
+    async fn a_search_does_not_count_photos_the_caller_cannot_see() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        use axum::extract::{Query, State};
+        let state = test_state();
+        for ino in 40..70u64 {
+            seed_photo_asset(&state, ino, &format!("secret-{ino}.jpg"), "image", Some("病院"));
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = 2000;
+            inode.mode = 0o600;
+            state.metadata.save_inode(std::sync::Arc::new(inode)).unwrap();
+        }
+        seed_photo_asset(&state, 70, "mine.jpg", "image", Some("病院"));
+        let body_of = |response: axum::response::Response| async move {
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        };
+        let search = |uid: u32, body: serde_json::Value| {
+            let state = state.clone();
+            async move {
+                axum::response::IntoResponse::into_response(
+                    super::search_assets(as_uid(uid), State(state), json_body(body)).await,
+                )
+            }
+        };
+
+        let page = body_of(search(1000, serde_json::json!({"query": "secret"})).await).await;
+        assert_eq!(page["assets"].as_array().unwrap().len(), 0);
+        assert_eq!((page["next_offset"].as_i64(), page["has_more"].as_bool()), (Some(0), Some(false)), "{page}");
+        let page = body_of(search(1000, serde_json::json!({"places": ["病院"], "limit": 2})).await).await;
+        assert_eq!(page["assets"].as_array().unwrap().len(), 1);
+        assert_eq!(page["assets"][0]["id"], 70);
+        assert_eq!((page["next_offset"].as_i64(), page["has_more"].as_bool()), (Some(1), Some(false)), "{page}");
+        let page = body_of(search(2000, serde_json::json!({"query": "secret"})).await).await;
+        assert_eq!(page["assets"].as_array().unwrap().len(), 30, "the owner sees them");
+
+        let unified = body_of(axum::response::IntoResponse::into_response(
+            super::search_unified::search_photos(
+                as_uid(1000),
+                State(state.clone()),
+                Query(Default::default()),
+                json_body(serde_json::json!({"places": ["病院"], "limit": 5})),
+            )
+            .await,
+        ))
+        .await;
+        assert_eq!(unified["assets"].as_array().unwrap().len(), 1, "{unified}");
+        assert_eq!(unified["next_offset"], 1);
+
+        // 30 clusters and a group of 2000's photos, one cluster of 1000's.
+        for ino in 40..70i64 {
+            state.photo_store.seed_face_for_tests(ino, &format!("face_secret_{ino}"));
+        }
+        let mine = state.photo_store.seed_face_for_tests(70, "face_mine");
+        state.photo_store.seed_similarity_group_for_tests("theirs", &[40, 41]);
+        let clusters = body_of(axum::response::IntoResponse::into_response(
+            super::list_face_clusters(
+                as_uid(1000),
+                State(state.clone()),
+                Query(serde_json::from_value(serde_json::json!({"limit": 2})).unwrap()),
+            )
+            .await,
+        ))
+        .await;
+        assert_eq!(clusters["clusters"].as_array().map(Vec::len), Some(1));
+        assert_eq!(clusters["clusters"][0]["id"], mine);
+        assert_eq!((clusters["next_offset"].as_i64(), clusters["has_more"].as_bool()), (Some(1), Some(false)), "{clusters}");
+        let groups = body_of(axum::response::IntoResponse::into_response(
+            super::list_similarity_groups(
+                as_uid(1000),
+                State(state.clone()),
+                Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+            )
+            .await,
+        ))
+        .await;
+        assert_eq!((groups["next_offset"].as_i64(), groups["groups"].as_array().map(Vec::len)), (Some(0), Some(0)), "{groups}");
     }
 
     #[test]
