@@ -45,7 +45,8 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             object_schema(
                 json!({
                     "query": {"type": "string"},
-                    "queries": {"type": "array", "items": {"type": "string"}},
+                    // rag_search.rs MAX_RAG_QUERIES (security-review-2026-10-06.md SR-75).
+                    "queries": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
                     "query_match": {"type": "string", "enum": ["any", "all"]},
                     "top_k": {"type": "integer", "minimum": 1, "maximum": 10},
                 }),

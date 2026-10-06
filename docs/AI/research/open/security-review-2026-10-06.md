@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 55 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 54 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 29 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 28 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -649,17 +649,6 @@ severity の見直し: medium→low: 前提がコンテナ内の rag-ai 以外�
 検証: rag-llama-embedding の ExecStart、compose の qdrant の ports、qdrant.rs が毎回 api-key を付けることを確かめた。コンテナで作る非特権の利用者は rag-ai だけで、ssh などを入れるコードは無い。
 
 元の候補: RAG-6
-
-### SR-75 search_rag の queries の件数に上限が無く、1 回のツール呼び出しで件数分の埋め込み・Qdrant 検索 (最大 600 点 x 変種)・人物の全件読み込みが走る
-
-- 攻撃者: 一般ユーザー・プロンプトインジェクション。前提: チャットを使える認証済みの利用者 (または読ませたファイルによるプロンプトインジェクション)。
-- 場所: `apps/backend-rs/src/ai_chat/rag_search.rs:21`、`apps/backend-rs/src/ai_chat/rag_search.rs:28`、`apps/backend-rs/src/ai_chat/rag_search.rs:42`、`apps/backend-rs/src/ai_chat/rag_search.rs:594`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:1698`
-
-rag_search_impl は parse_string_list (配列を全部返す) の結果を dedupe するだけで queries の件数を切らず、query ごとに expand_photo_people_query (人物の一覧の読み込み) を呼び、search_units_boolean が query ごとに search_units (埋め込みの変種・Qdrant の検索・候補の可視性の解決) を直列に回す。top_k は clamp(1,10) で切っているが件数は無制限なので、1 回のツール呼び出しで単一スロットの埋め込みサーバと Qdrant を長く占有できる。
-
-検証: ツールの実行に時間の上限が無いこと (ai_chat に該当の timeout が無い)、可視性の絞り込みは件数に関係なく効いていてデータは漏れないことを確かめた。件数はモデルの出力長で事実上上限があり、検索の遅延にとどまるので low のまま。
-
-元の候補: RAG-8
 
 ### SR-76 上書きで消した本文が、再索引が成功するまで (AI 処理を切っている間や再索引が失敗し続けると無期限に) 索引に残り、後から権限を得た利用者・公開リンクの受け手に検索と要約で見える
 

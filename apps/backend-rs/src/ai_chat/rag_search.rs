@@ -11,13 +11,15 @@ struct RagSearchResult {
     stats: Value,
 }
 
-pub(super) async fn rag_search_impl(
-    state: &Arc<ApiState>,
-    uid: u32,
-    args: &Value,
-    call_id: &str,
-    step: usize,
-) -> Result<ToolResult, String> {
+/// Queries one `search_rag` call runs (security-review-2026-10-06.md SR-75).
+/// Each one is its own run of embeddings, a Qdrant search of up to 600
+/// points per variant and a pass over the people list, one after another on
+/// the single-slot embedding server; the count had no bound.
+const MAX_RAG_QUERIES: usize = 8;
+
+/// The call's queries, de-duplicated and cut to `MAX_RAG_QUERIES`, and how
+/// many were left out.
+fn rag_queries(args: &Value) -> (Vec<String>, usize) {
     let mut queries = parse_string_list(args.get("queries"));
     if queries.is_empty() {
         let query = normalize_whitespace(&query_text_from_value(args));
@@ -25,7 +27,20 @@ pub(super) async fn rag_search_impl(
             queries.push(query);
         }
     }
-    queries = dedupe_strings(queries);
+    let mut queries = dedupe_strings(queries);
+    let dropped = queries.len().saturating_sub(MAX_RAG_QUERIES);
+    queries.truncate(MAX_RAG_QUERIES);
+    (queries, dropped)
+}
+
+pub(super) async fn rag_search_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let (queries, dropped_queries) = rag_queries(args);
     if queries.is_empty() {
         return Err("query or queries is required".to_string());
     }
@@ -89,6 +104,11 @@ pub(super) async fn rag_search_impl(
 
     let review_targets = build_rag_review_targets(&search_result.files, 3);
     let mut content_parts = Vec::new();
+    if dropped_queries > 0 {
+        content_parts.push(format!(
+            "注記: queries は 1 回に {MAX_RAG_QUERIES} 件までです。先頭の {MAX_RAG_QUERIES} 件だけを検索し、残りの {dropped_queries} 件は検索していません。"
+        ));
+    }
     if !review_targets.is_empty() {
         let mut review_lines = vec![
             "候補確認推奨: 画像や文書の最終確認が必要そうです。".to_string(),
@@ -141,6 +161,7 @@ pub(super) async fn rag_search_impl(
     result.raw = Some(json!({
         "query": if queries.len() == 1 { Some(queries[0].clone()) } else { None },
         "queries": queries,
+        "dropped_queries": dropped_queries,
         "query_match": query_match,
         "expanded_queries": expanded_queries,
         "stats": search_result.stats,
@@ -2151,5 +2172,26 @@ mod tests {
         assert!(score > 0.5 && score < 1.0, "score={score}");
         let unrelated = lexical_score("旅行の写真", &json!({"source_text": "決算報告書"}));
         assert_eq!(unrelated, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod query_cap_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-75: one call runs at most
+    /// `MAX_RAG_QUERIES` searches, and the result says how many were left out.
+    #[test]
+    fn a_call_runs_a_bounded_number_of_queries() {
+        let many = (0..50).map(|index| format!("query {index}")).collect::<Vec<_>>();
+        let (queries, dropped) = rag_queries(&json!({"queries": many}));
+        assert_eq!(queries.len(), MAX_RAG_QUERIES);
+        assert_eq!(queries[0], "query 0");
+        assert_eq!(dropped, 50 - MAX_RAG_QUERIES);
+
+        // Duplicates are folded before the cut, so they do not use it up.
+        let repeated = json!({"queries": ["a", "a", "a", "b"]});
+        assert_eq!(rag_queries(&repeated), (vec!["a".to_string(), "b".to_string()], 0));
+        assert_eq!(rag_queries(&json!({"query": "one"})), (vec!["one".to_string()], 0));
     }
 }
