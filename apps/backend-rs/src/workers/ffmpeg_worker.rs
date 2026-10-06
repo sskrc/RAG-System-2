@@ -122,9 +122,13 @@ impl ConversionManager {
         }
     }
 
+    /// `source` is held until the job is over: for a file its backend
+    /// opened, its path names the open descriptor, and the job reads that
+    /// file, not whatever took its place since the request was checked
+    /// (security-review-2026-10-06.md SR-93).
     pub fn start_job(
         &self,
-        source: String,
+        source_read: crate::storage::local_read::LocalRead,
         source_media_type: &'static str,
         format: String,
         options: Option<HashMap<String, String>>,
@@ -134,6 +138,7 @@ impl ConversionManager {
         save_to_storage: bool,
     ) -> String {
         let job_id = uuid::Uuid::new_v4().to_string();
+        let source = source_read.path().to_string_lossy().into_owned();
 
         // Use temp dir for ffmpeg output
         let temp_dir = crate::common::scratch::work_dir(CONVERSION_WORK_KIND);
@@ -224,6 +229,8 @@ impl ConversionManager {
                 &task_cancel,
             )
             .await;
+            // ffmpeg is done with the source.
+            drop(source_read);
             if task_cancel.is_cancelled() {
                 // ffmpeg is killed and reaped by now; what it wrote goes, and
                 // only then does the slot (`_permit`) come free.
@@ -876,7 +883,7 @@ mod tests {
         let state = crate::api::test_support::test_state();
         let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
         let job_id = manager.start_job(
-            source.to_string_lossy().into_owned(),
+            crate::storage::local_read::LocalRead::at(source.clone()),
             "video",
             "webm".to_string(),
             None,
@@ -913,6 +920,64 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// SR-93: a conversion reads the file the fs backend opened when the
+    /// request was checked. Swapping a directory on the way for a symlink to
+    /// the outside before the job runs changes nothing it converts; the
+    /// path, opened again by the job, would have led out.
+    #[tokio::test]
+    async fn a_conversion_reads_the_file_opened_when_it_was_asked_for() {
+        use crate::common::metadata::{MetadataStore, ROOT_INODE};
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("rag-convert-sr93-{}", uuid::Uuid::new_v4()));
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let tone = |path: &std::path::Path, seconds: u32| {
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+                .arg("-i")
+                .arg(format!("sine=duration={seconds}"))
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+        };
+        tone(&root.join("sub").join("clip.wav"), 1);
+        tone(&outside.join("clip.wav"), 6);
+        let backend = crate::storage::local_fs_backend::LocalFSBackend::new(
+            root.clone(),
+            crate::storage::backend_access::BackendAccess::admin_only(),
+        );
+        let sub = backend.lookup(ROOT_INODE, "sub").unwrap().unwrap();
+        let file = backend.lookup(sub, "clip.wav").unwrap().unwrap();
+        let source = crate::storage::local_read::local_read(
+            &crate::storage::Storage::empty(),
+            &backend,
+            None,
+            file,
+        )
+        .unwrap();
+        std::fs::rename(root.join("sub"), base.join("moved")).unwrap();
+        symlink(&outside, root.join("sub")).unwrap();
+
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let job_id = manager.start_job(source, "audio", "wav".to_string(), None, "out.wav".to_string(), 1, 0, false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let job = loop {
+            let job = manager.get_job(&job_id).unwrap();
+            if matches!(job.status, super::JobStatus::Completed | super::JobStatus::Failed(_)) {
+                break job;
+            }
+            assert!(std::time::Instant::now() < deadline, "the conversion did not finish");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        assert!(matches!(job.status, super::JobStatus::Completed), "{:?}", job.status);
+        let seconds = super::ConversionManager::get_duration(&job.target).await.unwrap();
+        assert!(seconds < 2.0, "converted {seconds}s: the file outside, not the one opened");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// SR-34: a failed conversion's audit row belongs to the user who
     /// started the job, not to uid 1000.
     #[tokio::test]
@@ -924,7 +989,7 @@ mod tests {
         let state = crate::api::test_support::test_state();
         let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
         let job_id = manager.start_job(
-            source.to_string_lossy().into_owned(),
+            crate::storage::local_read::LocalRead::at(source.clone()),
             "audio",
             "mp3".to_string(),
             None,

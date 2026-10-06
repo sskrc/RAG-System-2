@@ -99,8 +99,16 @@ pub(super) fn media_kind_from_probe(probe: Option<&MediaProbe>) -> Option<MediaK
 
 #[derive(Debug, Clone)]
 pub(super) enum MediaOrigin {
-    /// A file in the user's storage.
-    Storage { inode: Arc<Inode>, uuid: String, path: String },
+    /// A file in the user's storage. `_held` is where `local_path` points,
+    /// held for as long as the source is: for a file its backend opened,
+    /// the path names the open descriptor (security-review-2026-10-06.md
+    /// SR-93).
+    Storage {
+        inode: Arc<Inode>,
+        uuid: String,
+        path: String,
+        _held: Arc<crate::storage::local_read::LocalRead>,
+    },
     /// A file attached to a chat message (or uploaded for the next one).
     Attachment { id: String },
 }
@@ -125,7 +133,7 @@ impl MediaSource {
 
     fn file_source(&self) -> Option<Value> {
         match &self.origin {
-            MediaOrigin::Storage { inode, uuid, path } => Some(build_file_source(
+            MediaOrigin::Storage { inode, uuid, path, .. } => Some(build_file_source(
                 path,
                 &inode.name,
                 Some(uuid),
@@ -171,11 +179,14 @@ pub(super) async fn resolve_media_source(
         .file_uuid
         .clone()
         .ok_or_else(|| format!("{target} の file_uuid がありません"))?;
-    let local_path = state
-        .storage
-        .get_read_path(&uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
-        .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
+    let read = crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&uuid),
+        inode.id,
+    )
+    .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
+    let local_path = read.path().to_path_buf();
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
         .unwrap_or_else(|_| target.to_string());
     Ok(MediaSource {
@@ -183,7 +194,7 @@ pub(super) async fn resolve_media_source(
         name: inode.name.clone(),
         local_path,
         kind,
-        origin: MediaOrigin::Storage { inode, uuid, path },
+        origin: MediaOrigin::Storage { inode, uuid, path, _held: Arc::new(read) },
     })
 }
 

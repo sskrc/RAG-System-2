@@ -138,7 +138,10 @@ pub struct ImageUpscaleStartJobParams {
     pub source_label: String,
     pub source_name: String,
     pub source_ino: u64,
-    pub source_path: PathBuf,
+    /// Where the source's bytes are read, held until the job is over: for a
+    /// file its backend opened, the path names the open descriptor
+    /// (security-review-2026-10-06.md SR-93).
+    pub source_read: Arc<crate::storage::local_read::LocalRead>,
     pub target_path: PathBuf,
     pub parent_ino: u64,
     pub uid: u32,
@@ -716,7 +719,7 @@ impl ImageUpscaleManager {
         let input_path = job_dir.join("input.png");
         let prepared = {
             let (source, name, input) =
-                (params.source_path.clone(), params.source_name.clone(), input_path.clone());
+                (params.source_read.path().to_path_buf(), params.source_name.clone(), input_path.clone());
             blocking(move || prepare_upscale_input(&source, &name, &input))
                 .await
                 .unwrap_or_else(|error| Err(PrepareError::Write(error)))

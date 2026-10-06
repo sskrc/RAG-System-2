@@ -52,7 +52,7 @@ pub async fn convert_media(
     let save_to_storage = payload.save_to_storage.unwrap_or(true);
 
     // Resolve source to physical path and get parent info
-    let (source_path, parent_ino, source_filename) = if payload.source.starts_with("uuid:") {
+    let (source, parent_ino, source_filename) = if payload.source.starts_with("uuid:") {
         let uuid = &payload.source[5..];
         let inode = match state.metadata.get_inode_by_uuid(uuid) {
             Ok(Some(i)) => i,
@@ -63,16 +63,21 @@ pub async fn convert_media(
             return (StatusCode::FORBIDDEN, "Read access denied").into_response();
         }
 
-        let path = match state
-            .storage
-            .get_read_path(uuid)
-            .or_else(|| state.metadata.get_local_path(inode.id))
-        {
-            Some(p) => p.to_string_lossy().into_owned(),
+        // Opened now and held by the job: a path checked here and opened
+        // by ffmpeg later let a directory swapped for a symlink in between
+        // send root's ffmpeg outside an fs backend's root
+        // (security-review-2026-10-06.md SR-93).
+        let source = match crate::storage::local_read::local_read(
+            &state.storage,
+            state.metadata.as_ref(),
+            Some(uuid),
+            inode.id,
+        ) {
+            Some(source) => source,
             None => return (StatusCode::NOT_FOUND, "Physical file not found").into_response(),
         };
 
-        (path, inode.parent_id, inode.name.clone())
+        (source, inode.parent_id, inode.name.clone())
     } else {
         if !state.is_admin_uid(uid) {
             return (
@@ -87,7 +92,11 @@ pub async fn convert_media(
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        (payload.source, ROOT_INODE, name)
+        (
+            crate::storage::local_read::LocalRead::at(std::path::PathBuf::from(&payload.source)),
+            ROOT_INODE,
+            name,
+        )
     };
 
     let source_ext = match extension_lower(&source_filename) {
@@ -159,7 +168,7 @@ pub async fn convert_media(
     }
 
     let job_id = state.conversion_manager.start_job(
-        source_path,
+        source,
         source_media_type,
         target_format,
         payload.options,

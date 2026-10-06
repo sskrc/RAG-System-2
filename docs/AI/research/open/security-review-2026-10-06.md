@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 8 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 7 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
-| low | 4 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、root が rag-ai の置いた状態のファイルを辿って読む |
+| low | 3 | run_code の作業ディレクトリ、埋め込みサーバーに認証が無い、使われていない ggml のパッチの関数が残る |
 
 ## まず読むもの
 
@@ -191,17 +191,6 @@ severity の見直し: medium→low: 候補の書き込み (root の ggml が sy
 検証: patch_native_backend_sources の呼び出し元を git grep (定義だけ)、prebuilt の全ファイルを文字列で検索、.selected を書く Rust のコードが無いこと (write_launcher_selection は rag-ai の launcher だけ) を確かめた。GitHub Releases の配布物そのものは取っていないので、手元の木と同じであることは静的には確かめられない。
 
 元の候補: OUT-8
-
-### SR-93 変換・高解像度化・チャットのメディアは、fs バックエンドの確かめたパスをジョブに渡し、ジョブがそのパスで開き直す (SR-91 の残り)
-
-- 攻撃者: サーバーのローカル利用者。前提: fs バックエンドを設定した構成で、そのディレクトリに書けること
-- 場所: `apps/backend-rs/src/api/convert.rs:69`、`apps/backend-rs/src/api/ai.rs:260`、`apps/backend-rs/src/ai_chat/media.rs:177`
-
-SR-91 でダウンロード・WebDAV・WOPI・プレビュー・メタデータ・複製・チャットの読み取りは開いた File から読むようにしたが、変換 (convert)・高解像度化 (ai.rs)・チャットのメディア (media.rs) は、まだ get_local_path のパスをジョブに渡す。ジョブは要求より後に動き、そのパスで開き直すので、確かめてから開くまでの間に途中のディレクトリを symlink に差し替えられると、root のバックエンドの変換器がルートの外のファイルを読む。
-
-検証: 段 8 の修正 (SR-91) の担当が残りとして挙げ、オーケストレータが 3 か所の get_local_path の呼び出しを grep で確かめた。
-
-元の候補: SR-91 の残り (段 8)
 
 ## 反証したもの
 

@@ -254,12 +254,16 @@ pub async fn proxy_image_upscale_start(
         }
     }
 
-    let source_path = match state
-        .storage
-        .get_read_path(&source_uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
-    {
-        Some(path) => path,
+    // Opened now and held by the job: the path a later job opened again
+    // could lead outside an fs backend's root by then
+    // (security-review-2026-10-06.md SR-93).
+    let source_read = match crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&source_uuid),
+        inode.id,
+    ) {
+        Some(source_read) => source_read,
         None => return (StatusCode::NOT_FOUND, "Physical file not found").into_response(),
     };
 
@@ -271,7 +275,7 @@ pub async fn proxy_image_upscale_start(
         source_label: source_name.clone(),
         source_name: source_name.clone(),
         source_ino: inode.id,
-        source_path,
+        source_read: Arc::new(source_read),
         target_path: PathBuf::new(),
         parent_ino,
         uid,

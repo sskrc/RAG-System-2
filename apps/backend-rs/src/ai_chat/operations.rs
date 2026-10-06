@@ -506,11 +506,15 @@ pub(super) async fn execute_ffmpeg_operation(
         let Some(uuid) = inode.file_uuid.as_deref() else {
             return Err("source file_uuid is missing".to_string());
         };
-        let source_path = state
-            .storage
-            .get_read_path(uuid)
-            .or_else(|| state.metadata.get_local_path(inode.id))
-            .ok_or_else(|| "Physical file not found".to_string())?;
+        // Opened now and held by the job (security-review-2026-10-06.md
+        // SR-93).
+        let source_read = crate::storage::local_read::local_read(
+            &state.storage,
+            state.metadata.as_ref(),
+            Some(uuid),
+            inode.id,
+        )
+        .ok_or_else(|| "Physical file not found".to_string())?;
         let source_ext = crate::common::media_types::extension_lower(&inode.name)
             .ok_or_else(|| "Source file has no extension".to_string())?;
         let source_media_type =
@@ -532,7 +536,7 @@ pub(super) async fn execute_ffmpeg_operation(
             target_format
         );
         let job_id = state.conversion_manager.start_job(
-            source_path.to_string_lossy().into_owned(),
+            source_read,
             source_media_type,
             target_format.to_string(),
             ffmpeg_options.clone(),
@@ -598,11 +602,14 @@ pub(super) async fn execute_image_upscale_operation(
         return Err("Unsupported image file for high resolution".to_string());
     }
 
-    let physical_source_path = state
-        .storage
-        .get_read_path(&source_uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id))
-        .ok_or_else(|| "Physical file not found".to_string())?;
+    // Opened now and held by the job (security-review-2026-10-06.md SR-93).
+    let source_read = crate::storage::local_read::local_read(
+        &state.storage,
+        state.metadata.as_ref(),
+        Some(&source_uuid),
+        inode.id,
+    )
+    .ok_or_else(|| "Physical file not found".to_string())?;
 
     let (parent_ino, output_filename, output_path) = if save_to_storage {
         let source_parent_path = virtual_parent_and_name(&source_path).0;
@@ -632,7 +639,7 @@ pub(super) async fn execute_image_upscale_operation(
         source_label: source_name.clone(),
         source_name: source_name.clone(),
         source_ino: inode.id,
-        source_path: physical_source_path,
+        source_read: std::sync::Arc::new(source_read),
         target_path: std::path::PathBuf::new(),
         parent_ino,
         uid,
