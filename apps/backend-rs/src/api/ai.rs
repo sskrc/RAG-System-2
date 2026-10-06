@@ -238,15 +238,19 @@ pub async fn proxy_image_upscale_start(
             }
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         };
+        match super::util::write_denial(&state, &parent, uid) {
+            None => {}
+            Some(StatusCode::FORBIDDEN) => {
+                return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            }
+            Some(status) => return (status, "Output directory not found").into_response(),
+        }
         if parent.kind != crate::common::inode::FileKind::Directory {
             return (
                 StatusCode::BAD_REQUEST,
                 "Output destination is not a directory",
             )
                 .into_response();
-        }
-        if !super::util::check_writable(&state, &parent, uid) {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response();
         }
     }
 

@@ -211,6 +211,21 @@ pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid:
     false
 }
 
+/// For an inode [`check_visible`] already passed: whether `uid` sees it only
+/// through ghost traversal (something below it is visible), not as an admin,
+/// its owner or a reader its ACL names. Such a directory's ACL and xattrs
+/// describe what the caller cannot read (security-review-2026-10-06.md
+/// SR-53).
+pub fn seen_only_through_descendants(
+    state: &ApiState,
+    inode: &crate::common::inode::Inode,
+    uid: u32,
+) -> bool {
+    !state.is_admin_uid(uid)
+        && !(physical_storage_acl_bypass_enabled() && is_physical_storage(inode))
+        && !inode.is_visible_by_owner_or_acl(uid)
+}
+
 pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
     if state.is_admin_uid(uid) {
         return true;
@@ -236,6 +251,27 @@ pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid
     }
     false
 }
+/// Why `uid` may not write `inode`, as the status to answer: `None` when it
+/// may, 403 when it can see the inode, 404 when it cannot
+/// (security-review-2026-10-06.md SR-54). Asking for Write alone answered 403
+/// for what the caller cannot see, and inode numbers are sequential, so the
+/// 403 / 404 told which ones exist. Write without Read (a drop box) is still
+/// Write.
+pub fn write_denial(
+    state: &ApiState,
+    inode: &crate::common::inode::Inode,
+    uid: u32,
+) -> Option<axum::http::StatusCode> {
+    if check_writable(state, inode, uid) {
+        return None;
+    }
+    Some(if check_visible(state, inode, uid) {
+        axum::http::StatusCode::FORBIDDEN
+    } else {
+        axum::http::StatusCode::NOT_FOUND
+    })
+}
+
 /// Whether `uid` may take one name out of `parent`: Write on the directory, and
 /// for a sticky one (1777) being its owner, the item's owner or an admin. The
 /// rule FUSE applies to unlink / rmdir.

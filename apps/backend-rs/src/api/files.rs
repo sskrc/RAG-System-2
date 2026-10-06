@@ -90,6 +90,21 @@ pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>
     inode
 }
 
+/// [`inode_for_response`] for one caller, who has passed `check_visible`. A
+/// directory it sees only because something below it is visible comes
+/// without its ACL (who else has rights there), its xattrs (WebDAV
+/// properties, SMB attributes) and its subtree size, all of which describe
+/// what the caller cannot read (security-review-2026-10-06.md SR-53).
+pub(crate) fn inode_for_viewer(state: &super::ApiState, inode_arc: &Arc<Inode>, uid: u32) -> Inode {
+    if !super::util::seen_only_through_descendants(state, inode_arc, uid) {
+        return inode_for_response(state, inode_arc);
+    }
+    let mut inode = inode_arc.as_ref().clone();
+    inode.acl = Acl::default();
+    inode.xattrs.clear();
+    inode
+}
+
 /// Whether this inode's reported size is the sum of its subtree.
 fn needs_recursive_size(state: &super::ApiState, inode: &Inode) -> bool {
     inode.kind == FileKind::Directory
@@ -168,8 +183,12 @@ fn dir_size_cache() -> &'static parking_lot::Mutex<
     CACHE.get_or_init(|| parking_lot::Mutex::new(std::collections::HashMap::new()))
 }
 
-fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMetadataResponse {
-    let inode = inode_for_response(state, inode_arc);
+fn metadata_response(
+    state: &super::ApiState,
+    inode_arc: &Arc<Inode>,
+    uid: u32,
+) -> InodeMetadataResponse {
+    let inode = inode_for_viewer(state, inode_arc, uid);
     let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
         .unwrap_or_else(|_| {
             if inode.name.is_empty() {
@@ -528,8 +547,9 @@ pub async fn get_link_status(
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
+    // 404 like a missing inode: the number is sequential (SR-54).
     if !check_visible(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Permission denied").into_response();
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
     }
 
     let allow_sharing = state
@@ -1260,7 +1280,7 @@ pub async fn get_metadata(
     match state.metadata.get_inode(ino) {
         Ok(Some(inode_arc)) => {
             if check_visible(&state, &inode_arc, uid) {
-                (StatusCode::OK, Json(metadata_response(&state, &inode_arc))).into_response()
+                (StatusCode::OK, Json(metadata_response(&state, &inode_arc, uid))).into_response()
             } else {
                 (StatusCode::NOT_FOUND, "Inode not found").into_response()
             }
@@ -1749,7 +1769,7 @@ pub async fn get_children(
     recursive_sizes(&state, &dirs);
     let children: Vec<_> = page
         .iter()
-        .map(|child| inode_for_response(&state, child))
+        .map(|child| inode_for_viewer(&state, child, uid))
         .collect();
 
     (
@@ -1786,7 +1806,7 @@ pub async fn get_children_stream(
     // rendering before the last entry is shaped.
     let stream = stream::iter(visible)
         .map(move |child_arc| {
-            let child = inode_for_response(&state, &child_arc);
+            let child = inode_for_viewer(&state, &child_arc, uid);
             Ok::<Event, Infallible>(Event::default().json_data(child).unwrap())
         })
         .chain(stream::once(async {
@@ -1804,7 +1824,7 @@ pub async fn get_metadata_by_uuid(
     match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode_arc)) => {
             if check_visible(&state, &inode_arc, uid) {
-                (StatusCode::OK, Json(metadata_response(&state, &inode_arc))).into_response()
+                (StatusCode::OK, Json(metadata_response(&state, &inode_arc, uid))).into_response()
             } else {
                 (StatusCode::NOT_FOUND, "Inode not found").into_response()
             }
@@ -1863,8 +1883,12 @@ pub async fn update_file_content(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    match super::util::write_denial(&state, &inode, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "File not found").into_response(),
     }
 
     let updated_inode = match state.metadata.replace_file_contents(inode.id, &content) {
@@ -2202,8 +2226,12 @@ pub async fn rotate_image_file(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    match super::util::write_denial(&state, &inode, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "File not found").into_response(),
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
@@ -2409,7 +2437,7 @@ pub async fn get_file_thumbnail(
 
     if !check_visible(&state, &inode, uid) {
         tracing::debug!(uuid, "permission denied for thumbnail");
-        return StatusCode::FORBIDDEN.into_response();
+        return StatusCode::NOT_FOUND.into_response();
     }
 
     // Skip thumbnails for physical storage (numeric UUIDs)
@@ -2882,12 +2910,16 @@ pub async fn create_directory(
     };
     let parent = (*parent_arc).clone();
 
-    if parent.kind != FileKind::Directory {
-        return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
+    match super::util::write_denial(&state, &parent, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "Parent directory not found").into_response(),
     }
 
-    if !check_writable(&state, &parent, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    if parent.kind != FileKind::Directory {
+        return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
     }
 
     if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
@@ -3142,6 +3174,9 @@ pub async fn update_acl(
     // ask too (PA-27).
     let is_admin = state.is_admin_uid(uid);
     if !inode.can_change_acl(uid, is_admin, &state.admin_uids) {
+        if !check_visible(&state, &inode, uid) {
+            return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+        }
         return (StatusCode::FORBIDDEN, "Permission denied").into_response();
     }
 
@@ -3271,6 +3306,9 @@ pub async fn delete_file(
             _ => {
                 // Parent not found? Proceed if admin/owner
                 if !state.is_admin_uid(uid) && inode.owner_uid != uid {
+                    if !check_visible(&state, &inode, uid) {
+                        return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+                    }
                     return (StatusCode::FORBIDDEN, "Access denied").into_response();
                 }
             }
@@ -3278,6 +3316,18 @@ pub async fn delete_file(
     } else {
         if ino == crate::common::metadata::ROOT_INODE {
             return (StatusCode::BAD_REQUEST, "Cannot delete root directory").into_response();
+        }
+        // No name: a file unlinked while still open (PA-69), kept until its
+        // last handle closes, or a leftover. No parent decides who may remove
+        // it, and inode numbers are sequential, so anyone could destroy
+        // another user's open file by counting. Only an admin may
+        // (security-review-2026-10-06.md SR-50).
+        if !state.is_admin_uid(uid) {
+            if !check_visible(&state, &inode, uid) {
+                return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+            }
+            return (StatusCode::FORBIDDEN, "Only an administrator can remove an unnamed file")
+                .into_response();
         }
     }
 
@@ -3695,9 +3745,14 @@ pub async fn batch_move_files(
     };
     let dest_parent = (*dest_parent_arc).clone();
 
-    // Check dest parent writable
-    if !check_writable(&state, &dest_parent, uid) {
-        return (StatusCode::FORBIDDEN, "Destination forbidden").into_response();
+    // Check dest parent writable. One the caller cannot see is as invalid as
+    // a missing one (SR-54).
+    match super::util::write_denial(&state, &dest_parent, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Destination forbidden").into_response()
+        }
+        Some(_) => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
     }
 
     let mut moved_count = 0;
@@ -3787,8 +3842,12 @@ pub async fn batch_copy_files(
         _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
     };
 
-    if !check_writable(&state, &dest_parent_arc, uid) {
-        return (StatusCode::FORBIDDEN, "Destination forbidden").into_response();
+    match super::util::write_denial(&state, &dest_parent_arc, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Destination forbidden").into_response()
+        }
+        Some(_) => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
     }
 
     // Every file's bytes are copied (and again per mirror): on the async
@@ -3869,7 +3928,7 @@ pub async fn get_archive_file_content(
     };
 
     if !check_visible(&state, &inode, uid) {
-        return StatusCode::FORBIDDEN.into_response();
+        return StatusCode::NOT_FOUND.into_response();
     }
 
     // 2. Open physical file
@@ -4590,5 +4649,186 @@ mod rotation_tests {
         // Three quarter turns: 270 degrees, EXIF orientation 8.
         assert_eq!(crate::common::exif_orientation::read_orientation_numeric(&target), 8);
         let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod unseen_inode_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// 1001's tree as 1002 meets it:
+    /// - 2 `private/` holding 3 `secret.txt`: nothing 1002 can see;
+    /// - 4 `projects/`, shared with 1003 and carrying a WebDAV property,
+    ///   holding 5 `plan.txt` that 1002 may read: 1002 sees the folder only
+    ///   through the file (ghost traversal);
+    /// - 6 `readme.txt`, which 1002 may read but not write;
+    /// - 7, a file with no name (unlinked while open).
+    fn seed() -> Arc<super::super::ApiState> {
+        let state = test_state();
+        let mut private = make_inode(2, ROOT_INODE, "private", FileKind::Directory, 1001);
+        private.mode = 0o700;
+        let secret = make_inode(3, 2, "secret.txt", FileKind::File, 1001);
+        let mut projects = make_inode(4, ROOT_INODE, "projects", FileKind::Directory, 1001);
+        projects.mode = 0o700;
+        projects
+            .acl
+            .entries
+            .insert("1003".to_string(), vec![Permission::Read, Permission::Write]);
+        projects
+            .xattrs
+            .insert("user.webdav.prop.owner-note".to_string(), b"bonus list".to_vec());
+        let mut plan = make_inode(5, 4, "plan.txt", FileKind::File, 1001);
+        plan.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        let mut readme = make_inode(6, ROOT_INODE, "readme.txt", FileKind::File, 1001);
+        readme.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        for inode in [private, secret, projects, plan, readme] {
+            state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+            state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
+            state.metadata.refresh_visibility(inode.id).unwrap();
+        }
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(7, 0, "", FileKind::File, 1001)))
+            .unwrap();
+        state
+    }
+
+    async fn status(response: impl IntoResponse) -> StatusCode {
+        response.into_response().status()
+    }
+
+    async fn json(response: impl IntoResponse) -> serde_json::Value {
+        let body = axum::body::to_bytes(response.into_response().into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    /// SR-54: what a caller cannot see answers like what does not exist; 403
+    /// is left for what it sees but may not change.
+    #[tokio::test]
+    async fn an_unseen_inode_answers_404_and_a_seen_one_403() {
+        let state = seed();
+        let link_status = |ino: u64| get_link_status(as_user(1002), Path(ino), State(state.clone()));
+        assert_eq!(status(link_status(3).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(link_status(999).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(link_status(6).await).await, StatusCode::OK);
+
+        let put = |uuid: &str| {
+            update_file_content(
+                as_user(1002),
+                Path(uuid.to_string()),
+                State(state.clone()),
+                axum::body::Bytes::from_static(b"changed"),
+            )
+        };
+        assert_eq!(status(put("uuid-3").await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(put("uuid-6").await).await, StatusCode::FORBIDDEN);
+
+        let mkdir = |parent_id: u64| {
+            create_directory(
+                as_user(1002),
+                State(state.clone()),
+                Json(CreateDirectoryRequest {
+                    parent_id,
+                    name: "new".to_string(),
+                    overwrite: None,
+                }),
+            )
+        };
+        assert_eq!(status(mkdir(2).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(mkdir(3).await).await, StatusCode::NOT_FOUND, "a file, unseen");
+        assert_eq!(status(mkdir(4).await).await, StatusCode::FORBIDDEN);
+
+        let acl = |ino: u64| {
+            update_acl(
+                as_user(1002),
+                State(state.clone()),
+                Path(ino),
+                Json(UpdateAclRequest {
+                    entries: Default::default(),
+                    inherit: false,
+                    inherit_owner: None,
+                    recursive: None,
+                    owner_uid: None,
+                    owner_gid: None,
+                    recursive_owner: None,
+                }),
+            )
+        };
+        assert_eq!(status(acl(3).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(acl(6).await).await, StatusCode::FORBIDDEN);
+
+        let thumbnail =
+            get_file_thumbnail(State(state.clone()), as_user(1002), Path("uuid-3".to_string()));
+        assert_eq!(status(thumbnail.await).await, StatusCode::NOT_FOUND);
+    }
+
+    /// SR-50: an inode with no name has no folder to decide who may remove
+    /// it; only an admin may, and anyone else cannot tell it exists.
+    #[tokio::test]
+    async fn only_an_admin_deletes_an_unnamed_inode() {
+        let state = seed();
+        let delete = |uid: u32| delete_file(as_user(uid), Path(7), State(state.clone()));
+        assert_eq!(status(delete(1002).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(delete(1001).await).await, StatusCode::FORBIDDEN, "even its owner");
+        assert!(state.metadata.get_inode(7).unwrap().is_some());
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        state.set_oidc_admin_uid(20_001, true, now + 600);
+        assert_eq!(status(delete(20_001).await).await, StatusCode::OK);
+    }
+
+    /// SR-53: a folder seen only through something below it comes without
+    /// its ACL and xattrs; its owner still gets them.
+    #[tokio::test]
+    async fn a_folder_seen_through_its_contents_hides_its_acl_and_xattrs() {
+        let state = seed();
+        let ghost = json(get_metadata(as_user(1002), Path(4), State(state.clone())).await).await;
+        assert_eq!(ghost["name"], "projects");
+        assert_eq!(ghost["acl"]["entries"], serde_json::json!({}), "{ghost}");
+        assert_eq!(ghost["xattrs"], serde_json::json!({}), "{ghost}");
+
+        let owner = json(get_metadata(as_user(1001), Path(4), State(state.clone())).await).await;
+        assert!(owner["acl"]["entries"]["1003"].is_array(), "{owner}");
+        assert!(owner["xattrs"]["user.webdav.prop.owner-note"].is_array(), "{owner}");
+
+        let listing = json(
+            get_children(
+                as_user(1002),
+                Path(ROOT_INODE),
+                Query(ListChildrenQuery { limit: None, offset: None }),
+                State(state.clone()),
+            )
+            .await,
+        )
+        .await;
+        let projects = listing
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|child| child["name"] == "projects")
+            .expect("1002 sees projects through plan.txt");
+        assert_eq!(projects["acl"]["entries"], serde_json::json!({}));
+        assert_eq!(projects["xattrs"], serde_json::json!({}));
+        let readme = listing
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|child| child["name"] == "readme.txt")
+            .unwrap();
+        assert!(readme["acl"]["entries"]["1002"].is_array(), "a file it reads keeps its ACL");
     }
 }

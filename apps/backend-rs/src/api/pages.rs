@@ -8,7 +8,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::api::util::{check_visible, check_writable, extract_uid};
+use crate::api::util::{check_visible, extract_uid};
 use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
 use axum_extra::extract::cookie::{Cookie, SameSite};
@@ -165,8 +165,12 @@ pub async fn publish_page(
     // right as creating a share link: write access to the target itself.
     // Being able to *see* it is not enough -- a directory is visible to anyone
     // with something visible below it (ROOT, other users' homes).
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write permission required").into_response();
+    match crate::api::util::write_denial(&state, &inode, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write permission required").into_response()
+        }
+        Some(status) => return (status, "Target inode not found").into_response(),
     }
 
     let normalized_slug = payload.slug.trim().to_string();
@@ -752,6 +756,10 @@ mod tests {
             }
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, name, id).unwrap();
+            // The ghost-traversal index, so ROOT and bob's home are visible
+            // to alice the way they are in a running system: a folder she
+            // cannot see at all is 404, not 403 (SR-54).
+            state.metadata.refresh_visibility(id).unwrap();
         }
     }
 

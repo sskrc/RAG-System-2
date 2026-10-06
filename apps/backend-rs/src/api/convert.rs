@@ -14,7 +14,7 @@ use axum::{
 use serde_json::json;
 use std::sync::Arc;
 
-use super::util::{check_visible, check_writable, extract_uid};
+use super::util::{check_visible, extract_uid};
 
 fn media_conversion_enabled(state: &ApiState) -> bool {
     state
@@ -141,16 +141,20 @@ pub async fn convert_media(
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         };
 
+        match super::util::write_denial(&state, &parent, uid) {
+            None => {}
+            Some(StatusCode::FORBIDDEN) => {
+                return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            }
+            Some(status) => return (status, "Output directory not found").into_response(),
+        }
+
         if parent.kind != FileKind::Directory {
             return (
                 StatusCode::BAD_REQUEST,
                 "Output destination is not a directory",
             )
                 .into_response();
-        }
-
-        if !check_writable(&state, &parent, uid) {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response();
         }
     }
 

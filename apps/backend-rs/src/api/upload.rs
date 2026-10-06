@@ -1,4 +1,4 @@
-use super::util::{check_writable, extract_uid};
+use super::util::extract_uid;
 use crate::common::inode::{Acl, FileKind, Inode};
 use axum::body::Bytes;
 use axum::{
@@ -301,11 +301,16 @@ pub async fn upload_init(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
+    // Unseen is missing, before anything else tells it apart (SR-54).
+    match super::util::write_denial(&state, &parent, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "Parent directory not found").into_response(),
+    }
     if parent.kind != FileKind::Directory {
         return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
-    }
-    if !check_writable(&state, &parent, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
     let upload_id = uuid::Uuid::new_v4().to_string();
@@ -771,14 +776,19 @@ pub(crate) fn load_writable_parent(
     };
     let parent = (*parent_arc).clone();
 
+    // Unseen is missing, before anything else tells it apart (SR-54).
+    match super::util::write_denial(state, &parent, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return Err((StatusCode::FORBIDDEN, "Write access denied".to_string()))
+        }
+        Some(status) => return Err((status, "Parent directory not found".to_string())),
+    }
     if parent.kind != FileKind::Directory {
         return Err((
             StatusCode::BAD_REQUEST,
             "Parent is not a directory".to_string(),
         ));
-    }
-    if !check_writable(state, &parent, uid) {
-        return Err((StatusCode::FORBIDDEN, "Write access denied".to_string()));
     }
 
     Ok(parent)

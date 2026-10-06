@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 40 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 37 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 19 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 21 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
+| low | 18 | 公開共有と人物の一覧の見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
 
@@ -320,17 +320,6 @@ severity の見直し: low→medium: 先に作っておかなくても、キャ�
 
 ## low
 
-### SR-50 DELETE /fs/files/:ino は名前の無い inode (parent_id = 0) を認可なしで消す
-
-- 攻撃者: 一般ユーザー。前提: 他人の、開いたまま unlink されたファイル (orphan) がその時点で存在すること。窓は持ち主のハンドルが閉じるまで
-- 場所: `apps/backend-rs/src/api/files.rs:3112`、`apps/backend-rs/src/api/files.rs:3129`、`apps/backend-rs/src/api/files.rs:3145`、`apps/backend-rs/src/api/files.rs:3168`、`apps/backend-rs/src/vfs/def.rs:411`、`apps/backend-rs/src/common/inode.rs:77`
-
-delete_file は parent_id != 0 のときだけ authorize_unlink を通し、parent_id == 0 で ROOT_INODE でない inode は可視・所有者・管理者のどれも見ずに delete_and_announce へ進み、remove_inode_data で行とブロブを消す。parent_id はディレクトリのエントリから導く値で、FUSE/SMB で開いたまま最後の名前を消された inode (PA-69 の orphan、remove_unnamed_inode が最後の release まで残す) は 0 になるので、認証済みの誰でも連番の inode 番号を総当たりして他人の使用中のファイルの中身を消せ、200 の応答で orphan の番号も分かる。
-
-検証: get_inode の parent_id が dir_entries からの導出で、リンクの無い inode では 0 になること (common/inode.rs のコメント)、remove_unnamed_inode が開いたハンドルのある間は行を残すこと、ルートの delete_file の前に認可の層が無いことを確かめた。他人の開いたまま消されたファイルが要る短い窓で、影響はそのファイルの破壊に限られるので low のまま。
-
-元の候補: FILEAPI-2
-
 ### SR-52 共同編集の WebSocket は接続時にしか権限を確かめず、取り消し後も読み書きが続く
 
 - 攻撃者: 一般ユーザー。前提: 利用者がいったん正当に書き込み権を持っていたこと
@@ -341,28 +330,6 @@ delete_file は parent_id != 0 のときだけ authorize_unlink を通し、pare
 検証: editor_collab.rs の check_writable の呼び出しが upgrade の前 (989) と save_document (1056) だけであること、FsEvent の購読が無く送信 (1122) しかしないことを確かめた。いったん正当に権限を持っていた利用者に限られるので low のまま。
 
 元の候補: FILEAPI-5
-
-### SR-53 子孫からだけ見えるフォルダのメタデータに、ACL の中身と xattr がそのまま出る
-
-- 攻撃者: 一般ユーザー。前提: 子孫からの可視 (ghost traversal) が成り立っていること
-- 場所: `apps/backend-rs/src/api/files.rs:171`、`apps/backend-rs/src/api/files.rs:56`、`apps/backend-rs/src/api/files.rs:1003`、`apps/backend-rs/src/api/util.rs:206`、`apps/backend-rs/src/common/inode.rs:84`、`apps/backend-rs/src/common/inode.rs:100`
-
-check_visible はディレクトリを is_visible_via_descendants (子孫に見えるものがある) でも可視にし、get_metadata・一覧は metadata_response で Inode を丸ごと flatten して返す。Inode の acl と xattrs にシリアライズ時の除外が無く、子孫から見えるだけで Read を持たない他人のフォルダでも、ACL のエントリ (ほかに誰が権限を持つか) と xattr (WebDAV のプロパティ・SMB クライアントの属性) が読める。inode_for_response の再帰サイズも uid で絞らないので、見えない中身を含むフォルダの合計サイズも出る。
-
-検証: get_metadata が check_visible だけで metadata_response を返すこと、InodeMetadataResponse が #[serde(flatten)] で Inode を出すこと、Inode の acl・xattrs に skip が無いことを確かめた。メタデータの軽い漏れなので low のまま。
-
-元の候補: FILEAPI-6
-
-### SR-54 見えない inode に 404 と 403 を返す経路が混在し、存在が分かる
-
-- 攻撃者: 一般ユーザー。前提: 認証済みであること。inode 番号は連番
-- 場所: `apps/backend-rs/src/api/files.rs:535`、`apps/backend-rs/src/api/files.rs:1711`、`apps/backend-rs/src/api/files.rs:2074`、`apps/backend-rs/src/api/files.rs:2280`、`apps/backend-rs/src/api/files.rs:3740`
-
-link-status (inode 番号) と thumbnail・archive の取り出しは、見えない inode に 403 を、無い inode に 404 を返す。PUT files/:uuid と rotate は check_visible の前に check_writable を見て、見えないものにも 403 を返す。get_metadata などの 404 に揃えた方針と違い、見えないファイルの存在を確かめられる。
-
-検証: 各行の分岐を開いて確かめた。uuid の経路はオブジェクトストアでは v4 の乱数 (object_storage_backend.rs) なので推測できず、実際に効くのは連番の inode 番号を取る link-status と、uuid が数字になる物理ストレージの経路。存在の漏れだけなので low のまま。
-
-元の候補: FILEAPI-7
 
 ### SR-55 変換結果のダウンロードが Content-Disposition をファイル名からそのまま組み、作れないと panic する
 

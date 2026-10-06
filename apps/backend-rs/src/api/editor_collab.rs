@@ -1,4 +1,4 @@
-use super::util::{check_writable, extract_uid};
+use super::util::extract_uid;
 use crate::api::ApiState;
 use crate::common::util::is_text_content;
 use axum::{
@@ -986,8 +986,12 @@ pub async fn websocket_events(
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     };
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    match super::util::write_denial(&state, &inode, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "File not found").into_response(),
     }
 
     // Opened before the upgrade, so a file that cannot have a session (too
@@ -1053,8 +1057,12 @@ pub async fn save_document(
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     };
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    match super::util::write_denial(&state, &inode, uid) {
+        None => {}
+        Some(StatusCode::FORBIDDEN) => {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+        }
+        Some(status) => return (status, "File not found").into_response(),
     }
 
     // The saver's own edits first: its socket may be down, or its last
