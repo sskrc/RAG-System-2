@@ -23,7 +23,6 @@
 | --- | --- |
 | [VFS / ストレージ](#vfs--ストレージ) | [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) |
 | [AI / RAG](#ai--rag) | [8](#-8-しきい値の調整余地-score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1345-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューアの長い行-140-桁超-474-行) |
 
@@ -95,25 +94,7 @@ TS の `types/config.ts` と async-setup.sh の設定表は `common/app_config.r
 
 ## バックエンド構造
 
-## [~] W-19. `branding.__root_backup/` の処分 (判断が要る)
-
-CWD フォールバックの方は解消済み ([`config_store::system_config_db_path`](../../../../apps/backend-rs/src/stores/config_store.rs))。
-`FS_SYSTEM_CONFIG_DB` も `RAG_DATA_DIR` も無いときは `$XDG_DATA_HOME/rag-system/system/`
-(無ければ `~/.local/share/...`) に置く。既に CWD に `system_config.db` がある dev 環境は
-そのまま使い続ける (WARN を出す) ので、設定を失う移行にはならない。
-回帰テストは `stores::config_store::tests` の 2 本。
-
-**残り**: `apps/backend-rs/branding.__root_backup/` (root 所有 755)。
-
-**当初の記述は誤りだった** — 中身は git 追跡下の `apps/backend-rs/branding/` と同じではない。
-ファイル名は同じ 9 個だが**中身は別物で、2026-07-25 時点の古いロゴ**である
-(追跡下の方は 07-30 のコミット `5262e5f` "make logo"。例: `icon-512x512.png` が 59,102 バイト
-対 156,639 バイト)。つまり単なる重複コピーではなく**世代の違う成果物**なので、
-捨ててよいかはユーザー判断。
-
-- 捨ててよいなら: `sudo rm -rf apps/backend-rs/branding.__root_backup`
-- 残すなら: 作業ツリー外へ退避する (`sudo mv` で構わない)。ディレクトリ自体が root 所有なので
-  どちらにせよ `sudo` が要る
+未解決は無い (最後の W-19 は 2026-10-06 に閉じた。古いロゴの `branding.__root_backup/` はユーザーが消した)。
 
 ---
 
