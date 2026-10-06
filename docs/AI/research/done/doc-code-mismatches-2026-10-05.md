@@ -1,6 +1,8 @@
 # 文書・画面とコードの食い違い (2026-10-05)
 
-文書と画面の文章を書き直したとき ([text-style-audit-2026-10-05.md](../done/text-style-audit-2026-10-05.md)) に見つけた、文書か画面の記述とコードが合わない箇所のうち、どちらを直すべきか決められず残したもの。
+> **2026-10-06 に 9 件とも直した。** 直し方は [doc-code-mismatches-2026-10-06.md](../../plan/done/doc-code-mismatches-2026-10-06.md)、変更の記録は [doc-code-mismatches-2026-10-06.md](../../prs/doc-code-mismatches-2026-10-06.md)。
+
+文書と画面の文章を書き直したとき ([text-style-audit-2026-10-05.md](text-style-audit-2026-10-05.md)) に見つけた、文書か画面の記述とコードが合わない箇所のうち、どちらを直すべきか決められず残したもの。
 書き直しの中で直したもの (文書の側が古かったもの) は [text-style-rewrite-2026-10-05.md](../../prs/text-style-rewrite-2026-10-05.md) にある。
 
 ## AI チャット (`docs/AI_Chat.md`)

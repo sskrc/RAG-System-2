@@ -40,4 +40,4 @@
 
 ## 残したもの
 
-文書・画面とコードのどちらを直すか決められなかった 9 件は [doc-code-mismatches-2026-10-05.md](../research/open/doc-code-mismatches-2026-10-05.md) に置いた (モデルに UUID が見えている件など)。
+文書・画面とコードのどちらを直すか決められなかった 9 件は [doc-code-mismatches-2026-10-05.md](../research/done/doc-code-mismatches-2026-10-05.md) に置いた (モデルに UUID が見えている件など)。
