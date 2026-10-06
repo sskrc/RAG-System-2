@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 61 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 59 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -20,8 +20,8 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 27 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 34 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| low | 33 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -251,19 +251,6 @@ run_chat_request はモデルの応答の tool_calls をそのまま dispatch_pa
 検証: ApprovalPolicy と settle_pending_result が pending_operation の無い結果を素通しすること、読み取り系ツールが ToolResult::ok を返すこと、check_visible の管理者分岐、トークン分離の文書を確かめた。T6 の前提 (別ノードにチャットのモデル行・そのノードの侵害) が重いので medium のまま。
 
 元の候補: CHAT-7
-
-### SR-26 MCP の確認カードに呼び出しの引数が出ず、利用者は何を送るのか見ないまま承認する
-
-- 攻撃者: プロンプトインジェクション。前提: 管理者が requireApproval=true の MCP ツールを設定していること。
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:925`、`apps/backend-rs/src/ai_chat/mcp.rs:946`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:159`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:259`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:410`、`apps/backend-rs/src/ai_chat/runtime.rs:920`
-
-McpHost::call_tool の確認待ちは preview.summary『MCP <server> の <tool> を実行します。』・warning・target.path だけを持ち、tool_arguments は表示用の欄に入らず、renderPendingOperation も previewSummary・diff・warning・target.path しか描かない。引数を出す唯一の場所だった tool_start の行 (detail は ai_visible_arguments で 240 文字/500 文字に切り、token などのキーを落としたもの) は、同じ call_id の tool_result (確認待ちの結果もこの型) が来ると settledCallIds で非表示になる (ToolTraceView.tsx:259) ので、カードを押す時点では引数がどこにも見えない。プロンプトインジェクションで、読んだファイルの中身を引数に入れた送信系の MCP ツールを呼ばせると、利用者は何を送るか見ないまま承認する。
-
-severity の見直し: low→medium: カードが出た時点で引数の表示はどこにも残らない (下記) ので、requireApproval の MCP ツールでは確認待ちが唯一の制御なのに同意の材料が無い。MCP を設定した構成が要るので high にはしない。
-
-検証: mcp.rs の pending の中身、ToolResult::pending が type=tool_result で同じ call_id になること (tools.rs:1008-1011 で call.id に戻す)、ToolTraceView の settledCallIds による tool_start の非表示とカードの描画項目を確かめた。
-
-元の候補: CHAT-11
 
 ### SR-27 run_code の標準出力・標準エラーを全部バックエンドのメモリに溜め、作業ディレクトリの bind mount に大きさの上限が無く、同時実行数の上限も無い
 
@@ -621,17 +608,6 @@ put_pending_operation は確認待ちの件数を owner_uid を問わず全体�
 検証: 件数と削除の SQL に owner_uid の条件が無いこと、上限の定数と TTL (既定 6 時間) を確かめた。1 件ごとにモデルの呼び出しが要り、消えてもやり直せるので low のまま。
 
 元の候補: CHAT-6
-
-### SR-66 MCP の確認カードの『常に許可』が kind=mcp_call 単位なので、1 つの MCP ツールを許すと全サーバーの全 MCP ツールが確認なしで走る
-
-- 攻撃者: プロンプトインジェクション。前提: MCP サーバーを requireApproval=true で複数のツールとともに設定していること。利用者が一度『常に許可』を押していること。
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:925`、`apps/backend-rs/src/ai_chat/mcp.rs:934`、`apps/backend-rs/src/ai_chat/approval.rs:43`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:516`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:236`
-
-McpHost::call_tool は requireApproval のどの MCP ツール (リソース・プロンプトの読み出しも含む) にも同じ kind "mcp_call" の確認待ちを作り、ApprovalPolicy::auto_reason は kind の文字列一致だけで判定する。カードの『常に許可』は operation.kind をそのページの auto_approve_kinds に足すので、読むだけの MCP ツールで一度押すと、以後プロンプトインジェクションで呼ばせた別サーバーの書き込み・送信系の MCP ツールも確認なしで走る。組み込みのツールは kind がツールごと (write_file / delete_file …) なので、粒度の粗さは MCP だけ。
-
-検証: call_tool の pending の kind、resource / prompt のツールも同じ call_tool を通ること、フロントの allowKindAlways が kind をそのまま入れること、ヒント文 (『この種類の操作を』) を確かめた。許可はページを開いている間だけで、requireApproval の MCP を複数設定した構成が要るので low のまま。
-
-元の候補: CHAT-8
 
 ### SR-67 ai_client が既定のリダイレクト追従のまま X-Internal-Token を付けるので、乗っ取られた AI ノードがチャットの要求をメインノードのループバックのサービスへ曲げられる
 

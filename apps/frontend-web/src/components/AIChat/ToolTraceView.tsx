@@ -18,6 +18,7 @@ import { getStatusString } from '../../services/ConversionService';
 import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
 import type { Message, ToolTraceItem } from './chatTypes';
 import type { ConversionJobRow } from './useConversionJobRows';
+import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -409,6 +410,34 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
+    // What a call would send (an MCP tool's arguments, as the server wrote
+    // them for the card), so the click is made knowing it
+    // (security-review-2026-10-06.md SR-26). Collapsed past a few lines or
+    // characters; the whole text is a click away, in a box that wraps.
+    const renderArguments = (text: string, key: string) => {
+        const lines = text.split('\n');
+        const expanded = expandedDiffs.has(key);
+        const collapsed = collapsedArguments(text);
+        return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                    <span>{t('chat.operations.arguments')}</span>
+                    {collapsed !== null && (
+                        <button
+                            type="button"
+                            className="ui-quiet-action"
+                            onClick={() => onToggleDiff(key)}
+                            aria-expanded={expanded}
+                        >
+                            {expanded ? t('chat.operations.hideArguments') : t('chat.operations.showArguments', { count: lines.length })}
+                        </button>
+                    )}
+                </div>
+                <pre className="chat-code-output">{expanded || collapsed === null ? text : collapsed}</pre>
+            </div>
+        );
+    };
+
     const renderPendingOperation = (trace: ToolTraceItem, traceIndex: number, nested = false) => {
         const operation = trace.pending_operation;
         const result = trace.operation_result;
@@ -429,6 +458,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 ? t('chat.operations.autoAlways')
                 : '';
         const diffKey = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:diff`;
+        const argumentsKey = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:arguments`;
 
         return (
             <div
@@ -470,6 +500,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     typeof preview.added_lines === 'number' ? preview.added_lines : undefined,
                     typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
                 )}
+                {typeof preview.arguments === 'string' && preview.arguments.trim() && renderArguments(preview.arguments, argumentsKey)}
                 {warning && status !== 'executed' && (
                     <div style={{ color: 'var(--warning)' }}>{warning}</div>
                 )}
@@ -510,14 +541,16 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             <Check size={13} />
                             {t('chat.operations.execute')}
                         </button>
-                        {operation.kind && (
+                        {alwaysAllowKey(operation) && (
                             <button
                                 type="button"
                                 onClick={() => {
-                                    onAllowKindAlways(String(operation.kind));
+                                    onAllowKindAlways(alwaysAllowKey(operation));
                                     void onExecuteOperation(operation);
                                 }}
-                                title={t('chat.operations.alwaysAllowHint')}
+                                title={operation.kind === 'mcp_call'
+                                    ? t('chat.operations.alwaysAllowToolHint', { tool: operation.target?.path || '' })
+                                    : t('chat.operations.alwaysAllowHint')}
                                 style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',

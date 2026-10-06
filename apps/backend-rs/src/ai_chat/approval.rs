@@ -59,6 +59,20 @@ impl ApprovalPolicy {
     }
 }
 
+/// What "always allow" is remembered by for a card: its `approval_key` when
+/// it has one (an MCP call: `mcp_call:<server>/<tool>`), else its kind
+/// (security-review-2026-10-06.md SR-66). A bare `mcp_call` is never a key:
+/// it would let one click allow every tool of every MCP server.
+pub(super) fn approval_key(pending: &Value) -> String {
+    if let Some(key) = field_str(pending, "approval_key").map(str::trim).filter(|key| !key.is_empty()) {
+        return key.to_string();
+    }
+    match field_str(pending, "kind").unwrap_or("").trim() {
+        "mcp_call" => String::new(),
+        kind => kind.to_string(),
+    }
+}
+
 /// Runs the pending operation carried by `result` when the policy allows it
 /// and folds the outcome into the result, so the model sees an ordinary
 /// executed tool result. Otherwise hands the pending operation back for the
@@ -72,8 +86,8 @@ pub(super) async fn settle_pending_result(
     let Some(pending) = result.pending_operation.clone() else {
         return (result, None);
     };
-    let kind = field_str(&pending, "kind").unwrap_or("").to_string();
-    let Some(reason) = policy.auto_reason(&kind) else {
+    let key = approval_key(&pending);
+    let Some(reason) = policy.auto_reason(&key) else {
         return (result, Some(pending));
     };
     match execute_pending_operation(state, uid, &pending).await {
