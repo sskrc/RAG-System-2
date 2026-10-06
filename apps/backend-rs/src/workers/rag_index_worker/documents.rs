@@ -95,6 +95,11 @@ pub(super) fn extract_xml_text(data: &[u8]) -> String {
     let Ok(text) = std::str::from_utf8(data) else {
         return String::new();
     };
+    // A part nested deeper than the parser can recurse would abort the worker
+    // on every retry (security-review-2026-10-06.md SR-19).
+    if !crate::common::xml_depth::nesting_within(text, crate::common::xml_depth::MAX_XML_NESTING) {
+        return String::new();
+    }
     let Ok(document) = roxmltree::Document::parse(text) else {
         return String::new();
     };
@@ -484,6 +489,15 @@ mod tests {
         assert!(xlsx_sheet_pattern().is_match("xl/worksheets/sheet3.xml"));
         assert!(!xlsx_sheet_pattern().is_match("xl/worksheets/_rels/sheet1.xml.rels"));
         assert!(!xlsx_sheet_pattern().is_match("xl/sharedStrings.xml"));
+    }
+
+    /// security-review-2026-10-06.md SR-19: a part nested deeper than the
+    /// parser can recurse gives no text instead of aborting the worker.
+    #[test]
+    fn a_part_nested_too_deep_is_skipped() {
+        let deep = "<a>".repeat(100_000);
+        assert_eq!(extract_xml_text(deep.as_bytes()), "");
+        assert_eq!(extract_xml_text(b"<w><t>kept</t></w>"), "kept");
     }
 
     /// A ZIP whose parts are `(name, xml)`, deflated.

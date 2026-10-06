@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 32 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 31 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 17 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 16 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (FUSE の xattr・run_code の出力) |
 | low | 15 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
@@ -142,17 +142,6 @@ fs バックエンドは名前の最後の要素の symlink を辿る。lookup �
 検証: safe_child_path・lookup・readdir・get_inode・file_attr_to_kind・open・truncate・save_inode・durable::replace_user_file_with、Web の get_file_content_impl を読んだ。replace_user_file の rename は symlink 自体を置き換えるので安全だが、nlink>1 の分岐と FUSE の open (O_TRUNC) は先に書く。rag-backend.service に User= が無く root で動くこと、FUSE / Web / WebDAV からこのバックエンドに symlink を作る経路が無い (next_inode が Err) ことも確かめた。
 
 元の候補: VFS-5
-
-### SR-19 WebDAV の PROPFIND/PROPPATCH 本文の XML を入れ子の深さの上限なしに再帰で解析し、深く入れ子にした 1 MiB の本文でバックエンドのプロセスごとスタックあふれで落ちる
-
-- 攻撃者: 一般ユーザー。前提: WebDAV の有効な資格情報 (一般利用者で足りる)。
-- 場所: `apps/backend-rs/src/api/webdav.rs:409`、`apps/backend-rs/src/api/webdav.rs:479`、`apps/backend-rs/src/api/webdav.rs:583`、`apps/backend-rs/src/api/webdav.rs:1268`、`apps/backend-rs/src/api/webdav.rs:166`、`apps/backend-rs/src/main.rs:728`、`apps/backend-rs/src/vfs/xattr.rs:147`、`~/.cargo/registry/src/*/roxmltree-0.21.1/src/tokenizer.rs:584`
-
-WebDAV の PROPFIND / PROPPATCH 本文 (上限 1 MiB) は、roxmltree 0.21.1 の Document::parse に既定のオプションで渡される。roxmltree の字句解析は parse_element → parse_content → parse_element と要素 1 段ごとに再帰し、要素の深さに上限が無い (上限は実体参照の 10 段だけで、nodes_limit は u32::MAX)。そのため、要素を数十万段重ねた本文で tokio のワーカースレッド (Runtime::new の既定 2 MiB) のスタックがあふれ、プロセスが abort する (catch_unwind では捕まらない)。API・FUSE・SMB がまとめて止まり、再起動のたびに同じ要求で繰り返せる。PROPFIND は /dav/ のルートが `*` に Read を持つので、WebDAV にログインできる誰でも届く。加えて、dead property の値は PROPFIND のたびに is_well_formed_fragment で解析され、FUSE の setxattr は 64 KiB までの任意の値を通す。深い入れ子の値を自分のファイルに付けておけば、親フォルダを PROPFIND した利用者の要求で落ちる持続型になりうる (64 KiB で約 2 万段。スタックに届くかはフレームの大きさしだいで、未確認)。
-
-検証: ~/.cargo/registry の roxmltree-0.21.1 tokenizer.rs 584-690 で相互再帰と深さの検査が無いことを確かめた。webdav.rs では、本文が認証の後に既定のオプションで解析されることを読んだ。main.rs の runtime は Runtime::new でスタックの大きさの指定が無い。認証済みユーザーによる DoS なので medium のまま。
-
-元の候補: VFS-6
 
 ### SR-20 FUSE の setxattr は inode あたりの xattr の個数に上限が無く、setfattr で大量の user.webdav.prop.* を付けると、その親フォルダを PROPFIND した被害者がすべてを読み込んで直列化する (WebDAV 側の 64 個上限を迂回)
 

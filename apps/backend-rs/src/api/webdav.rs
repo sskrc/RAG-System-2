@@ -399,6 +399,22 @@ fn prefer_contains(headers: &HeaderMap, token: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A request body's XML, refused with 400 when it nests deeper than
+/// [`crate::common::xml_depth::MAX_XML_NESTING`]: the parser recurses once
+/// per level, and a deep enough body overflowed the stack and aborted the
+/// process (security-review-2026-10-06.md SR-19).
+fn parse_body_xml(xml: &str) -> Result<Document<'_>, DavError> {
+    use crate::common::xml_depth::{nesting_within, MAX_XML_NESTING};
+    if !nesting_within(xml, MAX_XML_NESTING) {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            format!("XML nests deeper than {MAX_XML_NESTING} levels"),
+        ));
+    }
+    Document::parse(xml)
+        .map_err(|e| DavError::new(StatusCode::BAD_REQUEST, format!("Invalid XML: {}", e)))
+}
+
 fn parse_propfind_request(
     headers: Option<&HeaderMap>,
     body: &Bytes,
@@ -407,8 +423,7 @@ fn parse_propfind_request(
         return Ok(PropfindMode::AllProp { include: vec![] });
     };
 
-    let doc = Document::parse(&xml)
-        .map_err(|e| DavError::new(StatusCode::BAD_REQUEST, format!("Invalid XML: {}", e)))?;
+    let doc = parse_body_xml(&xml)?;
 
     let root = doc.root_element();
     if root.tag_name().name() != "propfind" || root.tag_name().namespace() != Some(DAV_NS) {
@@ -477,8 +492,7 @@ fn parse_proppatch_request(
         ));
     };
 
-    let doc = Document::parse(&xml)
-        .map_err(|e| DavError::new(StatusCode::BAD_REQUEST, format!("Invalid XML: {}", e)))?;
+    let doc = parse_body_xml(&xml)?;
 
     let root = doc.root_element();
     if root.tag_name().name() != "propertyupdate" || root.tag_name().namespace() != Some(DAV_NS) {
@@ -1266,8 +1280,12 @@ fn dead_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
     props
 }
 
+/// A stored value too deep to parse safely (SR-19: FUSE's setxattr lets
+/// anyone with Write store one) is printed as text, like a malformed one.
 fn is_well_formed_fragment(xml: &str) -> bool {
-    Document::parse(&format!("<fragment>{xml}</fragment>")).is_ok()
+    use crate::common::xml_depth::{nesting_within, MAX_XML_NESTING};
+    let wrapped = format!("<fragment>{xml}</fragment>");
+    nesting_within(&wrapped, MAX_XML_NESTING) && Document::parse(&wrapped).is_ok()
 }
 
 /// The same bounds the FUSE setxattr path enforces (XATTR_NAME_MAX /
@@ -2423,6 +2441,65 @@ mod tests {
             assert!(String::from_utf8_lossy(&body).contains("propfind-finite-depth"));
         }
         assert_eq!(propfind(Some("1")).await.status().as_u16(), 207);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SR-19: a body nested deeper than the parser can recurse is a 400,
+    /// counted before it is parsed. 300,000 levels fit in the 1 MiB body and
+    /// overflowed the stack, aborting the process. A stored dead property
+    /// that deep (FUSE's setxattr takes 64 KiB) is listed as text.
+    #[tokio::test]
+    async fn a_deeply_nested_body_is_refused_before_it_is_parsed() {
+        use crate::common::xml_depth::MAX_XML_NESTING;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"note").unwrap();
+        state
+            .metadata
+            .import_file(crate::common::metadata::ROOT_INODE, "note.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        let send = |method: &'static [u8], body: String| {
+            let mut headers = HeaderMap::new();
+            headers.insert("X-User-ID", "0".parse().unwrap());
+            headers.insert("depth", "0".parse().unwrap());
+            let state = state.clone();
+            async move {
+                handle(
+                    Method::from_bytes(method).unwrap(),
+                    "/dav/note.txt".parse().unwrap(),
+                    headers,
+                    State(state),
+                    Body::from(body),
+                )
+                .await
+            }
+        };
+
+        let deep = "<a>".repeat(300_000);
+        assert!(deep.len() <= XML_BODY_LIMIT);
+        let propfind = format!(r#"<D:propfind xmlns:D="DAV:"><D:prop>{deep}"#);
+        assert_eq!(send(b"PROPFIND", propfind).await.status(), StatusCode::BAD_REQUEST);
+        let proppatch = format!(
+            r#"<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><x:p xmlns:x="urn:x">{deep}"#
+        );
+        assert_eq!(send(b"PROPPATCH", proppatch).await.status(), StatusCode::BAD_REQUEST);
+
+        // Within the limit, a nested value is stored and listed as markup.
+        let value = format!("{}v{}", "<b>".repeat(MAX_XML_NESTING - 8), "</b>".repeat(MAX_XML_NESTING - 8));
+        let proppatch = format!(
+            r#"<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><x:p xmlns:x="urn:x">{value}</x:p></D:prop></D:set></D:propertyupdate>"#
+        );
+        assert_eq!(send(b"PROPPATCH", proppatch).await.status().as_u16(), 207);
+
+        let stored_deep = "<a>".repeat(16_000);
+        assert!(stored_deep.len() <= DEAD_PROP_MAX_VALUE_BYTES);
+        assert!(!is_well_formed_fragment(&stored_deep));
+        let mut inode = sample_inode();
+        inode
+            .xattrs
+            .insert(format!("{DEAD_PROP_XATTR_PREFIX}urn%3Ax|deep"), stored_deep.clone().into_bytes());
+        let props = dead_properties_for_inode(&inode);
+        assert!(matches!(&props[0].1, PropertyValue::Text(text) if *text == stored_deep));
         let _ = std::fs::remove_dir_all(&pool);
     }
 
