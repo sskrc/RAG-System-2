@@ -27,17 +27,15 @@ pub async fn upload_file(
     while let Ok(Some(mut field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
 
-        if name == "parent_id" {
-            if let Ok(val) = field.text().await {
-                parent_id = val.parse::<u64>().ok();
-            }
-        } else if name == "overwrite" {
-            if let Ok(val) = field.text().await {
-                overwrite = val.parse::<bool>().unwrap_or(false);
-            }
-        } else if name == "path" {
-            if let Ok(val) = field.text().await {
-                relative_path = Some(val);
+        if name == "parent_id" || name == "overwrite" || name == "path" {
+            let value = match read_control_field(&mut field).await {
+                Ok(value) => value,
+                Err(response) => return response.into_response(),
+            };
+            match name.as_str() {
+                "parent_id" => parent_id = value.parse::<u64>().ok(),
+                "overwrite" => overwrite = value.parse::<bool>().unwrap_or(false),
+                _ => relative_path = Some(value),
             }
         } else if name == "file" {
             let Some(root_parent_id) = parent_id else {
@@ -791,6 +789,34 @@ pub(crate) fn load_writable_parent(
 /// when they come before it.
 const UPLOAD_CONTROL_FIELDS: [&str; 4] = ["parent_id", "parent_uuid", "path", "overwrite"];
 
+/// The most a steering field may carry: a path is at most PATH_MAX (4096
+/// bytes). `field.text()` read up to the route's limit (1 GiB), and held it
+/// twice while turning it into a String (SR-3).
+pub(crate) const UPLOAD_CONTROL_FIELD_LIMIT: usize = 8 * 1024;
+
+/// A steering field's value, read up to [`UPLOAD_CONTROL_FIELD_LIMIT`].
+pub(crate) async fn read_control_field(
+    field: &mut axum::extract::multipart::Field<'_>,
+) -> Result<String, (StatusCode, String)> {
+    let name = field.name().unwrap_or("").to_string();
+    let mut value = Vec::new();
+    loop {
+        match field.chunk().await {
+            Ok(Some(chunk)) => {
+                if value.len() + chunk.len() > UPLOAD_CONTROL_FIELD_LIMIT {
+                    return Err((StatusCode::PAYLOAD_TOO_LARGE, format!("'{name}' is too long")));
+                }
+                value.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(e) => {
+                return Err((StatusCode::BAD_REQUEST, format!("Failed to read '{name}': {e}")))
+            }
+        }
+    }
+    String::from_utf8(value).map_err(|_| (StatusCode::BAD_REQUEST, format!("'{name}' is not UTF-8")))
+}
+
 /// After `file`: refuse a steering field that came too late, instead of
 /// ignoring it. The Web sent `overwrite` after the file, so choosing
 /// "overwrite" in the conflict dialog never took effect (PA-11).
@@ -1190,6 +1216,28 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
 mod overwrite_tests {
     use super::*;
     use crate::api::test_support::test_state_with_pool;
+
+    /// SR-3: a steering field is read up to its cap; one byte more is 413.
+    #[tokio::test]
+    async fn a_control_field_past_its_limit_is_refused() {
+        use axum::extract::FromRequest;
+        async fn read_path_field(value: &str) -> Result<String, (StatusCode, String)> {
+            let body = format!(
+                "--b\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n{value}\r\n--b--\r\n"
+            );
+            let request = axum::http::Request::post("/")
+                .header("content-type", "multipart/form-data; boundary=b")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            let mut multipart = Multipart::from_request(request, &()).await.unwrap();
+            let mut field = multipart.next_field().await.unwrap().unwrap();
+            read_control_field(&mut field).await
+        }
+        let longest = "a".repeat(UPLOAD_CONTROL_FIELD_LIMIT);
+        assert_eq!(read_path_field(&longest).await.unwrap(), longest);
+        let refused = read_path_field(&format!("{longest}a")).await.unwrap_err();
+        assert_eq!(refused.0, StatusCode::PAYLOAD_TOO_LARGE);
+    }
 
     /// SR-2: a staged body past its cap is refused with 413; one at the cap
     /// is kept whole until it is discarded.

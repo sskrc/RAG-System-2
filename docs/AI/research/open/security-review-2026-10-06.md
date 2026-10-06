@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 83 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 82 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -19,7 +19,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 4 | 未認証で本文を 1 GiB 読ませてバックエンドを落とせる (SR-3)、プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
+| high | 3 | プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 39 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
@@ -93,17 +93,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## critical
 
 ## high
-
-### SR-3 共有へのアップロードで、トークンを確かめる前に multipart のテキスト欄 (path / parent_uuid / overwrite) を上限 1 GiB まで丸ごとメモリに読む
-
-- 攻撃者: 未認証。前提: 既定の構成。共有機能が有効 (allow_sharing 既定 true。ただし sharing_enabled の判定も file 欄まで来ないと走らない)
-- 場所: `apps/backend-rs/src/api/shares.rs:1688`、`apps/backend-rs/src/api/shares.rs:2022`、`apps/backend-rs/src/api/shares.rs:2051`、`apps/backend-rs/src/api/mod.rs:993`、`async-setup.sh:3451`
-
-upload_public_share_file は multipart の path / parent_uuid / overwrite 欄を field.text() で丸ごとメモリに読み、共有の存在・期限・パスワード・allow_write の確認 (ensure_share_writable_dir) は file 欄に着いてから初めて走る。ルートの DefaultBodyLimit は 1 GiB (ルート側の層が public_router の 1MB より内側で勝つ) で、multer 3.1 の既定 SizeLimit は欄ごとの上限が無く、Caddy もこのパスだけ 1MB の上限から外しているので、未認証・実在しないトークンでも 1 本あたり約 1 GiB (text() は bytes を集めた後に String へ複製するので一時的に約 2 倍) を確保させられ、数本の並列でバックエンド (FUSE/WebDAV ごと) を OOM で落とせる。
-
-検証: axum 0.7.9 の Multipart (with_limited_body のみ) と multer 3.1.0 の SizeLimit::default・Field::text の実装、mod.rs の層の順、Caddy の @public_small、タイムアウト・同時接続数の制限層 (無い) を確かめた。認証付きの upload.rs:31-39 も同じ形 (認証済みユーザーによる DoS で別件)。
-
-元の候補: SHARE-2
 
 ### SR-4 yt_dlp_info / yt_dlp_search と yt_dlp_download のカード作成が、承認なしでモデルが選んだ URL へ外部リクエストを出す (データを URL に載せて送れる)
 

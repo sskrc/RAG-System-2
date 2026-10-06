@@ -2015,6 +2015,15 @@ pub async fn upload_public_share_file(
     headers: axum::http::HeaderMap,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    // The route takes no session and a body up to BODY_LIMIT_FILE, so the
+    // share has to take uploads before any of the body is read: sharing on,
+    // the share there, not expired, its password cookie, allow_write (SR-3).
+    // The directory is resolved once `parent_uuid` / `path` have arrived.
+    let share = load_public_share_record(&state, &token, Some(&headers))?;
+    if !share.allow_write {
+        return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
+    }
+
     let mut target_path: Option<String> = None;
     let mut target_uuid: Option<String> = None;
     let mut overwrite = false;
@@ -2022,21 +2031,18 @@ pub async fn upload_public_share_file(
     while let Ok(Some(mut field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         if name == "parent_uuid" {
-            if let Ok(value) = field.text().await {
-                target_uuid = Some(value);
-            }
+            target_uuid = Some(crate::api::upload::read_control_field(&mut field).await?);
             continue;
         }
         if name == "path" {
-            if let Ok(value) = field.text().await {
-                target_path = Some(value);
-            }
+            target_path = Some(crate::api::upload::read_control_field(&mut field).await?);
             continue;
         }
         if name == "overwrite" {
-            if let Ok(value) = field.text().await {
-                overwrite = value.parse::<bool>().unwrap_or(false);
-            }
+            overwrite = crate::api::upload::read_control_field(&mut field)
+                .await?
+                .parse::<bool>()
+                .unwrap_or(false);
             continue;
         }
         if name != "file" {
@@ -4638,5 +4644,104 @@ mod content_security_policy_tests {
                 "script-src allows {source}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod share_upload_body_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+    use axum::body::Body;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tower::ServiceExt;
+
+    const BOUNDARY: &str = "sr3-boundary";
+
+    fn multipart_body(path: &str) -> Vec<u8> {
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n{path}\r\n\
+             --{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhello\r\n\
+             --{BOUNDARY}--\r\n"
+        )
+        .into_bytes()
+    }
+
+    /// POST an upload through the real router; whether the body was read.
+    async fn upload(state: &Arc<ApiState>, token: &str, path: &str, cookie: Option<&str>) -> (StatusCode, bool) {
+        let read = Arc::new(AtomicBool::new(false));
+        let body = {
+            let (read, body) = (read.clone(), multipart_body(path));
+            Body::from_stream(futures::stream::once(async move {
+                read.store(true, Ordering::SeqCst);
+                Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+            }))
+        };
+        let mut request = axum::http::Request::post(format!("/api/v1/public/shares/{token}/upload"))
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            );
+        if let Some(cookie) = cookie {
+            request = request.header(axum::http::header::COOKIE, cookie);
+        }
+        let response = crate::api::build_router(state.clone())
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        (response.status(), read.load(Ordering::SeqCst))
+    }
+
+    fn share(token: &str, allow_write: bool, password_hash: Option<String>) -> Share {
+        Share {
+            token: token.to_string(),
+            inode_id: Some(2),
+            password_hash,
+            expires_at: None,
+            created_at: 0,
+            created_by: 1000,
+            allow_write,
+            allow_photo_mode: false,
+            photo_album_id: None,
+        }
+    }
+
+    /// SR-3: a share that does not take uploads is refused before any of
+    /// the body is read; the steering fields of one that does are capped.
+    #[tokio::test]
+    async fn a_share_upload_checks_the_share_before_reading_the_body() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        let hash = crate::common::util::hash_password("pw");
+        for (token, allow_write, password) in [
+            ("0123456789abcdef0123456789abcd01", false, None),
+            ("0123456789abcdef0123456789abcd02", true, Some(hash.clone())),
+            ("0123456789abcdef0123456789abcd03", true, None),
+        ] {
+            state.metadata.create_share(share(token, allow_write, password)).unwrap();
+        }
+
+        let missing = "0123456789abcdef0123456789abcdff";
+        assert_eq!(upload(&state, missing, "", None).await, (StatusCode::NOT_FOUND, false));
+        let read_only = "0123456789abcdef0123456789abcd01";
+        assert_eq!(upload(&state, read_only, "", None).await, (StatusCode::FORBIDDEN, false));
+        let locked = "0123456789abcdef0123456789abcd02";
+        assert_eq!(upload(&state, locked, "", None).await, (StatusCode::UNAUTHORIZED, false));
+        // With the unlock cookie it gets as far as reading the body.
+        let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
+        let (_, read) = upload(&state, locked, "missing", Some(&cookie)).await;
+        assert!(read);
+
+        let writable = "0123456789abcdef0123456789abcd03";
+        let too_long = "a".repeat(crate::api::upload::UPLOAD_CONTROL_FIELD_LIMIT + 1);
+        assert_eq!(upload(&state, writable, &too_long, None).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        let (status, read) = upload(&state, writable, "missing", None).await;
+        assert!(read);
+        assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE);
     }
 }
