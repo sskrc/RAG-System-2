@@ -3824,20 +3824,52 @@ pub struct PublicInodeMetadata {
     pub mime_type: String,
 }
 
+/// The file a public share's AI report is about, and its path inside the
+/// share: the report names that path, not the creator's folders above the
+/// share (security-review-2026-10-06.md SR-72).
+fn resolve_public_share_report_target(
+    state: &Arc<ApiState>,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+    query: &std::collections::HashMap<String, String>,
+) -> Result<(String, String), (StatusCode, String)> {
+    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
+    let (inode, _scope) = share_scope::resolve_inode(
+        state,
+        headers,
+        root_inode.clone(),
+        share.created_by,
+        query.get("uuid"),
+        query.get(SharePathKey::Path.as_str()),
+    )?;
+    let uuid = inode.file_uuid.clone().ok_or((
+        StatusCode::BAD_REQUEST,
+        "Item is a directory or missing UUID".to_string(),
+    ))?;
+    let shown = share_relative_path(state, &root_inode, &inode)?;
+    Ok((uuid, format!("/{}", shown.trim_start_matches('/'))))
+}
+
 pub async fn get_public_share_ai_summary(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
+    let (uuid, shown_path) = resolve_public_share_report_target(&state, &token, &headers, &query)?;
 
     let summary_query = crate::api::ai::SummaryQuery {
         mode: query.get("mode").cloned(),
     };
 
     // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::summary_response(&state, &target.uuid, summary_query).await)
+    Ok(crate::api::ai::summary_response(
+        &state,
+        &uuid,
+        summary_query,
+        crate::api::ai::ReportAudience::Share { path: &shown_path },
+    )
+    .await)
 }
 
 pub async fn get_public_share_ai_transcript(
@@ -3846,10 +3878,15 @@ pub async fn get_public_share_ai_transcript(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
+    let (uuid, shown_path) = resolve_public_share_report_target(&state, &token, &headers, &query)?;
 
     // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::transcript_response(&state, &target.uuid).await)
+    Ok(crate::api::ai::transcript_response(
+        &state,
+        &uuid,
+        crate::api::ai::ReportAudience::Share { path: &shown_path },
+    )
+    .await)
 }
 
 pub async fn get_public_share_archive_extract(
@@ -4554,6 +4591,64 @@ mod public_disclosure_tests {
         for leak in ["/home/alice", "acl", "xattrs", "user.secret", "owner_uid"] {
             assert!(!text.contains(leak), "{leak} leaked: {text}");
         }
+    }
+
+    /// security-review-2026-10-06.md SR-72: a shared file's transcript names
+    /// its path inside the share, not the creator's folders above it (the
+    /// summary takes the same path, and drops the index's owner and ACL:
+    /// `api::ai`'s tests).
+    #[tokio::test]
+    async fn a_shared_files_transcript_names_only_the_path_inside_the_share() {
+        let state = test_state();
+        for (id, parent, name, kind) in [
+            (2u64, ROOT_INODE, "home", FileKind::Directory),
+            (3, 2, "alice", FileKind::Directory),
+            (4, 3, "talk.mp3", FileKind::File),
+        ] {
+            state.metadata.save_inode(Arc::new(make_inode(id, parent, name, kind, 1000))).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        state
+            .media_metadata_store
+            .upsert_transcription(
+                "uuid-4",
+                4,
+                &serde_json::json!({"transcription": {"text": "hello", "chunks": [{"start": 0.0, "end": 1.0, "text": "hello"}]}}),
+                crate::stores::media_metadata::ContentFingerprint { size: 1, mtime: 1 },
+            )
+            .unwrap();
+        state
+            .metadata
+            .create_share(Share {
+                token: "tok".into(),
+                inode_id: Some(3),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+
+        let response = get_public_share_ai_transcript(
+            State(state),
+            Path("tok".to_string()),
+            Query([("uuid".to_string(), "uuid-4".to_string())].into()),
+            axum::http::HeaderMap::new(),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["path"], "/talk.mp3");
+        assert_eq!(json["units"][0]["path"], "/talk.mp3");
+        assert_eq!(json["units"][0]["source_text"], "hello");
+        let text = json.to_string();
+        assert!(!text.contains("/home/alice"), "{text}");
     }
 }
 

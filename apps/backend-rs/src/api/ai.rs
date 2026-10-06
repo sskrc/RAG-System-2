@@ -698,6 +698,45 @@ fn build_embedding_preview(payload: &Map<String, Value>) -> String {
     trim_for_payload(&preview, 2400)
 }
 
+/// Whose eyes a summary or transcript report is for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReportAudience<'a> {
+    /// Someone `check_visible` lets see the file: the paths as stored.
+    Owner,
+    /// A public share's visitor. `path` is the file's place inside the share:
+    /// the creator's folders above the shared one, and the owner and ACL the
+    /// index keeps for its pre-filter, stay out of the report, as they do out
+    /// of the share's /metadata (PA-177, security-review-2026-10-06.md SR-72).
+    Share { path: &'a str },
+}
+
+/// The file's name and the path the report shows to `audience`.
+fn report_projection(
+    state: &Arc<ApiState>,
+    file_uuid: &str,
+    audience: ReportAudience<'_>,
+) -> (Option<String>, Option<String>) {
+    let (filename, path) = resolve_current_projection(state, file_uuid);
+    match audience {
+        ReportAudience::Owner => (filename, path),
+        ReportAudience::Share { path: shown } => (filename, Some(shown.to_string())),
+    }
+}
+
+/// A point's payload as a share's visitor may see it: the paths written at
+/// indexing become the path inside the share, and the owner and ACL
+/// principals are dropped.
+fn redact_payload_for_share(payload: &mut Map<String, Value>, shown_path: &str) {
+    for key in ["owner_uid", "acl_principals"] {
+        payload.remove(key);
+    }
+    for key in ["path", "indexed_path"] {
+        if payload.contains_key(key) {
+            payload.insert(key.to_string(), Value::String(shown_path.to_string()));
+        }
+    }
+}
+
 fn resolve_current_projection(
     state: &Arc<ApiState>,
     file_uuid: &str,
@@ -937,8 +976,9 @@ async fn build_index_report(
     state: &Arc<ApiState>,
     file_uuid: &str,
     units_limit: Option<usize>,
+    audience: ReportAudience<'_>,
 ) -> Value {
-    let (mut filename, mut path) = resolve_current_projection(state, file_uuid);
+    let (mut filename, mut path) = report_projection(state, file_uuid, audience);
     let mut points = if units_limit.is_none() {
         scroll_index_points(state, file_uuid, None, None, None).await
     } else {
@@ -965,6 +1005,11 @@ async fn build_index_report(
 
     if points.is_empty() {
         return build_empty_summary_report(file_uuid, filename, path);
+    }
+    if let ReportAudience::Share { path: shown } = audience {
+        for payload in points.iter_mut().filter_map(|point| point.payload.as_mut()) {
+            redact_payload_for_share(payload, shown);
+        }
     }
 
     points.sort_by_key(|point| {
@@ -1104,8 +1149,12 @@ async fn build_index_report(
 /// Timestamped chunks live exclusively in the RDB; Qdrant holds the plain
 /// transcript text for search. The response carries the chunk list exactly
 /// once, wrapped in a single unit for frontend compatibility.
-async fn build_transcript_report(state: &Arc<ApiState>, file_uuid: &str) -> Value {
-    let (filename, path) = resolve_current_projection(state, file_uuid);
+async fn build_transcript_report(
+    state: &Arc<ApiState>,
+    file_uuid: &str,
+    audience: ReportAudience<'_>,
+) -> Value {
+    let (filename, path) = report_projection(state, file_uuid, audience);
 
     fn empty_report(file_uuid: &str, filename: &Option<String>, path: &Option<String>) -> Value {
         json!({
@@ -1195,15 +1244,17 @@ pub async fn proxy_summary(
     if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
         return response;
     }
-    summary_response(&state, &file_uuid, query).await
+    summary_response(&state, &file_uuid, query, ReportAudience::Owner).await
 }
 
 /// Summary report without any access check. Callers must have authorised the
-/// file themselves (session visibility, or a validated public share token).
+/// file themselves (session visibility, or a validated public share token)
+/// and say who it is for.
 pub(crate) async fn summary_response(
     state: &Arc<ApiState>,
     file_uuid: &str,
     query: SummaryQuery,
+    audience: ReportAudience<'_>,
 ) -> axum::response::Response {
     let mode = query.mode.unwrap_or_else(|| "full".to_string());
     let normalized_mode = mode.trim().to_lowercase();
@@ -1219,7 +1270,7 @@ pub(crate) async fn summary_response(
         }
     };
 
-    let report = build_index_report(state, file_uuid, units_limit).await;
+    let report = build_index_report(state, file_uuid, units_limit, audience).await;
     Json(report).into_response()
 }
 
@@ -1231,13 +1282,63 @@ pub async fn proxy_transcript(
     if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
         return response;
     }
-    transcript_response(&state, &file_uuid).await
+    transcript_response(&state, &file_uuid, ReportAudience::Owner).await
 }
 
 /// Transcript report without any access check; see `summary_response`.
 pub(crate) async fn transcript_response(
     state: &Arc<ApiState>,
     file_uuid: &str,
+    audience: ReportAudience<'_>,
 ) -> axum::response::Response {
-    Json(build_transcript_report(state, file_uuid).await).into_response()
+    Json(build_transcript_report(state, file_uuid, audience).await).into_response()
+}
+
+#[cfg(test)]
+mod report_audience_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-72: what the index stored for its
+    /// pre-filter (the owner, the ACL's readers) and the creator's absolute
+    /// path stay out of a share visitor's summary.
+    #[test]
+    fn a_share_visitor_sees_no_owner_acl_or_path_above_the_share() {
+        let point: QdrantPoint = serde_json::from_value(json!({
+            "id": "p1",
+            "payload": {
+                "uuid": "u-1",
+                "filename": "report.pdf",
+                "path": "/home/alice/trips/report.pdf",
+                "indexed_path": "/home/alice/old/report.pdf",
+                "unit_index": 0,
+                "unit_type": "text_chunk",
+                "source_text": "body",
+                "owner_uid": 1000,
+                "acl_principals": ["1000", "1002"],
+            },
+        }))
+        .unwrap();
+        let mut payload = point.payload.clone().unwrap();
+        redact_payload_for_share(&mut payload, "/report.pdf");
+        let unit = build_summary_unit(&point, &payload, Some("report.pdf"), Some("/report.pdf"), "text_chunk", "body", "text");
+        let text = unit.to_string();
+        for leak in ["/home/alice", "owner_uid", "acl_principals", "1002"] {
+            assert!(!text.contains(leak), "{leak} leaked: {text}");
+        }
+        assert_eq!(unit["path"], "/report.pdf");
+        assert_eq!(unit["indexed_path"], "/report.pdf");
+        assert_eq!(unit["source_text"], "body");
+
+        // The owner's own report keeps them.
+        let owners = build_summary_unit(
+            &point,
+            point.payload.as_ref().unwrap(),
+            Some("report.pdf"),
+            Some("/home/alice/trips/report.pdf"),
+            "text_chunk",
+            "body",
+            "text",
+        );
+        assert_eq!(owners["payload"]["owner_uid"], 1000);
+    }
 }

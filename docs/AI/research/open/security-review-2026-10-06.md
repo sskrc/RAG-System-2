@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 21 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 20 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 11 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
+| low | 10 | 公開共有と人物の一覧の見せすぎ、写真の SSE が可視性を見ない、run_code の作業ディレクトリ |
 
 ## まず読むもの
 
@@ -273,19 +273,6 @@ severity の見直し: medium→low: run_code は既定で無効、コンテナ�
 検証: code_sandbox.rs の作成の順と権限、成果物の読み取り (read_regular_file_capped の O_NOFOLLOW)、rag-ai ユニットの PrivateTmp=yes、rag-backend に PrivateTmp が無いこと、FS_CODE_SANDBOX_ENABLED の既定 false を確かめた。
 
 元の候補: SANDBOX-1
-
-### SR-72 公開共有の /ai/summary と /ai/transcript が、作成者の絶対パス・ACL の uid 一覧・所有者 uid を未認証の受け手に返す (PA-177 の取りこぼし)
-
-- 攻撃者: 共有リンクの受け手。前提: AI 処理が有効で、共有されたファイルが索引済み (字幕は文字起こし済み)。公開リンクを持っていること。
-- 場所: `apps/backend-rs/src/api/shares.rs:3840`、`apps/backend-rs/src/api/shares.rs:3857`、`apps/backend-rs/src/api/ai.rs:697`、`apps/backend-rs/src/api/ai.rs:861`、`apps/backend-rs/src/api/ai.rs:1103`、`apps/backend-rs/src/workers/rag_index_worker/ingestion.rs:388`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:622`
-
-公開共有の /ai/summary と /ai/transcript は範囲を確かめた後、内部用の summary_response / transcript_response をそのまま返す。resolve_current_projection が get_full_path で作った絶対パスがトップと units[].path に入り、summary の units[].payload には Qdrant の payload がそのまま入るので、索引時 (ingestion.rs) と repath が書く owner_uid・acl_principals (Read を持つ uid の一覧) も届く。PA-177 で /metadata から外した『共有ルートより上の作成者のフォルダ名・ACL』が、未認証のリンクの受け手にこの 2 本から漏れる。
-
-severity の見直し: medium→low: 同じ情報 (共有ルートより上の作成者の絶対パス・ACL) を /metadata から出していた PA-177 は low と判定されている。受け手は共有されたファイルの中身をそもそも読め、追加で漏れるのは作成者自身の上位のフォルダ名と数値の uid なので、基準の『軽微な情報漏れ』に当たる。
-
-検証: get_public_share_metadata が PublicInodeMetadata に絞っていること、直後の 2 本が内部の応答をそのまま返すこと、build_summary_unit の payload.clone()、索引時の payload に owner_uid・acl_principals が入ること、フロントが公開の /ai/transcript を使っていること、Caddy に応答を加工する処理が無いことを確かめた。
-
-元の候補: RAG-2
 
 ### SR-74 埋め込みサーバ (127.0.0.1:6900) は認証が無く、Qdrant を含めて固定のループバックのポートの相手を確かめないので、ローカル利用者がポートを先に取ると全利用者の索引の本文・検索語・Qdrant の API キーを受け取れる
 
