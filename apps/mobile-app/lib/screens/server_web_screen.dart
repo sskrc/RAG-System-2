@@ -41,18 +41,20 @@ class _ServerWebScreenState extends State<ServerWebScreen>
     final app = context.read<AppState>();
     final url = app.serverUrl;
     if (url == null) return null;
-    final value = app.sessionCookieValue;
-    if (value != null && value.isNotEmpty) {
-      // The attributes the server gives its own rag_session (api/auth.rs):
+    final cookie = app.sessionCookie;
+    if (cookie != null && cookie.value.isNotEmpty) {
+      // The attributes the server gives its own session cookie (api/auth.rs):
       // without HttpOnly the Web UI's scripts could read it (PA-171). Secure
-      // only on https, or the WebView would not send it to an http server.
+      // only on https, or the WebView would not send it to an http server;
+      // a `__Host-` name is always Secure, with Path=/ and no domain (SR-10).
       await CookieManager.instance().setCookie(
         url: WebUri(url),
-        name: 'rag_session',
-        value: value,
+        name: cookie.name,
+        value: cookie.value,
         path: '/',
         isHttpOnly: true,
-        isSecure: Uri.parse(url).isScheme('https'),
+        isSecure: Uri.parse(url).isScheme('https') ||
+            cookie.name.startsWith('__Host-'),
         sameSite: HTTPCookieSameSitePolicy.LAX,
       );
     }

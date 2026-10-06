@@ -29,6 +29,20 @@ void main() {
     expect(await SessionStore.read(), 'rag_session=old');
   });
 
+  test('the saved cookie keeps the name the server gave it (SR-10)', () {
+    expect(sessionCookieNames, contains('__Host-rag_session'));
+    expect(sessionCookieNames, contains('rag_session'));
+    final secure = splitSessionCookie('__Host-rag_session=v3:abc=');
+    expect(secure.name, '__Host-rag_session');
+    expect(secure.value, 'v3:abc=');
+    final plain = splitSessionCookie('rag_session=v3:abc');
+    expect(plain.name, 'rag_session');
+    expect(plain.value, 'v3:abc');
+    final bare = splitSessionCookie('v3');
+    expect(bare.name, 'rag_session');
+    expect(bare.value, 'v3');
+  });
+
   test('writing null forgets it everywhere', () async {
     SharedPreferences.setMockInitialValues({'sessionCookie': 'rag_session=old'});
     FlutterSecureStorage.setMockInitialValues({'sessionCookie': 'rag_session=x'});

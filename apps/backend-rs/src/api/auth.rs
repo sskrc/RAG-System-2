@@ -92,14 +92,59 @@ const ENV_OIDC_CLIENT_ID: &str = "FS_OIDC_CLIENT_ID";
 const ENV_OIDC_CLIENT_SECRET: &str = "FS_OIDC_CLIENT_SECRET";
 const ENV_OIDC_REDIRECT_URL: &str = "FS_OIDC_REDIRECT_URL";
 
-pub(crate) const COOKIE_SESSION_NAME: &str = "rag_session";
-const COOKIE_CSRF_NAME: &str = "rag_csrf";
-const COOKIE_NONCE_NAME: &str = "rag_nonce";
-const COOKIE_RETURN_TO_NAME: &str = "rag_return_to";
-const COOKIE_ID_TOKEN_NAME: &str = "rag_id_token";
+/// An auth cookie's name, plain and with the `__Host-` prefix. The prefix
+/// is used whenever the cookies are `Secure` (security-review-2026-10-06.md
+/// SR-10): a browser takes a `__Host-` cookie only from https, with
+/// `Secure`, `Path=/` and no `Domain`, so a page on another port of the
+/// same host (cookies do not tell ports apart) cannot plant or replace it
+/// over plain http. Changing the name logs everyone out once.
+#[derive(Clone, Copy)]
+pub(crate) struct AuthCookie {
+    plain: &'static str,
+    host_only: &'static str,
+}
+
+impl AuthCookie {
+    /// The name in use: depends on [`cookie_secure`].
+    pub(crate) fn name(self) -> &'static str {
+        self.name_for(cookie_secure())
+    }
+
+    fn name_for(self, secure: bool) -> &'static str {
+        if secure {
+            self.host_only
+        } else {
+            self.plain
+        }
+    }
+}
+
+pub(crate) const COOKIE_SESSION: AuthCookie = AuthCookie {
+    plain: "rag_session",
+    host_only: "__Host-rag_session",
+};
+const COOKIE_CSRF: AuthCookie = AuthCookie {
+    plain: "rag_csrf",
+    host_only: "__Host-rag_csrf",
+};
+const COOKIE_NONCE: AuthCookie = AuthCookie {
+    plain: "rag_nonce",
+    host_only: "__Host-rag_nonce",
+};
+const COOKIE_RETURN_TO: AuthCookie = AuthCookie {
+    plain: "rag_return_to",
+    host_only: "__Host-rag_return_to",
+};
+const COOKIE_ID_TOKEN: AuthCookie = AuthCookie {
+    plain: "rag_id_token",
+    host_only: "__Host-rag_id_token",
+};
 /// PKCE code verifier for the login in flight. Lives in the encrypted jar
 /// like the CSRF token and nonce; consumed by the callback.
-const COOKIE_PKCE_NAME: &str = "rag_pkce";
+const COOKIE_PKCE: AuthCookie = AuthCookie {
+    plain: "rag_pkce",
+    host_only: "__Host-rag_pkce",
+};
 
 pub(crate) struct SessionClaims {
     pub uid: u32,
@@ -384,29 +429,80 @@ fn sanitize_return_to(value: Option<&str>) -> String {
     kept
 }
 
-/// Whether auth cookies carry the `Secure` attribute. Defaults to true so the
-/// bearer session cookie is never transmitted over plaintext HTTP; set
-/// `FS_COOKIE_SECURE=false` only for local HTTP development.
+/// Whether auth cookies carry the `Secure` attribute, and with it the
+/// `__Host-` names (SR-10). An https APP_PUBLIC_URL always does: the login
+/// returns there, so a browser that holds the cookie is on https, and
+/// without `Secure` it would send the cookie over plain http to the same
+/// host too. Otherwise `FS_COOKIE_SECURE` decides, true when unset; the
+/// setup writes false for an http APP_PUBLIC_URL, where a browser drops a
+/// `Secure` cookie and no login could finish (warned at startup).
 pub fn cookie_secure() -> bool {
-    crate::common::env::env_opt_out("FS_COOKIE_SECURE", true)
+    cookie_secure_from(
+        env_optional_string("APP_PUBLIC_URL").as_deref(),
+        crate::common::env::env_opt_out("FS_COOKIE_SECURE", true),
+    )
 }
 
-fn build_logout_cookie(name: &'static str) -> Cookie<'static> {
-    Cookie::build((name, ""))
+fn cookie_secure_from(app_public_url: Option<&str>, fs_cookie_secure: bool) -> bool {
+    app_public_url.is_some_and(is_https_url) || fs_cookie_secure
+}
+
+fn is_https_url(url: &str) -> bool {
+    url.trim()
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+/// Said once when the API starts (SR-10): the session cookie of an http
+/// deployment is readable on the network path and goes to any port of the
+/// host, which nothing in the app can fix.
+pub(crate) fn warn_if_cookies_are_not_secure(auth_enabled: bool) {
+    let app_public_url = env_optional_string("APP_PUBLIC_URL");
+    let opted_out = !crate::common::env::env_opt_out("FS_COOKIE_SECURE", true);
+    if app_public_url.as_deref().is_some_and(is_https_url) {
+        if opted_out {
+            tracing::warn!(
+                source = "API",
+                "FS_COOKIE_SECURE=false is ignored: APP_PUBLIC_URL is https, so the auth cookies are Secure and named __Host-"
+            );
+        }
+        return;
+    }
+    if auth_enabled && !cookie_secure() {
+        tracing::warn!(
+            source = "API",
+            app_public_url = app_public_url.as_deref().unwrap_or("(unset)"),
+            "the session cookie is sent without Secure over plain HTTP: anyone on the network path, \
+             and any local user who can listen on this host's address at another port, can take a \
+             session. Serve the app over https and set APP_PUBLIC_URL to the https URL"
+        );
+    }
+}
+
+/// An auth cookie with the attributes every one of them has. Name and
+/// `Secure` come from one reading of [`cookie_secure`], so a `__Host-`
+/// cookie is never built without `Secure`.
+fn auth_cookie(cookie: AuthCookie, value: String) -> Cookie<'static> {
+    let secure = cookie_secure();
+    Cookie::build((cookie.name_for(secure), value))
         .path("/")
         .http_only(true)
-        .secure(cookie_secure())
+        .secure(secure)
         .same_site(SameSite::Lax)
         .build()
 }
 
+fn build_logout_cookie(cookie: AuthCookie) -> Cookie<'static> {
+    auth_cookie(cookie, String::new())
+}
+
 fn clear_auth_cookies(jar: PrivateCookieJar) -> PrivateCookieJar {
-    jar.remove(build_logout_cookie(COOKIE_SESSION_NAME))
-        .remove(build_logout_cookie(COOKIE_CSRF_NAME))
-        .remove(build_logout_cookie(COOKIE_NONCE_NAME))
-        .remove(build_logout_cookie(COOKIE_PKCE_NAME))
-        .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
-        .remove(build_logout_cookie(COOKIE_ID_TOKEN_NAME))
+    jar.remove(build_logout_cookie(COOKIE_SESSION))
+        .remove(build_logout_cookie(COOKIE_CSRF))
+        .remove(build_logout_cookie(COOKIE_NONCE))
+        .remove(build_logout_cookie(COOKIE_PKCE))
+        .remove(build_logout_cookie(COOKIE_RETURN_TO))
+        .remove(build_logout_cookie(COOKIE_ID_TOKEN))
 }
 
 fn build_post_logout_redirect_url(state: &AuthState) -> Option<PostLogoutRedirectUrl> {
@@ -600,38 +696,10 @@ pub async fn login_handler(
     // Store CSRF token, Nonce, PKCE verifier, and the post-login destination in cookies.
     let return_to = sanitize_return_to(query.return_to.as_deref());
     let updated_jar = jar
-        .add(
-            Cookie::build((COOKIE_PKCE_NAME, pkce_verifier.secret().to_string()))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        )
-        .add(
-            Cookie::build((COOKIE_CSRF_NAME, csrf_token.secret().to_string()))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        )
-        .add(
-            Cookie::build((COOKIE_NONCE_NAME, nonce.secret().to_string()))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        )
-        .add(
-            Cookie::build((COOKIE_RETURN_TO_NAME, return_to))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        );
+        .add(auth_cookie(COOKIE_PKCE, pkce_verifier.secret().to_string()))
+        .add(auth_cookie(COOKIE_CSRF, csrf_token.secret().to_string()))
+        .add(auth_cookie(COOKIE_NONCE, nonce.secret().to_string()))
+        .add(auth_cookie(COOKIE_RETURN_TO, return_to));
 
     Ok((updated_jar, Redirect::temporary(auth_url.as_str())))
 }
@@ -718,13 +786,13 @@ pub async fn callback_handler(
     Query(query): Query<AuthCallbackQuery>,
 ) -> Result<(PrivateCookieJar, Redirect), (StatusCode, String)> {
     let csrf_cookie = jar
-        .get(COOKIE_CSRF_NAME)
+        .get(COOKIE_CSRF.name())
         .ok_or((StatusCode::BAD_REQUEST, "Missing CSRF cookie".to_string()))?;
     let nonce_cookie = jar
-        .get(COOKIE_NONCE_NAME)
+        .get(COOKIE_NONCE.name())
         .ok_or((StatusCode::BAD_REQUEST, "Missing Nonce cookie".to_string()))?;
     let pkce_cookie = jar
-        .get(COOKIE_PKCE_NAME)
+        .get(COOKIE_PKCE.name())
         .ok_or((StatusCode::BAD_REQUEST, "Missing PKCE cookie".to_string()))?;
 
     if !crate::common::util::constant_time_eq(
@@ -874,31 +942,17 @@ pub async fn callback_handler(
     tracing::info!(username, uid, oidc_admin, "successful login");
 
     let return_to = jar
-        .get(COOKIE_RETURN_TO_NAME)
+        .get(COOKIE_RETURN_TO.name())
         .map(|cookie| sanitize_return_to(Some(cookie.value())))
         .unwrap_or_else(|| "/".to_string());
 
     let updated_jar = jar
-        .remove(build_logout_cookie(COOKIE_CSRF_NAME))
-        .remove(build_logout_cookie(COOKIE_NONCE_NAME))
-        .remove(build_logout_cookie(COOKIE_PKCE_NAME))
-        .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
-        .add(
-            Cookie::build((COOKIE_SESSION_NAME, session_value))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        )
-        .add(
-            Cookie::build((COOKIE_ID_TOKEN_NAME, id_token.to_string()))
-                .path("/")
-                .http_only(true)
-                .secure(cookie_secure())
-                .same_site(SameSite::Lax)
-                .build(),
-        );
+        .remove(build_logout_cookie(COOKIE_CSRF))
+        .remove(build_logout_cookie(COOKIE_NONCE))
+        .remove(build_logout_cookie(COOKIE_PKCE))
+        .remove(build_logout_cookie(COOKIE_RETURN_TO))
+        .add(auth_cookie(COOKIE_SESSION, session_value))
+        .add(auth_cookie(COOKIE_ID_TOKEN, id_token.to_string()));
 
     Ok((updated_jar, Redirect::temporary(return_to.as_str())))
 }
@@ -908,14 +962,14 @@ pub async fn logout_handler(
     jar: PrivateCookieJar,
 ) -> impl IntoResponse {
     let id_token_hint = jar
-        .get(COOKIE_ID_TOKEN_NAME)
+        .get(COOKIE_ID_TOKEN.name())
         .map(|cookie| cookie.value().to_string());
     // The row goes, so every copy of the cookie stops working, not only
     // this browser's (SR-48). The admin grant is what SMB/FUSE/WebDAV go by,
     // so it ends with the logout rather than lingering until the session
     // would have expired.
     if let Some(uid) = jar
-        .get(COOKIE_SESSION_NAME)
+        .get(COOKIE_SESSION.name())
         .and_then(|cookie| end_session(&state.api_state, cookie.value()))
     {
         state.api_state.oidc_admin_uids.revoke(uid);
@@ -946,7 +1000,7 @@ pub async fn frontchannel_logout_handler(
     Query(query): Query<FrontchannelLogoutQuery>,
 ) -> impl IntoResponse {
     let mut uids: Vec<u32> = jar
-        .get(COOKIE_SESSION_NAME)
+        .get(COOKIE_SESSION.name())
         .and_then(|cookie| end_session(&state.api_state, cookie.value()))
         .into_iter()
         .collect();
@@ -1143,7 +1197,7 @@ mod tests {
         state.set_oidc_admin_uid(20_010, true, unix_now_secs() + 3600);
         assert!(state.oidc_admin_uids.is_admin(20_010));
         let cookie = PrivateCookieJar::new(state.cookie_key.clone())
-            .add(Cookie::new(COOKIE_SESSION_NAME, value.clone()))
+            .add(Cookie::new(COOKIE_SESSION.name(), value.clone()))
             .into_response()
             .headers()[axum::http::header::SET_COOKIE]
             .to_str()
@@ -1218,9 +1272,39 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
+    /// SR-10: an https APP_PUBLIC_URL makes the cookies Secure whatever
+    /// FS_COOKIE_SECURE says; otherwise FS_COOKIE_SECURE decides.
+    #[test]
+    fn https_deployments_get_secure_host_only_cookies() {
+        for https in ["https://files.example", "HTTPS://files.example:8443/", " https://x"] {
+            assert!(cookie_secure_from(Some(https), false), "{https}");
+            assert!(cookie_secure_from(Some(https), true), "{https}");
+        }
+        for http in ["http://100.89.33.65:28080", "httpsx", ""] {
+            assert!(!cookie_secure_from(Some(http), false), "{http}");
+            assert!(cookie_secure_from(Some(http), true), "{http}");
+        }
+        assert!(!cookie_secure_from(None, false));
+        assert!(cookie_secure_from(None, true));
+
+        assert_eq!(COOKIE_SESSION.name_for(true), "__Host-rag_session");
+        assert_eq!(COOKIE_SESSION.name_for(false), "rag_session");
+        // Every auth cookie takes the prefix with Secure, and what a browser
+        // demands of a __Host- cookie: Secure, Path=/ and no Domain.
+        for cookie in [COOKIE_SESSION, COOKIE_CSRF, COOKIE_NONCE, COOKIE_PKCE, COOKIE_RETURN_TO, COOKIE_ID_TOKEN] {
+            assert_eq!(cookie.name_for(true), format!("__Host-{}", cookie.name_for(false)));
+            let built = auth_cookie(cookie, "v".to_string());
+            assert_eq!(built.name().starts_with("__Host-"), cookie_secure());
+            assert_eq!(built.secure(), Some(cookie_secure()));
+            assert_eq!(built.path(), Some("/"));
+            assert_eq!(built.domain(), None);
+            assert_eq!(built.http_only(), Some(true));
+        }
+    }
+
     #[test]
     fn logout_cookie_keeps_root_path_when_marked_for_removal() {
-        let mut cookie = build_logout_cookie(COOKIE_SESSION_NAME);
+        let mut cookie = build_logout_cookie(COOKIE_SESSION);
         assert_eq!(cookie.path(), Some("/"));
 
         cookie.make_removal();

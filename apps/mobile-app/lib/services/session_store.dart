@@ -2,6 +2,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// The names the server gives its session cookie (api/auth.rs): with the
+/// `__Host-` prefix on an https server, plain on an http one
+/// (security-review-2026-10-06.md SR-10).
+const sessionCookieNames = ['__Host-rag_session', 'rag_session'];
+
+/// The name and the value of a saved `name=value` session cookie. One saved
+/// without a name is taken as `rag_session`.
+({String name, String value}) splitSessionCookie(String cookie) {
+  final eq = cookie.indexOf('=');
+  if (eq < 0) return (name: 'rag_session', value: cookie);
+  return (name: cookie.substring(0, eq), value: cookie.substring(eq + 1));
+}
+
 /// Where the session cookie (`rag_session=...`) is kept: the Keychain on
 /// iOS, the Keystore-backed storage on Android — not SharedPreferences,
 /// which is a plain file that also went into Android's auto backup (PA-183).

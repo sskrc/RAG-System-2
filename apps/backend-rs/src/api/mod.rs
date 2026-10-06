@@ -302,6 +302,16 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    // An http deployment's session cookie cannot be kept safe; say so (SR-10).
+    auth::warn_if_cookies_are_not_secure(
+        state
+            .config_store
+            .load()
+            .ok()
+            .flatten()
+            .map(|config| config.auth_enabled.unwrap_or(false))
+            .unwrap_or(true),
+    );
     // Spawned after the state exists because it needs the HTTP client and the
     // endpoint table to reach the embedding worker, unlike the similarity
     // worker which only touches SQLite.
@@ -1582,7 +1592,7 @@ pub async fn auth_middleware(
 
     // Try extracting session cookie from PrivateCookieJar (encrypted)
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
-    if let Some(cookie) = jar.get(auth::COOKIE_SESSION_NAME) {
+    if let Some(cookie) = jar.get(auth::COOKIE_SESSION.name()) {
         // The cookie names a session row; a logout deleted it (SR-48).
         if let Some(session) = auth::resolve_session(&state, cookie.value()) {
             // Mirror the session's admin claim into the process-wide set. This
@@ -1626,7 +1636,7 @@ mod auth_middleware_tests {
 
     fn session_cookie(state: &Arc<ApiState>) -> String {
         let jar = PrivateCookieJar::new(state.cookie_key.clone()).add(Cookie::new(
-            auth::COOKIE_SESSION_NAME,
+            auth::COOKIE_SESSION.name(),
             auth::issue_session(state, 20_000, false, None).unwrap(),
         ));
         let response = jar.into_response();
@@ -1683,6 +1693,48 @@ mod auth_middleware_tests {
         assert_ne!(status("POST", command, BODY_LIMIT_PUBLIC + 1).await, too_large);
         let chat = "/api/v1/internal/ai/chat";
         assert_ne!(status("POST", chat, BODY_LIMIT_DEFAULT + 1).await, too_large);
+    }
+
+    /// SR-10: the session is read only under the cookie name in use. With
+    /// `Secure` cookies that is `__Host-rag_session`; a cookie of the same
+    /// value under the other name (planted over plain http, say) is not.
+    #[tokio::test]
+    async fn the_session_is_read_under_the_name_in_use_only() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let value = auth::issue_session(&state, 20_000, false, None).unwrap();
+        let secure = auth::cookie_secure();
+        let in_use = auth::COOKIE_SESSION.name();
+        assert_eq!(in_use.starts_with("__Host-"), secure);
+        let other = if secure { "rag_session" } else { "__Host-rag_session" };
+        for (name, expected) in [(in_use, StatusCode::OK), (other, StatusCode::UNAUTHORIZED)] {
+            let cookie = PrivateCookieJar::new(state.cookie_key.clone())
+                .add(Cookie::new(name, value.clone()))
+                .into_response()
+                .headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_string();
+            let response = app(state.clone())
+                .oneshot(
+                    Request::get("/api/v1/internal/ping")
+                        .header(header::COOKIE, cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{name}");
+        }
     }
 
     /// SR-48: the logout route deletes the session's row, so the cookie it

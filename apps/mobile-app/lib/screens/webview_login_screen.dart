@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../services/session_store.dart';
+
 /// Authentik OIDC ログインを WebView で行い、バックエンドが発行する
-/// rag_session Cookie を取得して "rag_session=..." 形式で pop する。
+/// セッション Cookie を取得して "<名前>=..." 形式で pop する。
+/// 名前は https のサーバーでは `__Host-rag_session`、http では `rag_session`
+/// (サーバーの api/auth.rs、security-review-2026-10-06.md SR-10)。
 class WebViewLoginScreen extends StatefulWidget {
   final String baseUrl;
 
@@ -13,7 +17,6 @@ class WebViewLoginScreen extends StatefulWidget {
 }
 
 class _WebViewLoginScreenState extends State<WebViewLoginScreen> {
-  static const _cookieName = 'rag_session';
   bool _done = false;
   late final Future<void> _prepared;
 
@@ -21,10 +24,13 @@ class _WebViewLoginScreenState extends State<WebViewLoginScreen> {
   void initState() {
     super.initState();
     // 失効した古いセッション Cookie が残っていると即 pop してしまうため先に消す
-    _prepared = CookieManager.instance().deleteCookie(
-      url: WebUri(widget.baseUrl),
-      name: _cookieName,
-    );
+    _prepared = Future.wait([
+      for (final name in sessionCookieNames)
+        CookieManager.instance().deleteCookie(
+          url: WebUri(widget.baseUrl),
+          name: name,
+        ),
+    ]);
   }
 
   Future<void> _checkCookie() async {
@@ -32,10 +38,11 @@ class _WebViewLoginScreenState extends State<WebViewLoginScreen> {
     final cookies = await CookieManager.instance()
         .getCookies(url: WebUri(widget.baseUrl));
     for (final cookie in cookies) {
-      if (cookie.name == _cookieName) {
+      final name = cookie.name;
+      if (sessionCookieNames.contains(name)) {
         _done = true;
         if (mounted) {
-          Navigator.of(context).pop('$_cookieName=${cookie.value}');
+          Navigator.of(context).pop('$name=${cookie.value}');
         }
         return;
       }

@@ -277,12 +277,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// WebView に注入するためのセッション Cookie 値 (rag_session= を除いた部分)。
-  String? get sessionCookieValue {
+  /// WebView に注入するためのセッション Cookie の名前と値。
+  /// 名前はサーバーが付けたもの (https なら `__Host-rag_session`)。
+  ({String name, String value})? get sessionCookie {
     final cookie = _sessionCookie;
     if (cookie == null) return null;
-    final eq = cookie.indexOf('=');
-    return eq < 0 ? cookie : cookie.substring(eq + 1);
+    return splitSessionCookie(cookie);
   }
 
 }
