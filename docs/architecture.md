@@ -14,7 +14,7 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
 | whisper_service | Rust (backend-rs 内のバイナリ) | 文字起こしのサービス (rag-whisper、8604)。whisper-server を子プロセスとして管理する |
 | llama-native-launcher | Rust (backend-rs 内のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
-| native-stack | llama.cpp / whisper.cpp ([native-stack/](../native-stack/)) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
+| native-stack | llama.cpp / whisper.cpp (`native-stack/`。git の外で、[scripts/native-stack-dist.sh](../scripts/native-stack-dist.sh) が GitHub Releases と Hugging Face から取る) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |
 | mobile-app | Flutter ([apps/mobile-app/](../apps/mobile-app/)) | 写真同期アプリ (Android / iOS) |
 | サポートサービス | Docker Compose | Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証)、SearXNG (Web 検索) |

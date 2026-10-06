@@ -31,6 +31,7 @@
 
 - `cargo test --lib` 775 件 (新しい 2 本: 取った行で握った時間が記録される・書き込み接続は自動チェックポイントをせず、背後のスレッドが WAL を DB に戻す)。
 - dev に入れて、上の表の測定。
+- clippy は回していなかった。`WriterHoldStats::snapshot` の `sort_by` が `unnecessary_sort_by` に当たり、この後の 3 回の push で CI が落ちていた (2026-10-06 に `sort_by_key` に直した)。
 
 ## 試験の途中で起きたこと
 

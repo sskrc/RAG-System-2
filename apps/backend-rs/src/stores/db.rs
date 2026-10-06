@@ -387,7 +387,7 @@ impl WriterHoldStats {
     fn snapshot(&self) -> serde_json::Value {
         let mut sites: Vec<(&'static Location<'static>, SiteHold)> =
             self.sites.lock().iter().map(|(at, site)| (*at, *site)).collect();
-        sites.sort_by(|a, b| b.1.total_us.cmp(&a.1.total_us));
+        sites.sort_by_key(|(_, site)| std::cmp::Reverse(site.total_us));
         let mut out = self.times.snapshot("hold");
         out["longest_in_total"] = sites
             .into_iter()
