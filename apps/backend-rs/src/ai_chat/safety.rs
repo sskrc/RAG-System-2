@@ -12,7 +12,10 @@ use std::time::SystemTime;
 // ようにするための仕組み。
 // ---------------------------------------------------------------------------
 
-const MAX_PENDING_OPERATIONS: i64 = 1000;
+/// Cards one user may have waiting at once. Counted per user, so one user's
+/// cards never push out anyone else's (security-review-2026-10-06.md SR-65);
+/// past it, the user's own oldest go.
+const MAX_PENDING_OPERATIONS_PER_USER: i64 = 200;
 
 fn pending_operation_ttl() -> Duration {
     let secs = env_positive_u64("AI_PENDING_OPERATION_TTL_SECS", 6 * 60 * 60);
@@ -41,7 +44,7 @@ pub(super) fn register_pending_operation(
         session_id,
         pending,
         pending_operation_ttl_secs(),
-        MAX_PENDING_OPERATIONS,
+        MAX_PENDING_OPERATIONS_PER_USER,
     ) {
         tracing::warn!(%error, operation_id, "AI chat: registering an approval card failed");
     }

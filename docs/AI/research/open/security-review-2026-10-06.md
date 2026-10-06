@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 57 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 56 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 31 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 30 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -586,17 +586,6 @@ visible_people と list_face_clusters は人物・クラスタを残すか落と
 検証: load_person の COUNT が可視性を見ないこと、visible_people / list_face_clusters が値を直さないこと、patch/merge の応答も同じ構造体であることを確かめた。PA-22 は共有の人物を見せること自体を意図どおりとしたが、件数・隠れたクラスタの扱いの記録は無い。
 
 元の候補: PHOTO-5
-
-### SR-65 確認待ちの操作の上限 1000 件が全ユーザー共通で、1 人が大量に作ると他人の確認待ちが古い順に消える
-
-- 攻撃者: 一般ユーザー。前提: 認証済みユーザーで、チャットのモデルが使えること。
-- 場所: `apps/backend-rs/src/stores/ai_chat_store.rs:968`、`apps/backend-rs/src/stores/ai_chat_store.rs:984`、`apps/backend-rs/src/ai_chat/safety.rs:15`
-
-put_pending_operation は確認待ちの件数を owner_uid を問わず全体で数え、MAX_PENDING_OPERATIONS (1000) を超えた分を created_at の古い順に、持ち主に関係なく消す。1 人のユーザーが確認待ちになるツールを呼ばせるターンを繰り返す (session_id 無しの要求は錠を取らないので並行もできる) と、他人の未処理のカードが消え、押すと『存在しないか期限切れ』になる。
-
-検証: 件数と削除の SQL に owner_uid の条件が無いこと、上限の定数と TTL (既定 6 時間) を確かめた。1 件ごとにモデルの呼び出しが要り、消えてもやり直せるので low のまま。
-
-元の候補: CHAT-6
 
 ### SR-67 ai_client が既定のリダイレクト追従のまま X-Internal-Token を付けるので、乗っ取られた AI ノードがチャットの要求をメインノードのループバックのサービスへ曲げられる
 

@@ -964,7 +964,9 @@ impl AiChatStore {
     // ---------------------------------------------------------------
 
     /// Register an operation that waits for the user's click. Expired rows
-    /// and, past `max`, the oldest ones go first.
+    /// go first, and past `max_per_owner` the owner's own oldest ones: the cap
+    /// is counted per user, so one user's cards cannot push out anyone
+    /// else's (security-review-2026-10-06.md SR-65).
     pub fn put_pending_operation(
         &self,
         operation_id: &str,
@@ -972,7 +974,7 @@ impl AiChatStore {
         session_id: Option<&str>,
         operation: &Value,
         ttl_secs: i64,
-        max: i64,
+        max_per_owner: i64,
     ) -> StoreResult<()> {
         let now = now_epoch();
         let mut conn = self.writer();
@@ -982,17 +984,19 @@ impl AiChatStore {
             params![now - ttl_secs.max(1)],
         )?;
         let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM ai_chat_pending_operations WHERE operation_id != ?1",
-            params![operation_id],
+            "SELECT COUNT(*) FROM ai_chat_pending_operations \
+             WHERE owner_uid = ?2 AND operation_id != ?1",
+            params![operation_id, owner_uid as i64],
             |row| row.get(0),
         )?;
-        let excess = count - (max.max(1) - 1);
+        let excess = count - (max_per_owner.max(1) - 1);
         if excess > 0 {
             tx.execute(
                 "DELETE FROM ai_chat_pending_operations WHERE operation_id IN (\
                    SELECT operation_id FROM ai_chat_pending_operations \
-                   WHERE operation_id != ?1 ORDER BY created_at, operation_id LIMIT ?2)",
-                params![operation_id, excess],
+                   WHERE owner_uid = ?3 AND operation_id != ?1 \
+                   ORDER BY created_at, operation_id LIMIT ?2)",
+                params![operation_id, excess, owner_uid as i64],
             )?;
         }
         // A session that is gone (or never existed) must not fail the
@@ -1614,6 +1618,36 @@ mod tests {
             .unwrap();
         store.delete_session(&session.id, 1000).unwrap();
         assert_eq!(store.take_pending_operation("op-s", 1000, 3600).unwrap(), PendingTake::Missing);
+    }
+
+    /// security-review-2026-10-06.md SR-65: the cap is counted per user. A
+    /// user who makes many cards loses their own oldest, never another's.
+    #[test]
+    fn one_users_cards_do_not_push_out_anothers() {
+        let store = store();
+        for index in 0..2 {
+            store
+                .put_pending_operation(&format!("alice-{index}"), 1000, None, &json_value(index), 3600, 3)
+                .unwrap();
+        }
+        for index in 0..10 {
+            store
+                .put_pending_operation(&format!("bob-{index}"), 2000, None, &json_value(index), 3600, 3)
+                .unwrap();
+        }
+        for index in 0..2 {
+            assert!(
+                matches!(store.take_pending_operation(&format!("alice-{index}"), 1000, 3600).unwrap(), PendingTake::Found(_)),
+                "alice-{index}"
+            );
+        }
+        // Bob keeps his newest three.
+        for index in 0..7 {
+            assert_eq!(store.take_pending_operation(&format!("bob-{index}"), 2000, 3600).unwrap(), PendingTake::Missing, "bob-{index}");
+        }
+        for index in 7..10 {
+            assert!(matches!(store.take_pending_operation(&format!("bob-{index}"), 2000, 3600).unwrap(), PendingTake::Found(_)), "bob-{index}");
+        }
     }
 
     fn json_value(index: i64) -> Value {
