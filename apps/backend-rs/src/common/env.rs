@@ -69,6 +69,16 @@ pub fn set_for_test(name: &str, value: Option<&str>) {
     reset_cache();
 }
 
+/// The names of the variables the process has now, for a child that must
+/// start with them taken out (`ai_chat::mcp`, security-review-2026-10-06.md
+/// SR-69). Not cached: it is read at the child's start. Names that are not
+/// UTF-8 are left out.
+pub fn environment_names() -> Vec<String> {
+    std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .collect()
+}
+
 /// Trimmed value, or `None` when unset or blank.
 pub fn env_optional_string(name: &str) -> Option<String> {
     env_raw(name)

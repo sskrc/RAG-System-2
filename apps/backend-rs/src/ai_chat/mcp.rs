@@ -327,9 +327,10 @@ fn create_mcp_client(
     let client_details = mcp_client_details(&roots);
     let handler = AiChatMcpClientHandler::new(roots);
     if spec.transport == "stdio" {
+        let (command, args) = stdio_launch(spec);
         let transport = StdioTransport::create_with_server_launch(
-            spec.command.clone(),
-            spec.args.clone(),
+            command,
+            args,
             if spec.env.is_empty() {
                 None
             } else {
@@ -381,6 +382,40 @@ fn create_mcp_client(
         None,
         None,
     ))
+}
+
+/// What a stdio MCP server keeps of the backend's environment
+/// (security-review-2026-10-06.md SR-69). The rest is taken out.
+const STDIO_KEPT_ENV: &[&str] = &["PATH", "HOME", "LANG"];
+
+/// The command line that starts a stdio MCP server with only
+/// `STDIO_KEPT_ENV` and the definition's own `env`
+/// (security-review-2026-10-06.md SR-69). rust-mcp-transport adds the `env`
+/// to the backend's whole environment, which holds FS_INTERNAL_API_TOKEN and
+/// the other secrets of backend.env, and has no way to clear it. So the
+/// server is started through `env -u NAME ...` for every other variable. Only
+/// names go on the command line: the definition's values still travel in the
+/// environment, out of `ps`.
+fn stdio_launch(spec: &McpServerSpec) -> (String, Vec<String>) {
+    let mut args = Vec::new();
+    let mut names = crate::common::env::environment_names();
+    names.sort();
+    for name in names {
+        if STDIO_KEPT_ENV.contains(&name.as_str()) || spec.env.contains_key(&name) || name.contains('=') {
+            continue;
+        }
+        args.push("-u".to_string());
+        args.push(name);
+    }
+    args.push("--".to_string());
+    args.push(spec.command.clone());
+    args.extend(spec.args.iter().cloned());
+    let env = if std::path::Path::new("/usr/bin/env").exists() {
+        "/usr/bin/env"
+    } else {
+        "env"
+    };
+    (env.to_string(), args)
 }
 
 fn mcp_request_timeout() -> Duration {
@@ -1578,5 +1613,57 @@ mod card_tests {
         let mut keyless = send.clone();
         keyless.as_object_mut().unwrap().remove("approval_key");
         assert_eq!(old_page.auto_reason(&approval_key(&keyless)), None);
+    }
+}
+
+#[cfg(test)]
+mod stdio_env_tests {
+    use super::*;
+
+    /// security-review-2026-10-06.md SR-69: the server sees PATH, HOME, LANG
+    /// and what its definition sets, and none of the backend's secrets. The
+    /// launch is run the way rust-mcp-transport runs it: `envs(env)` on top of
+    /// the inherited environment, then the arguments.
+    #[test]
+    fn a_stdio_server_starts_without_the_backends_environment() {
+        crate::common::env::set_for_test("RAG_TEST_SR69_INTERNAL_TOKEN", Some("full-access-secret"));
+        let spec = McpServerSpec::from_value(
+            "probe",
+            &json!({
+                "command": "/bin/sh",
+                "args": ["-c", "env"],
+                "env": {"MCP_SERVER_KEY": "its-own-key"},
+            }),
+        )
+        .unwrap();
+        let before = crate::common::env::environment_names();
+        let (command, args) = stdio_launch(&spec);
+        assert!(!args.iter().any(|arg| arg.contains("its-own-key")), "values stay off the command line: {args:?}");
+        let output = std::process::Command::new(&command)
+            .envs(&spec.env)
+            .args(&args)
+            .output()
+            .unwrap();
+        crate::common::env::set_for_test("RAG_TEST_SR69_INTERNAL_TOKEN", None);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let seen = String::from_utf8_lossy(&output.stdout);
+        let names = seen
+            .lines()
+            .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+            .filter(|name| !matches!(*name, "PWD" | "SHLVL" | "_" | "OLDPWD"))
+            .collect::<Vec<_>>();
+        assert!(!seen.contains("full-access-secret"), "{seen}");
+        assert!(seen.contains("MCP_SERVER_KEY=its-own-key"), "{seen}");
+        assert!(names.contains(&"PATH"), "{seen}");
+        // A variable another test sets while this one runs was not there to
+        // be taken out; every one that was there is gone.
+        for name in &names {
+            assert!(
+                STDIO_KEPT_ENV.contains(name)
+                    || *name == "MCP_SERVER_KEY"
+                    || !before.iter().any(|known| known == name),
+                "{name} reached the server: {seen}"
+            );
+        }
     }
 }

@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 59 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 58 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 33 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 32 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -630,17 +630,6 @@ chat_activity は uid も回数も見ずに、本文の model_id から選んだ
 検証: chat_activity のハンドラ、set_group_priority の SQL、ワーカー側に飢餓防止の仕組みが無いこと (grep) を確かめた。認証済みユーザーによる処理の遅延で、データは失われないので low のまま。
 
 元の候補: CHAT-10
-
-### SR-69 stdio の MCP サーバーがバックエンドの環境変数 (FS_INTERNAL_API_TOKEN などの秘密) を全部引き継いで起動される
-
-- 攻撃者: プロンプトインジェクション。前提: 管理者が stdio の MCP サーバーを設定していること (既定は {} で無し)。
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:323`、`~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rust-mcp-transport-0.9.1/src/stdio.rs:178`、`async-setup.sh:3762`
-
-create_mcp_client は stdio の MCP サーバーを StdioTransport::create_with_server_launch で起動し、spec.env は追加分として渡すだけで、rust-mcp-transport 0.9.1 は Command::new(..).envs(..) で env_clear しない。バックエンドは systemd の EnvironmentFile=/etc/rag-system/backend.env で FS_INTERNAL_API_TOKEN (任意の X-User-ID を選べる全権トークン)・FS_AI_INTERNAL_API_TOKEN・Cookie 鍵・OIDC の秘密などを環境に持つので、MCP の子プロセスはそれを全部引き継ぐ。第三者のパッケージの MCP サーバーの侵害や、環境を返すツール・シェル相当のツールをモデル経由で呼ばれたときに、全権トークンが漏れる。run_code のサンドボックスは HOME と MPLCONFIGDIR しか渡さないのと対照的。
-
-検証: create_mcp_client の引数、rust-mcp-transport の stdio.rs の spawn (リポジトリ外の crate も grep で env_clear が無いこと)、async-setup.sh の EnvironmentFile を確かめた。MCP は既定で無効 ({}) で、管理者が選んだサーバーの侵害が前提なので low のまま。
-
-元の候補: CHAT-12
 
 ### SR-70 run_code の作業ディレクトリが共有の /tmp に 0755 の親と 0777 の作業ディレクトリで作られ、ローカルの利用者が入力 (他人のファイルの写し) を読み、実行前のコードや成果物を差し替えられる
 
