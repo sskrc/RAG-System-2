@@ -1196,11 +1196,14 @@ fn ensure_under_share_root(
 ) -> Result<(), (StatusCode, String)> {
     let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
 
-    if share_children(state, root_inode)?
-        .iter()
-        .any(|(_, inode_id)| *inode_id == candidate.id)
-    {
-        if crate::api::util::check_visible(state, candidate, uid) {
+    // Only an album is matched against its listing. A folder share read its
+    // whole root for every `?uuid=` request first, before the walk up that
+    // decides it (security-review-2026-10-06.md SR-58).
+    if album_share_id(root_inode).is_some() {
+        let listed = share_children(state, root_inode)?
+            .iter()
+            .any(|(_, inode_id)| *inode_id == candidate.id);
+        if listed && crate::api::util::check_visible(state, candidate, uid) {
             return Ok(());
         }
         return Err(missing());
@@ -2494,35 +2497,26 @@ fn resolve_public_photo_face_thumbnail_id(
         }
     }
 
-    let clusters = state
+    // A cluster's representative, as SQL picks it within the share: the
+    // scan of 500 clusters and 1,000 faces ran for every unauthenticated
+    // request (security-review-2026-10-06.md SR-58).
+    let found = state
         .photo_store
-        .list_face_clusters(500, 0)
+        .representative_face_in_scope(
+            face_ref_id,
+            Some(uid),
+            crate::api::photos::asset_visibility_filter(state, uid),
+            &root.as_catalog_scope(),
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let Some(cluster) = clusters.into_iter().find(|cluster| {
-        cluster.representative_face_id == Some(face_ref_id)
-            || cluster.representative_asset_id == Some(face_ref_id)
-    }) else {
-        return Ok(None);
-    };
-
-    if let Some(representative_face_id) = cluster.representative_face_id {
-        if face_visible_for_share(state, root, representative_face_id, uid) {
-            return Ok(Some(representative_face_id));
-        }
+    if let Some(face_id) = found.face_id {
+        return Ok(Some(face_id));
     }
-
-    let faces = state
-        .photo_store
-        .list_faces_for_cluster(cluster.id, 1000, 0)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Some(face) = faces
+    // Photos on another backend, which SQL cannot judge; normally none.
+    Ok(found
+        .foreign
         .into_iter()
-        .find(|face| face_visible_for_share(state, root, face.id, uid))
-    {
-        return Ok(Some(face.id));
-    }
-
-    Ok(None)
+        .find(|face_id| face_visible_for_share(state, root, *face_id, uid)))
 }
 
 fn build_share_person_summaries(
@@ -4745,6 +4739,33 @@ mod album_share_write_tests {
         assert_eq!(add(&state, album.id, 20_001, 11).await, StatusCode::FORBIDDEN, "shared now");
         assert_eq!(add(&state, album.id, 20_001, 12).await, StatusCode::OK);
         assert_eq!(state.photo_store.list_album_asset_ids(album.id, 20_001).unwrap().len(), 2);
+    }
+
+    /// SR-58: an album share still resolves a uuid by its listing (the only
+    /// share whose entries live elsewhere in the tree); a folder share walks
+    /// up from the file instead (`uuid_outside_the_share_subtree_is_rejected`).
+    #[test]
+    fn an_album_share_resolves_only_the_photos_it_lists() {
+        let state = test_state();
+        seed_photo_asset(&state, 10, "in-album.jpg", "image", None);
+        seed_photo_asset(&state, 11, "not-in-album.jpg", "image", None);
+        let album = state.photo_store.create_album(1000, "trip".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 1000, &[10]).unwrap();
+        let share = Share {
+            token: "tok".into(),
+            inode_id: None,
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: Some(album.id),
+        };
+        let root = build_album_share_inode(&state, &share, album.id).unwrap();
+        assert_eq!(resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-10", 1000).unwrap().id, 10);
+        let refused = resolve_shared_inode_by_uuid(&state, root, "uuid-11", 1000).unwrap_err();
+        assert_eq!(refused.0, StatusCode::NOT_FOUND);
     }
 }
 

@@ -30,7 +30,7 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
-pub use faces::{VisibleIds, FACE_CLUSTERS_PAGE_MAX};
+pub use faces::{ScopedFace, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
@@ -1892,6 +1892,63 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(theirs, "uuid-foreign")]
         );
+    }
+
+    /// security-review-2026-10-06.md SR-58: the face a share's thumbnail
+    /// request stands for is picked in SQL, inside the share's scope and
+    /// what its owner sees: the representative when it qualifies, another
+    /// face of the cluster when not, none when no face does.
+    #[test]
+    fn a_thumbnail_request_finds_the_clusters_face_inside_the_scope() {
+        let fx = fixture();
+        let store = &fx.store;
+        let at = |ino: u64, path: &str| {
+            let mut upsert = test_asset_upsert(&format!("uuid-{ino}"), ino, path.rsplit('/').next().unwrap());
+            upsert.virtual_path = path.to_string();
+            fx.seed(upsert).unwrap().id
+        };
+        let a = at(200, "/trips/a.jpg");
+        let b = at(201, "/trips/b.jpg");
+        let c = at(202, "/home/c.jpg");
+        let cluster = store.seed_face_for_tests(a, "face_trip");
+        store.seed_face_for_tests(b, "face_trip");
+        store.seed_face_for_tests(c, "face_trip");
+        let face_of = |asset_id: i64| store.list_asset_faces(asset_id).unwrap()[0].id;
+        store
+            .writer()
+            .execute(
+                "UPDATE photo_face_clusters SET representative_face_id = ?1, representative_asset_id = ?2 WHERE id = ?3",
+                params![face_of(c), c, cluster],
+            )
+            .unwrap();
+        let as_1000 = AssetVisibilityFilter {
+            unrestricted: false,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+        let trips = CatalogScope::Directory("/trips".to_string());
+        let pick = |reference: i64, scope: &CatalogScope| {
+            let found = store
+                .representative_face_in_scope(reference, Some(1000), as_1000, scope)
+                .unwrap();
+            assert!(found.foreign.is_empty());
+            found.face_id
+        };
+
+        assert_eq!(pick(face_of(c), &CatalogScope::Everything), Some(face_of(c)), "the representative");
+        assert_eq!(pick(face_of(c), &trips), Some(face_of(a)), "outside the share: another face");
+        assert_eq!(pick(c, &trips), Some(face_of(a)), "named by its photo");
+        let mut private = (*fx.inodes.get_inode(200).unwrap().unwrap()).clone();
+        private.owner_uid = 2000;
+        private.mode = 0o600;
+        fx.inodes.save_inode(Arc::new(private)).unwrap();
+        assert_eq!(pick(c, &trips), Some(face_of(b)), "not one the owner cannot see");
+        assert_eq!(pick(9999, &trips), None);
+        store
+            .writer()
+            .execute("UPDATE photo_face_clusters SET status = 'hidden' WHERE id = ?1", params![cluster])
+            .unwrap();
+        assert_eq!(pick(c, &trips), None, "a hidden cluster");
     }
 
     /// PA-25: the listing only reads. A group whose photo was deleted down

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 7 件を SR-86〜SR-92 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 17 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 16 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (run_code の出力・キューの試行) |
-| low | 7 | 人物の一覧の見せすぎ、共有の解決の負荷、run_code の作業ディレクトリ |
+| low | 6 | 人物の一覧の見せすぎ、run_code の作業ディレクトリ、埋め込みサーバーに認証が無い |
 
 ## まず読むもの
 
@@ -216,17 +216,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 元の候補: INFRA-10
 
 ## low
-
-### SR-58 共有の uuid 解決が、フォルダ共有でも毎回共有ルートの全件 readdir をする (未認証の要求 1 本あたりの負荷が大きい)
-
-- 攻撃者: 共有リンクの受け手。前提: 共有リンクを知っていること (未認証で可)
-- 場所: `apps/backend-rs/src/api/shares.rs:1179`、`apps/backend-rs/src/api/shares.rs:1012`、`apps/backend-rs/src/api/shares.rs:2468`
-
-ensure_under_share_root はアルバム用の『一覧に含まれるか』の分岐を album_share_id(root) を見ずに先に実行し、フォルダ共有でも share_children → metadata.readdir(root) で共有ルートの子を全件読んでから、本来の親の連鎖の確認に進む。?uuid= 付きの公開要求 1 本ごとに子の数に比例する読み取りが走り、顔サムネイルの解決 (resolve_public_photo_face_thumbnail_id) も要求ごとにクラスタ 500 件・顔 1000 件をなめうる。共有リンクを持つ者による負荷の増幅で、停止には至らない。
-
-検証: share_children がアルバムでなければ readdir を返すこと、ensure_under_share_root の分岐に album 判定が無いこと、公開共有の経路にパスワード試行以外のレート制限が無いことを確かめた。
-
-元の候補: SHARE-6
 
 ### SR-63 人物と顔クラスタの一覧が、見える人物でも全利用者分の写真数・顔の数・隠れたクラスタの id と key・代表写真の id をそのまま返し、自分の写真を上げれば他人が付けた名前と枚数を引ける
 

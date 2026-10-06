@@ -839,6 +839,15 @@ pub(super) fn load_asset_cluster_keys(conn: &Connection, asset_id: i64) -> rusql
     cluster_keys
 }
 
+/// A face to show for a thumbnail request ([`PhotoStore::representative_face_in_scope`]):
+/// `face_id` if SQL found one, and the faces on another backend's photos that
+/// SQL could not judge, for the caller to.
+#[derive(Debug, Default)]
+pub struct ScopedFace {
+    pub face_id: Option<i64>,
+    pub foreign: Vec<i64>,
+}
+
 /// Which of the requested people or face clusters a user can see a photo of.
 /// `visible` is decided in SQL (`append_asset_visibility_filter` and the
 /// user's index rules); `foreign` holds, for the other ids, the assets whose
@@ -863,6 +872,63 @@ pub const FACE_CLUSTERS_PAGE_MAX: i64 = 500;
 const VISIBLE_IDS_CHUNK: usize = 500;
 
 impl PhotoStore {
+    /// A face of the cluster `representative_ref` stands for (its
+    /// representative face or photo, as a thumbnail request names it), on a
+    /// photo `scope` covers and the user can see; the representative itself
+    /// when it qualifies. One query: a public share's request used to list
+    /// 500 clusters and then up to 1,000 faces, checking each one's photo
+    /// with its own queries (security-review-2026-10-06.md SR-58).
+    pub fn representative_face_in_scope(
+        &self,
+        representative_ref: i64,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
+    ) -> Result<ScopedFace, Box<dyn std::error::Error + Send + Sync>> {
+        // The cluster the old scan found first: the busiest one shown.
+        const CLUSTER: &str = "(SELECT id FROM photo_face_clusters
+                 WHERE status != 'hidden' AND (representative_face_id = ? OR representative_asset_id = ?)
+                 ORDER BY face_count DESC, updated_at DESC LIMIT 1)";
+        let conn = self.reader();
+        let faces_where = |assets: &str| {
+            let mut sql = format!(
+                "SELECT f.id
+                 FROM photo_asset_faces f
+                 JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                 WHERE c.id = {CLUSTER}
+                   AND f.manual_status NOT IN ('not_a_face', 'ignored')
+                   AND f.asset_id IN (SELECT id FROM photo_asset_view WHERE {assets}"
+            );
+            let mut params: Vec<Box<dyn ToSql>> =
+                vec![Box::new(representative_ref), Box::new(representative_ref)];
+            if let Some(uid) = index_uid {
+                append_user_index_filter(&mut sql, &mut params, uid, "");
+            }
+            (sql, params)
+        };
+
+        let (mut sql, mut params) = faces_where("1 = 1");
+        append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        append_catalog_scope(&mut sql, &mut params, scope);
+        sql.push_str(") ORDER BY (f.id = c.representative_face_id) DESC, f.id LIMIT 1");
+        let face_id = conn
+            .query_row(&sql, params_from_iter(params.iter().map(|p| &**p)), |row| row.get::<_, i64>(0))
+            .optional()?;
+        if face_id.is_some() || visibility.unrestricted {
+            return Ok(ScopedFace { face_id, foreign: Vec::new() });
+        }
+
+        let (mut sql, mut params) =
+            faces_where("NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)");
+        append_catalog_scope(&mut sql, &mut params, scope);
+        sql.push_str(") ORDER BY (f.id = c.representative_face_id) DESC, f.id LIMIT 1000");
+        let mut stmt = conn.prepare(&sql)?;
+        let foreign = stmt
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ScopedFace { face_id: None, foreign })
+    }
+
     /// The ids in `cluster_ids` with a face on a photo the user can see.
     /// One EXISTS-style query per chunk of ids. It replaced "list the newest
     /// 24 photos of the cluster, then `check_visible` each", which hid a

@@ -883,7 +883,7 @@ pub enum CatalogScope {
     Album { album_id: i64, owner_uid: u32 },
 }
 
-fn append_catalog_scope(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, scope: &CatalogScope) {
+pub(super) fn append_catalog_scope(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, scope: &CatalogScope) {
     match scope {
         CatalogScope::Everything => {}
         CatalogScope::Directory(path) => {
