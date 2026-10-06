@@ -5,7 +5,10 @@
 # 末尾に "@dynamic <リポジトリ相対パス>" 形式の行を置くと、そのファイル内の
 # 「env 名を静的に決められない呼び出し」を説明済みとして扱う。
 # ほかの指示: "@setup-time <パス>" (そのファイルはセットアップ中に走るので (e) で見ない)、
-# "@env-exempt <名前>" (わざと env ファイルに書かない読み手。(e) で見ない)、
+# "@env-exempt <名前> [文字]" (わざと env ファイルに書かない読み手。(e) で見ない。
+# 文字 (b / a / i / w / l) を書けばその env ファイルだけ)、
+# "@reads-file <文字> <パス>" / "@reads-name <文字> <名前>" (索引ワーカー・whisper・
+# 埋め込みサーバーが読む名前。(e) の説明を参照)、
 # "@doc-stale <文書> <名前>" (直す予定の、文書に残る実装に無い名前。(f) で見ない)。
 
 # --- OS / ツールチェーンが決めるもの (rag-*.toml で運用者が触る設定ではない)
@@ -41,6 +44,31 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 
 # --- (e) の対象外: サービスではない / わざと env ファイルに書かない
 @setup-time apps/ai-worker/install_worker_requirements.py   # セットアップ中にコンテナの環境 (/root/rag-dev.env) で走る venv の構築。ai-worker.env とは関係ない
-@env-exempt FS_INTERNAL_API_TOKEN   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない (remaining.md 12)
+@env-exempt FS_INTERNAL_API_TOKEN a   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない (remaining.md 12)
+
+# --- (e) 索引ワーカー・whisper・埋め込みサーバーが読む名前 (security-review-2026-10-06.md SR-37)
+# 3 つのユニットは backend.env を読まず、自分の env ファイルだけを読む:
+#   i = index-worker.env (rag_index_worker)、w = whisper.env (whisper_service)、
+#   l = embedding.env (llama-native-launcher。exec した llama-server も同じ環境)
+# "@reads-file" はそのファイル (/ で終われば配下) で読む名前を、"@reads-name" は共有の
+# モジュールのうち、その読み手が通る読み口の名前を、その文字の env ファイルにも求める。
+# 読み手が新しいモジュールの読み口を通るようになったら、ここに足す。
+@reads-file i apps/backend-rs/src/workers/rag_index_worker/
+@reads-file w apps/backend-rs/src/workers/rag_index_worker/whisper.rs   # WhisperRuntime は whisper_service も使う
+@reads-file w apps/backend-rs/src/workers/whisper_service.rs
+@reads-file l apps/backend-rs/src/bin/llama-native-launcher.rs
+@reads-file iwl apps/backend-rs/src/common/native_binaries.rs   # ネイティブのバイナリの選び方 (3 つとも通る)
+@reads-file iwl apps/backend-rs/src/common/logging.rs
+@reads-file iw apps/backend-rs/src/common/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
+@reads-file iw apps/backend-rs/src/workers/media_jobs.rs   # ffmpeg の実行枠 (whisper は自分の枠。索引ワーカーはバックエンドから借りられないときの予備)
+@reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
+@reads-name iw FS_AI_INTERNAL_API_TOKEN   # common/http.rs の ai_internal_api_token_from_env (AI サービスとの間の鍵)
+@reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。whisper も AI 用の鍵が無いときの後方互換で読むが、渡さない)
+@reads-name i OPENAI_API_KEY              # common/config.rs の AiEndpoint::bearer_token (鍵の無い openai の行でキャプションを付けるとき)
+@reads-name i OLLAMA_BASE_URL             # common/config.rs の default_ai_endpoints (バックエンドから表を受け取るまでの既定)
+@reads-name i WHISPER_SERVICE_URL         # 同上
+@reads-name i YOMITOKU_SERVICE_URL        # 同上
+@reads-name i FACE_SERVICE_URL            # 同上
+@reads-name i CLIP_SERVICE_URL            # 同上
 
 # --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)。今は無い

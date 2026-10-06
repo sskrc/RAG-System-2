@@ -44,7 +44,7 @@
 `RAG_DATA_DIR` を書くと、ホストのそのディレクトリをコンテナの `RAG_CONTAINER_DATA_DIR` にマウントします。中には全利用者のファイル・metadata.db・Qdrant のデータが入るので、ホストのほかの利用者から読めないようにします。
 
 - 上のディレクトリ (親から `/` まで。シンボリックリンクの先も) に、root と実行者以外が書けると、セットアップが止まります。書ける人は、データディレクトリを別の名前に移し、自分のディレクトリと差し替えられるためです。`sudo chmod go-w <ディレクトリ>` などで絞ってから再実行します
-- ディレクトリ自体は、コンテナの root の持ち物で 0700 にします。中を通れる (一覧はできない) のは、ACL で名指しした rag-ai と ollama だけです。ホストの `getfacl` では、コンテナの中と同じ番号の uid として `user:<uid>:--x` と出ます
+- ディレクトリ自体は、コンテナの root の持ち物で 0700 にします。中を通れる (一覧はできない) のは、ACL で名指しした ollama (モデルを置く) だけです。ホストの `getfacl` では、コンテナの中と同じ番号の uid として `user:<uid>:--x` と出ます。rag-ai と rag-index のサービスはここを通りません ([サービスの利用者と env ファイル](#サービスの利用者と-env-ファイル))
 - 実行者もホストから直接は中を読めません。中を見るときは `lxc exec <コンテナ名> -- ...` を使います
 - `shift=true` のマウントが使えない構成では、コンテナの root (ホストでは uid 1000000 など) がディレクトリを自分の物にできません。セットアップが止まり、`sudo chown` の行を出します
 - POSIX ACL の無いファイルシステム (`acltype=off` の ZFS など) では、0711 にして警告を出します。このときホストの利用者は、名前を知っているパス (`files/`・`metadata/` など) を開けます
@@ -96,6 +96,25 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 
 AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、AI サービスのユニットと caddy (ゲートウェイ) だけを置きます。
 
+### サービスの利用者と env ファイル
+
+利用者が置いたファイルを解析するサービスは、root ではなく専用の利用者で動きます。
+各ユニットは `/etc/rag-system/` の自分の env ファイルだけを読みます (どれも root の 0600)。
+
+| ユニット | 利用者 | env ファイル | 持つ鍵 |
+| --- | --- | --- | --- |
+| rag-backend | root | backend.env | すべて (`FS_COOKIE_KEY`・`FS_WOPI_TOKEN_SECRET`・`FS_SHARE_COOKIE_SECRET`・OIDC のクライアントの秘密など) |
+| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY` |
+| rag-whisper | rag-ai | whisper.env | `FS_AI_INTERNAL_API_TOKEN` |
+| rag-yomitoku / rag-face / rag-clip | rag-ai | ai-worker.env | `FS_AI_INTERNAL_API_TOKEN` |
+| rag-llama-embedding | rag-ai | embedding.env | なし |
+
+- env ファイルに書く設定は、`settings_table` の書き込み先の文字 (b / a / i / w / l) で決まります。そのプロセスが読む設定にだけ付けます。`scripts/check-settings-registry.sh` が、各プロセスの読む名前と突き合わせます
+- 索引ワーカーだけ利用者を分けるのは、全権のトークンを持つからです。同じ利用者のプロセスどうしは、互いの環境変数を `/proc/<pid>/environ` から読めます
+- rag-ai と rag-index のユニットは、systemd の名前空間の中で動きます。`ProtectSystem=strict` で、書けるのは HOME (`/var/lib/rag-ai`・`/var/lib/rag-index`) と、ユニットに書いた場所だけです。データディレクトリは空の読み取り専用の tmpfs に見え、作業場所 (`tmp/index`・`tmp/whisper`) と whisper.cpp のログ (`logs/native`、索引ワーカーは `logs/native-index`) だけが結び付けられます。ストレージ・metadata.db・設定 DB・Qdrant のデータは見えません
+- FUSE のマウントの親 (既定は `/mnt`) も、これらのユニットには空に見えます。`FS_BACKENDS` と `FS_SYSTEM_CONFIG_DB` がデータディレクトリの外に置いたストレージとデータベースは、名前で隠します。管理画面から後で足したストレージは、セットアップが知らないので隠れません
+- コンテナの中のデータディレクトリは、`files/`・`metadata/`・`system/`・`qdrant/`・`search/`・`identity/`・`tmp/`・`logs/` を root の 0700 にします。前のセットアップが 0755 で作ったものも直します
+
 ## 認証の自動設定
 
 - Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します (async-setup.sh の `configure_authentik`)
@@ -108,7 +127,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 - キー名がそのまま設定名です。セクション (`[deploy]` 等) は整理用で、どのセクションに書いても同じです
 - 知らないキーはエラーになり、近い名前を候補として出します (打ち間違いの検出)
-- `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)
+- `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)。どのサービスの env ファイルにも書くので、鍵は入れないでください
 - 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します (.env 形式の設定なら同じファイルに追記します)
 - 秘密の写しはコンテナのデータディレクトリ (`system/setup-secrets.env`、0600) にも置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。ただし Authentik のデータベースはこの値で作られているので、**ホストの `.secrets.env` も保管してください**
 

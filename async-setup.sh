@@ -148,8 +148,16 @@ ai_gateway_services() {
 #
 # 全設定を1行1設定で定義する: NAME|書き込み先|デフォルト|説明
 #   書き込み先: h=ホストのみ / c=コンテナへ伝搬 (/root/rag-dev.env)
-#               b=backend.env にも書く / a=ai-worker.env にも書く
+#               b=backend.env にも書く (rag-backend)
+#               a=ai-worker.env にも書く (rag-yomitoku / rag-face / rag-clip)
+#               i=index-worker.env にも書く (rag-index-worker)
+#               w=whisper.env にも書く (rag-whisper)
+#               l=embedding.env にも書く (rag-llama-embedding)
 #               x=特殊 (専用ロジックで生成される。文書化のための行)
+#               a / i / w / l は、そのプロセスが読む名前にだけ付ける。各ユニットは
+#               自分の env ファイルしか読まないので、付けなければ値は届かず、付けすぎれば
+#               要らない値 (鍵を含む) が届く (security-review-2026-10-06.md SR-37)。
+#               scripts/check-settings-registry.sh の (e) が突き合わせる
 #   デフォルト: 文字列。$VAR 参照は解決時に展開される。特殊値:
 #     !secret:N = 未設定なら rand_b64 N で自動生成し設定ファイル側へ永続化
 #                 (resolve_setup_secrets。コンテナにも写しを置き、ホストに無ければ読み戻す)
@@ -210,7 +218,7 @@ AUTHENTIK_LDAP_GID_START|c|10000|LDAP が払い出す GID の開始値
 AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
 AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
-FS_API_PORT|cba|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
+FS_API_PORT|cbai|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 FS_API_BIND_HOST|cb|127.0.0.1|バックエンド API のバインドアドレス
 FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイント
 FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
@@ -240,23 +248,23 @@ FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にす�
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
 FS_ATTR_TTL_SECONDS|cb|1|FUSE がカーネルに許すメタデータ (dentry / 属性) キャッシュの秒数。既定 1 は意図的に短い — Web API / WebDAV / SMB / ワーカーも同じメタデータを書き、書いてもカーネルのキャッシュは無効化されないため、この値がマウントとそれらの食い違う最大時間になる。マウントが唯一の書き手である構成でだけ上げる (getattr / lookup が 1 回ごとに 3 クエリ引くので、読み取り中心の木ではメタデータ問い合わせが桁で減る)。上限 3600
 FS_ATTR_CACHE_PRIVATE|cb|false|全員に見えるわけではない (ACL で * に Read が無い) inode も、FS_ATTR_TTL_SECONDS の間カーネルにキャッシュさせるか。カーネルのキャッシュは全ユーザー共有で、既定 false では他人の名前を当てたユーザーに存在・大きさ・時刻が見えないように毎回問い合わせる (lookup / stat が数倍〜数十倍遅くなる)。マウントを使うユーザーが 1 人だけの構成で true にする。無認証の構成では見る人が全員管理者なので、この値に関係なくキャッシュする
-FS_LOG_FORMAT|cb|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
+FS_LOG_FORMAT|cbiwl|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 RAG_STARTUP_BENCHMARKS|cb|auto|起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
-FS_MEDIA_JOB_SLOTS|cb||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
+FS_MEDIA_JOB_SLOTS|cbiw||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
 RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
-FS_PHOTO_EXPLORER_ENABLED|cba|true|写真エクスプローラ機能を有効にするか
+FS_PHOTO_EXPLORER_ENABLED|cb|true|写真エクスプローラ機能を有効にするか
 PHOTO_FACE_DETECTION_ENABLED|cba|true|写真の顔検出を有効にするか
-PHOTO_DERIVATIVE_GENERATION_ENABLED|cba|true|写真の派生画像 (プレビュー) 生成を有効にするか
-PHOTO_HEIC_HIGH_QUALITY_ENABLED|cba|true|HEIC の高品質変換を有効にするか
-PHOTO_PREVIEW_MAX_EDGE|cba|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
-PHOTO_PREVIEW_WEBP_QUALITY|cba|80|プレビュー WebP の品質
-PHOTO_PREVIEW_VIDEO_CRF|cba|63|動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)
+PHOTO_DERIVATIVE_GENERATION_ENABLED|cb|true|写真の派生画像 (プレビュー) 生成を有効にするか
+PHOTO_HEIC_HIGH_QUALITY_ENABLED|cb|true|HEIC の高品質変換を有効にするか
+PHOTO_PREVIEW_MAX_EDGE|cb|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
+PHOTO_PREVIEW_WEBP_QUALITY|cb|80|プレビュー WebP の品質
+PHOTO_PREVIEW_VIDEO_CRF|cb|63|動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)
 PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
 PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
-PHOTO_VIDEO_ANALYSIS_ENABLED|cba|true|動画のフレーム解析を有効にするか
+PHOTO_VIDEO_ANALYSIS_ENABLED|cb|true|動画のフレーム解析を有効にするか
 PHOTO_PREVIEW_WORKERS|cb||プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
 PHOTO_PREVIEW_CACHE_DIR|cb|/tmp/rag_photo_previews|プレビュー派生画像のフォールバック置き場
 PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR|cb|/tmp/rag_photo_heic_high_quality|HEIC 高品質変換のフォールバック置き場
@@ -275,9 +283,9 @@ FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:9980|cool.html 取得に使う Col
 FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
 FS_EDITOR_COLLAB_MAX_BYTES|cb|8388608|テキストの共同編集で開けるファイルの上限バイト数 (超えるファイルには共同編集のセッションを作らない。プレビューで編集できるのも 8 MiB まで)
 FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabora からの WOPI コールバックURL
-QDRANT_URL|cb|http://127.0.0.1:6333|Qdrant の接続URL
-QDRANT_API_KEY|cb|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
-RAG_COLLECTION_NAME|cb|rag_units_v3|Qdrant のコレクション名
+QDRANT_URL|cbi|http://127.0.0.1:6333|Qdrant の接続URL
+QDRANT_API_KEY|cbi|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
+RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
 AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
 AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
@@ -290,21 +298,21 @@ AI_WORKER_MODEL_IDLE_TIMEOUT|ca|120|読み込んだモデルをこの秒数使�
 AI_WORKER_MAX_IDLE_RSS_MB|ca|2048|アンロード後の RSS がこの MB を超えていたら自己再起動 (0=無効)
 AI_WORKER_DROP_FILE_CACHE|ca|true|アンロード後にモデルファイルのページキャッシュを落とす
 AI_WORKER_MODEL_CACHE_DIRS|ca||モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
-RAG_NATIVE_STACK_ROOT|cb|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
-RAG_NATIVE_SOURCE_ROOT|cb|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
-RAG_NATIVE_BUILD_ROOT|cb|$RAG_NATIVE_STACK_ROOT/build|native ビルド作業ディレクトリ
-RAG_NATIVE_WORK_ROOT|cb|$RAG_NATIVE_STACK_ROOT/work|native 一時作業ディレクトリ
-RAG_NATIVE_BINARY_ROOT|cb|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
-RAG_NATIVE_BACKEND|cb|auto|native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
-RAG_NATIVE_PROBE|cb|true|native バイナリを起動前に実プローブして使えるバックエンドを選ぶ (false で候補順のまま使う)
-WHISPER_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|whisper-cli の探索ルートまたはバイナリパス
-WHISPER_CPP_MODEL|cb|$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin|Whisper モデルファイル
-WHISPER_CPP_THREADS|cb|4|Whisper のスレッド数
-WHISPER_CPP_MAX_LEN|cb|0|セグメント最大長 (0=無制限)
-WHISPER_CPP_NO_GPU|cb|false|true で Whisper を CPU 強制
-WHISPER_CPP_BEAM_SIZE|cb|5|Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
-WHISPER_CPP_BACKEND|cb|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
-WHISPER_SERVICE_HOST|cb|127.0.0.1|文字起こしサービス (rag-whisper) のバインドアドレス
+RAG_NATIVE_STACK_ROOT|cbiwl|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
+RAG_NATIVE_SOURCE_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
+RAG_NATIVE_BUILD_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/build|native ビルド作業ディレクトリ
+RAG_NATIVE_WORK_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/work|native 一時作業ディレクトリ
+RAG_NATIVE_BINARY_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
+RAG_NATIVE_BACKEND|cbiwl|auto|native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
+RAG_NATIVE_PROBE|cbiwl|true|native バイナリを起動前に実プローブして使えるバックエンドを選ぶ (false で候補順のまま使う)
+WHISPER_CPP_BIN|cbiwl|$RAG_NATIVE_BINARY_ROOT|whisper-cli の探索ルートまたはバイナリパス
+WHISPER_CPP_MODEL|cbiw|$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin|Whisper モデルファイル
+WHISPER_CPP_THREADS|cbiw|4|Whisper のスレッド数
+WHISPER_CPP_MAX_LEN|cbiw|0|セグメント最大長 (0=無制限)
+WHISPER_CPP_NO_GPU|cbiwl|false|true で Whisper を CPU 強制
+WHISPER_CPP_BEAM_SIZE|cbiw|5|Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
+WHISPER_CPP_BACKEND|cbiwl|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
+WHISPER_SERVICE_HOST|cbw|127.0.0.1|文字起こしサービス (rag-whisper) のバインドアドレス
 AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 AI_IMAGE_UPSCALE_BINARY|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス
 AI_IMAGE_UPSCALE_MODEL_DIR|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ
@@ -313,19 +321,19 @@ AI_IMAGE_UPSCALE_DEVICE_POLICY|cb|auto|アップスケールのデバイス選�
 AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK|cb|false|GPU不可時に CPU で実行するか
 AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS|cb|86400|アップスケールジョブの保持秒数
 AI_IMAGE_UPSCALE_MAX_WORKERS|cb|1|アップスケールの並列数
-LLAMA_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
-LLAMA_CPP_BACKEND|cb|auto|llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
-AI_EMBEDDING_NATIVE_BIN|cb||llama-embedding バイナリの明示パス (空=自動探索)
-LLAMA_CPP_LIBRARY_PATH|cb||llama.cpp 共有ライブラリの明示パス (空=自動)
+LLAMA_CPP_BIN|cbiwl|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
+LLAMA_CPP_BACKEND|cbiwl|auto|llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
+AI_EMBEDDING_NATIVE_BIN|cbiwl||llama-embedding バイナリの明示パス (空=自動探索)
+LLAMA_CPP_LIBRARY_PATH|cbiwl||llama.cpp 共有ライブラリの明示パス (空=自動)
 LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバインドアドレス
 LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|6900|埋め込みサーバのポート
-LLAMA_CPP_EMBEDDING_SERVER_URL|cb|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
-AI_EMBEDDING_NATIVE_MODEL|cb|!code|埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
-AI_EMBEDDING_NATIVE_THREADS|cb|4|埋め込みサーバのスレッド数
-AI_EMBEDDING_NATIVE_CONTEXT|cb|8192|埋め込みのコンテキスト長
-AI_EMBEDDING_NATIVE_BATCH|cb|8192|埋め込みのバッチサイズ
-AI_EMBEDDING_NATIVE_UBATCH|cb|8192|埋め込みのマイクロバッチサイズ
-AI_EMBEDDING_NATIVE_GPU_LAYERS|cb|999|GPU に載せるレイヤ数 (999=全部)
+LLAMA_CPP_EMBEDDING_SERVER_URL|cbiwl|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
+AI_EMBEDDING_NATIVE_MODEL|cbi|!code|埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
+AI_EMBEDDING_NATIVE_THREADS|cbi|4|埋め込みサーバのスレッド数
+AI_EMBEDDING_NATIVE_CONTEXT|cbi|8192|埋め込みのコンテキスト長
+AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
+AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
+AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 AI_CHAT_PROVIDER|cb|ollama|旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
 AI_CAPTION_PROVIDER|cb|ollama|旧: 同上。その値のサービスの先頭行を RAG index (caption) にして行を合成する
@@ -333,13 +341,13 @@ AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
 AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
 AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
-AI_VECTOR_SIZE|cb|1024|埋め込みベクトルの次元数
+AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
-AI_CHAT_TRACE_ENABLED|cba|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
-AI_CHAT_TRACE_LOG_PATH|cba|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
-AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか
-AI_CHAT_TRACE_PREVIEW_CHARS|cba|240|トレースのプレビュー文字数
-AI_CHAT_TRACE_MAX_BYTES|cba|16777216|トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
+AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
+AI_CHAT_TRACE_LOG_PATH|cb|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
+AI_CHAT_TRACE_INCLUDE_TEXT|cb|false|トレースに本文を含めるか
+AI_CHAT_TRACE_PREVIEW_CHARS|cb|240|トレースのプレビュー文字数
+AI_CHAT_TRACE_MAX_BYTES|cb|16777216|トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
 AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
 AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
 AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限
@@ -370,19 +378,19 @@ AI_EDIT_BACKUP_KEEP|cb|5|1 ファイルあたり保持するバックアップ�
 AI_EDIT_BACKUP_MAX_FILE_BYTES|cb|104857600|バックアップを取る 1 ファイルの上限バイト数
 AI_EDIT_BACKUP_MAX_TOTAL_BYTES|cb|536870912|バックアップ全体の上限バイト数
 AI_EDIT_BACKUP_DIR|cb||バックアップの置き場 (空=データDir配下)
-AI_MCP_ENABLED|cba|true|MCP ツール連携を有効にするか
-AI_MCP_CONFIG_JSON|cba|{}|MCP サーバ定義 (JSON文字列)
-AI_MCP_CONFIG_PATH|cba||MCP サーバ定義ファイルのパス
-AI_MCP_ROOTS_JSON|cba||MCP roots 定義 (JSON)
-AI_MCP_TOOL_CACHE_SECONDS|cba|60|MCP ツール一覧のキャッシュ秒数
-AI_MCP_TIMEOUT_SECONDS|cba|20|MCP 呼び出しのタイムアウト秒
+AI_MCP_ENABLED|cb|true|MCP ツール連携を有効にするか
+AI_MCP_CONFIG_JSON|cb|{}|MCP サーバ定義 (JSON文字列)
+AI_MCP_CONFIG_PATH|cb||MCP サーバ定義ファイルのパス
+AI_MCP_ROOTS_JSON|cb||MCP roots 定義 (JSON)
+AI_MCP_TOOL_CACHE_SECONDS|cb|60|MCP ツール一覧のキャッシュ秒数
+AI_MCP_TIMEOUT_SECONDS|cb|20|MCP 呼び出しのタイムアウト秒
 AI_PHOTO_INDEX_QUEUE|cb|tasks:photo_index|写真インデックスのキュー名
-RAG_WORKER_ID|cb||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
-SEARXNG_MCP_ENABLED|cba|true|SearXNG 検索ツールを有効にするか
-SEARXNG_VERSION|ca|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
-SEARXNG_PORT|ca|8080|SearXNG のポート
-SEARXNG_BASE_URL|ca|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
-SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
+RAG_WORKER_ID|cbi||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
+SEARXNG_MCP_ENABLED|cb|true|SearXNG 検索ツールを有効にするか
+SEARXNG_VERSION|c|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
+SEARXNG_PORT|c|8080|SearXNG のポート
+SEARXNG_BASE_URL|c|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
+SEARXNG_URL|cb|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
 SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
 SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
@@ -394,32 +402,32 @@ PHOTO_SEARCH_TEXT_MIN_SCORE|cb|0.52|写真検索でキャプション/OCR の「
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|cb|3|動画から解析する最大フレーム数
 PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
-AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか
-AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
+AI_INDEX_REQUIRE_IDLE|cb|true|インデックスをアイドル時のみ実行するか
+AI_INDEX_IDLE_GRACE_SECONDS|cb|30|アイドル判定の猶予秒
 AI_INDEX_MAX_UNITS_PER_FILE|cb|2|1ファイルあたりの最大インデックスユニット数
-AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピクセル数
-AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
-AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cb|12|1本の動画でビジョンモデルに説明させる最大フレーム数
+AI_INDEX_MAX_IMAGE_PIXELS|cb|1572864|インデックス対象画像の最大ピクセル数
+AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cb|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
+AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cbi|12|1本の動画でビジョンモデルに説明させる最大フレーム数
 AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
-AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cb|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
-AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cb|60|pdftotext のタイムアウト秒
-AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cb|60|soffice (Office→PDF 変換) のタイムアウト秒
+AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cbi|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
+AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cbi|60|pdftotext のタイムアウト秒
+AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cbi|60|soffice (Office→PDF 変換) のタイムアウト秒
 OLLAMA_VERSION|c||Ollama の版 (空=async-setup.sh に sha256 ごと固定した版。ほかの版を書くと止まる: 版を変えるときは PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新する)
-OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
-OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
-OLLAMA_NO_CLOUD|ca|1|Ollama のクラウド機能を無効化
-OLLAMA_BASE_URL|cba|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
-OLLAMA_CHAT_MODEL|cba|gemma4:e4b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
-OLLAMA_VISION_MODEL|cba||旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
+OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
+OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
+OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
+OLLAMA_BASE_URL|cbi|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
+OLLAMA_CHAT_MODEL|cb|gemma4:e4b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
+OLLAMA_VISION_MODEL|cb||旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
 OPENAI_CHAT_MODEL|cb||旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
 OPENAI_VISION_MODEL|cb||旧: 同上 (RAG index の行)
 OPENAI_TEMPERATURE|cb|0.2|旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
-OPENAI_API_KEY|cb||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
-INTERNAL_BACKEND_API_URL|cba|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
-YOMITOKU_SERVICE_URL|cb|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)
-FACE_SERVICE_URL|cb|http://127.0.0.1:8602|顔認識サービスのURL (リモートノード可)
-CLIP_SERVICE_URL|cb|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
-WHISPER_SERVICE_URL|cb|http://127.0.0.1:8604|文字起こしサービスのURL (リモートノード可)
+OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
+INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
+YOMITOKU_SERVICE_URL|cbi|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)
+FACE_SERVICE_URL|cbi|http://127.0.0.1:8602|顔認識サービスのURL (リモートノード可)
+CLIP_SERVICE_URL|cbi|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
+WHISPER_SERVICE_URL|cbi|http://127.0.0.1:8604|文字起こしサービスのURL (リモートノード可)
 SSSD_DOMAIN|c|authentik|sssd のドメイン名
 SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
@@ -429,8 +437,8 @@ AUTHENTIK_SECRET_KEY|c|!secret:60|Authentik のアプリ秘密鍵 (自動生成)
 AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動生成)
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
-FS_INTERNAL_API_TOKEN|cb|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)。uid を自由に選べる万能鍵なので、AI ノードには配らない
-FS_AI_INTERNAL_API_TOKEN|cba|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
+FS_INTERNAL_API_TOKEN|cbi|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)。uid を自由に選べる万能鍵なので、AI ノードには配らない
+FS_AI_INTERNAL_API_TOKEN|cbaiw|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
 FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
 FS_SHARE_COOKIE_SECRET|cb|!secret:36|共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
@@ -442,7 +450,7 @@ FS_WOPI_TOKEN_TTL_SECONDS|cb|28800|Collabora (WOPI) アクセストークンの�
 FS_UPLOAD_SESSION_TTL_SECONDS|cb|86400|完了しないチャンクアップロードの一時ディレクトリを削除するまでの秒数
 FS_UPLOAD_MAX_CHUNK_BYTES|cb|268435456|チャンクアップロード 1 チャンクの上限バイト数
 FS_ARCHIVE_EXTRACT_MAX_BYTES|cb|268435456|アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
-SEARXNG_SECRET|ca|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
+SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
 FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
@@ -1279,10 +1287,15 @@ push_payload_support_files() {
     for setting_name in $RAG_EXTRA_ENV_VARS; do
       printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
     done
-    # コンテナ側の write_backend_env / write_ai_env が使う書き込みリスト
+    # コンテナ側の write_backend_env / write_ai_env / write_index_worker_env /
+    # write_whisper_env / write_embedding_env が使う書き込みリスト
+    # ([env] の名前は運用者が足したものなので、どの env ファイルにも書く)
     printf 'RAG_BACKEND_ENV_VARS=%q\n' "$(settings_for_dest b | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_DEFAULTED_SETTINGS=%q\n' "${RAG_DEFAULTED_SETTINGS:-}"
     printf 'RAG_AI_ENV_VARS=%q\n' "$(settings_for_dest a | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+    printf 'RAG_INDEX_ENV_VARS=%q\n' "$(settings_for_dest i | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+    printf 'RAG_WHISPER_ENV_VARS=%q\n' "$(settings_for_dest w | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+    printf 'RAG_EMBEDDING_ENV_VARS=%q\n' "$(settings_for_dest l | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     # コンテナ側に秘密の写しを残す名前 (write_setup_secrets_copy。PA-166)
     printf 'RAG_SECRET_NAMES=%q\n' "${RAG_SECRET_NAMES:-}"
   } >"$envfile"
@@ -2185,21 +2198,36 @@ unpack_repo() {
   rm -rf "$previous"
 }
 
+# The data directory holds every user's files, metadata.db (names, owners,
+# ACLs, share tokens), the settings DB (OIDC and API keys, Drive credentials)
+# and Qdrant's data. The backend runs as root with the default umask, so what
+# it creates there is 0644 / 0755, and only the directories decide who may read
+# it (security-review-2026-10-06.md SR-16). They are root's and 0700, and an
+# earlier setup's 0755 ones are narrowed here as well. The processes that run
+# as other users reach what they need another way: Docker's services get their
+# directories as bind mounts, the rag-ai / rag-index units get theirs bound
+# into an otherwise empty data directory (ai_unit_sandbox_lines), and ollama
+# walks cache/ to its models. tmp/ and logs/ hold those units' directories, so
+# they are narrowed only after the units are rewritten (secure_data_work_dirs).
 prepare_data_dirs() {
-  log "Preparing persistent data directories under $RAG_CONTAINER_DATA_DIR"
+  local dir="$RAG_CONTAINER_DATA_DIR" sub
+  log "Preparing persistent data directories under $dir"
   mkdir -p \
-    "$RAG_CONTAINER_DATA_DIR/files" \
-    "$RAG_CONTAINER_DATA_DIR/metadata" \
-    "$RAG_CONTAINER_DATA_DIR/system" \
-    "$RAG_CONTAINER_DATA_DIR/qdrant" \
-    "$RAG_CONTAINER_DATA_DIR/search/searxng/core-data" \
-    "$RAG_CONTAINER_DATA_DIR/search/searxng/valkey-data" \
-    "$RAG_CONTAINER_DATA_DIR/identity/postgresql" \
-    "$RAG_CONTAINER_DATA_DIR/identity/data" \
-    "$RAG_CONTAINER_DATA_DIR/identity/certs" \
-    "$RAG_CONTAINER_DATA_DIR/identity/templates" \
-    "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan" \
-    "$RAG_CONTAINER_DATA_DIR/cache/ollama/models"
+    "$dir/search/searxng/core-data" \
+    "$dir/search/searxng/valkey-data" \
+    "$dir/identity/postgresql" \
+    "$dir/identity/data" \
+    "$dir/identity/certs" \
+    "$dir/identity/templates" \
+    "$dir/tools/realesrgan-ncnn-vulkan" \
+    "$dir/cache/ollama/models"
+  for sub in files metadata system qdrant search identity tmp/uploads; do
+    install -d -o root -g root -m 0700 "$dir/$sub"
+  done
+  # The databases themselves too, with their -wal / -shm (and the files the
+  # backend keeps beside the settings DB). Not the blobs under files/: there
+  # can be millions, and the directory already shuts them in.
+  find "$dir/metadata" "$dir/system" -maxdepth 1 -type f -perm /077 -exec chmod go-rwx {} +
 }
 
 # 秘密の写し (0600)。ホストの <設定名>.secrets.env が失われても、次のセットアップが
@@ -2457,6 +2485,24 @@ env_line() {
   printf '%s=%s\n' "$1" "$(env_quote "$2")"
 }
 
+# Writes stdin to an env file, 0600. mktemp makes the file 0600 from the start
+# (a new file written with `>` was 0644 until the chmod after it), and the
+# rename swaps it in whole.
+write_env_file() {
+  local path="$1" tmp
+  tmp="$(mktemp "$path.XXXXXX")"
+  cat >"$tmp"
+  mv -f "$tmp" "$path"
+}
+
+# One env line for each setting in a write list (RAG_*_ENV_VARS).
+env_setting_lines() {
+  local setting_name
+  for setting_name in $1; do
+    env_line "$setting_name" "${!setting_name-}"
+  done
+}
+
 write_backend_env() {
   log "Writing Backend environment"
   # Auth cookies (session/CSRF/nonce) get the Secure attribute only on HTTPS.
@@ -2467,9 +2513,7 @@ write_backend_env() {
   {
     printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
     env_line RAG_DATA_DIR "$RAG_CONTAINER_DATA_DIR"
-    for setting_name in ${RAG_BACKEND_ENV_VARS:?}; do
-      env_line "$setting_name" "${!setting_name-}"
-    done
+    env_setting_lines "${RAG_BACKEND_ENV_VARS:?}"
     # 上の値のうち既定値で埋めたもの (運用者は書いていない)。バックエンドは
     # 設定 DB に無いところだけをこれで埋める (PA-16)。
     env_line FS_ENV_DEFAULTED "${RAG_DEFAULTED_SETTINGS:-}"
@@ -2481,22 +2525,87 @@ write_backend_env() {
     env_line FS_OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
     env_line FS_OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
     env_line FS_OIDC_REDIRECT_URL "${APP_PUBLIC_URL%/}/api/auth/callback"
-  } >/etc/rag-system/backend.env
-  chmod 0600 /etc/rag-system/backend.env
+  } | write_env_file /etc/rag-system/backend.env
 }
 
+# The other units read env files of their own, holding only the names their
+# process reads (security-review-2026-10-06.md SR-37): the settings whose write
+# targets carry the unit's letter (a / i / w / l in settings_table) and the
+# fixed lines in the function. EnvironmentFile= puts every line of the file
+# into the process's environment, where any process of the same uid reads it
+# in /proc/<pid>/environ (the file's 0600 does not help: systemd reads it as
+# root). backend.env carries what only the backend uses (FS_COOKIE_KEY,
+# FS_WOPI_TOKEN_SECRET, FS_SHARE_COOKIE_SECRET, the OIDC client secret,
+# FS_BACKENDS with any Drive credentials), and so did these processes while
+# they read it. scripts/check-settings-registry.sh (e) checks that each
+# process's file has the names the process reads.
+
+# The Python AI services (rag-yomitoku / rag-face / rag-clip): the AI token
+# (FS_AI_INTERNAL_API_TOKEN) and their own settings.
 write_ai_env() {
   log "Writing AI Worker environment"
   {
     printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
     # glibc malloc アリーナを制限し、解放済みモデルメモリを OS へ返せるようにする
     env_line MALLOC_ARENA_MAX 2
+    env_setting_lines "${RAG_AI_ENV_VARS:?}"
+  } | write_env_file /etc/rag-system/ai-worker.env
+}
+
+# The index worker (rag-index-worker, user rag-index): the full token
+# (FS_INTERNAL_API_TOKEN, it reads every user's files through the backend's
+# internal API), QDRANT_API_KEY, OPENAI_API_KEY (captions on an `openai` row
+# without a key of its own) and the AI token.
+write_index_worker_env() {
+  log "Writing index worker environment"
+  {
+    printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
     env_line RAG_DATA_DIR "$RAG_CONTAINER_DATA_DIR"
-    for setting_name in ${RAG_AI_ENV_VARS:?}; do
-      env_line "$setting_name" "${!setting_name-}"
-    done
-  } >/etc/rag-system/ai-worker.env
-  chmod 0600 /etc/rag-system/ai-worker.env
+    env_setting_lines "${RAG_INDEX_ENV_VARS:?}"
+    env_line MALLOC_ARENA_MAX 2
+    env_line AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
+    env_line GGML_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
+    env_line WHISPER_CPP_BACKEND_STATE_DIR /run/rag-system/native-backends/whisper
+  } | write_env_file /etc/rag-system/index-worker.env
+}
+
+# The whisper service (rag-whisper): the AI token, which checks the requests
+# it gets, and no other key.
+write_whisper_env() {
+  log "Writing whisper service environment"
+  {
+    printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
+    env_line RAG_DATA_DIR "$RAG_CONTAINER_DATA_DIR"
+    env_setting_lines "${RAG_WHISPER_ENV_VARS:?}"
+    env_line MALLOC_ARENA_MAX 2
+    env_line WHISPER_CPP_BACKEND_STATE_DIR /run/rag-system/native-backends/whisper
+    env_line GGML_BACKEND_STATE_DIR /run/rag-system/native-backends/whisper
+  } | write_env_file /etc/rag-system/whisper.env
+}
+
+# The embedding server (rag-llama-embedding): which llama-server to start, and
+# no key at all.
+write_embedding_env() {
+  log "Writing embedding server environment"
+  {
+    printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
+    env_setting_lines "${RAG_EMBEDDING_ENV_VARS:?}"
+    env_line MALLOC_ARENA_MAX 2
+    env_line AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
+    env_line GGML_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
+  } | write_env_file /etc/rag-system/embedding.env
+}
+
+# The env files of the units this node runs. An AI node (RAG_NODE_ROLE=ai)
+# has no index worker and no embedding server.
+write_service_envs() {
+  write_whisper_env
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    rm -f /etc/rag-system/index-worker.env /etc/rag-system/embedding.env
+  else
+    write_index_worker_env
+    write_embedding_env
+  fi
 }
 
 configure_sssd() {
@@ -3948,18 +4057,37 @@ EOF
 }
 
 # The processes that parse files the users uploaded (OCR / face / CLIP, the
-# whisper service, the embedding server and the index worker) run as this
-# user instead of root (PA-178). None of them opens a database or the storage
-# pool: files reach them over HTTP. What they write is their HOME (model
-# caches, LibreOffice's profile), $RAG_CONTAINER_DATA_DIR/tmp/{index,whisper},
-# logs/native and /run/rag-system/native-backends.
+# whisper service, the embedding server and the index worker) run as users of
+# their own instead of root (PA-178). None of them opens a database or the
+# storage pool: files reach them over HTTP. The index worker holds the full
+# token (FS_INTERNAL_API_TOKEN) and runs as rag-index, the rest as rag-ai
+# (security-review-2026-10-06.md SR-37): a process can read the environment
+# (/proc/<pid>/environ) of any other process of its uid, ProtectProc= or not,
+# so while the index worker was rag-ai too, an AI service that fell to a
+# crafted file had the token. What they write is their HOME (model caches,
+# LibreOffice's profile), $RAG_CONTAINER_DATA_DIR/tmp/{index,whisper},
+# logs/native, logs/native-index and /run/rag-system/native-backends.
 RAG_AI_USER=rag-ai
 RAG_AI_HOME=/var/lib/rag-ai
+RAG_INDEX_USER=rag-index
+RAG_INDEX_HOME=/var/lib/rag-index
+
+ensure_service_user() {  # <user> <home>
+  if ! id "$1" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "$2" --shell /usr/sbin/nologin "$1"
+  fi
+}
+
+# A directory of one of these users under the data directory: 0700 and theirs,
+# with whatever an earlier run (as another user) left in it.
+service_work_dir() {  # <user> <path under the data directory>
+  local path="$RAG_CONTAINER_DATA_DIR/$2"
+  install -d -o "$1" -g "$1" -m 0700 "$path"
+  chown -R "$1:$1" "$path"
+}
 
 ensure_ai_service_user() {
-  if ! id "$RAG_AI_USER" >/dev/null 2>&1; then
-    useradd --system --user-group --home-dir "$RAG_AI_HOME" --shell /usr/sbin/nologin "$RAG_AI_USER"
-  fi
+  ensure_service_user "$RAG_AI_USER" "$RAG_AI_HOME"
   install -d -m 0750 -o "$RAG_AI_USER" -g "$RAG_AI_USER" "$RAG_AI_HOME"
   # Model caches downloaded while the services ran as root move over once,
   # so the switch does not download them again (several GB).
@@ -3972,12 +4100,21 @@ ensure_ai_service_user() {
     fi
   done
   chown -R "$RAG_AI_USER:$RAG_AI_USER" "$RAG_AI_HOME"
-  local dir
-  for dir in tmp/index tmp/whisper logs/native; do
-    mkdir -p "$RAG_CONTAINER_DATA_DIR/$dir"
-    chown -R "$RAG_AI_USER:$RAG_AI_USER" "$RAG_CONTAINER_DATA_DIR/$dir"
-  done
+  service_work_dir "$RAG_AI_USER" tmp/whisper
+  service_work_dir "$RAG_AI_USER" logs/native
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    ensure_service_user "$RAG_INDEX_USER" "$RAG_INDEX_HOME"
+    install -d -m 0700 -o "$RAG_INDEX_USER" -g "$RAG_INDEX_USER" "$RAG_INDEX_HOME"
+    # The worker ran as rag-ai before, so its scratch directory changes hands.
+    # Its whisper.cpp log (the rare run of whisper-cli in the worker itself)
+    # gets a directory of its own, bound over logs/native in its unit: in a
+    # directory rag-ai can write, rag-ai could plant a symlink for the worker
+    # to append through.
+    service_work_dir "$RAG_INDEX_USER" tmp/index
+    service_work_dir "$RAG_INDEX_USER" logs/native-index
+  fi
   # Backend-selection state the backend (root) shares with these processes.
+  # The index worker only reads it (o+rx).
   cat >/etc/tmpfiles.d/rag-system.conf <<EOF
 d /run/rag-system 0755 root root -
 d /run/rag-system/native-backends 0775 root ${RAG_AI_USER} -
@@ -3987,31 +4124,43 @@ EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
 }
 
+# tmp/ and logs/ hold the rag-ai / rag-index units' directories, which systemd
+# binds into their otherwise empty data directory (ai_unit_sandbox_lines), so
+# those users never walk tmp/ or logs/ themselves; root's work there (uploads,
+# conversions, the chat's files, ai_chat_trace.log) is nobody else's
+# (security-review-2026-10-06.md SR-16). Narrowed only once the units are
+# rewritten: the units of an earlier setup reach their directories through
+# these.
+secure_data_work_dirs() {
+  local sub
+  for sub in tmp logs; do
+    install -d -o root -g root -m 0700 "$RAG_CONTAINER_DATA_DIR/$sub"
+  done
+}
+
 # The data mount's top directory is the host's RAG_DATA_DIR, the same inode,
 # so its mode is what the host's other users get (security-review-2026-10-06.md
 # SR-41). Everything under it is written 0755/0644, so a host account could
 # read every user's files, metadata.db and Qdrant's data. Only root may list
-# it. rag-ai (tmp/index, tmp/whisper, logs/native) and ollama (the models)
-# open paths under it, so an ACL names them and lets them pass (x) without
-# listing it. Docker's services get their directories as bind mounts and never
-# walk this one. Runs once both users exist (install_ollama in the parallel
-# phase, ensure_ai_service_user in write_systemd_services); the host side
+# it. ollama opens its models under it, so an ACL names it and lets it pass
+# (x) without listing it. Docker's services get their directories as bind
+# mounts, and systemd binds the rag-ai / rag-index units' directories into an
+# empty data directory of their own (SR-16), so none of them walks this one.
+# Runs once ollama exists (install_ollama in the parallel phase); the host side
 # (claim_data_mount_root) has already made the directory root's.
 secure_data_mount_top() {
-  local dir="$RAG_CONTAINER_DATA_DIR" user acl="u::rwx,g::---,o::---" named=false
+  local dir="$RAG_CONTAINER_DATA_DIR" acl="u::rwx,g::---,o::---" named=false
   # Data kept in LXD's storage is out of the host users' reach.
   mountpoint -q "$dir" || return 0
   chown 0:0 "$dir" || die "$dir を root の物にできない (claim_data_mount_root はホストで済んだはず)"
-  for user in "$RAG_AI_USER" ollama; do
-    if id -u "$user" >/dev/null 2>&1; then
-      acl+=",u:${user}:x"
-      named=true
-    fi
-  done
-  [[ "$named" == "true" ]] && acl+=",m::x"
+  if id -u ollama >/dev/null 2>&1; then
+    acl+=",u:ollama:x,m::x"
+    named=true
+  fi
   chmod 0700 "$dir" || die "$dir を 0700 にできない"
-  # --set replaces the whole ACL (a user dropped since the last setup loses
-  # its entry) and -k drops a default ACL someone put on the host directory.
+  # --set replaces the whole ACL (a user dropped since the last setup, rag-ai
+  # among them, loses its entry) and -k drops a default ACL someone put on the
+  # host directory.
   if ! setfacl -k --set "$acl" "$dir" && [[ "$named" == "true" ]]; then
     chmod 0711 "$dir"
     log "WARNING: $dir に ACL を付けられないので 0711 にした (ファイルシステムが POSIX ACL に対応していない。ZFS なら acltype=posixacl)。ホストのほかの利用者は、名前を知っているパス (files/・metadata/ など) を開ける"
@@ -4020,21 +4169,127 @@ secure_data_mount_top() {
 
 # User= lines for those units. The GPU nodes are 0666 (ensure_lxd_gpu_device);
 # video / render are added for devices passed in some other way.
-ai_service_user_lines() {
+ai_service_user_lines() {  # <user>
   local groups="" group
   for group in video render; do
     getent group "$group" >/dev/null 2>&1 && groups+="${groups:+ }$group"
   done
-  printf 'User=%s\nGroup=%s\n' "$RAG_AI_USER" "$RAG_AI_USER"
+  printf 'User=%s\nGroup=%s\n' "$1" "$1"
   [[ -n "$groups" ]] && printf 'SupplementaryGroups=%s\n' "$groups"
+  return 0
+}
+
+# True when a unit may hide <path>: a plain absolute path (systemd splits these
+# settings on blanks, and reads ':' and '%' itself) that neither is nor holds
+# anything the units run from or write to.
+unit_may_hide() {
+  local path="$1" needed
+  [[ "$path" =~ ^/[A-Za-z0-9._@+/-]+$ ]] || return 1
+  for needed in "$RAG_CONTAINER_DATA_DIR" /opt/rag-system "$RAG_STATE_DIR" "$RAG_AI_HOME" \
+    "$RAG_INDEX_HOME" /run /usr /etc /bin /sbin /lib /lib64 /proc /sys /dev /tmp /var/tmp; do
+    [[ "$needed" == "$path" || "$needed" == "$path"/* ]] && return 1
+  done
+  return 0
+}
+
+# Storage and databases that FS_BACKENDS and FS_SYSTEM_CONFIG_DB put outside
+# the data directory, one per line (a database with its -wal / -shm / -journal).
+storage_paths_outside_data_dir() {
+  python3 - "${FS_BACKENDS:-[]}" "${FS_SYSTEM_CONFIG_DB:-}" "$RAG_CONTAINER_DATA_DIR" <<'PY'
+import json, os, sys
+
+data = os.path.normpath(sys.argv[3])
+found = []
+
+
+def add(path, database=False):
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return
+    path = os.path.normpath(path)
+    if path == data or path.startswith(data + "/"):
+        return
+    found.append(path)
+    if database:
+        found.extend(path + suffix for suffix in ("-wal", "-shm", "-journal"))
+
+
+try:
+    backends = json.loads(sys.argv[1] or "[]")
+except ValueError:
+    backends = []
+for backend in backends if isinstance(backends, list) else []:
+    if not isinstance(backend, dict):
+        continue
+    add(backend.get("path"))
+    add(backend.get("db_connection"), database=True)
+    add(backend.get("google_cache_dir"))
+    for pool in backend.get("storage_pools") or []:
+        if isinstance(pool, dict):
+            add(pool.get("path"))
+config_db = sys.argv[2]
+add(config_db, database=True)
+if os.path.isabs(config_db):
+    # Beside the settings DB the backend keeps runtime_metadata.db.
+    add(os.path.join(os.path.dirname(config_db), "runtime_metadata.db"), database=True)
+for path in dict.fromkeys(found):
+    print(path)
+PY
+}
+
+# The sandbox of the rag-ai / rag-index units (security-review-2026-10-06.md
+# SR-16). ProtectSystem=strict leaves them their HOME and the paths given here.
+# The data directory is an empty read-only tmpfs with only the directories the
+# process writes bound into it, so the storage pool, metadata.db, the settings
+# DB and Qdrant's data are not there at all, whatever modes the backend gave
+# them. The FUSE mount's parent (/mnt) is emptied the same way: through the
+# mount, an ACL of `*` lets any local user in. A tmpfs over the parent rather
+# than InaccessiblePaths= on the mount point, since the backend mounts it again
+# on every restart and a mount made later shows through in the unit (tried in
+# rag-system-dev). Storage and databases set outside the data directory are
+# hidden by name; storage added later from the admin screen is not known here.
+# ProtectProc=invisible hides other users' processes; between processes of one
+# uid it does nothing (SR-37 gives the index worker a user of its own).
+ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or ""> <ai_unit_hide_lines>
+  local home="$1" binds="$2" writable="$3" hide="$4"
+  printf '%s\n' NoNewPrivileges=yes PrivateTmp=yes ProtectSystem=strict ProtectProc=invisible
+  printf 'ReadWritePaths=%s\n' "$home${writable:+ $writable}"
+  printf 'TemporaryFileSystem=%s:ro\n' "$RAG_CONTAINER_DATA_DIR"
+  [[ -n "$binds" ]] && printf 'BindPaths=%s\n' "$binds"
+  [[ -n "$hide" ]] && printf '%s\n' "$hide"
+  return 0
+}
+
+# The lines of ai_unit_sandbox_lines that hide what lies outside the data
+# directory: the FUSE mount's parent and the storage set elsewhere. Worked out
+# once for all the units (with one warning for what cannot be hidden).
+ai_unit_hide_lines() {
+  local mount_point="${FS_MOUNT_POINT:-/mnt/rag}" mount_parent path
+  mount_parent="$(dirname "$mount_point")"
+  if [[ "$mount_point" == "$RAG_CONTAINER_DATA_DIR"/* ]]; then
+    :
+  elif unit_may_hide "$mount_parent"; then
+    printf 'TemporaryFileSystem=%s:ro\n' "$mount_parent"
+  else
+    log "WARNING: FS_MOUNT_POINT の親 ($mount_parent) は隠せないので、AI のサービスから FUSE のマウントが見える" >&2
+  fi
+  while IFS= read -r path; do
+    if unit_may_hide "$path"; then
+      printf 'InaccessiblePaths=-%s\n' "$path"
+    else
+      log "WARNING: $path は AI のサービスから隠せない (サービスが使う場所を含むか、systemd が読めない文字がある)" >&2
+    fi
+  done < <(storage_paths_outside_data_dir)
   return 0
 }
 
 write_systemd_services() {
   log "Writing systemd services"
   ensure_ai_service_user
-  local ai_user_lines
-  ai_user_lines="$(ai_service_user_lines)"
+  local ai_user_lines index_user_lines
+  ai_user_lines="$(ai_service_user_lines "$RAG_AI_USER")"
+  index_user_lines="$(ai_service_user_lines "$RAG_INDEX_USER")"
+  local data="$RAG_CONTAINER_DATA_DIR" hide
+  hide="$(ai_unit_hide_lines)"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
   local llama_embedding_exec
@@ -4088,16 +4343,25 @@ Wants=network-online.target
 Type=simple
 ${ai_user_lines}
 WorkingDirectory=/opt/rag-system/apps/backend-rs
-EnvironmentFile=/etc/rag-system/backend.env
+EnvironmentFile=/etc/rag-system/embedding.env
 ExecStart=${llama_embedding_exec} --host ${LLAMA_CPP_EMBEDDING_SERVER_HOST} --port ${LLAMA_CPP_EMBEDDING_SERVER_PORT} --embedding --pooling cls --no-ui --parallel 1 -m ${AI_EMBEDDING_NATIVE_MODEL} -c ${AI_EMBEDDING_NATIVE_CONTEXT} -b ${AI_EMBEDDING_NATIVE_BATCH} -ub ${AI_EMBEDDING_NATIVE_UBATCH} -t ${AI_EMBEDDING_NATIVE_THREADS} --threads-batch ${AI_EMBEDDING_NATIVE_THREADS} -ngl ${AI_EMBEDDING_NATIVE_GPU_LAYERS}
 ExecStartPost=/bin/sh -lc 'i=0; while [ \$i -lt 300 ]; do if curl -fsS http://127.0.0.1:${LLAMA_CPP_EMBEDDING_SERVER_PORT}/v1/models >/dev/null; then exit 0; fi; i=\$((i + 1)); sleep 1; done; echo "llama embedding server did not become ready" >&2; exit 1'
 Restart=always
 RestartSec=5
+# Hardening: no key in its environment, nothing of the data directory, and
+# it writes only the launcher's record (security-review-2026-10-06.md SR-16 /
+# SR-37).
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama" "$hide")
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
+  # Root, without UMask= or a mount namespace: the FUSE mount it makes has to
+  # be seen by everyone (Samba, the host's users), and run_code hands the files
+  # it writes with the process umask to the sandbox's uid 65534. The data
+  # directories (prepare_data_dirs) are what keep its files to root
+  # (security-review-2026-10-06.md SR-16).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend
@@ -4126,18 +4390,19 @@ Wants=${rag_index_wants}
 
 [Service]
 Type=simple
-${ai_user_lines}
+${index_user_lines}
 WorkingDirectory=${rag_index_workdir}
-EnvironmentFile=/etc/rag-system/backend.env
+EnvironmentFile=/etc/rag-system/index-worker.env
 ExecStart=${rag_index_exec}
 Restart=always
 RestartSec=5
-# Hardening: the worker only talks HTTP to the backend / AI services and
-# writes under RAG_DATA_DIR and /run (native backend state).
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=full
-ReadWritePaths=-${RAG_CONTAINER_DATA_DIR} -/run/rag-system
+# Hardening: a user of its own (rag-index), since it holds the full token and
+# the AI services must not reach it in /proc/<pid>/environ (SR-37). It talks
+# HTTP to the backend and the AI services, and writes its scratch directory
+# and the whisper.cpp log (logs/native-index, bound over logs/native, so it
+# shares no writable directory with rag-ai). /run/rag-system stays read-only:
+# it only reads the launcher's record there (SR-16).
+$(ai_unit_sandbox_lines "$RAG_INDEX_HOME" "${data}/tmp/index ${data}/logs/native-index:${data}/logs/native" "" "$hide")
 
 [Install]
 WantedBy=multi-user.target
@@ -4167,11 +4432,8 @@ Restart=always
 RestartSec=5
 # Hardening: model caches live under the service user's HOME (/var/lib/rag-ai:
 # ~/.cache, ~/.insightface), so HOME stays writable; the rest of the system
-# does not.
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=full
-ReadWritePaths=-${RAG_CONTAINER_DATA_DIR}
+# does not, and the data directory is empty to them (SR-16).
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "" "$hide")
 
 [Install]
 WantedBy=multi-user.target
@@ -4188,15 +4450,15 @@ Wants=network-online.target
 Type=simple
 ${ai_user_lines}
 WorkingDirectory=${rag_index_workdir}
-EnvironmentFile=/etc/rag-system/backend.env
+EnvironmentFile=/etc/rag-system/whisper.env
 Environment=WHISPER_SERVICE_PORT=8604
 ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=full
-ReadWritePaths=-${RAG_CONTAINER_DATA_DIR} -/run/rag-system
+# Hardening: the AI token is its only key (SR-37). It writes the media it is
+# sent (tmp/whisper), the whisper.cpp log (logs/native) and whisper's state
+# (SR-16).
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "${data}/tmp/whisper ${data}/logs/native" "-/run/rag-system/native-backends/whisper" "$hide")
 
 [Install]
 WantedBy=multi-user.target
@@ -4291,9 +4553,11 @@ workers_container() {
   run_timed_step "Running parallel setup phase" run_parallel_setup_phase
   run_timed_step "Writing backend environment" write_backend_env
   run_timed_step "Writing AI worker environment" write_ai_env
+  run_timed_step "Writing the other services' environments" write_service_envs
   run_timed_step "Writing Caddy configuration" write_caddyfile
   run_timed_step "Configuring Samba" configure_samba
   run_timed_step "Writing systemd services" write_systemd_services
+  run_timed_step "Narrowing the services' data directories" secure_data_work_dirs
   run_timed_step "Narrowing the data mount's top directory" secure_data_mount_top
   run_timed_step "Quieting container units" quiet_container_units
 }
@@ -4771,7 +5035,8 @@ cmd_settings() {
 # - キー名がそのまま設定名。TOML のセクションは整理用で意味を持たない
 #   (どのセクションに書いてもよい。セクション無しでもよい)。
 # - [env] セクションだけは特別で、この表に無い環境変数を自由に定義して
-#   コンテナ / backend.env / ai-worker.env へ伝搬できる。
+#   コンテナと、各サービスの env ファイル (backend.env・ai-worker.env・
+#   index-worker.env・whisper.env・embedding.env) のすべてへ伝搬できる。
 # - "自動生成" の秘密は初回セットアップで <設定名>.secrets.env に保存される。
 # =============================================================================
 
@@ -4790,7 +5055,7 @@ HEADER
       done < <(settings_table)
       ;;
     list|*)
-      printf '設定一覧 (書き込み先: h=ホストのみ c=コンテナ b=backend.env a=ai-worker.env x=自動導出)\n'
+      printf '設定一覧 (書き込み先: h=ホストのみ c=コンテナ b=backend.env a=ai-worker.env i=index-worker.env w=whisper.env l=embedding.env x=自動導出)\n'
       printf 'TOML リファレンス出力: ./async-setup.sh settings --toml\n\n'
       while IFS='|' read -r name dests default desc; do
         [[ -z "$name" || "$name" == '#'* ]] && continue

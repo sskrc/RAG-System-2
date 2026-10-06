@@ -8,7 +8,9 @@
 #   (b) 表にあるのに誰も参照しない -> 生成 env ファイルに書かれるだけの死んだ設定
 #   (c) 静的に env 名を決められない呼び出し (文字列結合など) を黙って見逃していないか
 #   (e) 読む側の env ファイルに書かれない -> 表にあっても設定が効かない
-#       (Rust のバイナリは backend.env = 書き込み先 b、ai-worker は ai-worker.env = a)
+#       (Rust が読む名前は backend.env = 書き込み先 b、ai-worker は ai-worker.env = a。
+#        索引ワーカー・whisper・埋め込みサーバーは自分の env ファイル (i / w / l) だけを
+#        読むので、許可リストの @reads-file / @reads-name で決まるその読み手の名前も見る)
 #   (f) 利用者向けの文書 (README / docs/*.md / rag-deploy.toml.example) が、表にも
 #       実装にも無い設定名を案内している
 #
@@ -31,7 +33,7 @@ py_src="$root/apps/ai-worker"
 verbose=false
 case "${1:-}" in
   -v|--verbose) verbose=true ;;
-  -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
   "") ;;
   *) printf 'unknown argument: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -118,13 +120,12 @@ fi
 : >"$tmp/allow-dynamic"
 : >"$tmp/allow-doc-stale"
 : >"$tmp/allow-setup-time"
-: >"$tmp/allow-env-exempt"
+: >"$tmp/allow-raw"
 if [[ -f "$allow_file" ]]; then
   sed 's/#.*//' "$allow_file" | awk 'NF { print $1 "\t" $2 "\t" $3 }' >"$tmp/allow-raw"
   awk -F'\t' '$1 == "@dynamic" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-dynamic"
   awk -F'\t' '$1 == "@doc-stale" { print $2 "\t" $3 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-doc-stale"
   awk -F'\t' '$1 == "@setup-time" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-setup-time"
-  awk -F'\t' '$1 == "@env-exempt" { print $2 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-env-exempt"
   awk -F'\t' '$1 !~ /^@/ { print $1 }' "$tmp/allow-raw" | sort -u >"$tmp/allow-names"
 fi
 
@@ -161,33 +162,74 @@ while IFS= read -r loc; do
   printf '%s\n' "$loc" >>"$tmp/unresolved-unexplained"
 done <"$tmp/unresolved"
 
-# (e) 読む側の env ファイルに書かれるか (PA-295・PA-248)。Rust のバイナリ
-# (fs / rag_index_worker / whisper_service / llama-native-launcher) はどれも
-# EnvironmentFile=/etc/rag-system/backend.env で起動し、ai-worker の 3 サービスは
-# ai-worker.env で起動する。表の書き込み先に b / a が無い名前は、TOML に書いても
-# その env ファイルに載らず、コードは既定値のまま動く。
-# 書き込み先の文字のほかに、write_backend_env / write_ai_env が名前を直に書く行
-# (RAG_DATA_DIR・FS_OIDC_* など) も「書かれる」に数える。
+# (e) 読む側の env ファイルに書かれるか (PA-295・PA-248)。ユニットはそれぞれ自分の
+# env ファイルだけを読む (security-review-2026-10-06.md SR-37):
+#   b backend.env      rag-backend (fs)。Rust が読む名前はすべてここにも要る
+#   a ai-worker.env    rag-yomitoku / rag-face / rag-clip (apps/ai-worker)
+#   i index-worker.env rag-index-worker (rag_index_worker)
+#   w whisper.env      rag-whisper (whisper_service)
+#   l embedding.env    rag-llama-embedding (llama-native-launcher -> llama-server)
+# i / w / l の読み手が読む名前は、許可リストの "@reads-file <文字> <パス>" (そのファイル。
+# / で終われば配下も) と "@reads-name <文字> <名前>" (共有のモジュールのうち、その読み手が
+# 通る読み口) で決める。ファイルだけで決めないのは、共有のモジュール (common/config.rs
+# など) の読む名前を全部求めると、バックエンドだけが使う鍵までその env ファイルに要ること
+# になるため。表の書き込み先にその文字が無い名前は、TOML に書いてもその env ファイルに
+# 載らず、コードは既定値のまま動く。書き込み先の文字のほかに、その env ファイルを書く関数が
+# 名前を直に書く行 (RAG_DATA_DIR・FS_OIDC_* など) も「書かれる」に数える。
 env_writer_literals() {
   sed -n "/^$1() {/,/^}/p" "$setup_sh" |
     grep -oE "(printf '|^|env_line )[A-Z][A-Z0-9_]*( |=)" |
     sed "s/^printf '//; s/^env_line //; s/[ =]\$//"
 }
-{
-  awk -F'\t' '$2 ~ /b/ { print $1 }' "$tmp/table-rows"
-  env_writer_literals write_backend_env
-} | sort -u >"$tmp/written-backend"
-{
-  awk -F'\t' '$2 ~ /a/ { print $1 }' "$tmp/table-rows"
-  env_writer_literals write_ai_env
-} | sort -u >"$tmp/written-ai"
-# セットアップ中にコンテナの環境で走るスクリプト (@setup-time) はサービスではないので
-# env ファイルとは突き合わせない。わざと env ファイルに書かない読み手は @env-exempt。
-cut -f1 "$tmp/read-rust" | sort -u | comm -23 - "$tmp/written-backend" |
-  comm -23 - "$tmp/allow-names" | comm -23 - "$tmp/allow-env-exempt" >"$tmp/unwritten-rust"
-awk -F'\t' 'NR == FNR { setup[$1] = 1; next } { file = $2; sub(/:[0-9]+$/, "", file) } !(file in setup) { print $1 }' \
-  "$tmp/allow-setup-time" "$tmp/read-py" | sort -u | comm -23 - "$tmp/written-ai" |
-  comm -23 - "$tmp/allow-names" | comm -23 - "$tmp/allow-env-exempt" >"$tmp/unwritten-py"
+env_letters="b a i w l"
+env_file_of() {
+  case "$1" in
+    b) printf 'backend.env' ;; a) printf 'ai-worker.env' ;; i) printf 'index-worker.env' ;;
+    w) printf 'whisper.env' ;; l) printf 'embedding.env' ;;
+  esac
+}
+env_writer_of() {
+  case "$1" in
+    b) printf 'write_backend_env' ;; a) printf 'write_ai_env' ;; i) printf 'write_index_worker_env' ;;
+    w) printf 'write_whisper_env' ;; l) printf 'write_embedding_env' ;;
+  esac
+}
+awk -F'\t' '$1 == "@reads-file" || $1 == "@reads-name"' "$tmp/allow-raw" >"$tmp/allow-reads"
+# 規則が指すファイルが無い (名前を変えた・消した) と、その読み手を黙って見なくなる
+: >"$tmp/reads-missing"
+while IFS= read -r rule_path; do
+  [[ -e "$root/$rule_path" ]] || printf '%s\n' "$rule_path" >>"$tmp/reads-missing"
+done < <(awk -F'\t' '$1 == "@reads-file" { print $3 }' "$tmp/allow-reads")
+for letter in $env_letters; do
+  {
+    awk -F'\t' -v k="$letter" 'index($2, k) { print $1 }' "$tmp/table-rows"
+    env_writer_literals "$(env_writer_of "$letter")"
+  } | sort -u >"$tmp/written-$letter"
+  # わざと書かない読み手 (@env-exempt <名前> [文字]。文字が無ければすべての env ファイル)
+  awk -F'\t' -v k="$letter" '$1 == "@env-exempt" && ($3 == "" || index($3, k)) { print $2 }' \
+    "$tmp/allow-raw" | sort -u >"$tmp/exempt-$letter"
+  case "$letter" in
+    b) cut -f1 "$tmp/read-rust" | sort -u >"$tmp/required-$letter" ;;
+    a)
+      # セットアップ中にコンテナの環境で走るスクリプト (@setup-time) はサービスではない
+      awk -F'\t' 'NR == FNR { setup[$1] = 1; next } { file = $2; sub(/:[0-9]+$/, "", file) } !(file in setup) { print $1 }' \
+        "$tmp/allow-setup-time" "$tmp/read-py" | sort -u >"$tmp/required-$letter"
+      ;;
+    *)
+      {
+        awk -F'\t' -v k="$letter" '
+          NR == FNR { if ($1 == "@reads-file" && index($2, k)) rule[$3] = 1; next }
+          {
+            file = $2; sub(/:[0-9]+$/, "", file)
+            for (p in rule) if (file == p || (p ~ /\/$/ && index(file, p) == 1)) { print $1; next }
+          }' "$tmp/allow-reads" "$tmp/read-rust"
+        awk -F'\t' -v k="$letter" '$1 == "@reads-name" && index($2, k) { print $3 }' "$tmp/allow-reads"
+      } | sort -u >"$tmp/required-$letter"
+      ;;
+  esac
+  comm -23 "$tmp/required-$letter" "$tmp/written-$letter" | comm -23 - "$tmp/allow-names" |
+    comm -23 - "$tmp/exempt-$letter" >"$tmp/unwritten-$letter"
+done
 
 # (f) 利用者向けの文書が案内する設定名 (PA-299 の型)。表の名前と同じ接頭辞
 # (FS_ / AI_ / PHOTO_ ...) を持つ大文字の語を拾い、表にも許可リストにも無ければ
@@ -266,20 +308,27 @@ else
     "$(wc -l <"$tmp/unresolved")"
 fi
 
-if [[ -s "$tmp/unwritten-rust" || -s "$tmp/unwritten-py" ]]; then
+unwritten_total=0
+for letter in $env_letters; do
+  unwritten_total=$(( unwritten_total + $(wc -l <"$tmp/unwritten-$letter") ))
+done
+if (( unwritten_total > 0 )); then
   rc=1
-  printf '\nNG (e) コードが読むのに、そのプロセスの env ファイルに書かれない: %s 件\n' \
-    "$(( $(wc -l <"$tmp/unwritten-rust") + $(wc -l <"$tmp/unwritten-py") ))"
-  while IFS= read -r name; do
-    printf '   %-40s Rust (backend.env に無い: 書き込み先に b を足す) %s\n' "$name" \
-      "$(grep -h "^${name}	" "$tmp/read-rust" | cut -f2 | head -2 | tr '\n' ' ')"
-  done <"$tmp/unwritten-rust"
-  while IFS= read -r name; do
-    printf '   %-40s Python (ai-worker.env に無い: 書き込み先に a を足す) %s\n' "$name" \
-      "$(grep -h "^${name}	" "$tmp/read-py" | cut -f2 | head -2 | tr '\n' ' ')"
-  done <"$tmp/unwritten-py"
+  printf '\nNG (e) コードが読むのに、そのプロセスの env ファイルに書かれない: %s 件\n' "$unwritten_total"
+  for letter in $env_letters; do
+    while IFS= read -r name; do
+      printf '   %-40s %s に無い: 書き込み先に %s を足す (x の行なら %s が書く) %s\n' "$name" \
+        "$(env_file_of "$letter")" "$letter" "$(env_writer_of "$letter")" \
+        "$(grep -h "^${name}	" "$tmp/read-rust" "$tmp/read-py" | cut -f2 | head -2 | tr '\n' ' ')"
+    done <"$tmp/unwritten-$letter"
+  done
 else
-  printf 'OK (e) Rust が読む名前は backend.env に、ai-worker が読む名前は ai-worker.env に書かれる\n'
+  printf 'OK (e) どの読み手が読む名前も、その env ファイル (backend.env・ai-worker.env・index-worker.env・whisper.env・embedding.env) に書かれる\n'
+fi
+if [[ -s "$tmp/reads-missing" ]]; then
+  rc=1
+  printf '\nNG (e) 許可リストの @reads-file が指すパスが無い: %s 件\n' "$(wc -l <"$tmp/reads-missing")"
+  sed 's/^/   /' "$tmp/reads-missing"
 fi
 
 if [[ -s "$tmp/doc-unknown" ]]; then

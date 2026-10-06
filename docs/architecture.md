@@ -101,6 +101,12 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 ワーカー用の `FS_INTERNAL_API_TOKEN` は `X-User-ID` を自由に選べるので、持っていればどのユーザーとしてでもファイルを読み書きできます。これを同じホストの外に出さないために、分離した AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。
 `FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` だけで、uid も選べません。AI ノードが侵害されても、このトークンではユーザーのファイルを読み書きできません。
 
+同じノードの中でも、全権のトークンを持つのはバックエンド (root) と索引ワーカー (利用者 rag-index) だけです。
+細工したファイルを解析する AI サービス・whisper・埋め込みサーバーは利用者 rag-ai で動き、env ファイルには AI 用のトークンしか入れません。
+索引ワーカーの利用者を分けるのは、同じ利用者のプロセスどうしでは環境変数 (`/proc/<pid>/environ`) を読めるからです。
+rag-ai と rag-index のユニットには、データディレクトリが空に見えます (作業場所だけを結び付ける)。ストレージ・metadata.db・設定 DB は、HTTP を通さずには届きません。
+ユニットと env ファイルの対応は [setup.md](setup.md#サービスの利用者と-env-ファイル)。
+
 このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。
 値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) と、バックエンドの同じ名前の定数の 2 か所にあり、テストで一致を確かめています。開発モード (Vite) では付けません。
 

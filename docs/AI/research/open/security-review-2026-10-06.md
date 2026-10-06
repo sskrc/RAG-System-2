@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 33 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 32 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,18 +21,18 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 18 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 17 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 15 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
 
-- critical と high は残っていない。medium のうち重いのは、rag-ai の分離が守りになっていない SR-16・SR-37 (くり返し出た型 3)。
+- critical と high は残っていない。medium のうち重いのは、細工ファイルを解析するプロセスの分離の残り (SR-38・SR-44、くり返し出た型 3)。
 
 ## くり返し出た型
 
 1. **認証の前に本文を読む** (SR-2・SR-3・SR-83)。axum の `Bytes` や multipart の `field.text()` は、ハンドラの本体が走る前に、ルートの上限まで本文を読む。前回は上限をルートごとに分けたが、ファイルの中身を受けるルートの上限 (1 GiB) が、未認証の入口にも付いたままだった。
 2. **確認待ちを通らない外向きの経路** (SR-4・SR-6・SR-23・SR-26・SR-45・SR-66)。チャットの書き込みは確認待ちに集まった。ただ、外へ出る経路 (yt-dlp の事前取得、画像の自動読み込み、サブエージェントの委任先、MCP の「常に許可」) は確認待ちの外に残っている。プロンプトに書いた「外部送信に使うな」は制御にならない。
-3. **rag-ai の分離 (PA-178) が守りになっていない** (SR-16・SR-37・SR-38・SR-42・SR-44)。細工ファイルを解析するプロセスを rag-ai に移した。しかし、その一部は backend.env を丸ごと環境に持つ。データディレクトリは 0755/0644 で誰でも読め、Caddy の管理 API も開いている。rag-ai のプロセスを 1 つ乗っ取れば、全利用者のファイルと管理者の権限に届く。
+3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。残っているのは、索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38)、バックエンドが変換器を root のまま動かすこと (SR-44)、バックエンドが既定の umask で 0700 のディレクトリの外に置くもの (SR-16 の残り)。
 4. **「読めるなら許す」の再発** (前回の型 2。SR-15・SR-22・SR-57・SR-59)。人物の改名・統合が、その人物の写真を 1 枚見られるだけで通る。WebDAV の MOVE だけがスティッキービットを見ない。アルバムの共有は書き込み権を求めない。FUSE の link は元のファイルの権限を見ない。
 5. **同一オリジンでの実行の抜け道** (前回の型 1 の変種。SR-1・SR-14・SR-39・SR-40)。ファイルを返す経路の `guard_user_content` は守られている。抜けたのは、CSP の対象から外したページ (エミュレータ・Collabora)、スクリプトとして配る公開ページの `.js`、フロントが作る `blob:` だった。
 6. **ログと状態 API の見せすぎ** (SR-24・SR-34・SR-51・SR-63・SR-72)。索引ワーカーの監査ログが uid 1000 の行として書かれ、その一般ユーザーに全員のファイル名とパスが見える。MCP の設定 (args の接続文字列など) と AI のエンドポイントの URL は、全員に返る。
@@ -114,6 +114,8 @@ WebDAV の MOVE (handle_copy_move) は移動元について check_writable(移�
 prepare_data_dirs は mkdir -p だけで files・metadata・system・qdrant を 0755 で作り、rag-backend.service (root) に UMask= が無いので、アップロードの一時ファイル (upload.rs:89 の File::create、tmp/uploads) は 0644 になり、ブロブはそれを rename (durable_move) か fs::copy (モードを写す) で置くので 0644、metadata.db・system_config.db も SQLite の既定の 0644 になる。backend-rs にこれを絞る umask/set_permissions は無く、rag-ai のユニットは ProtectSystem=full と ReadWritePaths=-データディレクトリだけで InaccessiblePaths などで隠していない。このため rag-ai のどのプロセスを乗っ取っても (T6)、ACL と無関係に全利用者のブロブ、名前・持ち主・ACL、平文の共有トークン (shares.token。allow_write の共有なら書き込みも)、system_config.db の oidc_client_secret・ai_endpoints の api_key・backends (Google Drive の資格情報) を読める (INFRA-2・OUT-2)。コンテナ内の他の非特権のサービス利用者 (ollama・caddy) も同じで、RAG_DATA_DIR をホストにマウントした構成ではホストの利用者にも及ぶ (INFRA-3)。RAG-10 を直してもこちらは残る。finder の dev での実測 (-rw-r--r-- root など) は測り方が分からず静的には確かめられないが、コードからは同じ結論になる。
 
 severity の見直し: high→medium (全体の基準をそろえた): 前提は、パーサ (ffmpeg・ImageMagick・Python のライブラリなど) に任意コード実行の脆弱性があること。検証役は「AI ワーカーからの昇格」として high を付けたが、前回の監査では同じ前提の PA-178 (root で解析していた) を low としている。分けたはずの境界が効かない多層防御の穴として、同じ前提の 4 件 (元の候補 RAG-10・VFS-3・INFRA-4・INFRA-10) を medium にそろえた。
+
+2026-10-07 の時点 (セットアップの側が入った後): データディレクトリの files・metadata・system・qdrant・search・identity・tmp・logs は root の 0700 になり、rag-ai と rag-index のユニットにはデータディレクトリが空に見える (作業場所だけを結び付ける)。上の段落のうち、rag-ai から読めることと、データディレクトリの中のものが他の利用者から読めることは、次のセットアップで止まる。残っているのは、rag-backend に UMask= が無く、バックエンドが 0700 のディレクトリの外に置くもの (/tmp の写真のプレビューと HEIC の高品質変換の予備の置き場 `PHOTO_PREVIEW_CACHE_DIR`・`PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR`、run_code の作業場所の入力) が 0644 で、PrivateTmp の無いコンテナの利用者 (ollama。caddy のユニットは PrivateTmp) から読めること。UMask=0077 を付けると、run_code の作業場所のファイル (`common/code_sandbox.rs` が `std::fs::write` で書く main.py と入力) が 0600 になり、uid 65534 で動くサンドボックスから読めなくなる。
 
 検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
 
@@ -232,19 +234,6 @@ severity の見直し: low→medium: 索引ワーカーは各周回で repath �
 検証: enqueue_with_outcome が `SELECT status FROM task_queue WHERE id = ?1` だけで重複を判定すること、rag_event_worker に ACL 変更のレート制限や合流が無いこと、索引ワーカーの repath のループが Ok(None) まで続くことを確かめた。データの漏れは無い。
 
 元の候補: RAG-7
-
-### SR-37 Python の AI サービス (yomitoku/face/clip) と、全権の FS_INTERNAL_API_TOKEN を環境に持つ索引ワーカー・whisper・埋め込みサーバが同じ rag-ai ユーザーで動くので、AI サービスを乗っ取ると /proc/<pid>/environ から全権トークンを読んで管理者になれる
-
-- 攻撃者: AI ノード・AI ワーカー・細工ファイル。前提: メインノード (RAG_NODE_ROLE=full) で AI サービスを動かしている構成。AI サービス側でコード実行を得ること (T6 の前提)。
-- 場所: `async-setup.sh:3760`、`async-setup.sh:3762`、`async-setup.sh:3800`、`async-setup.sh:3802`、`async-setup.sh:3831`、`async-setup.sh:3833`、`async-setup.sh:3860`、`async-setup.sh:3862`、`async-setup.sh:2308`、`async-setup.sh:431`、`async-setup.sh:436`、`apps/backend-rs/src/workers/rag_index_worker/backend.rs:101`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:816`、`apps/backend-rs/src/workers/whisper_service.rs:277`、`apps/backend-rs/src/api/util.rs:400`、`apps/backend-rs/src/api/auth.rs:116`
-
-rag-llama-embedding・rag-index-worker・rag-whisper の 3 ユニットは User=rag-ai のまま EnvironmentFile=/etc/rag-system/backend.env を読み、write_backend_env は b 列の全設定 (FS_INTERNAL_API_TOKEN・FS_COOKIE_KEY・FS_WOPI_TOKEN_SECRET・FS_SHARE_COOKIE_SECRET・QDRANT_API_KEY・OPENAI_API_KEY) と FS_OIDC_CLIENT_SECRET を書くので、これらがプロセスの環境に入る (backend.env の 0600 は systemd が root で読むので効かない。PA-178 の確認はファイルが読めないことだけを見ていた)。rag-yomitoku/face/clip も同じ uid rag-ai で、どのユニットにも PrivatePIDs= が無く /proc の hidepid も無いので、どの rag-ai プロセスを乗っ取っても索引ワーカーなどの /proc/<pid>/environ (同じ uid の PTRACE_MODE_READ。Yama は attach だけを制限) から全権トークンを読み、ループバックから X-Internal-Token と X-User-ID: 0 を送れば internal_caller_check を通って管理者として全ファイルを読み書きできる。同じ環境の FS_COOKIE_KEY と FS_SESSION_GENERATION で v2:0:admin の rag_session を偽造すれば外からも管理者で入れる (AUTH-6)。whisper が使うのは AI トークンだけ (whisper_service.rs:277)、埋め込みサーバーはどの鍵も使わない (INFRA-1・AUTH-6) が、索引ワーカーは設計上全権トークンを持つ (backend.rs:101 で X-User-ID: 0 固定) ので、env ファイルを絞るだけでは AI サービスと同じ uid の索引ワーカーから読める穴が残る。rag-llama-embedding には NoNewPrivileges も ProtectSystem も無い。子の soffice/pdftotext/ffmpeg への継承 (OUT-1 の主経路) は RAG-11 に分けた。
-
-severity の見直し: high→medium (全体の基準をそろえた): 前提は、パーサ (ffmpeg・ImageMagick・Python のライブラリなど) に任意コード実行の脆弱性があること。検証役は「AI ワーカーからの昇格」として high を付けたが、前回の監査では同じ前提の PA-178 (root で解析していた) を low としている。分けたはずの境界が効かない多層防御の穴として、同じ前提の 4 件 (元の候補 RAG-10・VFS-3・INFRA-4・INFRA-10) を medium にそろえた。
-
-検証: 3 ユニットの EnvironmentFile と ai_user_lines、write_backend_env の書く変数、設定表の列 (FS_INTERNAL_API_TOKEN は cb で ai-worker.env に入らない) を見た。ProtectProc/PrivatePIDs/hidepid/PR_SET_DUMPABLE は async-setup.sh と backend-rs・ai-worker で 0 件、internal_caller_check はループバックで X-Forwarded-* が無ければ通し、Cookie は FS_COOKIE_KEY で暗号化した v2:uid:role:issued_at:generation の形で、止める処理は見つからなかった。
-
-元の候補: RAG-10, AUTH-6, INFRA-1, OUT-1
 
 ### SR-38 索引ワーカーが信頼できないファイルに対して起動する pdftotext・soffice・ffmpeg・ffprobe・whisper-cli が、全権の FS_INTERNAL_API_TOKEN と QDRANT_API_KEY を環境ごと引き継ぐ
 
