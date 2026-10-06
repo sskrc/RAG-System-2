@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 4 件を SR-86〜SR-89 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 31 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 29 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,8 +21,8 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 16 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (FUSE の xattr・run_code の出力) |
-| low | 15 | 公開共有と人物の一覧の見せすぎ、FUSE の link と xattr の権限の抜け、写真の SSE が可視性を見ない |
+| medium | 15 | 解析する子プロセスと変換器の分離の残り (全権の環境・root)、人物の改名・統合が読めるだけで通る、上限の無い入力 (FUSE の xattr・run_code の出力) |
+| low | 14 | 公開共有と人物の一覧の見せすぎ、FUSE の xattr の権限の抜け、写真の SSE が可視性を見ない |
 
 ## まず読むもの
 
@@ -94,17 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-15 WebDAV MOVE が移動元の親のスティッキービットを見ず、共有フォルダ (1777 相当) で他人のファイルを移動・改名でき、移動後に削除までできる
-
-- 攻撃者: 一般ユーザー。前提: スティッキービット付きで複数人に Write がある共有フォルダがあること (chmod は FUSE/SMB から所有者が付けられる)。B が WebDAV の資格情報を持つこと。
-- 場所: `apps/backend-rs/src/api/webdav.rs:1797`、`apps/backend-rs/src/api/util.rs:242`、`apps/backend-rs/src/api/util.rs:273`、`apps/backend-rs/src/api/files.rs:3500`、`apps/backend-rs/src/api/files.rs:3579`、`apps/backend-rs/src/vfs/file.rs:932`、`apps/backend-rs/src/ai_chat/operations.rs:369`、`apps/backend-rs/src/api/upload.rs:944`
-
-WebDAV の MOVE (handle_copy_move) は移動元について check_writable(移動元の親) と check_writable(移動元) しか見ず、スティッキーの判定 (may_take_name_out) と可視性を含む authorize_unlink を呼ばない。FUSE の rename (vfs/file.rs:932)・Web の rename と一括移動 (files.rs:3500/3579)・AI チャットの move (operations.rs:369) はどれも authorize_unlink を通すので、WebDAV だけがスティッキー (1777) の共有フォルダから他人の名前を持ち出し・改名できる。ACL は作成時に親から写される (inherited_acl) ので、inherit=true で B に Write がある共有フォルダでは A のファイルにも B の Write が付いて条件を満たし、移した先は B のフォルダなので続く DELETE も通る。
-
-検証: handle_copy_move と move_inode_to_destination、authorize_unlink / may_take_name_out、FUSE・Web・AI チャットの rename / move の経路、inherited_acl を読み、MOVE を絞る middleware や Caddy の処理が無いことを確かめた。B が移動元に Write を持つ前提なので中身の上書きは元々できるが、スティッキーが守る名前 (削除・持ち出し) は越えられるため medium のままとした。
-
-元の候補: VFS-1
 
 ### SR-16 ストレージプール・メタデータ DB・設定 DB が誰でも読める権限で作られ、PA-178 で分けた rag-ai (細工ファイルを解析するプロセス) から全利用者のファイル本体と共有トークンを直接読める
 
@@ -308,17 +297,6 @@ ensure_under_share_root はアルバム用の『一覧に含まれるか』の�
 検証: share_children がアルバムでなければ readdir を返すこと、ensure_under_share_root の分岐に album 判定が無いこと、公開共有の経路にパスワード試行以外のレート制限が無いことを確かめた。
 
 元の候補: SHARE-6
-
-### SR-59 FUSE の link が新しい親の Write しか見ず、読めるだけの他人のファイルにハードリンクを張れる (カーネルの protected_hardlinks も default_permissions が無いので効かない)。WebDAV の DELETE/MOVE はハードリンクの最初の名前を操作する
-
-- 攻撃者: 一般ユーザー。前提: B が FUSE か SMB で接続でき、対象のファイルを読めて、自分が書けるフォルダがあること。
-- 場所: `apps/backend-rs/src/vfs/link.rs:148`、`apps/backend-rs/src/vfs/def.rs:593`、`apps/backend-rs/src/main.rs:878`、`apps/backend-rs/src/api/files.rs:3168`、`apps/backend-rs/src/api/webdav.rs:1718`、`apps/backend-rs/src/util.rs:54`
-
-FUSE の link (vfs/link.rs:148) は新しい親の Write しか見ず、元の inode の可視性・所有者・Write を確かめない。マウントは DefaultPermissions 無しで perm を 0o777 で返すので、カーネルの protected_hardlinks が求める MAY_READ|MAY_WRITE も FUSE の permission で通る。B は読めるだけの A のファイルに自分のフォルダから名前を付けられる。A が自分の名前を消しても (delete_name は nlink>1 なら名前だけ外す) inode は B の下に残り、A からは辿れなくなる。開いたままの fd があれば、/proc/self/fd 経由の linkat で、見えなくなった後にも名前を付け直せる。WebDAV の DELETE / MOVE は inode.parent_id / name (最初の名前) を操作するが、権限もその親で確かめるので境界は越えない (正しさの不具合)。
-
-検証: link.rs の link 全体、main.rs のマウントオプション、def.rs の file_attr を読んだ。util.rs の ttl_for では、非公開の inode は TTL 0 なので通常の lookup で可視性が確かめられることを見た。files.rs の delete_name (nlink の扱い) と、SQLite の parent_id が最初のリンクになること (first link wins のテスト) も確かめた。
-
-元の候補: VFS-7
 
 ### SR-60 FUSE の getxattr / listxattr が可視性を確かめず、ACL を外された後も開いたままの fd や cwd から現在の ACL (共有相手の uid) と xattr を読める
 

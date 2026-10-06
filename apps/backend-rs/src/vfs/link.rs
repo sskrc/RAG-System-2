@@ -196,8 +196,9 @@ impl VirtualFS {
                 return;
             }
         };
-        if child_inode_arc.kind == FileKind::Directory {
-            reply.error(libc::EPERM);
+        // The file itself, not only the new directory (SR-59).
+        if let Err(errno) = self.authorize_link(req.uid(), req.gid(), &child_inode_arc) {
+            reply.error(errno);
             return;
         }
 

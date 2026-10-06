@@ -773,6 +773,41 @@ fn resolve_existing(
     Ok(current)
 }
 
+/// The entry a request names, with the directory the name is in: an inode
+/// with hard links has a name in each of several directories, and
+/// `parent_id` / `name` hold only the first. A DELETE or MOVE of another
+/// name checked and removed that first name instead (another user's,
+/// perhaps), not the one asked for (security-review-2026-10-06.md SR-59).
+/// `segments` is not empty (the root has no parent).
+fn resolve_with_parent(
+    state: &Arc<super::ApiState>,
+    segments: &[String],
+    uid: u32,
+) -> Result<(Arc<Inode>, Arc<Inode>), DavError> {
+    let Some((name, parent_segments)) = segments.split_last() else {
+        return Err(DavError::new(StatusCode::METHOD_NOT_ALLOWED, "Cannot modify WebDAV root"));
+    };
+    let parent = resolve_existing(state, parent_segments, uid)?;
+    if parent.kind != FileKind::Directory {
+        return Err(DavError::new(StatusCode::NOT_FOUND, "Path not found"));
+    }
+    let not_found = || DavError::new(StatusCode::NOT_FOUND, "Path not found");
+    let ino = state
+        .metadata
+        .lookup(parent.id, name)
+        .map_err(|e| DavError::internal(e.to_string()))?
+        .ok_or_else(not_found)?;
+    let target = state
+        .metadata
+        .get_inode(ino)
+        .map_err(|e| DavError::internal(e.to_string()))?
+        .ok_or_else(not_found)?;
+    if !check_visible(state, &target, uid) {
+        return Err(not_found());
+    }
+    Ok((parent, target))
+}
+
 fn resolve_parent(
     state: &Arc<super::ApiState>,
     segments: &[String],
@@ -1651,13 +1686,14 @@ async fn handle_delete(
     segments: Vec<String>,
 ) -> Response {
     let uid = extract_uid(headers);
-    let inode = match resolve_existing(&state, &segments, uid) {
-        Ok(inode) => inode,
+    let Some(name) = segments.last().cloned() else {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Cannot delete WebDAV root").into_response();
+    };
+    // The name in the request, in the directory the request names (SR-59).
+    let (parent, inode) = match resolve_with_parent(&state, &segments, uid) {
+        Ok(found) => found,
         Err(err) => return err.response(),
     };
-    if inode.id == crate::common::metadata::ROOT_INODE {
-        return (StatusCode::METHOD_NOT_ALLOWED, "Cannot delete WebDAV root").into_response();
-    }
 
     if inode.kind == FileKind::Directory {
         match parse_depth_header(headers) {
@@ -1673,11 +1709,6 @@ async fn handle_delete(
         }
     }
 
-    let parent = match state.metadata.get_inode(inode.parent_id) {
-        Ok(Some(parent)) => parent,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Parent not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
     // The parent's Write and sticky bit, and everything below a collection
     // (PA-8).
     if let Err((status, message)) = super::util::authorize_unlink(&state, &parent, &inode, uid, true) {
@@ -1685,7 +1716,12 @@ async fn handle_delete(
     }
 
     let gid = super::upload::resolve_user_default_gid(uid);
-    if let Err(e) = super::files::delete_and_announce(&state, &inode, uid, gid, "WebDAV DELETE").await {
+    let named = Inode {
+        parent_id: parent.id,
+        name,
+        ..(*inode).clone()
+    };
+    if let Err(e) = super::files::delete_and_announce(&state, &named, uid, gid, "WebDAV DELETE").await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to delete: {}", e),
@@ -1703,17 +1739,19 @@ async fn handle_copy_move(
     is_move: bool,
 ) -> Response {
     let uid = extract_uid(headers);
-    let source = match resolve_existing(&state, &source_segments, uid) {
-        Ok(inode) => inode,
-        Err(err) => return err.response(),
-    };
-    if source.id == crate::common::metadata::ROOT_INODE {
+    let Some(source_name) = source_segments.last().cloned() else {
         return (
             StatusCode::METHOD_NOT_ALLOWED,
             "Cannot copy or move WebDAV root",
         )
             .into_response();
-    }
+    };
+    // The name in the request, in the directory the request names: a MOVE
+    // takes that name out, not the inode's first one (SR-59).
+    let (source_parent, source) = match resolve_with_parent(&state, &source_segments, uid) {
+        Ok(found) => found,
+        Err(err) => return err.response(),
+    };
 
     let depth = match parse_depth_header(headers) {
         Ok(depth) => depth,
@@ -1746,17 +1784,18 @@ async fn handle_copy_move(
             .into_response();
     }
 
+    // Taking the name out of its directory is what FUSE's rename, the Web's
+    // rename and move and the AI chat's move ask for: the directory's Write,
+    // and in a sticky one (1777) being its owner, the item's owner or an
+    // admin. Asking only for Write let anyone sharing such a folder move
+    // another user's file out and then delete it
+    // (security-review-2026-10-06.md SR-15).
     if is_move {
-        let source_parent = match state.metadata.get_inode(source.parent_id) {
-            Ok(Some(parent)) => parent,
-            Ok(None) => return (StatusCode::NOT_FOUND, "Source parent not found").into_response(),
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        };
-        if !check_writable(&state, &source_parent, uid) || !check_writable(&state, &source, uid) {
-            return (StatusCode::FORBIDDEN, "Source is not writable").into_response();
+        if let Err((status, message)) =
+            super::util::authorize_unlink(&state, &source_parent, &source, uid, false)
+        {
+            return (status, message).into_response();
         }
-    } else if !check_visible(&state, &source, uid) {
-        return (StatusCode::NOT_FOUND, "Source not found").into_response();
     }
 
     if source.kind == FileKind::Directory {
@@ -1826,7 +1865,7 @@ async fn handle_copy_move(
 
     // Across storage backends there is no move (RFC 4918's "another
     // repository"): answer before anything is replaced (PA-66).
-    if is_move && !state.metadata.can_rename_between(source.parent_id, dest_parent.id) {
+    if is_move && !state.metadata.can_rename_between(source_parent.id, dest_parent.id) {
         return (
             StatusCode::BAD_GATEWAY,
             "Moving between storage backends is not supported",
@@ -1862,7 +1901,7 @@ async fn handle_copy_move(
     };
 
     let result = if is_move {
-        move_inode_to_destination(&state, &source, dest_parent.id, &dest_name, uid)
+        move_inode_to_destination(&state, &source, (source_parent.id, &source_name), dest_parent.id, &dest_name, uid)
     } else {
         let copy_children = match depth {
             None | Some(DavDepth::Infinity) => true,
@@ -2016,15 +2055,18 @@ fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::
         .or_else(|| state.metadata.get_local_path(inode.id))
 }
 
+/// Move `source`'s name `(old_parent_ino, old_name)` - the one the request
+/// named, not necessarily the inode's first (SR-59) - to `dest_name` in
+/// `dest_parent_ino`.
 fn move_inode_to_destination(
     state: &Arc<super::ApiState>,
     source: &Arc<Inode>,
+    (old_parent_ino, old_name): (u64, &str),
     dest_parent_ino: u64,
     dest_name: &str,
     uid: u32,
 ) -> Result<(), DavError> {
-    let old_parent_ino = source.parent_id;
-    let old_name = source.name.clone();
+    let old_name = old_name.to_string();
 
     // The backend moves the entry (and, for local filesystems, the file).
     state
@@ -2354,6 +2396,125 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         assert_ne!(state.metadata.lookup(ROOT_INODE, "kept.txt").unwrap(), Some(kept.id));
         assert_eq!(names(&state, ROOT_INODE), vec!["Photos", "broken.txt", "copy.txt", "kept.txt"]);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    fn dav_request_as(uid: u32, destination: Option<&str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        if let Some(destination) = destination {
+            headers.insert("destination", format!("http://localhost/dav{destination}").parse().unwrap());
+            headers.insert("overwrite", "F".parse().unwrap());
+        }
+        headers
+    }
+
+    fn acl_of(entries: &[(&str, &[crate::common::inode::Permission])]) -> Acl {
+        Acl {
+            entries: entries
+                .iter()
+                .map(|(principal, perms)| (principal.to_string(), perms.to_vec()))
+                .collect(),
+            ..Acl::default()
+        }
+    }
+
+    /// SR-15: in a sticky folder everyone may write, a MOVE takes a name out
+    /// only for the folder's owner, the item's owner or an admin, as FUSE's
+    /// rename and the Web's move do. Write on the file (inherited from the
+    /// folder) is not enough.
+    #[tokio::test]
+    async fn a_move_out_of_a_sticky_folder_needs_an_owner() {
+        use crate::common::inode::Permission::{Execute, Read, Write};
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let shared_acl = Acl {
+            inherit: true,
+            ..acl_of(&[("*", &[Read, Write, Execute])])
+        };
+        let shared = state
+            .metadata
+            .create_directory(ROOT_INODE, "shared", 1001, 1001, 0o1777, shared_acl.clone())
+            .unwrap();
+        state
+            .metadata
+            .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"theirs").unwrap();
+        let theirs = state
+            .metadata
+            .import_file(shared.id, "a.txt", &source, 1003, 1003, 0o644, shared_acl, None)
+            .unwrap();
+        assert!(check_writable(&state, &theirs, 1002), "Write comes with the folder");
+
+        let move_as = |uid: u32, to: &'static str| {
+            let state = state.clone();
+            async move {
+                handle_copy_move(
+                    &dav_request_as(uid, Some(to)),
+                    state,
+                    vec!["shared".to_string(), "a.txt".to_string()],
+                    true,
+                )
+                .await
+                .status()
+            }
+        };
+        assert_eq!(move_as(1002, "/mine/a.txt").await, StatusCode::FORBIDDEN);
+        assert_eq!(move_as(1002, "/shared/renamed.txt").await, StatusCode::FORBIDDEN);
+        assert_eq!(state.metadata.lookup(shared.id, "a.txt").unwrap(), Some(theirs.id));
+        // Its owner may.
+        assert_eq!(move_as(1003, "/shared/renamed.txt").await, StatusCode::CREATED);
+        assert_eq!(state.metadata.lookup(shared.id, "renamed.txt").unwrap(), Some(theirs.id));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SR-59: a DELETE or MOVE of a hard link's other name works on that
+    /// name, checked against its own directory. It used to check and remove
+    /// the inode's first name, in someone else's folder.
+    #[tokio::test]
+    async fn a_hard_links_own_name_is_the_one_deleted_or_moved() {
+        use crate::common::inode::Permission::{Read, Write};
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let theirs = state
+            .metadata
+            .create_directory(ROOT_INODE, "a", 1001, 1001, 0o755, acl_of(&[("1002", &[Read, Write])]))
+            .unwrap();
+        let mine = state
+            .metadata
+            .create_directory(ROOT_INODE, "b", 1002, 1002, 0o755, Acl::default())
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"shared").unwrap();
+        let file = state
+            .metadata
+            .import_file(theirs.id, "x.txt", &source, 1001, 1001, 0o644, acl_of(&[("1002", &[Read, Write])]), None)
+            .unwrap();
+        state.metadata.link_child(mine.id, "link.txt", file.id).unwrap();
+
+        let response = handle_copy_move(
+            &dav_request_as(1002, Some("/b/moved.txt")),
+            state.clone(),
+            vec!["b".to_string(), "link.txt".to_string()],
+            true,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(names(&state, mine.id), vec!["moved.txt"]);
+        assert_eq!(names(&state, theirs.id), vec!["x.txt"], "the first name stays");
+
+        let response = handle_delete(
+            &dav_request_as(1002, None),
+            state.clone(),
+            vec!["b".to_string(), "moved.txt".to_string()],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(names(&state, mine.id).is_empty());
+        assert_eq!(names(&state, theirs.id), vec!["x.txt"], "the first name stays");
+        assert!(state.metadata.get_inode(file.id).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&pool);
     }
 

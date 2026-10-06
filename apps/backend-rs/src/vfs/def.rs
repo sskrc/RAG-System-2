@@ -743,6 +743,31 @@ impl VirtualFS {
         Ok(())
     }
 
+    /// Whether `uid` may give `source` another name (`link`): it sees the
+    /// file, and owns it or may both read and write it - the kernel's
+    /// `protected_hardlinks` rule, which does not reach a mount without
+    /// `default_permissions`. Asking only for Write on the new directory let
+    /// anyone who could read a file pin it under a name of their own, beyond
+    /// its owner's delete and ACL changes (security-review-2026-10-06.md
+    /// SR-59).
+    pub fn authorize_link(&self, uid: u32, gid: u32, source: &Inode) -> Result<(), libc::c_int> {
+        use crate::common::inode::Permission;
+        if !self.is_visible(source, uid, gid) {
+            return Err(libc::ENOENT);
+        }
+        if source.kind == FileKind::Directory {
+            return Err(libc::EPERM);
+        }
+        let owns = uid == 0 || source.owner_uid == uid;
+        if !owns
+            && !(self.check_acl(source, uid, Permission::Read)
+                && self.check_acl(source, uid, Permission::Write))
+        {
+            return Err(libc::EPERM);
+        }
+        Ok(())
+    }
+
     /// Who may set or remove an attribute other than the ACL: root, an admin,
     /// the owner, or someone with Write (PA-27).
     pub fn can_change_xattrs(&self, inode: &Inode, uid: u32) -> bool {
@@ -1043,6 +1068,25 @@ mod tests {
         assert_eq!(vfs.authorize_unlink(1003, 1003, &shared, &theirs), Ok(()), "its owner");
         assert_eq!(vfs.authorize_unlink(1001, 1001, &shared, &theirs), Ok(()), "the folder's owner");
         assert_eq!(vfs.authorize_unlink(0, 0, &shared, &theirs), Ok(()), "root");
+    }
+
+    /// SR-59: a new name for a file needs the file too: its owner, or
+    /// someone who may read and write it, not anyone who can read it.
+    #[test]
+    fn a_file_is_linked_only_by_whoever_may_read_and_write_it() {
+        let (vfs, _root) = create_test_vfs();
+        let mut acl = HashMap::new();
+        acl.insert("1002".to_string(), vec![Permission::Read]);
+        acl.insert("1003".to_string(), vec![Permission::Read, Permission::Write]);
+        let file = create_test_inode(1001, Some(acl.clone()));
+
+        assert_eq!(vfs.authorize_link(1002, 1002, &file), Err(libc::EPERM), "read only");
+        assert_eq!(vfs.authorize_link(1003, 1003, &file), Ok(()), "read and write");
+        assert_eq!(vfs.authorize_link(1001, 1001, &file), Ok(()), "its owner");
+        assert_eq!(vfs.authorize_link(0, 0, &file), Ok(()), "root");
+        assert_eq!(vfs.authorize_link(1004, 1004, &file), Err(libc::ENOENT), "cannot see it");
+        let folder = directory(1001, 0o755, acl);
+        assert_eq!(vfs.authorize_link(1001, 1001, &folder), Err(libc::EPERM), "a directory");
     }
 
     /// PA-130: the owner of a `chmod 000` file still finds it (lookup,
