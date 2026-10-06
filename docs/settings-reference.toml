@@ -143,7 +143,7 @@
 ## LDAP ベースDN (sssd/SMB のID解決に使用)
 #AUTHENTIK_LDAP_BASE_DN = "DC=rag,DC=local"
 
-## LDAP が払い出す UID の開始値
+## LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない)
 #AUTHENTIK_LDAP_UID_START = "10000"
 
 ## LDAP が払い出す GID の開始値
