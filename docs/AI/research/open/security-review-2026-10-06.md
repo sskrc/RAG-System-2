@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 43 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 42 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 21 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
+| medium | 20 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 22 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
@@ -94,17 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-10 平文 HTTP の既定構成ではセッション Cookie に Secure も __Host- も無く、同じホストの別ポートで待つローカル利用者に送られる
-
-- 攻撃者: サーバーのローカル利用者。前提: 平文 HTTP で公開していること (既定)。攻撃者がサーバー (Tailscale の IP を持つホスト) にログインでき、そのアドレスで待ち受けられること。https で Secure が付く構成では、攻撃者がそのホスト名の正しい証明書を持たない限り成立しない。
-- 場所: `apps/backend-rs/src/api/auth.rs:279`、`apps/backend-rs/src/api/auth.rs:769`、`async-setup.sh:2314`、`async-setup.sh:166`
-
-既定の APP_PUBLIC_URL は平文 HTTP (http://100.89.33.65:28080) で、write_backend_env が FS_COOKIE_SECURE=false を書くため、rag_session は Secure も __Host- も無い Domain 無しの Cookie になる。Cookie はポートで分けられず、IP のホストでは別ポートも同一サイトなので、同じアドレスの空きポートで待つホスト上の非特権利用者には、リンクのほか <img> のような副リソースの要求でも SameSite=Lax の Cookie が届き、そのままセッションに使える (逆向きに Cookie を差し替えることもできる)。サーバー側にセッションを端末やポートに結び付ける仕組みは無い。
-
-検証: cookie_secure() が env_opt_out(FS_COOKIE_SECURE) だけを見ること、セッションの発行 (auth.rs:769) とログアウトの Cookie の属性、async-setup.sh の既定値と FS_COOKIE_SECURE の導出、decode_session_value が uid・世代・期限しか見ないことを確かめた。T7 がホストにログインできる前提と被害者の操作が要るので medium のまま。
-
-元の候補: AUTH-4
 
 ### SR-12 /files/:uuid/relative の「作者からも見えること」(PA-38) が、所有者と書き手が違うファイルで外れる
 
