@@ -80,7 +80,7 @@ GPU の取り合いは、AI エンドポイントのグループ単位で調停�
 - llama.cpp (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
 ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `$RAG_DATA_DIR/tools` に取得します。
-yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れ、`rag-ytdlp-update.timer` が毎日 `pip install -U yt-dlp` で更新します。
+yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れます。版は依存まで `scripts/setup/yt-dlp-requirements.txt` にハッシュ付きで固定し、上げるときはその一覧を作り直してセットアップを流します ([setup.md](setup.md#固定した版とハッシュの更新))。
 
 ## リクエストの流れ
 

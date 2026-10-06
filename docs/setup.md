@@ -36,7 +36,7 @@
 
 ### コンテナ内
 
-1. bootstrap — 基本パッケージ、yt-dlp (専用 venv と更新タイマー)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
+1. bootstrap — 基本パッケージ、yt-dlp (専用 venv。版とハッシュを固定)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
 2. workers — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
 ### ホストのデータディレクトリ (RAG_DATA_DIR)
@@ -90,12 +90,11 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 | rag-yomitoku.service / rag-face.service / rag-clip.service | Python の AI サービス (venv + FastAPI。同じ ai-worker を `AI_WORKER_MODE` で切り替え、OCR は 8601、顔認識は 8602、画像埋め込みは 8603)。`INSTALL_AI_YOMITOKU` / `INSTALL_AI_FACE` / `INSTALL_AI_CLIP` (既定は `INSTALL_AI_WORKER` の値、true) で個別に有効化 |
 | rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ、8604。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
-| rag-ytdlp-update.timer | 毎日 04:00 (最大 30 分ずらす) に専用 venv の yt-dlp を `pip install -U` で更新 |
 | caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当。管理 API は TCP (localhost:2019) ではなく、caddy の利用者だけが入れる `/run/caddy/admin.sock` で待ち受ける (drop-in の `RuntimeDirectory`)。`systemctl reload caddy` はこのソケットを使う。Caddyfile は root:caddy の 0640 |
-| ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。ユニットは Ollama のインストーラが作り、セットアップは待ち受けアドレスなどの drop-in だけを書く |
+| ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。版と sha256 を固定したリリースの tarball を `/usr/local` に展開し、ユニット (Ollama のインストーラと同じ内容) と、待ち受けアドレスなどの drop-in を書く |
 | sssd / smbd | sssd は Authentik の LDAP を NSS に見せる。smbd は `FS_SMB_ENABLED=true` のときだけ有効 |
 
-AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、AI サービスのユニットと caddy (ゲートウェイ)・rag-ytdlp-update.timer だけを置きます。
+AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、AI サービスのユニットと caddy (ゲートウェイ) だけを置きます。
 
 ## 認証の自動設定
 
@@ -246,3 +245,38 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 - ネイティブスタック — llama.cpp / whisper.cpp は CUDA → HIP(ROCm) → Vulkan → CPU の順にフォールバック
 - ai-worker — [install_worker_requirements.py](../apps/ai-worker/install_worker_requirements.py) が GPU の compute capability を確認して適切な torch wheel と ONNX Runtime バリアント (`onnxruntime-gpu` / `onnxruntime-openvino` / CPU 版) を選択
 - Real-ESRGAN — プレビルドの `realesrgan-ncnn-vulkan` を使用 (Vulkan)
+
+## 固定した版とハッシュの更新
+
+セットアップが root で取得して実行するものは、版と sha256 を固定しています (Docker のイメージはダイジェスト、apt のリポジトリは鍵の指紋)。
+上流の配布元が書き換えられても、固定した値と合わなければ、セットアップはそこで止まります。
+版を上げるときは、値を取り直してコミットし、セットアップを流し直します。
+値は公式の配布元から取り、できれば 2 か所 (GitHub のリリースの digest と `sha256sum.txt` など) で突き合わせます。
+
+| 対象 | 固定している場所 | 値の取り方 |
+| --- | --- | --- |
+| Ollama | async-setup.sh の `PINNED_OLLAMA_VERSION` と `PINNED_OLLAMA_SHA256` (amd64・arm64・amd64-rocm の 3 つ) | リリースの `sha256sum.txt` (`https://github.com/ollama/ollama/releases/download/v<版>/sha256sum.txt`) の `ollama-linux-<名前>.tar.zst` の行 |
+| yt-dlp と依存 | `scripts/setup/yt-dlp-requirements.in` (版) と、そこから作る `yt-dlp-requirements.txt` (ハッシュ) | 下の手順 |
+| Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` `SEARXNG_VERSION` の既定値、async-setup.sh の `VALKEY_IMAGE`、`deploy/code-sandbox/Dockerfile` の `FROM` | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
+| rustup | async-setup.sh の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
+| apt のリポジトリの鍵 | async-setup.sh の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
+| Real-ESRGAN | async-setup.sh の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
+
+- Ollama の版は `OLLAMA_VERSION` でも選べますが、`PINNED_OLLAMA_VERSION` と違う版を書くとセットアップが止まります (ハッシュを固定していない版は入れない)
+- 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します
+- `AUTHENTIK_OUTPOST_IMAGE` にはダイジェストを付けません。LDAP のアウトポストは Authentik の worker が自分で pull し、この値が動いているイメージのタグに無いと、アウトポストのコンテナを作り直すためです (ダイジェストを付けた値はタグと一致しないので、作り直し続けるおそれがある) (worker のイメージはダイジェストで固定している)
+- データの形式が変わるもの (PostgreSQL のメジャー版、Qdrant、Authentik) は、上流の移行の手順を読んでから上げます
+
+yt-dlp は、サイトの仕様が変わると古い版では動かなくなります。そのときは、版を上げて一覧を作り直します。
+
+```bash
+python3 -m venv /tmp/pip-tools && /tmp/pip-tools/bin/pip install pip-tools
+cd scripts/setup
+# yt-dlp-requirements.in の版を書き換えてから
+/tmp/pip-tools/bin/pip-compile --upgrade --generate-hashes --strip-extras \
+  --output-file yt-dlp-requirements.txt yt-dlp-requirements.in
+```
+
+- 依存も、その時点の最新に上がります (`--upgrade`)。ハッシュは、各版の全部の配布物 (どのアーキテクチャの wheel も) の分が入ります
+- セットアップは wheel だけを入れます (`--only-binary :all:`。sdist のビルドに要るものはハッシュで固定できない)。コンテナの Python の版の wheel が無い依存があると止まるので、コンテナの中で確かめます: `python3 -m venv /tmp/v && /tmp/v/bin/pip install --require-hashes --only-binary :all: -r yt-dlp-requirements.txt`
+- 一覧が変わると、次のセットアップが venv を作り直します

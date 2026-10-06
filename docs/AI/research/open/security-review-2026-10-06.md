@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 2 件を SR-86・SR-87 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 44 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 43 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 21 | rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 23 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 22 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、FUSE の link と xattr の権限の抜け |
 
 ## まず読むもの
 
@@ -560,17 +560,6 @@ severity の見直し: medium→low: 前提がコンテナ内の rag-ai 以外�
 検証: search_rag と要約の経路が ai_processing_enabled で止まらないこと、build_source が payload の source_text をそのまま (12000 字まで) 返すこと、失敗が続いて failed になったタスクの後も古い点が消えないことを確かめた。上書きから再索引までの窓 (または AI 処理の無効・索引の失敗) と、その間の権限の付与が要るので low のまま。
 
 元の候補: RAG-9
-
-### SR-80 root で実行するものの取得に完全性の検証が無い: Ollama と rustup の curl | sh、署名鍵の指紋を見ない Docker / apt-fast のリポジトリ、:latest の Docker イメージ、毎日 PyPI から版を固定せずに上げる yt-dlp (root のバックエンドが実行)
-
-- 攻撃者: 未認証。前提: 上流の配布元の侵害 (またはそれに準じる経路の乗っ取り) が要る。
-- 場所: `async-setup.sh:2967`、`async-setup.sh:2969`、`async-setup.sh:1972`、`async-setup.sh:1726`、`async-setup.sh:1942`、`async-setup.sh:196`、`async-setup.sh:197`、`async-setup.sh:381`、`async-setup.sh:2267`、`async-setup.sh:1875`、`async-setup.sh:1888`
-
-install_ollama は ollama.com/install.sh を、install_rust は sh.rustup.rs を検証せずに sh に流し (OLLAMA_VERSION は既定で空)、Docker の apt 鍵は取った物をそのまま信頼し、apt-fast の鍵は keyserver から指紋を指定して HTTPS で取るが返った鍵の指紋を照合しない。Qdrant・Collabora・SearXNG のイメージは latest で write_support_compose の後に毎回 docker compose pull し、yt-dlp は毎日 04:00 のタイマー (User= 無しの root。ProtectSystem=strict で書けるのは venv だけ) が版もハッシュも固定せずに上げ、その yt-dlp をバックエンド (root) が実行する。上流の配布元が侵害されるとそのままコンテナの root になるが、どれも公式の配布元から HTTPS で取っている。
-
-検証: 各取得箇所を読んだ。候補の「TLS の外の経路 (鍵サーバー)」は当たらない (鍵サーバーも https で取る) が、指紋を照合しない点は事実。native-stack・web-assets・realesrgan・Caddy の鍵は sha256 か指紋で照合している。
-
-元の候補: INFRA-6
 
 ### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
 

@@ -189,12 +189,12 @@ INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port
 INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
 INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
-AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2|Authentik サーバのコンテナイメージ (image:tag)
-AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ
-AUTHENTIK_POSTGRES_IMAGE|c|docker.io/library/postgres:16-alpine|Authentik 用 PostgreSQL イメージ
+AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
+AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
+AUTHENTIK_POSTGRES_IMAGE|c|docker.io/library/postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea|Authentik 用 PostgreSQL イメージ (image:tag@sha256:ダイジェスト。メジャー版 16 のまま上げる)
 AUTHENTIK_WAIT_TIMEOUT_SECONDS|c|900|Authentik 起動待ちのタイムアウト秒
-QDRANT_IMAGE|c|docker.io/qdrant/qdrant:latest|Qdrant (ベクトルDB) のイメージ
-COLLABORA_IMAGE|c|docker.io/collabora/code:latest|Collabora Online (Office編集) のイメージ
+QDRANT_IMAGE|c|docker.io/qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10|Qdrant (ベクトルDB) のイメージ (image:tag@sha256:ダイジェスト)
+COLLABORA_IMAGE|c|docker.io/collabora/code:26.04.4.1.1@sha256:1efda3043e8b9cb437d1b6c6efe20cc3753760e634de012b8dac391da488bf97|Collabora Online (Office編集) のイメージ (image:tag@sha256:ダイジェスト)
 AUTHENTIK_BOOTSTRAP_USERNAME|c|akadmin|Authentik 初期管理者ユーザー名
 AUTHENTIK_BOOTSTRAP_EMAIL|c|admin@example.com|Authentik 初期管理者メール
 OIDC_APP_NAME|c|RAG System|Authentik に作る OIDC アプリ名
@@ -379,7 +379,7 @@ AI_MCP_TIMEOUT_SECONDS|cba|20|MCP 呼び出しのタイムアウト秒
 AI_PHOTO_INDEX_QUEUE|cb|tasks:photo_index|写真インデックスのキュー名
 RAG_WORKER_ID|cb||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 SEARXNG_MCP_ENABLED|cba|true|SearXNG 検索ツールを有効にするか
-SEARXNG_VERSION|ca|latest|SearXNG のイメージタグ
+SEARXNG_VERSION|ca|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
 SEARXNG_PORT|ca|8080|SearXNG のポート
 SEARXNG_BASE_URL|ca|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
 SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
@@ -404,7 +404,7 @@ AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
 AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cb|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
 AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cb|60|pdftotext のタイムアウト秒
 AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cb|60|soffice (Office→PDF 変換) のタイムアウト秒
-OLLAMA_VERSION|c||Ollama のバージョン固定 (空=最新)
+OLLAMA_VERSION|c||Ollama の版 (空=async-setup.sh に sha256 ごと固定した版。ほかの版を書くと止まる: 版を変えるときは PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新する)
 OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|ca|1|Ollama のクラウド機能を無効化
@@ -1767,8 +1767,60 @@ print(re.escape(sys.argv[1]))
 PY
 }
 
+# The signing keys of the apt repositories the setup adds are checked against
+# their primary key fingerprints (security-review-2026-10-06.md SR-80; Caddy's
+# since PA-164). The file must hold that key and no other, since apt trusts
+# every key in a signed-by keyring. A keyring an earlier setup installed is
+# checked again too. To check a fingerprint again, see docs/setup.md
+# (固定した版とハッシュの更新).
+APT_FAST_REPO_KEY_FINGERPRINT=BC5934FD3DEBD4DAEA544F791E2824A7F22B44BD
+DOCKER_REPO_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+
+# The primary key fingerprints in an OpenPGP key file (armored or not), one
+# per line.
+key_file_fingerprints() {
+  gpg --show-keys --with-colons "$1" 2>/dev/null |
+    awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }'
+}
+
+key_file_is() {
+  [[ "$(key_file_fingerprints "$1" | tr '\n' ' ')" == "$2 " ]]
+}
+
+# Fetch a repository's signing key, check it and install it at $3: as it came
+# (armored) when the name ends in .asc, as a binary keyring otherwise.
+install_apt_key() {
+  local url="$1" fingerprint="$2" keyring="$3" what="$4" tmp found
+  tmp="$(mktemp -d)"
+  if ! curl -fsSL "$url" -o "$tmp/key"; then
+    rm -rf "$tmp"
+    die "$what のリポジトリの鍵を取得できません ($url)"
+  fi
+  if ! key_file_is "$tmp/key" "$fingerprint"; then
+    found="$(key_file_fingerprints "$tmp/key" | tr '\n' ' ')"
+    rm -rf "$tmp"
+    die "$what のリポジトリの鍵の指紋が固定値 ($fingerprint) と違います (読めた鍵: ${found:-なし})"
+  fi
+  install -m 0755 -d /etc/apt/keyrings
+  if [[ "$keyring" == *.asc ]]; then
+    install -m 0644 "$tmp/key" "$keyring"
+  else
+    gpg --dearmor <"$tmp/key" >"$tmp/key.gpg"
+    install -m 0644 "$tmp/key.gpg" "$keyring"
+  fi
+  rm -rf "$tmp"
+}
+
+check_installed_apt_key() {
+  local keyring="$1" fingerprint="$2" what="$3"
+  [[ -e "$keyring" ]] || return 0
+  key_file_is "$keyring" "$fingerprint" ||
+    die "$keyring ($what) の鍵の指紋が固定値 ($fingerprint) と違います (読めた鍵: $(key_file_fingerprints "$keyring" | tr '\n' ' '))。鍵の出所を確かめ、違えば消してから再実行してください"
+}
+
 ensure_apt_fast() {
   if command -v apt-fast >/dev/null 2>&1; then
+    check_installed_apt_key /etc/apt/keyrings/apt-fast.gpg "$APT_FAST_REPO_KEY_FINGERPRINT" apt-fast
     return 0
   fi
 
@@ -1779,9 +1831,8 @@ ensure_apt_fast() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release
   fi
 
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xBC5934FD3DEBD4DAEA544F791E2824A7F22B44BD" \
-    | gpg --dearmor -o /etc/apt/keyrings/apt-fast.gpg
+  install_apt_key "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${APT_FAST_REPO_KEY_FINGERPRINT}" \
+    "$APT_FAST_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/apt-fast.gpg apt-fast
   . /etc/os-release
   cat >/etc/apt/sources.list.d/apt-fast.sources <<EOF
 Types: deb
@@ -1833,21 +1884,14 @@ apt_fast_install() {
 CADDY_REPO_KEY_FINGERPRINT=65760C51EDEA2017CEA2CA15155B6D79CA56EA34
 
 ensure_caddy_repo() {
-  local keyring=/etc/apt/keyrings/caddy-stable.gpg list=/etc/apt/sources.list.d/caddy-stable.list tmp fingerprint
-  [[ -s "$keyring" && -f "$list" ]] && return 0
-  log "Adding Caddy's apt repository"
-  tmp="$(mktemp -d)"
-  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o "$tmp/caddy.key"
-  fingerprint="$(gpg --show-keys --with-colons "$tmp/caddy.key" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
-  if [[ "$fingerprint" != "$CADDY_REPO_KEY_FINGERPRINT" ]]; then
-    rm -rf "$tmp"
-    die "Caddy のリポジトリの鍵の指紋が違います (${fingerprint:-読めない})"
+  local keyring=/etc/apt/keyrings/caddy-stable.gpg list=/etc/apt/sources.list.d/caddy-stable.list
+  if [[ -s "$keyring" && -f "$list" ]]; then
+    check_installed_apt_key "$keyring" "$CADDY_REPO_KEY_FINGERPRINT" Caddy
+    return 0
   fi
-  install -m 0755 -d /etc/apt/keyrings
-  gpg --dearmor <"$tmp/caddy.key" >"$keyring"
-  chmod 0644 "$keyring"
+  log "Adding Caddy's apt repository"
+  install_apt_key https://dl.cloudsmith.io/public/caddy/stable/gpg.key "$CADDY_REPO_KEY_FINGERPRINT" "$keyring" Caddy
   printf 'deb [signed-by=%s] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main\n' "$keyring" >"$list"
-  rm -rf "$tmp"
 }
 
 install_base_packages() {
@@ -1861,7 +1905,7 @@ install_base_packages() {
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
-    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl \
+    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
@@ -1909,12 +1953,18 @@ POLICY
   done
 }
 
-# yt-dlp は apt ではなく pip で入れる。apt 版はディストリのリリースに追従するだけで
-# YouTube 側の仕様変更に間に合わないため、専用 venv に入れて systemd timer で
-# 毎日 `pip install -U yt-dlp` を回す。backend は PATH 上の `yt-dlp` を起動するので
-# venv の実体を /usr/local/bin にシンボリックリンクする。
+# yt-dlp は apt ではなく pip で専用 venv に入れる (apt 版はディストリのリリースに
+# 追従するだけで、YouTube 側の仕様変更に間に合わない)。backend (root) は PATH 上の
+# `yt-dlp` を起動するので、venv の実体を /usr/local/bin にシンボリックリンクする。
+# 版は scripts/setup/yt-dlp-requirements.txt (pip-compile で作る) に依存まで固定し、
+# --require-hashes で入れる (security-review-2026-10-06.md SR-80)。前は毎日 04:00 の
+# タイマーが版もハッシュも固定せずに PyPI から上げ、それを root のバックエンドが
+# 実行した。版を上げるのは docs/setup.md の「固定した版とハッシュの更新」の手順で、
+# 次のセットアップが venv を作り直す。sdist は入れない (ビルドに要るものは
+# ハッシュで固定できない)。
 YTDLP_VENV_DIR=/var/lib/rag-system/yt-dlp-venv
 YTDLP_UPDATE_UNIT=rag-ytdlp-update
+YTDLP_REQUIREMENTS=/opt/rag-system/scripts/setup/yt-dlp-requirements.txt
 
 install_yt_dlp() {
   log "Installing yt-dlp into dedicated venv via pip ($YTDLP_VENV_DIR)"
@@ -1924,54 +1974,31 @@ install_yt_dlp() {
     log "Removing apt-installed yt-dlp (replaced by pip venv)"
     DEBIAN_FRONTEND=noninteractive apt-get remove -y yt-dlp >/dev/null 2>&1 || true
   fi
+  # 版を固定しない毎日の更新 (SR-80 より前のセットアップが置いたもの) は外す。
+  if [[ -e "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" || -e "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service" ]]; then
+    log "Removing the unpinned daily yt-dlp update (${YTDLP_UPDATE_UNIT}.timer)"
+    systemctl disable --now "${YTDLP_UPDATE_UNIT}.timer" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service"
+    systemctl daemon-reload
+  fi
 
-  if [[ ! -x "$YTDLP_VENV_DIR/bin/python" ]]; then
+  [[ -f "$YTDLP_REQUIREMENTS" ]] || die "$YTDLP_REQUIREMENTS がありません (リポジトリの展開の後に呼ぶ)"
+  # 固定した一覧か Python が変わったときだけ venv を作り直す。古い venv に残った
+  # 固定の外のもの (前の手順の pip install -U pip wheel setuptools など) も消える。
+  local stamp="$YTDLP_VENV_DIR/.rag-requirements" want
+  want="$(sha256sum "$YTDLP_REQUIREMENTS" | awk '{print $1}') $(python3 -c 'import sys; print(sys.version.split()[0])')"
+  if [[ -x "$YTDLP_VENV_DIR/bin/yt-dlp" && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) already matches $YTDLP_REQUIREMENTS"
+  else
     rm -rf "$YTDLP_VENV_DIR"
     python3 -m venv "$YTDLP_VENV_DIR"
+    "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --no-cache-dir \
+      --require-hashes --only-binary :all: -r "$YTDLP_REQUIREMENTS" ||
+      die "yt-dlp を固定したハッシュで入れられません ($YTDLP_REQUIREMENTS)"
+    printf '%s\n' "$want" >"$stamp"
   fi
-  "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --upgrade pip wheel setuptools
-  # [default] extras = apt 版が依存で引いていた brotli/certifi/mutagen/pycryptodomex/
-  # requests/urllib3/websockets 相当。素の yt-dlp だけだと一部サイトで劣化する。
-  "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --upgrade "yt-dlp[default]"
   ln -snf "$YTDLP_VENV_DIR/bin/yt-dlp" /usr/local/bin/yt-dlp
   log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) installed"
-
-  cat >"/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service" <<EOF
-[Unit]
-Description=RAG System yt-dlp self-update (pip install -U yt-dlp)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-# pip が失敗しても既存の yt-dlp は残る。unit は failed になるが timer は翌日また回る。
-ExecStart=${YTDLP_VENV_DIR}/bin/python -m pip install --quiet --no-cache-dir --upgrade "yt-dlp[default]"
-ExecStart=${YTDLP_VENV_DIR}/bin/yt-dlp --version
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ReadWritePaths=${YTDLP_VENV_DIR}
-ProtectHome=read-only
-EOF
-
-  # 毎日早朝に更新。停止中に過ぎた分は次回起動時に追いつく (Persistent)。
-  # インストール直後は最新なので、起動直後の即時実行は入れない。
-  cat >"/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" <<EOF
-[Unit]
-Description=Daily yt-dlp self-update
-
-[Timer]
-OnCalendar=*-*-* 04:00:00
-RandomizedDelaySec=30min
-Persistent=true
-Unit=${YTDLP_UPDATE_UNIT}.service
-
-[Install]
-WantedBy=timers.target
-EOF
-
-  systemctl daemon-reload
-  systemctl enable --now "${YTDLP_UPDATE_UNIT}.timer" >/dev/null
 }
 
 install_nvidia_cuda_toolkit() {
@@ -1995,12 +2022,11 @@ configure_timezone() {
 install_docker() {
   if command -v docker >/dev/null 2>&1; then
     log "Docker already installed"
+    check_installed_apt_key /etc/apt/keyrings/docker.asc "$DOCKER_REPO_KEY_FINGERPRINT" Docker
     return
   fi
   log "Installing Docker Engine from official apt repository with apt-fast"
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
+  install_apt_key https://download.docker.com/linux/ubuntu/gpg "$DOCKER_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/docker.asc Docker
   . /etc/os-release
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
     >/etc/apt/sources.list.d/docker.list
@@ -2012,6 +2038,40 @@ install_docker() {
 # Cargo.toml の rust-version: ロックした依存が求める最も古い rustc
 required_rust_version() {
   sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' /opt/rag-system/apps/backend-rs/Cargo.toml | head -1
+}
+
+# The first rustup comes from rustup-init of a fixed version, checked against
+# its sha256 (security-review-2026-10-06.md SR-80), instead of piping
+# sh.rustup.rs into sh as root. rustup then fetches the toolchain itself and
+# checks each component against the sha256 in the channel's manifest. To move
+# to another version: docs/setup.md (固定した版とハッシュの更新).
+RUSTUP_INIT_VERSION=1.29.1
+declare -A RUSTUP_INIT_SHA256=(
+  [x86_64-unknown-linux-gnu]=dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71
+  [aarch64-unknown-linux-gnu]=15f6e4ce9f583b929c996c91562bad6d4454f3281de858b02cdfdef615fac433
+)
+
+install_rustup() {
+  local target tmp
+  case "$(uname -m)" in
+    x86_64) target=x86_64-unknown-linux-gnu ;;
+    aarch64|arm64) target=aarch64-unknown-linux-gnu ;;
+    *) die "rustup-init の対応していないアーキテクチャです: $(uname -m)" ;;
+  esac
+  tmp="$(mktemp -d)"
+  if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/rustup-init" \
+    "https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/${target}/rustup-init"; then
+    rm -rf "$tmp"
+    die "rustup-init を取得できません"
+  fi
+  if ! printf '%s  %s\n' "${RUSTUP_INIT_SHA256[$target]}" "$tmp/rustup-init" | sha256sum --check --quiet --status -; then
+    rm -rf "$tmp"
+    die "rustup-init ($RUSTUP_INIT_VERSION, $target) の sha256 が固定値と一致しません"
+  fi
+  chmod 0700 "$tmp/rustup-init"
+  # The same arguments sh.rustup.rs passed on (it only downloads rustup-init).
+  "$tmp/rustup-init" -y || { rm -rf "$tmp"; die "rustup-init が失敗しました"; }
+  rm -rf "$tmp"
 }
 
 install_rust() {
@@ -2029,7 +2089,7 @@ install_rust() {
     fi
   else
     log "Installing latest Rust toolchain"
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    install_rustup
     # shellcheck disable=SC1091
     source "$HOME/.cargo/env"
   fi
@@ -2243,7 +2303,7 @@ services:
 
   valkey:
     container_name: searxng-valkey
-    image: docker.io/valkey/valkey:9-alpine
+    image: ${VALKEY_IMAGE}
     command: valkey-server --save 30 1 --loglevel warning
     restart: unless-stopped
     volumes:
@@ -2336,8 +2396,26 @@ services:
 EOF
 }
 
+# SearXNG's cache. Not a setting: it only follows SearXNG.
+VALKEY_IMAGE=docker.io/valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
+
+# The compose file's images are pinned by digest (security-review-2026-10-06.md
+# SR-80): a tag such as latest is pulled again on every setup, and whatever it
+# points to then runs. The defaults carry digests; a value from the config
+# without one is pulled by its tag, which the setup points out. Moving to a
+# newer image: docs/setup.md (固定した版とハッシュの更新).
+warn_unpinned_images() {
+  local name value
+  for name in QDRANT_IMAGE COLLABORA_IMAGE AUTHENTIK_IMAGE AUTHENTIK_POSTGRES_IMAGE SEARXNG_VERSION; do
+    value="${!name:-}"
+    [[ "$value" == *@sha256:* ]] && continue
+    log "WARNING: $name=$value はダイジェスト (@sha256:...) で固定していないので、タグの指す中身をそのまま pull します (docs/setup.md「固定した版とハッシュの更新」)"
+  done
+}
+
 start_support_services() {
   log "Starting Qdrant, SearXNG, Collabora, and Authentik"
+  warn_unpinned_images
   docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml pull
   docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml up -d
 }
@@ -3034,20 +3112,118 @@ install_native_ai_stack() {
   return 0
 }
 
+# Ollama comes from the release tarball of a fixed version, checked against
+# its sha256 (security-review-2026-10-06.md SR-80), instead of piping
+# ollama.com/install.sh into sh as root with whatever version was newest.
+# What install.sh did besides unpacking is done here: the ollama user and its
+# groups, the unit, and the ROCm runners on a machine with an AMD GPU. Its
+# NVIDIA driver install is left out: in the container the driver comes from
+# the host. To move to another version: docs/setup.md (固定した版とハッシュの更新).
+PINNED_OLLAMA_VERSION=0.34.2
+declare -A PINNED_OLLAMA_SHA256=(
+  [amd64]=e155b83589986d2c581fdbf1381ea3ebdb16549883679cd5a0627f7cdc05b12b
+  [arm64]=8edcfe99eb7546d9422cfa8297d341dcd50e090e192ce1a8092a6ab6d182867b
+  [amd64-rocm]=0bcad4a1908e4beba8de87bdc7af6476ea3ff8f57d10d218dadaf2b5ab0ebde9
+)
+
+# install.sh's test for an AMD GPU (vendor 1002), plus the ROCm device node.
+ollama_has_amd_gpu() {
+  [[ -e /dev/kfd ]] && return 0
+  command -v lspci >/dev/null 2>&1 && lspci -d '1002:' 2>/dev/null | grep -q 'AMD'
+}
+
+# Download, check and unpack the tarballs ($2...) of version $1 into
+# /usr/local, in place of what is there (as install.sh did: the old runners go).
+install_ollama_tarballs() {
+  local version="$1" flavor tmp archive
+  shift
+  # Not /tmp: that is a RAM-backed tmpfs here, and a tarball is 1-1.5 GB.
+  tmp="$(mktemp -d /var/tmp/ollama-install.XXXXXX)"
+  archive="$tmp/ollama.tar.zst"
+  mkdir -p "$tmp/root"
+  for flavor in "$@"; do
+    log "Downloading Ollama $version (ollama-linux-${flavor}.tar.zst)"
+    if ! curl -fL --retry 3 --no-progress-meter -o "$archive" \
+      "https://github.com/ollama/ollama/releases/download/v${version}/ollama-linux-${flavor}.tar.zst"; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) を取得できません"
+    fi
+    if ! printf '%s  %s\n' "${PINNED_OLLAMA_SHA256[$flavor]}" "$archive" | sha256sum --check --quiet --status -; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) の sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
+    fi
+    if ! tar --zstd --no-same-owner -xf "$archive" -C "$tmp/root"; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) を展開できません"
+    fi
+    rm -f "$archive"
+  done
+  if [[ ! -x "$tmp/root/bin/ollama" || ! -d "$tmp/root/lib/ollama" ]]; then
+    rm -rf "$tmp"
+    die "Ollama のアーカイブに bin/ollama と lib/ollama がありません"
+  fi
+  install -d -m 0755 /usr/local/bin /usr/local/lib
+  rm -rf /usr/local/lib/ollama
+  mv "$tmp/root/lib/ollama" /usr/local/lib/ollama
+  mv -f "$tmp/root/bin/ollama" /usr/local/bin/ollama
+  rm -rf "$tmp"
+}
+
 install_ollama() {
   [[ "$INSTALL_OLLAMA" == "true" ]] || return 0
-  log "Installing native Ollama"
-  if [[ -n "$OLLAMA_VERSION" ]]; then
-    curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION="$OLLAMA_VERSION" sh
+  local version="${OLLAMA_VERSION:-$PINNED_OLLAMA_VERSION}" arch
+  [[ "$version" == "$PINNED_OLLAMA_VERSION" ]] ||
+    die "OLLAMA_VERSION=$version は sha256 を固定していない版です (固定してあるのは $PINNED_OLLAMA_VERSION)。版を変えるときは async-setup.sh の PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新します (docs/setup.md「固定した版とハッシュの更新」)"
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) die "Ollama の対応していないアーキテクチャです: $(uname -m)" ;;
+  esac
+  local -a flavors=("$arch")
+  if [[ "$arch" == amd64 ]] && ollama_has_amd_gpu; then
+    flavors+=("amd64-rocm")
+  fi
+  [[ -f /etc/nv_tegra_release ]] &&
+    log "WARNING: JetPack の追加の runner (install.sh が入れていたもの) は sha256 を固定していないので入れない"
+
+  # The tarballs installed last time, by their hashes: an unchanged pin does
+  # not download 1.5 GB again.
+  local stamp=/usr/local/lib/ollama/.rag-system-tarballs want="$version" flavor
+  for flavor in "${flavors[@]}"; do
+    want+=" ${PINNED_OLLAMA_SHA256[$flavor]}"
+  done
+  if [[ -x /usr/local/bin/ollama && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    log "Ollama $version already installed"
   else
-    curl -fsSL https://ollama.com/install.sh | sh
+    log "Installing native Ollama $version (${flavors[*]})"
+    install_ollama_tarballs "$version" "${flavors[@]}"
+    printf '%s\n' "$want" >"$stamp"
   fi
 
-  local ollama_bin
-  ollama_bin="$(command -v ollama || true)"
-  [[ -n "$ollama_bin" ]] || ollama_bin="/usr/local/bin/ollama"
-  [[ -x "$ollama_bin" ]] || die "ollama binary was not installed"
-  id ollama >/dev/null 2>&1 || die "ollama user was not created"
+  if ! id ollama >/dev/null 2>&1; then
+    useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
+  fi
+  local group
+  for group in render video; do
+    getent group "$group" >/dev/null 2>&1 && usermod -a -G "$group" ollama
+  done
+  # The unit install.sh wrote; the setup's settings go in the drop-in below.
+  cat >/etc/systemd/system/ollama.service <<'EOF'
+[Unit]
+Description=Ollama Service
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/ollama serve
+User=ollama
+Group=ollama
+Restart=always
+RestartSec=3
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+[Install]
+WantedBy=default.target
+EOF
 
   install -d -o ollama -g ollama -m 0755 "$OLLAMA_MODELS"
 
@@ -4096,13 +4272,14 @@ bootstrap_container() {
   repo_unpack_pid="$!"
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
-  run_timed_step "Installing yt-dlp (pip venv + daily update timer)" install_yt_dlp
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     run_timed_step "Installing Docker" install_docker
   fi
   wait "$repo_unpack_pid"
+  # Reads its pinned requirements from the unpacked tree.
+  run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
   run_timed_step "Keeping a copy of the setup secrets" write_setup_secrets_copy
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then

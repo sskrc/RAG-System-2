@@ -95,23 +95,23 @@
 ## CUDA Toolkit をコンテナに導入するか
 #INSTALL_NVIDIA_CUDA_TOOLKIT = "false"
 
-## Authentik サーバのコンテナイメージ (image:tag)
-#AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.2"
+## Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
+#AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
 
-## Authentik LDAP outpost のイメージ
+## Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
 #AUTHENTIK_OUTPOST_IMAGE = "ghcr.io/goauthentik/ldap:2026.5.2"
 
-## Authentik 用 PostgreSQL イメージ
-#AUTHENTIK_POSTGRES_IMAGE = "docker.io/library/postgres:16-alpine"
+## Authentik 用 PostgreSQL イメージ (image:tag@sha256:ダイジェスト。メジャー版 16 のまま上げる)
+#AUTHENTIK_POSTGRES_IMAGE = "docker.io/library/postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea"
 
 ## Authentik 起動待ちのタイムアウト秒
 #AUTHENTIK_WAIT_TIMEOUT_SECONDS = "900"
 
-## Qdrant (ベクトルDB) のイメージ
-#QDRANT_IMAGE = "docker.io/qdrant/qdrant:latest"
+## Qdrant (ベクトルDB) のイメージ (image:tag@sha256:ダイジェスト)
+#QDRANT_IMAGE = "docker.io/qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10"
 
-## Collabora Online (Office編集) のイメージ
-#COLLABORA_IMAGE = "docker.io/collabora/code:latest"
+## Collabora Online (Office編集) のイメージ (image:tag@sha256:ダイジェスト)
+#COLLABORA_IMAGE = "docker.io/collabora/code:26.04.4.1.1@sha256:1efda3043e8b9cb437d1b6c6efe20cc3753760e634de012b8dac391da488bf97"
 
 ## Authentik 初期管理者ユーザー名
 #AUTHENTIK_BOOTSTRAP_USERNAME = "akadmin"
@@ -665,8 +665,8 @@
 ## SearXNG 検索ツールを有効にするか
 #SEARXNG_MCP_ENABLED = "true"
 
-## SearXNG のイメージタグ
-#SEARXNG_VERSION = "latest"
+## SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
+#SEARXNG_VERSION = "2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789"
 
 ## SearXNG のポート
 #SEARXNG_PORT = "8080"
@@ -740,7 +740,7 @@
 ## soffice (Office→PDF 変換) のタイムアウト秒
 #AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS = "60"
 
-## Ollama のバージョン固定 (空=最新)
+## Ollama の版 (空=async-setup.sh に sha256 ごと固定した版。ほかの版を書くと止まる: 版を変えるときは PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新する)
 #OLLAMA_VERSION = ""
 
 ## Ollama サーバのバインド (host:port)
