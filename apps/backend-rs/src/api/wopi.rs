@@ -1,8 +1,8 @@
+use crate::api::upload::StagedBody;
 use crate::api::util::{check_visible, check_writable};
 use crate::api::ApiState;
 use axum::body::Body;
 use axum::{
-    body::Bytes,
     extract::Json as AxumJson,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -440,12 +440,15 @@ pub async fn get_file(
     }
 }
 
+/// PutFile. Reachable without a session, so every refusal runs before the
+/// body is read, and the body is streamed to a temp file with a cap instead
+/// of collected in memory: a `Bytes` argument read up to 1 GiB per request
+/// before the token was looked at (SR-2).
 pub async fn put_file(
     Path(identifier): Path<String>,
     Query(query): Query<WopiQuery>,
     State(state): State<Arc<ApiState>>,
-    headers: axum::http::HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> impl IntoResponse {
     if identifier.starts_with(SHARE_IDENTIFIER_PREFIX) {
         return (StatusCode::FORBIDDEN, "Shared documents are read-only").into_response();
@@ -456,60 +459,83 @@ pub async fn put_file(
         Err((status, msg)) => return (status, msg).into_response(),
     };
 
-    match state.metadata.get_inode_by_uuid(&identifier) {
-        Ok(Some(inode)) => {
-            if !check_writable(&state, &inode, uid) {
-                return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-            }
-            // Someone saved it another way (the editor, WebDAV, another
-            // Collabora) since this document was opened: say so, and
-            // Collabora offers to reload or overwrite, instead of losing
-            // that change without a word (PA-80).
-            if wopi_conflicts(wopi_timestamp_header(&headers), inode.mtime) {
-                log_wopi(
-                    "WARN",
-                    format!("PutFile for {identifier} (uid {uid}) refused: changed since it was opened"),
-                );
-                return (
-                    StatusCode::CONFLICT,
-                    Json(serde_json::json!({ "COOLStatusCode": 1010, "LOOLStatusCode": 1010 })),
-                )
-                    .into_response();
-            }
-
-            let updated = match state.metadata.replace_file_contents(inode.id, &body) {
-                Ok(updated) => updated,
-                Err(e) => {
-                    log_wopi(
-                        "ERROR",
-                        format!("PutFile failed for {identifier} (uid {uid}): {e}"),
-                    );
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Failed to replace file contents: {}", e),
-                    )
-                        .into_response();
-                }
-            };
-
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileModified {
-                    ino: updated.id,
-                    parent_ino: updated.parent_id,
-                });
-
-            // The new timestamp, or Collabora's next save would conflict with
-            // this one.
-            (
-                StatusCode::OK,
-                Json(serde_json::json!({ "LastModifiedTime": wopi_timestamp(updated.mtime) })),
-            )
-                .into_response()
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    let inode = match state.metadata.get_inode_by_uuid(&identifier) {
+        Ok(Some(inode)) => inode,
+        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !check_writable(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
+    // Someone saved it another way (the editor, WebDAV, another
+    // Collabora) since this document was opened: say so, and
+    // Collabora offers to reload or overwrite, instead of losing
+    // that change without a word (PA-80).
+    if wopi_conflicts(wopi_timestamp_header(request.headers()), inode.mtime) {
+        log_wopi(
+            "WARN",
+            format!("PutFile for {identifier} (uid {uid}) refused: changed since it was opened"),
+        );
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "COOLStatusCode": 1010, "LOOLStatusCode": 1010 })),
+        )
+            .into_response();
+    }
+    let limit = crate::api::BODY_LIMIT_FILE as u64;
+    let declared = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+    }
+
+    let staged = match StagedBody::receive(request.into_body(), Some(limit)).await {
+        Ok(staged) => staged,
+        Err(response) => return response,
+    };
+    // Copied into the blob in place (the uuid stays), off the async threads.
+    let metadata = state.metadata.clone();
+    let (ino, payload) = (inode.id, staged.payload.clone());
+    let replaced = tokio::task::spawn_blocking(move || {
+        metadata
+            .replace_file_contents_from_file(ino, &payload)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    staged.discard().await;
+    let updated = match replaced {
+        Ok(updated) => updated,
+        Err(e) => {
+            log_wopi(
+                "ERROR",
+                format!("PutFile failed for {identifier} (uid {uid}): {e}"),
+            );
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to replace file contents: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::FileModified {
+            ino: updated.id,
+            parent_ino: updated.parent_id,
+        });
+
+    // The new timestamp, or Collabora's next save would conflict with
+    // this one.
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "LastModifiedTime": wopi_timestamp(updated.mtime) })),
+    )
+        .into_response()
 }
 
 #[cfg(test)]
@@ -594,5 +620,100 @@ mod tests {
         // The folder itself is not a document.
         let root = format!("share_{token}");
         assert!(resolve_target(&state, &root, Some(&jwt_for(&root))).await.is_err());
+    }
+
+    /// A PutFile body that notes whether anything read it.
+    fn watched_put(uri: &str, read: &Arc<std::sync::atomic::AtomicBool>) -> axum::extract::Request {
+        let read = read.clone();
+        let body = Body::from_stream(futures::stream::once(async move {
+            read.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"document"))
+        }));
+        axum::http::Request::post(uri).body(body).unwrap()
+    }
+
+    /// SR-2: without a good token — or with one for a file the user may not
+    /// write, or a body declared too large — PutFile answers before reading
+    /// the body. Through the real router: the route takes no session.
+    #[tokio::test]
+    async fn a_put_file_is_refused_before_its_body_is_read() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tower::ServiceExt;
+        let state = test_state();
+        // Auth on: in no-auth mode the middleware flips the process-wide
+        // no-auth flag (see request_bodies_are_limited_by_route).
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "theirs.docx", FileKind::File, 2000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "theirs.docx", 2).unwrap();
+        let token_for = |uid: u32| issue_token(&state, uid.to_string(), "uuid-2".to_string()).unwrap().access_token;
+        let put = |uri: String| {
+            let read = Arc::new(AtomicBool::new(false));
+            let request = watched_put(&uri, &read);
+            let router = crate::api::build_router(state.clone());
+            async move { (router.oneshot(request).await.unwrap().status(), read.load(Ordering::SeqCst)) }
+        };
+
+        let contents = "/api/wopi/files/uuid-2/contents";
+        assert_eq!(put(contents.to_string()).await, (StatusCode::UNAUTHORIZED, false));
+        assert_eq!(
+            put(format!("{contents}?access_token=forged")).await,
+            (StatusCode::UNAUTHORIZED, false)
+        );
+        assert_eq!(
+            put("/api/wopi/files/share_abc/contents".to_string()).await,
+            (StatusCode::FORBIDDEN, false)
+        );
+        assert_eq!(
+            put(format!("{contents}?access_token={}", token_for(3000))).await,
+            (StatusCode::FORBIDDEN, false)
+        );
+
+        // The owner, but a body declared past the cap.
+        let read = Arc::new(AtomicBool::new(false));
+        let mut request = watched_put(&format!("{contents}?access_token={}", token_for(2000)), &read);
+        request.headers_mut().insert(
+            axum::http::header::CONTENT_LENGTH,
+            (crate::api::BODY_LIMIT_FILE as u64 + 1).to_string().parse().unwrap(),
+        );
+        let status = crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status();
+        assert_eq!((status, read.load(Ordering::SeqCst)), (StatusCode::PAYLOAD_TOO_LARGE, false));
+    }
+
+    /// SR-2: a save that passes the checks streams in and replaces the file
+    /// in place (same inode, same uuid).
+    #[tokio::test]
+    async fn a_put_file_replaces_the_contents_in_place() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"old").unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default(), None)
+            .unwrap();
+        let uuid = file.file_uuid.clone().unwrap();
+        let token = issue_token(&state, "1000".to_string(), uuid.clone()).unwrap().access_token;
+
+        let request = axum::http::Request::post("/").body(Body::from("new contents")).unwrap();
+        let response = put_file(
+            Path(uuid.clone()),
+            Query(WopiQuery { access_token: Some(token) }),
+            State(state.clone()),
+            request,
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(std::fs::read(pool.join(&uuid)).unwrap(), b"new contents");
+        assert_eq!(state.metadata.get_inode_by_uuid(&uuid).unwrap().unwrap().id, file.id);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

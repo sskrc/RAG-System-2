@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 84 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 83 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -19,7 +19,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 5 | 未認証で本文を 1 GiB 読ませてバックエンドを落とせる (SR-2・SR-3)、プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
+| high | 4 | 未認証で本文を 1 GiB 読ませてバックエンドを落とせる (SR-3)、プロンプトインジェクションから承認なしにファイルの中身を外へ送れる (SR-4・SR-6)、変換を通して他人の動画・音声・画像を取り出せる (SR-5) |
 | medium | 40 | 初回セットアップの乗っ取り、IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
 | low | 39 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
@@ -93,17 +93,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## critical
 
 ## high
-
-### SR-2 WOPI の PutFile は access_token を確かめる前に最大 1 GiB の本文をメモリに読み込み、未認証で何本も送ってバックエンドを OOM にできる
-
-- 攻撃者: 未認証。前提: /api/wopi が公開サイトから届くこと (既定の CADDY_PROXY_ROUTES)。攻撃者がメモリを使い切るだけのデータ量 (数 GB〜数十 GB) を送れること。
-- 場所: `apps/backend-rs/src/api/mod.rs:951`、`apps/backend-rs/src/api/mod.rs:1437`、`apps/backend-rs/src/api/wopi.rs:443`、`apps/backend-rs/src/api/wopi.rs:448`、`async-setup.sh:3409`
-
-POST /api/wopi/files/:uuid/contents は DefaultBodyLimit::max(BODY_LIMIT_FILE = 1 GiB) で、auth_middleware は /api/wopi/ を本文に触れずに素通しし、put_file の最後の引数 body: Bytes が本文を全部メモリに集めてから、share_ の判定と validate_wopi_token が走る。Caddy の "/api/wopi backend -" にも request_body の上限が無いので、未認証で 1 本最大 1 GiB をバックエンドのヒープに積め、並列に送ると FUSE/SMB/WebDAV を同じプロセスで持つバックエンドが OOM で落ちる。共有の識別子 (share_) は読み取り専用で 403 になるが、その判定も本文を読んだ後。SHARE-1 をまとめた。
-
-検証: build_router で WOPI のルートが auth_middleware の層の内側だが middleware が /api/wopi/ で next.run するだけであること、ルートの本文上限、mod.rs の request_bodies_are_limited_by_route のテストが /api/wopi を見ていないこと、Caddy の行に上限が無いことを確かめた。要求の時間の上限 (TimeoutLayer) も無い。未認証でサービスを落とせるので high のまま。
-
-元の候補: AUTH-11, SHARE-1
 
 ### SR-3 共有へのアップロードで、トークンを確かめる前に multipart のテキスト欄 (path / parent_uuid / overwrite) を上限 1 GiB まで丸ごとメモリに読む
 

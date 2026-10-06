@@ -1,3 +1,4 @@
+use super::upload::StagedBody;
 use super::util::{check_visible, check_writable, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
 use axum::{
@@ -1430,7 +1431,7 @@ async fn handle_put(
                 return (StatusCode::FORBIDDEN, "Write access denied").into_response();
             }
             // Checked before the body is read, like every refusal above.
-            let staged = match StagedBody::receive(body).await {
+            let staged = match StagedBody::receive(body, None).await {
                 Ok(staged) => staged,
                 Err(response) => return response,
             };
@@ -1470,69 +1471,6 @@ async fn handle_put(
     }
 }
 
-/// A PUT body written to a private temp directory as it arrives (PA-46).
-struct StagedBody {
-    dir: std::path::PathBuf,
-    payload: std::path::PathBuf,
-    /// The first bytes, to tell text from binary without reading the file.
-    head: Vec<u8>,
-}
-
-impl StagedBody {
-    async fn receive(body: Body) -> Result<Self, Response> {
-        use tokio::io::AsyncWriteExt;
-        use tokio_stream::StreamExt;
-        let internal = |what: &str, e: &dyn std::fmt::Display| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to {what}: {e}")).into_response()
-        };
-        let dir = super::upload::upload_temp_dir(&uuid::Uuid::new_v4().to_string());
-        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-            return Err(internal("create WebDAV temp dir", &e));
-        }
-        let staged = Self {
-            payload: dir.join("payload"),
-            dir,
-            head: Vec::new(),
-        };
-        let mut staged = staged;
-        let written = async {
-            let mut file = File::create(&staged.payload)
-                .await
-                .map_err(|e| internal("write WebDAV payload", &e))?;
-            let mut stream = body.into_data_stream();
-            while let Some(chunk) = stream.next().await {
-                // A client that stops half way is not a server error.
-                let chunk = chunk.map_err(|e| {
-                    (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}"))
-                        .into_response()
-                })?;
-                if staged.head.len() < 8192 {
-                    let take = (8192 - staged.head.len()).min(chunk.len());
-                    staged.head.extend_from_slice(&chunk[..take]);
-                }
-                file.write_all(&chunk)
-                    .await
-                    .map_err(|e| internal("write WebDAV payload", &e))?;
-            }
-            file.sync_all()
-                .await
-                .map_err(|e| internal("write WebDAV payload", &e))
-        }
-        .await;
-        match written {
-            Ok(()) => Ok(staged),
-            Err(response) => {
-                staged.discard().await;
-                Err(response)
-            }
-        }
-    }
-
-    async fn discard(&self) {
-        super::upload::cleanup_temp_dir(&self.dir).await;
-    }
-}
-
 async fn create_put_file(
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
@@ -1556,7 +1494,7 @@ async fn create_put_file(
         return (StatusCode::CONFLICT, "Target already exists").into_response();
     }
 
-    let staged = match StagedBody::receive(body).await {
+    let staged = match StagedBody::receive(body, None).await {
         Ok(staged) => staged,
         Err(response) => return response,
     };

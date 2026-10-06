@@ -948,11 +948,11 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(auth::frontchannel_logout_handler).with_state(auth_state.clone()),
         )
         // The file routes are still mostly under auth middleware, except auth/login, etc.
+        // PutFile reads its own body, up to BODY_LIMIT_FILE, after the token
+        // and the file are checked (SR-2).
         .route(
             "/api/wopi/files/:uuid/contents",
-            get(wopi::get_file)
-                .post(wopi::put_file)
-                .layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
+            get(wopi::get_file).post(wopi::put_file),
         )
         .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
         .layer(axum::middleware::from_fn_with_state(

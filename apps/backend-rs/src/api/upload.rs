@@ -1104,6 +1104,82 @@ pub(crate) async fn cleanup_temp_dir(path: &FsPath) {
     let _ = tokio::fs::remove_dir_all(path).await;
 }
 
+/// A request body written to a private temp directory as it arrives
+/// (PA-46): WebDAV's PUT and Collabora's PutFile. The caller checks the
+/// token and the target first; reading the body is the last refusal
+/// (SR-2).
+pub(crate) struct StagedBody {
+    dir: PathBuf,
+    pub(crate) payload: PathBuf,
+    /// The first bytes, to tell text from binary without reading the file.
+    pub(crate) head: Vec<u8>,
+}
+
+impl StagedBody {
+    /// Past `limit` bytes the body is refused with 413 and nothing is kept.
+    /// `None` is WebDAV's PUT: a filesystem has no cap.
+    pub(crate) async fn receive(
+        body: axum::body::Body,
+        limit: Option<u64>,
+    ) -> Result<Self, axum::response::Response> {
+        use tokio_stream::StreamExt;
+        let internal = |what: &str, e: &dyn std::fmt::Display| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to {what}: {e}")).into_response()
+        };
+        let dir = upload_temp_dir(&uuid::Uuid::new_v4().to_string());
+        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+            return Err(internal("create upload temp dir", &e));
+        }
+        let mut staged = Self {
+            payload: dir.join("payload"),
+            dir,
+            head: Vec::new(),
+        };
+        let written = async {
+            let mut file = File::create(&staged.payload)
+                .await
+                .map_err(|e| internal("write request body", &e))?;
+            let mut stream = body.into_data_stream();
+            let mut received: u64 = 0;
+            while let Some(chunk) = stream.next().await {
+                // A client that stops half way is not a server error.
+                let chunk = chunk.map_err(|e| {
+                    (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}"))
+                        .into_response()
+                })?;
+                received += chunk.len() as u64;
+                if limit.is_some_and(|limit| received > limit) {
+                    return Err(
+                        (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
+                    );
+                }
+                if staged.head.len() < 8192 {
+                    let take = (8192 - staged.head.len()).min(chunk.len());
+                    staged.head.extend_from_slice(&chunk[..take]);
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|e| internal("write request body", &e))?;
+            }
+            file.sync_all()
+                .await
+                .map_err(|e| internal("write request body", &e))
+        }
+        .await;
+        match written {
+            Ok(()) => Ok(staged),
+            Err(response) => {
+                staged.discard().await;
+                Err(response)
+            }
+        }
+    }
+
+    pub(crate) async fn discard(&self) {
+        cleanup_temp_dir(&self.dir).await;
+    }
+}
+
 pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
     users::get_user_by_uid(uid)
         .map(|u| u.primary_group_id())
@@ -1114,6 +1190,23 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
 mod overwrite_tests {
     use super::*;
     use crate::api::test_support::test_state_with_pool;
+
+    /// SR-2: a staged body past its cap is refused with 413; one at the cap
+    /// is kept whole until it is discarded.
+    #[tokio::test]
+    async fn a_staged_body_past_its_limit_is_refused() {
+        let staged = StagedBody::receive(axum::body::Body::from(vec![b'x'; 10]), Some(10))
+            .await
+            .ok()
+            .unwrap();
+        assert_eq!(std::fs::read(&staged.payload).unwrap().len(), 10);
+        assert!(staged.dir.starts_with(upload_temp_root()));
+        staged.discard().await;
+        assert!(!staged.dir.exists());
+
+        let refused = StagedBody::receive(axum::body::Body::from(vec![b'x'; 11]), Some(10)).await;
+        assert_eq!(refused.err().unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
 
     /// PA-201: an upload's temp file is moved into the pool when it can be
     /// (same filesystem), and a plain import still copies.

@@ -3401,13 +3401,14 @@ EOF
 # 抜けた経路は本番でだけ壊れる (PA-163: /api/google-drive が静的配信に落ちて 405)。
 # scripts/check-proxy-routes.sh が CI でこの表と Vite の表を突き合わせる。
 # 表の外: /share は本番だけ (frontend_handle。dev は Vite が SPA を返す)。
+# /api/wopi は未認証で届くので、上限をバックエンドの BODY_LIMIT_FILE (1 GiB) にそろえる (SR-2)。
 CADDY_PROXY_ROUTES=(
   "/api/fs backend -"
   "/api/auth backend 1MB"
   "/api/setup backend -"
   "/api/google-drive backend 1MB"
   "/api/v1/public backend 1MB"
-  "/api/wopi backend -"
+  "/api/wopi backend 1GiB"
   "/dav backend -"
   "/pages backend 1MB"
   "/browser/dist/cool.html backend 1MB"
