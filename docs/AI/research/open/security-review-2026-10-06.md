@@ -9,7 +9,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 どれも静的に読んだだけで、dev やブラウザで動かしては確かめていない。
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 56 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 55 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 26 | IdP のユーザー名で root に対応付く、rag-ai の分離が効いていない、人物の改名・統合が読めるだけで通る、上限の無いパーサ |
-| low | 30 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
+| low | 29 | 状態 API やログの見せすぎ、接続時にしか権限を見ない WebSocket・SSE、取得物の完全性の検証の抜け |
 
 ## まず読むもの
 
@@ -586,17 +586,6 @@ visible_people と list_face_clusters は人物・クラスタを残すか落と
 検証: load_person の COUNT が可視性を見ないこと、visible_people / list_face_clusters が値を直さないこと、patch/merge の応答も同じ構造体であることを確かめた。PA-22 は共有の人物を見せること自体を意図どおりとしたが、件数・隠れたクラスタの扱いの記録は無い。
 
 元の候補: PHOTO-5
-
-### SR-67 ai_client が既定のリダイレクト追従のまま X-Internal-Token を付けるので、乗っ取られた AI ノードがチャットの要求をメインノードのループバックのサービスへ曲げられる
-
-- 攻撃者: AI ノード・AI ワーカー。前提: チャットのモデル行が別ホストの AI ノードにあり、そのノードが乗っ取られていること。メインノードのループバックに認証の無いサービスがあること。
-- 場所: `apps/backend-rs/src/common/http.rs:56`、`apps/backend-rs/src/api/mod.rs:240`、`apps/backend-rs/src/ai_chat/ollama.rs:304`、`apps/backend-rs/src/workers/photo_index_worker.rs:176`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:833`
-
-ai_client_builder は X-Internal-Token (AI 用トークン) を既定ヘッダに載せるだけで redirect の方針を指定せず、reqwest 0.12.28 の既定 (Policy::limited(10)、別ホスト・別ポートも辿る) のまま使われる。別ホストへ移るときに外すのは Authorization / Cookie などだけなので、X-Internal-Token は残り、307/308 では複製できる本文 (チャットや埋め込みの JSON) もそのまま再送される。乗っ取られた AI ノードは、メインのバックエンド・索引ワーカーからの要求に 3xx を返して、メインノードのループバックだけで待つサービス (AI 用トークンで通る whisper_service / ai-worker、認証の無いローカルの Ollama や埋め込みサーバー) へ要求を曲げられ、チャットでは非 2xx の本文が『ollama chat failed: HTTP …: <本文>』として会話に入る。OUT-10 の足した事実: チャットの ai_client だけでなく photo_index_worker と rag_index_worker のクライアントも同じ builder を使う。メソッドと本文は元の要求に縛られ (303/302 なら本文なしの GET)、multipart の写真はストリームなので 307 では再送されない。
-
-検証: common/http.rs と 3 か所の build、リポジトリ内で redirect を設定しているのが api/auth.rs の OIDC クライアントだけであること、reqwest 0.12.28 の redirect.rs (既定の方針・remove_sensitive_headers・clone_body) を読んだ。届く先は方法と本文が固定のブラインドに近い要求で、T6 の前提が要るので low のまま。
-
-元の候補: CHAT-9, OUT-10
 
 ### SR-68 POST /ai/chat/activity を一般ユーザーが回し続けると、全ユーザーのバッチ処理 (インデックス・キャプション・文字起こし) が止まり続ける
 

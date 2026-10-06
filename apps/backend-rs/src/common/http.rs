@@ -53,11 +53,19 @@ pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
 /// Client builder pre-configured for AI service traffic: short connect
 /// timeout, keep-alive pooling, and the internal token as a default header.
 /// Callers add per-request timeouts (inference can legitimately take minutes).
+///
+/// Redirects are not followed (security-review-2026-10-06.md SR-67). reqwest
+/// follows them by default to any host and port, keeps `X-Internal-Token`
+/// (only Authorization and Cookie are dropped across hosts) and, for 307/308,
+/// sends the body again. An AI node that answered 3xx could so turn the
+/// backend's own requests at the services on the main node's loopback. No
+/// AI service redirects; a 3xx is now an error the caller sees.
 pub fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .pool_idle_timeout(Duration::from_secs(60))
         .tcp_keepalive(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
         .default_headers(internal_token_headers(internal_token))
 }
 
@@ -146,6 +154,54 @@ mod tests {
         assert_eq!(range("bytes=10-"), NotSatisfiable);
         assert_eq!(range("bytes=-0"), NotSatisfiable);
         assert_eq!(parse_byte_range(Some("bytes=-3"), 0), NotSatisfiable);
+    }
+
+    /// security-review-2026-10-06.md SR-67: a 307 from an AI service is
+    /// handed back, not followed with the token and the body to wherever it
+    /// points.
+    #[tokio::test]
+    async fn the_ai_client_does_not_follow_a_redirect() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        async fn server(response: String) -> (u16, Arc<AtomicUsize>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let counted = hits.clone();
+            tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let response = response.clone();
+                    tokio::spawn(async move {
+                        let mut buffer = [0u8; 4096];
+                        let _ = stream.read(&mut buffer).await;
+                        let _ = stream.write_all(response.as_bytes()).await;
+                        let _ = stream.shutdown().await;
+                    });
+                }
+            });
+            (port, hits)
+        }
+
+        let (inner, inner_hits) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string(),
+        )
+        .await;
+        let (outer, _) = server(format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{inner}/collections\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ))
+        .await;
+        let client = ai_client_builder(Some("ai-token")).build().unwrap();
+        let response = client
+            .post(format!("http://127.0.0.1:{outer}/api/chat"))
+            .body("{\"messages\":[]}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(inner_hits.load(Ordering::SeqCst), 0);
     }
 
     #[test]
