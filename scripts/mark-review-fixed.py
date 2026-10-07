@@ -2,6 +2,7 @@
 """Mark review items fixed: ✅ in the plan, recount, and drop them from the research.
 
     scripts/mark-review-fixed.py <plan.md> <research.md> SR-12 [SR-13 ...]
+    (SC-n for security-review-2026-10-07.md works the same way)
 
 In the plan, the item's table row (`| SR-12 | ... | ⬜ |`) gets ✅ and the
 "済み" column of the progress table is recomputed from the stage tables
@@ -37,7 +38,7 @@ def mark_plan(path, items):
             done.setdefault(stage, 0)
         elif line.startswith("## "):
             stage = None
-        elif stage and re.match(r"^\| SR-\d+ \|.*\| ✅ \|$", line):
+        elif stage and re.match(r"^\| (?:SR|SC)-\d+ \|.*\| ✅ \|$", line):
             done[stage] += 1
     out = []
     for line in text.split("\n"):
