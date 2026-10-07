@@ -43,9 +43,10 @@
 
 ## 着手前に決めること
 
-規模の大きい件と、作りの選び方が分かれる件。推奨の案を書いた。決まったら「決めたこと」に書き換える。
+規模の大きい件と、作りの選び方が分かれる件。推奨の案を書いた。
+1・3・4・5 は 2026-10-07 に推奨の案に決めた (各項目の「決めた」)。2・6・7・8 は推奨のままで、その段に着手するときに確かめる。
 
-1. **SC-1 (Ruffle) の閉じ込め方**
+1. **SC-1 (Ruffle) の閉じ込め方** — 決めた (推奨の案)
    - 推奨: Ruffle を専用の opaque origin のページ (`/swf-frame.html`) に移す。ページには、Caddy のヘッダで `sandbox allow-scripts` の CSP を付ける (preview-frame.html と同じ形)。SWF のバイト列は親が取り、postMessage で渡す。opaque origin からの要求にはアプリの Cookie が付かず、応答も CORS で読めない。
    - 設定だけでは足りない。上流の `web/src/navigator.rs` は `allow_networking` を `navigate_to_url` でしか見ず、`fetch` では見ないので、`allowNetworking:'none'` は通信を止めない。
    - 必要な作業: opaque origin のページが wasm を読めるよう、`/libs/ruffle/*` に `/libs/tsx-preview/*` と同じ `Access-Control-Allow-Origin` を付ける。
@@ -55,15 +56,15 @@
    - ネットワークは、起動時に 1 つだけ作った空のネットワーク名前空間に、pre_exec で setns する。作り直しを毎回しないので速い。yt-dlp だけは中継に届く必要があるので外す (残りは SC-48 の引数で絞る)。
    - プロセスグループで起動し、終わりと期限で killpg する (SC-15 と同じ部品)。rlimit を付ける。cgroup は、rag-backend のユニットに `Delegate=yes` を付け、変換器用の子の cgroup で TasksMax・MemoryMax を分ける。
    - 代案: 変換ごとに systemd-run の一時ユニット (DynamicUser・PrivateNetwork) で動かす。ただし、入力の記述子を渡せないので、今の入力の方式 (SR-44) と合わない。
-3. **SC-18 (索引ワーカーの子) の扱い**
+3. **SC-18 (索引ワーカーの子) の扱い** — 決めた (推奨の案)
    - 推奨: 変換の仲介を作る。root で動く小さなサービスが UNIX ソケットで入力の記述子を受け取り (SO_PEERCRED で rag-index と rag-ai だけを通す)、2 の Converter で動かして結果を返す。索引ワーカーは root でないので、自分では uid を替えられない。CAP_SETUID を持たせると setuid(0) もできてしまうので使わない。
    - whisper.cpp は GPU を使うので rag-index のまま残し、入力は ffmpeg で作った WAV に限る。
    - 規模 L なので、段 9 の最後に別の plan として切り出す。
    - 代案: 見送り、remaining.md に残す。
-4. **SC-20 (顔のクラスタが利用者をまたぐ) の直し方**
+4. **SC-20 (顔のクラスタが利用者をまたぐ) の直し方** — 決めた (推奨の案)
    - 推奨: クラスタを写真の所有者ごとに分け、`find_or_create_face_cluster` の照合をその利用者のクラスタに限る。DDL は `0001_init.sql` を直接書き換え、dev は作り直す (移行は書かない)。家族で同じ人を撮っても、人物は利用者ごとに分かれる。ただ、SR-22 の規則で、今も人物の画面は事実上そうなっている。
    - 代案: クラスタはまたいだまま、人物の名前と別名を、作成者と管理者にだけ返す。
-5. **SC-19・SC-51 (外へ出るツールの確認) の既定**
+5. **SC-19・SC-51 (外へ出るツールの確認) の既定** — 決めた (推奨の案)
    - 推奨: MCP のツールは既定で確認待ちにし、管理者が allow で外す。web_search は、その会話がファイル・検索の結果・MCP の結果を読んだ後だけ確認待ちにする。読む前の検索まで毎回カードにすると、検索が使い物にならないため。
    - 代案 1: web_search も常に確認待ちにする。
    - 代案 2: web_search は今のまま、確認なしで外へ送ることを AI_Chat.md に受け入れた設計として書く。
