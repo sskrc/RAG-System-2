@@ -15,18 +15,32 @@
 //! | `--user 65534:65534` | `nobody`; the image is never entered as root |
 //! | `--cap-drop ALL`, `--security-opt no-new-privileges` | no capability is needed to run python |
 //! | `--pids-limit`, `--memory`, `--cpus` | a runaway loop costs one container, not the host |
+//! | `--log-driver none` | the daemon does not also write everything printed to its disk |
+//!
+//! The rest is on this side (security-review-2026-10-06.md SR-27). The
+//! workspace is a tmpfs of its own with a size and a file count, so the run
+//! cannot fill the host's disk or memory through its one writable mount. The
+//! output is read through and only its end kept, since `--memory` does not
+//! cover this process. And runs go through [`SandboxGate`], a cap on how many
+//! containers run at once, in all and per user.
 //!
 //! Input files are *copies* the caller already checked against the user's
-//! ACL, bind-mounted read-only. The container never sees the storage tree.
+//! ACL, placed in the workspace. The container never sees the storage tree.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use crate::common::env::{env_opt_in, env_positive_u64, env_positive_usize, env_string};
+
+const MIB: u64 = 1024 * 1024;
 
 /// Where the code runs and what it may touch, all from settings.
 #[derive(Debug, Clone)]
@@ -37,6 +51,8 @@ pub struct SandboxLimits {
     pub cpus: String,
     pub pids: u64,
     pub tmpfs_mb: u64,
+    /// What the run may write into the workspace, besides the inputs.
+    pub workspace_mb: u64,
     pub max_output_files: usize,
     pub max_output_bytes: u64,
     pub max_input_bytes: u64,
@@ -53,6 +69,7 @@ impl SandboxLimits {
             cpus: sanitized_cpus(&env_string("FS_CODE_SANDBOX_CPUS", "1.0")),
             pids: env_positive_u64("FS_CODE_SANDBOX_PIDS", 128),
             tmpfs_mb: env_positive_u64("FS_CODE_SANDBOX_TMPFS_MB", 64),
+            workspace_mb: env_positive_u64("FS_CODE_SANDBOX_WORKSPACE_MB", 128),
             max_output_files: env_positive_usize("FS_CODE_SANDBOX_MAX_OUTPUT_FILES", 8),
             max_output_bytes: env_positive_u64("FS_CODE_SANDBOX_MAX_OUTPUT_BYTES", 8 * 1024 * 1024),
             max_input_bytes: env_positive_u64(
@@ -61,6 +78,102 @@ impl SandboxLimits {
             ),
         }
     }
+}
+
+/// How many runs may go at once, on the whole server and per user
+/// (security-review-2026-10-06.md SR-27).
+///
+/// Each run is a container with `memory_mb` of memory and its CPUs, and
+/// running is not a confirmed operation (only the save is). Without a cap,
+/// conversations side by side, requests without a session and parallel
+/// sub-agents multiply that. A run past the cap waits for a slot, up to
+/// [`queue_wait`], and is refused after that.
+pub struct SandboxGate {
+    total: Arc<Semaphore>,
+    total_limit: usize,
+    per_user_limit: usize,
+    users: std::sync::Mutex<HashMap<u32, Arc<Semaphore>>>,
+}
+
+/// The right to run one container. [`run_python`] takes it and gives it back
+/// only once the container is gone, however the run ends.
+pub struct SandboxSlot {
+    /// Names the run's directory and its container.
+    run_id: String,
+    _user: OwnedSemaphorePermit,
+    _total: OwnedSemaphorePermit,
+}
+
+impl SandboxGate {
+    pub fn new(total: usize, per_user: usize) -> Self {
+        let total = total.max(1);
+        Self {
+            total: Arc::new(Semaphore::new(total)),
+            total_limit: total,
+            per_user_limit: per_user.max(1),
+            users: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// A slot for one run of `uid`'s, waiting up to `wait` for it.
+    ///
+    /// The user's own slot is taken first, so that one user's queue holds
+    /// none of the server's slots while it waits.
+    pub async fn acquire(&self, uid: u32, wait: Duration) -> Result<SandboxSlot, String> {
+        let user = {
+            let mut users = self.users.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Users with nothing running or waiting hold no entry.
+            users.retain(|_, semaphore| Arc::strong_count(semaphore) > 1);
+            users
+                .entry(uid)
+                .or_insert_with(|| Arc::new(Semaphore::new(self.per_user_limit)))
+                .clone()
+        };
+        let deadline = tokio::time::Instant::now() + wait;
+        let user = match tokio::time::timeout_at(deadline, user.acquire_owned()).await {
+            Ok(Ok(permit)) => permit,
+            _ => {
+                return Err(format!(
+                    "run_code は 1 人あたり同時に {} 件までです。{} 秒待っても前の実行が終わりませんでした。終わってからやり直してください",
+                    self.per_user_limit,
+                    wait.as_secs()
+                ))
+            }
+        };
+        let total = match tokio::time::timeout_at(deadline, self.total.clone().acquire_owned()).await
+        {
+            Ok(Ok(permit)) => permit,
+            _ => {
+                return Err(format!(
+                    "run_code はサーバー全体で同時に {} 件までで、{} 秒待っても空きませんでした。少し待ってからやり直してください",
+                    self.total_limit,
+                    wait.as_secs()
+                ))
+            }
+        };
+        Ok(SandboxSlot {
+            run_id: Uuid::new_v4().simple().to_string(),
+            _user: user,
+            _total: total,
+        })
+    }
+}
+
+/// The server's gate, sized from settings when it is first used.
+pub fn sandbox_gate() -> &'static SandboxGate {
+    static GATE: OnceLock<SandboxGate> = OnceLock::new();
+    GATE.get_or_init(|| {
+        SandboxGate::new(
+            env_positive_usize("FS_CODE_SANDBOX_MAX_CONCURRENT", 2),
+            env_positive_usize("FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER", 1),
+        )
+    })
+}
+
+/// How long a run waits for a slot: one run's time limit, and the margin it
+/// takes to start, stop and collect.
+pub fn queue_wait(limits: &SandboxLimits) -> Duration {
+    limits.timeout + Duration::from_secs(30)
 }
 
 /// Whether results may be written back into the user's storage at all.
@@ -127,7 +240,7 @@ impl SandboxRun {
     }
 }
 
-/// A file to place in the container's read-only input directory.
+/// A file to place in the run's workspace.
 pub struct SandboxInput {
     pub name: String,
     pub bytes: Vec<u8>,
@@ -135,21 +248,89 @@ pub struct SandboxInput {
 
 const MAX_STREAM_CHARS: usize = 8_000;
 
+/// What is kept of each stream as it is read: enough bytes for
+/// `MAX_STREAM_CHARS` characters of any width.
+const STREAM_TAIL_BYTES: usize = MAX_STREAM_CHARS * 4;
+const READ_CHUNK: usize = 8 * 1024;
+
 /// The one directory the run sees: its code, its inputs and its results.
 pub const WORKSPACE: &str = "/workspace";
 const ENTRYPOINT: &str = "__main__.py";
 
+/// The uid and gid the code runs as (`nobody`).
+const SANDBOX_UID: u32 = 65534;
+
+/// Files the run may create in the workspace besides its inputs. A run
+/// writes a handful; the cap keeps empty files from standing in for bytes.
+const WORKSPACE_FILES: u64 = 1024;
+
+/// How long the `docker run` client and its pipes get to finish once the
+/// container has gone.
+const EXIT_GRACE: Duration = Duration::from_secs(10);
+
+/// The end of one output stream, and whether anything before it was thrown
+/// away.
+#[derive(Debug, Default)]
+struct StreamTail {
+    bytes: Vec<u8>,
+    dropped: bool,
+}
+
+/// Read `reader` to its end, keeping only the last `keep` bytes.
+///
+/// The container's `--memory` does not cover this process, so what the run
+/// prints is never held whole here (security-review-2026-10-06.md SR-27).
+/// It is still read to the end rather than left in the pipe: a full pipe
+/// would stall a run that prints a lot until its timeout, and the end is the
+/// part worth having (the traceback). The buffer is allocated once and does
+/// not grow.
+async fn read_tail<R: AsyncRead + Unpin>(mut reader: R, keep: usize) -> StreamTail {
+    let mut bytes = Vec::with_capacity(keep * 2 + READ_CHUNK);
+    let mut chunk = [0u8; READ_CHUNK];
+    let mut dropped = false;
+    loop {
+        let read = match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() > keep * 2 {
+            bytes.drain(..bytes.len() - keep);
+            dropped = true;
+        }
+    }
+    if bytes.len() > keep {
+        bytes.drain(..bytes.len() - keep);
+        dropped = true;
+    }
+    StreamTail { bytes, dropped }
+}
+
 /// Text the model reads back, bounded so one `print` loop cannot eat the
 /// context window. Cutting from the end keeps the traceback, which is the
-/// part it needs to fix its own code.
-fn clamp_stream(raw: &[u8]) -> String {
+/// part it needs to fix its own code. `dropped` says the reader already
+/// threw the front away.
+fn clamp_stream(raw: &[u8], dropped: bool) -> String {
+    // The reader's cut can land inside a character; what is left of it
+    // would come out as U+FFFD.
+    let raw = if dropped {
+        let partial = raw
+            .iter()
+            .take(3)
+            .take_while(|byte| (**byte & 0xC0) == 0x80)
+            .count();
+        &raw[partial..]
+    } else {
+        raw
+    };
     let text = String::from_utf8_lossy(raw);
-    if text.chars().count() <= MAX_STREAM_CHARS {
+    let count = text.chars().count();
+    if count <= MAX_STREAM_CHARS && !dropped {
         return text.into_owned();
     }
     let tail: String = text
         .chars()
-        .skip(text.chars().count() - MAX_STREAM_CHARS)
+        .skip(count.saturating_sub(MAX_STREAM_CHARS))
         .collect();
     format!("[先頭を省略しました]\n{tail}")
 }
@@ -236,13 +417,24 @@ pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
     }
 }
 
-/// One run's directory and the workspace in it, removed when dropped.
+/// One run's directory and the workspace in it, unmounted and removed when
+/// dropped.
 struct Workspace {
-    _guard: crate::common::scratch::ScratchPath,
     /// What the container mounts as [`WORKSPACE`].
     dir: PathBuf,
     /// The names the inputs were given there.
     input_names: Vec<String>,
+    mounted: bool,
+    /// Removes the run directory; a field, so it goes after `drop` unmounts.
+    _guard: crate::common::scratch::ScratchPath,
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if self.mounted {
+            unmount(&self.dir);
+        }
+    }
 }
 
 /// `<base>/rag-code-<run_id>`, root's alone, with the workspace in it holding
@@ -253,61 +445,231 @@ struct Workspace {
 /// Docker binds the workspace itself, so the container never goes through
 /// the run directory and does not need it open
 /// (security-review-2026-10-06.md SR-70).
+///
+/// The workspace is a tmpfs of its own, room for the code and the inputs
+/// plus `writable_bytes` and [`WORKSPACE_FILES`] files: it is the one place
+/// the run writes outside the container's own sized `/tmp`, and the plain
+/// directory it used to be took whatever the host's `/tmp` had (SR-27).
+/// Where it cannot be mounted (the backend not root), there is no run.
 fn prepare_workspace(
     base: &Path,
     run_id: &str,
     code: &str,
     inputs: &[SandboxInput],
+    writable_bytes: u64,
 ) -> Result<Workspace, String> {
-    let root = base.join(format!("rag-code-{run_id}"));
-    let dir = root.join("workspace");
-    // Not `create_dir_all`: the name is fresh, and one already there is not ours.
-    create_private_dir(&root).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
-    let guard = crate::common::scratch::ScratchPath::new(root);
-    std::fs::create_dir(&dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
-    // The container runs as 65534 and the backend as root, so the workspace
-    // has to be writable by everyone for the run to leave anything. Only the
-    // container and root can reach it through the closed run directory.
-    set_world_writable(&dir)?;
-
-    std::fs::write(dir.join(ENTRYPOINT), code)
-        .map_err(|e| format!("コードを書き出せません: {e}"))?;
     // Inputs sit in the same directory the code runs in, and the outputs
     // land there too. Splitting them (`/workspace/in` read-only, `out`
     // writable) read well and failed in practice: a model writes
     // `pd.read_csv("売上.csv")` and `plt.savefig("chart.png")` with bare
     // names, and only one of the two can be right when there are two
     // directories. With one, both are.
-    let mut input_names = Vec::new();
-    for input in inputs {
-        let Some(name) = safe_file_name(&input.name) else {
-            continue;
-        };
-        if name == ENTRYPOINT {
-            continue;
-        }
-        std::fs::write(dir.join(&name), &input.bytes)
-            .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
-        input_names.push(name);
-    }
+    let placed: Vec<(String, &SandboxInput)> = inputs
+        .iter()
+        .filter_map(|input| Some((safe_file_name(&input.name)?, input)))
+        .filter(|(name, _)| name != ENTRYPOINT)
+        .collect();
 
-    Ok(Workspace {
-        _guard: guard,
+    let root = base.join(format!("rag-code-{run_id}"));
+    let dir = root.join("workspace");
+    // Not `create_dir_all`: the name is fresh, and one already there is not ours.
+    create_private_dir(&root).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    let guard = crate::common::scratch::ScratchPath::new(root);
+    std::fs::create_dir(&dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    let mut workspace = Workspace {
         dir,
-        input_names,
-    })
+        input_names: Vec::new(),
+        mounted: false,
+        _guard: guard,
+    };
+
+    let size = writable_bytes
+        + in_pages(code.len())
+        + placed
+            .iter()
+            .map(|(_, input)| in_pages(input.bytes.len()))
+            .sum::<u64>();
+    let files = WORKSPACE_FILES + placed.len() as u64 + 1;
+    mount_workspace(&workspace.dir, size, files)
+        .map_err(|e| format!("作業ディレクトリ (大きさの上限付きの tmpfs) を用意できません: {e}"))?;
+    workspace.mounted = true;
+
+    std::fs::write(workspace.dir.join(ENTRYPOINT), code)
+        .map_err(|e| format!("コードを書き出せません: {e}"))?;
+    for (name, input) in placed {
+        std::fs::write(workspace.dir.join(&name), &input.bytes)
+            .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
+        workspace.input_names.push(name);
+    }
+    Ok(workspace)
 }
 
-/// Run `code` with `inputs` available read-only, and collect what it left.
+/// `len` bytes as tmpfs counts them: whole pages.
+fn in_pages(len: usize) -> u64 {
+    // SAFETY: no arguments; returns -1 only for an unknown name.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
+    (len as u64).div_ceil(page) * page
+}
+
+/// Mount a tmpfs of `size` bytes and `files` inodes on `dir`, owned by the
+/// sandbox's uid and closed to everyone else. Nothing in it runs: the code is
+/// read by `python3`, not executed.
+fn mount_workspace(dir: &Path, size: u64, files: u64) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let target = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .map_err(std::io::Error::other)?;
+    let options = std::ffi::CString::new(format!(
+        "size={size},nr_inodes={files},mode=0700,uid={SANDBOX_UID},gid={SANDBOX_UID}"
+    ))
+    .map_err(std::io::Error::other)?;
+    let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    // SAFETY: NUL-terminated strings that outlive the call; tmpfs reads its
+    // options as a string and has no source device.
+    let result = unsafe {
+        libc::mount(
+            c"rag-code-sandbox".as_ptr(),
+            target.as_ptr(),
+            c"tmpfs".as_ptr(),
+            flags,
+            options.as_ptr().cast(),
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Lazily: a container still holding its bind (a stopped run whose removal
+/// is under way) keeps its view until it goes, and the memory goes with it.
+fn unmount(dir: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(target) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return;
+    };
+    // SAFETY: a NUL-terminated path.
+    if unsafe { libc::umount2(target.as_ptr(), libc::MNT_DETACH) } != 0 {
+        tracing::warn!(
+            dir = %dir.display(),
+            error = %std::io::Error::last_os_error(),
+            "run_code: the workspace could not be unmounted"
+        );
+    }
+}
+
+/// A started `docker run` and the slot it holds.
+///
+/// A run can be abandoned: the user stops the turn and the tool's future is
+/// dropped, or it returns early. Killing the `docker run` client then is not
+/// enough, because the container goes on without it and without a timeout.
+/// So the container is removed, and only after that is the slot given back;
+/// otherwise stopped runs would pile up past the cap (SR-27).
+struct RunningContainer {
+    name: String,
+    /// `None` once the client has exited on its own (the container has
+    /// stopped, and `--rm` removes it) or the container has been stopped.
+    child: Option<tokio::process::Child>,
+    slot: Option<SandboxSlot>,
+}
+
+impl RunningContainer {
+    async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let Some(child) = self.child.as_mut() else {
+            return Err(std::io::Error::other("the docker client has already exited"));
+        };
+        let status = child.wait().await?;
+        self.child = None;
+        Ok(status)
+    }
+
+    /// Stop it now: at the timeout.
+    async fn stop(&mut self) {
+        if let Some(child) = self.child.take() {
+            stop_container(child, &self.name).await;
+        }
+    }
+}
+
+impl Drop for RunningContainer {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let name = std::mem::take(&mut self.name);
+        let slot = self.slot.take();
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    stop_container(child, &name).await;
+                    drop(slot);
+                });
+            }
+            Err(_) => {
+                // No runtime left to wait on: the process is going down.
+                let _ = child.start_kill();
+                let _ = std::process::Command::new("docker")
+                    .args(["rm", "--force", &name])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+    }
+}
+
+/// Kill the client, then remove the container. In this order because the
+/// client may not have created the container yet (a loaded host takes
+/// seconds to start one): removed first, it would be created afterwards and
+/// run on.
+async fn stop_container(mut client: tokio::process::Child, name: &str) {
+    let _ = client.start_kill();
+    let _ = client.wait().await;
+    let removal = Command::new("docker")
+        .arg("rm")
+        .arg("--force")
+        .arg(name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    if !matches!(tokio::time::timeout(Duration::from_secs(30), removal).await, Ok(Ok(status)) if status.success())
+    {
+        tracing::warn!(container = name, "run_code: the container could not be removed");
+    }
+}
+
+/// The reader's result, or nothing if it has not finished soon after the
+/// client exited.
+async fn join_tail(reader: tokio::task::JoinHandle<StreamTail>) -> StreamTail {
+    let abort = reader.abort_handle();
+    match tokio::time::timeout(EXIT_GRACE, reader).await {
+        Ok(Ok(tail)) => tail,
+        _ => {
+            abort.abort();
+            StreamTail::default()
+        }
+    }
+}
+
+/// Run `code` with `inputs` in the workspace, and collect what it left.
+/// `slot` is held until the container is gone.
 pub async fn run_python(
     code: &str,
     inputs: &[SandboxInput],
     limits: &SandboxLimits,
+    slot: SandboxSlot,
 ) -> Result<SandboxRun, String> {
-    let run_id = Uuid::new_v4().simple().to_string();
-    let workspace = prepare_workspace(&std::env::temp_dir(), &run_id, code, inputs)?;
-    let work_dir = workspace.dir.clone();
-    let input_names = workspace.input_names.clone();
+    let run_id = slot.run_id.clone();
+    let workspace = prepare_workspace(
+        &std::env::temp_dir(),
+        &run_id,
+        code,
+        inputs,
+        limits.workspace_mb.saturating_mul(MIB),
+    )?;
 
     let container = format!("rag-code-{run_id}");
     let mut command = Command::new("docker");
@@ -320,7 +682,7 @@ pub async fn run_python(
         .arg("none")
         .arg("--read-only")
         .arg("--user")
-        .arg("65534:65534")
+        .arg(format!("{SANDBOX_UID}:{SANDBOX_UID}"))
         .arg("--cap-drop")
         .arg("ALL")
         .arg("--security-opt")
@@ -340,12 +702,17 @@ pub async fn run_python(
             "/tmp:rw,noexec,nosuid,size={}m",
             limits.tmpfs_mb
         ))
+        // The output reaches us through the attached client either way; the
+        // default driver would also write all of it to the daemon's disk
+        // until the container is removed.
+        .arg("--log-driver")
+        .arg("none")
         .arg("--env")
         .arg("HOME=/tmp")
         .arg("--env")
         .arg("MPLCONFIGDIR=/tmp/matplotlib")
         .arg("--volume")
-        .arg(format!("{}:{WORKSPACE}", work_dir.display()))
+        .arg(format!("{}:{WORKSPACE}", workspace.dir.display()))
         .arg("--workdir")
         .arg(WORKSPACE)
         .arg(&limits.image)
@@ -353,49 +720,45 @@ pub async fn run_python(
         .arg(format!("{WORKSPACE}/{ENTRYPOINT}"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
 
     let started = std::time::Instant::now();
-    let child = command
+    let mut child = command
         .spawn()
         .map_err(|error| format!("docker を起動できません: {error}"))?;
+    let streams = (child.stdout.take(), child.stderr.take());
+    let mut running = RunningContainer {
+        name: container,
+        child: Some(child),
+        slot: Some(slot),
+    };
+    let (Some(stdout), Some(stderr)) = streams else {
+        return Err("docker の出力を受け取れません".to_string());
+    };
+    let stdout = tokio::spawn(read_tail(stdout, STREAM_TAIL_BYTES));
+    let stderr = tokio::spawn(read_tail(stderr, STREAM_TAIL_BYTES));
 
-    let (output, timed_out) = match tokio::time::timeout(limits.timeout, child.wait_with_output())
-        .await
-    {
-        Ok(Ok(output)) => (Some(output), false),
+    let (exit_code, timed_out) = match tokio::time::timeout(limits.timeout, running.wait()).await {
+        Ok(Ok(status)) => (status.code(), false),
         Ok(Err(error)) => return Err(format!("実行に失敗しました: {error}")),
         Err(_) => {
-            // `--rm` removes the container once the kill lands; the waiting
-            // task above is already gone with its pipes.
-            let _ = Command::new("docker")
-                .arg("kill")
-                .arg(&container)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await;
+            running.stop().await;
             (None, true)
         }
     };
+    let stdout = join_tail(stdout).await;
+    let stderr = join_tail(stderr).await;
+    drop(running);
 
-    let (exit_code, stdout, stderr) = match output.as_ref() {
-        Some(output) => (
-            output.status.code(),
-            clamp_stream(&output.stdout),
-            clamp_stream(&output.stderr),
-        ),
-        None => (None, String::new(), String::new()),
-    };
-
-    let (outputs, dropped_outputs) = collect_outputs(&work_dir, &input_names, limits);
+    let (outputs, dropped_outputs) =
+        collect_outputs(&workspace.dir, &workspace.input_names, limits);
     drop(workspace);
 
     Ok(SandboxRun {
         exit_code,
-        stdout,
-        stderr,
+        stdout: clamp_stream(&stdout.bytes, stdout.dropped),
+        stderr: clamp_stream(&stderr.bytes, stderr.dropped),
         timed_out,
         outputs,
         dropped_outputs,
@@ -506,21 +869,43 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir(path)
 }
 
-#[cfg(unix)]
-fn set_world_writable(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777))
-        .map_err(|e| format!("出力ディレクトリの権限を設定できません: {e}"))
-}
-
-#[cfg(not(unix))]
-fn set_world_writable(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether this process can mount the workspace (it is root).
+    fn can_mount() -> bool {
+        // SAFETY: no arguments.
+        let euid = unsafe { libc::geteuid() };
+        euid == 0
+    }
+
+    /// Why the tests that start a real container cannot here, if they cannot.
+    ///
+    /// They skip rather than fail where docker, the image or root is missing:
+    /// a laptop without the sandbox built is not a broken build. The reason
+    /// is printed on the way past, so a green run that skipped is not
+    /// mistaken for a green run that ran.
+    async fn skipped(limits: &SandboxLimits) -> bool {
+        let reason = match preflight(limits).await {
+            Err(reason) => Some(reason),
+            Ok(()) if !can_mount() => Some("the workspace is mounted, which takes root".to_string()),
+            Ok(()) => None,
+        };
+        if let Some(reason) = &reason {
+            eprintln!("skipped: {reason}");
+        }
+        reason.is_some()
+    }
+
+    /// A slot from a gate of the test's own, so that tests running side by
+    /// side do not queue behind each other.
+    async fn slot() -> SandboxSlot {
+        SandboxGate::new(1, 1)
+            .acquire(0, Duration::from_secs(1))
+            .await
+            .expect("an empty gate has room")
+    }
 
     #[test]
     fn cpus_must_look_like_a_number() {
@@ -554,18 +939,14 @@ mod tests {
         );
     }
 
-    /// The real thing, when this machine has docker and the image.
+    /// The real thing, when this machine has docker, the image and root.
     ///
-    /// Skipped rather than failed where they are missing: a laptop without
-    /// the sandbox built is not a broken build. It says so on the way past,
-    /// so a green run that skipped is not mistaken for a green run that ran.
     /// The collection side runs as root on the host: a link the run leaves
     /// behind must come back as nothing, not as the host file it points at.
     #[tokio::test]
     async fn a_real_run_cannot_export_a_host_file_through_a_symlink() {
         let limits = SandboxLimits::from_env();
-        if let Err(reason) = preflight(&limits).await {
-            eprintln!("skipped: {reason}");
+        if skipped(&limits).await {
             return;
         }
         let code = r#"
@@ -574,7 +955,7 @@ os.symlink('/etc/hostname', 'hostname.txt')
 os.symlink('/etc/rag-system/backend.env', 'backend.txt')
 open('ok.txt', 'w').write('fine')
 "#;
-        let run = run_python(code, &[], &limits).await.expect("run");
+        let run = run_python(code, &[], &limits, slot().await).await.expect("run");
         assert!(run.succeeded(), "stderr: {}", run.stderr);
         let names: Vec<_> = run.outputs.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, vec!["ok.txt"], "links must not be collected");
@@ -583,8 +964,7 @@ open('ok.txt', 'w').write('fine')
     #[tokio::test]
     async fn a_real_run_computes_and_draws() {
         let limits = SandboxLimits::from_env();
-        if let Err(reason) = preflight(&limits).await {
-            eprintln!("skipped: {reason}");
+        if skipped(&limits).await {
             return;
         }
         // Bare names throughout: that is the whole point of one workspace.
@@ -607,7 +987,7 @@ except OSError as error:
             name: "data.json".to_string(),
             bytes: b"[1, 2, 3, 4]".to_vec(),
         }];
-        let run = run_python(code, &inputs, &limits).await.expect("run");
+        let run = run_python(code, &inputs, &limits, slot().await).await.expect("run");
 
         assert!(run.succeeded(), "stderr: {}", run.stderr);
         assert!(run.stdout.contains("total 10"), "stdout: {}", run.stdout);
@@ -641,8 +1021,7 @@ except OSError as error:
     #[tokio::test]
     async fn a_real_run_has_no_network() {
         let limits = SandboxLimits::from_env();
-        if let Err(reason) = preflight(&limits).await {
-            eprintln!("skipped: {reason}");
+        if skipped(&limits).await {
             return;
         }
         let code = r#"
@@ -653,7 +1032,7 @@ try:
 except OSError as error:
     print('blocked', type(error).__name__)
 "#;
-        let run = run_python(code, &[], &limits).await.expect("run");
+        let run = run_python(code, &[], &limits, slot().await).await.expect("run");
         assert!(!run.stdout.contains("REACHED"), "stdout: {}", run.stdout);
         assert!(run.stdout.contains("blocked"), "stdout: {}", run.stdout);
     }
@@ -662,16 +1041,116 @@ except OSError as error:
     #[tokio::test]
     async fn a_real_run_is_cut_off_at_the_timeout() {
         let mut limits = SandboxLimits::from_env();
-        if let Err(reason) = preflight(&limits).await {
-            eprintln!("skipped: {reason}");
+        if skipped(&limits).await {
             return;
         }
         limits.timeout = Duration::from_secs(5);
-        let run = run_python("while True: pass", &[], &limits)
+        let run = run_python("while True: pass", &[], &limits, slot().await)
             .await
             .expect("run");
         assert!(run.timed_out);
         assert!(!run.succeeded());
+    }
+
+    /// Printing without end costs this process the tail of each stream, not
+    /// the whole of it, and the run still ends on its own
+    /// (security-review-2026-10-06.md SR-27).
+    #[tokio::test]
+    async fn a_real_run_that_floods_its_output_comes_back_with_the_end() {
+        let limits = SandboxLimits::from_env();
+        if skipped(&limits).await {
+            return;
+        }
+        // About 50 MB on stdout and 5 MB on stderr.
+        let code = r#"
+import sys
+line = 'x' * 1000 + '\n'
+for _ in range(50_000):
+    sys.stdout.write(line)
+print('END OF STDOUT')
+sys.stderr.write(('e' * 1000 + '\n') * 5_000)
+sys.stderr.write('END OF STDERR\n')
+"#;
+        let run = run_python(code, &[], &limits, slot().await).await.expect("run");
+        assert!(run.succeeded(), "timed out: {}", run.timed_out);
+        for (name, stream) in [("stdout", &run.stdout), ("stderr", &run.stderr)] {
+            assert!(stream.starts_with("[先頭を省略しました]"), "{name}: {}", &stream[..80]);
+            assert!(stream.chars().count() <= MAX_STREAM_CHARS + 32, "{name} is not clamped");
+        }
+        assert!(run.stdout.trim_end().ends_with("END OF STDOUT"));
+        assert!(run.stderr.trim_end().ends_with("END OF STDERR"));
+    }
+
+    /// The workspace takes what it was sized for and no more, from the
+    /// container's side as well (SR-27).
+    #[tokio::test]
+    async fn a_real_run_cannot_write_past_its_workspace() {
+        let mut limits = SandboxLimits::from_env();
+        if skipped(&limits).await {
+            return;
+        }
+        limits.workspace_mb = 2;
+        let code = r#"
+print(open('in.csv').read().strip())
+try:
+    with open('big.bin', 'wb') as handle:
+        handle.write(b'x' * (8 * 1024 * 1024))
+    print('WROTE')
+except OSError as error:
+    print('full:', error.strerror)
+"#;
+        let inputs = vec![SandboxInput {
+            name: "in.csv".to_string(),
+            bytes: vec![b'1'; 3 * 1024 * 1024],
+        }];
+        let run = run_python(code, &inputs, &limits, slot().await).await.expect("run");
+        assert!(run.stdout.contains("full: No space left on device"), "stdout: {}", run.stdout);
+        assert!(!run.stdout.contains("WROTE"), "stdout: {}", run.stdout);
+        // The input did not count against what the run may write.
+        assert!(run.stdout.contains("111111"), "stdout: {}", &run.stdout[..80.min(run.stdout.len())]);
+        for output in &run.outputs {
+            assert!(output.bytes.len() as u64 <= 2 * MIB, "{} is {} bytes", output.name, output.bytes.len());
+        }
+    }
+
+    /// Stopping the turn drops the tool's future. The container must go with
+    /// it, and the slot must not come back before it has (SR-27).
+    #[tokio::test]
+    async fn a_run_dropped_midway_takes_its_container_with_it() {
+        let limits = SandboxLimits::from_env();
+        if skipped(&limits).await {
+            return;
+        }
+        let exists = |name: String| async move {
+            Command::new("docker")
+                .args(["container", "inspect", &name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await
+                .is_ok_and(|status| status.success())
+        };
+        let gate = SandboxGate::new(1, 1);
+        let slot = gate.acquire(7, Duration::from_secs(1)).await.expect("slot");
+        let name = format!("rag-code-{}", slot.run_id);
+        let run = tokio::spawn(async move { run_python("while True: pass", &[], &limits, slot).await });
+
+        let mut started = false;
+        for _ in 0..60 {
+            if exists(name.clone()).await {
+                started = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert!(started, "the container never started");
+        assert!(gate.acquire(7, Duration::from_millis(100)).await.is_err(), "the slot is in use");
+
+        run.abort();
+        let again = gate.acquire(7, Duration::from_secs(60)).await;
+        assert!(again.is_ok(), "the slot never came back");
+        assert!(!exists(name).await, "the container outlived its run");
     }
 
     #[test]
@@ -688,12 +1167,65 @@ except OSError as error:
     #[test]
     fn streams_are_cut_from_the_front_so_the_traceback_survives() {
         let long = "x".repeat(MAX_STREAM_CHARS + 100);
-        let clamped = clamp_stream(long.as_bytes());
+        let clamped = clamp_stream(long.as_bytes(), false);
         assert!(clamped.starts_with("[先頭を省略しました]"));
         assert!(clamped.chars().count() <= MAX_STREAM_CHARS + 32);
 
-        let short = clamp_stream(b"Traceback (most recent call last)");
+        let short = clamp_stream(b"Traceback (most recent call last)", false);
         assert_eq!(short, "Traceback (most recent call last)");
+
+        // The reader's cut fell inside a character: no U+FFFD at the start,
+        // and the cut is said even when what is left is short.
+        let mut cut = "あい".as_bytes()[1..].to_vec();
+        cut.extend_from_slice(b"\nTraceback");
+        let clamped = clamp_stream(&cut, true);
+        assert_eq!(clamped, "[先頭を省略しました]\nい\nTraceback");
+    }
+
+    /// The reader goes through everything and keeps the end, in a buffer
+    /// that never grows past its first allocation (SR-27).
+    #[tokio::test]
+    async fn a_flooded_stream_is_read_through_and_only_its_end_kept() {
+        let flood = tokio::io::repeat(b'x').take(16 * MIB);
+        let end = std::io::Cursor::new(b"Traceback: the end".to_vec());
+        let tail = read_tail(flood.chain(end), STREAM_TAIL_BYTES).await;
+        assert!(tail.dropped);
+        assert_eq!(tail.bytes.len(), STREAM_TAIL_BYTES);
+        assert!(tail.bytes.ends_with(b"Traceback: the end"));
+        assert!(tail.bytes.capacity() <= STREAM_TAIL_BYTES * 2 + READ_CHUNK);
+
+        let short = read_tail(std::io::Cursor::new(b"ok\n".to_vec()), STREAM_TAIL_BYTES).await;
+        assert!(!short.dropped);
+        assert_eq!(short.bytes, b"ok\n");
+    }
+
+    /// A user past the cap waits for their own run, others go ahead up to
+    /// the server's cap, and a run that waits too long is refused (SR-27).
+    #[tokio::test]
+    async fn runs_past_the_caps_wait_for_a_slot_or_are_refused() {
+        let gate = SandboxGate::new(2, 1);
+        let short = Duration::from_millis(50);
+        let first = gate.acquire(1000, short).await.expect("room for the first");
+
+        let refused = gate.acquire(1000, short).await.err().expect("one per user");
+        assert!(refused.contains("1 人あたり同時に 1 件"), "{refused}");
+
+        let other = gate.acquire(1001, short).await.expect("another user has room");
+        let refused = gate.acquire(1002, short).await.err().expect("two on the server");
+        assert!(refused.contains("サーバー全体で同時に 2 件"), "{refused}");
+
+        // A waiting run takes the slot that frees up.
+        let waiting = gate.acquire(1000, Duration::from_secs(5));
+        tokio::pin!(waiting);
+        assert!(tokio::time::timeout(short, &mut waiting).await.is_err(), "it should wait");
+        drop(first);
+        let second = waiting.await.expect("the freed slot");
+        assert_ne!(second.run_id, other.run_id);
+
+        drop((second, other));
+        let _ = gate.acquire(1003, short).await.expect("room again");
+        // Users with nothing running leave nothing behind.
+        assert_eq!(gate.users.lock().unwrap().len(), 1);
     }
 
     #[cfg(unix)]
@@ -725,28 +1257,55 @@ except OSError as error:
     }
 
     /// Another local user can neither list the run directory nor reach the
-    /// inputs in it; the container gets the workspace through its own bind.
+    /// inputs in it; the container gets the workspace through its own bind
+    /// (SR-70). The workspace is a sized tmpfs of the container's, and
+    /// without one there is no run (SR-27).
     #[cfg(unix)]
     #[test]
-    fn the_run_directory_is_closed_to_other_users() {
-        use std::os::unix::fs::PermissionsExt;
+    fn the_run_directory_is_closed_and_its_workspace_sized() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
         let base = std::env::temp_dir().join(format!("sandbox-parent-{}", Uuid::new_v4()));
         std::fs::create_dir(&base).unwrap();
+        let root = base.join("rag-code-t");
 
         let inputs = vec![SandboxInput {
             name: "売上.csv".to_string(),
-            bytes: b"1,2,3".to_vec(),
+            bytes: vec![b'1'; 3 * MIB as usize],
         }];
-        let workspace = prepare_workspace(&base, "t", "print(1)", &inputs).expect("workspace");
-        let root = base.join("rag-code-t");
+        let prepared = prepare_workspace(&base, "t", "print(1)", &inputs, 2 * MIB);
+        if !can_mount() {
+            assert!(prepared.is_err(), "a workspace without its size cap");
+            assert!(!root.exists());
+            std::fs::remove_dir_all(&base).unwrap();
+            return;
+        }
+        let workspace = prepared.expect("workspace");
         assert_eq!(workspace.dir, root.join("workspace"));
         assert_eq!(mode(&root), 0o700, "the run directory must be root's alone");
-        assert_eq!(std::fs::read(workspace.dir.join("売上.csv")).unwrap(), b"1,2,3");
         assert_eq!(workspace.input_names, vec!["売上.csv".to_string()]);
+        assert_eq!(std::fs::read(workspace.dir.join("売上.csv")).unwrap().len(), 3 * MIB as usize);
+
+        let meta = std::fs::metadata(&workspace.dir).unwrap();
+        assert_ne!(meta.dev(), std::fs::metadata(&root).unwrap().dev(), "not a mount of its own");
+        assert_eq!((meta.uid(), meta.gid()), (SANDBOX_UID, SANDBOX_UID));
+        assert_eq!(mode(&workspace.dir), 0o700);
+
+        // The allowance is on top of the inputs, and that is all there is:
+        // the size holds for root too.
+        std::fs::write(workspace.dir.join("a.bin"), vec![0u8; MIB as usize]).expect("within");
+        let full = std::fs::write(workspace.dir.join("b.bin"), vec![0u8; 2 * MIB as usize])
+            .expect_err("past the allowance");
+        assert_eq!(full.raw_os_error(), Some(libc::ENOSPC));
+        let _ = std::fs::remove_file(workspace.dir.join("b.bin"));
+        let mut made = 0;
+        while std::fs::write(workspace.dir.join(format!("f{made}")), b"").is_ok() {
+            made += 1;
+            assert!(made <= WORKSPACE_FILES, "no cap on the number of files");
+        }
 
         // A name that is already there is not taken over.
-        assert!(prepare_workspace(&base, "t", "print(1)", &[]).is_err());
+        assert!(prepare_workspace(&base, "t", "print(1)", &[], MIB).is_err());
 
         drop(workspace);
         assert!(!root.exists(), "the run directory goes with the run");

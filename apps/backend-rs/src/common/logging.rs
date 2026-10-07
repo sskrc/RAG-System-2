@@ -98,9 +98,10 @@ mod tests {
     ///   inside the sample Rust source a search-hint test matches against.
     /// - `src/ai_chat/edit_match.rs`: likewise sample Rust source, the file
     ///   the SEARCH/REPLACE matching tests run their strategies over.
-    /// - `src/common/code_sandbox.rs`: the four tests that drive a real
-    ///   container say so when they skip, so a green run on a machine with
-    ///   no docker is not mistaken for a green run that exercised it.
+    /// - `src/common/code_sandbox.rs`: the tests that drive a real container
+    ///   say so when they skip (through one helper), so a green run on a
+    ///   machine with no docker is not mistaken for a green run that
+    ///   exercised it.
     /// - `src/ai_chat/util.rs`: likewise the test that runs the real yt-dlp
     ///   through the egress proxy, when yt-dlp is not installed.
     #[test]
@@ -112,7 +113,7 @@ mod tests {
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/ai_chat/util.rs", 1),
             ("src/api/files.rs", 1),
-            ("src/common/code_sandbox.rs", 4),
+            ("src/common/code_sandbox.rs", 1),
             ("src/common/pe_icon.rs", 2),
         ];
 

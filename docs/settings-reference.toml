@@ -219,6 +219,9 @@
 ## run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
 #FS_CODE_SANDBOX_TMPFS_MB = "64"
 
+## run_code が作業ディレクトリ (/workspace) に書ける量 (MB)。作業ディレクトリは実行ごとの tmpfs で、渡した入力の分はこれとは別に足す
+#FS_CODE_SANDBOX_WORKSPACE_MB = "128"
+
 ## run_code が /workspace/out に残した成果物を受け取る件数の上限
 #FS_CODE_SANDBOX_MAX_OUTPUT_FILES = "8"
 
@@ -227,6 +230,12 @@
 
 ## run_code に渡す input_files の合計バイト上限
 #FS_CODE_SANDBOX_MAX_INPUT_BYTES = "33554432"
+
+## run_code のコンテナをサーバー全体で同時に走らせる数の上限。超えた分は 1 回分の制限時間 + 30 秒まで待ち、空かなければ断る
+#FS_CODE_SANDBOX_MAX_CONCURRENT = "2"
+
+## run_code のコンテナを 1 人が同時に走らせる数の上限 (会話・サブエージェントをまたいで数える)
+#FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER = "1"
 
 ## run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
 #FS_CODE_SANDBOX_SAVE_ENABLED = "false"

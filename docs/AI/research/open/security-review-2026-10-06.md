@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 4 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 3 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
+| medium | 3 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask) |
 | low | 0 | — |
 
 ## まず読むもの
@@ -109,17 +109,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
 
 元の候補: VFS-3, INFRA-2, OUT-2
-
-### SR-27 run_code の標準出力・標準エラーを全部バックエンドのメモリに溜め、作業ディレクトリの bind mount に大きさの上限が無く、同時実行数の上限も無い
-
-- 攻撃者: 一般ユーザー・プロンプトインジェクション。前提: FS_CODE_SANDBOX_ENABLED=true
-- 場所: `apps/backend-rs/src/common/code_sandbox.rs:245`、`apps/backend-rs/src/common/code_sandbox.rs:315`、`apps/backend-rs/src/common/code_sandbox.rs:328`、`apps/backend-rs/src/common/code_sandbox.rs:350`、`apps/backend-rs/src/ai_chat/tools.rs:225`
-
-run_python は child.wait_with_output() で stdout/stderr を終了かタイムアウト (既定 30 秒、上限 600 秒) まで全部バックエンドのメモリに溜め、clamp_stream で 8,000 文字に切るのは読み終えた後。コンテナの --memory はコンテナ側にしか効かないので、出力を書き続けるコードはバックエンドのプロセスに GB 単位のメモリを持たせられる。作業ディレクトリはホストの /tmp (バックエンドの unit に PrivateTmp は無い) の bind mount で、--tmpfs の 64MB 上限や --read-only の外なので、ディスクの空きまで書ける (collect_outputs の上限は読み戻すときだけ)。run_code 自体は確認待ちにならず (保存だけが確認待ち)、同時実行を絞るセマフォも run_code.rs・code_sandbox.rs に無いので、複数の会話・session_id 無しの要求・サブエージェントの並列 (最大 4) で掛け算になる。
-
-検証: run_python の docker 引数・出力の読み方・作業ディレクトリの場所、rag-backend.service に PrivateTmp が無いこと、run_code が実行の前に確認待ちを作らないこと、セマフォが無いこと (grep) を確かめた。既定は無効 (code_sandbox_enabled の既定 false) で、有効な構成での認証済みユーザーの DoS なので medium のまま。
-
-元の候補: SANDBOX-2
 
 ### SR-43 バックエンド (コンテナの root) が実行する realesrgan-ncnn-vulkan をデータディレクトリの中 (tools/) に置いているため、RAG_DATA_DIR の親が他人に書けると (dev で実測 0777)、ホストの一般ユーザーが tools/ を差し替えてコンテナの root でコードを動かせる
 

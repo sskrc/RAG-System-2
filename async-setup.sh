@@ -238,9 +238,12 @@ FS_CODE_SANDBOX_MEMORY_MB|cb|1024|run_code のコンテナに与えるメモリ�
 FS_CODE_SANDBOX_CPUS|cb|1.0|run_code のコンテナに与える CPU 数 (docker --cpus)
 FS_CODE_SANDBOX_PIDS|cb|128|run_code のコンテナ内プロセス数の上限 (fork 爆弾よけ)
 FS_CODE_SANDBOX_TMPFS_MB|cb|64|run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
+FS_CODE_SANDBOX_WORKSPACE_MB|cb|128|run_code が作業ディレクトリ (/workspace) に書ける量 (MB)。作業ディレクトリは実行ごとの tmpfs で、渡した入力の分はこれとは別に足す
 FS_CODE_SANDBOX_MAX_OUTPUT_FILES|cb|8|run_code が /workspace/out に残した成果物を受け取る件数の上限
 FS_CODE_SANDBOX_MAX_OUTPUT_BYTES|cb|8388608|run_code の成果物の合計バイト上限
 FS_CODE_SANDBOX_MAX_INPUT_BYTES|cb|33554432|run_code に渡す input_files の合計バイト上限
+FS_CODE_SANDBOX_MAX_CONCURRENT|cb|2|run_code のコンテナをサーバー全体で同時に走らせる数の上限。超えた分は 1 回分の制限時間 + 30 秒まで待ち、空かなければ断る
+FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER|cb|1|run_code のコンテナを 1 人が同時に走らせる数の上限 (会話・サブエージェントをまたいで数える)
 FS_CODE_SANDBOX_SAVE_ENABLED|cb|false|run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
 FS_EXTERNAL_SERVICES|cb||ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか

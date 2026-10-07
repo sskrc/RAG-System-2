@@ -9,8 +9,8 @@
 
 use super::*;
 use crate::common::code_sandbox::{
-    preflight, run_python, safe_file_name, save_to_storage_enabled, SandboxInput, SandboxLimits,
-    SandboxRun,
+    preflight, queue_wait, run_python, safe_file_name, sandbox_gate, save_to_storage_enabled,
+    SandboxInput, SandboxLimits, SandboxRun,
 };
 
 /// Reading a file for the sandbox is a read like any other: it goes through
@@ -386,6 +386,9 @@ pub(super) async fn run_code_impl(
 
     let limits = SandboxLimits::from_env();
     preflight(&limits).await?;
+    // The wait for a slot comes before the inputs are read, so that runs in
+    // the queue hold no copies of files (security-review-2026-10-06.md SR-27).
+    let slot = sandbox_gate().acquire(uid, queue_wait(&limits)).await?;
 
     let targets = ["input_files", "inputs", "files"]
         .iter()
@@ -401,7 +404,7 @@ pub(super) async fn run_code_impl(
         "このインスタンスでは成果物をストレージに保存できません (管理者設定)。結果は会話の中にだけ残ります",
     );
 
-    let run = run_python(&code, &inputs, &limits).await?;
+    let run = run_python(&code, &inputs, &limits, slot).await?;
     let stored = store_outputs(state, turn, &run).await;
     let figures = stored
         .iter()
