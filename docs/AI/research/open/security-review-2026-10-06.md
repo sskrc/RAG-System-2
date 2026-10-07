@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 5 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 4 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
-| low | 1 | run_code の作業ディレクトリ、使われていない ggml のパッチの関数が残る |
+| low | 0 | — |
 
 ## まず読むもの
 
@@ -148,19 +148,6 @@ severity の見直し: high→medium (全体の基準をそろえた): 前提は
 元の候補: INFRA-10
 
 ## low
-
-### SR-70 run_code の作業ディレクトリが共有の /tmp に 0755 の親と 0777 の作業ディレクトリで作られ、ローカルの利用者が入力 (他人のファイルの写し) を読み、実行前のコードや成果物を差し替えられる
-
-- 攻撃者: サーバーのローカル利用者。前提: サーバー (LXD コンテナ) にアプリ利用者以外のローカルユーザーがログインできる構成。FS_CODE_SANDBOX_ENABLED=true
-- 場所: `apps/backend-rs/src/common/code_sandbox.rs:246`、`apps/backend-rs/src/common/code_sandbox.rs:250`、`apps/backend-rs/src/common/code_sandbox.rs:254`、`apps/backend-rs/src/common/code_sandbox.rs:271`、`apps/backend-rs/src/common/code_sandbox.rs:464`、`async-setup.sh:3772`、`async-setup.sh:225`
-
-run_python は作業ディレクトリを std::env::temp_dir() (rag-backend は PrivateTmp も TMPDIR も無いのでコンテナの /tmp) に rag-code-<uuid> として create_dir_all の既定の 0755 で作り、workspace を sticky 無しの 0777 にして、コードと input_files (呼び出した利用者にしか見えないファイルの写し) を 0644 で書く。コメントは private per-run directory と言うが、親は他人に読める。同じ /tmp を見るコンテナ内の非特権のプロセスは、実行中に入力を読み、docker run の前に __main__.py や成果物を差し替えられる (成果物の読み取りは O_NOFOLLOW なので symlink で root に読ませることはできない)。
-
-severity の見直し: medium→low: run_code は既定で無効、コンテナにログインの入口は無く、rag-ai の 6 ユニットは PrivateTmp=yes で /tmp を共有しないので、届くのは ollama など PrivateTmp の無い他のサービス利用者を乗っ取った場合に限られるため
-
-検証: code_sandbox.rs の作成の順と権限、成果物の読み取り (read_regular_file_capped の O_NOFOLLOW)、rag-ai ユニットの PrivateTmp=yes、rag-backend に PrivateTmp が無いこと、FS_CODE_SANDBOX_ENABLED の既定 false を確かめた。
-
-元の候補: SANDBOX-1
 
 ## 反証したもの
 

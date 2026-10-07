@@ -236,24 +236,41 @@ pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
     }
 }
 
-/// Run `code` with `inputs` available read-only, and collect what it left.
-pub async fn run_python(
+/// One run's directory and the workspace in it, removed when dropped.
+struct Workspace {
+    _guard: crate::common::scratch::ScratchPath,
+    /// What the container mounts as [`WORKSPACE`].
+    dir: PathBuf,
+    /// The names the inputs were given there.
+    input_names: Vec<String>,
+}
+
+/// `<base>/rag-code-<run_id>`, root's alone, with the workspace in it holding
+/// the code and the inputs.
+///
+/// The run directory is 0700: `base` is `/tmp`, which every local user
+/// shares, and the inputs are copies of files only the caller may read.
+/// Docker binds the workspace itself, so the container never goes through
+/// the run directory and does not need it open
+/// (security-review-2026-10-06.md SR-70).
+fn prepare_workspace(
+    base: &Path,
+    run_id: &str,
     code: &str,
     inputs: &[SandboxInput],
-    limits: &SandboxLimits,
-) -> Result<SandboxRun, String> {
-    let run_id = Uuid::new_v4().simple().to_string();
-    let root = std::env::temp_dir().join(format!("rag-code-{run_id}"));
-    let work_dir = root.join("workspace");
-    let guard = crate::common::scratch::ScratchPath::new(root.clone());
-
-    std::fs::create_dir_all(&work_dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+) -> Result<Workspace, String> {
+    let root = base.join(format!("rag-code-{run_id}"));
+    let dir = root.join("workspace");
+    // Not `create_dir_all`: the name is fresh, and one already there is not ours.
+    create_private_dir(&root).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
+    let guard = crate::common::scratch::ScratchPath::new(root);
+    std::fs::create_dir(&dir).map_err(|e| format!("作業ディレクトリを作れません: {e}"))?;
     // The container runs as 65534 and the backend as root, so the workspace
-    // has to be writable by everyone for the run to leave anything. It lives
-    // under a private per-run directory that is removed below.
-    set_world_writable(&work_dir)?;
+    // has to be writable by everyone for the run to leave anything. Only the
+    // container and root can reach it through the closed run directory.
+    set_world_writable(&dir)?;
 
-    std::fs::write(work_dir.join(ENTRYPOINT), code)
+    std::fs::write(dir.join(ENTRYPOINT), code)
         .map_err(|e| format!("コードを書き出せません: {e}"))?;
     // Inputs sit in the same directory the code runs in, and the outputs
     // land there too. Splitting them (`/workspace/in` read-only, `out`
@@ -269,10 +286,28 @@ pub async fn run_python(
         if name == ENTRYPOINT {
             continue;
         }
-        std::fs::write(work_dir.join(&name), &input.bytes)
+        std::fs::write(dir.join(&name), &input.bytes)
             .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
         input_names.push(name);
     }
+
+    Ok(Workspace {
+        _guard: guard,
+        dir,
+        input_names,
+    })
+}
+
+/// Run `code` with `inputs` available read-only, and collect what it left.
+pub async fn run_python(
+    code: &str,
+    inputs: &[SandboxInput],
+    limits: &SandboxLimits,
+) -> Result<SandboxRun, String> {
+    let run_id = Uuid::new_v4().simple().to_string();
+    let workspace = prepare_workspace(&std::env::temp_dir(), &run_id, code, inputs)?;
+    let work_dir = workspace.dir.clone();
+    let input_names = workspace.input_names.clone();
 
     let container = format!("rag-code-{run_id}");
     let mut command = Command::new("docker");
@@ -355,7 +390,7 @@ pub async fn run_python(
     };
 
     let (outputs, dropped_outputs) = collect_outputs(&work_dir, &input_names, limits);
-    drop(guard);
+    drop(workspace);
 
     Ok(SandboxRun {
         exit_code,
@@ -456,6 +491,19 @@ fn read_regular_file_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
 fn read_regular_file_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
     (bytes.len() as u64 <= cap).then_some(bytes)
+}
+
+/// A new directory only its owner can enter, closed from the moment it
+/// exists (the umask can only take bits away from 0700).
+#[cfg(unix)]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(path)
 }
 
 #[cfg(unix)]
@@ -674,6 +722,35 @@ except OSError as error:
         // regular files and are not even candidates.
         assert_eq!(dropped, 1);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Another local user can neither list the run directory nor reach the
+    /// inputs in it; the container gets the workspace through its own bind.
+    #[cfg(unix)]
+    #[test]
+    fn the_run_directory_is_closed_to_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let base = std::env::temp_dir().join(format!("sandbox-parent-{}", Uuid::new_v4()));
+        std::fs::create_dir(&base).unwrap();
+
+        let inputs = vec![SandboxInput {
+            name: "売上.csv".to_string(),
+            bytes: b"1,2,3".to_vec(),
+        }];
+        let workspace = prepare_workspace(&base, "t", "print(1)", &inputs).expect("workspace");
+        let root = base.join("rag-code-t");
+        assert_eq!(workspace.dir, root.join("workspace"));
+        assert_eq!(mode(&root), 0o700, "the run directory must be root's alone");
+        assert_eq!(std::fs::read(workspace.dir.join("売上.csv")).unwrap(), b"1,2,3");
+        assert_eq!(workspace.input_names, vec!["売上.csv".to_string()]);
+
+        // A name that is already there is not taken over.
+        assert!(prepare_workspace(&base, "t", "print(1)", &[]).is_err());
+
+        drop(workspace);
+        assert!(!root.exists(), "the run directory goes with the run");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
