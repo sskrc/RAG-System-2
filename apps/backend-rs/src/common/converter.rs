@@ -1,0 +1,1175 @@
+//! The one way this crate starts an external converter on a file it did not
+//! write: ffmpeg, ffprobe, ImageMagick, exiftool, heif-thumbnailer,
+//! JxrDecApp, rsvg-convert, realesrgan-ncnn-vulkan and yt-dlp
+//! (security-review-2026-10-06.md SR-44).
+//!
+//! The backend runs as root, and an upload is enough to start these on the
+//! uploaded bytes. A converter that fell to a crafted file had everything
+//! root has: every user's files, metadata.db, the keys in backend.env. So
+//! each one starts here, and runs
+//!
+//! - as the converter user ([`CONVERTER_USER`], made by the setup), with that
+//!   user's groups (video / render for the GPU) and `no_new_privs`;
+//! - with an emptied environment: a fixed `PATH`, the locale, the GPU
+//!   runtimes' variables, and `HOME` / `TMPDIR` in its workspace;
+//! - with none of this process's descriptors but the ones handed to it;
+//! - in a [`Workspace`] of its own: a directory outside the data directory,
+//!   the converter user's and 0700, removed when done.
+//!
+//! The data directory is root's and 0700 (SR-16), so a converter cannot open
+//! a user's file by its path. It gets the file as a descriptor this process
+//! opened ([`Converter::input`], [`Converter::stdin_file`]), or as a copy in
+//! its workspace for the tools that only take a path ([`Converter::copy_in`]).
+//! Opening that descriptor again through `/proc` does not work either: the
+//! open is checked against the file's own mode. What a converter makes comes
+//! back on its stdout, through a descriptor this process opened
+//! ([`Converter::output`]), or as a file in its workspace, read without
+//! following links and only if the converter user owns it
+//! ([`Workspace::open`]).
+//!
+//! Not root (the index worker as rag-index, the Whisper service as rag-ai,
+//! tests, a run by hand): there is nobody to become, so the converter runs
+//! as this process does, with the rest the same. Root without the converter
+//! user (a host the setup has not made it on yet): nothing starts. Falling
+//! back to root would undo all of this without a word.
+
+use crate::common::process::RunError;
+use crate::workers::media_jobs::MediaJobClass;
+use std::ffi::{CString, OsStr};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+/// The user converters run as when this process is root. A system user
+/// without a login or a home; the setup puts it in video / render where
+/// those groups exist.
+pub const CONVERTER_USER: &str = "rag-convert";
+
+/// Where the converters' workspaces go when this process is root: root's
+/// and 0711, so a converter can reach its own directory by name but cannot
+/// list the others, nor rename or replace its own. Outside the data
+/// directory, and on disk rather than the RAM-backed /tmp: an upscale's
+/// output or a keyframe pass can be large.
+const WORKSPACE_BASE: &str = "/var/lib/rag-convert";
+
+/// The user the tests become when they run as root (in rag-system-dev): the
+/// converter user does not exist there before the setup makes it.
+#[cfg(test)]
+const TEST_USER: &str = "nobody";
+
+/// The `PATH` a converter gets. Not this process's: the converters are
+/// system packages, and realesrgan is started by its full path.
+const CONVERTER_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The most a file copied into a workspace ([`Converter::copy_in`]) may
+/// hold: a picture for a tool that takes only a path.
+pub const COPY_IN_MAX_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// The rights a converter runs with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Identity {
+    /// This process is root: the converter becomes this user.
+    Become { uid: u32, gid: u32, groups: Vec<u32> },
+    /// This process is not root: the converter runs as it does.
+    Keep,
+}
+
+impl Identity {
+    /// The uid a converter's files are owned by.
+    fn owner(&self) -> u32 {
+        match self {
+            Identity::Become { uid, .. } => *uid,
+            // SAFETY: no arguments.
+            Identity::Keep => unsafe { libc::geteuid() },
+        }
+    }
+}
+
+/// Who a converter becomes in a process running as `euid`: `user`, with its
+/// groups, when that is root; nobody new otherwise. Root without `user`
+/// (or with a `user` that is itself root) is an error, never root again.
+pub(crate) fn resolve(euid: u32, user: &str) -> io::Result<Identity> {
+    if euid != 0 {
+        return Ok(Identity::Keep);
+    }
+    let account = users::get_user_by_name(user).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("the converter user {user} does not exist (the setup makes it); converters are not run as root"),
+        )
+    })?;
+    let (uid, gid) = (account.uid(), account.primary_group_id());
+    if uid == 0 || gid == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("the converter user {user} is root's uid or group"),
+        ));
+    }
+    let mut groups: Vec<u32> = users::get_user_groups(user, gid)
+        .unwrap_or_default()
+        .iter()
+        .map(|group| group.gid())
+        .filter(|group| *group != 0)
+        .collect();
+    groups.push(gid);
+    groups.sort_unstable();
+    groups.dedup();
+    Ok(Identity::Become { uid, gid, groups })
+}
+
+/// [`resolve`] for this process, cached once it succeeds. A failure is
+/// tried again on the next converter: the setup may make the user while
+/// the backend runs.
+pub(crate) fn identity() -> io::Result<Identity> {
+    static RESOLVED: OnceLock<Identity> = OnceLock::new();
+    if let Some(found) = RESOLVED.get() {
+        return Ok(found.clone());
+    }
+    #[cfg(test)]
+    let user = TEST_USER;
+    #[cfg(not(test))]
+    let user = CONVERTER_USER;
+    // SAFETY: no arguments.
+    let euid = unsafe { libc::geteuid() };
+    match resolve(euid, user) {
+        Ok(found) => Ok(RESOLVED.get_or_init(|| found).clone()),
+        Err(error) => {
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::error!(%error, "converters (ffmpeg, ImageMagick, exiftool, ...) cannot start; thumbnails, previews, conversions and media probes fail until the user exists");
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Whether converters can start in this process (as root: the converter
+/// user exists). A caller that records "nothing came of this file" asks
+/// first, so that a host without the user does not mark every file it met.
+pub fn can_start() -> bool {
+    identity().is_ok()
+}
+
+/// Whether a converter keeps the variable `name` of this process: what
+/// [`crate::common::process::child_keeps_variable`] keeps, but the user's
+/// own places (`HOME`, `TMPDIR`, the XDG directories, who it is), which are
+/// root's here. `PATH`, `HOME` and `TMPDIR` are set anew.
+fn converter_keeps_variable(name: &str) -> bool {
+    crate::common::process::child_keeps_variable(name)
+        && !matches!(name, "PATH" | "HOME" | "TMPDIR" | "USER" | "LOGNAME")
+        && !name.starts_with("XDG_")
+}
+
+/// `fd` close-on-exec, and every descriptor above it. Called in the child
+/// before exec, so only system calls: no allocation, no locks.
+fn close_on_exec_from(first: u32) -> io::Result<()> {
+    // SAFETY: close_range takes three integers and touches no memory.
+    let done = unsafe { libc::syscall(libc::SYS_close_range, first, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) };
+    if done == 0 {
+        return Ok(());
+    }
+    // A kernel before 5.11: each descriptor in turn, up to the limit.
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: a valid out-parameter.
+    let top = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0 {
+        limit.rlim_cur.min(1 << 20) as i32
+    } else {
+        65536
+    };
+    for fd in first as i32..top {
+        // SAFETY: F_SETFD on a number that may not be open; EBADF is fine.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    Ok(())
+}
+
+fn check(result: libc::c_int) -> io::Result<()> {
+    if result == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// What the child does between fork and exec, after std has set up its
+/// stdio and working directory: none of this process's descriptors survive
+/// the exec (the ones handed over are reopened for it after this), the
+/// identity is dropped for good, and no exec can gain privileges.
+fn enter(become_: Option<&(u32, u32, Vec<u32>)>) -> io::Result<()> {
+    close_on_exec_from(3)?;
+    if let Some((uid, gid, groups)) = become_ {
+        // SAFETY: plain system calls; `groups` was allocated before the fork.
+        unsafe {
+            check(libc::setgroups(groups.len(), groups.as_ptr()))?;
+            check(libc::setresgid(*gid, *gid, *gid))?;
+            check(libc::setresuid(*uid, *uid, *uid))?;
+            if libc::setuid(0) == 0 {
+                return Err(io::Error::from_raw_os_error(libc::EPERM));
+            }
+        }
+    }
+    // SAFETY: as above.
+    check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) })
+}
+
+/// `program` set up to run as `identity` in `directory`: environment,
+/// working directory and the step into the child (see [`enter`]).
+fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.env_clear();
+    for (name, value) in crate::common::env::environment_matching(converter_keeps_variable) {
+        command.env(name, value);
+    }
+    command
+        .env("PATH", CONVERTER_PATH)
+        .env("HOME", directory)
+        .env("TMPDIR", directory)
+        .current_dir(directory)
+        .stdin(Stdio::null());
+    let become_ = match identity {
+        Identity::Become { uid, gid, groups } => Some((*uid, *gid, groups.clone())),
+        Identity::Keep => None,
+    };
+    // SAFETY: `enter` makes system calls only, and allocates nothing.
+    unsafe {
+        command.pre_exec(move || enter(become_.as_ref()));
+    }
+    command
+}
+
+/// A single path component, for a name in a workspace.
+fn component(name: &str) -> io::Result<CString> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{name:?} is not a name in the workspace")));
+    }
+    CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a NUL in a workspace name"))
+}
+
+/// `path` opened as a directory, not through a link.
+fn open_directory(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+/// The directory the workspaces go in, made root's and 0711 if it is not.
+fn workspace_base(identity: &Identity) -> io::Result<PathBuf> {
+    let base = match identity {
+        Identity::Keep => return Ok(std::env::temp_dir()),
+        // The tests (as root in rag-system-dev) leave the host's own alone.
+        Identity::Become { .. } if cfg!(test) => std::env::temp_dir().join("rag-convert-tests"),
+        Identity::Become { .. } => PathBuf::from(WORKSPACE_BASE),
+    };
+    match std::fs::DirBuilder::new().mode(0o711).create(&base) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let directory = open_directory(&base)?;
+    let meta = directory.metadata()?;
+    if meta.uid() != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} belongs to uid {}, not root", base.display(), meta.uid()),
+        ));
+    }
+    if meta.mode() & 0o7777 != 0o711 {
+        directory.set_permissions(std::fs::Permissions::from_mode(0o711))?;
+    }
+    Ok(base)
+}
+
+/// A converter's own directory: outside the data directory, the converter
+/// user's and 0700, its `HOME`, `TMPDIR` and working directory. Removed when
+/// the last handle goes. Files are read out of it by name, through the
+/// directory opened when it was made.
+#[derive(Debug)]
+pub struct Workspace {
+    path: PathBuf,
+    directory: File,
+    identity: Identity,
+}
+
+impl Workspace {
+    /// A new, empty workspace for this process's converters.
+    pub fn new() -> io::Result<Arc<Workspace>> {
+        Self::create(identity()?)
+    }
+
+    fn create(identity: Identity) -> io::Result<Arc<Workspace>> {
+        let base = workspace_base(&identity)?;
+        let path = base.join(format!("rag-convert-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+        let directory = open_directory(&path)?;
+        if let Identity::Become { uid, gid, .. } = &identity {
+            if let Err(error) = std::os::unix::fs::fchown(&directory, Some(*uid), Some(*gid)) {
+                let _ = std::fs::remove_dir(&path);
+                return Err(error);
+            }
+        }
+        Ok(Arc::new(Workspace { path, directory, identity }))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `name` in the workspace, opened at the moment of reading: a regular
+    /// file that the converter user owns. Not a link (`O_NOFOLLOW`), not a
+    /// FIFO left to hang the open (`O_NONBLOCK`), not a file of someone
+    /// else's linked in.
+    pub fn open(&self, name: &str) -> io::Result<File> {
+        let name = component(name)?;
+        // SAFETY: a valid directory descriptor and NUL-terminated name.
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened, owned by nobody else.
+        let file = unsafe { File::from_raw_fd(fd) };
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a regular file"));
+        }
+        if meta.uid() != self.identity.owner() {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "not the converter's own file"));
+        }
+        Ok(file)
+    }
+
+    /// The bytes of `name` (see [`Workspace::open`]), if they are at most
+    /// `cap`.
+    pub fn read(&self, name: &str, cap: u64) -> io::Result<Vec<u8>> {
+        let file = self.open(name)?;
+        let size = file.metadata()?.len();
+        if size > cap {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{size} bytes, past the {cap} allowed")));
+        }
+        let mut bytes = Vec::with_capacity(size as usize);
+        file.take(cap.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > cap {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("grew past the {cap} bytes allowed")));
+        }
+        Ok(bytes)
+    }
+
+    /// Copy `name` (see [`Workspace::open`]) into `to`, a file this process
+    /// opened, if it is at most `cap` bytes. Returns the bytes copied.
+    pub fn copy_out(&self, name: &str, to: &mut File, cap: u64) -> io::Result<u64> {
+        let file = self.open(name)?;
+        let size = file.metadata()?.len();
+        if size > cap {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{size} bytes, past the {cap} allowed")));
+        }
+        let copied = io::copy(&mut file.take(cap.saturating_add(1)), to)?;
+        if copied > cap {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("grew past the {cap} bytes allowed")));
+        }
+        Ok(copied)
+    }
+
+    /// The names in the workspace now (whatever they are).
+    pub fn names(&self) -> io::Result<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&self.path)? {
+            if let Ok(name) = entry?.file_name().into_string() {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// A new file `name` in the workspace, for this process to write and the
+    /// converter to read: created here (never over something already there,
+    /// never through a link) and given to the converter user.
+    pub fn create_file(&self, name: &str) -> io::Result<File> {
+        let name = component(name)?;
+        // SAFETY: a valid directory descriptor and NUL-terminated name.
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened, owned by nobody else.
+        let file = unsafe { File::from_raw_fd(fd) };
+        if let Identity::Become { uid, gid, .. } = &self.identity {
+            std::os::unix::fs::fchown(&file, Some(*uid), Some(*gid))?;
+        }
+        Ok(file)
+    }
+
+    /// A copy of `path` (opened here) as `name` in the workspace, for a tool
+    /// that only takes a path; at most [`COPY_IN_MAX_BYTES`].
+    pub fn copy_in(&self, path: &Path, name: &str) -> io::Result<()> {
+        copy_into(self, path, name).map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
+    }
+
+    /// Remove what is inside and the directory itself. Files right in it
+    /// (what the converters make) go by name relative to the directory this
+    /// holds open, which a link cannot lead elsewhere. Anything deeper is
+    /// left to `rm` running as the converter: a walk by root of a tree the
+    /// converter built could be sent outside it by a directory swapped for a
+    /// link in the middle, and a deep enough tree overflows the stack of
+    /// std's `remove_dir_all`. As the converter, `rm` can only remove what
+    /// the converter could have.
+    fn remove(&self) {
+        let mut deeper = false;
+        if let Ok(names) = self.names() {
+            for name in names {
+                let Ok(name) = component(&name) else { continue };
+                // SAFETY: a valid directory descriptor and NUL-terminated name.
+                if unsafe { libc::unlinkat(self.directory.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+                    deeper = true;
+                }
+            }
+        }
+        if !deeper && remove_empty(&self.path) {
+            return;
+        }
+        let as_converter = |args: &[&OsStr]| {
+            let mut command = confined_command(OsStr::new(args[0]), &self.identity, Path::new("/"));
+            command
+                .args(&args[1..])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = crate::common::process::run_blocking(command, Duration::from_secs(300));
+        };
+        let path = self.path.as_os_str();
+        let rm: [&OsStr; 5] = [OsStr::new("rm"), OsStr::new("-rf"), OsStr::new("--one-file-system"), OsStr::new("--"), path];
+        as_converter(&rm);
+        if remove_empty(&self.path) {
+            return;
+        }
+        // A directory the converter closed to itself (mode 000): open them
+        // back up, as the converter, and try once more.
+        as_converter(&[OsStr::new("chmod"), OsStr::new("-R"), OsStr::new("u+rwX"), OsStr::new("--"), path]);
+        as_converter(&rm);
+        if !remove_empty(&self.path) {
+            tracing::warn!(path = %self.path.display(), "a converter's workspace could not be removed; the next start sweeps it");
+        }
+    }
+}
+
+/// Remove the empty directory `path`; true when it is gone.
+fn remove_empty(path: &Path) -> bool {
+    match std::fs::remove_dir(path) {
+        Ok(()) => true,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
+/// Remove the workspaces a previous run left (it ended before it could).
+/// Called once at the backend's start, before any converter runs.
+pub fn sweep_workspaces() {
+    let Ok(identity) = identity() else { return };
+    if identity == Identity::Keep {
+        // The temp directory is not ours to sweep; a unit's PrivateTmp goes
+        // with the unit.
+        return;
+    }
+    let Ok(base) = workspace_base(&identity) else { return };
+    let Ok(entries) = std::fs::read_dir(&base) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_workspace = entry.file_name().to_string_lossy().starts_with("rag-convert-");
+        if !is_workspace {
+            continue;
+        }
+        if let Ok(directory) = open_directory(&path) {
+            drop(Workspace { path, directory, identity: identity.clone() });
+        }
+    }
+}
+
+/// An external converter, set up to start as the module documentation says.
+/// Build it like a `Command`; hand it files with [`Converter::input`],
+/// [`Converter::stdin_file`], [`Converter::output`] and
+/// [`Converter::copy_in`]; run it with one of the `run` methods, or take the
+/// `Command` with [`Converter::into_command`] and keep the workspace until it
+/// is done. A step that failed (no converter user, a file that would not
+/// open) is reported when it is run, as a [`RunError::Spawn`]; nothing is
+/// started then.
+pub struct Converter {
+    command: std::process::Command,
+    workspace: Option<Arc<Workspace>>,
+    failed: Option<io::Error>,
+}
+
+impl std::fmt::Debug for Converter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Converter")
+            .field("program", &self.command.get_program())
+            .field("workspace", &self.workspace.as_ref().map(|workspace| workspace.path()))
+            .field("failed", &self.failed)
+            .finish()
+    }
+}
+
+impl Converter {
+    /// `program`, in a new workspace of its own.
+    pub fn new(program: impl AsRef<OsStr>) -> Self {
+        match identity().and_then(Workspace::create) {
+            Ok(workspace) => Self::in_workspace(program, &workspace),
+            Err(error) => Self::failed(program, error),
+        }
+    }
+
+    /// `program`, in `workspace` (shared with the converters before and
+    /// after it, for files that pass from one to the next).
+    pub fn in_workspace(program: impl AsRef<OsStr>, workspace: &Arc<Workspace>) -> Self {
+        Self {
+            command: confined_command(program.as_ref(), &workspace.identity, workspace.path()),
+            workspace: Some(workspace.clone()),
+            failed: None,
+        }
+    }
+
+    /// A converter that will not start, for `error`.
+    fn failed(program: impl AsRef<OsStr>, error: io::Error) -> Self {
+        Self {
+            command: std::process::Command::new(program),
+            workspace: None,
+            failed: Some(error),
+        }
+    }
+
+    fn fail(&mut self, error: io::Error) {
+        if self.failed.is_none() {
+            self.failed = Some(error);
+        }
+    }
+
+    pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
+        self.command.arg(arg);
+        self
+    }
+
+    pub fn args<I, S>(&mut self, args: I) -> &mut Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.command.args(args);
+        self
+    }
+
+    pub fn env(&mut self, name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
+        self.command.env(name, value);
+        self
+    }
+
+    pub fn stdin(&mut self, stdin: Stdio) -> &mut Self {
+        self.command.stdin(stdin);
+        self
+    }
+
+    pub fn stdout(&mut self, stdout: Stdio) -> &mut Self {
+        self.command.stdout(stdout);
+        self
+    }
+
+    pub fn stderr(&mut self, stderr: Stdio) -> &mut Self {
+        self.command.stderr(stderr);
+        self
+    }
+
+    /// The workspace the converter runs in (none if it will not start).
+    pub fn workspace(&self) -> Option<&Arc<Workspace>> {
+        self.workspace.as_ref()
+    }
+
+    /// Hand `file` over: the converter inherits it under the number
+    /// returned, and nothing else of this process's.
+    pub fn pass(&mut self, file: File) -> RawFd {
+        let fd = file.as_raw_fd();
+        // SAFETY: fcntl only; the closure owns the file, so the number stays
+        // this file's until the command is gone.
+        unsafe {
+            self.command.pre_exec(move || {
+                let held = file.as_raw_fd();
+                check(libc::fcntl(held, libc::F_SETFD, 0))
+            });
+        }
+        fd
+    }
+
+    /// `path`, opened here for reading, handed over as a descriptor (see
+    /// [`Converter::pass`]); its number, or -1 if it would not open (the run
+    /// then fails).
+    pub fn input(&mut self, path: &Path) -> RawFd {
+        match open_input(path) {
+            Ok(file) => self.pass(file),
+            Err(error) => {
+                self.fail(io::Error::new(error.kind(), format!("{}: {error}", path.display())));
+                -1
+            }
+        }
+    }
+
+    /// `path`, opened here, as the converter's stdin.
+    pub fn stdin_file(&mut self, path: &Path) -> &mut Self {
+        match open_input(path) {
+            Ok(file) => {
+                self.command.stdin(Stdio::from(file));
+            }
+            Err(error) => self.fail(io::Error::new(error.kind(), format!("{}: {error}", path.display()))),
+        }
+        self
+    }
+
+    /// `file`, a file this process opened for writing, handed over (as a
+    /// second descriptor of the same open file: its offset is shared).
+    pub fn output(&mut self, file: &File) -> RawFd {
+        match file.try_clone() {
+            Ok(file) => self.pass(file),
+            Err(error) => {
+                self.fail(error);
+                -1
+            }
+        }
+    }
+
+    /// A copy of `path` as `name` in the workspace, for a tool that only
+    /// takes a path; at most [`COPY_IN_MAX_BYTES`].
+    pub fn copy_in(&mut self, path: &Path, name: &str) -> &mut Self {
+        let copied = match self.workspace.clone() {
+            Some(workspace) => workspace.copy_in(path, name),
+            None => return self,
+        };
+        if let Err(error) = copied {
+            self.fail(error);
+        }
+        self
+    }
+
+    /// The command to start, and the workspace to keep until it is done.
+    pub fn into_command(self) -> io::Result<(std::process::Command, Arc<Workspace>)> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        match self.workspace {
+            Some(workspace) => Ok((self.command, workspace)),
+            None => Err(io::Error::other("the converter has no workspace")),
+        }
+    }
+
+    /// [`crate::common::process::run`].
+    pub async fn run(self, limit: Duration) -> Result<Output, RunError> {
+        let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
+        crate::common::process::run(tokio::process::Command::from(command), limit).await
+    }
+
+    /// [`crate::common::process::run_media_command`].
+    pub async fn run_media(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+        let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
+        crate::common::process::run_media_command(tokio::process::Command::from(command), limit, class).await
+    }
+
+    /// [`crate::common::process::run_blocking`].
+    pub fn run_blocking(self, limit: Duration) -> Result<Output, RunError> {
+        let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
+        crate::common::process::run_blocking(command, limit)
+    }
+
+    /// [`crate::common::process::run_blocking_with_input`].
+    pub fn run_blocking_with_input(self, input: Vec<u8>, limit: Duration) -> Result<Output, RunError> {
+        let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
+        crate::common::process::run_blocking_with_input(command, input, limit)
+    }
+
+    /// [`crate::common::process::run_media_command_blocking`].
+    pub fn run_media_blocking(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+        let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
+        crate::common::process::run_media_command_blocking(command, limit, class)
+    }
+}
+
+/// `path` opened for reading as the regular file it must be, by this
+/// process: a pool blob, or `/proc/<pid>/fd/N` for a file a backend opened
+/// (`storage::local_read`), which opens that very file again.
+fn open_input(path: &Path) -> io::Result<File> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    // Back to blocking: the converter inherits the flags of the open file.
+    // SAFETY: fcntl on a descriptor this function owns.
+    unsafe {
+        let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
+        if flags != -1 {
+            libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags & !libc::O_NONBLOCK);
+        }
+    }
+    Ok(file)
+}
+
+fn copy_into(workspace: &Workspace, path: &Path, name: &str) -> io::Result<()> {
+    let source = open_input(path)?;
+    let size = source.metadata()?.len();
+    if size > COPY_IN_MAX_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{size} bytes, too large to copy for a converter")));
+    }
+    let mut copy = workspace.create_file(name)?;
+    let copied = io::copy(&mut source.take(COPY_IN_MAX_BYTES + 1), &mut copy)?;
+    if copied > COPY_IN_MAX_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "grew too large to copy for a converter"));
+    }
+    copy.flush()
+}
+
+/// A file this process makes for a converter to write into
+/// ([`Converter::output`]): `path`, created anew (an old one replaced, a
+/// link not followed), open for reading and writing, since a muxer may seek
+/// back over what it wrote.
+pub fn create_output(path: &Path) -> io::Result<File> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_dir() => std::fs::remove_file(path)?,
+        _ => {}
+    }
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(path)
+}
+
+/// Empty `file` and go back to its start, for another attempt to write it.
+pub fn rewind_output(file: &File) -> io::Result<()> {
+    use std::io::Seek;
+    file.set_len(0)?;
+    let mut handle = file;
+    handle.seek(io::SeekFrom::Start(0))?;
+    Ok(())
+}
+
+/// Say why a test of a converter did not run all the way (no root, a tool
+/// that is not installed), so a green run that skipped is not mistaken for
+/// one that ran.
+#[cfg(test)]
+pub(crate) fn skipped(reason: &str) {
+    eprintln!("skipped: {reason}");
+}
+
+/// Whether `program` is installed (on the converters' PATH).
+#[cfg(test)]
+pub(crate) fn installed(program: &str) -> bool {
+    CONVERTER_PATH.split(':').any(|dir| Path::new(dir).join(program).is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether this process is root, so that the converter really becomes
+    /// another user. The tests that need it say so and pass without.
+    fn root() -> bool {
+        // SAFETY: no arguments.
+        let root = unsafe { libc::geteuid() } == 0;
+        if !root {
+            skipped("not root, so the converter runs as this process does");
+        }
+        root
+    }
+
+    fn text(output: &Output) -> String {
+        format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+    }
+
+    /// A directory like the data directory after the setup (SR-16): root's
+    /// and 0700, with a file in it that only root may read.
+    fn closed_directory() -> (crate::common::scratch::ScratchPath, PathBuf) {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sr44-data").unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = dir.path().join("blob");
+        std::fs::write(&file, b"another user's words").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        (dir, file)
+    }
+
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    /// As root, a converter becomes the converter user (here `nobody`, the
+    /// tests' stand-in), with that user's groups only, and can neither get
+    /// root back nor gain it through an exec.
+    #[test]
+    fn a_converter_runs_as_the_converter_user() {
+        let identity = identity().unwrap();
+        let mut command = Converter::new("sh");
+        command.args(["-c", "id -u; id -g; id -G; grep NoNewPrivs /proc/self/status"]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        let lines: Vec<&str> = printed.lines().collect();
+        assert!(lines[3].ends_with("\t1"), "no_new_privs: {printed}");
+        match identity {
+            Identity::Become { uid, gid, groups } => {
+                assert!(root());
+                assert_eq!(lines[0], uid.to_string());
+                assert_eq!(lines[1], gid.to_string());
+                let mut seen: Vec<u32> = lines[2].split_whitespace().map(|g| g.parse().unwrap()).collect();
+                seen.sort_unstable();
+                assert_eq!(seen, groups);
+                assert!(!seen.contains(&0), "root's group is not kept");
+                assert_ne!(uid, 0);
+            }
+            Identity::Keep => {
+                assert!(!root());
+                // SAFETY: no arguments.
+                assert_eq!(lines[0], unsafe { libc::geteuid() }.to_string());
+            }
+        }
+    }
+
+    /// Root without the converter user starts nothing, and certainly not as
+    /// root: the command never runs.
+    #[test]
+    fn without_the_converter_user_nothing_starts() {
+        let missing = resolve(0, "rag-convert-no-such-user").unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert!(matches!(resolve(0, "root"), Err(error) if error.kind() == io::ErrorKind::PermissionDenied));
+        assert_eq!(resolve(1000, "rag-convert-no-such-user").unwrap(), Identity::Keep);
+
+        let marker = std::env::temp_dir().join(format!("rag-sr44-marker-{}", uuid::Uuid::new_v4()));
+        let mut command = Converter::failed("sh", missing);
+        command.args(["-c", &format!("touch {}", marker.display())]);
+        assert!(matches!(command.run_blocking(LIMIT), Err(RunError::Spawn(_))));
+        assert!(!marker.exists(), "the command ran");
+        assert!(Converter::failed("sh", io::Error::other("x")).into_command().is_err());
+    }
+
+    /// The environment is emptied: none of this process's variables but the
+    /// locale's and the GPU runtimes', a fixed PATH, and HOME / TMPDIR in the
+    /// workspace.
+    #[test]
+    fn a_converter_starts_with_an_emptied_environment() {
+        const SECRET: &str = "RAG_SR44_PROBE_INTERNAL_TOKEN";
+        crate::common::env::set_for_test(SECRET, Some("full-token-value"));
+        let command = Converter::new("env");
+        let workspace = command.workspace().unwrap().path().to_path_buf();
+        let output = command.run_blocking(LIMIT).unwrap();
+        crate::common::env::set_for_test(SECRET, None);
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        assert!(!printed.contains(SECRET) && !printed.contains("full-token-value"), "{printed}");
+        for line in printed.lines() {
+            let (name, value) = line.split_once('=').unwrap();
+            match name {
+                "PATH" => assert_eq!(value, CONVERTER_PATH),
+                "HOME" | "TMPDIR" => assert_eq!(Path::new(value), workspace),
+                _ => assert!(converter_keeps_variable(name), "{name} reached the converter"),
+            }
+        }
+        assert!(printed.lines().any(|line| line.starts_with("HOME=")), "{printed}");
+    }
+
+    /// None of this process's descriptors reach the converter, even one a
+    /// library left without close-on-exec; the ones handed over do, under
+    /// the numbers given.
+    #[test]
+    fn only_the_descriptors_handed_over_reach_the_converter() {
+        let (_dir, blob) = closed_directory();
+        let leaked = File::open(&blob).unwrap();
+        // SAFETY: fcntl on a descriptor this test owns.
+        unsafe { libc::fcntl(leaked.as_raw_fd(), libc::F_SETFD, 0) };
+        // bash: sh (dash) takes single-digit descriptors only.
+        let mut command = Converter::new("bash");
+        let passed = command.input(&blob);
+        command.args([
+            "-c",
+            &format!(
+                "for fd in {} {passed}; do if [ -e /proc/self/fd/$fd ]; then echo open; else echo closed; fi; done; cat <&{passed}",
+                leaked.as_raw_fd()
+            ),
+        ]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "closed\nopen\nanother user's words", "{}", text(&output));
+    }
+
+    /// The converter cannot open a file of the data directory by its path,
+    /// nor through this process's `/proc/<pid>/fd`; it reads the file only
+    /// through the descriptor it was handed.
+    #[test]
+    fn the_data_directory_is_out_of_the_converters_reach() {
+        if !root() {
+            return;
+        }
+        let (dir, blob) = closed_directory();
+        let held = File::open(&blob).unwrap();
+        let through_proc = format!("/proc/{}/fd/{}", std::process::id(), held.as_raw_fd());
+        for (program, path) in [
+            ("cat", blob.to_string_lossy().to_string()),
+            ("ls", dir.path().to_string_lossy().to_string()),
+            ("cat", through_proc),
+        ] {
+            let mut command = Converter::new(program);
+            command.arg(&path);
+            let output = command.run_blocking(LIMIT).unwrap();
+            assert!(!output.status.success(), "{path}: {}", text(&output));
+            assert!(text(&output).contains("Permission denied"), "{path}: {}", text(&output));
+        }
+        let mut command = Converter::new("cat");
+        command.stdin_file(&blob);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert_eq!(output.stdout, b"another user's words");
+        // The copy is the converter's own.
+        let mut command = Converter::new("cat");
+        command.copy_in(&blob, "copy").arg("copy");
+        assert_eq!(command.run_blocking(LIMIT).unwrap().stdout, b"another user's words");
+    }
+
+    /// What the converter leaves in its workspace is read only if it is a
+    /// regular file of the converter's own: a link to a file of root's is
+    /// not followed, a FIFO does not hang the read, a file that is not the
+    /// converter's is refused, and a size past the cap is refused.
+    #[test]
+    fn the_workspace_is_read_without_following_links() {
+        let (_dir, blob) = closed_directory();
+        let workspace = Workspace::new().unwrap();
+        let mut command = Converter::in_workspace("sh", &workspace);
+        command.args([
+            "-c",
+            &format!(
+                "ln -s {} link.png && mkfifo fifo && mkdir dir && printf made > out.png && head -c 100 /dev/zero > big",
+                blob.display()
+            ),
+        ]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        assert_eq!(workspace.read("out.png", 64).unwrap(), b"made");
+        for name in ["link.png", "fifo", "dir", "missing", "../out.png", "dir/x", ""] {
+            assert!(workspace.read(name, 64).is_err(), "{name}");
+        }
+        assert!(workspace.read("big", 64).is_err(), "past the cap");
+        let mut sink = tempfile();
+        assert!(workspace.copy_out("link.png", &mut sink, 64).is_err());
+        assert_eq!(workspace.copy_out("out.png", &mut sink, 64).unwrap(), 4);
+        // A file of someone else's linked in (here: made by root) is not the
+        // converter's.
+        if root() {
+            let foreign = workspace.path().join("foreign");
+            std::fs::write(&foreign, b"root's").unwrap();
+            assert!(workspace.read("foreign", 64).is_err());
+        }
+    }
+
+    fn tempfile() -> File {
+        let path = std::env::temp_dir().join(format!("rag-sr44-sink-{}", uuid::Uuid::new_v4()));
+        let file = create_output(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file
+    }
+
+    /// The workspace goes with its last handle: the converter's files, a
+    /// tree it closed to itself, and a deep one.
+    #[test]
+    fn the_workspace_is_removed_when_done() {
+        let workspace = Workspace::new().unwrap();
+        let path = workspace.path().to_path_buf();
+        let mut command = Converter::in_workspace("sh", &workspace);
+        command.args([
+            "-c",
+            "printf x > a; printf y > b; mkdir -p closed/inner && printf z > closed/inner/c && chmod 000 closed; \
+             d=deep; i=0; while [ $i -lt 300 ]; do mkdir $d/n 2>/dev/null || mkdir -p $d/n; d=$d/n; i=$((i+1)); done",
+        ]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        assert!(path.exists());
+        drop(workspace);
+        assert!(!path.exists(), "{} is left", path.display());
+
+        // A converter on its own: its workspace goes when the run is over.
+        let command = Converter::new("true");
+        let path = command.workspace().unwrap().path().to_path_buf();
+        assert!(command.run_blocking(LIMIT).unwrap().status.success());
+        assert!(!path.exists());
+        // And one that will not start leaves nothing behind either.
+        let mut command = Converter::new("true");
+        command.input(Path::new("/nonexistent/rag-sr44"));
+        let path = command.workspace().unwrap().path().to_path_buf();
+        assert!(matches!(command.run_blocking(LIMIT), Err(RunError::Spawn(_))));
+        assert!(!path.exists());
+    }
+
+    /// As root, the workspace is the converter user's and 0700, in a
+    /// directory of root's that the converter cannot list or write.
+    #[test]
+    fn the_workspace_is_the_converters_alone() {
+        let workspace = Workspace::new().unwrap();
+        let meta = std::fs::metadata(workspace.path()).unwrap();
+        assert_eq!(meta.mode() & 0o7777, 0o700);
+        assert_eq!(meta.uid(), workspace.identity.owner());
+        if !root() {
+            return;
+        }
+        let base = workspace.path().parent().unwrap();
+        let meta = std::fs::metadata(base).unwrap();
+        assert_eq!((meta.uid(), meta.mode() & 0o7777), (0, 0o711));
+        let mut command = Converter::in_workspace("sh", &workspace);
+        command.args(["-c", &format!("ls {0} || mv {1} {0}/elsewhere || touch {0}/planted", base.display(), workspace.path().display())]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(!output.status.success(), "{}", text(&output));
+        assert!(workspace.path().exists() && !base.join("elsewhere").exists() && !base.join("planted").exists());
+    }
+
+    /// The converters do their work on files they cannot open themselves,
+    /// handed to them by this process: a video's thumbnail, probe and audio
+    /// cut, a picture's thumbnail through ImageMagick, and a photo's
+    /// rotation through exiftool, all from a directory only root may enter
+    /// (as root, the converter user is shut out of it; see
+    /// `the_data_directory_is_out_of_the_converters_reach`).
+    #[tokio::test]
+    async fn the_converters_work_on_files_they_cannot_open() {
+        let (dir, _) = closed_directory();
+        let make = |name: &str, args: &[&str]| -> PathBuf {
+            let path = dir.path().join(name);
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y"])
+                .args(args)
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success(), "{name}");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            path
+        };
+        let video = make(
+            "video",
+            &[
+                "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=3", "-f", "lavfi", "-i", "sine=duration=3",
+                "-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4",
+            ],
+        );
+        assert!(crate::api::files::generate_thumbnail_data(&video, "mp4").await.is_some());
+        let probe = crate::common::media_probe::probe_media(&video).await.expect("a probe");
+        assert!(probe.duration.is_some_and(|seconds| seconds > 2.0), "{probe:?}");
+        let flac = dir.path().join("cut.flac");
+        crate::common::transcription::extract_audio_for_transcription(
+            &video,
+            &flac,
+            Some((0.5, 1.0)),
+            MediaJobClass::Index,
+        )
+        .await
+        .unwrap();
+        assert!(std::fs::read(&flac).unwrap().starts_with(b"fLaC"));
+
+        if installed("magick") || installed("convert") {
+            let ppm = make("picture", &["-f", "lavfi", "-i", "testsrc=size=64x48", "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe"]);
+            let thumbnail = crate::api::files::generate_thumbnail_data(&ppm, "ppm").await.expect("a thumbnail");
+            assert!(thumbnail.starts_with(b"RIFF"), "a WebP thumbnail");
+        } else {
+            skipped("ImageMagick is not installed");
+        }
+
+        let jpeg = make("photo", &["-f", "lavfi", "-i", "testsrc=size=64x48", "-frames:v", "1", "-f", "mjpeg"]);
+        let before = std::fs::metadata(&jpeg).unwrap();
+        crate::common::exif_orientation::write_orientation(&jpeg, 6).unwrap();
+        assert_eq!(crate::common::exif_orientation::read_orientation_numeric(&jpeg), 6);
+        let after = std::fs::metadata(&jpeg).unwrap();
+        assert_eq!(after.modified().unwrap(), before.modified().unwrap(), "the rotation keeps the time");
+        assert_eq!((after.uid(), after.mode() & 0o7777), (before.uid(), before.mode() & 0o7777));
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(!names.iter().any(|name| name.contains(".rotate-")), "no temp file left: {names:?}");
+    }
+
+    /// The setup makes the user and the workspaces' directory under the
+    /// names this module uses, on every full node.
+    #[test]
+    fn the_setup_makes_the_user_named_here() {
+        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        assert!(setup.contains(&format!("\nRAG_CONVERT_USER={CONVERTER_USER}\n")), "the user's name");
+        assert!(setup.contains(&format!("\nRAG_CONVERT_WORKSPACES={WORKSPACE_BASE}\n")), "the workspaces' place");
+        let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        let services = &services[..services.find("\n}\n").unwrap()];
+        assert!(services.contains("ensure_converter_user"), "the services are written without the user");
+    }
+
+    /// Every program this crate starts is a converter started here, or one
+    /// of the known others below, each for its reason. A new external
+    /// program anywhere else fails this test, so that a converter cannot be
+    /// added that runs as root on a user's file again.
+    #[test]
+    fn every_program_the_crate_starts_is_accounted_for() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        const ELSEWHERE: &[(&str, &str)] = &[
+            ("src/common/converter.rs", "the launcher itself"),
+            ("src/bin/llama-native-launcher.rs", "llama-server, in the rag-ai unit; texts, not files"),
+            ("src/common/native_binaries.rs", "probes of the native binaries, ldconfig, nvidia-smi, rocminfo: fixed arguments, no user file"),
+            ("src/common/embedding_native.rs", "the llama-embedding CLI: texts, not files; its environment is emptied (SR-38)"),
+            ("src/common/code_sandbox.rs", "docker, for run_code's own sandbox (SR-27, SR-70)"),
+            ("src/ai_chat/startup_benchmarks.rs", "the whisper.cpp / llama.cpp benchmarks, on the repository's sample"),
+            ("src/api/smb.rs", "smbpasswd / pdbedit: the Samba accounts, no user file"),
+            ("src/workers/rag_index_worker/whisper.rs", "whisper.cpp in rag-index / rag-ai, through contained (SR-38)"),
+            ("src/workers/rag_index_worker/documents.rs", "pdftotext / soffice in rag-index, through contained (SR-38)"),
+        ];
+        let mut found = Vec::new();
+        for (rel, path) in rust_sources() {
+            if ELSEWHERE.iter().any(|(file, _)| *file == rel) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in production_lines(&text) {
+                if line.contains("Command::new(") && !line.trim_start().starts_with("//") {
+                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "start these through common::converter (or say here why not):\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// The temp files root makes for a converter to write into: created
+    /// anew, never through a link, and emptied between attempts.
+    #[test]
+    fn an_output_file_is_made_anew() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sr44-out").unwrap();
+        let target = dir.path().join("out");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::write(&elsewhere, b"keep").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &target).unwrap();
+        let mut file = create_output(&target).unwrap();
+        file.write_all(b"partial").unwrap();
+        rewind_output(&file).unwrap();
+        file.write_all(b"ok").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"ok");
+        assert_eq!(std::fs::read(&elsewhere).unwrap(), b"keep");
+        assert!(!std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
+    }
+}

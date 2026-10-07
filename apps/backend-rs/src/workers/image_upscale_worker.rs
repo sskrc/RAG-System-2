@@ -1,4 +1,5 @@
 use crate::api::upload::{inherited_acl, resolve_owner};
+use crate::common::converter::{Converter, Workspace};
 use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
@@ -306,23 +307,35 @@ const UPSCALE_WORK_KIND: &str = "upscale";
 /// file's name, so the file is read as what it says it is or not at all
 /// (PA-154).
 fn decode_with_imagemagick(source_path: &Path, extension: &str) -> Option<DynamicImage> {
-    let input = crate::common::imagemagick::input(source_path.to_str()?, extension, false)?;
-    for program in crate::common::imagemagick::PROGRAMS {
-        let mut command = crate::common::imagemagick::command(program);
-        command.args([input.as_str(), "-auto-orient", "png:-"]);
-        let output = crate::common::process::run_media_command_blocking(
-            command,
-            Duration::from_secs(120),
-            crate::workers::media_jobs::MediaJobClass::ConvertImage,
-        )
-        .ok()?;
-        if output.status.success() && !output.stdout.is_empty() {
-            if let Ok(image) = image::load_from_memory(&output.stdout) {
-                return Some(image);
-            }
-        }
-    }
-    None
+    let source = crate::common::imagemagick::Source::File { path: source_path, extension, first_frame: false };
+    let output = crate::common::imagemagick::run(
+        &source,
+        &["-auto-orient".to_string()],
+        &crate::common::imagemagick::Sink::Stdout("png"),
+        Duration::from_secs(120),
+        Some(crate::workers::media_jobs::MediaJobClass::ConvertImage),
+    )
+    .ok()?;
+    image::load_from_memory(&output.stdout).ok()
+}
+
+/// The names the model reads and writes in its workspace.
+const MODEL_INPUT: &str = "input.png";
+const MODEL_OUTPUT: &str = "output.png";
+
+/// The largest output the model's workspace hands back: a 4x upscale of a
+/// large picture, as PNG.
+const MODEL_OUTPUT_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// A workspace for the model with `input` (the normalized PNG) copied in:
+/// realesrgan-ncnn-vulkan takes only paths, and runs as the converter user
+/// (security-review-2026-10-06.md SR-44).
+fn model_workspace(input: &Path) -> Result<Arc<Workspace>, String> {
+    let workspace = Workspace::new().map_err(|error| format!("Failed to start realesrgan-ncnn-vulkan: {error}"))?;
+    workspace
+        .copy_in(input, MODEL_INPUT)
+        .map_err(|error| format!("Failed to hand the input to realesrgan-ncnn-vulkan: {error}"))?;
+    Ok(workspace)
 }
 
 /// `source_name` is the file's own name: `source_path` is where its bytes
@@ -792,6 +805,18 @@ impl ImageUpscaleManager {
             return;
         }
 
+        let workspace = match model_workspace(&input_path) {
+            Ok(workspace) => workspace,
+            Err(error) => {
+                let _ = update_job_snapshot(&jobs, &job_id, |job| {
+                    job.status = ImageUpscaleJobStatus::Failed(error.clone());
+                    job.progress = 100.0;
+                    job.stage = Some("failed".to_string());
+                    job.stage_detail = Some(error.clone());
+                });
+                return;
+            }
+        };
         let tile_sizes = if config.tile_sizes.is_empty() {
             vec![128, 96, 64]
         } else {
@@ -815,7 +840,7 @@ impl ImageUpscaleManager {
                 let attempt_result = Self::run_realesrgan_attempt(
                     &jobs,
                     &job_id,
-                    &input_path,
+                    &workspace,
                     params.target_path.clone(),
                     native_model_name,
                     model_spec.scale,
@@ -1175,10 +1200,13 @@ impl ImageUpscaleManager {
         });
     }
 
+    /// One run of the model on the input in `workspace`; its output is
+    /// copied to `output_path` (read out of the workspace without following
+    /// links).
     async fn run_realesrgan_attempt(
         jobs: &Arc<Mutex<HashMap<String, JobEntry>>>,
         job_id: &str,
-        input_path: &Path,
+        workspace: &Arc<Workspace>,
         output_path: PathBuf,
         native_model_name: &'static str,
         scale: u32,
@@ -1207,13 +1235,13 @@ impl ImageUpscaleManager {
             job.tile_cols = None;
         });
 
-        let mut command = Command::new(&config.binary);
+        let mut command = Converter::in_workspace(&config.binary, workspace);
         command
             .arg("-v")
             .arg("-i")
-            .arg(input_path)
+            .arg(MODEL_INPUT)
             .arg("-o")
-            .arg(&output_path)
+            .arg(MODEL_OUTPUT)
             .arg("-s")
             .arg(scale.to_string())
             .arg("-m")
@@ -1221,8 +1249,7 @@ impl ImageUpscaleManager {
             .arg("-n")
             .arg(native_model_name)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         if tile_size > 0 {
             command.arg("-t").arg(tile_size.to_string());
         }
@@ -1230,6 +1257,11 @@ impl ImageUpscaleManager {
             command.arg("-g").arg(gpu_id);
         }
 
+        let (command, _workspace) = command
+            .into_command()
+            .map_err(|error| format!("Failed to start realesrgan-ncnn-vulkan: {}", error))?;
+        let mut command = Command::from(command);
+        command.kill_on_drop(true);
         let mut child = command
             .spawn()
             .map_err(|error| format!("Failed to start realesrgan-ncnn-vulkan: {}", error))?;
@@ -1294,8 +1326,11 @@ impl ImageUpscaleManager {
             return Err(message);
         }
 
-        if !output_path.exists() {
-            return Err("realesrgan output file was not created".to_string());
+        let copied = crate::common::converter::create_output(&output_path)
+            .and_then(|mut file| workspace.copy_out(MODEL_OUTPUT, &mut file, MODEL_OUTPUT_MAX_BYTES));
+        if let Err(error) = copied {
+            let _ = std::fs::remove_file(&output_path);
+            return Err(format!("realesrgan output file was not created: {error}"));
         }
 
         let _ = update_job_snapshot(jobs, job_id, |job| {
@@ -1406,6 +1441,13 @@ pub async fn benchmark_image_upscale(
                 PrepareError::Decode(message) | PrepareError::Write(message) => message,
             })?
     };
+    let model = match model_workspace(&input_path) {
+        Ok(model) => model,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&workspace).await;
+            return Err(error);
+        }
+    };
 
     let tile_sizes = if config.tile_sizes.is_empty() {
         vec![128, 96, 64]
@@ -1430,7 +1472,7 @@ pub async fn benchmark_image_upscale(
             let attempt = ImageUpscaleManager::run_realesrgan_attempt(
                 &jobs,
                 &job_id,
-                &input_path,
+                &model,
                 output_path.clone(),
                 native_model_name,
                 model_spec.scale,
@@ -1544,6 +1586,48 @@ mod tests {
         if crate::common::env::env_optional_string("AI_IMAGE_UPSCALE_BINARY").is_none() {
             assert_eq!(build_runtime_config().binary, DEFAULT_BINARY);
         }
+    }
+
+    /// The model runs through the converter launcher, as the converter user,
+    /// and reaches its device: a 2x upscale of a small picture kept where
+    /// only root may enter, written back to where the job wants it
+    /// (security-review-2026-10-06.md SR-44). Needs the binary
+    /// (`AI_IMAGE_UPSCALE_BINARY`, or where the setup puts it).
+    #[tokio::test]
+    async fn the_model_runs_through_the_launcher() {
+        use std::os::unix::fs::PermissionsExt;
+        let config = build_runtime_config();
+        if !Path::new(&config.binary).is_file() {
+            crate::common::converter::skipped(&format!("{} is not installed", config.binary));
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-upscale-launcher").unwrap();
+        let source = dir.path().join("source.png");
+        image::RgbImage::from_fn(8, 6, |x, y| image::Rgb([(x * 30) as u8, (y * 40) as u8, 90])).save(&source).unwrap();
+        let input = dir.path().join("input.png");
+        assert!(prepare_upscale_input(&source, "source.png", &input).is_ok());
+        for path in [&source, &input] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let workspace = model_workspace(&input).unwrap();
+        let output = dir.path().join("output.png");
+        let jobs = Arc::new(Mutex::new(HashMap::new()));
+        ImageUpscaleManager::run_realesrgan_attempt(
+            &jobs,
+            "test",
+            &workspace,
+            output.clone(),
+            "realesr-animevideov3",
+            2,
+            0,
+            binary_device_mode(&config.device_policy),
+            &config,
+        )
+        .await
+        .unwrap();
+        let upscaled = image::open(&output).unwrap();
+        assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
     }
 
     /// PA-102: the blocking halves around the model keep what they did in

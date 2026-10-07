@@ -11,7 +11,9 @@ const VIDEO_PROBE_LIMIT: Duration = Duration::from_secs(60);
 const VIDEO_FRAME_LIMIT: Duration = Duration::from_secs(120);
 
 pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let mut command = contained(crate::common::ffmpeg::ffprobe(path));
+    // Through the converter launcher, which empties the environment as
+    // `contained` does (security-review-2026-10-06.md SR-38, SR-44).
+    let mut command = crate::common::ffmpeg::ffprobe(path);
     command.args([
         "-v",
         "error",
@@ -20,7 +22,8 @@ pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, S
         "-of",
         "default=noprint_wrappers=1:nokey=1",
     ]);
-    let output = crate::common::process::run(command, VIDEO_PROBE_LIMIT)
+    let output = command
+        .run(VIDEO_PROBE_LIMIT)
         .await
         .map_err(|error| format!("ffprobe {error}"))?;
 
@@ -115,13 +118,14 @@ pub(super) async fn extract_video_frame(
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let mut command = contained(crate::common::ffmpeg::ffmpeg());
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
-        .args(["-hide_banner", "-loglevel", "error", "-ss", &timestamp])
-        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", &timestamp])
+        .ffmpeg_input(path)
         .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
     // The slot is held until ffmpeg is gone (common::process).
-    let output = crate::common::process::run(command, VIDEO_FRAME_LIMIT)
+    let output = command
+        .run(VIDEO_FRAME_LIMIT)
         .await
         .map_err(|error| format!("ffmpeg {error}"))?;
 

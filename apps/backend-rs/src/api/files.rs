@@ -329,19 +329,15 @@ const THUMBNAIL_TOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs
 
 /// ffmpeg on `input`, with `before` as its input options (`-ss`) and
 /// `after` as the output's.
-fn run_thumbnail_ffmpeg(before: &[&str], input: &str, after: &[&str]) -> Option<std::process::Output> {
+fn run_thumbnail_ffmpeg(before: &[&str], input: &std::path::Path, after: &[&str]) -> Option<std::process::Output> {
     let run = |hwaccel: Option<&str>| -> Option<std::process::Output> {
-        let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+        let mut command = crate::common::ffmpeg::ffmpeg();
         command.args(["-hide_banner", "-loglevel", "error", "-threads", "0"]);
         if let Some(hwaccel) = hwaccel {
             command.args(["-hwaccel", hwaccel]);
         }
-        command
-            .args(before)
-            .args(crate::common::ffmpeg::input_args(input.to_owned()))
-            .args(after)
-            .stdin(std::process::Stdio::null());
-        crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()
+        command.args(before).ffmpeg_input(input).args(after);
+        command.run_blocking(THUMBNAIL_TOOL_LIMIT).ok()
     };
 
     if let Some(hwaccel) = configured_thumbnail_ffmpeg_hwaccel() {
@@ -392,8 +388,8 @@ fn frame_is_blank(image: &image::DynamicImage) -> bool {
     variance.sqrt() < 14.0
 }
 
-fn probe_duration_seconds(path: &str) -> Option<f64> {
-    let mut command = crate::common::ffmpeg::ffprobe_blocking(path);
+fn probe_duration_seconds(path: &std::path::Path) -> Option<f64> {
+    let mut command = crate::common::ffmpeg::ffprobe(path);
     command.args([
         "-v",
         "error",
@@ -402,7 +398,7 @@ fn probe_duration_seconds(path: &str) -> Option<f64> {
         "-of",
         "default=noprint_wrappers=1:nokey=1",
     ]);
-    let output = crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT).ok()?;
+    let output = command.run_blocking(THUMBNAIL_TOOL_LIMIT).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -411,7 +407,7 @@ fn probe_duration_seconds(path: &str) -> Option<f64> {
 
 /// The first frame at [`video_poster_seek_points`] that is not blank; if all
 /// of them are, the first one found, which is what the thumbnail always was.
-fn video_poster_frame(path: &str) -> Option<Vec<u8>> {
+fn video_poster_frame(path: &std::path::Path) -> Option<Vec<u8>> {
     let mut blank = None;
     for seek in video_poster_seek_points(probe_duration_seconds(path)) {
         let seek = format!("{seek:.3}");
@@ -466,20 +462,23 @@ mod video_poster_tests {
     }
 }
 
-fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
-    let mut last = None;
-    for program in crate::common::imagemagick::PROGRAMS {
-        let mut command = crate::common::imagemagick::command(program);
-        command.args(args);
-        match crate::common::process::run_blocking(command, THUMBNAIL_TOOL_LIMIT) {
-            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
-                return Some(output)
-            }
-            Ok(output) => last = Some(output),
-            Err(_) => {}
-        }
-    }
-    last
+/// ImageMagick reading `path` as its extension names (PA-154), then `args`,
+/// to a PNG on stdout.
+fn run_thumbnail_imagemagick(
+    path: &std::path::Path,
+    extension: &str,
+    first_frame: bool,
+    args: &[String],
+) -> Option<std::process::Output> {
+    let source = crate::common::imagemagick::Source::File { path, extension, first_frame };
+    crate::common::imagemagick::run(
+        &source,
+        args,
+        &crate::common::imagemagick::Sink::Stdout("png"),
+        THUMBNAIL_TOOL_LIMIT,
+        None,
+    )
+    .ok()
 }
 
 const HEIF_FAMILY_BRANDS: [&[u8; 4]; 10] = [
@@ -523,15 +522,9 @@ fn decode_thumbnail_image(
 
     // Read as what its name says, never as whatever its bytes look like: a
     // `.jpg` of PostScript went to Ghostscript (PA-154).
-    let input = crate::common::imagemagick::input(read_path.to_str()?, extension, false)?;
-    let args = vec![
-        input,
-        "-auto-orient".to_string(),
-        "-thumbnail".to_string(),
-        "512x512>".to_string(),
-        "png:-".to_string(),
-    ];
-    let output = run_thumbnail_imagemagick(&args)?;
+    crate::common::imagemagick::coder_for_extension(extension)?;
+    let args = vec!["-auto-orient".to_string(), "-thumbnail".to_string(), "512x512>".to_string()];
+    let output = run_thumbnail_imagemagick(read_path, extension, false, &args)?;
     let image = crate::common::thumbnail::decode_image(&output.stdout).ok()?;
     Some((image, true))
 }
@@ -2162,25 +2155,23 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
         let is_icns = ext_string == "icns";
 
         let raw_data = if is_video {
-            let read_path_str = read_path_buf.to_str()?;
-            if let Some(frame) = video_poster_frame(read_path_str) {
+            if let Some(frame) = video_poster_frame(&read_path_buf) {
                 frame
             } else {
                 // FALLBACK: Try to extract cover art (for audio-only containers)
                 run_thumbnail_ffmpeg(
                     &[],
-                    read_path_str,
+                    &read_path_buf,
                     &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
                 )
                 .filter(|o| o.status.success() && !o.stdout.is_empty())
                 .map(|o| o.stdout)?
             }
         } else if is_audio {
-            let read_path_str = read_path_buf.to_str()?;
             // Extract cover art using ffmpeg
             let output = run_thumbnail_ffmpeg(
                 &[],
-                read_path_str,
+                &read_path_buf,
                 &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
             )?;
 
@@ -2246,15 +2237,11 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
             // The input names its coder: the file is read as what its name
             // says, or not at all (PA-154).
-            let Some(input) = crate::common::imagemagick::input(
-                read_path_buf.to_str()?,
-                &ext_string,
-                needs_first_frame,
-            ) else {
+            if crate::common::imagemagick::coder_for_extension(&ext_string).is_none() {
                 tracing::debug!(ext = ext_string, "thumbnail: no ImageMagick coder reads this extension");
                 return None;
-            };
-            let mut args = vec![input];
+            }
+            let mut args = Vec::new();
             if is_xbm {
                 // XBM is 1-bit; flatten to white background for predictable thumbnails.
                 args.push("-background".to_string());
@@ -2268,18 +2255,16 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             args.push("-auto-orient".to_string());
             args.push("-thumbnail".to_string());
             args.push("512x512>".to_string());
-            args.push("png:-".to_string());
 
-            let output = run_thumbnail_imagemagick(&args);
+            let output = run_thumbnail_imagemagick(&read_path_buf, &ext_string, needs_first_frame, &args);
             if let Some(output) =
                 output.filter(|output| output.status.success() && !output.stdout.is_empty())
             {
                 output.stdout
             } else if needs_ffmpeg_image_fallback {
-                let read_path_str = read_path_buf.to_str()?;
                 let fallback = run_thumbnail_ffmpeg(
-                    &["-y"],
-                    read_path_str,
+                    &[],
+                    &read_path_buf,
                     &["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
                 )?;
 

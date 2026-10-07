@@ -1268,13 +1268,7 @@ mod tests {
 
     #[test]
     fn video_preview_maps_only_the_primary_audio_stream() {
-        let args = build_video_preview_args(
-            VideoPreviewEncoder::LibvpxVp9,
-            "/input.mov",
-            "/output.webm",
-            "scale=1280:720",
-            30,
-        );
+        let args = build_video_preview_args(VideoPreviewEncoder::LibvpxVp9, "scale=1280:720", 30);
         let mapped_streams = args
             .windows(2)
             .filter_map(|window| (window[0] == "-map").then_some(window[1].as_str()))
@@ -1283,39 +1277,31 @@ mod tests {
         assert_eq!(mapped_streams, vec!["0:v:0", "0:a:0?"]);
     }
 
+    /// The arguments between the input and the output: `imagemagick::run`
+    /// adds the input (by its coder, as a descriptor) and the WebP output.
     #[test]
     fn legacy_image_preview_args_resize_and_quality() {
-        let args =
-            build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 1280).unwrap();
-        assert_eq!(args.first().map(String::as_str), Some("png:/input.png"));
+        let args = build_legacy_image_preview_args("png", 80, 1280).unwrap();
         assert!(args.iter().any(|arg| arg == "-auto-orient"));
         assert!(args.iter().any(|arg| arg == "-colorspace"));
         assert!(args.iter().any(|arg| arg == "sRGB"));
         assert!(args.iter().any(|arg| arg == "1280x1280>"));
         assert!(args.iter().any(|arg| arg == "80"));
-        assert!(args.iter().any(|arg| arg == "webp:/output.webp"));
-    }
-
-    #[test]
-    fn legacy_image_preview_args_use_first_frame_for_multipage_sources() {
-        let args =
-            build_legacy_image_preview_args("/input.psd", "/output.webp", "psd", 80, 1280).unwrap();
-        assert_eq!(args.first().map(String::as_str), Some("psd:/input.psd[0]"));
-        assert!(args.iter().any(|arg| arg == "webp:/output.webp"));
+        assert!(!args.iter().any(|arg| arg.contains(':') && arg.starts_with("webp:/")), "no output path");
+        assert!(build_legacy_image_preview_args(".PSD", 80, 1280).is_some());
     }
 
     /// PA-154: no coder, no ImageMagick — SVG is drawn by rsvg-convert, and
     /// a name no coder reads is not handed over to be sniffed.
     #[test]
     fn legacy_image_preview_args_refuse_a_file_no_coder_reads() {
-        assert!(build_legacy_image_preview_args("/a.svg", "/o.webp", "svg", 80, 1280).is_none());
-        assert!(build_legacy_image_preview_args("/a.txt", "/o.webp", "txt", 80, 1280).is_none());
+        assert!(build_legacy_image_preview_args("svg", 80, 1280).is_none());
+        assert!(build_legacy_image_preview_args("txt", 80, 1280).is_none());
     }
 
     #[test]
     fn legacy_image_preview_args_allow_disable_resize() {
-        let args =
-            build_legacy_image_preview_args("/input.png", "/output.webp", "png", 80, 0).unwrap();
+        let args = build_legacy_image_preview_args("png", 80, 0).unwrap();
         assert!(!args.iter().any(|arg| arg == "-resize"));
     }
 

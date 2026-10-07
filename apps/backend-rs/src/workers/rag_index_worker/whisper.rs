@@ -137,17 +137,23 @@ pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: 
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await;
-    let mut ffmpeg = contained(crate::common::ffmpeg::ffmpeg());
+    // Through the converter launcher, which empties the environment as
+    // `contained` does; the WAV is made here and handed over open
+    // (security-review-2026-10-06.md SR-38, SR-44).
+    let wav = crate::common::converter::create_output(wav_path)
+        .map_err(|error| format!("could not create {}: {error}", wav_path.display()))?;
+    let mut ffmpeg = crate::common::ffmpeg::ffmpeg();
     ffmpeg
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(crate::common::ffmpeg::input_args(source_path.as_os_str().to_owned()))
+        .ffmpeg_input(source_path)
         .arg("-ar")
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
         .args(["-ac", "1", "-c:a", "pcm_s16le"])
-        .arg(wav_path);
+        .ffmpeg_output(&wav, &["-f", "wav"]);
     // Killed at the limit (and when the caller goes away), the slot held
     // until it is gone.
-    let ffmpeg_output = crate::common::process::run(ffmpeg, Duration::from_secs(3600))
+    let ffmpeg_output = ffmpeg
+        .run(Duration::from_secs(3600))
         .await
         .map_err(|error| format!("ffmpeg {error}"))?;
 

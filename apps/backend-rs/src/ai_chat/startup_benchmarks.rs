@@ -1496,14 +1496,21 @@ fn photo_embedding_detail(
 /// The benchmark sample as the mono 16 kHz WAV whisper.cpp reads. The
 /// sample is a short clip; a wedged ffmpeg is killed, not waited on.
 async fn normalize_whisper_sample(sample: &str, wav: &str) -> Result<std::process::Output, String> {
+    // ffmpeg goes through the converter launcher here too, like every other
+    // ffmpeg of this crate: it runs as the converter user, so the WAV is
+    // made here and handed over open (security-review-2026-10-06.md SR-44).
+    let wav = crate::common::converter::create_output(Path::new(wav))
+        .map_err(|error| format!("could not create {wav}: {error}"))?;
     let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(crate::common::ffmpeg::input_args(sample.to_string()))
+        .ffmpeg_input(Path::new(sample))
         .arg("-ar")
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
-        .args(["-ac", "1", "-c:a", "pcm_s16le", "-y", wav]);
-    crate::common::process::run(command, std::time::Duration::from_secs(10 * 60))
+        .args(["-ac", "1", "-c:a", "pcm_s16le"])
+        .ffmpeg_output(&wav, &["-f", "wav"]);
+    command
+        .run(std::time::Duration::from_secs(10 * 60))
         .await
         .map_err(|error| format!("ffmpeg {error}"))
 }

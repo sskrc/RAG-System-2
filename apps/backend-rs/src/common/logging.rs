@@ -104,6 +104,8 @@ mod tests {
     ///   exercised it.
     /// - `src/ai_chat/util.rs`: likewise the test that runs the real yt-dlp
     ///   through the egress proxy, when yt-dlp is not installed.
+    /// - `src/common/converter.rs`: likewise the tests that need root to see
+    ///   the converter become another user (one helper).
     #[test]
     fn source_tree_logs_through_tracing_not_the_console() {
         // Built at runtime so this file's own allowlist does not match.
@@ -114,6 +116,7 @@ mod tests {
             ("src/ai_chat/util.rs", 1),
             ("src/api/files.rs", 1),
             ("src/common/code_sandbox.rs", 1),
+            ("src/common/converter.rs", 1),
             ("src/common/pe_icon.rs", 2),
         ];
 

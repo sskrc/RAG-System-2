@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 1 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/done/security-review-fixes-2026-10-06.md)。未修正は 0 件 (2026-10-07 にすべて直した)。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,18 +21,18 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 1 | バックエンドと変換器の分離の残り (root のまま動く変換器) |
+| medium | 0 | — |
 | low | 0 | — |
 
 ## まず読むもの
 
-- critical と high は残っていない。残る medium は、細工ファイルを解析するプロセスの分離の残り (SR-44、くり返し出た型 3)。
+- 2026-10-07 にすべて直した。バックエンドのプロセスの中でアップロードされたファイルを解析するライブラリ (libunrar・SQLite など) は、SR-44 の範囲 (外部の変換器) の外として [remaining.md](../open/remaining.md) の 39 に残した。
 
 ## くり返し出た型
 
 1. **認証の前に本文を読む** (SR-2・SR-3・SR-83)。axum の `Bytes` や multipart の `field.text()` は、ハンドラの本体が走る前に、ルートの上限まで本文を読む。前回は上限をルートごとに分けたが、ファイルの中身を受けるルートの上限 (1 GiB) が、未認証の入口にも付いたままだった。
 2. **確認待ちを通らない外向きの経路** (SR-4・SR-6・SR-23・SR-26・SR-45・SR-66)。チャットの書き込みは確認待ちに集まった。ただ、外へ出る経路 (yt-dlp の事前取得、画像の自動読み込み、サブエージェントの委任先、MCP の「常に許可」) は確認待ちの外に残っている。プロンプトに書いた「外部送信に使うな」は制御にならない。
-3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38) は直った。バックエンドの UMask (SR-16) も入った。残っているのは、バックエンドが変換器を root のまま動かすこと (SR-44)。
+3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38) は直った。バックエンドの UMask (SR-16) も入った。バックエンドが変換器を root のまま動かすこと (SR-44) も、専用の利用者・空の環境・記述子で渡す入力で直った。
 4. **「読めるなら許す」の再発** (前回の型 2。SR-15・SR-22・SR-57・SR-59)。人物の改名・統合が、その人物の写真を 1 枚見られるだけで通る。WebDAV の MOVE だけがスティッキービットを見ない。アルバムの共有は書き込み権を求めない。FUSE の link は元のファイルの権限を見ない。
 5. **同一オリジンでの実行の抜け道** (前回の型 1 の変種。SR-1・SR-14・SR-39・SR-40)。ファイルを返す経路の `guard_user_content` は守られている。抜けたのは、CSP の対象から外したページ (エミュレータ・Collabora)、スクリプトとして配る公開ページの `.js`、フロントが作る `blob:` だった。
 6. **ログと状態 API の見せすぎ** (SR-24・SR-34・SR-51・SR-63・SR-72)。索引ワーカーの監査ログが uid 1000 の行として書かれ、その一般ユーザーに全員のファイル名とパスが見える。MCP の設定 (args の接続文字列など) と AI のエンドポイントの URL は、全員に返る。
@@ -94,21 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-44 rag-backend (コンテナの root、サンドボックス無し) がアップロードされたファイルを ffmpeg / ffprobe / ImageMagick / heif-thumbnailer / rsvg-convert / exiftool / 7z に root のまま渡す (アップロードだけで自動で走る)
-
-- 攻撃者: 細工ファイル。前提: 既定の構成。変換器のどれかの任意コード実行 (既知 CVE を含む) が要る。
-- 場所: `async-setup.sh:3772`、`async-setup.sh:3781`、`apps/backend-rs/src/common/thumbnail.rs:152`、`apps/backend-rs/src/common/thumbnail.rs:220`、`apps/backend-rs/src/common/imagemagick.rs:25`、`apps/backend-rs/src/common/exif_orientation.rs:98`、`apps/backend-rs/src/api/files.rs:2034`、`apps/backend-rs/src/workers/ffmpeg_worker.rs`
-
-rag-backend.service (root) には User= もサンドボックスの指定 (NoNewPrivileges・ProtectSystem・CapabilityBoundingSet・SystemCallFilter) も無く、バックエンドの中からアップロード由来のファイルを ffmpeg/ffprobe (派生生成)、ImageMagick (PA-154 でコーダは絞った)、heif-thumbnailer、rsvg-convert、exiftool に root のまま渡す。backend-rs に uid の切り替え・pre_exec・bwrap・seccomp・landlock は 1 か所も無い (grep 0 件)。派生生成はアップロードで自動に走るので、変換器 1 つの任意コード実行がそのままコンテナの root (全データ・backend.env の全秘密・docker) になる。PA-178 は AI サービスだけを rag-ai に移し、バックエンドの子の変換器は扱っていない。
-
-候補との違い: 7z は外部コマンドとしてはテスト (files.rs:3876/3894) でしか動かさない。7z は sevenz-rust2、RAR は unrar クレート (C++ の libunrar) でバックエンドのプロセスの中で読み、こちらも root で同じ類。exiftool は in-memory の EXIF 読み取りで読めなかった回転可能な拡張子のときの予備経路 (files.rs:2034)。
-
-severity の見直し: high→medium (全体の基準をそろえた): 前提は、パーサ (ffmpeg・ImageMagick・Python のライブラリなど) に任意コード実行の脆弱性があること。検証役は「AI ワーカーからの昇格」として high を付けたが、前回の監査では同じ前提の PA-178 (root で解析していた) を low としている。分けたはずの境界が効かない多層防御の穴として、同じ前提の 4 件 (元の候補 RAG-10・VFS-3・INFRA-4・INFRA-10) を medium にそろえた。
-
-検証: rag-backend.service の全行、各変換器の Command 生成、backend-rs 全体の uid/gid 切り替えとサンドボックスの手段の有無、7z/exiftool の呼び出し元を確かめた。
-
-元の候補: INFRA-10
 
 ## low
 

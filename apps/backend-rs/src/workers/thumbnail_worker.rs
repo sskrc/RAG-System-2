@@ -181,6 +181,12 @@ pub(crate) async fn generate_for_inode(
     let _permit = media_jobs::acquire(class).await;
     let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
     else {
+        if !crate::common::converter::can_start() {
+            // Not the file's doing: no converter could start (the converter
+            // user is missing; security-review-2026-10-06.md SR-44). No
+            // marker, so a later pass tries again once it exists.
+            return Ok(false);
+        }
         tracing::debug!(
             name = inode.name,
             uuid,

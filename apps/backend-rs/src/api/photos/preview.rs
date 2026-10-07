@@ -554,8 +554,8 @@ const SINGLE_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1
 /// than holding the slot (security-review-2026-10-06.md SR-71).
 const VIDEO_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
-    let mut command = crate::common::ffmpeg::ffprobe_blocking(source);
+pub(crate) fn probe_video_frame_rate(source: &std::path::Path) -> Option<f64> {
+    let mut command = crate::common::ffmpeg::ffprobe(source);
     command.args([
         "-hide_banner",
         "-loglevel",
@@ -567,7 +567,7 @@ pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
         "-of",
         "default=noprint_wrappers=1:nokey=1",
     ]);
-    let output = crate::common::process::run_blocking(command, VIDEO_PROBE_LIMIT).ok()?;
+    let output = command.run_blocking(VIDEO_PROBE_LIMIT).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -649,12 +649,11 @@ fn reads_first_frame(extension: &str) -> bool {
 /// a vector has no size of its own to keep.
 const SVG_UNLIMITED_PREVIEW_EDGE: u32 = 2048;
 
-/// ImageMagick's arguments for a WebP preview of `source`, or `None` when no
-/// coder reads `source_extension`. The input names its coder, so the file is
-/// read as what its name says or not at all (PA-154).
+/// ImageMagick's arguments for a WebP preview of a `source_extension` file,
+/// between the input and the output (`imagemagick::run` adds both), or
+/// `None` when no coder reads that extension. The input names its coder, so
+/// the file is read as what its name says or not at all (PA-154).
 pub(crate) fn build_legacy_image_preview_args(
-    source: &str,
-    temp: &str,
     source_extension: &str,
     quality: u8,
     max_edge: u32,
@@ -662,10 +661,9 @@ pub(crate) fn build_legacy_image_preview_args(
     let ext = source_extension
         .trim_start_matches('.')
         .to_ascii_lowercase();
-    let input = crate::common::imagemagick::input(source, &ext, reads_first_frame(&ext))?;
+    crate::common::imagemagick::coder_for_extension(&ext)?;
 
     let mut args = vec![
-        input,
         "-auto-orient".to_string(),
         "-colorspace".to_string(),
         "sRGB".to_string(),
@@ -679,25 +677,18 @@ pub(crate) fn build_legacy_image_preview_args(
         "webp:method=6".to_string(),
         "-quality".to_string(),
         quality.to_string(),
-        format!("webp:{temp}"),
     ]);
     Some(args)
 }
 
+/// ffmpeg's arguments for a video preview, between the input and the
+/// output (the caller adds both; the output is WebM).
 pub(crate) fn build_video_preview_args(
     encoder: VideoPreviewEncoder,
-    source: &str,
-    temp: &str,
     video_filter_chain: &str,
     quality: u8,
 ) -> Vec<String> {
-    let mut args = vec![
-        "-hide_banner".to_string(),
-        "-loglevel".to_string(),
-        "error".to_string(),
-        "-y".to_string(),
-    ];
-    args.extend(crate::common::ffmpeg::input_args(source.to_string()));
+    let mut args = Vec::new();
     args.extend([
         "-map".to_string(),
         "0:v:0".to_string(),
@@ -756,9 +747,6 @@ pub(crate) fn build_video_preview_args(
         "libopus".to_string(),
         "-b:a".to_string(),
         "64k".to_string(),
-        "-f".to_string(),
-        "webm".to_string(),
-        temp.to_string(),
     ]);
 
     args
@@ -1217,9 +1205,6 @@ pub(crate) async fn generate_photo_preview_file(
         let ext = source_extension
             .trim_start_matches('.')
             .to_ascii_lowercase();
-        let source = read_path
-            .to_str()
-            .ok_or_else(|| "Source path is not valid UTF-8".to_string())?;
         let output_parent = output_path
             .parent()
             .ok_or_else(|| "Preview output path has no parent directory".to_string())?;
@@ -1231,12 +1216,13 @@ pub(crate) async fn generate_photo_preview_file(
             .unwrap_or("preview");
         let temp_path =
             output_parent.join(format!(".{}.{}.tmp", output_filename, uuid::Uuid::new_v4()));
-        let temp = temp_path
-            .to_str()
-            .ok_or_else(|| "Temporary preview path is not valid UTF-8".to_string())?;
+        // Made here and handed to the converter open: it runs as the
+        // converter user, who cannot write in the derivative cache
+        // (security-review-2026-10-06.md SR-44).
+        let temp = crate::common::converter::create_output(&temp_path).map_err(|e| e.to_string())?;
 
         let result = if media_type == "video" {
-            let source_fps = probe_video_frame_rate(source);
+            let source_fps = probe_video_frame_rate(&read_path);
             let scale_filter = video_preview_scale_filter(source_width, source_height);
             let video_filter_chain = match video_preview_fps_filter(source_fps) {
                 Some(fps_filter) => format!("{fps_filter},{scale_filter}"),
@@ -1254,17 +1240,22 @@ pub(crate) async fn generate_photo_preview_file(
                 if left.is_zero() {
                     break;
                 }
-                let args =
-                    build_video_preview_args(encoder, source, temp, &video_filter_chain, quality);
-                match run_ffmpeg(&args, left) {
+                if let Err(e) = crate::common::converter::rewind_output(&temp) {
+                    last_error = Some(e.to_string());
+                    break;
+                }
+                let mut command = crate::common::ffmpeg::ffmpeg();
+                command
+                    .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+                    .ffmpeg_input(&read_path)
+                    .args(build_video_preview_args(encoder, &video_filter_chain, quality))
+                    .ffmpeg_output(&temp, &["-f", "webm"]);
+                match run_ffmpeg(command, left) {
                     Ok(()) => {
                         last_error = None;
                         break;
                     }
-                    Err(e) => {
-                        last_error = Some(e);
-                        let _ = std::fs::remove_file(&temp_path);
-                    }
+                    Err(e) => last_error = Some(e),
                 }
             }
             match last_error {
@@ -1317,42 +1308,38 @@ pub(crate) async fn generate_photo_preview_file(
                     })
             } else {
                 let imagemagick_result = build_legacy_image_preview_args(
-                    source,
-                    temp,
                     ext.as_str(),
                     quality,
                     settings.max_edge,
                 )
                 .ok_or_else(|| format!("No ImageMagick coder reads .{ext} files"))
-                .and_then(|args| run_imagemagick(&args));
+                .and_then(|args| {
+                    let source = crate::common::imagemagick::Source::File {
+                        path: &read_path,
+                        extension: &ext,
+                        first_frame: reads_first_frame(&ext),
+                    };
+                    crate::common::imagemagick::run(
+                        &source,
+                        &args,
+                        &crate::common::imagemagick::Sink::File(&temp, "webp"),
+                        IMAGEMAGICK_PREVIEW_LIMIT,
+                        None,
+                    )
+                    .map(drop)
+                });
                 if matches!(ext.as_str(), "apng" | "avif") {
                     imagemagick_result.or_else(|imagemagick_error| {
-                        let _ = std::fs::remove_file(&temp_path);
-                        let mut ffmpeg_args = vec![
-                            "-hide_banner".to_string(),
-                            "-loglevel".to_string(),
-                            "error".to_string(),
-                            "-y".to_string(),
-                        ];
-                        ffmpeg_args.extend(crate::common::ffmpeg::input_args(source.to_string()));
-                        ffmpeg_args.extend([
-                            "-map".to_string(),
-                            "0:v:0".to_string(),
-                            "-frames:v".to_string(),
-                            "1".to_string(),
-                            "-vf".to_string(),
-                            "format=rgba".to_string(),
-                            "-c:v".to_string(),
-                            "libwebp".to_string(),
-                            "-quality".to_string(),
-                            quality.to_string(),
-                            "-compression_level".to_string(),
-                            "6".to_string(),
-                            "-f".to_string(),
-                            "webp".to_string(),
-                            temp.to_string(),
-                        ]);
-                        run_ffmpeg(&ffmpeg_args, SINGLE_FRAME_LIMIT).map_err(|ffmpeg_error| {
+                        crate::common::converter::rewind_output(&temp).map_err(|e| e.to_string())?;
+                        let mut command = crate::common::ffmpeg::ffmpeg();
+                        command
+                            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+                            .ffmpeg_input(&read_path)
+                            .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "format=rgba", "-c:v", "libwebp"])
+                            .args(["-quality".to_string(), quality.to_string()])
+                            .args(["-compression_level", "6"])
+                            .ffmpeg_output(&temp, &["-f", "webp"]);
+                        run_ffmpeg(command, SINGLE_FRAME_LIMIT).map_err(|ffmpeg_error| {
                             format!(
                                 "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
                                 imagemagick_error, ffmpeg_error
@@ -1385,38 +1372,11 @@ pub(crate) async fn generate_photo_preview_file(
 /// at full size is slow, a wedged one must still end.
 const IMAGEMAGICK_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Run ImageMagick with its resource ceilings and a time limit. Called from
-/// a blocking thread.
-fn run_imagemagick_with(program: &str, args: &[String]) -> Result<std::process::Output, String> {
-    let mut command = crate::common::imagemagick::command(program);
-    command.args(args);
-    crate::common::process::run_blocking(command, IMAGEMAGICK_PREVIEW_LIMIT)
-        .map_err(|error| format!("{program} {error}"))
-}
-
-pub(crate) fn run_imagemagick(args: &[String]) -> Result<(), String> {
-    let mut last_error = None;
-    for program in crate::common::imagemagick::PROGRAMS {
-        match run_imagemagick_with(program, args) {
-            Ok(output) if output.status.success() => return Ok(()),
-            Ok(output) => {
-                last_error = Some(format!(
-                    "{program} failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ))
-            }
-            Err(e) => last_error = Some(e),
-        }
-    }
-    Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
-}
-
-/// ffmpeg with `args`, whose inputs came from `common::ffmpeg::input_args`,
+/// ffmpeg as built by the caller (its input from `Converter::ffmpeg_input`),
 /// killed after `limit`. Called from a blocking thread.
-pub(crate) fn run_ffmpeg(args: &[String], limit: std::time::Duration) -> Result<(), String> {
-    let mut command = crate::common::ffmpeg::ffmpeg_blocking();
-    command.args(args);
-    let output = crate::common::process::run_blocking(command, limit)
+pub(crate) fn run_ffmpeg(command: crate::common::converter::Converter, limit: std::time::Duration) -> Result<(), String> {
+    let output = command
+        .run_blocking(limit)
         .map_err(|error| format!("ffmpeg {error}"))?;
     if output.status.success() {
         Ok(())
@@ -1424,17 +1384,6 @@ pub(crate) fn run_ffmpeg(args: &[String], limit: std::time::Duration) -> Result<
         let stderr = String::from_utf8_lossy(&output.stderr);
         Err(format!("ffmpeg failed: {}", stderr.trim()))
     }
-}
-
-pub(crate) fn run_imagemagick_output(args: &[String]) -> Option<Vec<u8>> {
-    for program in crate::common::imagemagick::PROGRAMS {
-        if let Ok(output) = run_imagemagick_with(program, args) {
-            if output.status.success() && !output.stdout.is_empty() {
-                return Some(output.stdout);
-            }
-        }
-    }
-    None
 }
 
 pub(crate) async fn generate_face_thumbnail_data(
@@ -1448,7 +1397,6 @@ pub(crate) async fn generate_face_thumbnail_data(
         use image::{imageops::FilterType, GenericImageView};
 
         let ext = extension.trim_start_matches('.').to_ascii_lowercase();
-        let path = read_path.to_str()?;
         let is_video = media_type == "video";
         let needs_imagemagick =
             crate::common::media_types::is_imagemagick_thumbnail_extension(&ext);
@@ -1458,12 +1406,12 @@ pub(crate) async fn generate_face_thumbnail_data(
                 .frame_ms
                 .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
                 .unwrap_or_else(|| "1".to_string());
-            let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+            let mut command = crate::common::ffmpeg::ffmpeg();
             command
                 .args(["-ss", seek.as_str()])
-                .args(crate::common::ffmpeg::input_args(path.to_owned()))
+                .ffmpeg_input(&read_path)
                 .args(["-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-            let output = crate::common::process::run_blocking(command, SINGLE_FRAME_LIMIT).ok()?;
+            let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
             if !output.status.success() || output.stdout.is_empty() {
                 return None;
             }
@@ -1484,17 +1432,28 @@ pub(crate) async fn generate_face_thumbnail_data(
             crate::common::thumbnail::decode_image(&png_data).ok()?
         } else if needs_imagemagick {
             // The input names its coder (PA-154).
-            let input = crate::common::imagemagick::input(path, &ext, reads_first_frame(&ext))?;
-            let args = vec![input, "-auto-orient".to_string(), "png:-".to_string()];
-            let png_data = if let Some(output) = run_imagemagick_output(&args) {
-                output
+            crate::common::imagemagick::coder_for_extension(&ext)?;
+            let source = crate::common::imagemagick::Source::File {
+                path: &read_path,
+                extension: &ext,
+                first_frame: reads_first_frame(&ext),
+            };
+            let png = crate::common::imagemagick::run(
+                &source,
+                &["-auto-orient".to_string()],
+                &crate::common::imagemagick::Sink::Stdout("png"),
+                IMAGEMAGICK_PREVIEW_LIMIT,
+                None,
+            );
+            let png_data = if let Ok(output) = png {
+                output.stdout
             } else if matches!(ext.as_str(), "apng" | "avif") {
-                let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+                let mut command = crate::common::ffmpeg::ffmpeg();
                 command
-                    .args(["-hide_banner", "-loglevel", "error", "-y"])
-                    .args(crate::common::ffmpeg::input_args(path.to_owned()))
+                    .args(["-hide_banner", "-loglevel", "error"])
+                    .ffmpeg_input(&read_path)
                     .args(["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-                let output = crate::common::process::run_blocking(command, SINGLE_FRAME_LIMIT).ok()?;
+                let output = command.run_blocking(SINGLE_FRAME_LIMIT).ok()?;
                 if !output.status.success() || output.stdout.is_empty() {
                     return None;
                 }

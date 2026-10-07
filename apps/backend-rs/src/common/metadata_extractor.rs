@@ -1,8 +1,7 @@
+use crate::common::converter::Converter;
 use serde_json::Value;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
-use tokio::process::Command;
 
 /// Upper bound for one probe. ffprobe/exiftool can wedge on a truncated file
 /// or a slow storage pool; without a bound the task hangs forever.
@@ -14,27 +13,19 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 /// `async fn`, which pinned a tokio worker thread — there are only as many as
 /// CPU cores — for the whole probe. A handful of slow files (or a busy host,
 /// e.g. while whisper transcribes) was enough to starve the runtime and stall
-/// every endpoint, liveness checks included.
-async fn run_probe(mut command: Command) -> Option<std::process::Output> {
-    let program = command.as_std().get_program().to_string_lossy().into_owned();
-    let child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-    match tokio::time::timeout(PROBE_TIMEOUT, child.wait_with_output()).await {
-        Ok(result) => result.ok(),
-        // Dropping the child kills it (kill_on_drop).
-        Err(_) => {
+/// every endpoint, liveness checks included. Through the converter launcher
+/// (security-review-2026-10-06.md SR-44).
+async fn run_probe(command: Converter) -> Option<std::process::Output> {
+    match command.run(PROBE_TIMEOUT).await {
+        Ok(output) => Some(output),
+        Err(crate::common::process::RunError::TimedOut(_)) => {
             tracing::warn!(
-                program = %program,
                 timeout_secs = PROBE_TIMEOUT.as_secs(),
                 "metadata extractor exceeded its timeout; killed"
             );
             None
         }
+        Err(_) => None,
     }
 }
 
@@ -84,8 +75,10 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 2. Images via exiftool
     if EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-        let mut command = Command::new("exiftool");
-        command.args(["-j", path.to_str().unwrap_or_default()]);
+        // The file on stdin: the converter cannot open it by its path. Its
+        // tags are the same; the JSON names it `-` instead of the blob.
+        let mut command = Converter::new("exiftool");
+        command.args(["-j", "-"]).stdin_file(path);
         if let Some(output) = run_probe(command).await {
             if output.status.success() {
                 if let Ok(json_arr) = serde_json::from_slice::<Vec<Value>>(&output.stdout) {

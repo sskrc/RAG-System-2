@@ -3966,6 +3966,33 @@ ensure_service_user() {  # <user> <home>
   fi
 }
 
+# The user the backend runs its converters as: ffmpeg, ffprobe, ImageMagick,
+# exiftool, heif-thumbnailer, JxrDecApp, rsvg-convert, realesrgan-ncnn-vulkan
+# and yt-dlp (apps/backend-rs/src/common/converter.rs,
+# security-review-2026-10-06.md SR-44). The backend is root and starts them on
+# whatever was uploaded. As this user they cannot open the data directory
+# (root's, 0700) and are handed the files as descriptors. No login and no
+# home: a converter's HOME is its workspace, a directory the backend makes
+# under RAG_CONVERT_WORKSPACES (root's 0711) and gives this user (0700).
+# video / render for a GPU whose device nodes are not 0666 (the LXD ones are,
+# ensure_lxd_gpu_device). The names are fixed in the backend too (a test
+# compares them).
+RAG_CONVERT_USER=rag-convert
+RAG_CONVERT_WORKSPACES=/var/lib/rag-convert
+
+ensure_converter_user() {
+  local group
+  if ! id "$RAG_CONVERT_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$RAG_CONVERT_USER"
+  fi
+  for group in video render; do
+    if getent group "$group" >/dev/null 2>&1; then
+      usermod -a -G "$group" "$RAG_CONVERT_USER"
+    fi
+  done
+  install -d -o root -g root -m 0711 "$RAG_CONVERT_WORKSPACES"
+}
+
 # A directory of one of these users under the data directory: 0700 and theirs,
 # with whatever an earlier run (as another user) left in it.
 service_work_dir() {  # <user> <path under the data directory>
@@ -4173,6 +4200,9 @@ ai_unit_hide_lines() {
 write_systemd_services() {
   log "Writing systemd services"
   ensure_ai_service_user
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    ensure_converter_user
+  fi
   local ai_user_lines index_user_lines
   ai_user_lines="$(ai_service_user_lines "$RAG_AI_USER")"
   index_user_lines="$(ai_service_user_lines "$RAG_INDEX_USER")"
@@ -4252,7 +4282,9 @@ EOF
   # the run's own mount, and the FUSE mount point (and any directory made on
   # the way to it, here and in the backend) is 0755 for Samba and the host's
   # users. No mount namespace: the FUSE mount it makes has to be seen by
-  # everyone (security-review-2026-10-06.md SR-16).
+  # everyone (security-review-2026-10-06.md SR-16). The converters it starts
+  # on uploaded files run as rag-convert, handed the files as descriptors,
+  # with a workspace of their own each (ensure_converter_user, SR-44).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend

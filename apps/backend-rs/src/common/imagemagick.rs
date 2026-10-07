@@ -8,11 +8,20 @@
 //! setup's policy.xml (`write_imagemagick_policy` in async-setup.sh) allows
 //! exactly these coders; a test below reads it and checks.
 //!
+//! ImageMagick runs as the converter user (`common::converter`), and the file
+//! goes in as a descriptor this process opened (`coder:fd:N`); a result to a
+//! file goes out the same way (security-review-2026-10-06.md SR-44). [`run`]
+//! does both.
+//!
 //! SVG has no coder here: ImageMagick draws it through MVG, which the policy
 //! turns off. It goes to `rsvg-convert` instead
 //! ([`crate::common::thumbnail::render_svg_png`]).
 
-use std::process::Command;
+use crate::common::converter::Converter;
+use crate::workers::media_jobs::MediaJobClass;
+use std::os::fd::RawFd;
+use std::path::Path;
+use std::time::Duration;
 
 /// The programs to try, newest first: ImageMagick 7 is `magick`, 6 is
 /// `convert`.
@@ -21,10 +30,84 @@ pub const PROGRAMS: [&str; 2] = ["magick", "convert"];
 /// ImageMagick's own resource ceilings, given before the input: past them it
 /// fails rather than growing without bound (PA-159). The time limit is its
 /// own; the caller's runner is the backstop.
-pub fn command(program: &str) -> Command {
-    let mut command = Command::new(program);
+pub fn command(program: &str) -> Converter {
+    let mut command = Converter::new(program);
     command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
     command
+}
+
+/// What ImageMagick reads.
+pub enum Source<'a> {
+    /// A user's file, read as what the extension it was accepted under
+    /// names; `first_frame` for the first frame or layer.
+    File { path: &'a Path, extension: &'a str, first_frame: bool },
+    /// Bytes this process made, on stdin, read as `coder`.
+    Bytes { bytes: &'a [u8], coder: &'a str },
+}
+
+/// Where the result goes, and in which format.
+pub enum Sink<'a> {
+    /// Stdout, as the returned output.
+    Stdout(&'a str),
+    /// A file this process opened for writing (emptied before each try).
+    File(&'a std::fs::File, &'a str),
+}
+
+/// ImageMagick on `source`, then `args`, into `sink`, under `limit` (and at
+/// the media-job gate for `class`). Each of [`PROGRAMS`] is tried until one
+/// succeeds (with something on stdout, for [`Sink::Stdout`]); else the last
+/// failure. `Err` without a try when no coder reads the file's extension.
+pub fn run(
+    source: &Source,
+    args: &[String],
+    sink: &Sink,
+    limit: Duration,
+    class: Option<MediaJobClass>,
+) -> Result<std::process::Output, String> {
+    if let Source::File { extension, .. } = source {
+        if coder_for_extension(extension).is_none() {
+            return Err(format!("No ImageMagick coder reads .{} files", extension.trim_start_matches('.')));
+        }
+    }
+    let mut last_error = None;
+    for program in PROGRAMS {
+        let mut command = command(program);
+        let input = match source {
+            Source::File { path, extension, first_frame } => {
+                let fd = command.input(path);
+                input(fd, extension, *first_frame).unwrap_or_default()
+            }
+            Source::Bytes { coder, .. } => format!("{coder}:-"),
+        };
+        command.arg(input).args(args);
+        match sink {
+            Sink::Stdout(format) => {
+                command.arg(format!("{format}:-"));
+            }
+            Sink::File(file, format) => {
+                if let Err(error) = crate::common::converter::rewind_output(file) {
+                    return Err(format!("the output could not be emptied: {error}"));
+                }
+                let fd = command.output(file);
+                command.arg(format!("{format}:fd:{fd}"));
+            }
+        }
+        let ran = match (source, class) {
+            (Source::Bytes { bytes, .. }, _) => command.run_blocking_with_input(bytes.to_vec(), limit),
+            (Source::File { .. }, Some(class)) => command.run_media_blocking(limit, class),
+            (Source::File { .. }, None) => command.run_blocking(limit),
+        };
+        match ran {
+            Ok(output) if output.status.success() && (matches!(sink, Sink::File(..)) || !output.stdout.is_empty()) => {
+                return Ok(output)
+            }
+            Ok(output) => {
+                last_error = Some(format!("{program} failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+            }
+            Err(error) => last_error = Some(format!("{program} {error}")),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
 }
 
 /// The coder that reads a file accepted under `extension`, or `None` when
@@ -77,13 +160,14 @@ pub fn coder_for_extension(extension: &str) -> Option<&'static str> {
     })
 }
 
-/// The input argument for `path`: its coder, the path, and `[0]` for the
-/// first frame or layer when `first_frame`. `None` when no coder reads the
-/// extension — the caller has no ImageMagick route for it.
-pub fn input(path: &str, extension: &str, first_frame: bool) -> Option<String> {
+/// The input argument for the descriptor `fd` the program inherits: its
+/// coder, the descriptor, and `[0]` for the first frame or layer when
+/// `first_frame`. `None` when no coder reads the extension — the caller has
+/// no ImageMagick route for it.
+pub fn input(fd: RawFd, extension: &str, first_frame: bool) -> Option<String> {
     let coder = coder_for_extension(extension)?;
     let frame = if first_frame { "[0]" } else { "" };
-    Some(format!("{coder}:{path}{frame}"))
+    Some(format!("{coder}:fd:{fd}{frame}"))
 }
 
 #[cfg(test)]
@@ -93,13 +177,55 @@ mod tests {
 
     #[test]
     fn an_input_names_its_coder_from_the_extension() {
-        assert_eq!(input("/blobs/a", "JPG", false).as_deref(), Some("jpeg:/blobs/a"));
-        assert_eq!(input("/blobs/a", ".psd", true).as_deref(), Some("psd:/blobs/a[0]"));
-        assert_eq!(input("/blobs/a", "apng", true).as_deref(), Some("png:/blobs/a[0]"));
+        assert_eq!(input(7, "JPG", false).as_deref(), Some("jpeg:fd:7"));
+        assert_eq!(input(7, ".psd", true).as_deref(), Some("psd:fd:7[0]"));
+        assert_eq!(input(7, "apng", true).as_deref(), Some("png:fd:7[0]"));
         // SVG is not ImageMagick's, and neither is an unknown extension.
-        assert_eq!(input("/blobs/a", "svg", false), None);
-        assert_eq!(input("/blobs/a", "txt", false), None);
-        assert_eq!(input("/blobs/a", "", false), None);
+        assert_eq!(input(7, "svg", false), None);
+        assert_eq!(input(7, "txt", false), None);
+        assert_eq!(input(7, "", false), None);
+    }
+
+    /// The real ImageMagick reads a file it was handed open, from a
+    /// directory it cannot enter, and writes to stdout or to a file it was
+    /// handed open; a file no coder reads is not tried
+    /// (security-review-2026-10-06.md SR-44).
+    #[test]
+    fn imagemagick_reads_and_writes_through_descriptors() {
+        use std::os::unix::fs::PermissionsExt;
+        if !PROGRAMS.iter().any(|program| crate::common::converter::installed(program)) {
+            crate::common::converter::skipped("ImageMagick is not installed");
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-magick-fd").unwrap();
+        let path = dir.path().join("blob");
+        let mut ppm = b"P6\n4 3\n255\n".to_vec();
+        ppm.extend(std::iter::repeat_n([200u8, 30, 30], 12).flatten());
+        std::fs::write(&path, &ppm).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let limit = Duration::from_secs(60);
+        let source = Source::File { path: &path, extension: "ppm", first_frame: false };
+        let png = run(&source, &["-auto-orient".to_string()], &Sink::Stdout("png"), limit, None).unwrap();
+        let decoded = image::load_from_memory(&png.stdout).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (4, 3));
+
+        let target = dir.path().join("out.webp");
+        let file = crate::common::converter::create_output(&target).unwrap();
+        run(&source, &["-quality".to_string(), "80".to_string()], &Sink::File(&file, "webp"), limit, None).unwrap();
+        assert!(std::fs::read(&target).unwrap().starts_with(b"RIFF"));
+
+        let webp = run(
+            &Source::Bytes { bytes: &png.stdout, coder: "png" },
+            &[],
+            &Sink::Stdout("webp"),
+            limit,
+            None,
+        )
+        .unwrap();
+        assert!(webp.stdout.starts_with(b"RIFF"));
+        let refused = Source::File { path: &path, extension: "svg", first_frame: false };
+        assert!(run(&refused, &[], &Sink::Stdout("png"), limit, None).unwrap_err().contains("No ImageMagick coder"));
     }
 
     /// The coders the setup's policy gives `rights`.

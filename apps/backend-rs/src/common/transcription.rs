@@ -209,12 +209,17 @@ pub async fn extract_audio_for_transcription(
     section: Option<(f64, f64)>,
     class: MediaJobClass,
 ) -> Result<(), String> {
+    // `target` is made here and handed to ffmpeg open: the converter user
+    // cannot write where the caller keeps it (security-review-2026-10-06.md
+    // SR-44).
+    let target_file = crate::common::converter::create_output(target)
+        .map_err(|error| format!("could not create {}: {error}", target.display()))?;
     let mut command = crate::common::ffmpeg::ffmpeg();
-    command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+    command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     if let Some((start, _)) = section {
         command.args(["-ss", &format!("{:.3}", start.max(0.0))]);
     }
-    command.args(crate::common::ffmpeg::input_args(source.as_os_str().to_owned()));
+    command.ffmpeg_input(source);
     if let Some((_, duration)) = section {
         command.args(["-t", &format!("{:.3}", duration.max(0.0))]);
     }
@@ -222,10 +227,11 @@ pub async fn extract_audio_for_transcription(
         .args(["-vn", "-ac", "1", "-ar"])
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
         .args(["-c:a", "flac"])
-        .arg(target);
+        .ffmpeg_output(&target_file, &["-f", "flac"]);
     // With the gate held until ffmpeg is gone, and killed if it hangs, like
     // every other media command (common::process).
-    let output = crate::common::process::run_media_command(command, EXTRACTION_TIMEOUT, class)
+    let output = command
+        .run_media(EXTRACTION_TIMEOUT, class)
         .await
         .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
     if !output.status.success() {

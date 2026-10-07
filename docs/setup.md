@@ -116,6 +116,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 - FUSE のマウントの親 (既定は `/mnt`) も、これらのユニットには空に見えます。`FS_BACKENDS` と `FS_SYSTEM_CONFIG_DB` がデータディレクトリの外に置いたストレージとデータベースは、名前で隠します。管理画面から後で足したストレージは、セットアップが知らないので隠れません
 - コンテナの中のデータディレクトリは、`files/`・`metadata/`・`system/`・`qdrant/`・`search/`・`identity/`・`tmp/`・`logs/` を root の 0700 にします。前のセットアップが 0755 で作ったものも直します
 - rag-backend は `UMask=0077` で動き、作るファイルは root だけが読める 0600 (ディレクトリは 0700) になります。データディレクトリの外 (`/tmp` の写真のプレビューの予備の置き場など) も同じです。ほかの利用者が読むものだけは、バックエンドが明示的に開きます: run_code のコードと入力 (サンドボックスの uid 65534 が読む。実行ごとの tmpfs の中で 0644) と、FUSE のマウントポイントとその途中に作るディレクトリ (Samba とホストの利用者が通る。0755)
+- rag-backend がアップロードされたファイルに対して起動する変換器 (ffmpeg・ffprobe・ImageMagick・exiftool・heif-thumbnailer・JxrDecApp・rsvg-convert・realesrgan-ncnn-vulkan・yt-dlp) は、root ではなく利用者 rag-convert (ログインできず、ホームも無い) で動きます。環境は空にし、`PATH`・ロケール・GPU のランタイムの変数だけを入れます。ファイルはバックエンドが開いた記述子で渡すので、変換器はデータディレクトリを開けません。パスしか受け取らない道具 (heif-thumbnailer・JxrDecApp・realesrgan) には、変換器ごとの作業場所 (`/var/lib/rag-convert/<id>`、rag-convert の 0700。`HOME` と `TMPDIR` もここ) に写しを置き、作ったものはそこから読み戻します (リンクは辿らない)。作業場所は終わると消えます。GPU は、デバイスが 0666 でない構成のために、rag-convert を video と render のグループに入れます。セットアップの前のバックエンド (rag-convert がまだ無い) は、変換器を root で動かさずに断ります。サムネイル・プレビュー・変換・メタデータの読み取りは、利用者ができるまで失敗します
 
 ## 認証の自動設定
 

@@ -1,6 +1,6 @@
+use crate::common::converter::Converter;
 use image::DynamicImage;
 use std::path::Path;
-use std::process::Command;
 
 /// EXIF Orientation (1-8) read from the bytes already in memory, without a
 /// process spawn. Understands JPEG (APP1 `Exif` segment) and TIFF-headed
@@ -95,13 +95,12 @@ const EXIFTOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Reads the numeric EXIF Orientation tag (1-8) directly from the file via exiftool.
 /// Returns 1 (normal) if the file has no orientation tag or exiftool fails.
+/// The file goes in on stdin: exiftool runs as the converter user, who
+/// cannot open it by its path (security-review-2026-10-06.md SR-44).
 pub fn read_orientation_numeric(path: &Path) -> u16 {
-    let Some(path_str) = path.to_str() else {
-        return 1;
-    };
-    let mut command = Command::new("exiftool");
-    command.args(["-n", "-Orientation", "-s3", path_str]);
-    match crate::common::process::run_blocking(command, EXIFTOOL_LIMIT) {
+    let mut command = Converter::new("exiftool");
+    command.args(["-n", "-Orientation", "-s3", "-"]).stdin_file(path);
+    match command.run_blocking(EXIFTOOL_LIMIT) {
         Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
             .trim()
             .parse::<u16>()
@@ -110,33 +109,65 @@ pub fn read_orientation_numeric(path: &Path) -> u16 {
     }
 }
 
-/// Writes the numeric EXIF Orientation tag back to the original file in place,
+/// Writes the numeric EXIF Orientation tag back to the original file,
 /// keeping the file's modification time.
 ///
 /// Rotating is a change of orientation, not of content, so the photo must not
 /// move to "today" in a listing or a timeline for having been turned upright
-/// (rotate-touches-mtime-2026-09-21.md). `-overwrite_original` rewrites the
-/// file and stamps FileModifyDate with it; `-P` puts the original one back.
+/// (rotate-touches-mtime-2026-09-21.md).
+///
+/// exiftool reads the original on stdin and writes the result to stdout: it
+/// runs as the converter user, who can neither open the file nor write where
+/// it is (security-review-2026-10-06.md SR-44). The result replaces the
+/// original the way `-overwrite_original -P` did: written beside it, given
+/// its owner, mode and times, and renamed over it.
 pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
-    let path_str = path
-        .to_str()
-        .ok_or_else(|| "Invalid file path".to_string())?;
-    let mut command = Command::new("exiftool");
-    command.args([
-        "-n",
-        &format!("-Orientation={orientation}"),
-        "-overwrite_original",
-        "-P",
-        path_str,
-    ]);
-    let output = crate::common::process::run_blocking(command, EXIFTOOL_LIMIT)
+    let original = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut command = Converter::new("exiftool");
+    command
+        .args(["-n", &format!("-Orientation={orientation}"), "-o", "-", "-"])
+        .stdin_file(path);
+    let output = command
+        .run_blocking(EXIFTOOL_LIMIT)
         .map_err(|e| format!("exiftool {e}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
+    if !output.status.success() || output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(format!("exiftool failed: {}", stderr.trim()))
+        return Err(format!("exiftool failed: {}", stderr.trim()));
     }
+    replace_keeping_times(path, &output.stdout, &original)
+        .map_err(|e| format!("the rotated file could not replace {}: {e}", path.display()))
+}
+
+/// Put `bytes` in place of `path`, with the owner, mode and times of the
+/// file it replaces (`original`): a new file beside it, renamed over it.
+fn replace_keeping_times(path: &Path, bytes: &[u8], original: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let parent = path.parent().ok_or_else(|| std::io::Error::other("no parent directory"))?;
+    let name = path.file_name().ok_or_else(|| std::io::Error::other("no file name"))?;
+    let temp = parent.join(format!(".{}.rotate-{}", name.to_string_lossy(), uuid::Uuid::new_v4().simple()));
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(&temp)?;
+        file.write_all(bytes)?;
+        std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()))?;
+        file.set_permissions(original.permissions())?;
+        file.set_times(
+            std::fs::FileTimes::new()
+                .set_accessed(original.accessed()?)
+                .set_modified(original.modified()?),
+        )?;
+        file.sync_all()?;
+        std::fs::rename(&temp, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// Bakes an EXIF orientation value into the pixel data of a decoded image.

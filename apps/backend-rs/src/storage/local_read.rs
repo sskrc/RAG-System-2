@@ -42,9 +42,11 @@ impl LocalRead {
     }
 
     fn held(file: std::fs::File) -> Self {
-        // `/proc/<pid>`, not `/proc/self`: a child (exiftool, ffprobe)
-        // started to read it has its own `self`, and the descriptor is
-        // close-on-exec.
+        // `/proc/<pid>`, not `/proc/self`, so the path means this process's
+        // descriptor on any thread and in any helper. A converter does not
+        // open it: it runs as another user, whom the file's mode turns away,
+        // and is handed a descriptor this process opens from the path
+        // (`common::converter`, security-review-2026-10-06.md SR-44).
         let path = PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()));
         Self {
             path,

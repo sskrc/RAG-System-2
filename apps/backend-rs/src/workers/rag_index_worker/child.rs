@@ -94,28 +94,26 @@ mod tests {
         assert!(printed.contains("WHISPER_MARK=set-after"), "{printed}");
     }
 
-    /// Every program this worker starts is built inside `contained` (and the
-    /// embedding CLI, in `common`, clears its environment itself): a new call
-    /// site that builds a command any other way fails here.
+    /// Every program this worker starts is built inside `contained`, or is a
+    /// converter (ffmpeg / ffprobe) started through `common::converter`,
+    /// which empties the environment itself (its own tests check); the
+    /// embedding CLI, in `common`, clears its environment itself too. A new
+    /// call site that builds a command any other way fails here.
     #[test]
     fn every_child_is_contained() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workers/rag_index_worker");
-        let makers = [
-            "Command::new(",
-            "ffmpeg::ffmpeg(",
-            "ffmpeg::ffprobe(",
-            "ffmpeg_blocking(",
-            "ffprobe_blocking(",
-        ];
-        let mut seen = 0;
+        let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace("];
+        let (mut contained_seen, mut converters_seen) = (0, 0);
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             let source = std::fs::read_to_string(&path).unwrap();
             // The code, not its tests.
             let code = source.split("#[cfg(test)]").next().unwrap_or_default();
             for line in code.lines() {
-                if makers.iter().any(|maker| line.contains(maker)) {
-                    seen += 1;
+                if converters.iter().any(|maker| line.contains(maker)) {
+                    converters_seen += 1;
+                } else if line.contains("Command::new(") {
+                    contained_seen += 1;
                     assert!(
                         line.contains("contained("),
                         "{}: a command not built through contained: {}",
@@ -125,9 +123,10 @@ mod tests {
                 }
             }
         }
-        // pdftotext/soffice, ffprobe and ffmpeg for frames, ffmpeg and the two
-        // whisper.cpp binaries for transcription.
-        assert!(seen >= 6, "found only {seen} commands; did the files move?");
+        // pdftotext/soffice and the two whisper.cpp binaries; ffprobe and
+        // ffmpeg for frames, ffmpeg for transcription.
+        assert!(contained_seen >= 3, "found only {contained_seen} commands; did the files move?");
+        assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");
 
         let embedding = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/common/embedding_native.rs"),

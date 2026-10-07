@@ -347,10 +347,8 @@ mod tests {
         use crate::common::source_scan::{production_lines, rust_sources};
         const BUILDERS: &[&str] = &[
             "ffmpeg::ffmpeg(",
-            "ffmpeg::ffmpeg_blocking(",
             "ffmpeg::ffprobe(",
-            "ffmpeg::ffprobe_blocking(",
-            "Command::new(\"exiftool\")",
+            "Converter::new(\"exiftool\")",
             "imagemagick::command(",
         ];
         const WAITS: &[&str] = &[".output()", ".status()", ".spawn()", "wait_with_output"];

@@ -133,7 +133,7 @@ pub async fn probe_media(path: &Path) -> Option<MediaProbe> {
     ]);
     // Killed at the limit: a timeout around `.output()` gave up waiting and
     // left the ffprobe running (PA-249).
-    let output = crate::common::process::run(command, PROBE_TIMEOUT).await.ok()?;
+    let output = command.run(PROBE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         return None;
     }
@@ -179,13 +179,14 @@ pub async fn extract_frame_jpeg(
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(["-ss", &format!("{seek:.3}")])
-        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
+        .ffmpeg_input(path)
         .args(["-frames:v", "1", "-an", "-vf"])
         .arg(bounded_scale_filter(max_edge.max(64)))
         .args(["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]);
     // The slot is held until ffmpeg is gone; the timeout used to free it
     // first and leave ffmpeg running (PA-249).
-    let output = crate::common::process::run_media_command(command, FRAME_TIMEOUT, class)
+    let output = command
+        .run_media(FRAME_TIMEOUT, class)
         .await
         .map_err(|error| format!("ffmpeg {error}"))?;
     if !output.status.success() || output.stdout.is_empty() {

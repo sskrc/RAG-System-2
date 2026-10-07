@@ -1,19 +1,23 @@
 //! The one way this crate starts ffmpeg and ffprobe on a file
-//! (security-review-2026-10-06.md SR-5).
+//! (security-review-2026-10-06.md SR-5, SR-44).
 //!
 //! Given a bare path, ffmpeg picks the demuxer from the file's bytes, and a
 //! few demuxers go on to open files the input names. A blob that began
 //! `ffconcat version 1.0` and listed another blob's uuid made the concat
 //! demuxer read that blob from the same pool directory, and converting it
 //! handed back someone else's video. So every file ffmpeg or ffprobe reads
-//! goes in through [`input_args`]: the demuxer must be one of [`DEMUXERS`],
-//! and the input opens through the `file` protocol only.
+//! goes in through [`Converter::ffmpeg_input`]: the demuxer must be one of
+//! [`DEMUXERS`], and the input opens through the `fd` protocol only, as a
+//! descriptor this process opened. ffmpeg runs as the converter user
+//! (`common::converter`), which cannot open a user's file by its path.
 //!
-//! The commands come from [`ffmpeg`] / [`ffprobe`] (and their `_blocking`
-//! forms) and from nowhere else. A test reads the crate's source and fails on
-//! any other code that names either program or writes an `-i` of its own.
+//! The commands come from [`ffmpeg`] / [`ffprobe`] and from nowhere else. A
+//! test reads the crate's source and fails on any other code that names
+//! either program or writes an `-i` of its own.
 
-use std::ffi::{OsStr, OsString};
+use crate::common::converter::Converter;
+use std::os::fd::RawFd;
+use std::path::Path;
 use std::sync::OnceLock;
 
 /// The demuxers ffmpeg may pick for a file we hand it: every demuxer of the
@@ -91,19 +95,22 @@ fn format_whitelist() -> &'static str {
     JOINED.get_or_init(|| DEMUXERS.join(","))
 }
 
-/// The arguments that open `path` as an input: the demuxer list, the `file`
-/// protocol only, then `-i path`. Options for this input (`-ss`,
-/// `-hwaccel`) may come before them; ffmpeg gathers input options until the
-/// `-i`. Takes a `String` or an `OsString`, to fit how the caller builds its
-/// arguments.
-pub fn input_args<T: From<&'static str>>(path: T) -> [T; 6] {
+/// The arguments that open the descriptor `fd`, which the converter
+/// inherits, as an input: the demuxer list, the `fd` protocol only, then the
+/// descriptor. Options for this input (`-ss`, `-hwaccel`) may come before
+/// them; ffmpeg gathers input options until the `-i`. The `fd` protocol
+/// seeks in a regular file (`pipe:` does not), so a file with its index at
+/// the end still opens.
+pub fn fd_input_args(fd: RawFd) -> [String; 8] {
     [
-        T::from("-format_whitelist"),
-        T::from(format_whitelist()),
-        T::from("-protocol_whitelist"),
-        T::from("file"),
-        T::from("-i"),
-        path,
+        "-format_whitelist".to_string(),
+        format_whitelist().to_string(),
+        "-protocol_whitelist".to_string(),
+        "fd".to_string(),
+        "-fd".to_string(),
+        fd.to_string(),
+        "-i".to_string(),
+        "fd:".to_string(),
     ]
 }
 
@@ -113,28 +120,63 @@ pub fn generated_input_args(graph: &str) -> [&str; 4] {
     ["-f", "lavfi", "-i", graph]
 }
 
-/// ffmpeg, for async code. Each file goes in with [`input_args`].
-pub fn ffmpeg() -> tokio::process::Command {
-    tokio::process::Command::from(ffmpeg_blocking())
+/// The output options that write `format` (a conversion's target) to a
+/// descriptor. A descriptor has no extension for ffmpeg to pick the muxer
+/// by, so it is named: the one ffmpeg picks for a file of that extension,
+/// and for a still, `image2pipe` with the encoder `image2` would have
+/// picked. `None` for a format with no entry.
+pub fn output_format_args(format: &str) -> Option<&'static [&'static str]> {
+    Some(match format {
+        "mp4" => &["-f", "mp4"],
+        "webm" => &["-f", "webm"],
+        "gif" => &["-f", "gif"],
+        "webp" => &["-f", "webp"],
+        "mp3" => &["-f", "mp3"],
+        "wav" => &["-f", "wav"],
+        "flac" => &["-f", "flac"],
+        "jpg" | "jpeg" => &["-f", "image2pipe", "-c:v", "mjpeg"],
+        "png" => &["-f", "image2pipe", "-c:v", "png"],
+        _ => return None,
+    })
 }
 
-/// ffmpeg, for blocking code. Each file goes in with [`input_args`].
-pub fn ffmpeg_blocking() -> std::process::Command {
-    std::process::Command::new("ffmpeg")
+/// ffmpeg, through the converter launcher. Each file goes in with
+/// [`Converter::ffmpeg_input`], and a file written goes out with
+/// [`Converter::ffmpeg_output`] (or to stdout).
+pub fn ffmpeg() -> Converter {
+    Converter::new("ffmpeg")
 }
 
-/// ffprobe reading `path`, for async code; the caller adds what to show.
-pub fn ffprobe(path: impl AsRef<OsStr>) -> tokio::process::Command {
-    tokio::process::Command::from(ffprobe_blocking(path))
+/// [`ffmpeg`] in `workspace`, for a run that leaves its output there as
+/// files (a keyframe pass).
+pub fn ffmpeg_in(workspace: &std::sync::Arc<crate::common::converter::Workspace>) -> Converter {
+    Converter::in_workspace("ffmpeg", workspace)
 }
 
-/// ffprobe reading `path`, for blocking code; the caller adds what to show.
-/// ffprobe takes one input, so a second path added later is an error rather
-/// than a way around the list.
-pub fn ffprobe_blocking(path: impl AsRef<OsStr>) -> std::process::Command {
-    let mut command = std::process::Command::new("ffprobe");
-    command.args(input_args(OsString::from(path.as_ref())));
+/// ffprobe reading `path`, through the converter launcher; the caller adds
+/// what to show. ffprobe takes one input, so a second one added later is an
+/// error rather than a way around the list.
+pub fn ffprobe(path: &Path) -> Converter {
+    let mut command = Converter::new("ffprobe");
+    command.ffmpeg_input(path);
     command
+}
+
+impl Converter {
+    /// `path` as the next input: opened here, handed to ffmpeg as a
+    /// descriptor, and read through the demuxer list ([`fd_input_args`]).
+    pub fn ffmpeg_input(&mut self, path: &Path) -> &mut Self {
+        let fd = self.input(path);
+        self.args(fd_input_args(fd))
+    }
+
+    /// `file`, opened here for reading and writing, as the output, written
+    /// with the output options `format` (from [`output_format_args`], or a
+    /// muxer named the same way).
+    pub fn ffmpeg_output(&mut self, file: &std::fs::File, format: &[&str]) -> &mut Self {
+        let fd = self.output(file);
+        self.args(format).args(["-fd".to_string(), fd.to_string(), "fd:".to_string()])
+    }
 }
 
 /// Two blobs side by side as in a pool: under one uuid a Matroska with a
@@ -169,10 +211,11 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn converts_to_wav(command: &mut std::process::Command) -> bool {
+    fn converts_to_wav(command: Converter) -> bool {
+        let mut command = command;
+        command.args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-"]);
         command
-            .args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-"])
-            .output()
+            .run_blocking(std::time::Duration::from_secs(60))
             .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
     }
 
@@ -180,20 +223,25 @@ mod tests {
     fn a_concat_list_naming_another_blob_is_refused() {
         let (pool, victim, list) = concat_list_beside_a_blob();
         // Without the list the attack works: the fixture is the real thing.
-        let mut bare = std::process::Command::new("ffmpeg");
-        bare.arg("-i").arg(&list);
-        assert!(converts_to_wav(&mut bare), "a bare -i follows the concat list");
+        let bare = std::process::Command::new("ffmpeg")
+            .arg("-i")
+            .arg(&list)
+            .args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-"])
+            .output()
+            .unwrap();
+        assert!(bare.status.success() && !bare.stdout.is_empty(), "a bare -i follows the concat list");
 
-        let mut guarded = ffmpeg_blocking();
-        guarded.args(input_args(list.clone().into_os_string()));
-        assert!(!converts_to_wav(&mut guarded), "the concat list is refused");
-        let probed = ffprobe_blocking(&list).args(["-v", "error", "-show_format"]).output().unwrap();
-        assert!(!probed.status.success(), "ffprobe refuses it too");
+        let mut guarded = ffmpeg();
+        guarded.ffmpeg_input(&list);
+        assert!(!converts_to_wav(guarded), "the concat list is refused");
+        let mut probed = ffprobe(&list);
+        probed.args(["-v", "error", "-show_format"]);
+        assert!(!probed.run_blocking(std::time::Duration::from_secs(60)).unwrap().status.success(), "ffprobe refuses it too");
 
         // The blob it named still reads.
-        let mut plain = ffmpeg_blocking();
-        plain.args(input_args(victim.into_os_string()));
-        assert!(converts_to_wav(&mut plain));
+        let mut plain = ffmpeg();
+        plain.ffmpeg_input(&victim);
+        assert!(converts_to_wav(plain));
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -255,24 +303,81 @@ mod tests {
             (&video, "mov"),
             (&audio, "mp3"),
             (&still, "png_pipe"),
-            (&named, ""),
+            (&named, "jpeg_pipe"),
             (&subtitles, "srt"),
         ] {
-            let output = ffprobe_blocking(path)
-                .args(["-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0"])
-                .output()
-                .unwrap();
+            let mut probe = ffprobe(path);
+            probe.args(["-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0"]);
+            let output = probe.run_blocking(std::time::Duration::from_secs(60)).unwrap();
             assert!(output.status.success(), "{}: {}", path.display(), String::from_utf8_lossy(&output.stderr));
             assert!(String::from_utf8_lossy(&output.stdout).contains(format), "{}", path.display());
         }
-        let decoded = ffmpeg_blocking()
+        let mut decode = ffmpeg();
+        decode
             .args(["-hide_banner", "-loglevel", "error"])
-            .args(input_args(video.into_os_string()))
-            .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
-            .output()
-            .unwrap();
+            .ffmpeg_input(&video)
+            .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]);
+        let decoded = decode.run_blocking(std::time::Duration::from_secs(60)).unwrap();
         assert!(decoded.status.success() && !decoded.stdout.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every conversion target writes through a descriptor root opened, as
+    /// the format its extension names, readable afterwards; the muxers that
+    /// seek back over what they wrote (mp4's index, the sizes in a WAV or
+    /// FLAC header) find a seekable file (security-review-2026-10-06.md
+    /// SR-44).
+    #[test]
+    fn every_conversion_target_is_written_through_a_descriptor() {
+        use crate::common::media_types::{
+            CONVERSION_AUDIO_TARGET_FORMATS, CONVERSION_IMAGE_TARGET_FORMATS, CONVERSION_VIDEO_TARGET_FORMATS,
+        };
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-ffmpeg-out").unwrap();
+        let source = dir.path().join("source");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=1"])
+            .args(["-f", "lavfi", "-i", "sine=duration=1"])
+            .args(["-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4"])
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut formats: Vec<&str> = CONVERSION_AUDIO_TARGET_FORMATS
+            .iter()
+            .chain(CONVERSION_VIDEO_TARGET_FORMATS)
+            .chain(CONVERSION_IMAGE_TARGET_FORMATS)
+            .copied()
+            .collect();
+        formats.sort_unstable();
+        formats.dedup();
+        for format in formats {
+            let args = output_format_args(format).unwrap_or_else(|| panic!("{format} has no output arguments"));
+            let target = dir.path().join(format!("out.{format}"));
+            let file = crate::common::converter::create_output(&target).unwrap();
+            let mut convert = ffmpeg();
+            convert.args(["-hide_banner", "-loglevel", "error", "-nostdin"]).ffmpeg_input(&source);
+            if matches!(format, "jpg" | "png" | "webp") {
+                convert.args(["-frames:v", "1"]);
+            }
+            if matches!(format, "mp3" | "wav" | "flac") {
+                convert.arg("-vn");
+            }
+            convert.ffmpeg_output(&file, args);
+            let output = convert.run_blocking(std::time::Duration::from_secs(120)).unwrap();
+            assert!(output.status.success(), "{format}: {}", String::from_utf8_lossy(&output.stderr));
+            let probed = std::process::Command::new("ffprobe")
+                .args(["-v", "error", "-show_entries", "format=format_name:format=duration", "-of", "csv=p=0"])
+                .arg(&target)
+                .output()
+                .unwrap();
+            let shown = String::from_utf8_lossy(&probed.stdout).to_string();
+            assert!(probed.status.success() && !shown.trim().is_empty(), "{format}: {shown}");
+            if matches!(format, "mp4" | "wav" | "flac") {
+                let duration: f64 = shown.trim().rsplit(',').next().unwrap().parse().unwrap_or(0.0);
+                assert!((0.5..2.0).contains(&duration), "{format}: the header was written back ({shown})");
+            }
+        }
     }
 
     #[test]

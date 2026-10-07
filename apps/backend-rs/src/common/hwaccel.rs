@@ -34,15 +34,17 @@ static PROBE: OnceLock<Option<FfmpegHwAccel>> = OnceLock::new();
 /// killed and counts as not working.
 const DEVICE_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Through the converter launcher, like the conversions it decides for: the
+/// probe answers whether the converter user reaches the device, which is
+/// what the conversion needs (security-review-2026-10-06.md SR-44).
 fn device_works(init_args: &[&str]) -> bool {
-    let mut command = crate::common::ffmpeg::ffmpeg_blocking();
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-v", "error"])
         .args(init_args)
         .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
         .args(["-frames:v", "1", "-f", "null", "-"]);
-    crate::common::process::run_blocking(command, DEVICE_PROBE_LIMIT)
-        .is_ok_and(|output| output.status.success())
+    command.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success())
 }
 
 /// The working ffmpeg hardware accelerator for this process, if any.

@@ -105,6 +105,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 細工したファイルを解析する AI サービス・whisper・埋め込みサーバーは利用者 rag-ai で動き、env ファイルには AI 用のトークンしか入れません。
 索引ワーカーの利用者を分けるのは、同じ利用者のプロセスどうしでは環境変数 (`/proc/<pid>/environ`) を読めるからです。
 rag-ai と rag-index のユニットには、データディレクトリが空に見えます (作業場所だけを結び付ける)。ストレージ・metadata.db・設定 DB は、HTTP を通さずには届きません。
+バックエンドがアップロードされたファイルに対して起動する変換器 (ffmpeg・ImageMagick・exiftool など) は、`common/converter.rs` の 1 か所から、利用者 rag-convert・空の環境・バックエンドが開いた記述子の入力で起動します。変換器が細工したファイルで乗っ取られても、届くのは渡されたファイルと自分の作業場所だけです。
 ユニットと env ファイルの対応は [setup.md](setup.md#サービスの利用者と-env-ファイル)。
 
 このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。

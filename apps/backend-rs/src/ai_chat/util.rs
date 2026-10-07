@@ -343,16 +343,59 @@ pub(super) async fn run_ytdlp_through<S>(
 where
     S: AsRef<str>,
 {
+    run_ytdlp_in(proxy, args, None).await
+}
+
+/// [`run_ytdlp_command`], with yt-dlp writing what it downloads into
+/// `workspace` (relative `--output` names land there).
+pub(super) async fn run_ytdlp_download<S>(
+    args: &[S],
+    workspace: &std::sync::Arc<crate::common::converter::Workspace>,
+) -> Result<std::process::Output, String>
+where
+    S: AsRef<str>,
+{
+    if allow_private_ytdlp_urls() {
+        return run_ytdlp_in(None, args, Some(workspace)).await;
+    }
+    let proxy = crate::common::egress_proxy::EgressProxy::start(
+        crate::common::egress_proxy::EgressPolicy::public_web(),
+    )
+    .await
+    .map_err(|error| format!("yt-dlp の通信を中継できません: {error}"))?;
+    run_ytdlp_in(Some(&proxy), args, Some(workspace)).await
+}
+
+/// yt-dlp through the converter launcher: it parses pages from anywhere and
+/// runs ffmpeg on what it downloads, so it runs as the converter user, with
+/// an emptied environment, in a workspace of its own (or `workspace`)
+/// rather than as root (security-review-2026-10-06.md SR-44).
+async fn run_ytdlp_in<S>(
+    proxy: Option<&crate::common::egress_proxy::EgressProxy>,
+    args: &[S],
+    workspace: Option<&std::sync::Arc<crate::common::converter::Workspace>>,
+) -> Result<std::process::Output, String>
+where
+    S: AsRef<str>,
+{
+    use crate::common::converter::Converter;
     let mut last_spawn_error: Option<String> = None;
     let mut last_output_error: Option<String> = None;
     for candidate in yt_dlp_command_candidates() {
-        let mut command = tokio::process::Command::new(candidate.program);
+        let mut command = match workspace {
+            Some(workspace) => Converter::in_workspace(candidate.program, workspace),
+            None => Converter::new(candidate.program),
+        };
         command.args(candidate.args);
         if let Some(proxy) = proxy {
             // Before the caller's arguments, which end with `--` and the target.
             command.args(["--proxy".to_string(), proxy.url()]);
         }
         command.args(args.iter().map(|arg| arg.as_ref()));
+        let (command, _workspace) = command
+            .into_command()
+            .map_err(|error| format!("yt-dlp を起動できませんでした: {error}"))?;
+        let mut command = tokio::process::Command::from(command);
         // Stops with whatever stops the operation (PA-252).
         command.kill_on_drop(true);
         match command.output().await {

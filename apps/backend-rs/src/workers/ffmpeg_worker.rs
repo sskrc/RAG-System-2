@@ -8,6 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+use crate::common::converter::Converter;
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
@@ -570,7 +571,7 @@ impl ConversionManager {
     }
 
     async fn get_duration(source: &str) -> Option<f64> {
-        let mut command = crate::common::ffmpeg::ffprobe(source);
+        let mut command = crate::common::ffmpeg::ffprobe(Path::new(source));
         command.args([
             "-v",
             "error",
@@ -580,9 +581,7 @@ impl ConversionManager {
             "default=noprint_wrappers=1:nokey=1",
         ]);
         // A header read; a probe that hangs is killed, not waited on forever.
-        let output = crate::common::process::run(command, std::time::Duration::from_secs(60))
-            .await
-            .ok()?;
+        let output = command.run(std::time::Duration::from_secs(60)).await.ok()?;
 
         if output.status.success() {
             let duration_str = String::from_utf8_lossy(&output.stdout);
@@ -592,17 +591,24 @@ impl ConversionManager {
         }
     }
 
+    /// ffmpeg converting `source` into `target`, a file this process made
+    /// and hands over open: ffmpeg runs as the converter user, who cannot
+    /// write in the conversions' scratch directory
+    /// (security-review-2026-10-06.md SR-44). Without an extension to go by,
+    /// the output's muxer is named from `format`.
     fn build_ffmpeg_command(
         source: &str,
-        target: &str,
+        target: &std::fs::File,
         format: &str,
         options: Option<&HashMap<String, String>>,
         hw: Option<FfmpegHwAccel>,
-    ) -> Command {
+    ) -> Result<Converter, String> {
+        let output_format = crate::common::ffmpeg::output_format_args(format)
+            .ok_or_else(|| format!("no output format for .{format}"))?;
         let mut cmd = crate::common::ffmpeg::ffmpeg();
-        cmd.arg("-y");
+        cmd.arg("-nostdin");
 
-        let hw_mp4_encode = target.ends_with(".mp4");
+        let hw_mp4_encode = format == "mp4";
         match hw {
             Some(FfmpegHwAccel::Cuda) => {
                 // NVDEC decode; frames return to system memory so any encoder
@@ -621,7 +627,7 @@ impl ConversionManager {
             None => {}
         }
 
-        cmd.args(crate::common::ffmpeg::input_args(source.to_owned()));
+        cmd.ffmpeg_input(Path::new(source));
         cmd.arg("-progress").arg("pipe:1");
 
         let mut vcodec_set = false;
@@ -668,12 +674,10 @@ impl ConversionManager {
             cmd.args(["-frames:v", "1"]);
         }
 
-        cmd.arg(target);
+        cmd.ffmpeg_output(target, output_format);
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
-        // Whatever ends the job's task ends ffmpeg too.
-        cmd.kill_on_drop(true);
-        cmd
+        Ok(cmd)
     }
 
     /// Run one ffmpeg attempt, reporting progress. On `cancel`, ffmpeg is
@@ -681,11 +685,16 @@ impl ConversionManager {
     async fn execute_ffmpeg(
         jobs: &Arc<Mutex<HashMap<String, ConversionJob>>>,
         job_id: &str,
-        mut cmd: Command,
+        cmd: Converter,
         duration: f64,
         cancel: &CancellationToken,
     ) -> std::io::Result<(std::process::ExitStatus, String)> {
         let cancelled = || std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled");
+        // The workspace stays until ffmpeg is gone.
+        let (cmd, _workspace) = cmd.into_command()?;
+        let mut cmd = Command::from(cmd);
+        // Whatever ends the job's task ends ffmpeg too.
+        cmd.kill_on_drop(true);
         let mut child = cmd.spawn()?;
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take();
@@ -772,9 +781,20 @@ impl ConversionManager {
             None
         };
 
+        // Made here and handed to ffmpeg open (see build_ffmpeg_command);
+        // emptied before each attempt.
+        let target_file = crate::common::converter::create_output(Path::new(&target));
         loop {
-            let cmd = Self::build_ffmpeg_command(&source, &target, &format, options.as_ref(), hw);
-            let attempt = Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, cancel).await;
+            let attempt = match &target_file {
+                Ok(file) => match crate::common::converter::rewind_output(file)
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| Self::build_ffmpeg_command(&source, file, &format, options.as_ref(), hw))
+                {
+                    Ok(cmd) => Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, cancel).await,
+                    Err(error) => Err(std::io::Error::other(error)),
+                },
+                Err(error) => Err(std::io::Error::new(error.kind(), format!("could not create the output: {error}"))),
+            };
             // Cancelled: the status is already `Cancelled`; no retry, no failure.
             if cancel.is_cancelled() {
                 return;
@@ -1026,17 +1046,19 @@ mod tests {
         let (pool, blob, list) = crate::common::ffmpeg::concat_list_beside_a_blob();
         let convert = |source: &std::path::Path, name: &str| {
             let target = pool.join(name);
-            let mut command = super::ConversionManager::build_ffmpeg_command(
+            let file = crate::common::converter::create_output(&target).unwrap();
+            let command = super::ConversionManager::build_ffmpeg_command(
                 source.to_str().unwrap(),
-                target.to_str().unwrap(),
+                &file,
                 "wav",
                 None,
                 None,
-            );
+            )
+            .unwrap();
             async move {
-                // `output`, not `status`: the progress goes to a pipe, and
-                // `status` closes it under ffmpeg.
-                let output = command.output().await.unwrap();
+                // Run to the end, output collected: the progress goes to a
+                // pipe.
+                let output = command.run(std::time::Duration::from_secs(60)).await.unwrap();
                 output.status.success() && std::fs::metadata(&target).is_ok_and(|meta| meta.len() > 0)
             }
         };

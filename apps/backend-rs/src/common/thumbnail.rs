@@ -2,8 +2,9 @@ use image::imageops::overlay;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::Arc;
 
+use crate::common::converter::{Converter, Workspace};
 use crate::common::imagemagick;
 
 pub const THUMBNAIL_WEBP_QUALITY: u8 = 60;
@@ -88,66 +89,23 @@ pub fn decode_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     reader.decode()
 }
 
-/// Run an ImageMagick conversion with a time limit: these run inside a
-/// media-job slot, and a wedged one held it forever (PA-159).
-fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
-    let mut last_error = None;
-    for program in imagemagick::PROGRAMS {
-        let mut command = imagemagick::command(program);
-        command.args(args);
-        match crate::common::process::run_blocking(command, DECODER_LIMIT) {
-            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
-                return Ok(output.stdout)
-            }
-            Ok(output) => {
-                last_error = Some(format!(
-                    "{program} failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ));
-            }
-            Err(error) => last_error = Some(format!("{program} {error}")),
-        }
-    }
+/// The most a decoder's output in its workspace may hold to be read back:
+/// a full-size picture as PNG or TIFF.
+const DECODED_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
-    Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
-}
-
-fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
-    for program in imagemagick::PROGRAMS {
-        let mut command = imagemagick::command(program);
-        command.args(args);
-        match crate::common::process::run_blocking_with_input(command, input.to_vec(), DECODER_LIMIT) {
-            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
-                return Some(output.stdout)
-            }
-            _ => continue,
-        }
-    }
-
-    None
-}
-
+/// JxrDecApp on `input` (a name in `workspace`) into `output` (another).
 fn run_jxr_decoder(
-    source: &str,
+    workspace: &Arc<Workspace>,
+    input: &str,
     output: &str,
     alpha_decode: u8,
     format_code: u8,
 ) -> Result<(), String> {
     let alpha_decode = alpha_decode.to_string();
     let format_code = format_code.to_string();
-    let mut command = Command::new("JxrDecApp");
-    command.args([
-        "-i",
-        source,
-        "-o",
-        output,
-        "-a",
-        alpha_decode.as_str(),
-        "-c",
-        format_code.as_str(),
-    ]);
-    let output = crate::common::process::run_blocking(command, DECODER_LIMIT)
-        .map_err(|error| format!("JxrDecApp {error}"))?;
+    let mut command = Converter::in_workspace("JxrDecApp", workspace);
+    command.args(["-i", input, "-o", output, "-a", alpha_decode.as_str(), "-c", format_code.as_str()]);
+    let output = command.run_blocking(DECODER_LIMIT).map_err(|error| format!("JxrDecApp {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -174,66 +132,85 @@ pub(crate) fn heic_thumbnailer_args(
     ]
 }
 
+/// A HEIF primary image as PNG: left in the workspace by heif-thumbnailer
+/// (as `output.png`), or on ImageMagick's stdout.
+enum HeicPng {
+    InWorkspace(Arc<Workspace>),
+    Bytes(Vec<u8>),
+}
+
+/// The name heif-thumbnailer writes its PNG under in its workspace.
+const HEIC_OUTPUT: &str = "output.png";
+
 /// Decodes the HEIF primary image instead of treating the container as a video
 /// stream. FFmpeg can expose an individual HEVC tile as stream 0 for tiled HEIC
 /// files, which produces a thumbnail containing only the image's top-left area.
-pub fn write_heic_primary_png(
-    path: &Path,
-    output_path: &Path,
-    max_edge: Option<u32>,
-) -> Result<(), String> {
-    let source = path
-        .to_str()
-        .ok_or_else(|| "HEIC source path is not valid UTF-8".to_string())?;
-    let output = output_path
-        .to_str()
-        .ok_or_else(|| "HEIC output path is not valid UTF-8".to_string())?;
-
-    let mut thumbnailer = Command::new("heif-thumbnailer");
-    thumbnailer.args(heic_thumbnailer_args(source, output, max_edge));
-    let thumbnailer_result = crate::common::process::run_blocking(thumbnailer, DECODER_LIMIT);
-    let thumbnailer_error = match thumbnailer_result {
-        Ok(command_output) if command_output.status.success() => {
-            match std::fs::metadata(output_path) {
-                Ok(metadata) if metadata.len() > 0 => {
-                    return Ok(());
+///
+/// heif-thumbnailer takes only paths, so it works on a copy of the file in a
+/// converter workspace, and its PNG is read back out of it without following
+/// links (security-review-2026-10-06.md SR-44).
+fn heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<HeicPng, String> {
+    let thumbnailer_error = match Workspace::new() {
+        Ok(workspace) => {
+            let mut thumbnailer = Converter::in_workspace("heif-thumbnailer", &workspace);
+            thumbnailer
+                .copy_in(path, "input.heic")
+                .args(heic_thumbnailer_args("input.heic", HEIC_OUTPUT, max_edge));
+            match thumbnailer.run_blocking(DECODER_LIMIT) {
+                Ok(command_output) if command_output.status.success() => {
+                    match workspace.open(HEIC_OUTPUT).and_then(|file| file.metadata()) {
+                        Ok(metadata) if metadata.len() > 0 => return Ok(HeicPng::InWorkspace(workspace)),
+                        Ok(_) => "heif-thumbnailer produced an empty image".to_string(),
+                        Err(error) => format!("heif-thumbnailer output could not be read: {error}"),
+                    }
                 }
-                Ok(_) => "heif-thumbnailer produced an empty image".to_string(),
-                Err(error) => format!("heif-thumbnailer output could not be read: {error}"),
+                Ok(command_output) => format!(
+                    "heif-thumbnailer failed: {}",
+                    String::from_utf8_lossy(&command_output.stderr).trim()
+                ),
+                Err(error) => format!("heif-thumbnailer {error}"),
             }
         }
-        Ok(command_output) => format!(
-            "heif-thumbnailer failed: {}",
-            String::from_utf8_lossy(&command_output.stderr).trim()
-        ),
-        Err(error) => format!("heif-thumbnailer {error}"),
+        Err(error) => format!("heif-thumbnailer could not start: {error}"),
     };
-    let _ = std::fs::remove_file(output_path);
 
     // ImageMagick also asks libheif for the primary image. Keep it as a
     // compatibility fallback for installations upgraded before the thumbnailer
     // package is present. The coder is named: the file only claimed to be
     // HEIF (PA-154).
-    let mut args = vec![format!("heic:{source}[0]"), "-auto-orient".to_string()];
+    let mut args = vec!["-auto-orient".to_string()];
     if let Some(edge) = max_edge.filter(|edge| *edge > 0) {
         args.push("-thumbnail".to_string());
         args.push(format!("{edge}x{edge}>"));
     }
-    args.push("png:-".to_string());
-    let png = run_imagemagick(&args)
-        .map_err(|imagemagick_error| format!("{thumbnailer_error}; {imagemagick_error}"))?;
-    std::fs::write(output_path, png)
-        .map_err(|error| format!("HEIC PNG output could not be written: {error}"))
+    let source = imagemagick::Source::File { path, extension: "heic", first_frame: true };
+    imagemagick::run(&source, &args, &imagemagick::Sink::Stdout("png"), DECODER_LIMIT, None)
+        .map(|output| HeicPng::Bytes(output.stdout))
+        .map_err(|imagemagick_error| format!("{thumbnailer_error}; {imagemagick_error}"))
 }
 
+/// The HEIF primary image of `path` as PNG, written to `output_path`.
+pub fn write_heic_primary_png(
+    path: &Path,
+    output_path: &Path,
+    max_edge: Option<u32>,
+) -> Result<(), String> {
+    let written = match heic_primary_png(path, max_edge)? {
+        HeicPng::InWorkspace(workspace) => crate::common::converter::create_output(output_path)
+            .and_then(|mut file| workspace.copy_out(HEIC_OUTPUT, &mut file, DECODED_MAX_BYTES).map(drop)),
+        HeicPng::Bytes(png) => std::fs::write(output_path, png),
+    };
+    written.map_err(|error| format!("HEIC PNG output could not be written: {error}"))
+}
+
+/// The HEIF primary image of `path` as PNG bytes.
 pub fn decode_heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
-    let temp_path =
-        std::env::temp_dir().join(format!("rag-heic-primary-{}.png", uuid::Uuid::new_v4()));
-    write_heic_primary_png(path, &temp_path, max_edge)?;
-    let result = std::fs::read(&temp_path)
-        .map_err(|error| format!("HEIC temporary PNG could not be read: {error}"));
-    let _ = std::fs::remove_file(temp_path);
-    result
+    match heic_primary_png(path, max_edge)? {
+        HeicPng::InWorkspace(workspace) => workspace
+            .read(HEIC_OUTPUT, DECODED_MAX_BYTES)
+            .map_err(|error| format!("HEIC PNG could not be read: {error}")),
+        HeicPng::Bytes(png) => Ok(png),
+    }
 }
 
 /// The largest SVG [`render_svg_png`] reads: a drawing, not a data dump.
@@ -247,7 +224,8 @@ const SVG_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// stdin, so it has no location: librsvg loads a referenced file only from
 /// beside the SVG's own, and without one, none — an `<image>` or XInclude
 /// naming another file (another user's blob, a file of the host) draws
-/// nothing, while a `data:` image still draws.
+/// nothing, while a `data:` image still draws. rsvg-convert runs as the
+/// converter user (security-review-2026-10-06.md SR-44).
 pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
     let size = std::fs::metadata(path)
         .map_err(|error| format!("SVG could not be read: {error}"))?
@@ -257,9 +235,10 @@ pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
     }
     let svg = std::fs::read(path).map_err(|error| format!("SVG could not be read: {error}"))?;
     let edge = max_edge.max(1).to_string();
-    let mut command = Command::new("rsvg-convert");
+    let mut command = Converter::new("rsvg-convert");
     command.args(["--width", &edge, "--height", &edge, "--keep-aspect-ratio", "--format", "png"]);
-    let output = crate::common::process::run_blocking_with_input(command, svg, DECODER_LIMIT)
+    let output = command
+        .run_blocking_with_input(svg, DECODER_LIMIT)
         .map_err(|error| format!("rsvg-convert {error}"))?;
     if output.status.success() && !output.stdout.is_empty() {
         Ok(output.stdout)
@@ -271,55 +250,50 @@ pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
     }
 }
 
+/// A JPEG XR picture as PNG. JxrDecApp takes only paths, and goes by the
+/// extension: it works on a copy named `.jxr` in a converter workspace, and
+/// its TIFFs are read back out of it without following links
+/// (security-review-2026-10-06.md SR-44).
 pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
-    let source = path
-        .to_str()
-        .ok_or_else(|| "JXR source path is not valid UTF-8".to_string())?;
-    let temp_rgb_path =
-        std::env::temp_dir().join(format!("rag-jxr-primary-rgb-{}.tif", uuid::Uuid::new_v4()));
-    let temp_alpha_path = std::env::temp_dir().join(format!(
-        "rag-jxr-primary-alpha-{}.tif",
-        uuid::Uuid::new_v4()
-    ));
-    let result = (|| -> Result<Vec<u8>, String> {
-        let temp_rgb_path_str = temp_rgb_path
-            .to_str()
-            .ok_or_else(|| "JXR temporary path is not valid UTF-8".to_string())?;
-        run_jxr_decoder(source, temp_rgb_path_str, 2, 9)?;
+    let workspace = Workspace::new().map_err(|error| format!("JxrDecApp could not start: {error}"))?;
+    workspace
+        .copy_in(path, "input.jxr")
+        .map_err(|error| format!("JXR source could not be copied: {error}"))?;
+    run_jxr_decoder(&workspace, "input.jxr", "rgb.tif", 2, 9)?;
+    let rgb = workspace
+        .read("rgb.tif", DECODED_MAX_BYTES)
+        .map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
+    let mut image =
+        decode_image(&rgb).map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
 
-        let mut image = image::open(&temp_rgb_path)
-            .map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
-
-        if let Some(temp_alpha_path_str) = temp_alpha_path.to_str() {
-            if run_jxr_decoder(source, temp_alpha_path_str, 1, 2).is_ok() {
-                if let Ok(alpha_image) = image::open(&temp_alpha_path) {
-                    let alpha = alpha_image.to_luma8();
-                    let color = image.to_rgba8();
-                    if color.width() == alpha.width() && color.height() == alpha.height() {
-                        let mut rgba = color;
-                        for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
-                            pixel[3] = alpha_pixel[0];
-                        }
-                        image = DynamicImage::ImageRgba8(rgba);
-                    }
+    if run_jxr_decoder(&workspace, "input.jxr", "alpha.tif", 1, 2).is_ok() {
+        if let Ok(alpha_image) = workspace
+            .read("alpha.tif", DECODED_MAX_BYTES)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| decode_image(&bytes).map_err(|error| error.to_string()))
+        {
+            let alpha = alpha_image.to_luma8();
+            let color = image.to_rgba8();
+            if color.width() == alpha.width() && color.height() == alpha.height() {
+                let mut rgba = color;
+                for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
+                    pixel[3] = alpha_pixel[0];
                 }
+                image = DynamicImage::ImageRgba8(rgba);
             }
         }
+    }
 
-        let image = max_edge
-            .filter(|edge| *edge > 0)
-            .map(|edge| image.thumbnail(edge, edge))
-            .unwrap_or(image);
+    let image = max_edge
+        .filter(|edge| *edge > 0)
+        .map(|edge| image.thumbnail(edge, edge))
+        .unwrap_or(image);
 
-        let mut png_buf = Cursor::new(Vec::new());
-        image
-            .write_to(&mut png_buf, ImageFormat::Png)
-            .map_err(|error| format!("JXR PNG output could not be written: {error}"))?;
-        Ok(png_buf.into_inner())
-    })();
-    let _ = std::fs::remove_file(temp_rgb_path);
-    let _ = std::fs::remove_file(temp_alpha_path);
-    result
+    let mut png_buf = Cursor::new(Vec::new());
+    image
+        .write_to(&mut png_buf, ImageFormat::Png)
+        .map_err(|error| format!("JXR PNG output could not be written: {error}"))?;
+    Ok(png_buf.into_inner())
 }
 
 pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
@@ -341,7 +315,6 @@ pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
         .ok()?;
 
     let webp_args = vec![
-        "png:-".to_string(),
         "-strip".to_string(),
         "-background".to_string(),
         "white".to_string(),
@@ -353,11 +326,11 @@ pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
         "webp:lossless=false".to_string(),
         "-quality".to_string(),
         quality.clamp(1, 100).to_string(),
-        "webp:-".to_string(),
     ];
 
-    if let Some(webp_bytes) = run_imagemagick_with_input(&webp_args, png_buf.get_ref()) {
-        return Some(webp_bytes);
+    let source = imagemagick::Source::Bytes { bytes: png_buf.get_ref(), coder: "png" };
+    if let Ok(output) = imagemagick::run(&source, &webp_args, &imagemagick::Sink::Stdout("webp"), DECODER_LIMIT, None) {
+        return Some(output.stdout);
     }
 
     let mut fallback = Cursor::new(Vec::new());
@@ -429,6 +402,61 @@ mod tests {
         assert!(image::load_from_memory(&wide).is_ok(), "the defaults alone decode it");
         assert!(matches!(super::decode_image(&wide), Err(image::ImageError::Limits(_))));
         assert!(super::decode_image(&bmp(16)).is_ok());
+    }
+
+    /// heif-thumbnailer and JxrDecApp take only paths: each works on a copy
+    /// in its workspace, and what it writes there comes back, from a file
+    /// in a directory only root may enter (security-review-2026-10-06.md
+    /// SR-44). Where the tools (or an encoder for the sample) are missing,
+    /// the part is skipped and says so.
+    #[test]
+    fn path_only_decoders_work_on_a_copy_in_their_workspace() {
+        use crate::common::converter::{installed, skipped};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-path-decoders").unwrap();
+        let ppm = dir.path().join("source.ppm");
+        let mut bytes = b"P6\n8 6\n255\n".to_vec();
+        bytes.extend(std::iter::repeat_n([30u8, 160, 60], 48).flatten());
+        std::fs::write(&ppm, &bytes).unwrap();
+        let close = |path: &std::path::Path| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        // A HEIF-family sample (AVIF: libheif reads it the same way, and
+        // ffmpeg can write it where libaom is built in).
+        let heic = dir.path().join("blob-heic");
+        let encoded = installed("heif-thumbnailer")
+            && std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=8x6"])
+                .args(["-frames:v", "1", "-c:v", "libaom-av1", "-still-picture", "1", "-f", "avif"])
+                .arg(&heic)
+                .status()
+                .is_ok_and(|status| status.success());
+        if encoded {
+            close(&heic);
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+            let decoded = super::decode_image(&super::decode_heic_primary_png(&heic, Some(4)).unwrap()).unwrap();
+            assert!(decoded.width() <= 4 && decoded.height() <= 4, "{}x{}", decoded.width(), decoded.height());
+            let out = dir.path().join("primary.png");
+            super::write_heic_primary_png(&heic, &out, None).unwrap();
+            assert_eq!(image::open(&out).unwrap().width(), 8);
+        } else {
+            skipped("heif-thumbnailer, or ffmpeg with libaom for the sample, is not installed");
+        }
+
+        if installed("JxrDecApp") && installed("JxrEncApp") {
+            let tif = dir.path().join("source.tif");
+            image::open(&ppm).unwrap().to_rgb8().save(&tif).unwrap();
+            let jxr = dir.path().join("source.jxr");
+            let made = std::process::Command::new("JxrEncApp").arg("-i").arg(&tif).arg("-o").arg(&jxr).output().unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
+            let blob = dir.path().join("blob-jxr");
+            std::fs::rename(&jxr, &blob).unwrap();
+            close(&blob);
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+            let decoded = super::decode_image(&super::decode_jxr_primary_png(&blob, None).unwrap()).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (8, 6));
+        } else {
+            skipped("JxrDecApp or JxrEncApp is not installed");
+        }
     }
 
     #[test]

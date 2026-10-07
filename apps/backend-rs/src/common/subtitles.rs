@@ -45,7 +45,7 @@ async fn first_text_subtitle(path: &Path) -> Option<(usize, String)> {
         "-show_entries", "stream=codec_name:stream_tags=language",
         "-of", "json",
     ]);
-    let output = crate::common::process::run(command, SUBTITLE_TIMEOUT).await.ok()?;
+    let output = command.run(SUBTITLE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         return None;
     }
@@ -93,7 +93,7 @@ pub async fn transcription_from_subtitles(
     let mut command = crate::common::ffmpeg::ffmpeg();
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(crate::common::ffmpeg::input_args(path.as_os_str().to_owned()))
+        .ffmpeg_input(path)
         .args([
             "-map",
             &format!("0:s:{index}"),
@@ -101,7 +101,7 @@ pub async fn transcription_from_subtitles(
             "webvtt",
             "-",
         ]);
-    let output = crate::common::process::run(command, SUBTITLE_TIMEOUT).await.ok()?;
+    let output = command.run(SUBTITLE_TIMEOUT).await.ok()?;
     if !output.status.success() {
         tracing::debug!(
             filename,

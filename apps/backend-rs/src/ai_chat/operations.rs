@@ -807,6 +807,11 @@ pub(super) async fn execute_yt_dlp_operation(
     )
     .map_err(|e| e.to_string())?;
     let output_root = output_scratch.path().to_path_buf();
+    // yt-dlp runs as the converter user and downloads into its workspace;
+    // what it leaves there is copied out, without following links, before
+    // it is taken in (security-review-2026-10-06.md SR-44).
+    let download = crate::common::converter::Workspace::new()
+        .map_err(|e| format!("yt-dlp を起動できませんでした: {e}"))?;
 
     let has_direct_urls = !urls.is_empty();
     let mut targets = urls;
@@ -839,10 +844,8 @@ pub(super) async fn execute_yt_dlp_operation(
             "--max-filesize".to_string(),
             format!("{}M", ytdlp_max_file_mb()),
             "--output".to_string(),
-            output_root
-                .join("%(title).180B.%(ext)s")
-                .to_string_lossy()
-                .to_string(),
+            // Relative: the workspace is yt-dlp's working directory.
+            "%(title).180B.%(ext)s".to_string(),
         ];
         if !has_direct_urls {
             ytdlp_args.extend([
@@ -884,32 +887,41 @@ pub(super) async fn execute_yt_dlp_operation(
         // a yt-dlp option flag (config-location/exec/output injection).
         ytdlp_args.push("--".to_string());
         ytdlp_args.push(target.clone());
-        let output = run_ytdlp_command(&ytdlp_args).await?;
+        let output = run_ytdlp_download(&ytdlp_args, &download).await?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
     }
+    // What a well-behaved yt-dlp would have stopped at, with room for the
+    // container around a merged stream.
+    let copy_cap = (ytdlp_max_file_mb() as u64).saturating_mul(2 * 1024 * 1024);
     let mut downloaded_files = Vec::new();
-    for entry in std::fs::read_dir(&output_root).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let filename = entry.file_name().to_string_lossy().to_string();
-        if filename.ends_with(".part")
+    for filename in download.names().map_err(|e| e.to_string())? {
+        if filename.starts_with('.')
+            || filename.ends_with(".part")
             || filename.ends_with(".ytdl")
             || filename.ends_with(".temp")
             || filename.ends_with(".info.json")
         {
             continue;
         }
-        let size = path.metadata().map_err(|e| e.to_string())?.len();
-        if size == 0 {
+        // A regular file of yt-dlp's own, or nothing: not a link, not a
+        // directory.
+        let Ok(file) = download.open(&filename) else {
+            continue;
+        };
+        if file.metadata().map(|meta| meta.len()).unwrap_or(0) == 0 {
             continue;
         }
+        drop(file);
+        let path = output_root.join(&filename);
+        let mut copy = crate::common::converter::create_output(&path).map_err(|e| e.to_string())?;
+        download
+            .copy_out(&filename, &mut copy, copy_cap)
+            .map_err(|e| format!("ダウンロードしたファイルを取り込めませんでした ({filename}): {e}"))?;
         downloaded_files.push(path);
     }
+    drop(download);
     downloaded_files.sort_by_key(|path| {
         std::cmp::Reverse(path.metadata().map(|metadata| metadata.len()).unwrap_or(0))
     });
