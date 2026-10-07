@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 6 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 5 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -22,7 +22,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask)、上限の無い入力 (run_code の出力) |
-| low | 2 | run_code の作業ディレクトリ、使われていない ggml のパッチの関数が残る |
+| low | 1 | run_code の作業ディレクトリ、使われていない ggml のパッチの関数が残る |
 
 ## まず読むもの
 
@@ -161,23 +161,6 @@ severity の見直し: medium→low: run_code は既定で無効、コンテナ�
 検証: code_sandbox.rs の作成の順と権限、成果物の読み取り (read_regular_file_capped の O_NOFOLLOW)、rag-ai ユニットの PrivateTmp=yes、rag-backend に PrivateTmp が無いこと、FS_CODE_SANDBOX_ENABLED の既定 false を確かめた。
 
 元の候補: SANDBOX-1
-
-### SR-84 root のバックエンドが起動する ggml (whisper の起動時ベンチマーク・埋め込みの CLI 予備経路) が、rag-ai の書けるディレクトリ /run/rag-system/native-backends/{llama,whisper} へ <backend>.selected を書き、symlink を辿って root で任意のファイルを切り詰めて上書きする
-
-- 攻撃者: AI ノード・AI ワーカー。前提: rag-ai のプロセスで任意コード実行ができること (OUT-1 と同じ前提)。ネイティブのバンドルが async-setup.sh のパッチ入りの ggml であること。
-- 場所: `async-setup.sh:3684`、`async-setup.sh:2726`、`apps/backend-rs/src/ai_chat/startup_benchmarks.rs:1583`、`apps/backend-rs/src/common/embedding_native.rs:261`、`apps/backend-rs/src/common/backend_runtime.rs:49`、`apps/backend-rs/src/ai_chat/status_payload.rs:363`
-
-tmpfiles.d で /run/rag-system/native-backends/{llama,whisper} が rag-ai の持ち物になり、root のバックエンドが whisper のベンチマークと埋め込みの CLI の予備経路で GGML_BACKEND_STATE_DIR をそこへ向けて子を起動する、までは候補のとおり。root のバックエンドは同じディレクトリの <backend>.selected と launcher の記録を fs::read_to_string (symlink を辿る、FIFO でも開く) で読み、.selected の中身の最後のパス要素を状態の表示 (status_payload) のラベルにするので、rag-ai が symlink や FIFO を置けば root だけが読めるファイルの断片が表示に出る、あるいは読み手が止まる。
-
-候補との違い: <backend>.selected を書くのは async-setup.sh の patch_native_backend_sources が入れる ggml のパッチだけで、この関数はリポジトリのどこからも呼ばれていない (定義だけ)。手元の native-stack/prebuilt-binaries (llama.cpp b10087・whisper.cpp v1.9.1 などの上流のビルド) の全ファイルに GGML_BACKEND_STATE_DIR もパッチのログの文字列も無く、今の配布物の ggml はこの変数を読まないので、root が rag-ai のディレクトリに書いて任意のファイルを切り詰めることは起きない。
-
-severity の見直し: medium→low: 候補の書き込み (root の ggml が symlink を辿って切り詰める) は今の配布物では起きず、残るのは root が rag-ai の書けるディレクトリのファイルを symlink を辿って読む点だけのため
-
-2026-10-07 の時点: root が状態のファイル (`<backend>.selected` と launcher の記録) を読むところは、`O_NOFOLLOW` で開いて通常ファイルかを確かめるようになった (5637133c)。残っているのは、使われていない `patch_native_backend_sources` が async-setup.sh に残っていること。
-
-検証: patch_native_backend_sources の呼び出し元を git grep (定義だけ)、prebuilt の全ファイルを文字列で検索、.selected を書く Rust のコードが無いこと (write_launcher_selection は rag-ai の launcher だけ) を確かめた。GitHub Releases の配布物そのものは取っていないので、手元の木と同じであることは静的には確かめられない。
-
-元の候補: OUT-8
 
 ## 反証したもの
 
