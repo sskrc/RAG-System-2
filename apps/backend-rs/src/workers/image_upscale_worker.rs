@@ -194,9 +194,14 @@ fn resolve_image_upscale_model_dir(binary: &str, model_dir: PathBuf) -> PathBuf 
         .unwrap_or(model_dir)
 }
 
+/// Where the setup puts realesrgan-ncnn-vulkan, its models in `models/`
+/// beside it: outside the data directory, where only root may write
+/// (security-review-2026-10-06.md SR-43). The setup writes it to
+/// `AI_IMAGE_UPSCALE_BINARY`; this is the same default for a run without it.
+const DEFAULT_BINARY: &str = "/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan";
+
 fn build_runtime_config() -> ImageUpscaleRuntimeConfig {
-    let binary = env_optional_string("AI_IMAGE_UPSCALE_BINARY")
-        .unwrap_or_else(|| "realesrgan-ncnn-vulkan".to_string());
+    let binary = env_optional_string("AI_IMAGE_UPSCALE_BINARY").unwrap_or_else(|| DEFAULT_BINARY.to_string());
 
     let model_dir =
         crate::common::env::env_path("AI_IMAGE_UPSCALE_MODEL_DIR").unwrap_or_else(|| {
@@ -1512,6 +1517,34 @@ pub async fn benchmark_image_upscale(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The binary and its models are where the setup installs them, outside
+    /// the data directory, and the setup's defaults say the same
+    /// (security-review-2026-10-06.md SR-43): `tools/` in the data directory
+    /// was where anyone who could write RAG_DATA_DIR's parent could swap the
+    /// binary the backend runs.
+    #[test]
+    fn the_binary_is_outside_the_data_directory() {
+        let setup = std::fs::read_to_string(workspace_root().join("async-setup.sh")).unwrap();
+        let default = |name: &str| -> String {
+            setup
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{name}|")))
+                .and_then(|rest| rest.split('|').nth(1))
+                .unwrap_or_else(|| panic!("{name} is not in the settings table"))
+                .to_string()
+        };
+        let binary = default("AI_IMAGE_UPSCALE_BINARY");
+        let models = default("AI_IMAGE_UPSCALE_MODEL_DIR");
+        assert_eq!(binary, DEFAULT_BINARY);
+        assert_eq!(Path::new(&models), Path::new(DEFAULT_BINARY).parent().unwrap().join("models"));
+        for path in [&binary, &models] {
+            assert!(!path.contains("DATA_DIR") && !path.contains("/tools/"), "{path}");
+        }
+        if crate::common::env::env_optional_string("AI_IMAGE_UPSCALE_BINARY").is_none() {
+            assert_eq!(build_runtime_config().binary, DEFAULT_BINARY);
+        }
+    }
 
     /// PA-102: the blocking halves around the model keep what they did in
     /// the job — the model gets RGB, and the output gets the source's alpha

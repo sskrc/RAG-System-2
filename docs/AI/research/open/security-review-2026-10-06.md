@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 2 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 1 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,12 +21,12 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 2 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan) |
+| medium | 1 | バックエンドと変換器の分離の残り (root のまま動く変換器) |
 | low | 0 | — |
 
 ## まず読むもの
 
-- critical と high は残っていない。medium のうち重いのは、細工ファイルを解析するプロセスの分離の残り (SR-44、くり返し出た型 3)。
+- critical と high は残っていない。残る medium は、細工ファイルを解析するプロセスの分離の残り (SR-44、くり返し出た型 3)。
 
 ## くり返し出た型
 
@@ -94,17 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-43 バックエンド (コンテナの root) が実行する realesrgan-ncnn-vulkan をデータディレクトリの中 (tools/) に置いているため、RAG_DATA_DIR の親が他人に書けると (dev で実測 0777)、ホストの一般ユーザーが tools/ を差し替えてコンテナの root でコードを動かせる
-
-- 攻撃者: サーバーのローカル利用者。前提: RAG_DATA_DIR を使い、その親ディレクトリがホストの他の利用者に書ける構成 (dev のホストの今の状態)。既定の 0755 で作られた場合は、作った運用者本人しか書けないので該当しない。
-- 場所: `async-setup.sh:308`、`async-setup.sh:2611`、`async-setup.sh:2618`、`async-setup.sh:1191`、`apps/backend-rs/src/workers/image_upscale_worker.rs:195`
-
-AI_IMAGE_UPSCALE_BINARY の既定はデータディレクトリの中の tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan で、image_upscale_worker は rag-backend (root) の中から env の値をそのまま実行する。install_realesrgan_native は実行可能なバイナリとモデルが既にあれば取得も sha256 の照合も飛ばすので、置かれている物を確かめない。コンテナ内では tools/ は root の 0755 で rag-ai からは書けないが、RAG_DATA_DIR をホストにマウントしてその親が他人に書ける構成 (INFRA-3。セットアップは検査しない) では、ホストの非特権ユーザーが tools/ を差し替え、高解像度化の依頼でコンテナの root としてコードを動かせる。
-
-検証: install_realesrgan_native の早期 return と sha256 照合の位置、build_runtime_config が AI_IMAGE_UPSCALE_BINARY をそのまま使うこと、rag-backend に User= が無いことを確かめた。0777 の実測は静的には確かめられない。
-
-元の候補: INFRA-5
 
 ### SR-44 rag-backend (コンテナの root、サンドボックス無し) がアップロードされたファイルを ffmpeg / ffprobe / ImageMagick / heif-thumbnailer / rsvg-convert / exiftool / 7z に root のまま渡す (アップロードだけで自動で走る)
 

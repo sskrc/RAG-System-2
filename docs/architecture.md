@@ -79,7 +79,7 @@ GPU の取り合いは、AI エンドポイントのグループ単位で調停�
 - whisper.cpp (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
 - llama.cpp (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
-ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `$RAG_DATA_DIR/tools` に取得します。
+ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `/usr/local/lib/realesrgan-ncnn-vulkan` (root だけが書ける場所) に取得し、毎回 sha256 で照合します。
 yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れます。版は依存まで `scripts/setup/yt-dlp-requirements.txt` にハッシュ付きで固定し、上げるときはその一覧を作り直してセットアップを流します ([setup.md](setup.md#固定した版とハッシュの更新))。
 
 ## リクエストの流れ

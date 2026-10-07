@@ -317,8 +317,8 @@ WHISPER_CPP_BEAM_SIZE|cbiw|5|Whisper のビーム幅 (1=グリーディ。小さ
 WHISPER_CPP_BACKEND|cbiwl|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 WHISPER_SERVICE_HOST|cbw|127.0.0.1|文字起こしサービス (rag-whisper) のバインドアドレス
 AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
-AI_IMAGE_UPSCALE_BINARY|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス
-AI_IMAGE_UPSCALE_MODEL_DIR|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ
+AI_IMAGE_UPSCALE_BINARY|cb|/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス (root だけが書ける場所。データディレクトリの中は不可)
+AI_IMAGE_UPSCALE_MODEL_DIR|cb|/usr/local/lib/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ (root だけが書ける場所。データディレクトリの中は不可)
 AI_IMAGE_UPSCALE_TILE_SIZES|cb|128,96,64|アップスケールのタイルサイズ候補
 AI_IMAGE_UPSCALE_DEVICE_POLICY|cb|auto|アップスケールのデバイス選択ポリシー
 AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK|cb|false|GPU不可時に CPU で実行するか
@@ -2224,7 +2224,6 @@ prepare_data_dirs() {
     "$dir/identity/data" \
     "$dir/identity/certs" \
     "$dir/identity/templates" \
-    "$dir/tools/realesrgan-ncnn-vulkan" \
     "$dir/cache/ollama/models"
   for sub in files metadata system qdrant search identity tmp/uploads; do
     install -d -o root -g root -m 0700 "$dir/$sub"
@@ -2866,47 +2865,114 @@ install_ai_worker() {
   printf '%s\n' "$req_hash" >"$marker"
 }
 
-realesrgan_models_present() (
-  local model_dir="$1"
-  [[ -d "$model_dir" ]] || exit 1
-
-  shopt -s nullglob
-  local param_files=("$model_dir"/*.param)
-  local bin_files=("$model_dir"/*.bin)
-  [[ ${#param_files[@]} -gt 0 && ${#bin_files[@]} -gt 0 ]]
-)
-
+# realesrgan-ncnn-vulkan, which the backend starts for the upscale (as the
+# converter user, SR-44). It lives outside the data directory, where only root
+# may write: in the data directory (tools/, before), anyone who could write to
+# RAG_DATA_DIR's parent on the host could swap it and have it run in the
+# container (security-review-2026-10-06.md SR-43). What is in place is checked
+# against the release's hashes on every run, and fetched again on any
+# difference, not taken as installed for being there.
 REALESRGAN_ZIP_SHA256=e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
+REALESRGAN_BINARY_SHA256=22c2296a39b40cc43ac92615c827ab6d4b60b7142e8cee59f718e3f8e2cdbda9
+REALESRGAN_MODELS_SHA256='548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x2.bin
+b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04  realesr-animevideov3-x2.param
+548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x3.bin
+d1a5755008791d09b57e3425fc9dd0bd26b00fdf79c606210bc0e693f8230881  realesr-animevideov3-x3.param
+548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x4.bin
+850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e  realesr-animevideov3-x4.param
+fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc  realesrgan-x4plus-anime.bin
+2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4  realesrgan-x4plus-anime.param
+713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf  realesrgan-x4plus.bin
+35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86  realesrgan-x4plus.param'
+
+# True when the binary and every model are regular files (not symlinks) with
+# the release's bytes.
+realesrgan_installed_matches() {  # <binary> <model dir>
+  local binary="$1" model_dir="$2" sum name
+  [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] || return 1
+  printf '%s  %s\n' "$REALESRGAN_BINARY_SHA256" "$binary" | sha256sum --check --quiet --status - || return 1
+  while read -r sum name; do
+    [[ -f "$model_dir/$name" && ! -L "$model_dir/$name" ]] || return 1
+    printf '%s  %s\n' "$sum" "$model_dir/$name" | sha256sum --check --quiet --status - || return 1
+  done <<<"$REALESRGAN_MODELS_SHA256"
+}
+
+# True when <path> (resolved) and every directory above it belong to root and
+# only root may write them: neither the group nor others, sticky or not.
+path_is_root_only() {  # <path>
+  local path
+  path="$(realpath -m -- "$1")"
+  while :; do
+    if [[ -e "$path" ]]; then
+      [[ "$(stat -c '%u' -- "$path")" == 0 ]] || return 1
+      (( (8#$(stat -c '%a' -- "$path") & 8#022) == 0 )) || return 1
+    fi
+    [[ "$path" == / ]] && return 0
+    path="$(dirname -- "$path")"
+  done
+}
 
 install_realesrgan_native() {
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
 
-  local binary model_dir binary_dir archive tmpdir
-  binary="${AI_IMAGE_UPSCALE_BINARY}"
-  model_dir="${AI_IMAGE_UPSCALE_MODEL_DIR}"
-  binary_dir="$(dirname "$binary")"
-  if [[ -x "$binary" ]] && realesrgan_models_present "$model_dir"; then
-    log "realesrgan-ncnn-vulkan already installed"
-    return
+  local binary="$AI_IMAGE_UPSCALE_BINARY" model_dir="$AI_IMAGE_UPSCALE_MODEL_DIR"
+  local data path tmpdir archive staged sum name
+  data="$(realpath -m -- "$RAG_CONTAINER_DATA_DIR")"
+  for path in "$binary" "$model_dir"; do
+    [[ "$path" == /* ]] || die "AI_IMAGE_UPSCALE_BINARY / AI_IMAGE_UPSCALE_MODEL_DIR は絶対パスで書く ($path)"
+    case "$(realpath -m -- "$path")/" in
+      "$data"/*) die "$path はデータディレクトリの中にある。realesrgan-ncnn-vulkan は root だけが書ける場所に置く (既定は /usr/local/lib/realesrgan-ncnn-vulkan。security-review-2026-10-06.md SR-43)" ;;
+    esac
+  done
+
+  # The directories first, so that nobody but root can change what is
+  # checked below once it has been checked.
+  install -d -m 0755 -o root -g root "$(dirname "$binary")" "$model_dir"
+  for path in "$(dirname "$binary")" "$model_dir"; do
+    path_is_root_only "$path" || die "$path かその上のディレクトリに、root 以外も書ける (realesrgan-ncnn-vulkan は root だけが書ける場所に置く。security-review-2026-10-06.md SR-43)"
+  done
+  while read -r path; do
+    if [[ -f "$path" && ! -L "$path" ]]; then
+      chown root:root "$path"
+      chmod go-w "$path"
+    fi
+  done < <(printf '%s\n' "$binary"; while read -r sum name; do printf '%s\n' "$model_dir/$name"; done <<<"$REALESRGAN_MODELS_SHA256")
+
+  if realesrgan_installed_matches "$binary" "$model_dir"; then
+    log "realesrgan-ncnn-vulkan already installed (sha256 checked)"
+  else
+    log "Installing realesrgan-ncnn-vulkan into $(dirname "$binary")"
+    tmpdir="$(mktemp -d)"
+    archive="$tmpdir/realesrgan-ncnn-vulkan.zip"
+    staged="$tmpdir/staged"
+    curl -fsSL \
+      "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" \
+      -o "$archive"
+    # Pinned to the release asset's hash (PA-181), and what comes out of it to
+    # the hashes above.
+    if ! printf '%s  %s\n' "$REALESRGAN_ZIP_SHA256" "$archive" | sha256sum --check --quiet --status -; then
+      rm -rf "$tmpdir"
+      die "realesrgan-ncnn-vulkan のアーカイブの sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
+    fi
+    python3 /opt/rag-system/scripts/setup/extract_realesrgan.py "$archive" "$staged/realesrgan-ncnn-vulkan" "$staged/models"
+    chmod 0755 "$staged/realesrgan-ncnn-vulkan"
+    if ! realesrgan_installed_matches "$staged/realesrgan-ncnn-vulkan" "$staged/models"; then
+      rm -rf "$tmpdir"
+      die "realesrgan-ncnn-vulkan のアーカイブの中身が固定の sha256 と一致しません"
+    fi
+    install -m 0755 -o root -g root "$staged/realesrgan-ncnn-vulkan" "$binary"
+    while read -r sum name; do
+      install -m 0644 -o root -g root "$staged/models/$name" "$model_dir/$name"
+    done <<<"$REALESRGAN_MODELS_SHA256"
+    rm -rf "$tmpdir"
+    realesrgan_installed_matches "$binary" "$model_dir" || die "realesrgan-ncnn-vulkan was not installed at $binary"
   fi
 
-  log "Installing realesrgan-ncnn-vulkan"
-  mkdir -p "$binary_dir" "$model_dir"
-  tmpdir="$(mktemp -d)"
-  archive="$tmpdir/realesrgan-ncnn-vulkan.zip"
-  curl -fsSL \
-    "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" \
-    -o "$archive"
-  # The backend executes the binary inside, so the download is pinned to the
-  # release asset's hash (PA-181; the binary in it is sha256 22c2296a…cdbda9).
-  if ! printf '%s  %s\n' "$REALESRGAN_ZIP_SHA256" "$archive" | sha256sum --check --quiet --status -; then
-    rm -rf "$tmpdir"
-    die "realesrgan-ncnn-vulkan のアーカイブの sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
-  fi
-  python3 /opt/rag-system/scripts/setup/extract_realesrgan.py "$archive" "$binary" "$model_dir"
-  chmod +x "$binary"
-  [[ -x "$binary" ]] || die "realesrgan-ncnn-vulkan binary was not installed at $binary"
-  rm -rf "$tmpdir"
+  # An earlier setup's copy in the data directory: nothing runs it any more,
+  # and a binary left where others may write invites pointing the setting
+  # back at it.
+  rm -rf "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan"
+  rmdir "$RAG_CONTAINER_DATA_DIR/tools" 2>/dev/null || true
 }
 
 clone_or_update_repo() {
