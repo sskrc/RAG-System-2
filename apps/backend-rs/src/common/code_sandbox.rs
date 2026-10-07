@@ -494,14 +494,28 @@ fn prepare_workspace(
         .map_err(|e| format!("作業ディレクトリ (大きさの上限付きの tmpfs) を用意できません: {e}"))?;
     workspace.mounted = true;
 
-    std::fs::write(workspace.dir.join(ENTRYPOINT), code)
+    write_for_sandbox(&workspace.dir.join(ENTRYPOINT), code.as_bytes())
         .map_err(|e| format!("コードを書き出せません: {e}"))?;
     for (name, input) in placed {
-        std::fs::write(workspace.dir.join(&name), &input.bytes)
+        write_for_sandbox(&workspace.dir.join(&name), &input.bytes)
             .map_err(|e| format!("入力ファイルを置けません: {e}"))?;
         workspace.input_names.push(name);
     }
     Ok(workspace)
+}
+
+/// Write a file the container reads, and open it to the container's uid.
+///
+/// The backend's unit runs with `UMask=0077`, so a plain write leaves the
+/// file 0600, root's alone, and the run as 65534 could not read its own
+/// code. The mode is set after the write: a mode given at creation is
+/// narrowed by the umask (security-review-2026-10-06.md SR-16). No one else
+/// gets to the file: the workspace is the container's 0700 mount, inside the
+/// run directory that is root's alone.
+fn write_for_sandbox(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, bytes)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))
 }
 
 /// `len` bytes as tmpfs counts them: whole pages.
@@ -1310,6 +1324,83 @@ except OSError as error:
         drop(workspace);
         assert!(!root.exists(), "the run directory goes with the run");
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The backend's unit runs with `UMask=0077` (SR-16). The code and the
+    /// inputs must still be readable by the container's uid, and what the
+    /// run leaves must still come back. Checked in a copy of the test binary
+    /// started with that umask: the umask belongs to the whole process, and
+    /// the other tests here run side by side.
+    #[cfg(unix)]
+    #[test]
+    fn the_sandbox_reads_its_files_under_a_closed_umask() {
+        use std::os::unix::process::CommandExt;
+        let name = concat!(module_path!(), "::under_a_closed_umask");
+        let name = name.split_once("::").map(|(_, rest)| rest).unwrap_or(name);
+        let mut copy = std::process::Command::new(std::env::current_exe().unwrap());
+        copy.args(["--exact", name, "--ignored", "--nocapture", "--test-threads=1"]);
+        // SAFETY: umask is async-signal-safe and touches no memory.
+        unsafe {
+            copy.pre_exec(|| {
+                libc::umask(0o077);
+                Ok(())
+            });
+        }
+        let output = copy.output().unwrap();
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{report}");
+        assert!(report.contains("1 passed"), "the copy did not run the test: {report}");
+    }
+
+    #[tokio::test]
+    #[ignore = "run by the_sandbox_reads_its_files_under_a_closed_umask, in a copy with umask 0077"]
+    async fn under_a_closed_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: umask only swaps the mask; it is put back at once.
+        let umask = unsafe { libc::umask(0o077) };
+        // SAFETY: as above.
+        unsafe { libc::umask(umask) };
+        if umask != 0o077 || !can_mount() {
+            // Not the copy, or no workspace without root (the test above
+            // checks the refusal).
+            return;
+        }
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let inputs = vec![SandboxInput {
+            name: "in.csv".to_string(),
+            bytes: b"a,b\n1,2\n".to_vec(),
+        }];
+
+        let base = std::env::temp_dir().join(format!("sandbox-umask-{}", Uuid::new_v4()));
+        std::fs::create_dir(&base).unwrap();
+        let workspace = prepare_workspace(&base, "u", "print(1)", &inputs, MIB).expect("workspace");
+        assert_eq!(mode(&workspace.dir.join(ENTRYPOINT)), 0o644);
+        assert_eq!(mode(&workspace.dir.join("in.csv")), 0o644);
+        assert_eq!(mode(&base.join("rag-code-u")), 0o700);
+        drop(workspace);
+        std::fs::remove_dir_all(&base).unwrap();
+
+        let limits = SandboxLimits::from_env();
+        if skipped(&limits).await {
+            return;
+        }
+        // The run closes its own output to its uid: collection, as root,
+        // does not depend on the mode.
+        let code = r#"
+import os
+print(open('in.csv').read().strip())
+open('out.txt', 'w').write('done')
+os.chmod('out.txt', 0o600)
+"#;
+        let run = run_python(code, &inputs, &limits, slot().await).await.expect("run");
+        assert!(run.succeeded(), "stderr: {}", run.stderr);
+        assert!(run.stdout.contains("a,b"), "stdout: {}", run.stdout);
+        let outputs: Vec<_> = run.outputs.iter().map(|o| (o.name.as_str(), o.bytes.as_slice())).collect();
+        assert_eq!(outputs, vec![("out.txt", b"done".as_slice())]);
     }
 
     #[test]

@@ -115,6 +115,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 - rag-ai と rag-index のユニットは、systemd の名前空間の中で動きます。`ProtectSystem=strict` で、書けるのは HOME (`/var/lib/rag-ai`・`/var/lib/rag-index`) と、ユニットに書いた場所だけです。データディレクトリは空の読み取り専用の tmpfs に見え、作業場所 (`tmp/index`・`tmp/whisper`) と whisper.cpp のログ (`logs/native`、索引ワーカーは `logs/native-index`) だけが結び付けられます。ストレージ・metadata.db・設定 DB・Qdrant のデータは見えません
 - FUSE のマウントの親 (既定は `/mnt`) も、これらのユニットには空に見えます。`FS_BACKENDS` と `FS_SYSTEM_CONFIG_DB` がデータディレクトリの外に置いたストレージとデータベースは、名前で隠します。管理画面から後で足したストレージは、セットアップが知らないので隠れません
 - コンテナの中のデータディレクトリは、`files/`・`metadata/`・`system/`・`qdrant/`・`search/`・`identity/`・`tmp/`・`logs/` を root の 0700 にします。前のセットアップが 0755 で作ったものも直します
+- rag-backend は `UMask=0077` で動き、作るファイルは root だけが読める 0600 (ディレクトリは 0700) になります。データディレクトリの外 (`/tmp` の写真のプレビューの予備の置き場など) も同じです。ほかの利用者が読むものだけは、バックエンドが明示的に開きます: run_code のコードと入力 (サンドボックスの uid 65534 が読む。実行ごとの tmpfs の中で 0644) と、FUSE のマウントポイントとその途中に作るディレクトリ (Samba とホストの利用者が通る。0755)
 
 ## 認証の自動設定
 

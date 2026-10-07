@@ -2204,8 +2204,9 @@ unpack_repo() {
 
 # The data directory holds every user's files, metadata.db (names, owners,
 # ACLs, share tokens), the settings DB (OIDC and API keys, Drive credentials)
-# and Qdrant's data. The backend runs as root with the default umask, so what
-# it creates there is 0644 / 0755, and only the directories decide who may read
+# and Qdrant's data. The backend runs as root with UMask=0077, so what it
+# creates now is 0600 / 0700; what an earlier backend made with the default
+# umask is 0644 / 0755, and for that only the directories decide who may read
 # it (security-review-2026-10-06.md SR-16). They are root's and 0700, and an
 # earlier setup's 0755 ones are narrowed here as well. The processes that run
 # as other users reach what they need another way: Docker's services get their
@@ -4178,11 +4179,14 @@ $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llam
 WantedBy=multi-user.target
 EOF
 
-  # Root, without UMask= or a mount namespace: the FUSE mount it makes has to
-  # be seen by everyone (Samba, the host's users), and run_code hands the files
-  # it writes with the process umask to the sandbox's uid 65534. The data
-  # directories (prepare_data_dirs) are what keep its files to root
-  # (security-review-2026-10-06.md SR-16).
+  # Root, with UMask=0077: what it writes is root's alone, inside the data
+  # directory (prepare_data_dirs) and outside it (the photo preview caches in
+  # /tmp, scratch files). The two things others read are opened explicitly:
+  # run_code's code and inputs are made 0644 for the sandbox's uid 65534 on
+  # the run's own mount, and the FUSE mount point (and any directory made on
+  # the way to it, here and in the backend) is 0755 for Samba and the host's
+  # users. No mount namespace: the FUSE mount it makes has to be seen by
+  # everyone (security-review-2026-10-06.md SR-16).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend
@@ -4193,7 +4197,8 @@ Wants=rag-llama-embedding.service network-online.target
 Type=simple
 WorkingDirectory=/opt/rag-system/apps/backend-rs
 EnvironmentFile=/etc/rag-system/backend.env
-ExecStartPre=/bin/sh -lc 'mkdir -p "$FS_MOUNT_POINT"; fusermount3 -uz "$FS_MOUNT_POINT" 2>/dev/null || umount -l "$FS_MOUNT_POINT" 2>/dev/null || true'
+UMask=0077
+ExecStartPre=/bin/sh -lc 'umask 022; mkdir -p "$FS_MOUNT_POINT"; fusermount3 -uz "$FS_MOUNT_POINT" 2>/dev/null || umount -l "$FS_MOUNT_POINT" 2>/dev/null || true'
 ExecStart=${backend_exec}
 ExecStopPost=/bin/sh -lc 'fusermount3 -uz "$FS_MOUNT_POINT" 2>/dev/null || umount -l "$FS_MOUNT_POINT" 2>/dev/null || true'
 Restart=always

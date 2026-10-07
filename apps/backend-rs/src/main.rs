@@ -358,7 +358,7 @@ fn main() {
     let mountpoint = mountpoint.unwrap();
 
     // Ensure mount point exists
-    if let Err(e) = std_fs::create_dir_all(&mountpoint) {
+    if let Err(e) = fs::storage::create_mount_point(Path::new(&mountpoint)) {
         match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
                 tracing::error!(

@@ -994,6 +994,31 @@ pub fn wait_for_fuse_mount(mountpoint: &str, limit: Duration) -> bool {
     }
 }
 
+/// Create the FUSE mount point and whatever of its path is missing, each
+/// directory 0755.
+///
+/// Others go through it: Samba serves the mount as the connecting user, and
+/// the host's users reach it too. The backend's unit has `UMask=0077`
+/// (security-review-2026-10-06.md SR-16), which would leave a new directory
+/// on the way to it root's alone. Each one is made closed and then opened to
+/// exactly 0755, so the result does not depend on the umask. Directories
+/// already there are left as they are.
+pub fn create_mount_point(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let missing: Vec<&Path> = path
+        .ancestors()
+        .take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists())
+        .collect();
+    for dir in missing.into_iter().rev() {
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// The id in `pool`'s identity file, if it has one.
 fn read_pool_id(pool: &str) -> Option<String> {
     let id = std::fs::read_to_string(Path::new(pool).join(POOL_ID_FILE)).ok()?;
@@ -1040,6 +1065,26 @@ mod face_crop_tests {
 
 #[cfg(test)]
 mod fuse_wait_tests {
+    /// The mount point and the directories made on the way to it are open to
+    /// everyone; what was already there is not touched (SR-16).
+    #[test]
+    fn a_new_mount_point_is_reachable_by_everyone() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let base = std::env::temp_dir().join(format!("rag-mount-point-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&base).unwrap();
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o750)).unwrap();
+
+        let mount = base.join("srv").join("rag");
+        super::create_mount_point(&mount).unwrap();
+        assert_eq!(mode(&base.join("srv")), 0o755);
+        assert_eq!(mode(&mount), 0o755);
+        assert_eq!(mode(&base), 0o750, "an existing directory was changed");
+        // Already there: nothing to do.
+        super::create_mount_point(&mount).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     /// A plain directory is not a FUSE mount: the wait gives up at its limit.
     #[test]
     fn a_plain_directory_is_not_taken_for_the_mount() {

@@ -10,7 +10,7 @@ critical の 1 件 (SR-1) と high の SR-2 は、手でもコードを読んで
 候補は 106 件。同じ根の重複 19 件をまとめ、反証された 2 件を除いて、85 件が残った。
 修正の作業中に見つけた 9 件を SR-86〜SR-94 として足した (2026-10-07)。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 3 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-06.md](../../plan/open/security-review-fixes-2026-10-06.md)。未修正は 2 件。
 
 ID (`SR-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
@@ -21,7 +21,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 3 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan、UMask) |
+| medium | 2 | バックエンドと変換器の分離の残り (root のまま動く変換器、データディレクトリの中の realesrgan) |
 | low | 0 | — |
 
 ## まず読むもの
@@ -32,7 +32,7 @@ ID (`SR-n`) は振り直さない。直したら本文から消し、要約は�
 
 1. **認証の前に本文を読む** (SR-2・SR-3・SR-83)。axum の `Bytes` や multipart の `field.text()` は、ハンドラの本体が走る前に、ルートの上限まで本文を読む。前回は上限をルートごとに分けたが、ファイルの中身を受けるルートの上限 (1 GiB) が、未認証の入口にも付いたままだった。
 2. **確認待ちを通らない外向きの経路** (SR-4・SR-6・SR-23・SR-26・SR-45・SR-66)。チャットの書き込みは確認待ちに集まった。ただ、外へ出る経路 (yt-dlp の事前取得、画像の自動読み込み、サブエージェントの委任先、MCP の「常に許可」) は確認待ちの外に残っている。プロンプトに書いた「外部送信に使うな」は制御にならない。
-3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38) は直った。残っているのは、バックエンドが変換器を root のまま動かすこと (SR-44)、バックエンドが既定の umask で 0700 のディレクトリの外に置くもの (SR-16 の残り)。
+3. **rag-ai の分離 (PA-178) の穴** (SR-16・SR-38・SR-44)。細工ファイルを解析するプロセスは rag-ai と rag-index に分かれ、env ファイルもユニットごとに分かれ、データディレクトリはそのユニットから見えない。索引ワーカーが起動する解析の子 (pdftotext・soffice・ffmpeg) が全権の鍵を環境ごと継ぐこと (SR-38) は直った。バックエンドの UMask (SR-16) も入った。残っているのは、バックエンドが変換器を root のまま動かすこと (SR-44)。
 4. **「読めるなら許す」の再発** (前回の型 2。SR-15・SR-22・SR-57・SR-59)。人物の改名・統合が、その人物の写真を 1 枚見られるだけで通る。WebDAV の MOVE だけがスティッキービットを見ない。アルバムの共有は書き込み権を求めない。FUSE の link は元のファイルの権限を見ない。
 5. **同一オリジンでの実行の抜け道** (前回の型 1 の変種。SR-1・SR-14・SR-39・SR-40)。ファイルを返す経路の `guard_user_content` は守られている。抜けたのは、CSP の対象から外したページ (エミュレータ・Collabora)、スクリプトとして配る公開ページの `.js`、フロントが作る `blob:` だった。
 6. **ログと状態 API の見せすぎ** (SR-24・SR-34・SR-51・SR-63・SR-72)。索引ワーカーの監査ログが uid 1000 の行として書かれ、その一般ユーザーに全員のファイル名とパスが見える。MCP の設定 (args の接続文字列など) と AI のエンドポイントの URL は、全員に返る。
@@ -94,21 +94,6 @@ finder は見つけた候補を 1 件ずつ JSON で書き出し、見た範囲�
 ## high
 
 ## medium
-
-### SR-16 ストレージプール・メタデータ DB・設定 DB が誰でも読める権限で作られ、PA-178 で分けた rag-ai (細工ファイルを解析するプロセス) から全利用者のファイル本体と共有トークンを直接読める
-
-- 攻撃者: AI ノード・AI ワーカー。前提: rag-ai で動くプロセスのどれかで任意コード実行 (細工ファイルを置けばワーカーが自動で処理する)。既定の FS_BACKENDS (object、/srv/rag-data/files) の構成。
-- 場所: `async-setup.sh:2054`、`async-setup.sh:3772`、`async-setup.sh:3811`、`async-setup.sh:3845`、`async-setup.sh:3870`、`apps/backend-rs/src/api/upload.rs:89`、`apps/backend-rs/src/storage/durable.rs:23`、`apps/backend-rs/src/storage/durable.rs:33`、`apps/backend-rs/src/storage/durable.rs:87`、`apps/backend-rs/src/stores/config_store.rs:21`、`apps/backend-rs/src/stores/config_store.rs:339`、`apps/backend-rs/src/stores/migrations/0001_init.sql:134`
-
-prepare_data_dirs は mkdir -p だけで files・metadata・system・qdrant を 0755 で作り、rag-backend.service (root) に UMask= が無いので、アップロードの一時ファイル (upload.rs:89 の File::create、tmp/uploads) は 0644 になり、ブロブはそれを rename (durable_move) か fs::copy (モードを写す) で置くので 0644、metadata.db・system_config.db も SQLite の既定の 0644 になる。backend-rs にこれを絞る umask/set_permissions は無く、rag-ai のユニットは ProtectSystem=full と ReadWritePaths=-データディレクトリだけで InaccessiblePaths などで隠していない。このため rag-ai のどのプロセスを乗っ取っても (T6)、ACL と無関係に全利用者のブロブ、名前・持ち主・ACL、平文の共有トークン (shares.token。allow_write の共有なら書き込みも)、system_config.db の oidc_client_secret・ai_endpoints の api_key・backends (Google Drive の資格情報) を読める (INFRA-2・OUT-2)。コンテナ内の他の非特権のサービス利用者 (ollama・caddy) も同じで、RAG_DATA_DIR をホストにマウントした構成ではホストの利用者にも及ぶ (INFRA-3)。RAG-10 を直してもこちらは残る。finder の dev での実測 (-rw-r--r-- root など) は測り方が分からず静的には確かめられないが、コードからは同じ結論になる。
-
-severity の見直し: high→medium (全体の基準をそろえた): 前提は、パーサ (ffmpeg・ImageMagick・Python のライブラリなど) に任意コード実行の脆弱性があること。検証役は「AI ワーカーからの昇格」として high を付けたが、前回の監査では同じ前提の PA-178 (root で解析していた) を low としている。分けたはずの境界が効かない多層防御の穴として、同じ前提の 4 件 (元の候補 RAG-10・VFS-3・INFRA-4・INFRA-10) を medium にそろえた。
-
-2026-10-07 の時点 (セットアップの側が入った後): データディレクトリの files・metadata・system・qdrant・search・identity・tmp・logs は root の 0700 になり、rag-ai と rag-index のユニットにはデータディレクトリが空に見える (作業場所だけを結び付ける)。上の段落のうち、rag-ai から読めることと、データディレクトリの中のものが他の利用者から読めることは、次のセットアップで止まる。残っているのは、rag-backend に UMask= が無く、バックエンドが 0700 のディレクトリの外に置くもの (/tmp の写真のプレビューと HEIC の高品質変換の予備の置き場 `PHOTO_PREVIEW_CACHE_DIR`・`PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR`、run_code の作業場所の入力) が 0644 で、PrivateTmp の無いコンテナの利用者 (ollama。caddy のユニットは PrivateTmp) から読めること。UMask=0077 を付けると、run_code の作業場所のファイル (`common/code_sandbox.rs` が `std::fs::write` で書く main.py と入力) が 0600 になり、uid 65534 で動くサンドボックスから読めなくなる。
-
-検証: prepare_data_dirs、rag-backend と rag-ai の各ユニットの指定、ブロブ・一時ファイル・SQLite の作成箇所 (durable_copy/durable_move/replace_all_with/File::create/Connection::open) と backend-rs 全体の set_permissions/umask/from_mode を見た。set_permissions は local_fs_backend と durable の権限の写し・code_sandbox だけで、データの作成を絞る処理は無かった。
-
-元の候補: VFS-3, INFRA-2, OUT-2
 
 ### SR-43 バックエンド (コンテナの root) が実行する realesrgan-ncnn-vulkan をデータディレクトリの中 (tools/) に置いているため、RAG_DATA_DIR の親が他人に書けると (dev で実測 0777)、ホストの一般ユーザーが tools/ を差し替えてコンテナの root でコードを動かせる
 
