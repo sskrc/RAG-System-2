@@ -3827,6 +3827,39 @@ STEP_WORKER_CONTENT_SECURITY_POLICY="script-src 'self' 'unsafe-eval' 'wasm-unsaf
 # together (swfFrame.test.ts).
 SWF_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'"
 
+# Files of the frontend served under a policy other than the app's: "<path>
+# <variable holding the policy, or - for none>". The separate apps (v86,
+# EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
+# are; the preview frames and the STEP worker have policies of their own. Each
+# is a handle of its own with no fallback, so a missing file there is a 404.
+# Under one handle with the app's try_files, a missing path was rewritten to
+# /index.html after its header had already been chosen by the original path,
+# and the app went out without its policy (SC-23).
+FRONTEND_OWN_POLICY_FILES=(
+  "/preview-frame.html PREVIEW_FRAME_CONTENT_SECURITY_POLICY"
+  "/swf-frame.html SWF_FRAME_CONTENT_SECURITY_POLICY"
+  "/assets/stepImport.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"
+  "/v86.html -"
+  "/lib/v86/* -"
+  "/emulator.html -"
+  "/emulatorjs/* -"
+  "/libs/scratch/* -"
+  "/netron/* -"
+)
+
+# The handles for FRONTEND_OWN_POLICY_FILES.
+frontend_own_policy_handles() {
+  local entry path policy_var
+  for entry in "${FRONTEND_OWN_POLICY_FILES[@]}"; do
+    read -r path policy_var <<<"$entry"
+    printf '    handle %s {\n        root * %s/current\n' "$path" "$FRONTEND_STATE_DIR"
+    if [[ "$policy_var" != "-" ]]; then
+      printf '        header Content-Security-Policy "%s"\n' "${!policy_var}"
+    fi
+    printf '        file_server\n    }\n\n'
+  done
+}
+
 write_caddyfile() {
   local gateway_block="" global_options
   # die inside $(...) only ends the subshell, and run_timed_step runs this
@@ -3874,19 +3907,16 @@ EOF
 )"
   else
     frontend_handle="$(caddy_proxy_handle /share backend -)
-$(cat <<EOF
 
+$(frontend_own_policy_handles)
+$(cat <<EOF
+    # Everything else is the app, or index.html in its place: the policy goes
+    # on whatever this handle serves, with no matcher to judge it by the path
+    # before the rewrite (SC-23).
     handle {
         root * ${FRONTEND_STATE_DIR}/current
+        header Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
         try_files {path} /index.html
-        # Pages that are separate apps (v86, EmulatorJS, Scratch, Netron) bring
-        # their own scripts and are left as they are; the preview frame and the
-        # STEP worker have policies of their own.
-        @app_page not path /preview-frame.html /swf-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/* /assets/stepImport.worker-*
-        header @app_page Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
-        header /preview-frame.html Content-Security-Policy "${PREVIEW_FRAME_CONTENT_SECURITY_POLICY}"
-        header /swf-frame.html Content-Security-Policy "${SWF_FRAME_CONTENT_SECURITY_POLICY}"
-        header /assets/stepImport.worker-* Content-Security-Policy "${STEP_WORKER_CONTENT_SECURITY_POLICY}"
         file_server
     }
 EOF

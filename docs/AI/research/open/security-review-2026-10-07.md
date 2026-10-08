@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 78 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 77 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 3 | SC-3 (共有の作成が他人のトークンを返す)・SC-2・SC-5 (未認証でメモリを使い切らせる) |
-| medium | 20 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、CSP が外れるパス (SC-23)、検索の件数の漏れ (SC-9・SC-22) |
+| medium | 19 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
 
 出どころで分けると、次のとおり。
@@ -390,19 +390,6 @@ lexical_candidates は scope を受け取らず、search_fts は photo_search_ft
 severity の見直し (low → medium): 順位からの推測だけでなく、語彙の候補の件数そのものが応答に出ている。unwrap_retriever が search_meta.retrievers.lexical に kept.len() (全利用者の一致件数、上限 300) を入れ、search_photos の応答 (UnifiedSearchResponse.search_meta) が一般ユーザーにそのまま返す。文書には OCR の文字・動画の書き起こし・キャプション・人物名・ファイル名が入るので、選んだ語を含む他人の写真・動画の件数を直接引ける。SR-21 (next_offset が見えない行を数える、medium) と同じ型。
 
 元の候補: OPS-5
-
-### SC-23 Caddy の @app_page は書き換え前のパスで CSP を外す先を決めるので、/emulatorjs/・/netron/・/libs/scratch/・/lib/v86/ の下の存在しないパスを開くと、try_files の /index.html (アプリ全体) が CSP 無しで配られ、SPA の CSP を URL だけで外せる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:3874`、`async-setup.sh:3878`、`async-setup.sh:3879`、`async-setup.sh:3881`、`apps/frontend-web/src/PrivateAppShell.tsx:30`、`apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx:224`、`apps/backend-rs/src/api/shares.rs:4906`
-
-frontend_handle は try_files {path} /index.html と、@app_page (not path /preview-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/* /assets/stepImport.worker-*) に対する header を同じ handle に置く。Caddyfile の既定の順では header が try_files (rewrite) より先に走り、header の matcher は書き換え前のパスで評価される。そのため、除外したディレクトリの下の存在しないパスへの要求は、CSP を付けられないまま /index.html に書き換えられ、アプリ全体が CSP 無しで配られる。/assets/stepImport.worker-<存在しない名前> では index.html に STEP の worker の CSP ('unsafe-eval' 付き) が付く。index.html には meta の CSP も無い。
-
-影響: 単独ではスクリプトは動かない。ただ、SPA の CSP (spa-csp-2026-10-05.md) はアプリの DOM への HTML の差し込みをスクリプトの実行にしないための最後の層で、被害者にこのパスと ?file= のリンクを開かせるだけで外せる。メールや HTML のプレビューの srcdoc・foliate の blob: の章 (allow-same-origin allow-scripts) が受け継ぐ CSP も消えるので、Mermaid・DOMPurify・svgSanitize (SC-69) などの掃除のどれか 1 つの抜けが、そのままアプリのオリジンでの XSS (他人のファイルの読み書き) になる。
-
-検証: 本番の frontend_handle は 1 つの handle に root・header @app_page・header /preview-frame.html・header /assets/stepImport.worker-*・try_files {path} /index.html・file_server を置く。Caddyfile の handle の中の指令は既定の順 (文書化された directive order: root → header → … → rewrite・uri・try_files → … → file_server) に並べ替えられ、各指令の matcher はその route に処理が届いた時点で評価される。header は try_files (内部では file matcher + rewrite) より先なので、@app_page・/assets/stepImport.worker-* の判定は書き換え前のパスで行われる。非 defer の header はその場で応答のヘッダに書き込むので、後の rewrite は判定を変えない。結果: /emulatorjs/・/lib/v86/・/libs/scratch/・/netron/ の下の存在しないパスは CSP 無しで、/assets/stepImport.worker-<存在しない名前> は STEP の worker の CSP ('unsafe-eval' 付き、worker-src 無し) で、どちらも /index.html (アプリ全体) が返る。index.html はスクリプトを絶対パス (/theme-init.js・/assets/…) で読み、meta の CSP を持たない。SPA は未知の先頭セグメントをエクスプローラーに落とし (PrivateAppShell.tsx:32-35)、?file= でプレビューを開き、以後のタブ移動は pushState なので最初の文書 (CSP 無し) のまま。shares.rs のテストは値の一致と文字列の出現しか見ない。dev の Vite 構成は本番と別で、ここには関係しない (CSP がそもそも無い)。止める処理は見つからなかった。単独ではスクリプトは動かず、DOM への差し込みかサニタイザの抜けがもう 1 つ要るので critical/high ではないが、リンク 1 本で SPA の CSP (spa-csp-2026-10-05.md の最後の層) と、それを受け継ぐ srcdoc・blob: の章の CSP をまとめて外せるので、筋のある多層防御の穴として medium のまま。
-
-元の候補: WEB-7
 
 ### SC-24 Ollama (と SearXNG) が認証なしで 127.0.0.1 に待ち、細工したファイルを解析するプロセス (rag-convert・rag-ai) からも管理の API まで届く
 

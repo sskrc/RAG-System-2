@@ -22,12 +22,9 @@ describe('the STEP worker policy', () => {
         expect(existsSync(fileURLToPath(new URL('../stepImport.worker.ts', import.meta.url)))).toBe(true);
         const importer = readFileSync(fileURLToPath(new URL('../stepImport.ts', import.meta.url)), 'utf8');
         expect(importer).toContain("from './stepImport.worker?worker'");
-        expect(setup).toContain('header /assets/stepImport.worker-* Content-Security-Policy "${STEP_WORKER_CONTENT_SECURITY_POLICY}"');
-    });
-
-    it('takes the worker out of the page policy', () => {
-        const appPage = setup.split('\n').find((l) => l.trim().startsWith('@app_page not path'));
-        expect(appPage?.split(/\s+/)).toContain('/assets/stepImport.worker-*');
+        // A handle of its own (FRONTEND_OWN_POLICY_FILES), out of the page
+        // policy (caddyFrontendPolicy.test.ts checks the handles).
+        expect(setup).toContain('  "/assets/stepImport.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"');
     });
 
     it('adds eval and nothing else to what the page allows', () => {

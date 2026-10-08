@@ -53,6 +53,26 @@ const dwvWorkerAssetsPlugin = (): Plugin => {
   }
 }
 
+// The app's policy (async-setup.sh SPA_CONTENT_SECURITY_POLICY, which Caddy
+// sends as a header; caddyFrontendPolicy.test.ts holds the two together). The
+// built index.html carries it as a meta too, so the app keeps it wherever the
+// page is served from (SC-23). Not in dev: Vite's own page needs inline
+// scripts, and the dev server sends no policy.
+const SPA_CONTENT_SECURITY_POLICY =
+  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+
+const spaPolicyMetaPlugin = (): Plugin => ({
+  name: 'spa-policy-meta',
+  apply: 'build',
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: SPA_CONTENT_SECURITY_POLICY },
+      injectTo: 'head-prepend',
+    },
+  ],
+})
+
 // The .swf preview runs Ruffle in an opaque-origin frame (public/swf-frame.html,
 // SC-1), and Ruffle fetches its wasm, which is a cross-origin read from there.
 // async-setup.sh's Caddyfile sends the same header in production.
@@ -240,7 +260,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), ruffleCorsPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

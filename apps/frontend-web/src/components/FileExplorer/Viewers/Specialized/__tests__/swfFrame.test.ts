@@ -28,9 +28,7 @@ describe('the .swf preview frame', () => {
         const meta = page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
         expect(meta).toBeDefined();
         expect(directives(meta!)).toEqual(served.slice(1));
-        expect(setup).toContain('header /swf-frame.html Content-Security-Policy "${SWF_FRAME_CONTENT_SECURITY_POLICY}"');
-        const appPage = setup.split('\n').find((l) => l.trim().startsWith('@app_page not path'));
-        expect(appPage?.split(/\s+/)).toContain('/swf-frame.html');
+        expect(setup).toContain('  "/swf-frame.html SWF_FRAME_CONTENT_SECURITY_POLICY"');
     });
 
     it('fetches nothing but this server and runs nothing but its files', () => {
