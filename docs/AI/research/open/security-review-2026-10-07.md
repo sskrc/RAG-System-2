@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 66 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 65 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 49 | — |
+| low | 48 | — |
 
 出どころで分けると、次のとおり。
 
@@ -853,19 +853,6 @@ photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true
 検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
 
 元の候補: OPS-7
-
-### SC-69 svgSanitize は要素だけを歩き、XML として解いて XML で書き出した文字列を HTML として差し込むので、処理命令と CDATA が HTML では別の要素に読み替わる余地が残る (今の呼び手の出力には現れない、多層防御)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/utils/svgSanitize.ts:71`、`apps/frontend-web/src/utils/svgSanitize.ts:79`、`apps/frontend-web/src/utils/svgSanitize.ts:95`、`apps/frontend-web/src/utils/svgSanitize.ts:105`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GerberViewer.tsx:461`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GerberViewer.tsx:479`
-
-sanitizeSvgMarkup は image/svg+xml で解き、TreeWalker を SHOW_ELEMENT で回して要素と属性だけを掃除し、root.innerHTML (XML の直列化) を返す。呼び手はそれを dangerouslySetInnerHTML で HTML の文書に入れる。XML の処理命令 (<?x ... ?>、データに '>' を含められる) と CDATA 区間は掃除の対象外で、そのまま書き出される。HTML のトークナイザは '<?' を '>' までの偽のコメントとして読むので、処理命令のデータの '>' より後ろは HTML の要素として解釈される (SVG の中でも img などは HTML に抜ける)。また属性名は小文字の文字列で比べるので、XLink の名前空間に別の接頭辞を付けた href (例 x:href) は URL 属性として見ない (sanitizeSvgElement で DOM のまま差し込む経路では有効な参照になる)。
-
-影響: 今は無し。呼び手が増えるか、レンダラが処理命令・CDATA・任意の属性名をファイルから写すようになると、アプリの DOM への HTML の差し込み (本番では CSP でスクリプトは止まるが、外部の取得・フォーム・偽の画面は出せる。CSP の無い dev では XSS) になる。
-
-検証: コードの事実は主張どおり。scrubSvgTree は SHOW_ELEMENT で要素と属性だけを歩き、処理命令・CDATA・コメントのノードは残る。sanitizeSvgMarkup は XML の直列化 (root.innerHTML) を返し、GerberViewer はそれを <svg>/<g> の dangerouslySetInnerHTML (SVG を文脈とする HTML の断片の解析) に入れる。HTML のトークナイザは '<?' を最初の '>' までの偽のコメントとして読み、foreign content の中でも img などは HTML の要素として抜けるので、データに '>' を含む処理命令が出力に現れれば HTML の差し込みになる。属性名は attr.name.toLowerCase() と 'href'/'xlink:href'/'src' の比較なので、XLink の名前空間に別の接頭辞を付けた属性は URL として見ない (sanitizeSvgElement で DOM のまま入れる経路でだけ意味を持つ)。ただし今の呼び手では成り立たない: GerberViewer に入るのは gerber-to-svg / pcb-stackup が組み立てた幾何の文字列 (ファイルの文字列を処理命令・CDATA・属性名として写さない) で、GraphvizPreview の viz.renderSVGElement は Graphviz が決めた属性名と、それが宣言した xlink の接頭辞しか出さない (DOT の値は属性値に入るだけ)。Graphviz の要素は DOM のまま appendChild するので、処理命令やコメントが残っても再解析されない。本番では SPA の CSP がインラインのハンドラを止める (ただし SC-23 で外せる)。将来の呼び手のための多層防御として low のまま。
-
-元の候補: WEB-4
 
 ### SC-70 チャットの「フルアクセス」とモデルの行の選択を、利用者で分けないブラウザの localStorage に置き、ログアウトでも消さないので、同じブラウザで次にログインした人のチャットが前の人の選んだ確認なしのモード・外部の API の行で始まる
 

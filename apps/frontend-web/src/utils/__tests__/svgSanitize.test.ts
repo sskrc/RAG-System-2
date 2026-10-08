@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { sanitizeSvgElement, sanitizeSvgMarkup } from '../svgSanitize';
+import { replaceWithSvgMarkup, sanitizeSvgElement, sanitizeSvgMarkup } from '../svgSanitize';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
@@ -83,3 +83,37 @@ describe('external references', () => {
     });
 });
 
+// security-review-2026-10-07.md SC-69: nothing in the cleaned markup reads as
+// HTML, and it goes into the page as nodes, never through the HTML parser.
+describe('markup that an HTML parser would read differently', () => {
+    it('drops processing instructions, CDATA and comments', () => {
+        const out = sanitizeSvgMarkup(
+            '<g><?x a><img src=x>?><![CDATA[<img src=y>]]><!-- <img src=z> --><circle r="1"/></g>',
+        );
+        for (const bad of ['<?', 'CDATA', '<!--', 'img']) expect(out, bad).not.toContain(bad);
+        expect(out).toContain('<circle');
+    });
+
+    it('judges attributes by local name, whatever the prefix', () => {
+        const out = sanitizeSvgMarkup(
+            '<g xmlns:x="http://www.w3.org/1999/xlink"><image x:href="https://evil.example/p.png" x:onload="void(0)"/><use x:href="#pad"/></g>',
+        );
+        expect(out).not.toContain('evil.example');
+        expect(out).not.toContain('onload');
+        expect(out).toMatch(/:href="#pad"/);
+    });
+
+    it('puts the markup in as the SVG nodes it was parsed into', () => {
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        document.body.appendChild(svg);
+        // An element named like an HTML one stays an SVG element: the HTML
+        // parser, by the current spec, would take `img` out of the SVG.
+        replaceWithSvgMarkup(svg, '<img/><circle r="1"/>');
+        expect(Array.from(svg.childNodes, (node) => (node as Element).namespaceURI)).toEqual([SVG_NS, SVG_NS]);
+        replaceWithSvgMarkup(svg, '<g><circle r="2"/></g>');
+        expect(svg.querySelectorAll('circle')).toHaveLength(1);
+        replaceWithSvgMarkup(svg, '<not closed');
+        expect(svg.childNodes).toHaveLength(0);
+        svg.remove();
+    });
+});

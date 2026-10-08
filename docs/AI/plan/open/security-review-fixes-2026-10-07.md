@@ -11,14 +11,14 @@
 | 1 | アプリのオリジンで動くもの | 3 | 3 |
 | 2 | 未認証で落とせる口と重い読み | 4 | 4 |
 | 3 | 共有と公開ページ | 4 | 4 |
-| 4 | プレビューの掃除と外部の読み込み | 5 | 3 |
+| 4 | プレビューの掃除と外部の読み込み | 5 | 4 |
 | 5 | 認証とセッション | 10 | 0 |
 | 6 | ファイル API・共同編集・ストレージ | 11 | 0 |
 | 7 | 写真の可視性と流すもの | 9 | 0 |
 | 8 | AI チャット | 11 | 0 |
 | 9 | 変換器と子プロセス | 12 | 0 |
 | 10 | 構築と配置 | 11 | 0 |
-| 計 | | 80 | 14 |
+| 計 | | 80 | 15 |
 
 ## 進め方
 
@@ -120,7 +120,7 @@
 | SC-66 | low | CSP の meta を置く位置を正規表現で探さず、常に文字列の先頭に置く (withLeadingMeta)。`<!-->`・`<!--->`・`--!>` をテストに足す | ✅ |
 | SC-67 | low | Asciidoc・MHTML・ノートブック・EPUB の章の srcDoc に mailSrcDoc と同じ形の CSP の meta を SC-66 の withLeadingMeta で入れる。HLS の外部の URI を落とし、ファイルのプレビューの Mermaid にも同一オリジンだけの allowImageSrc を渡す | ✅ |
 | SC-68 | low | EPUB の章の掃除を bookSanitize.ts の DOMPurify の設定 (meta・base・frame・frameset・portal を禁止、link は stylesheet だけ) にそろえる | ✅ |
-| SC-69 | low | svgSanitize は掃除した DOM を importNode で差し込み (文字列にしない)、処理命令・CDATA・コメントも消す。URL の属性は localName と namespaceURI で判定する | ⬜ |
+| SC-69 | low | svgSanitize は掃除した DOM を importNode で差し込み (文字列にしない)、処理命令・CDATA・コメントも消す。URL の属性は localName と namespaceURI で判定する | ✅ |
 | SC-71 | low | マークダウンに許す class を専用の接頭辞 (`growi-md-` など) に限る。index.css の class と重ならないことをテストで検査する | ⬜ |
 
 ## 段 5: 認証とセッション

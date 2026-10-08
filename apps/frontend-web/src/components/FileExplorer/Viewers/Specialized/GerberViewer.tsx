@@ -1,11 +1,11 @@
-import React, { useEffect, useEffectEvent, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import gerberToSvg from 'gerber-to-svg';
 import pcbStackup from 'pcb-stackup';
 import type { GerberSide, GerberType } from 'whats-that-gerber';
-import { sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
+import { replaceWithSvgMarkup, sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
 import { buildArchiveExtractUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import ViewModeTabs from '../Common/ViewModeTabs';
@@ -104,6 +104,32 @@ interface Stack {
 
 type Mode = 'board' | 'layers';
 type Side = 'top' | 'bottom';
+
+/**
+ * Sanitized SVG markup goes in as nodes (svgSanitize.ts `replaceWithSvgMarkup`),
+ * not through `dangerouslySetInnerHTML`: the HTML parser reads XML markup
+ * differently and could let parts of it out of the SVG (SC-69). The element
+ * takes the markup when it mounts and whenever the markup changes.
+ */
+function useSvgMarkup<T extends Element>(markup: string) {
+    const ref = useRef<T>(null);
+    useLayoutEffect(() => {
+        if (ref.current) replaceWithSvgMarkup(ref.current, markup);
+    }, [markup]);
+    return ref;
+}
+
+type SvgMarkupProps<T> = { markup: string } & Omit<React.SVGProps<T>, 'ref' | 'children' | 'dangerouslySetInnerHTML'>;
+
+const SvgMarkupGroup: React.FC<SvgMarkupProps<SVGGElement>> = ({ markup, ...props }) => {
+    const ref = useSvgMarkup<SVGGElement>(markup);
+    return <g ref={ref} {...props} />;
+};
+
+const SvgMarkupBoard: React.FC<SvgMarkupProps<SVGSVGElement>> = ({ markup, ...props }) => {
+    const ref = useSvgMarkup<SVGSVGElement>(markup);
+    return <svg ref={ref} {...props} />;
+};
 
 const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, shareToken }) => {
     const { t } = useTranslation();
@@ -452,13 +478,13 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                            viewBox defaults to 100% of its parent on both axes,
                            so inside a flex stage it stretches and a tall board
                            overflows. */
-                        <svg
+                        <SvgMarkupBoard
+                            markup={boardMarkup}
                             className="pcb-board"
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
                             style={{ ...svgFit, ...boardColorVars(mask, finish) }}
-                            dangerouslySetInnerHTML={{ __html: boardMarkup }}
                         />
                     ) : (
                         <svg
@@ -468,15 +494,15 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             style={svgFit}
                         >
                             {visible.map((layer) => (
-                                <g
+                                <SvgMarkupGroup
                                     key={layer.filename}
+                                    markup={layer.markup}
                                     transform={layer.transform || undefined}
                                     style={{
                                         mixBlendMode: 'screen',
                                         opacity: 0.85,
                                         color: roleColor(layer.roleKey),
                                     }}
-                                    dangerouslySetInnerHTML={{ __html: layer.markup }}
                                 />
                             ))}
                         </svg>

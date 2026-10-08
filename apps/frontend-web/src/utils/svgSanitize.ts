@@ -24,7 +24,12 @@ const FORBIDDEN_ELEMENTS = new Set([
     'style',
 ]);
 
-const URL_ATTRIBUTES = new Set(['href', 'xlink:href', 'src']);
+/**
+ * Attributes that name a resource, by local name: `xlink:href` is `href` in
+ * the XLink namespace whatever prefix the markup gave it, and `x:href` with
+ * `xmlns:x` bound to XLink is the same attribute (SC-69).
+ */
+const URL_ATTRIBUTES = new Set(['href', 'src']);
 
 /** What a link may point at: this document, this app, or a web page. */
 const SAFE_LINK_URL = /^(#|\/|https?:\/\/)/i;
@@ -64,6 +69,13 @@ const isInDocumentReference = (value: string) => value.trim().startsWith('#');
 const WRAPPER_OPEN =
     '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">';
 
+/**
+ * Sanitized markup, ready for {@link replaceWithSvgMarkup}. It is XML: put it
+ * into the page only with that function, never through `innerHTML`, whose
+ * HTML parser reads `<?…>`, `<![CDATA[…]]>` and some element names (`img`,
+ * `p`, `font`…) differently and would let them out of the SVG
+ * (security-review-2026-10-07.md SC-69).
+ */
 export function sanitizeSvgMarkup(markup: string): string {
     if (!markup) return '';
     let doc: Document;
@@ -80,6 +92,26 @@ export function sanitizeSvgMarkup(markup: string): string {
 }
 
 /**
+ * Puts markup from {@link sanitizeSvgMarkup} into `target` as nodes: parsed as
+ * the XML it is, inside the same namespaced wrapper, and imported, so the HTML
+ * parser never reads it (SC-69). Anything that does not parse leaves `target`
+ * empty.
+ */
+export function replaceWithSvgMarkup(target: Element, markup: string): void {
+    if (!markup) {
+        target.replaceChildren();
+        return;
+    }
+    const doc = new DOMParser().parseFromString(`${WRAPPER_OPEN}${markup}</svg>`, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) {
+        target.replaceChildren();
+        return;
+    }
+    const owner = target.ownerDocument;
+    target.replaceChildren(...Array.from(doc.documentElement.childNodes, (node) => owner.importNode(node, true)));
+}
+
+/**
  * The same cleaning, applied in place to an SVG element that is about to be
  * inserted into the app document -- e.g. what @viz-js/viz renders, where a
  * node's `URL` attribute becomes `<a xlink:href="javascript:...">` verbatim.
@@ -90,31 +122,44 @@ export function sanitizeSvgElement<T extends Element>(element: T): T {
     return element;
 }
 
+/**
+ * Nodes other than elements and text: processing instructions, CDATA sections
+ * and comments carry nothing geometry needs, and the first two read as
+ * something else to an HTML parser (SC-69).
+ */
+const NON_ELEMENT_NODES = NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION | NodeFilter.SHOW_COMMENT;
+
 function scrubSvgTree(root: Element): void {
     const doc = root.ownerDocument;
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    const toRemove: Element[] = [];
-    let node: Element | null = root;
-    while (node) {
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NON_ELEMENT_NODES);
+    const toRemove: Node[] = [];
+    let current: Node | null = root;
+    while (current) {
+        if (current.nodeType !== Node.ELEMENT_NODE) {
+            toRemove.push(current);
+            current = walker.nextNode();
+            continue;
+        }
+        const node = current as Element;
         const tag = node.localName.toLowerCase();
         if (FORBIDDEN_ELEMENTS.has(tag)) {
             toRemove.push(node);
         } else {
             const isLink = tag === 'a';
             for (const attr of Array.from(node.attributes)) {
-                const name = attr.name.toLowerCase();
+                const name = attr.localName.toLowerCase();
                 if (name.startsWith('on')) {
-                    node.removeAttribute(attr.name);
+                    node.removeAttributeNode(attr);
                 } else if (URL_ATTRIBUTES.has(name)) {
                     const value = attr.value.trim();
                     const allowed = isLink ? SAFE_LINK_URL.test(value) : isInDocumentReference(value);
-                    if (!allowed) node.removeAttribute(attr.name);
+                    if (!allowed) node.removeAttributeNode(attr);
                 } else if (cssFetchesOutside(attr.value, isInDocumentReference)) {
-                    node.removeAttribute(attr.name);
+                    node.removeAttributeNode(attr);
                 }
             }
         }
-        node = walker.nextNode() as Element | null;
+        current = walker.nextNode();
     }
-    for (const el of toRemove) el.remove();
+    for (const node of toRemove) node.parentNode?.removeChild(node);
 }
