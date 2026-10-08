@@ -33,25 +33,31 @@ const PREVIEW_CSP = [
 
 const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
 
-/** A doctype, possibly after whitespace and comments, at the very start. */
-const LEADING_DOCTYPE = /^(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i;
+/**
+ * A doctype, possibly after whitespace and comments, at the very start. Only
+ * ever copied to the front (below), so reading a comment wrongly costs
+ * nothing.
+ */
+const LEADING_DOCTYPE = /^(?:\s|<!--[\s\S]*?-->)*(<!doctype[^>]*>)/i;
 
 /**
  * `html` with `meta` as the first thing the parser sees.
  *
- * Not after the document's `<head>`: a policy only covers what is parsed after
- * it, and a document that opens with `<html><script>…</script><head>` would
- * run that script first. Nor after the first `<head` the text contains, which
- * can sit in a comment or an attribute and put the meta in the body, where a
- * CSP is ignored (security-review-2026-10-06.md SR-77). Right after a leading
- * doctype, because anything before the doctype puts the page in quirks mode.
- * The parser opens the head for the meta itself.
+ * Always at the very front. A policy only covers what is parsed after it, and
+ * only from inside the head. Finding a place inside the document meant reading
+ * it as the browser does, and it did not: a leading comment as a regex reads
+ * it (`<!--` to the first `-->`) is not one when it is `<!-->`, `<!--->` or
+ * ends at `--!>`, so an element "inside" it came first, closed the head, and
+ * the meta landed in the body, ignored (security-review-2026-10-07.md SC-66;
+ * before that, a `<head` in a comment did the same, SR-77).
+ *
+ * A leading doctype is copied in front of the meta, so a document written into
+ * a page (the "Run scripts" frame) keeps its mode; its own doctype then comes
+ * later and the parser drops it. (A srcdoc has no quirks mode either way.)
  */
 export function withLeadingMeta(html: string, meta: string): string {
-    const doctype = LEADING_DOCTYPE.exec(html);
-    if (!doctype) return meta + html;
-    const end = doctype[0].length;
-    return html.slice(0, end) + meta + html.slice(end);
+    const doctype = LEADING_DOCTYPE.exec(html)?.[1] ?? '';
+    return doctype + meta + html;
 }
 
 /** `html` with the preview CSP as the first thing the parser sees. */

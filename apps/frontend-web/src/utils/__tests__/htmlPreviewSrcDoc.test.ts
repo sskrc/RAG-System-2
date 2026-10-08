@@ -17,7 +17,22 @@ describe('withPreviewCsp', () => {
         const out = withPreviewCsp('<!DOCTYPE html>\n<html><head><title>t</title></head></html>');
         expect(out.startsWith('<!DOCTYPE html>' + META)).toBe(true);
         expect(withPreviewCsp('  <!-- note -->\n<!doctype html><p>x</p>'))
-            .toMatch(/^ {2}<!-- note -->\n<!doctype html><meta http-equiv="Content-Security-Policy"/);
+            .toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy"[^>]*> {2}<!-- note -->\n<!doctype html><p>x<\/p>$/);
+    });
+
+    // security-review-2026-10-07.md SC-66: comments a regex misreads. What
+    // looked like a comment held an element, which came before the meta.
+    it('stays in front of whatever a leading "comment" hides', () => {
+        for (const html of [
+            '<!--><img src="https://t.example/x.gif"><!-- --><!DOCTYPE html><p>x</p>',
+            '<!---><img src="https://t.example/x.gif">--><!DOCTYPE html><p>x</p>',
+            '<!-- a --!><img src="https://t.example/x.gif"> --><!DOCTYPE html><p>x</p>',
+        ]) {
+            const out = withPreviewCsp(html);
+            expect(out.startsWith('<!DOCTYPE html>' + META), html).toBe(true);
+            expect(out.indexOf(META), html).toBeLessThan(out.indexOf('<img'));
+            expect(out.endsWith(html), html).toBe(true);
+        }
     });
 
     it('shuts the network and leaves the embedded data: and blob: open', () => {

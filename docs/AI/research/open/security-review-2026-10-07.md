@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 69 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 68 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 52 | — |
+| low | 51 | — |
 
 出どころで分けると、次のとおり。
 
@@ -853,20 +853,6 @@ photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true
 検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
 
 元の候補: OPS-7
-
-### SC-66 メールと HTML のプレビューの CSP の meta を置く位置を正規表現のコメントの読み方で決めるため、HTML の空コメント (<!-->・<!--->) や --!> の後ろに書いた要素が meta より先に解釈され、meta が body に入って無効になる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/utils/htmlPreviewSrcDoc.ts:37`、`apps/frontend-web/src/utils/htmlPreviewSrcDoc.ts:50`、`apps/frontend-web/src/utils/mailSrcDoc.ts:39`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EmailPreview.tsx:298`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MsgPreview.tsx:200`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:776`、`async-setup.sh:3813`
-- 既知: SR-77 の修正の範囲の外に残っていた
-
-withLeadingMeta は LEADING_DOCTYPE (/^(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i) が当たれば、その doctype の直後に CSP の meta を差す。正規表現はコメントを『<!-- から最初の --> まで』と読むが、HTML のトークナイザは <!--> と <!---> をその場で閉じた空コメントとし、--!> でもコメントを閉じる。そのため『先頭のコメントに見える部分』の中に書いた要素 (img・link など) は、ブラウザでは meta より前の本物の要素として解釈され、その時点で head が閉じて body が始まる。後から来る meta は body に入り、CSP の meta は head の中でしか効かないので無視される。
-
-影響: 細工した .eml・.msg・.mbox・.html をプレビューしただけで、本文に書いた外部の画像・スタイルシート・フォントが読み込まれ、開封の事実・時刻・閲覧者の IP が相手に届く (SR-77 が塞いだはずの開封通知)。スクリプトはどちらの sandbox でも動かない。「スクリプトを実行」の後の preview-frame でも meta の connect-src 'none' が外れる。
-
-検証: LEADING_DOCTYPE は先頭のコメントを『<!-- から最初の --> まで』と読む。HTML のトークナイザは <!--> と <!---> をその場で閉じ、--!> でも閉じるので、正規表現が 1 つのコメントと見た範囲の中の要素が先に本物の要素として解かれ (before head で img などが来ると head を暗黙に開いてすぐ閉じ body に入る)、doctype の直後に差した meta は body の中になる。HTML の仕様では http-equiv=Content-Security-Policy の meta は head の子でなければ無視される。mailSrcDoc.test.ts の SR-77 の 3 本はこの閉じ方を扱っていない。meta が効かないときに何が起きるか: (a) .eml/.msg は sandbox="" (スクリプト不可)、srcdoc が受け継ぐ SPA の CSP (async-setup.sh:3813) は script-src・worker-src・object-src・base-uri だけなので、外部の画像・スタイルシート・フォントが読まれ、開封・時刻・IP が置いた人に届く (SR-77 が塞いだはずのもの)。(b) HTML のスクリプト無しの表示は sandbox="allow-popups" の srcDoc で、同じく外部の取得だけ。(c) 『スクリプトを実行』の後は preview-frame.html (ヘッダの CSP は sandbox allow-scripts allow-popups だけ) に document.write されるので、meta の connect-src 'none' が外れ、作者のスクリプトが fetch で外へ送れる。ただし埋め込むファイルはサーバーが『最後に書いた人も読めるか』を確かめていて (TextEditor.tsx:301-305 のコメントと PA-315 の通り、もともとフレームの遷移やポップアップでは持ち出せる前提)、作者が読めないものは中に入らないので、増える被害は閲覧者のメタデータだけ。どの経路でもアプリのオリジンでスクリプトは動かない。SR-77 と同じ low。
-
-元の候補: WEB-1
 
 ### SC-67 AsciiDoc・MHTML・ノートブックの HTML 出力・EPUB の章・HLS のプレイリスト・ファイルのプレビューの Mermaid 図は、ファイルに書いた外部の URL を開いただけで読み込む (マークダウンの画像とメールだけが止めている)
 

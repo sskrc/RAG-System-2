@@ -47,6 +47,14 @@ describe('buildMailSrcDoc', () => {
             policyCoversImage('<html><body><p title="<head x">a</p><img src="http://tracker/x.gif"></body></html>');
         });
 
+        // security-review-2026-10-07.md SC-66: an empty comment, and one
+        // that ends at --!>, close where a regex does not expect.
+        it('ahead of an element in what looks like a leading comment', () => {
+            policyCoversImage('<!--><img src="http://tracker/x.gif"><!-- --><!DOCTYPE html><html><head></head><body>hi</body></html>');
+            policyCoversImage('<!---><img src="http://tracker/x.gif">--><!DOCTYPE html><html><head></head><body>hi</body></html>');
+            policyCoversImage('<!-- a --!><img src="http://tracker/x.gif"> --><!DOCTYPE html><html><body>hi</body></html>');
+        });
+
         it('after a leading doctype', () => {
             const out = buildMailSrcDoc('<!DOCTYPE html><html><head></head><body><img src="http://t/x.gif"></body></html>');
             expect(out.startsWith('<!DOCTYPE html><meta http-equiv="Content-Security-Policy"')).toBe(true);
