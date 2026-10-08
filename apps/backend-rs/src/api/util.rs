@@ -549,22 +549,77 @@ pub fn ensure_internal_or_ai_request(
     }
 }
 
-/// Best-effort client address for rate-limit keys.
-///
-/// Caddy sits in front of the API and *appends* the peer address to any
-/// `X-Forwarded-For` the client already sent (it has no `trusted_proxies`
-/// configured, so nothing is stripped). The only element the client cannot
-/// choose is therefore the LAST one — the first is whatever the client put
-/// there, which is how a guesser used to get a fresh per-client budget on
-/// every password attempt (remaining.md 15). Falls back to `X-Real-IP`, then
-/// to a fixed marker so callers still get a usable (if shared) key.
+/// The client address of a request, as [`resolve_client_address`] found it:
+/// for rate-limit keys. "unknown" when the request did not pass that layer
+/// (a handler called directly).
 pub fn client_ip(headers: &axum::http::HeaderMap) -> String {
-    client_ip_from(
-        headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok()),
-        headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
-    )
+    headers
+        .get(CLIENT_ADDRESS_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// Where [`resolve_client_address`] leaves the address for the handlers. Its
+/// own: any value a client sends under this name is removed first.
+const CLIENT_ADDRESS_HEADER: &str = "x-rag-client-address";
+
+/// The header Caddy sets on every request it passes to the backend, to the
+/// value of `FS_PROXY_SECRET` (async-setup.sh `caddy_proxy_handle`). Caddy
+/// replaces whatever a client sent under the name.
+const PROXY_SECRET_HEADER: &str = "x-rag-proxy";
+
+/// The client address, outermost on the router. Caddy appends the peer
+/// address to `X-Forwarded-For` (the last element is the one the client did
+/// not write, remaining.md 15), but those headers were believed from anyone:
+/// a process that reached the backend's port directly - a local user, a
+/// compromised converter - chose its address afresh on every password guess
+/// (security-review-2026-10-07.md SC-31). The forwarded headers now count
+/// only on a request that carries Caddy's secret; anything else is its TCP
+/// peer. Without a configured secret (a setup from before) they count as
+/// they used to.
+pub async fn resolve_client_address(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let peer = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip().to_string());
+    let address = client_address_for(request.headers(), peer.as_deref(), proxy_secret().as_deref());
+    let headers = request.headers_mut();
+    headers.remove(PROXY_SECRET_HEADER);
+    headers.remove(CLIENT_ADDRESS_HEADER);
+    if let Ok(value) = axum::http::HeaderValue::from_str(&address) {
+        headers.insert(CLIENT_ADDRESS_HEADER, value);
+    }
+    next.run(request).await
+}
+
+fn proxy_secret() -> Option<String> {
+    crate::common::env::env_optional_string("FS_PROXY_SECRET").filter(|secret| !secret.is_empty())
+}
+
+fn client_address_for(headers: &axum::http::HeaderMap, peer: Option<&str>, secret: Option<&str>) -> String {
+    let forwarded = || {
+        client_ip_from(
+            headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()),
+            headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+        )
+    };
+    let from_proxy = match secret {
+        Some(secret) => headers
+            .get(PROXY_SECRET_HEADER)
+            .is_some_and(|value| crate::common::util::constant_time_eq(value.as_bytes(), secret.as_bytes())),
+        None => true,
+    };
+    if from_proxy {
+        let address = forwarded();
+        if address != "unknown" {
+            return address;
+        }
+    }
+    peer.map(|peer| peer.chars().take(64).collect()).unwrap_or_else(|| "unknown".to_string())
 }
 
 fn client_ip_from(forwarded_for: Option<&str>, real_ip: Option<&str>) -> String {
@@ -1056,5 +1111,30 @@ mod tests {
         assert_eq!(client_ip_from(Some("203.0.113.9"), None), "203.0.113.9");
         assert_eq!(client_ip_from(Some(" , "), Some("10.0.0.5")), "10.0.0.5");
         assert_eq!(client_ip_from(None, None), "unknown");
+    }
+
+    /// SC-31: the forwarded headers are Caddy's only when the request carries
+    /// Caddy's secret; a direct caller is its TCP peer.
+    #[test]
+    fn forwarded_addresses_count_only_from_the_proxy() {
+        let headers = |pairs: &[(&'static str, &str)]| {
+            let mut map = axum::http::HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, value.parse().unwrap());
+            }
+            map
+        };
+        let forged = headers(&[("x-forwarded-for", "198.51.100.7")]);
+        assert_eq!(client_address_for(&forged, Some("127.0.0.1"), Some("s3cret")), "127.0.0.1");
+        let wrong = headers(&[("x-forwarded-for", "198.51.100.7"), ("x-rag-proxy", "guess")]);
+        assert_eq!(client_address_for(&wrong, Some("127.0.0.1"), Some("s3cret")), "127.0.0.1");
+        let proxied = headers(&[("x-forwarded-for", "1.2.3.4, 203.0.113.9"), ("x-rag-proxy", "s3cret")]);
+        assert_eq!(client_address_for(&proxied, Some("127.0.0.1"), Some("s3cret")), "203.0.113.9");
+        // Through the proxy but without the header: the peer.
+        let bare = headers(&[("x-rag-proxy", "s3cret")]);
+        assert_eq!(client_address_for(&bare, Some("127.0.0.1"), Some("s3cret")), "127.0.0.1");
+        // No secret configured (a setup from before): as it was.
+        assert_eq!(client_address_for(&forged, Some("127.0.0.1"), None), "198.51.100.7");
+        assert_eq!(client_address_for(&headers(&[]), None, Some("s3cret")), "unknown");
     }
 }

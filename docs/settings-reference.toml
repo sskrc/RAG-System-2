@@ -840,6 +840,9 @@
 ## WOPI トークン署名鍵 (自動生成)
 #FS_WOPI_TOKEN_SECRET = "(自動生成)"
 
+## Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じる
+#FS_PROXY_SECRET = "(自動生成)"
+
 ## 共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
 #FS_SHARE_COOKIE_SECRET = "(自動生成)"
 

@@ -445,6 +445,7 @@ FS_INTERNAL_API_TOKEN|cbi|!secret:36|内部API共有トークン (X-Internal-Tok
 FS_AI_INTERNAL_API_TOKEN|cbaiw|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
 FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
+FS_PROXY_SECRET|cb|!secret:36|Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じる
 FS_SHARE_COOKIE_SECRET|cb|!secret:36|共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
 FS_COOKIE_KEY|cb|!secret:64|セッション Cookie の暗号鍵 (自動生成。未設定だとバックエンド再起動ごとに全員ログアウト)
 FS_SESSION_MAX_AGE_SECONDS|cb|604800|ログインセッションの有効期間 (秒)。超えると再ログイン
@@ -3889,6 +3890,11 @@ write_caddyfile() {
   strip_client_auth_headers='            header_up -X-Internal-Token
             header_up -X-User-ID
             header_up -X-User-Is-Admin'
+  # Caddy の中継の印。バックエンドはこれを持つ要求の X-Forwarded-For だけを
+  # 送信元として信じ、ほかは TCP の相手を使う (SC-31)。header_up はクライアントが
+  # 同じ名前で送った値を置き換える。
+  strip_client_auth_headers+="
+            header_up X-Rag-Proxy \"${FS_PROXY_SECRET:?FS_PROXY_SECRET is not set}\""
   app_hostport="$(url_hostport "$APP_PUBLIC_URL")"
   app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"

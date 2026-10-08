@@ -1056,6 +1056,8 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .layer(DefaultBodyLimit::max(BODY_LIMIT_DEFAULT))
         .layer(build_cors_layer())
         .layer(axum::middleware::from_fn(webdav_options_middleware))
+        // Outermost: every route sees the client address it decided (SC-31).
+        .layer(axum::middleware::from_fn(util::resolve_client_address))
         .with_state(state)
 }
 
@@ -1443,18 +1445,19 @@ fn unauthorized_response(path: &str) -> axum::response::Response {
     }
 }
 
-/// The address a WebDAV login is counted against: the proxy's last hop
-/// (`util::client_ip`), or the TCP peer for a request that did not come
-/// through the proxy.
+/// The address a WebDAV login is counted against (`util::client_ip`: the
+/// proxy's last hop, or the TCP peer for a request that did not come
+/// through the proxy, SC-31). A handler run without the router's layer
+/// falls back to the peer itself.
 fn webdav_client(req: &axum::extract::Request) -> String {
-    let forwarded = util::client_ip(req.headers());
-    if forwarded != "unknown" {
-        return forwarded;
+    let resolved = util::client_ip(req.headers());
+    if resolved != "unknown" {
+        return resolved;
     }
     req.extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|info| info.0.ip().to_string())
-        .unwrap_or(forwarded)
+        .unwrap_or(resolved)
 }
 
 fn webdav_throttled_response(retry_after_secs: u64) -> axum::response::Response {

@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 57 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 56 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 40 | — |
+| low | 39 | — |
 
 出どころで分けると、次のとおり。
 
@@ -347,19 +347,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-31 client_ip は Caddy を通らない要求の X-Forwarded-For / X-Real-IP もそのまま信じるので、バックエンドの待ち受けに直接つなげるローカル利用者は送信元ごとの予算を毎回作り直せる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー (コンテナの中の rag-index・rag-ai・rag-convert を乗っ取った者を含む)
-- 場所: `apps/backend-rs/src/api/util.rs:561`、`apps/backend-rs/src/api/util.rs:570`、`apps/backend-rs/src/api/mod.rs:1417`、`apps/backend-rs/src/api/util.rs:704`、`apps/backend-rs/src/api/smb.rs:224`
-
-client_ip は X-Forwarded-For の最後の要素、無ければ X-Real-IP を、TCP の相手が誰かを見ずに使う。webdav_client も X-Forwarded-For があれば ConnectInfo より優先する。Caddy を通る要求なら最後の要素は Caddy が付けたものだが、127.0.0.1 のバックエンドの待ち受け (FS_API_BIND_HOST 既定) に直接つなぐ要求では、どの要素も送り手が決められる。
-
-影響: ローカル利用者は要求ごとに X-Forwarded-For を変えて、WebDAV の送信元ごとの予算 (10 回/5 分) と、共有・公開ページのパスワードの送信元ごとの予算 (10 回/5 分) を外せる。残る上限は利用者名ごと (30 回/5 分) とリンクごと (200 回/5 分) だけになる。逆に他人の送信元の鍵を名乗って、その送信元を 429 にもできる。
-
-検証: 主張どおり。client_ip_from は X-Forwarded-For の最後の要素、無ければ X-Real-IP を、TCP の相手を見ずに返す。webdav_client はそれが unknown のときだけ ConnectInfo を使う。password_attempt_keys (共有・公開ページのパスワード) と webdav_login の送信元の鍵、smb::enable の鍵はこの値。Caddy を通る要求では最後の要素は Caddy が付けたものなので remaining.md 15 (92fdfbbe) の修正は効くが、バックエンドの待ち受け (コンテナ内の 127.0.0.1:FS_API_PORT、FS_API_BIND_HOST 既定) に直接つなぐ要求では、どの値も送り手が決める。Caddy もローカルの直接の呼び手も相手は 127.0.0.1 なので、相手のアドレスでは区別できない。直接つなげるのはコンテナ内のプロセス (rag-index・rag-ai・ollama・rag-convert。変換器がネットワークに出られる点は prs の既知の別の問題) で、ホストの利用者はコンテナのループバックに届かない。internal_caller_check は X-Forwarded-* の有無を見るが、それは内部トークンの経路だけで、レートの鍵には関係しない。残る上限は名前ごと (30 回/5 分) とリンクごと (200 回/5 分) で、他人の送信元の鍵を名乗って 429 にさせる点は、名前ごとの予算で誰でも 5 分止められる (SR-9 の受け入れ済みの判断) のと同程度。攻撃者は乗っ取られたサービスの利用者に限られ、得るのはオンラインの推測の速さだけなので low のまま。分類は remaining.md 15 の修正の不完全 (直接の接続の経路) に当たる。
-
-元の候補: AUTH-8
 
 ### SC-32 NSS の管理者グループ判定が利用者の主グループを無条件に所属とみなし、セットアップは LDAP の UID と GID の開始値を同じ 10000 にするので、主グループの番号が管理者グループと重なった利用者は管理者になる
 
