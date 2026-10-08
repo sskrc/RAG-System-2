@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 67 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 66 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 50 | — |
+| low | 49 | — |
 
 出どころで分けると、次のとおり。
 
@@ -853,19 +853,6 @@ photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true
 検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
 
 元の候補: OPS-7
-
-### SC-68 EPUB の章の掃除が meta (refresh)・base・frameset/frame を残し、章の iframe が allow-scripts の sandbox なので、章を開くとビューアの枠が外部のページに遷移し、そのページのスクリプトがアプリの画面の中で動く
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:351`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:370`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:767`
-
-sanitizeDocument は script・iframe・object・embed と on* / srcdoc の属性だけを消す。<meta http-equiv="refresh">・<base>・<frameset>/<frame> は残る。章の iframe は sandbox="allow-scripts allow-popups" (epub-bridge.js を動かすため) で、HTML の仕様では allow-scripts があると sandboxed automatic features の旗が外れ、meta の refresh が効く。SPA の CSP (srcdoc が受け継ぐ) には遷移を止める指示が無い。
-
-影響: 細工した .epub を開いた他人のビューアの枠に、置いた人のサーバーのページが (スクリプト付きで) 表示される。アプリの画面の中に偽のログイン画面などを出せ、開いた事実と IP も届く。アプリのオリジンでのスクリプトの実行ではない。
-
-検証: sanitizeDocument は script・iframe・object・embed と on*・srcdoc だけを消し、meta (http-equiv=refresh)・base・frameset/frame は残る (foliate 側の bookSanitize.ts:43 は meta・base・frame・frameset を禁止しているのと食い違う)。章の iframe は sandbox="allow-scripts allow-popups" (epub-bridge.js を動かすため)。HTML の仕様では sandboxed automatic features の旗は allow-scripts で外れるので、meta の refresh (宣言的リフレッシュ) は効き、枠が外部のページに遷移する。frameset/frame でも外部のページを枠の中に入れられる。枠の外に出られるか: sandbox に allow-top-navigation・allow-top-navigation-by-user-activation・allow-same-origin・allow-popups-to-escape-sandbox・allow-forms が無いので、遷移先も同じ sandbox の旗を持ち、opaque origin のまま、トップの画面は動かせず、ポップアップも sandbox を引き継ぐ (開くには利用者の操作が要る)。javascript: への refresh は仕様で無視される。SPA の CSP には frame-src・child-src・default-src が無いので遷移先は絞られない。親の message の受け手 (:581-596) は source が章の枠のときに章の切り替えだけをするので、遷移先から送られても章が変わるだけ。よって影響は、ビューアの枠の中に置いた人のサーバーのページ (スクリプト付き) が出ること (枠の中の偽の入力画面、開封と IP の通知) に限られ、アプリのオリジンや Cookie には届かない。finder の low のまま。
-
-元の候補: WEB-3
 
 ### SC-69 svgSanitize は要素だけを歩き、XML として解いて XML で書き出した文字列を HTML として差し込むので、処理命令と CDATA が HTML では別の要素に読み替わる余地が残る (今の呼び手の出力には現れない、多層防御)
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { sanitizeBookSection } from '../bookSanitize';
+import { sanitizeBookDocument, sanitizeBookSection } from '../bookSanitize';
 
 const hostile = `<?xml version="1.0" encoding="utf-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head>
@@ -46,5 +46,32 @@ describe('sanitizeBookSection', () => {
         expect(mediaType).toBe('text/html');
         expect(markup).not.toContain('<script');
         expect(markup).toContain('unclosed');
+    });
+});
+
+// security-review-2026-10-07.md SC-68: the EPUB viewer's chapters are cleaned
+// by the same rules, so nothing in a chapter navigates its frame.
+describe('sanitizeBookDocument', () => {
+    it('drops what would take the frame elsewhere, and keeps the styling', () => {
+        const doc = new DOMParser().parseFromString(
+            `<html><head>
+<meta http-equiv="refresh" content="0;url=https://t.example/">
+<base href="https://t.example/">
+<link rel="stylesheet" href="style.css"><link rel="prefetch" href="https://t.example/p">
+<style>p { color: red }</style>
+</head><body><p onclick="x()">Chapter 1</p><a href="javascript:x()">j</a><a href="ch2.xhtml#s">next</a>
+<frameset><frame src="https://t.example/f"></frameset><portal src="https://t.example/p"></portal>
+<object data="x"></object><iframe srcdoc="<b>x</b>"></iframe></body></html>`,
+            'text/html',
+        );
+        sanitizeBookDocument(doc);
+        const out = doc.documentElement.outerHTML;
+        for (const bad of ['<meta', '<base', 'rel="prefetch"', '<frame', '<portal', '<object', '<iframe', 'onclick', 'javascript:']) {
+            expect(out, bad).not.toContain(bad);
+        }
+        expect(out).toContain('rel="stylesheet" href="style.css"');
+        expect(out).toContain('p { color: red }');
+        expect(out).toContain('href="ch2.xhtml#s"');
+        expect(out).toContain('Chapter 1');
     });
 });

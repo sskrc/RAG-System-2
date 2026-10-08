@@ -6,6 +6,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
+import { sanitizeBookDocument } from '../../../../utils/bookSanitize';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -348,17 +349,6 @@ const loadBook = async (zip: JSZip): Promise<EpubBook> => {
     };
 };
 
-const sanitizeDocument = (doc: Document) => {
-    doc.querySelectorAll('script, iframe, object, embed').forEach((node) => node.remove());
-    doc.querySelectorAll('*').forEach((el) => {
-        Array.from(el.attributes).forEach((attr) => {
-            if (/^on/i.test(attr.name) || attr.name.toLowerCase() === 'srcdoc') {
-                el.removeAttribute(attr.name);
-            }
-        });
-    });
-};
-
 const renderChapterHtml = async (
     zip: JSZip,
     cache: ResourceCache,
@@ -370,7 +360,8 @@ const renderChapterHtml = async (
     const source = await chapterFile.async('text');
     const doc = new DOMParser().parseFromString(source, 'text/html');
     const baseDir = dirname(chapter.fullPath);
-    sanitizeDocument(doc);
+    // The same cleaning as the other e-book formats get (SC-68).
+    sanitizeBookDocument(doc);
 
     const stylesheetLinks = Array.from(doc.querySelectorAll('link[href]')).filter((link) =>
         (link.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('stylesheet')

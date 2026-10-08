@@ -64,6 +64,19 @@ export function sanitizeBookSection(markup: string, mediaType: string): { markup
     return { markup: `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`, mediaType: 'text/html' };
 }
 
+/**
+ * A section already parsed as HTML, cleaned in place by the same rules: the
+ * EPUB viewer builds each chapter from such a document (EpubPreview.tsx). Its
+ * own cleaning removed only scripts, frames, plugins and handlers, and kept
+ * `<meta http-equiv="refresh">`, `<base>` and framesets: the chapter frame runs
+ * the link bridge, so it allows scripts, and with that the browser honours a
+ * refresh, which took the frame to the book author's page
+ * (security-review-2026-10-07.md SC-68).
+ */
+export function sanitizeBookDocument(doc: Document): void {
+    bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'text/html' });
+}
+
 interface LoadableSection {
     load?: () => Promise<string> | string;
     unload?: () => void;
