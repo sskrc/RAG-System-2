@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 58 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 57 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 41 | — |
+| low | 40 | — |
 
 出どころで分けると、次のとおり。
 
@@ -347,20 +347,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-28 WebDAV の送信元ごとの失敗の予算が、どの利用者名の成功でも消えるので、アカウントを 1 つ持つ者は自分の資格で数を戻しながら全員にパスワードを試せる
-
-- 攻撃者: 一般ユーザー (自分のアカウントを持つ者)
-- 場所: `apps/backend-rs/src/api/mod.rs:1267`、`apps/backend-rs/src/api/mod.rs:1287`、`apps/backend-rs/src/api/mod.rs:1250`、`apps/backend-rs/src/api/smb.rs:228`
-- 既知: SR-9 の修正の範囲の外に残っていた
-
-webdav_login_with は成功したとき clear_password_attempts(&client_key) で送信元の失敗の数を消す。消す条件は「この送信元からの何らかの成功」で、失敗した利用者名との関係を見ない。成功はキャッシュ (authenticate_webdav_with_authentik) からでも数えるので、LDAP に行かずに何度でも起こせる。smb::enable (自分のパスワードの確認) も同じ関数を通り、同じ送信元の数を消す。
-
-影響: 送信元ごとの予算 (10 回/5 分、SR-9) は、1 人の推測者が多数の利用者名にパスワードを撒く (スプレー) 速さを抑えるためのものだが、自分の正しい資格を 9 回ごとに挟めば効かない。推測の速さは名前ごとの予算だけで決まり、利用者 N 人に対して 5 分に 30×N 回まで、SSO のパスワードをオンラインで試せる。
-
-検証: コードの事実は主張どおり。webdav_login_with は成功 (Ok) のとき clear_password_attempts(&client_key) で `webdav-client:{client}` を消し、鍵に利用者名を含まない。成功はキャッシュ (authenticate_webdav_with_authentik、既定 60 秒) からも返るので LDAP に行かない。smb::enable も同じ関数を client_ip の値で通り、同じ名前空間の送信元の数を消す。テスト (mod.rs:2473) は「成功で送信元の数が消える (名前の数は消えない)」を固定しており、prs の SR-9 の行にも「成功は送信元の数を消す」とあるので、消すこと自体は意図した設計 (NAT の後ろの正しい利用者のため)。抜けているのは「別の利用者名の成功でも消える」点の考慮。影響の評価: 送信元の予算は複数のアドレスを持つ推測者にはもともと効かず、コードのコメント (mod.rs:1243-1246) も分散した推測の上限は名前ごとの 30 回/5 分だとしている。この候補で変わるのは、1 つのアドレスとアカウント 1 つで、名前ごとの上限いっぱいまで撒けるようになる点だけ。前提に一般ユーザーのアカウントが要るので low のまま。SR-9 の不完全という分類は妥当。
-
-元の候補: AUTH-4
 
 ### SC-31 client_ip は Caddy を通らない要求の X-Forwarded-For / X-Real-IP もそのまま信じるので、バックエンドの待ち受けに直接つなげるローカル利用者は送信元ごとの予算を毎回作り直せる
 

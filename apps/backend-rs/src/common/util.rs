@@ -65,6 +65,29 @@ pub fn note_failed_password(key: &str) {
     entry.count = entry.count.saturating_add(1);
 }
 
+/// How many failures `key` holds in its current window.
+pub fn failed_password_count(key: &str) -> u32 {
+    let Ok(store) = password_attempt_store().lock() else {
+        return 0;
+    };
+    store
+        .get(key)
+        .filter(|entry| entry.window_start.elapsed().as_secs() < PASSWORD_WINDOW_SECS)
+        .map_or(0, |entry| entry.count)
+}
+
+/// Take `count` failures back from `key`, leaving the rest of its window.
+pub fn forgive_failed_passwords(key: &str, count: u32) {
+    if count == 0 {
+        return;
+    }
+    if let Ok(mut store) = password_attempt_store().lock() {
+        if let Some(entry) = store.get_mut(key) {
+            entry.count = entry.count.saturating_sub(count);
+        }
+    }
+}
+
 /// Clear the attempt counter for `key` after a successful verification.
 pub fn clear_password_attempts(key: &str) {
     if let Ok(mut store) = password_attempt_store().lock() {

@@ -1260,9 +1260,14 @@ const WEBDAV_MAX_FAILURES_PER_USER: u32 = 30;
 /// Without it a silent LDAP server held a blocking thread per request.
 const WEBDAV_LDAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn webdav_attempt_keys(username: &str, client: &str) -> (String, String) {
+/// The client's, the name's, and the two together.
+fn webdav_attempt_keys(username: &str, client: &str) -> (String, String, String) {
     let name: String = username.trim().to_lowercase().chars().take(256).collect();
-    (format!("webdav-client:{client}"), format!("webdav-user:{name}"))
+    (
+        format!("webdav-client:{client}"),
+        format!("webdav-user:{name}"),
+        format!("webdav-client-user:{client}:{name}"),
+    )
 }
 
 /// A WebDAV (or SMB-enable) password check with the directory, counted
@@ -1283,13 +1288,16 @@ fn webdav_login_with(
     client: &str,
     authenticate: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
 ) -> Result<u32, WebdavLoginFailure> {
-    use crate::common::util::{clear_password_attempts, note_failed_password, password_rate_limited_with};
+    use crate::common::util::{
+        clear_password_attempts, failed_password_count, forgive_failed_passwords, note_failed_password,
+        password_rate_limited_with,
+    };
     if username.trim().is_empty() || password.is_empty() {
         return Err(WebdavLoginFailure::Rejected);
     }
     // Before the cache too: a cached password answered while the budget was
     // spent would tell a guesser which guess was right.
-    let (client_key, user_key) = webdav_attempt_keys(username, client);
+    let (client_key, user_key, pair_key) = webdav_attempt_keys(username, client);
     if let Some(retry_after_secs) = password_rate_limited_with(&client_key, WEBDAV_MAX_FAILURES_PER_CLIENT)
         .or_else(|| password_rate_limited_with(&user_key, WEBDAV_MAX_FAILURES_PER_USER))
     {
@@ -1297,10 +1305,21 @@ fn webdav_login_with(
     }
     let result = authenticate(username, password);
     match result {
-        Ok(_) => clear_password_attempts(&client_key),
+        // A success takes back the failures this client made for this name
+        // only: the right user's slips before the right password, which
+        // behind a NAT would otherwise lock out everyone there. It used to
+        // clear the client's whole count, so a guesser with an account of
+        // their own reset it with their own password every few tries and
+        // sprayed everyone's at the per-name rate (security-review-2026-10-07.md
+        // SC-28). Other names' failures stay until the window ends.
+        Ok(_) => {
+            forgive_failed_passwords(&client_key, failed_password_count(&pair_key));
+            clear_password_attempts(&pair_key);
+        }
         Err(WebdavLoginFailure::Rejected) => {
             note_failed_password(&client_key);
             note_failed_password(&user_key);
+            note_failed_password(&pair_key);
         }
         Err(_) => {}
     }
@@ -2655,7 +2674,8 @@ mod webdav_login_tests {
         for _ in 0..WEBDAV_MAX_FAILURES_PER_USER + 5 {
             assert_eq!(webdav_login_with("sr9-c", "pw", "192.0.2.3", down), Err(WebdavLoginFailure::Unavailable));
         }
-        // A success clears the client's count (not the name's).
+        // A success takes back that name's slips from the client's count
+        // (not the name's own count).
         let ok = |_: &str, _: &str| Ok(20_000);
         for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT - 1 {
             let _ = webdav_login_with("sr9-d", "guess", "192.0.2.4", rejected);
@@ -2664,6 +2684,20 @@ mod webdav_login_tests {
         for _ in 0..WEBDAV_MAX_FAILURES_PER_CLIENT - 1 {
             assert_eq!(webdav_login_with("sr9-e", "guess", "192.0.2.4", rejected), Err(WebdavLoginFailure::Rejected));
         }
+
+        // SC-28: but not other names' failures. A guesser who logs in with
+        // their own account between guesses does not get the client's budget
+        // back.
+        for i in 0..WEBDAV_MAX_FAILURES_PER_CLIENT - 1 {
+            let victim = format!("sc28-victim-{i}");
+            assert_eq!(webdav_login_with(&victim, "guess", "192.0.2.6", rejected), Err(WebdavLoginFailure::Rejected));
+            assert_eq!(webdav_login_with("sc28-mallory", "own-pw", "192.0.2.6", ok), Ok(20_000));
+        }
+        assert_eq!(webdav_login_with("sc28-victim-last", "guess", "192.0.2.6", rejected), Err(WebdavLoginFailure::Rejected));
+        assert!(matches!(
+            webdav_login_with("sc28-victim-more", "guess", "192.0.2.6", rejected),
+            Err(WebdavLoginFailure::Throttled { .. })
+        ));
         // Empty credentials never reach the directory.
         assert_eq!(webdav_login_with("", "pw", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
         assert_eq!(webdav_login_with("sr9-f", "", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
