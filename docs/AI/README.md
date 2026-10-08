@@ -24,11 +24,11 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
-| [security-review-2026-10-07.md](research/open/security-review-2026-10-07.md) | 2 回目のセキュリティの精査。未修正の 80 件 (SC-n、critical 1 / high 4 / medium 20 / low 55)。直したものは本文から消す |
+| [security-review-2026-10-07.md](research/open/security-review-2026-10-07.md) | 2 回目のセキュリティの精査。未修正の 77 件 (SC-n、critical 0 / high 3 / medium 19 / low 55)。直したものは本文から消す |
 
 ### plan/open
 
 | 文書 | 内容 |
 | --- | --- |
 | [project-audit-fixes-remaining-2026-09-28.md](plan/done/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (1 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
-| [security-review-fixes-2026-10-07.md](plan/open/security-review-fixes-2026-10-07.md) | 2 回目のセキュリティの精査 (SC-n) の修正。段 1〜10 (80 件)、着手前に決めることが 8 点 |
+| [security-review-fixes-2026-10-07.md](plan/open/security-review-fixes-2026-10-07.md) | 2 回目のセキュリティの精査 (SC-n) の修正。段 1〜10 (80 件、段 1 の 3 件が済み)、着手前に決めることが 8 点。記録は [prs](prs/security-review-fixes-2026-10-07.md) |
