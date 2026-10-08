@@ -17,6 +17,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
+import { markdownClassNamePattern } from './markdownClasses';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
@@ -92,7 +93,6 @@ interface PlantUmlDiagramProps {
 const ImageSrcPolicyContext = React.createContext<((src: string) => boolean) | null>(null);
 
 
-const bootstrapClassNamePattern = /^(?:growi-md-alert(?:--[a-z]+)?|accordion(?:-.+)?|alert(?:-.+)?|badge|breadcrumb(?:-.+)?|btn(?:-.+)?|card(?:-.+)?|clearfix|collapse(?:-.+)?|container(?:-.+)?|dropdown(?:-.+)?|figure(?:-.+)?|font-monospace|form(?:-.+)?|grid|hstack|input-group(?:-.+)?|lead|link(?:-.+)?|list-group(?:-.+)?|modal(?:-.+)?|nav(?:-.+)?|navbar(?:-.+)?|object-fit(?:-.+)?|offcanvas(?:-.+)?|opacity-.+|overflow(?:-.+)?|pagination(?:-.+)?|pe-.+|popover(?:-.+)?|position(?:-.+)?|progress(?:-.+)?|ps-.+|ratio(?:-.+)?|row(?:-.+)?|row-cols(?:-.+)?|shadow(?:-.+)?|spinner(?:-.+)?|stretched-link|table(?:-.+)?|text(?:-.+)?|toast(?:-.+)?|tooltip(?:-.+)?|translate-middle(?:-.+)?|user-select-.+|visually-hidden(?:-.+)?|vr|vstack|z-.+|[mp][trblxyse]?-(?:auto|0|1|2|3|4|5)|align-(?:content|items|self)(?:-.+)?|bg(?:-.+)?|border(?:-.+)?|bottom-\d+|col(?:-.+)?|d(?:-.+)?|end-\d+|flex(?:-.+)?|float(?:-.+)?|fs-\d|fst-.+|fw-.+|gap-(?:0|1|2|3|4|5)|h-(?:25|50|75|100|auto)|justify-content(?:-.+)?|lh-.+|m[wh]-100|min-v[hw]-100|rounded(?:-.+)?|start-\d+|task-list-item|contains-task-list|footnotes|sr-only|top-\d+|v[hw]-100|w-(?:25|50|75|100|auto))$/;
 
 const sanitizeSchema: RehypeSanitizeOptions = {
     ...defaultSchema,
@@ -110,7 +110,8 @@ const sanitizeSchema: RehypeSanitizeOptions = {
             ...(defaultSchema.attributes?.['*'] || []),
             'data*',
             'role',
-            ['className', bootstrapClassNamePattern],
+            // Only classes the document's own stylesheet styles (SC-71).
+            ['className', markdownClassNamePattern],
         ],
         a: [
             ...(defaultSchema.attributes?.a || []),

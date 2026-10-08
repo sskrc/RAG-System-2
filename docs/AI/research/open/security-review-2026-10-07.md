@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 65 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 64 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 48 | — |
+| low | 47 | — |
 
 出どころで分けると、次のとおり。
 
@@ -866,19 +866,6 @@ AIChat は permission_mode ('full' | 'ask') を localStorage の 'aiChat.permiss
 検証: 主張どおり。'aiChat.permissionMode' と 'aiChat.modelId' は uid を含まないキーで localStorage に置かれ、初期値としてそのまま要求の permission_mode / model_id になる。ログアウトはフロントが /api/auth/logout へ遷移するだけで、logout_handler はセッションの行と Cookie を消すが Clear-Site-Data を返さず、フロントにも利用者が替わったときに戻す処理は無い。サーバーは ApprovalPolicy::from_request で要求の permission_mode をそのまま使う (管理者が ai_chat_full_access_enabled を切っていれば ask)。和らげる点: 入力欄のチップと枠 (is-full、ShieldAlert と『フルアクセス』の文言) で今の状態は常に見えている。auto_approve_kinds は ref だけで保存されない。モデルの行の一覧は誰でも同じなので、残るのは本人の同意の問題だけ。前提が同じブラウザのプロファイルを複数の利用者が使い、さらにプロンプトインジェクションが要るので low のまま。
 
 元の候補: WEB-5
-
-### SC-71 マークダウンの class の許可リストの modal(?:-.+)? がアプリ自身のダイアログの class (modal-backdrop・modal-content--fixed、z-index 9999/10000 の position: fixed) を通すので、マークダウンのファイルやチャットの回答がアプリの画面全体を覆う偽のダイアログを描ける
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:95`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:113`、`apps/frontend-web/src/index.css:2683`、`apps/frontend-web/src/index.css:2750`、`apps/frontend-web/src/index.css:160`
-
-sanitizeSchema は全要素の className を bootstrapClassNamePattern で絞るが、その中の modal(?:-.+)? (ほかに text(?:-.+)?・overflow(?:-.+)?・flex(?:-.+)?) はアプリの index.css が持つ全体の class にも当たる。.modal-backdrop は position: fixed; inset: 0; z-index: 9999 で背景をぼかし、.modal-content--fixed は position: fixed で中央・z-index 10000。マークダウンの raw HTML (rehype-raw) でこれらの class を付けた div は、アプリのダイアログと同じ見た目で画面の最前面に出る。
-
-影響: 細工したマークダウン (共有フォルダのファイル)、またはプロンプトインジェクションでモデルに書かせた回答が、アプリの画面全体を覆う「セッションが切れました」のような偽のダイアログと外部へのリンクを、アプリのオリジンの画面の上に出せる (フィッシング・確認待ちのカードの上を覆う UI の偽装)。スクリプトの実行や API の呼び出しは無い。
-
-検証: bootstrapClassNamePattern は modal(?:-.+)?・position(?:-.+)?・z-.+・d(?:-.+)?・text(?:-.+)?・overflow(?:-.+)?・flex(?:-.+)? などを含み、className は全要素に許される。markdown.css にはこれらの Bootstrap 風の class の定義が無く、当たるのはアプリの index.css の全体の class。index.css の規則に正規表現を当てると、position: fixed を持つ規則で通るのは modal-backdrop (inset:0・z-index 9999・背景のぼかし)・modal-content・modal-content--fixed (中央・z-index 10000)。ファイルのプレビューでは祖先の .full-preview-overlay (index.css:2347) が backdrop-filter を持つので fixed の基準はこの枠になるが、枠自体が画面全体を覆う fixed なので、結果は画面全体を覆う偽のダイアログになる。style 属性と form は通らず、button は送信先が無い。スクリプトや API の呼び出しは無く、出せるのは文字・リンク・画像の UI の偽装 (チャットでは確認待ちのカードの上を覆う) だけなので low のまま。
-
-元の候補: WEB-6
 
 ### SC-72 root で入れる ai-worker の venv・pnpm・run_code の像の pip が、ハッシュも sdist の禁止も無く、一部は版も固定せずに取る
 
