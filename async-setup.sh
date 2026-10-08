@@ -453,6 +453,9 @@ FS_SESSION_GENERATION|cb||セッション世代文字列。値を変えると全
 FS_WOPI_TOKEN_TTL_SECONDS|cb|28800|Collabora (WOPI) アクセストークンの有効期間 (秒)。編集セッション全体を覆う長さにする
 FS_UPLOAD_SESSION_TTL_SECONDS|cb|86400|完了しないチャンクアップロードの一時ディレクトリを削除するまでの秒数
 FS_UPLOAD_MAX_CHUNK_BYTES|cb|268435456|チャンクアップロード 1 チャンクの上限バイト数
+FS_UPLOAD_MIN_FREE_BYTES|cb|1073741824|アップロードを置くディスク (データディレクトリ) に残す空きの下限バイト数。下回るアップロードは 507 で断る。0 で検査しない
+FS_SHARE_UPLOAD_MAX_BYTES|cb|10737418240|書き込みを許した共有 1 つが受け取れる合計の上限バイト数。超えるアップロードは 507
+FS_SHARE_UPLOAD_MAX_FILES|cb|10000|書き込みを許した共有 1 つが受け取れるファイル数の上限
 FS_ARCHIVE_EXTRACT_MAX_BYTES|cb|268435456|アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
 FS_HEAVY_READ_SLOTS|cb|4|1 要求で大きなメモリや CPU を使う処理 (アーカイブの中身の取り出し・SQLite のプレビュー・公開の写真共有の人物の集計) を同時に走らせる数の上限。空かなければ 10 秒待って 503
 SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)

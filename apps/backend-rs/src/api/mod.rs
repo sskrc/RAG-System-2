@@ -52,6 +52,8 @@ pub struct ApiState {
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     /// The rows behind the session cookie (security-review-2026-10-06.md SR-48).
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
+    /// What visitors have put into each writable share (SC-40).
+    pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub photo_similarity_tx:
         tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
     /// Rebuilds of the photo vector points and the lexical index. Bounded and
@@ -183,6 +185,7 @@ pub struct ServerDeps {
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
+    pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
@@ -223,6 +226,7 @@ pub async fn start_api_server(
         photo_store,
         ai_chat_store,
         session_store,
+        share_uploads,
         task_queue,
         admin_uids,
         oidc_admin_uids,
@@ -278,6 +282,7 @@ pub async fn start_api_server(
         photo_store,
         ai_chat_store,
         session_store,
+        share_uploads,
         photo_similarity_tx,
         photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,

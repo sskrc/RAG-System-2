@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 71 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 70 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 54 | — |
+| low | 53 | — |
 
 出どころで分けると、次のとおり。
 
@@ -523,19 +523,6 @@ convert_media は親の write_denial を要求の時にだけ見る。register_t
 検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
 
 元の候補: SHARE-6
-
-### SC-40 書き込みを許した共有には、受け手が置ける量・件数の上限が無い
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:2024-2188`、`apps/backend-rs/src/api/shares.rs:1700-1705`
-
-upload_public_share_file は 1 要求あたり BODY_LIMIT_FILE (1 GiB) まで受け取り、一時ファイルに書いてから取り込む。共有ごと・作成者ごとの合計の容量、件数、時間あたりの回数の上限はどこにも無い (リポジトリに quota の仕組みが無い。grep で google_drive_backend.rs の外に該当なし)。
-
-影響: リンクを受け取った人 (リンクが漏れれば誰でも) が要求をくり返して、データディレクトリの空きを使い切れる。同じディスクに SQLite のメタデータや一時ファイルがあれば、全体の書き込みが止まる。
-
-検証: 主張どおり。共有ごと・作成者ごとの量や件数、回数の上限は無く、空き容量の下限で断る処理も取り込みの経路に無い (free_bytes は索引ワーカーのダウンロードだけが使う)。ただし認証済みの利用者にも quota の概念は無く、書き込みを許したのは作成者の判断なので、公開の経路に固有の穴としては堅牢化の範囲。low は妥当。
-
-元の候補: SHARE-7
 
 ### SC-41 パスワード付きの書き込み共有へのアップロードは、共有の Cookie だけで通り、同一サイトの別オリジンからの要求を断らない
 

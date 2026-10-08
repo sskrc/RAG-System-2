@@ -2028,6 +2028,15 @@ pub async fn rename_public_share_path(
     .into_response())
 }
 
+/// A writable share that has taken all it may (SC-40): 507, the status for a
+/// store that cannot take more.
+fn share_upload_quota_spent() -> (StatusCode, String) {
+    (
+        StatusCode::INSUFFICIENT_STORAGE,
+        "This share has taken all the uploads it allows".to_string(),
+    )
+}
+
 pub async fn upload_public_share_file(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
@@ -2086,6 +2095,20 @@ pub async fn upload_public_share_file(
             crate::api::upload::plan_upload_target(&state, &parent, &filename, overwrite, owner)
                 .await?;
 
+        // What this share may still take, and the disk's floor (SC-40):
+        // checked before the body is staged and while it is, and the size
+        // is taken from the share before the file goes in.
+        let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+        let (used_bytes, used_files) = state
+            .share_uploads
+            .usage(&share.token)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if used_files >= limits.max_files || used_bytes >= limits.max_bytes {
+            return Err(share_upload_quota_spent());
+        }
+        let room = limits.max_bytes - used_bytes;
+        let mut floor = crate::api::upload::DiskFloor::enter(0)?;
+
         let upload_id = Uuid::new_v4().to_string();
         let temp_dir = crate::api::upload::upload_temp_dir(&upload_id);
         tokio::fs::create_dir_all(&temp_dir).await.map_err(|e| {
@@ -2113,6 +2136,14 @@ pub async fn upload_public_share_file(
                         sampled = true;
                     }
                     total_size += chunk.len() as u64;
+                    if total_size > room {
+                        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                        return Err(share_upload_quota_spent());
+                    }
+                    if let Err(error) = floor.wrote(chunk.len() as u64) {
+                        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                        return Err(error);
+                    }
                     if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut out, &chunk).await {
                         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
                         return Err((
@@ -2138,6 +2169,19 @@ pub async fn upload_public_share_file(
             crate::api::upload::cleanup_temp_dir(&temp_dir).await;
             return Err(error);
         }
+        // Taken in one conditional update, so parallel uploads cannot both
+        // take the last of the share.
+        match state.share_uploads.reserve(&share.token, total_size, limits) {
+            Ok(true) => {}
+            Ok(false) => {
+                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                return Err(share_upload_quota_spent());
+            }
+            Err(e) => {
+                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+            }
+        }
 
         let user_default_gid = crate::api::upload::resolve_user_default_gid(owner);
         let acl = crate::api::upload::inherited_acl(&parent);
@@ -2161,11 +2205,15 @@ pub async fn upload_public_share_file(
         )
         .await
         .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to import uploaded file: {}", e),
-                )
-            })?;
+            // Not in, so not counted against the share.
+            if let Err(error) = state.share_uploads.release(&share.token, total_size) {
+                tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
+            }
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to import uploaded file: {}", e),
+            )
+        })?;
 
         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
         let new_inode = crate::api::upload::commit_upload_target(
@@ -5155,5 +5203,52 @@ mod share_upload_body_tests {
         let (status, read) = upload(&state, writable, "missing", None).await;
         assert!(read);
         assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// Upload `name` holding "hello" to the top of the share.
+    async fn upload_named(state: &Arc<ApiState>, token: &str, name: &str) -> StatusCode {
+        let body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\nhello\r\n\
+             --{BOUNDARY}--\r\n"
+        );
+        let request = axum::http::Request::post(format!("/api/v1/public/shares/{token}/upload"))
+            .header(axum::http::header::CONTENT_TYPE, format!("multipart/form-data; boundary={BOUNDARY}"))
+            .body(Body::from(body))
+            .unwrap();
+        crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
+    }
+
+    /// security-review-2026-10-07.md SC-40: a writable share counts what it
+    /// takes, refuses past its limit, and does not count what failed to go in.
+    #[tokio::test]
+    async fn a_share_counts_its_uploads_and_stops_at_its_limit() {
+        let token = "0123456789abcdef0123456789abcd04";
+        let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        state.metadata.create_share(share(token, true, None)).unwrap();
+        assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::CREATED);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
+        // Fill the share's allowance to the last 4 bytes: "hello" is 5.
+        assert!(state.share_uploads.reserve(token, limits.max_bytes - 9, limits).unwrap());
+        assert_eq!(upload_named(&state, token, "b.txt").await, StatusCode::INSUFFICIENT_STORAGE);
+        assert!(state.metadata.lookup(2, "b.txt").unwrap().is_none());
+        let _ = std::fs::remove_dir_all(pool);
+
+        // No pool to import into: the upload fails and is not counted.
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        state.metadata.create_share(share(token, true, None)).unwrap();
+        assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 0));
     }
 }

@@ -74,6 +74,10 @@ pub async fn upload_file(
                     Err(response) => return response.into_response(),
                 };
 
+            let mut floor = match DiskFloor::enter(0) {
+                Ok(floor) => floor,
+                Err(response) => return response.into_response(),
+            };
             let upload_id = uuid::Uuid::new_v4().to_string();
             let temp_dir = upload_temp_dir(&upload_id);
             if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
@@ -108,6 +112,10 @@ pub async fn upload_file(
                             sampled = true;
                         }
                         total_size += chunk.len() as u64;
+                        if let Err(response) = floor.wrote(chunk.len() as u64) {
+                            cleanup_temp_dir(&temp_dir).await;
+                            return response.into_response();
+                        }
                         if let Err(e) = out.write_all(&chunk).await {
                             cleanup_temp_dir(&temp_dir).await;
                             return (
@@ -498,6 +506,9 @@ pub async fn upload_chunk(
     }
     if body.len() > upload_max_chunk_bytes() {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
+    }
+    if let Err(response) = DiskFloor::enter(body.len() as u64) {
+        return response.into_response();
     }
 
     let chunk_path = temp_dir.join(query.index.to_string());
@@ -1019,6 +1030,15 @@ async fn combine_chunks(
     payload_path: &FsPath,
     total_chunks: u32,
 ) -> Result<(u64, bool), (StatusCode, String)> {
+    // The merged copy is written beside the chunks, so it needs their size
+    // again on the disk.
+    let mut staged = 0u64;
+    for i in 0..total_chunks {
+        if let Ok(meta) = tokio::fs::metadata(temp_dir.join(i.to_string())).await {
+            staged += meta.len();
+        }
+    }
+    DiskFloor::enter(staged)?;
     let mut dest_file = File::create(payload_path).await.map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1134,6 +1154,72 @@ pub(crate) fn upload_temp_root() -> PathBuf {
         .unwrap_or_else(|| crate::common::scratch::work_dir("uploads"))
 }
 
+/// What an upload must leave free on the disk it is staged on
+/// (`FS_UPLOAD_MIN_FREE_BYTES`, default 1 GiB; 0 turns the check off). The
+/// staging area is in the data directory, next to the metadata database:
+/// uploads used to be taken until the disk was full, and then every write
+/// failed, the database's included (security-review-2026-10-07.md SC-40).
+fn upload_min_free_bytes() -> u64 {
+    crate::common::env::env_u64("FS_UPLOAD_MIN_FREE_BYTES", 1024 * 1024 * 1024)
+}
+
+/// How much an upload writes between two looks at the free space.
+const DISK_FLOOR_RECHECK_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Holds an upload to the free-space floor while it is written: checked
+/// before the first byte (with what is known to be coming) and again every
+/// [`DISK_FLOOR_RECHECK_BYTES`].
+pub(crate) struct DiskFloor {
+    dir: PathBuf,
+    floor: u64,
+    since_check: u64,
+}
+
+impl DiskFloor {
+    /// `incoming` is what is known to be on its way (0 when the size is not
+    /// known up front).
+    pub(crate) fn enter(incoming: u64) -> Result<Self, (StatusCode, String)> {
+        Self::at(upload_temp_root(), upload_min_free_bytes(), incoming)
+    }
+
+    fn at(dir: PathBuf, floor: u64, incoming: u64) -> Result<Self, (StatusCode, String)> {
+        let guard = Self { dir, floor, since_check: 0 };
+        guard.ensure(incoming)?;
+        Ok(guard)
+    }
+
+    fn ensure(&self, incoming: u64) -> Result<(), (StatusCode, String)> {
+        if self.floor == 0 {
+            return Ok(());
+        }
+        // The staging root is made on first use; until then its nearest
+        // existing ancestor is on the same disk.
+        let free = self
+            .dir
+            .ancestors()
+            .find(|dir| dir.exists())
+            .and_then(crate::common::scratch::free_bytes);
+        match free {
+            Some(free) if free < self.floor.saturating_add(incoming) => Err((
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Not enough free disk space to take this upload".to_string(),
+            )),
+            // A disk that cannot be measured is not refused.
+            _ => Ok(()),
+        }
+    }
+
+    /// Note `bytes` written; past the recheck interval, look again.
+    pub(crate) fn wrote(&mut self, bytes: u64) -> Result<(), (StatusCode, String)> {
+        self.since_check += bytes;
+        if self.since_check < DISK_FLOOR_RECHECK_BYTES {
+            return Ok(());
+        }
+        self.since_check = 0;
+        self.ensure(0)
+    }
+}
+
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {
     upload_temp_root().join(sanitize_upload_id(upload_id))
 }
@@ -1176,6 +1262,7 @@ impl StagedBody {
         let internal = |what: &str, e: &dyn std::fmt::Display| {
             (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to {what}: {e}")).into_response()
         };
+        let mut floor = DiskFloor::enter(0).map_err(IntoResponse::into_response)?;
         let dir = upload_temp_dir(&uuid::Uuid::new_v4().to_string());
         if let Err(e) = tokio::fs::create_dir_all(&dir).await {
             return Err(internal("create upload temp dir", &e));
@@ -1203,6 +1290,7 @@ impl StagedBody {
                         (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
                     );
                 }
+                floor.wrote(chunk.len() as u64).map_err(IntoResponse::into_response)?;
                 if staged.head.len() < 8192 {
                     let take = (8192 - staged.head.len()).min(chunk.len());
                     staged.head.extend_from_slice(&chunk[..take]);
@@ -1234,6 +1322,32 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
     users::get_user_by_uid(uid)
         .map(|u| u.primary_group_id())
         .unwrap_or(uid)
+}
+
+#[cfg(test)]
+mod disk_floor_tests {
+    use super::*;
+
+    /// SC-40: an upload is refused when it would leave the disk below the
+    /// floor, before it starts and again while it is written.
+    #[test]
+    fn an_upload_keeps_the_disks_floor() {
+        let dir = std::env::temp_dir();
+        let free = crate::common::scratch::free_bytes(&dir).expect("the temp dir's disk is measurable");
+        assert!(DiskFloor::at(dir.clone(), 0, u64::MAX).is_ok(), "0 turns the check off");
+        assert!(DiskFloor::at(dir.clone(), 1, 0).is_ok());
+        let refused = DiskFloor::at(dir.clone(), 1, free.saturating_add(1)).err().unwrap();
+        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+        // A directory not made yet is measured by the one above it.
+        assert!(DiskFloor::at(dir.join("not-made-yet/below"), 1, 0).is_ok());
+
+        // Past the floor while writing: noticed at the next recheck.
+        let mut floor = DiskFloor::at(dir.clone(), 1, 0).unwrap();
+        floor.floor = u64::MAX;
+        assert!(floor.wrote(1).is_ok(), "between checks");
+        let refused = floor.wrote(DISK_FLOOR_RECHECK_BYTES).err().unwrap();
+        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+    }
 }
 
 #[cfg(test)]
