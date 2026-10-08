@@ -42,7 +42,14 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const logout = () => {
-        window.location.href = buildLogoutUrl();
+        // A POST, the only way the server takes a logout (SC-29: as a GET, a
+        // link or an image on any page logged the reader out). A form, so
+        // the answer's redirect to the IdP's logout page opens in this window.
+        const form = document.createElement('form');
+        form.method = 'post';
+        form.action = buildLogoutUrl();
+        document.body.appendChild(form);
+        form.submit();
     };
 
     useEffect(() => {

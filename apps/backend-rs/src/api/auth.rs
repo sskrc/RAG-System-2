@@ -938,10 +938,18 @@ pub async fn callback_handler(
     Ok((updated_jar, Redirect::temporary(return_to.as_str())))
 }
 
+/// Logging out is a POST from this site's own pages. As a GET, a link or an
+/// image on any page logged the reader out of the app and of the IdP
+/// (security-review-2026-10-07.md SC-29). auth_middleware lets /api/auth/
+/// through without its own check, so this asks itself.
 pub async fn logout_handler(
     State(state): State<AuthState>,
+    headers: axum::http::HeaderMap,
     jar: PrivateCookieJar,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    if !crate::api::util::request_is_from_this_site(&headers) {
+        return (StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
+    }
     let id_token_hint = jar
         .get(COOKIE_ID_TOKEN.name())
         .map(|cookie| cookie.value().to_string());
@@ -956,11 +964,13 @@ pub async fn logout_handler(
         state.api_state.oidc_admin_uids.revoke(uid);
     }
     let updated_jar = clear_auth_cookies(jar);
+    // 303, so the browser follows with a GET: the IdP's end-session page is
+    // a page, and a 307 would post to it.
     if let Some(logout_url) = build_oidc_logout_redirect(&state, id_token_hint.as_deref()).await {
-        return (updated_jar, Redirect::temporary(logout_url.as_str()));
+        return (updated_jar, Redirect::to(logout_url.as_str())).into_response();
     }
 
-    (updated_jar, Redirect::temporary("/"))
+    (updated_jar, Redirect::to("/")).into_response()
 }
 
 /// OIDC Front-Channel Logout: `iss` and `sid` name the IdP's session.
@@ -971,20 +981,18 @@ pub struct FrontchannelLogoutQuery {
 }
 
 /// The IdP logs the user out of every application by loading this page in
-/// an iframe. It ends our session the same way the logout button does
-/// (SR-48): the row of the cookie the iframe carries, and every row the
-/// IdP's session opened when the request names it with `sid` (an iframe
-/// from another site carries no Lax cookie). The admin grants go too.
+/// an iframe, naming its session with `iss` and `sid`. The rows that session
+/// opened end, with their admin grants (SR-48). Nothing else does: it used to
+/// end the row of whatever session cookie came with the request too, and the
+/// page is a GET by the spec, so a link on any page logged the reader out
+/// (security-review-2026-10-07.md SC-29). The cookies are cleared only when
+/// a session ended.
 pub async fn frontchannel_logout_handler(
     State(state): State<AuthState>,
     jar: PrivateCookieJar,
     Query(query): Query<FrontchannelLogoutQuery>,
-) -> impl IntoResponse {
-    let mut uids: Vec<u32> = jar
-        .get(COOKIE_SESSION.name())
-        .and_then(|cookie| end_session(&state.api_state, cookie.value()))
-        .into_iter()
-        .collect();
+) -> axum::response::Response {
+    let mut uids: Vec<u32> = Vec::new();
     if let Some(sid) = query.sid.as_deref().filter(|sid| !sid.is_empty() && sid.len() <= 256) {
         let issuer = get_oidc_param(&state, OIDC_ISSUER_URL, ENV_OIDC_ISSUER_URL, "").ok();
         if same_issuer(query.iss.as_deref(), issuer.as_deref()) {
@@ -994,10 +1002,13 @@ pub async fn frontchannel_logout_handler(
             }
         }
     }
+    if uids.is_empty() {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     for uid in uids {
         state.api_state.oidc_admin_uids.revoke(uid);
     }
-    (clear_auth_cookies(jar), StatusCode::NO_CONTENT)
+    (clear_auth_cookies(jar), StatusCode::NO_CONTENT).into_response()
 }
 
 /// Whether a front-channel logout's `iss` is the issuer we log in with (a
@@ -1168,10 +1179,11 @@ mod tests {
         crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, None);
     }
 
-    /// SR-48: the front channel ends the session of the cookie it carries
-    /// and takes back that user's admin grant.
+    /// SC-29: the front channel ends only what the IdP names. The session
+    /// cookie a request carries is no sign the IdP sent it: a link on any
+    /// page would log the reader out.
     #[tokio::test]
-    async fn the_front_channel_ends_the_cookies_session_and_its_admin_grant() {
+    async fn the_front_channel_leaves_the_cookies_session_alone() {
         use tower::ServiceExt;
         let state = crate::api::test_support::test_state();
         let value = issue_session(&state, 20_010, true, None).unwrap();
@@ -1200,8 +1212,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
-        assert!(resolve_session(&state, &value).is_none());
-        assert!(!state.oidc_admin_uids.is_admin(20_010));
+        assert!(response.headers().get(axum::http::header::SET_COOKIE).is_none());
+        assert!(resolve_session(&state, &value).is_some());
+        assert!(state.oidc_admin_uids.is_admin(20_010));
     }
 
     #[test]

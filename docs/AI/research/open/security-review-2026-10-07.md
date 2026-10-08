@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 64 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 63 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 47 | — |
+| low | 46 | — |
 
 出どころで分けると、次のとおり。
 
@@ -389,19 +389,6 @@ webdav_login_with は成功したとき clear_password_attempts(&client_key) で
 検証: コードの事実は主張どおり。webdav_login_with は成功 (Ok) のとき clear_password_attempts(&client_key) で `webdav-client:{client}` を消し、鍵に利用者名を含まない。成功はキャッシュ (authenticate_webdav_with_authentik、既定 60 秒) からも返るので LDAP に行かない。smb::enable も同じ関数を client_ip の値で通り、同じ名前空間の送信元の数を消す。テスト (mod.rs:2473) は「成功で送信元の数が消える (名前の数は消えない)」を固定しており、prs の SR-9 の行にも「成功は送信元の数を消す」とあるので、消すこと自体は意図した設計 (NAT の後ろの正しい利用者のため)。抜けているのは「別の利用者名の成功でも消える」点の考慮。影響の評価: 送信元の予算は複数のアドレスを持つ推測者にはもともと効かず、コードのコメント (mod.rs:1243-1246) も分散した推測の上限は名前ごとの 30 回/5 分だとしている。この候補で変わるのは、1 つのアドレスとアカウント 1 つで、名前ごとの上限いっぱいまで撒けるようになる点だけ。前提に一般ユーザーのアカウントが要るので low のまま。SR-9 の不完全という分類は妥当。
 
 元の候補: AUTH-4
-
-### SC-29 ログアウトが GET で、どのサイトのページからのトップレベルの遷移でも利用者をアプリと IdP の両方からログアウトさせられる (ログアウト CSRF)
-
-- 攻撃者: 未認証のインターネット利用者 (利用者にリンクを開かせる)
-- 場所: `apps/backend-rs/src/api/mod.rs:983`、`apps/backend-rs/src/api/mod.rs:1644`、`apps/backend-rs/src/api/auth.rs:941`、`apps/frontend-web/src/components/UserProvider.tsx:18`
-
-/api/auth/logout は get(auth::logout_handler) で、auth_middleware は /api/auth/ を素通しにする (refuse_cross_site_change は GET を見ない)。logout_handler は Origin・Sec-Fetch-Site・CSRF トークンを見ずに、セッションの行を消し、管理者の付与を revoke し、Cookie の id_token を id_token_hint にして IdP の end_session へリダイレクトする。
-
-影響: 別サイトのページやメールのリンク 1 つで、利用者のアプリのセッションが消え、id_token_hint 付きで IdP のセッションも終わる (Authentik の invalidation フローの設定次第)。書きかけの共同編集や実行中のチャットが中断される。権限の境界は越えない迷惑行為。
-
-検証: 主張どおり。/api/auth/logout は get(auth::logout_handler) で、auth_middleware は /api/auth/ を素通しにし (mod.rs:1644)、refuse_cross_site_change は GET を見ない。logout_handler は Origin・Sec-Fetch-Site を見ずに行を消し、付与を revoke し、id_token_hint 付きで IdP の end_session へリダイレクトする。SameSite=Lax の Cookie は別サイトからのトップレベルの GET の遷移に付くので、別サイトのページの遷移 1 回でアプリのセッションが終わる。フロントは window.location.href での遷移なので GET である必要は無い。prs・remaining.md に既知の記載は無い。補足 (fix に関わる): /api/auth/frontchannel-logout も GET で、届いた Cookie の行を消す (auth.rs:984-988)。同じくトップレベルの遷移なら Lax の Cookie が付くので、logout を POST にしてもこちらの経路でアプリのセッションは別サイトから終わらせられる (IdP のセッションは終わらない)。フロントチャネルは仕様上 GET で、Cookie で消すのは SR-48 で sid が来ない IdP への備えとして意図したもの。権限の境界は越えない迷惑行為なので low のまま。
-
-元の候補: AUTH-5
 
 ### SC-30 モバイルアプリのログアウトは端末の保存だけを消し、サーバーのセッションの行も WebView に注入した Cookie も残す
 

@@ -986,7 +986,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         .route(
             "/api/auth/logout",
-            get(auth::logout_handler).with_state(auth_state.clone()),
+            post(auth::logout_handler).with_state(auth_state.clone()),
         )
         .route(
             "/api/auth/frontchannel-logout",
@@ -2189,8 +2189,23 @@ mod auth_middleware_tests {
             async move { router.oneshot(request).await.unwrap() }
         };
         assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::OK);
-        let logout = get("/api/auth/logout").await;
-        assert!(logout.status().is_redirection(), "{}", logout.status());
+        let post = |site: &'static str| {
+            let request = Request::post("/api/auth/logout")
+                .header(header::COOKIE, &cookie)
+                .header("sec-fetch-site", site)
+                .header(header::ORIGIN, if site == "same-origin" { "http://files.example" } else { "https://evil.example" })
+                .header(header::HOST, "files.example")
+                .body(Body::empty())
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        // SC-29: not by a link or an image, nor from another site's page.
+        assert_eq!(get("/api/auth/logout").await.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(post("cross-site").await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::OK);
+        let logout = post("same-origin").await;
+        assert_eq!(logout.status(), StatusCode::SEE_OTHER);
         assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::UNAUTHORIZED);
     }
 
