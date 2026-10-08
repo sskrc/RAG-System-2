@@ -90,6 +90,13 @@ struct WopiClaims {
     sub: String,
     uuid: String,
     exp: usize,
+    /// The hash of the login session the token was asked for in. The token is
+    /// good only while that session is: it outlived a logout by up to its
+    /// whole lifetime (security-review-2026-10-07.md SC-27). Absent for a
+    /// share's token and for one asked for without a session (the no-auth
+    /// mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sid: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -151,12 +158,18 @@ fn unix_timestamp_secs() -> usize {
         .as_secs() as usize
 }
 
-fn issue_token(state: &ApiState, subject: String, identifier: String) -> Result<WopiTokenResponse, String> {
+fn issue_token(
+    state: &ApiState,
+    subject: String,
+    identifier: String,
+    session: Option<&crate::api::auth::SessionBinding>,
+) -> Result<WopiTokenResponse, String> {
     let expires_at = unix_timestamp_secs() + wopi_token_ttl_secs();
     let claims = WopiClaims {
         sub: subject,
         uuid: identifier,
         exp: expires_at,
+        sid: session.map(|binding| binding.id_hash.clone()),
     };
     let access_token = encode(
         &Header::new(Algorithm::HS256),
@@ -197,25 +210,34 @@ fn decode_wopi_claims(
     Ok(data.claims)
 }
 
-/// Token check for regular (non-share) files: returns the host uid.
+/// Token check for regular (non-share) files: returns the host uid. A token
+/// asked for in a login session lasts only as long as that session (SC-27).
 fn validate_wopi_token(
     state: &ApiState,
     token: Option<&str>,
     expected_uuid: &str,
 ) -> Result<u32, (StatusCode, String)> {
     let claims = decode_wopi_claims(state, token, expected_uuid)?;
-    claims.sub.parse::<u32>().map_err(|_| {
+    let uid = claims.sub.parse::<u32>().map_err(|_| {
         (
             StatusCode::UNAUTHORIZED,
             "Invalid WOPI token subject".to_string(),
         )
-    })
+    })?;
+    if let Some(id_hash) = claims.sid {
+        let session = crate::api::auth::SessionBinding { id_hash, uid, was_admin: false };
+        if !session.still_holds(state) {
+            return Err((StatusCode::UNAUTHORIZED, "The session this token was issued in has ended".to_string()));
+        }
+    }
+    Ok(uid)
 }
 
 pub async fn issue_wopi_token(
     headers: HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
+    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
 ) -> impl IntoResponse {
     let uid = crate::api::util::extract_uid(&headers);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
@@ -227,7 +249,7 @@ pub async fn issue_wopi_token(
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
     }
 
-    match issue_token(&state, uid.to_string(), uuid) {
+    match issue_token(&state, uid.to_string(), uuid, session.as_ref().map(|axum::Extension(binding)| binding)) {
         Ok(response) => AxumJson(response).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
@@ -262,7 +284,7 @@ pub async fn issue_share_wopi_token(
         }
         None => format!("{SHARE_IDENTIFIER_PREFIX}{token}"),
     };
-    match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier) {
+    match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier, None) {
         Ok(response) => AxumJson(response).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
@@ -603,7 +625,7 @@ mod tests {
             })
             .unwrap();
         let jwt_for = |identifier: &str| {
-            issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.to_string())
+            issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier.to_string(), None)
                 .unwrap()
                 .access_token
         };
@@ -623,6 +645,46 @@ mod tests {
         // The folder itself is not a document.
         let root = format!("share_{token}");
         assert!(resolve_target(&state, &root, Some(&jwt_for(&root))).await.is_err());
+    }
+
+    /// SC-27: a token asked for in a login session is good only while the
+    /// session is; one asked for without a session (the no-auth mode) is
+    /// not tied to any.
+    #[tokio::test]
+    async fn a_token_from_a_session_ends_with_the_session() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "mine.docx", FileKind::File, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "mine.docx", 2).unwrap();
+        let value = crate::api::auth::issue_session(&state, 1000, false, None).unwrap();
+        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &value).unwrap();
+
+        // Through the route, the token carries the session.
+        let mut headers = HeaderMap::new();
+        headers.insert("x-user-id", "1000".parse().unwrap());
+        let issued = issue_wopi_token(
+            headers,
+            Path("uuid-2".to_string()),
+            State(state.clone()),
+            Some(axum::Extension(binding.clone())),
+        )
+        .await
+        .into_response();
+        assert_eq!(issued.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(issued.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let token = body["access_token"].as_str().unwrap().to_string();
+        let claims = decode_wopi_claims(&state, Some(&token), "uuid-2").unwrap();
+        assert_eq!(claims.sid.as_deref(), Some(binding.id_hash.as_str()));
+
+        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2"), Ok(1000));
+        crate::api::auth::end_session(&state, &value);
+        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        let unbound = issue_token(&state, "1000".to_string(), "uuid-2".to_string(), None).unwrap().access_token;
+        assert_eq!(validate_wopi_token(&state, Some(&unbound), "uuid-2"), Ok(1000));
     }
 
     /// A PutFile body that notes whether anything read it.
@@ -657,7 +719,7 @@ mod tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "theirs.docx", FileKind::File, 2000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "theirs.docx", 2).unwrap();
-        let token_for = |uid: u32| issue_token(&state, uid.to_string(), "uuid-2".to_string()).unwrap().access_token;
+        let token_for = |uid: u32| issue_token(&state, uid.to_string(), "uuid-2".to_string(), None).unwrap().access_token;
         let put = |uri: String| {
             let read = Arc::new(AtomicBool::new(false));
             let request = watched_put(&uri, &read);
@@ -703,7 +765,7 @@ mod tests {
             .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone().unwrap();
-        let token = issue_token(&state, "1000".to_string(), uuid.clone()).unwrap().access_token;
+        let token = issue_token(&state, "1000".to_string(), uuid.clone(), None).unwrap().access_token;
 
         let request = axum::http::Request::post("/").body(Body::from("new contents")).unwrap();
         let response = put_file(

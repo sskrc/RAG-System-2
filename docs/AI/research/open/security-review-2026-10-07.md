@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 62 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 61 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 45 | — |
+| low | 44 | — |
 
 出どころで分けると、次のとおり。
 
@@ -347,20 +347,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-27 セッションから発行した WOPI のアクセストークンがセッションに結び付かず、ログアウトで行を消しても 8 時間そのファイルを読み書きできる
-
-- 攻撃者: 一般ユーザー (他人のセッション Cookie の写しを持つ者。SR-48 と同じ前提)
-- 場所: `apps/backend-rs/src/api/wopi.rs:39`、`apps/backend-rs/src/api/wopi.rs:154`、`apps/backend-rs/src/api/wopi.rs:201`、`apps/backend-rs/src/api/wopi.rs:215`、`apps/backend-rs/src/api/mod.rs:1644`、`apps/backend-rs/src/api/auth.rs:941`
-- 既知: SR-48 の修正の範囲の外に残っていた
-
-issue_wopi_token は JWT (HS256) に sub=uid・uuid・exp (既定 8 時間) だけを入れ、発行したセッションの id を持たない。/api/wopi/* は auth_middleware の認証を通らず (mod.rs:1644)、validate_wopi_token は署名と exp と uuid だけで uid を返す。ログアウト (行の削除) も FS_SESSION_GENERATION の変更も、発行済みの WOPI トークンを止めない。
-
-影響: 盗んだ Cookie で、被害者に見えるファイルごとに WOPI トークンを先に発行しておけば、被害者がログアウトして Cookie を失効させた後も、最大 8 時間 (FS_WOPI_TOKEN_TTL_SECONDS) そのファイルを被害者として読み (GetFile)・書き換え (PutFile) られる。SR-48 の「ログアウトで全部の写しが止まる」が WOPI には届かない。
-
-検証: 主張どおり。issue_token の claims は {sub, uuid, exp} だけで、発行したセッションを指すものが無い。/api/wopi/* は auth_middleware で素通し (mod.rs:1644) で、validate_wopi_token は署名・exp・uuid の一致を見て sub を uid にするだけ。CheckFileInfo/GetFile は check_visible、PutFile は check_writable をその uid で見るので、利用者の権限の範囲に限られる。/api/wopi は Caddy で公開の経路に入っている (async-setup.sh:3651 の上限の行) ので、トークンはどこからでも使える。ログアウト (auth.rs:941) は行の削除と付与の revoke だけで、WOPI の失効表や世代は無い。TTL は FS_WOPI_TOKEN_TTL_SECONDS (既定 8 時間、wopi.rs:123)。SR-48 との関係: 元の SR-48 は Cookie のセッションの失効だけを挙げ、修正も Cookie の行に閉じている。WOPI のトークンを範囲外にした記述は prs・plan に無く、抜け。SC-26 (長い接続) とは「セッションから派生した資格がログアウトより長生きする」点で近いが、派生物が署名付きの持参トークンで、直す場所 (トークンの claims と WOPI の検証) が別なので分けた。前提は SR-48 と同じ (Cookie の写し) で、被害者に見えるファイルに限られるので low のまま。
-
-元の候補: AUTH-3
 
 ### SC-28 WebDAV の送信元ごとの失敗の予算が、どの利用者名の成功でも消えるので、アカウントを 1 つ持つ者は自分の資格で数を戻しながら全員にパスワードを試せる
 
