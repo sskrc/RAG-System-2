@@ -44,14 +44,14 @@
 ## 着手前に決めること
 
 規模の大きい件と、作りの選び方が分かれる件。推奨の案を書いた。
-1・3・4・5 は 2026-10-07 に推奨の案に決めた (各項目の「決めた」)。2・6・7・8 は推奨のままで、その段に着手するときに確かめる。
+1・3・4・5 は 2026-10-07 に、2・6・7・8 は 2026-10-08 に、どれも推奨の案に決めた (各項目の「決めた」)。
 
 1. **SC-1 (Ruffle) の閉じ込め方** — 決めた (推奨の案)
    - 推奨: Ruffle を専用の opaque origin のページ (`/swf-frame.html`) に移す。ページには、Caddy のヘッダで `sandbox allow-scripts` の CSP を付ける (preview-frame.html と同じ形)。SWF のバイト列は親が取り、postMessage で渡す。opaque origin からの要求にはアプリの Cookie が付かず、応答も CORS で読めない。
    - 設定だけでは足りない。上流の `web/src/navigator.rs` は `allow_networking` を `navigate_to_url` でしか見ず、`fetch` では見ないので、`allowNetworking:'none'` は通信を止めない。
    - 必要な作業: opaque origin のページが wasm を読めるよう、`/libs/ruffle/*` に `/libs/tsx-preview/*` と同じ `Access-Control-Allow-Origin` を付ける。
    - 代案: SWF のプレビューをやめ、ダウンロードだけにする。
-2. **SC-12・SC-13・SC-17 (変換器の分離) の形**
+2. **SC-12・SC-13・SC-17 (変換器の分離) の形** — 決めた (推奨の案)
    - 推奨: 変換ごとに、予約した範囲の uid を枠から 1 つ取って使う。root は passwd の行が無い uid にも setresuid できるので、利用者は作らない。作業場所の持ち主をその uid にし、読み戻しの uid の検査も合わせる。
    - ネットワークは、起動時に 1 つだけ作った空のネットワーク名前空間に、pre_exec で setns する。作り直しを毎回しないので速い。yt-dlp だけは中継に届く必要があるので外す (残りは SC-48 の引数で絞る)。
    - プロセスグループで起動し、終わりと期限で killpg する (SC-15 と同じ部品)。rlimit を付ける。cgroup は、rag-backend のユニットに `Delegate=yes` を付け、変換器用の子の cgroup で TasksMax・MemoryMax を分ける。
@@ -68,13 +68,13 @@
    - 推奨: MCP のツールは既定で確認待ちにし、管理者が allow で外す。web_search は、その会話がファイル・検索の結果・MCP の結果を読んだ後だけ確認待ちにする。読む前の検索まで毎回カードにすると、検索が使い物にならないため。
    - 代案 1: web_search も常に確認待ちにする。
    - 代案 2: web_search は今のまま、確認なしで外へ送ることを AI_Chat.md に受け入れた設計として書く。
-6. **SC-24 (ローカルの Ollama に認証が無い) の塞ぎ方**
+6. **SC-24 (ローカルの Ollama に認証が無い) の塞ぎ方** — 決めた (推奨の案)
    - 推奨: AI ゲートウェイの /ollama を推論と pull の経路だけにする。加えて、コンテナの nftables で 127.0.0.1:11434 への接続を `meta skuid` で決めた uid (バックエンドの root・rag-index・caddy) に限る。LXD のコンテナの中で nft が効くかを、先に dev で確かめる。
    - systemd の IPAddressDeny は宛先のアドレスでしか絞れない。rag-ai と rag-index はループバックの別のサービスにも繋ぐので、11434 だけを塞げない。
    - 代案: ゲートウェイの経路の絞りだけにし、ローカルは変換器のネットワーク名前空間 (2) に任せる。
-7. **SC-32 (UID と GID の範囲が重なる)**
+7. **SC-32 (UID と GID の範囲が重なる)** — 決めた (推奨の案)
    - 推奨: `AUTHENTIK_LDAP_GID_START` を UID の範囲と重ならない値にする。管理者の判定でも、主グループに member の照合を求める。稼働系は dev だけなので、移行は書かない (gid は作り直す)。
-8. **SC-60 (stdio の MCP が root で動く)**
+8. **SC-60 (stdio の MCP が root で動く)** — 決めた (推奨の案)
    - 推奨: 2 の起動の形で、専用の利用者 (rag-mcp)・空の環境・記述子を閉じた形で動かす。あわせてバックエンドを dump 不可にする。
    - 代案: root のまま、SR-44 の除外の理由と AI_Chat.md を「root で動く。信頼できるサーバーだけを入れる」に書き直す。
 
