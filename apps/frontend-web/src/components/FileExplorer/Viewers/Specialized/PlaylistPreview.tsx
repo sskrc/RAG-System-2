@@ -6,6 +6,7 @@ import { createAssetResolver } from '../Common/siblings';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { isExternalUrl, rewriteManifest } from './hlsManifest';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -34,7 +35,6 @@ interface ParsedPlaylist {
     cueTitle: string | null;
 }
 
-const isExternalUrl = (value: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 
 // HLS media/master playlists carry #EXT-X-* tags; plain M3U track lists do not
 const isHlsManifest = (text: string) =>
@@ -47,49 +47,6 @@ interface HlsPlayerProps {
     resolveLocation: (location: string) => string | null;
     fetchLocationText: (location: string) => Promise<string | null>;
 }
-
-// Rewrite every URI in the manifest to an app content URL (or, for nested
-// variant playlists, to a blob of the recursively rewritten manifest) so that
-// hls.js can play segments stored as sibling files.
-const rewriteManifest = async (
-    text: string,
-    resolveLocation: (location: string) => string | null,
-    fetchLocationText: (location: string) => Promise<string | null>,
-    objectUrls: string[],
-    depth: number,
-): Promise<string> => {
-    const rewriteUri = async (uri: string): Promise<string> => {
-        if (isExternalUrl(uri) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
-        if (/\.m3u8?$/i.test(uri.split('?')[0]) && depth < 2) {
-            const nested = await fetchLocationText(uri);
-            if (nested !== null) {
-                const rewritten = await rewriteManifest(nested, resolveLocation, fetchLocationText, objectUrls, depth + 1);
-                const url = URL.createObjectURL(new Blob([rewritten], { type: 'application/vnd.apple.mpegurl' }));
-                objectUrls.push(url);
-                return url;
-            }
-        }
-        return resolveLocation(uri) || uri;
-    };
-
-    const lines = text.split('\n');
-    const output: string[] = [];
-    for (const rawLine of lines) {
-        const line = rawLine.replace(/\r$/, '');
-        if (!line.trim()) { output.push(line); continue; }
-        if (line.startsWith('#')) {
-            const uriAttr = line.match(/URI="([^"]+)"/);
-            if (uriAttr) {
-                output.push(line.replace(uriAttr[0], `URI="${await rewriteUri(uriAttr[1])}"`));
-            } else {
-                output.push(line);
-            }
-            continue;
-        }
-        output.push(await rewriteUri(line.trim()));
-    }
-    return output.join('\n');
-};
 
 const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fetchLocationText }) => {
     const { t } = useTranslation();

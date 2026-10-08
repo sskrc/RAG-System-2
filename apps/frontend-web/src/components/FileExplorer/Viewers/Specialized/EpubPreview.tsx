@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
+import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -494,7 +495,10 @@ const renderChapterHtml = async (
     bridge.src = new URL('/epub-bridge.js', window.location.origin).href;
     doc.body.appendChild(bridge);
 
-    return `<!doctype html>\n${doc.documentElement.outerHTML}`;
+    // Nothing else is fetched (SC-67): a stylesheet, image or font the book
+    // names by URL stays as it is, and is not loaded. The one script is the
+    // bridge.
+    return withOfflinePolicy(`<!doctype html>\n${doc.documentElement.outerHTML}`, bridge.src);
 };
 
 const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {

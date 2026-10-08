@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
 import { PAPER } from '../Common/viewerPalette';
+import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 
 // AsciiDoc rendering via asciidoctor.js (@asciidoctor/core).
 
@@ -78,7 +79,10 @@ const AsciidocPreview: React.FC<AsciidocPreviewProps> = ({ value }) => {
     // opaque origin, and a custom property declared out here does not resolve
     // inside it at all. PAPER holds the light theme's values token by token, so
     // this page and the `data-theme="light"` island on the frame element agree.
-    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:clamp(16px,4vw,32px);background:${PAPER.bg};color:${PAPER.ink};line-height:1.6;font-family:system-ui,sans-serif;}.doc-body{max-width:800px;margin:0 auto;}img{max-width:100%;}table{border-collapse:collapse;}</style></head><body><div class="doc-body">${html}</div></body></html>`;
+    //
+    // Nothing in it is fetched from the network (SC-67): an `image::` with an
+    // https URL used to load the moment the file was opened.
+    const srcDoc = withOfflinePolicy(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:clamp(16px,4vw,32px);background:${PAPER.bg};color:${PAPER.ink};line-height:1.6;font-family:system-ui,sans-serif;}.doc-body{max-width:800px;margin:0 auto;}img{max-width:100%;}table{border-collapse:collapse;}</style></head><body><div class="doc-body">${html}</div></body></html>`);
 
     // An AsciiDoc document is a white page with dark ink, so the frame is pinned
     // to the light theme instead of following the app's: it is the document's

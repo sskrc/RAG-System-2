@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 68 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 67 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 51 | — |
+| low | 50 | — |
 
 出どころで分けると、次のとおり。
 
@@ -853,19 +853,6 @@ photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true
 検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
 
 元の候補: OPS-7
-
-### SC-67 AsciiDoc・MHTML・ノートブックの HTML 出力・EPUB の章・HLS のプレイリスト・ファイルのプレビューの Mermaid 図は、ファイルに書いた外部の URL を開いただけで読み込む (マークダウンの画像とメールだけが止めている)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Code/AsciidocPreview.tsx:81`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/MhtmlPreview.tsx:215`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/IpynbPreview.tsx:174`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:376`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:196`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EpubPreview.tsx:427`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/PlaylistPreview.tsx:61`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/PlaylistPreview.tsx:122`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:472`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:838`、`apps/frontend-web/src/components/FileExplorer/Viewers/Common/siblings.ts:160`、`async-setup.sh:3813`
-
-ファイルのプレビューで外部への自動の取得を止める仕組みが形式ごとにばらばらで、次の経路には何も無い。(1) AsciidocPreview は asciidoctor の出力 (image:: の https の URL はそのまま <img src>) を CSP の meta の無い srcDoc に入れる。(2) MhtmlPreview は本文の HTML を CSP の meta 無しで srcDoc に入れる (パーツに無い外部参照はそのまま)。(3) IpynbPreview の SafeHtmlOutput は text/html の出力を CSP の meta 無しで srcDoc に入れる。(4) EpubPreview は isExternalUrl の src・<link rel=stylesheet>・CSS の url() を書き換えずに残す (isExternalUrl で return)。(5) PlaylistPreview の rewriteManifest は scheme:// で始まる URI (セグメント・入れ子のプレイリスト・#EXT-X-KEY の URI) を書き換えずに残し、hls.js は loadSource の直後 (autoStartLoad の既定) にそれを取りに行く。(6) マークダウンと .mmd のプレビューの Mermaid は、allowImageSrc を渡さないので withoutDisallowedSvgResources を通らず、`A@{ img: ... }` や style の url() の外部 URL が残る。マークダウンの画像は urlTransform → createAssetResolver が外部の URL を data:, にし (siblings.ts:160 のコメント『off-origin fetch a preview must not make on the user's behalf』)、メールと HTML のプレビューは CSP の meta で止めているのと食い違う。
-
-影響: 細工した .adoc・.mht・.ipynb・.epub・.m3u8・.md/.mmd を共有フォルダに置くと、それを開いた他人の IP・開いた時刻・開いた事実 (と UA) が置いた人のサーバーに届く (トラッキングピクセル)。閉じたネットワークの構成でも外へ出る要求が発生する。スクリプトの実行や本文の持ち出しは無い。
-
-検証: 6 経路とも主張どおり。(1) Asciidoc の srcDoc は固定の head に CSP の meta が無く sandbox=""。(2) MHTML はパーツに無い参照を残し、script と on* を消すだけで meta 無し、sandbox=""。(3) ノートブックの text/html の出力は meta 無しで sandbox="allow-same-origin"。(4) EPUB は isExternalUrl の url()・stylesheet の link・src/poster/href を残す (EpubPreview.tsx:196・:376・:427)。(5) HLS の rewriteManifest は外部の URI をそのまま返し、hls.js はアプリの文書の中で loadSource 直後に入れ子のプレイリストと断片を取りに行く (再生の操作は要らない)。(6) ファイルのプレビューの Mermaid は allowImageSrc を渡さないので withoutDisallowedSvgResources を通らない (GrowiMarkdownPreview.tsx:472 の分岐、TextEditor.tsx:838 の呼び出し)。どの srcdoc も受け継ぐのは SPA の CSP だけで、img-src・style-src・font-src・connect-src・default-src が無い。sandbox は画像やスタイルシートの取得を止めない。siblings.ts:157-166 のコメントが言う『プレビューは利用者に代わって外へ取りに行かない』方針と食い違う。影響は開いた人の IP・時刻・開いた事実と UA が置いた人に届くことだけで、スクリプトの実行や本文の持ち出しは無いので low のまま。既知の文書 (remaining.md・prs の『気づいた別の問題』) には無い。
-
-元の候補: WEB-2
 
 ### SC-68 EPUB の章の掃除が meta (refresh)・base・frameset/frame を残し、章の iframe が allow-scripts の sandbox なので、章を開くとビューアの枠が外部のページに遷移し、そのページのスクリプトがアプリの画面の中で動く
 

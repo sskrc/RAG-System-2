@@ -4,6 +4,7 @@ import { Globe } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 
 // Viewer for MHTML web archives (.mht / .mhtml). The multipart/related
 // container is parsed by hand: postal-mime does not expose Content-Location,
@@ -212,12 +213,14 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
                 instead of letting the app's dark scheme paint it white on white.
                 `--fill` is not wanted here: the frame is a flex child that takes
                 the leftover height, not a box measured against its parent. */}
+            {/* A reference the archive does not carry stays as it was in
+                the page, and is not fetched (SC-67). */}
             <iframe
                 className="vw-paper-frame"
                 data-theme="light"
                 title={filename}
                 sandbox=""
-                srcDoc={html}
+                srcDoc={withOfflinePolicy(html)}
                 style={{ flex: 1 }}
             />
         </div>

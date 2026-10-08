@@ -9,6 +9,7 @@ import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
+import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 
 interface IpynbCell {
     cell_type: 'markdown' | 'code' | 'raw';
@@ -171,7 +172,10 @@ const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
     // configured. PAPER carries the light theme's values token by token, which
     // is what keeps this page in step with the `data-theme="light"` island it
     // is embedded in.
-    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:2px 0;font-family:system-ui,sans-serif;font-size:13px;color:${PAPER.ink};background:${PAPER.bg};}table{border-collapse:collapse;}img{max-width:100%;}</style></head><body>${html}</body></html>`;
+    // Nothing in it is fetched from the network (SC-67). The frame keeps
+    // this origin (to measure its height), so an `<img>` in the output would
+    // otherwise reach the app's own API with the reader's session too.
+    const srcDoc = withOfflinePolicy(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:2px 0;font-family:system-ui,sans-serif;font-size:13px;color:${PAPER.ink};background:${PAPER.bg};}table{border-collapse:collapse;}img{max-width:100%;}</style></head><body>${html}</body></html>`);
     const handleLoad = () => {
         try {
             const body = iframeRef.current?.contentDocument?.body;

@@ -16,7 +16,7 @@ import MediaLightbox from '../common/MediaLightbox';
 import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
-import { withoutDisallowedSvgResources } from './imagePolicy';
+import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
@@ -468,8 +468,10 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
                 const result = await mermaid.render(renderId, chart);
                 if (!cancelled) {
                     // `A@{ img: "https://..." }` and a `style` line can name a
-                    // URL, and the picture goes into the app's own DOM.
-                    setSvg(allowImageSrc ? withoutDisallowedSvgResources(result.svg, allowImageSrc) : result.svg);
+                    // URL, and the picture goes into the app's own DOM. Without
+                    // a policy of the caller's (a file's preview), only this
+                    // origin, as for the file's own images (SC-67).
+                    setSvg(withoutDisallowedSvgResources(result.svg, allowImageSrc ?? isLocalImageSrc));
                     setError(null);
                 }
             } catch (err) {
