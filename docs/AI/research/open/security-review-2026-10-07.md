@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 70 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 69 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 53 | — |
+| low | 52 | — |
 
 出どころで分けると、次のとおり。
 
@@ -523,20 +523,6 @@ convert_media は親の write_denial を要求の時にだけ見る。register_t
 検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
 
 元の候補: SHARE-6
-
-### SC-41 パスワード付きの書き込み共有へのアップロードは、共有の Cookie だけで通り、同一サイトの別オリジンからの要求を断らない
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:2024-2037`、`apps/backend-rs/src/api/shares.rs:892-918`、`apps/backend-rs/src/api/mod.rs:1436-1457`
-- 既知: SR-87 の修正の範囲の外に残っていた
-
-公開共有の書き込み (upload・directories・files の DELETE・rename) は、パスワードの証明に share_<token> の Cookie (SameSite=Lax) を使う。SR-87 で入った『Cookie で認証した変更系の要求は自サイトのページからだけ』の検査 (refuse_cross_site_change) は auth_middleware の中にあり、公開ルートはその外にある。公開ルートの側に Origin / Sec-Fetch-Site の検査が無い。
-
-影響: 共有のトークンは知っているがパスワードを知らない人が、同一サイトの別オリジンにページを置ければ、そのパスワード付きの書き込み共有を解錠済みの閲覧者を経由して、作成者の権限でファイルを置ける (上書きの指定も届く)。前提が多く、影響は書き込み共有の中に限られる。
-
-検証: SR-87 (c0cb84fa) は auth_middleware のセッション Cookie と無認証モードの分岐に request_is_from_this_site を掛けたもので、prs の 285 行の『同一サイトの別オリジンからの Cookie 付きの変更』のうち、公開共有のパスワード Cookie で認証する経路は残っている。公開ルートに Origin / Sec-Fetch-Site の検査は無い (request_is_from_this_site の呼び手は 1 か所)。Json の 2 つは Content-Type が単純でないので事前確認で、DELETE もメソッドで止まり、CORS は既定で許すオリジンが無いので通らない。残るのは multipart の upload だけで、overwrite の指定も届く (上書きは作成者の authorize_unlink)。前提は、トークンを知り、同一サイトの別オリジンにページを置け、解錠済みの閲覧者がそこを開くこと。影響は書き込み共有の中だけ。low は妥当。known は『SR-87 の不完全 (prs の気づいた別の問題の残り)』。
-
-元の候補: SHARE-9
 
 ### SC-42 FUSE・SMB で置いた user.webdav.prop.* の名前の部分が、PROPFIND の応答に要素名としてエスケープなしで出る
 

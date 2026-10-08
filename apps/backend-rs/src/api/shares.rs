@@ -1868,6 +1868,54 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/photos/similarity/groups/:id",
             axum::routing::patch(patch_public_photo_similarity_group),
         )
+        .route_layer(axum::middleware::from_fn(refuse_cross_site_share_change))
+}
+
+/// A change to a share made with its password cookie comes from this site's
+/// own pages. The cookie is SameSite=Lax, so a page on another origin of the
+/// same site (another port, a sibling host) had the browser attach it, and a
+/// multipart upload needs no CORS preflight: such a page could upload into a
+/// password-protected share through a visitor who had unlocked it
+/// (security-review-2026-10-07.md SC-41). auth_middleware does the same for
+/// the session cookie (SR-87); these routes are outside it. A request without
+/// the cookie borrows nothing, so it is left to the share's own checks.
+async fn refuse_cross_site_share_change(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::Method;
+    let changes = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if changes
+        && carries_share_cookie(request.headers(), request.uri().path())
+        && !crate::api::util::request_is_from_this_site(request.headers())
+    {
+        tracing::warn!(
+            source = "API",
+            method = %request.method(),
+            origin = ?request.headers().get(axum::http::header::ORIGIN),
+            sec_fetch_site = ?request.headers().get("sec-fetch-site"),
+            "refused a change to a share from another origin"
+        );
+        return (StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
+    }
+    next.run(request).await
+}
+
+/// Whether the request carries the unlock cookie of the share its path names.
+fn carries_share_cookie(headers: &axum::http::HeaderMap, path: &str) -> bool {
+    let Some(token) = path
+        .strip_prefix("/api/v1/public/shares/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|token| !token.is_empty())
+    else {
+        return false;
+    };
+    let name = format!("share_{token}");
+    headers
+        .get_all(axum::http::header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|cookies| crate::common::util::extract_cookie_value(cookies, &name).is_some())
 }
 
 #[derive(Deserialize)]
@@ -5203,6 +5251,63 @@ mod share_upload_body_tests {
         let (status, read) = upload(&state, writable, "missing", None).await;
         assert!(read);
         assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// SC-41: with the share's unlock cookie, a change comes from this site
+    /// or is refused before its body is read; without it, the share's own
+    /// checks decide.
+    #[tokio::test]
+    async fn a_change_with_the_share_cookie_comes_from_this_site() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        let hash = crate::common::util::hash_password("pw");
+        let locked = "0123456789abcdef0123456789abcd05";
+        state.metadata.create_share(share(locked, true, Some(hash.clone()))).unwrap();
+        let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
+
+        let send = |site: Option<&'static str>, cookie: Option<String>| {
+            let state = state.clone();
+            async move {
+                let read = Arc::new(AtomicBool::new(false));
+                let body = {
+                    let (read, body) = (read.clone(), multipart_body("missing"));
+                    Body::from_stream(futures::stream::once(async move {
+                        read.store(true, Ordering::SeqCst);
+                        Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+                    }))
+                };
+                let mut request = axum::http::Request::post(format!("/api/v1/public/shares/{locked}/upload"))
+                    .header(axum::http::header::CONTENT_TYPE, format!("multipart/form-data; boundary={BOUNDARY}"));
+                if let Some(site) = site {
+                    request = request
+                        .header("sec-fetch-site", site)
+                        .header(axum::http::header::ORIGIN, "http://other.example:8443");
+                }
+                if let Some(cookie) = cookie {
+                    request = request.header(axum::http::header::COOKIE, cookie);
+                }
+                let status = crate::api::build_router(state)
+                    .oneshot(request.body(body).unwrap())
+                    .await
+                    .unwrap()
+                    .status();
+                (status, read.load(Ordering::SeqCst))
+            }
+        };
+        assert_eq!(send(Some("same-site"), Some(cookie.clone())).await, (StatusCode::FORBIDDEN, false));
+        assert_eq!(send(Some("cross-site"), Some(cookie.clone())).await, (StatusCode::FORBIDDEN, false));
+        let (status, read) = send(Some("same-origin"), Some(cookie.clone())).await;
+        assert_ne!(status, StatusCode::FORBIDDEN);
+        assert!(read);
+        // Without the cookie the share asks for its password, as before.
+        assert_eq!(send(Some("same-site"), None).await, (StatusCode::UNAUTHORIZED, false));
+        // Another share's cookie borrows nothing for this one.
+        let other = format!("share_0123456789abcdef0123456789abcd06={}", "x");
+        assert_eq!(send(Some("same-site"), Some(other)).await.0, StatusCode::UNAUTHORIZED);
     }
 
     /// Upload `name` holding "hello" to the top of the share.
