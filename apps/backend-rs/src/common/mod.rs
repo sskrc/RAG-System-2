@@ -12,6 +12,7 @@ pub mod egress_proxy;
 pub mod embedding_native;
 pub mod env;
 pub mod gpu_group;
+pub mod heavy_read;
 pub mod event;
 pub mod exif_orientation;
 pub mod ffmpeg;

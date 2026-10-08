@@ -13,14 +13,14 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 77 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 76 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 3 | SC-3 (共有の作成が他人のトークンを返す)・SC-2・SC-5 (未認証でメモリを使い切らせる) |
+| high | 2 | SC-3 (共有の作成が他人のトークンを返す)・SC-2・SC-5 (未認証でメモリを使い切らせる) |
 | medium | 19 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
 
@@ -109,22 +109,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## critical
 
 ## high
-
-### SC-2 アーカイブの中身の取り出し (archive/extract) に同時実行の上限が無く、1 要求ごとに最大 256 MiB をメモリに展開するので、共有リンクの受け手や一般ユーザーが並列の要求でバックエンド全体 (Web・WebDAV・FUSE) をメモリ不足で落とせる
-
-- 攻撃者: 共有リンクの受け手 / 一般ユーザー
-- 場所: `apps/backend-rs/src/api/files.rs:4070`、`apps/backend-rs/src/api/files.rs:4103`、`apps/backend-rs/src/api/files.rs:2963`、`apps/backend-rs/src/api/files.rs:2972`、`apps/backend-rs/src/api/files.rs:666`、`apps/backend-rs/src/api/shares.rs:3934`
-- 既知: SR-28 の修正の範囲の外に残っていた
-
-get_archive_file_content は spawn_blocking の中で、zip は by_name の項目を、7z は該当の項目を、rar は header.read() で、それぞれ FS_ARCHIVE_EXTRACT_MAX_BYTES (既定 256 MiB) まで Vec に読み切ってから Body::from で返す。一覧 (list_archive_contents) には ARCHIVE_LIST_SLOTS (同時 2 本) があるが、取り出しには同時実行の上限も要求ごとの合計の上限も無い。zip は宣言の大きさが上限以下なら、実際の展開量が上限+1 に届くまで読む (read_to_end の倍々の確保で容量は最大で上限の約 2 倍)。
-
-影響: 1 要求で最大 256 MiB (確保は最大約 512 MiB) が root のバックエンドのプロセスに載り、数十本の並列でメモリが尽きて OOM killer か確保失敗の abort でプロセスごと落ちる。Web API・WebDAV・FUSE (/mnt/rag)・SMB の裏が同時に止まる。共有リンクの受け手 (アカウント不要) と、見えるアーカイブを持つ一般ユーザーが起こせる。
-
-検証: 主張どおり。ARCHIVE_LIST_SLOTS (同時 2) を取るのは list_archive_contents (1721) だけで、get_archive_file_content は check_visible の後に spawn_blocking の中で zip/7z は read_archive_entry_limited (take(limit+1).read_to_end、Vec::new から倍々)、rar は header.read() で項目全体を Vec にしてから Body::from で返す。ルート (mod.rs:463 と shares.rs:1750) に層は無く、ルータ全体の層は DefaultBodyLimit・CORS・webdav OPTIONS だけ。main.rs:747 は Runtime::new() なので blocking プールは既定の 512 本。deploy/・scripts/ に MemoryMax や Caddy の rate_limit も無い。SR-28 は一覧側だけ (prs 段 4 の表) で、取り出しは上限 256 MiB/項目だけ。共有の受け手 (アカウント不要だがリンクが要る) からも届くが、context の基準では『未認証の利用者』ではなく、認証済みと同等の DoS として medium のまま。 / severity は取りまとめで公開共有の経路に合わせて上げた。
-
-severity の見直し (medium → high): 同じ関数に公開共有の経路 (shares.rs の get_public_share_archive_extract、SC-2 をまとめた) があり、アーカイブを含む共有リンクがあれば、アカウントの無い人が並列の要求で root のバックエンドを落とせる。SR-2・SR-3 と、同じ理由で上げた SC の公開ページの件 (SC-5) にそろえて high にした。
-
-元の候補: FILES-1, SHARE-4
 
 ### SC-3 create_share の再利用の分岐が、同じ設定の既存の共有を作成者を問わずに返し、他人のトークンを書き込み権のある利用者に渡す
 

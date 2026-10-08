@@ -2967,25 +2967,147 @@ fn archive_extract_max_bytes() -> u64 {
 const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
 const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
 
-/// Read an archive entry into memory, refusing both entries whose declared
-/// size exceeds `limit` and streams that turn out larger than declared.
-fn read_archive_entry_limited<R: Read>(
-    reader: R,
-    declared_size: Option<u64>,
+/// Bytes per chunk of an archive entry on its way out, and chunks in flight.
+/// An entry is never held whole: at most this much waits for a slow client.
+const ARCHIVE_STREAM_CHUNK: usize = 64 * 1024;
+const ARCHIVE_STREAM_CHUNKS_IN_FLIGHT: usize = 8;
+
+/// Where an archive entry goes as it is decompressed. Entries used to be read
+/// whole into memory - up to the limit, 256 MiB by default, per request, with
+/// no bound on requests at once, and a share link reaches this without an
+/// account (security-review-2026-10-07.md SC-2). Now the first word says
+/// whether the entry was found, fits and reads, and its bytes follow in
+/// chunks through a small channel: the reader waits while the client is not
+/// reading and stops when the client goes away.
+struct ArchiveEntrySink {
+    head: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+    chunks: tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>,
     limit: u64,
-) -> Result<Vec<u8>, String> {
-    if declared_size.is_some_and(|size| size > limit) {
-        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+}
+
+impl ArchiveEntrySink {
+    /// Send `reader` out, refusing an entry declared larger than the limit
+    /// before anything is sent and cutting one that turns out larger. The
+    /// first chunk is read before the answer starts, so an entry that does
+    /// not read at all is still an error status.
+    fn send<R: Read>(&mut self, mut reader: R, declared_size: Option<u64>) -> Result<(), String> {
+        if declared_size.is_some_and(|size| size > self.limit) {
+            return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+        }
+        let mut sent = 0u64;
+        let mut buf = vec![0u8; ARCHIVE_STREAM_CHUNK];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            sent += n as u64;
+            if sent > self.limit {
+                return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+            }
+            if let Some(head) = self.head.take() {
+                if head.send(Ok(())).is_err() {
+                    return Ok(());
+                }
+            }
+            if n == 0 {
+                return Ok(());
+            }
+            if self.chunks.blocking_send(Ok(bytes::Bytes::copy_from_slice(&buf[..n]))).is_err() {
+                // The client went away.
+                return Ok(());
+            }
+        }
     }
-    let mut buf = Vec::new();
-    reader
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|e| e.to_string())?;
-    if buf.len() as u64 > limit {
-        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+
+    /// The end of the extraction: an error before the first byte becomes the
+    /// answer's status; one after it breaks the stream, so the client sees a
+    /// failed download rather than a short file.
+    fn finish(mut self, result: Result<(), String>) {
+        match (self.head.take(), result) {
+            (Some(head), Err(error)) => {
+                let _ = head.send(Err(error));
+            }
+            (Some(head), Ok(())) => {
+                let _ = head.send(Err("FILE_NOT_FOUND: no entry was sent".to_string()));
+            }
+            (None, Err(error)) => {
+                let _ = self.chunks.blocking_send(Err(std::io::Error::other(error)));
+            }
+            (None, Ok(())) => {}
+        }
     }
-    Ok(buf)
+}
+
+/// Find `target_path` in the archive at `physical_path` and send it to `sink`.
+fn extract_archive_entry(
+    physical_path: &std::path::Path,
+    filename: &str,
+    target_path: &str,
+    sink: &mut ArchiveEntrySink,
+) -> Result<(), String> {
+    let file = std::fs::File::open(physical_path).map_err(|e| e.to_string())?;
+
+    if is_zip_container(filename) {
+        let mut archive = crate::common::zip_open::open(file)?;
+        let entry = match archive.by_name(target_path) {
+            Ok(e) => e,
+            Err(zip::result::ZipError::FileNotFound) => {
+                return Err(format!("FILE_NOT_FOUND: {}", target_path))
+            }
+            Err(zip::result::ZipError::UnsupportedArchive(reason))
+                if reason == zip::result::ZipError::PASSWORD_REQUIRED =>
+            {
+                return Err(ARCHIVE_ENTRY_ENCRYPTED.to_string())
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        let declared = entry.size();
+        sink.send(entry, Some(declared))
+    } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
+        let mut sent: Option<Result<(), String>> = None;
+        let mut reader =
+            sevenz_rust2::ArchiveReader::open(physical_path, sevenz_rust2::Password::empty())
+                .map_err(|e| e.to_string())?;
+        reader
+            .for_each_entries(|entry, reader| {
+                if entry.name() == target_path {
+                    sent = Some(sink.send(reader, Some(entry.size())));
+                    Ok(false) // Found it, stop
+                } else {
+                    Ok(true)
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        sent.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
+    } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
+        let mut archive = unrar::Archive::new(physical_path)
+            .open_for_processing()
+            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+        loop {
+            let header = match archive
+                .read_header()
+                .map_err(|e: unrar::error::UnrarError| e.to_string())?
+            {
+                Some(h) => h,
+                None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
+            };
+            if header.entry().filename.to_string_lossy() == target_path {
+                if header.entry().unpacked_size as u64 > sink.limit {
+                    return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+                }
+                // unrar hands the entry over whole; it stays within the limit
+                // and the caller's heavy-read slot.
+                let (data, _rest) = header
+                    .read()
+                    .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+                let declared = data.len() as u64;
+                return sink.send(std::io::Cursor::new(data), Some(declared));
+            }
+            archive = header
+                .skip()
+                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+        }
+    } else {
+        Err("Archive extraction not supported for this format".to_string())
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -4097,84 +4219,25 @@ pub async fn get_archive_file_content(
 
     let filename = inode.name.to_lowercase();
 
-    // 3. Extract content (bounded: see archive_extract_max_bytes)
+    // 3. Extract content (bounded: see archive_extract_max_bytes), one of a
+    // few heavy reads at a time, streamed out as it is decompressed (SC-2).
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return crate::common::heavy_read::busy();
+    };
     let target_path_for_mime = target_path.clone();
     let limit = archive_extract_max_bytes();
-    let res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let file = std::fs::File::open(&physical_path).map_err(|e| e.to_string())?;
-
-        if is_zip_container(&filename) {
-            let mut archive = crate::common::zip_open::open(file)?;
-            let entry = match archive.by_name(&target_path) {
-                Ok(e) => e,
-                Err(zip::result::ZipError::FileNotFound) => {
-                    return Err(format!("FILE_NOT_FOUND: {}", target_path))
-                }
-                Err(zip::result::ZipError::UnsupportedArchive(reason))
-                    if reason == zip::result::ZipError::PASSWORD_REQUIRED =>
-                {
-                    return Err(ARCHIVE_ENTRY_ENCRYPTED.to_string())
-                }
-                Err(e) => return Err(e.to_string()),
-            };
-            let declared = entry.size();
-            read_archive_entry_limited(entry, Some(declared), limit)
-        } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-            let mut buf: Option<Result<Vec<u8>, String>> = None;
-            let mut reader =
-                sevenz_rust2::ArchiveReader::open(&physical_path, sevenz_rust2::Password::empty())
-                    .map_err(|e| e.to_string())?;
-            reader
-                .for_each_entries(|entry, reader| {
-                    if entry.name() == target_path {
-                        buf = Some(read_archive_entry_limited(
-                            reader,
-                            Some(entry.size()),
-                            limit,
-                        ));
-                        Ok(false) // Found it, stop
-                    } else {
-                        Ok(true)
-                    }
-                })
-                .map_err(|e| e.to_string())?;
-            buf.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
-        } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-            let mut archive = unrar::Archive::new(&physical_path)
-                .open_for_processing()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-            loop {
-                let header = match archive
-                    .read_header()
-                    .map_err(|e: unrar::error::UnrarError| e.to_string())?
-                {
-                    Some(h) => h,
-                    None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
-                };
-                if header.entry().filename.to_string_lossy() == target_path {
-                    if header.entry().unpacked_size as u64 > limit {
-                        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-                    }
-                    let (data, _rest) = header
-                        .read()
-                        .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-                    if data.len() as u64 > limit {
-                        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-                    }
-                    return Ok(data);
-                }
-                archive = header
-                    .skip()
-                    .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-            }
-        } else {
-            Err("Archive extraction not supported for this format".to_string())
-        }
-    })
-    .await;
+    let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+    let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT);
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+        let result = extract_archive_entry(&physical_path, &filename, &target_path, &mut sink);
+        sink.finish(result);
+    });
+    let res = head_rx.await;
 
     match res {
-        Ok(Ok(data)) => {
+        Ok(Ok(())) => {
             let mime = served_content_type(&crate::common::media_types::content_type_for_name(
                 &target_path_for_mime,
             ));
@@ -4183,7 +4246,7 @@ pub async fn get_archive_file_content(
             // stored-XSS case the guard exists for.
             guard_user_content(axum::response::Response::builder(), &mime)
                 .header("Content-Type", mime)
-                .body(Body::from(data))
+                .body(Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(chunk_rx)))
                 .unwrap()
                 .into_response()
         }
@@ -5181,5 +5244,114 @@ mod put_body_tests {
         assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"from json");
         assert_eq!(state.metadata.get_inode_by_uuid(&uuid(&private)).unwrap().unwrap().id, private.id);
         let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod archive_extract_tests {
+    use super::*;
+
+    fn zip_with(entries: &[(&str, &[u8])]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("rag-extract-{}.zip", uuid::Uuid::new_v4()));
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, data) in entries {
+            writer.start_file(*name, SimpleFileOptions::default()).unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap();
+        path
+    }
+
+    struct Extracted {
+        head: Result<(), String>,
+        body: Vec<u8>,
+        broken: Option<String>,
+    }
+
+    /// Run the extraction the way the handler does - on its own thread, the
+    /// reader on this one.
+    fn extract(path: &std::path::Path, entry: &str, limit: u64) -> Extracted {
+        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+        let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT);
+        let (path, entry) = (path.to_path_buf(), entry.to_string());
+        let worker = std::thread::spawn(move || {
+            let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+            let result = extract_archive_entry(&path, "a.zip", &entry, &mut sink);
+            sink.finish(result);
+        });
+        let head = head_rx.blocking_recv().unwrap();
+        let (mut body, mut broken) = (Vec::new(), None);
+        while let Some(chunk) = chunk_rx.blocking_recv() {
+            match chunk {
+                Ok(bytes) => body.extend_from_slice(&bytes),
+                Err(error) => broken = Some(error.to_string()),
+            }
+        }
+        worker.join().unwrap();
+        Extracted { head, body, broken }
+    }
+
+    /// security-review-2026-10-07.md SC-2: an entry goes out in chunks, and
+    /// the refusals that can be known first are statuses.
+    #[test]
+    fn an_entry_streams_out_and_what_does_not_fit_is_refused_first() {
+        let big: Vec<u8> = (0..300 * 1024).map(|i| (i % 251) as u8).collect();
+        let path = zip_with(&[("big.bin", &big), ("small.txt", b"hello")]);
+
+        let whole = extract(&path, "big.bin", 1024 * 1024);
+        assert_eq!(whole.head, Ok(()));
+        assert!(whole.broken.is_none());
+        assert_eq!(whole.body, big);
+
+        let refused = extract(&path, "big.bin", 100 * 1024);
+        assert_eq!(refused.head, Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
+        assert!(refused.body.is_empty());
+
+        let missing = extract(&path, "nope.txt", 1024);
+        assert!(missing.head.unwrap_err().starts_with("FILE_NOT_FOUND:"));
+
+        let empty = zip_with(&[("empty.txt", b"")]);
+        let nothing = extract(&empty, "empty.txt", 1024);
+        assert_eq!(nothing.head, Ok(()));
+        assert!(nothing.body.is_empty() && nothing.broken.is_none());
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(empty);
+    }
+
+    /// An entry larger than it says is cut at the limit, and the stream is
+    /// broken rather than ended, so the client does not take a short file
+    /// for the whole one.
+    #[test]
+    fn an_entry_larger_than_declared_breaks_the_stream_at_the_limit() {
+        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+        let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel(64);
+        let limit = 100 * 1024;
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+        let data = vec![7u8; 300 * 1024];
+        let result = sink.send(std::io::Cursor::new(data), Some(10));
+        assert_eq!(result, Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
+        sink.finish(result);
+        assert_eq!(head_rx.blocking_recv().unwrap(), Ok(()));
+        let (mut sent, mut broken) = (0usize, false);
+        while let Some(chunk) = chunk_rx.blocking_recv() {
+            match chunk {
+                Ok(bytes) => sent += bytes.len(),
+                Err(_) => broken = true,
+            }
+        }
+        assert!(broken);
+        assert!(sent as u64 <= limit, "{sent}");
+    }
+
+    /// A client that goes away stops the reading.
+    #[test]
+    fn a_client_that_goes_away_stops_the_reader() {
+        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+        let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(1);
+        drop(chunk_rx);
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit: u64::MAX };
+        let endless = std::io::repeat(1);
+        assert_eq!(sink.send(endless, None), Ok(()));
+        assert_eq!(head_rx.blocking_recv().unwrap(), Ok(()));
     }
 }
