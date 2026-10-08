@@ -122,16 +122,17 @@ export function sanitizeSvgElement<T extends Element>(element: T): T {
     return element;
 }
 
-/**
- * Nodes other than elements and text: processing instructions, CDATA sections
- * and comments carry nothing geometry needs, and the first two read as
- * something else to an HTML parser (SC-69).
- */
-const NON_ELEMENT_NODES = NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION | NodeFilter.SHOW_COMMENT;
-
 function scrubSvgTree(root: Element): void {
     const doc = root.ownerDocument;
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NON_ELEMENT_NODES);
+    // Elements, and the nodes that are neither elements nor text: processing
+    // instructions, CDATA sections and comments carry nothing geometry needs,
+    // and the first two read as something else to an HTML parser (SC-69).
+    // Read here, not at load: the module is imported where there is no DOM.
+    const shown = NodeFilter.SHOW_ELEMENT
+        | NodeFilter.SHOW_PROCESSING_INSTRUCTION
+        | NodeFilter.SHOW_CDATA_SECTION
+        | NodeFilter.SHOW_COMMENT;
+    const walker = doc.createTreeWalker(root, shown);
     const toRemove: Node[] = [];
     let current: Node | null = root;
     while (current) {
