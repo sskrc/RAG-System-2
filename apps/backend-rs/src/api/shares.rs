@@ -125,10 +125,14 @@ pub async fn create_share(
         .as_deref()
         .map(crate::common::util::hash_password);
 
-    // Check for existing share with same settings
+    // Reuse the caller's own share with the same settings. Only their own: a
+    // share acts with its creator's rights, and handing back another user's
+    // token gave a writer the owner's reach (security-review-2026-10-07.md
+    // SC-3; list_shares hides the token for the same reason).
     if let Ok(existing_shares) = state.metadata.list_shares_for_inode(ino) {
         for share in existing_shares {
-            if share_password_matches(
+            if share.created_by == uid
+                && share_password_matches(
                 share.password_hash.as_deref(),
                 requested_password.as_deref(),
             ) && share.expires_at == expires_at
@@ -4533,6 +4537,41 @@ mod share_token_disclosure_tests {
         )
         .await;
         assert_eq!(all_for_bob, serde_json::json!([]));
+    }
+
+    /// SC-3: carol can write /team and asks for a share with the same
+    /// settings as alice's. She gets a share of her own, not alice's token.
+    #[tokio::test]
+    async fn making_a_share_never_hands_back_another_users_token() {
+        let state = test_state();
+        seed(&state);
+        let request = || CreateShareRequest {
+            password: None,
+            expires_in_seconds: None,
+            allow_write: Some(true),
+            allow_photo_mode: None,
+        };
+        let made = |uid: u32| {
+            let state = state.clone();
+            async move {
+                json(
+                    create_share(State(state), Path(2), as_user(uid), Json(request()))
+                        .await
+                        .unwrap()
+                        .into_response(),
+                )
+                .await["token"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            }
+        };
+        let carols = made(3000).await;
+        assert_ne!(carols, "alice-secret-token");
+        assert_eq!(state.metadata.get_share(&carols).unwrap().unwrap().created_by, 3000);
+        // Her own share with the same settings is still reused.
+        assert_eq!(made(3000).await, carols);
+        assert_eq!(made(1000).await, "alice-secret-token");
     }
 
     #[tokio::test]

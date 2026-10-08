@@ -13,14 +13,14 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 73 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 72 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 1 | SC-3 (共有の作成が他人のトークンを返す) |
+| high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
 
@@ -36,7 +36,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 
 - **SC-1 (critical)**: 2026-10-08 に直した。Ruffle を sandbox の枠 (opaque origin) に移し、SWF は親が取って渡す。
 - **SC-4 (high)**: 2026-10-08 に直した。パスワード画面に要求の値を入れず、スクリプトはサーバーの .js にして、401 に script-src 'self' の CSP を付けた。
-- **SC-3 (high)**: ファイルの共有の作成は、同じ設定の既存の共有を作成者を問わずに返す。対象に書き込み権を持つ利用者が、作成者 (多くは所有者) の権限で動くトークンを受け取る。画面から普通に共有を作るだけで起きる。
+- **SC-3 (high)**: 2026-10-08 に直した。共有の再利用は作成者が同じものに限る。
 - **SC-2・SC-5 (high)**: 2026-10-08 に直した。アーカイブの取り出しは重い読みの門の内側で展開しながら流し、公開ページはファイルから Range 付きで流す。
 - 前回の修正の記録の「気づいた別の問題」は、下の表のとおり半分ほどが直っていた。
 
@@ -109,19 +109,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## critical
 
 ## high
-
-### SC-3 create_share の再利用の分岐が、同じ設定の既存の共有を作成者を問わずに返し、他人のトークンを書き込み権のある利用者に渡す
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/shares.rs:128-146`、`apps/backend-rs/src/api/shares.rs:214-221`、`apps/backend-rs/src/api/shares.rs:290-297`、`apps/frontend-web/src/components/FileExplorer/Sidebar/ShareSection.tsx:98-123`
-
-create_share は list_shares_for_inode(ino) の各共有について、パスワード (平文の照合)・expires_at・allow_write・allow_photo_mode が一致すれば、その共有の token をそのまま返す。share.created_by == uid の条件が無い。アルバムの共有 (create_photo_album_share) の同じ分岐には created_by == uid がある。
-
-影響: 対象に書き込み権を持つ利用者が、作成者 (多くは所有者) の権限で動く共有トークンを得る。公開ルートは作成者の uid で check_visible / check_writable するので、作成者だけが読める・書ける子孫 (書き込み権のある利用者には見えないサブフォルダなど) を読み、allow_write の共有なら作成者として書き込み・削除・改名できる。list_shares で伏せた意味が無くなる。
-
-検証: 手でも確かめた。create_share の入口は inode.can_write(uid, _) だけで (第 2 引数は使われない)、既存の共有の再利用のループ (128-146) は password・expires_at・allow_write・allow_photo_mode の一致だけを見て share.created_by を見ずに share.token を返す。 / 反証を試みたが止める処理は無い。create_share の入口は sharing_enabled・uid・can_write だけで、ループは list_shares_for_inode の全共有を見て、パスワード (両方なし)・expires_at・allow_write・allow_photo_mode が一致すれば他人の token を返す。テスト share_token_disclosure_tests は list_shares と delete_share しか固定しておらず、create_share の再利用は試していない (empty_password_tests も作成者 1 人)。期限付きの共有も list_shares が expires_at を返すので秒単位で合わせられる。公開ルートは作成者の uid で動くので、作成者だけが見える子孫の読み取り、allow_write なら作成者としての書き込み・削除 (authorize_unlink も作成者) ができる。作成者が管理者なら check_visible が全部真になり、そのフォルダの下は全部見える。前提は『対象への書き込み権』と『同じ設定の他人の共有がある』で、既定の設定 (パスワード・期限なし) が一致しやすく、画面から普通に作るだけで起きる。high は妥当。
-
-元の候補: SHARE-1
 
 ## medium
 
