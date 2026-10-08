@@ -2517,8 +2517,8 @@ fn build_share_person_summaries(
     root: &SharePhotoScope,
     uid: u32,
 ) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
-    // 1 行ごとに faces を引くので行そのものが要るが、共有スコープと可視性は
-    // SQL 述語で落とす (remaining.md W-3)。
+    // 共有スコープと可視性は SQL 述語で落とす (remaining.md W-3)。顔は残った
+    // 写真の分を 1 本の SQL でまとめて引く (SC-10)。
     let catalog = state
         .photo_store
         .list_assets_for_index_catalog_visible(
@@ -2534,15 +2534,17 @@ fn build_share_person_summaries(
             .filter(|asset| photo_asset_visible_for_share(state, root, asset, uid)),
     );
 
+    let asset_ids: Vec<i64> = assets.map(|asset| asset.id).collect();
+    let mut faces_by_asset = state
+        .photo_store
+        .list_faces_for_assets(&asset_ids)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
     let mut summaries: HashMap<i64, SharePersonSummary> = HashMap::new();
     let mut seen_asset_ids: HashMap<i64, HashSet<i64>> = HashMap::new();
 
-    for asset in assets {
-        let faces = state
-            .photo_store
-            .list_asset_faces(asset.id)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
+    for asset_id in asset_ids {
+        let faces = faces_by_asset.remove(&asset_id).unwrap_or_default();
         for face in faces {
             if matches!(face.manual_status.as_str(), "not_a_face" | "ignored") {
                 continue;
@@ -2553,7 +2555,7 @@ fn build_share_person_summaries(
 
             let summary = summaries.entry(person_id).or_default();
             let seen_assets = seen_asset_ids.entry(person_id).or_default();
-            if seen_assets.insert(asset.id) {
+            if seen_assets.insert(asset_id) {
                 summary.asset_count += 1;
             }
             summary.face_count += 1;
@@ -2587,6 +2589,28 @@ fn build_share_person_summaries(
     }
 
     Ok(summaries)
+}
+
+/// [`build_share_person_summaries`] off the async workers and inside the
+/// heavy-read gate: it reads every photo of the share and its faces, and a
+/// share link reaches it without an account. Run on a worker thread, a few
+/// requests at once stalled the whole web API (security-review-2026-10-07.md
+/// SC-10).
+async fn share_person_summaries(
+    state: &Arc<ApiState>,
+    root: &SharePhotoScope,
+    uid: u32,
+) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "Too many large reads at once; try again shortly".to_string()));
+    };
+    let (state, root) = (state.clone(), root.clone());
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        build_share_person_summaries(&state, &root, uid)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
 }
 
 fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSummary) -> PhotoPerson {
@@ -2874,7 +2898,7 @@ pub async fn search_public_photo_assets(
     Json(payload): Json<crate::api::photos::SearchPhotosRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let summaries = build_share_person_summaries(&state, &root, share.created_by)?;
+    let summaries = share_person_summaries(&state, &root, share.created_by).await?;
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
 
@@ -3046,7 +3070,7 @@ pub async fn list_public_photo_people(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let summaries = build_share_person_summaries(&state, &root, share.created_by)?;
+    let summaries = share_person_summaries(&state, &root, share.created_by).await?;
     let people = state
         .photo_store
         .list_people()

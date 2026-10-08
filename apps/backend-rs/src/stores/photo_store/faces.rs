@@ -22,6 +22,34 @@ impl PhotoStore {
         Ok(faces)
     }
 
+    /// The faces of every photo in `asset_ids`, in one statement, grouped
+    /// by photo and in [`Self::list_asset_faces`]' order within each. A
+    /// share's person list used to ask once per photo of the share
+    /// (security-review-2026-10-07.md SC-10).
+    pub fn list_faces_for_assets(
+        &self,
+        asset_ids: &[i64],
+    ) -> Result<HashMap<i64, Vec<PhotoAssetFace>>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut faces: HashMap<i64, Vec<PhotoAssetFace>> = HashMap::new();
+        if asset_ids.is_empty() {
+            return Ok(faces);
+        }
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            asset_face_select_sql(
+                "WHERE f.asset_id IN (SELECT value FROM json_each(?1)) \
+                 ORDER BY f.asset_id, COALESCE(f.frame_ms, 0), f.id ASC",
+            )
+            .as_str(),
+        )?;
+        let ids = serde_json::to_string(asset_ids)?;
+        for face in stmt.query_map(params![ids], map_asset_face)? {
+            let face = face?;
+            faces.entry(face.asset_id).or_default().push(face);
+        }
+        Ok(faces)
+    }
+
     pub fn list_faces_for_cluster(
         &self,
         cluster_id: i64,
@@ -1268,5 +1296,34 @@ impl PhotoStore {
             }
         }
         Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod faces_for_assets_tests {
+    use crate::api::test_support::{seed_photo_asset, test_state};
+
+    /// SC-10: one statement gives every photo's faces, the same as asking
+    /// photo by photo.
+    #[test]
+    fn the_faces_of_many_photos_come_back_as_one_photo_at_a_time() {
+        let state = test_state();
+        for (ino, name) in [(10, "a.jpg"), (11, "b.jpg"), (12, "c.jpg")] {
+            seed_photo_asset(&state, ino, name, "image", None);
+        }
+        state.photo_store.seed_face_for_tests(10, "face_x");
+        state.photo_store.seed_face_for_tests(10, "face_y");
+        state.photo_store.seed_face_for_tests(12, "face_x");
+
+        let store = &state.photo_store;
+        let all = store.list_faces_for_assets(&[10, 11, 12]).unwrap();
+        for asset_id in [10, 12] {
+            let one = store.list_asset_faces(asset_id).unwrap();
+            let ids = |faces: &[crate::stores::photo_store::PhotoAssetFace]| faces.iter().map(|f| f.id).collect::<Vec<_>>();
+            assert_eq!(ids(&all[&asset_id]), ids(&one));
+        }
+        assert_eq!(all[&10].len(), 2);
+        assert!(!all.contains_key(&11));
+        assert!(store.list_faces_for_assets(&[]).unwrap().is_empty());
     }
 }

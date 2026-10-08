@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 74 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 73 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | SC-3 (共有の作成が他人のトークンを返す) |
-| medium | 18 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
 
 出どころで分けると、次のとおり。
@@ -165,21 +165,6 @@ search_media_metadata は MediaMetadataQuery に利用者の offset をそのま
 検証: 主張どおり。ハンドラは limit を要求の 4 倍 (最大 320) にし、利用者の offset をそのまま MediaMetadataQuery に入れる。store の search は可視性の条件の無い SQL (dir_entries の全員の名前・named の再帰・place_label/full_address/postal_code/camera/lens の LIKE、captured_at 降順) を offset+limit 行まで集め、skip(offset) してから返す。check_visible はその後のハンドラの filter で、take(requested_limit) するだけ。したがって自分の見える 1 行が現れる offset から、それより前に並ぶ他人の行 (見えないものを含む) の数が分かる。dir_prefixes も resolve_directory で他人のフォルダのパスを解決する。ルートは build_router の media-metadata/search (POST) で層は無い。SR-21 (medium) が photos/assets と photos/search で直した形が、この経路に残っている。medium のまま。
 
 元の候補: FILES-7
-
-### SC-10 公開の写真共有の人物一覧と検索が、要求ごとに共有内の全写真の顔を 1 枚ずつ引く
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:2515-2590`、`apps/backend-rs/src/api/shares.rs:2870-2879`、`apps/backend-rs/src/api/shares.rs:3043-3061`
-
-build_share_person_summaries は共有の範囲の全写真を list_assets_for_index_catalog_visible で読み、写真ごとに list_asset_faces を呼ぶ。search_public_photo_assets と list_public_photo_people は要求のたびにこれを作り直し、件数の上限もキャッシュも無い。検索はさらに埋め込みサーバー (1 スロット) を呼ぶ。
-
-影響: 写真モードの共有リンクを持つ人が、要求をくり返してバックエンドの読み取りと埋め込みサーバーを占有し、ほかの利用者の写真画面・検索・索引を遅らせる。
-
-検証: 主張どおり。どちらのルートも ensure_photo_share_context の後すぐに全写真ぶんの問い合わせを作り直し、キャッシュ・件数の上限・同時実行の上限・回数の制限は無い。検索はさらに埋め込みサーバー (1 スロット) を呼ぶ。severity は上のとおり medium に上げた。
-
-severity の見直し (low → medium): build_share_person_summaries は async のハンドラから spawn_blocking なしで直接呼ばれ、範囲の写真ごとに同期の SQLite (reader、毎回 prepare) を tokio のワーカーの上で走らせる。リンクを持つだけの人が、範囲の大きい写真共有に少数の並列の要求を出すと、ワーカーが全部ふさがり Web API 全体が止まる。落ちはしないが、アカウント不要で全利用者に効くので low より重い。
-
-元の候補: SHARE-8
 
 ### SC-11 fs バックエンドは FIFO を通常ファイルとして見せ、root が O_NONBLOCK なしで開くので、Web の非同期ハンドラと FUSE のスレッドが止まる
 
