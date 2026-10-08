@@ -38,6 +38,53 @@ fn published_file_builder(content_type: &str) -> axum::http::response::Builder {
     )
 }
 
+/// A published file's bytes, streamed from the file - with Range - and never
+/// read whole into memory. A page is public, and reading the file whole once
+/// per request let anyone with the URL fill the backend's memory by asking
+/// for a big file many times at once (security-review-2026-10-07.md SC-5).
+async fn published_file_response(
+    path: &std::path::Path,
+    content_type: &str,
+    headers: &HeaderMap,
+) -> axum::response::Response {
+    use crate::common::http::{parse_byte_range, ByteRange};
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    // The size of the file opened, not of whatever the path names later.
+    let Ok(size) = file.metadata().await.map(|meta| meta.len()) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let range = headers.get(axum::http::header::RANGE).and_then(|value| value.to_str().ok());
+    match parse_byte_range(range, size) {
+        ByteRange::NotSatisfiable => axum::response::Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(axum::http::header::CONTENT_RANGE, format!("bytes */{size}"))
+            .body(axum::body::Body::empty())
+            .unwrap(),
+        ByteRange::Full => published_file_builder(content_type)
+            .header(axum::http::header::CONTENT_LENGTH, size)
+            .header(axum::http::header::ACCEPT_RANGES, "bytes")
+            .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)))
+            .unwrap(),
+        ByteRange::Partial { start, end } => {
+            if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            let length = end - start + 1;
+            published_file_builder(content_type)
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(axum::http::header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"))
+                .header(axum::http::header::CONTENT_LENGTH, length)
+                .header(axum::http::header::ACCEPT_RANGES, "bytes")
+                .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file.take(length))))
+                .unwrap()
+        }
+    }
+}
+
 /// Whether the browser is fetching a published file to run it as a script
 /// or a worker of an app page: `Sec-Fetch-Site: same-origin` with a script
 /// destination. `/pages` is on the app's origin, so the SPA's CSP
@@ -440,17 +487,10 @@ pub async fn serve_page(
                         if let Some(path) = state.storage.get_read_path(uuid) {
                             let mime =
                                 crate::common::media_types::content_type_for_name(&child.name);
-                            match tokio::fs::read(path).await {
-                                Ok(bytes) => {
-                                    // `/pages/<slug>/` lands here (the redirect above
-                                    // sends every directory page to it), so the index
-                                    // needs the same sandbox as the single-file path.
-                                    return published_file_builder(&mime)
-                                        .body(axum::body::Body::from(bytes))
-                                        .unwrap()
-                                }
-                                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-                            }
+                            // `/pages/<slug>/` lands here (the redirect above
+                            // sends every directory page to it), so the index
+                            // needs the same sandbox as the single-file path.
+                            return published_file_response(&path, &mime, &headers).await;
                         }
                     }
                 }
@@ -522,14 +562,7 @@ pub async fn serve_page(
         if let Some(path) = state.storage.get_read_path(uuid) {
             let mime =
                 crate::common::media_types::content_type_for_name(&current_inode.name);
-            match tokio::fs::read(path).await {
-                Ok(bytes) => {
-                    return published_file_builder(&mime)
-                        .body(axum::body::Body::from(bytes))
-                        .unwrap();
-                }
-                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            }
+            return published_file_response(&path, &mime, &headers).await;
         }
     }
 
@@ -767,7 +800,7 @@ fn build_page_password_html(slug: &str, language: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_state, test_state_with_pool};
     use crate::common::inode::{FileKind, Permission};
     use crate::common::metadata::ROOT_INODE;
 
@@ -988,6 +1021,48 @@ mod tests {
         let html = build_page_password_html("x\"><img>", "en");
         assert!(html.contains(r#"data-slug="x&quot;&gt;&lt;img&gt;""#));
         assert!(!html.contains("<img>"));
+    }
+
+    /// security-review-2026-10-07.md SC-5: a published file is streamed from
+    /// the file, whole or by Range, with the page's sandbox.
+    #[tokio::test]
+    async fn a_published_file_is_streamed_with_ranges() {
+        let (state, pool) = test_state_with_pool();
+        seed(&state);
+        let data: Vec<u8> = (0..(512 * 1024 + 7)).map(|i| (i % 253) as u8).collect();
+        for (id, name, bytes) in [(20u64, "big.bin", data.as_slice()), (21, "index.html", b"<p>hi</p>".as_slice())] {
+            let inode = make_inode(id, 3, name, FileKind::File, 1000);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(3, name, id).unwrap();
+            std::fs::write(pool.join(format!("uuid-{id}")), bytes).unwrap();
+        }
+        assert_eq!(publish(&state, 1000, "file", 20).await, StatusCode::OK);
+        assert_eq!(publish(&state, 1000, "site", 3).await, StatusCode::OK);
+
+        let whole = serve(&state, "file").await;
+        assert_eq!(whole.status(), StatusCode::OK);
+        assert_eq!(whole.headers()["Content-Length"], data.len().to_string());
+        assert_eq!(whole.headers()["Accept-Ranges"], "bytes");
+        let bytes = axum::body::to_bytes(whole.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes.as_ref(), data.as_slice());
+
+        let mut range = HeaderMap::new();
+        range.insert("Range", "bytes=10-19".parse().unwrap());
+        let part = serve_with(&state, "file", range).await;
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()["Content-Range"], format!("bytes 10-19/{}", data.len()));
+        let bytes = axum::body::to_bytes(part.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes.as_ref(), &data[10..20]);
+
+        let mut past = HeaderMap::new();
+        past.insert("Range", format!("bytes={}-", data.len() + 5).parse().unwrap());
+        assert_eq!(serve_with(&state, "file", past).await.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+        let index = serve(&state, "site/").await;
+        assert_eq!(index.status(), StatusCode::OK);
+        assert_eq!(index.headers()["Content-Security-Policy"], PUBLISHED_PAGE_CSP);
+        assert_eq!(body_text(index).await, "<p>hi</p>");
+        let _ = std::fs::remove_dir_all(pool);
     }
 
     #[test]
