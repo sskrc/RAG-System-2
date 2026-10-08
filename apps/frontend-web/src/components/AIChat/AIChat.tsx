@@ -18,6 +18,8 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { isImeComposing } from '../../utils/ime';
 import { formatSize } from '../../utils/fileUtils';
 import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
+import { useUser } from '../UserContext';
+import { readChatPreference, writeChatPreference } from './chatPreferences';
 
 import type {
     ChatAttachment,
@@ -169,14 +171,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // Which endpoint-table row answers this chat. The choice lives in the
     // browser; the backend falls back to the `chat_default` row when the id
     // is absent or no longer in the table (llm-model-rows-2026-09-20.md).
-    const CHAT_MODEL_STORAGE_KEY = 'aiChat.modelId';
-    const [chatModelId, setChatModelId] = useState<string>(() => {
-        try {
-            return window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) || '';
-        } catch {
-            return '';
-        }
-    });
+    // Kept per user (chatPreferences.ts, SC-70).
+    const { user } = useUser();
+    const uid = user?.uid;
+    const [chatModelId, setChatModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
     const chatModelIdRef = useRef(chatModelId);
     chatModelIdRef.current = chatModelId;
     const availableChatModels: ChatModelOption[] = Array.isArray(aiStatus?.models?.chat?.available)
@@ -187,12 +185,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         || availableChatModels[0];
     const selectChatModel = (id: string) => {
         setChatModelId(id);
-        try {
-            if (id) window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, id);
-            else window.localStorage.removeItem(CHAT_MODEL_STORAGE_KEY);
-        } catch {
-            // Private windows and blocked storage: the choice just does not persist.
-        }
+        writeChatPreference('modelId', uid, id || null);
         // A conversation stays on the model it was answered with, so the
         // switch moves *this* conversation. The browser's copy is only the
         // default a new one starts from.
@@ -201,14 +194,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // Two-step permission (chat-agent-upgrade-2026-09-20.md): `ask` stops
     // destructive tools for a click, `full` lets them run inside the turn.
     // The admin can take `full` away (`ai_chat_full_access_enabled`).
-    const PERMISSION_MODE_STORAGE_KEY = 'aiChat.permissionMode';
-    const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => {
-        try {
-            return window.localStorage.getItem(PERMISSION_MODE_STORAGE_KEY) === 'full' ? 'full' : 'ask';
-        } catch {
-            return 'ask';
-        }
-    });
+    const [permissionMode, setPermissionMode] = useState<PermissionMode>(
+        () => (readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'),
+    );
+    // Another user (or the user arriving after the first render): their own
+    // choices, not the ones on screen. Adjusted while rendering, before
+    // anything is sent with the old ones.
+    const [preferencesUid, setPreferencesUid] = useState(uid);
+    if (preferencesUid !== uid) {
+        setPreferencesUid(uid);
+        setChatModelId(readChatPreference('modelId', uid) || '');
+        setPermissionMode(readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask');
+    }
     const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
     const permissionModeRef = useRef<PermissionMode>(effectivePermissionMode);
@@ -229,11 +226,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
         const next: PermissionMode = permissionMode === 'full' ? 'ask' : 'full';
         setPermissionMode(next);
-        try {
-            window.localStorage.setItem(PERMISSION_MODE_STORAGE_KEY, next);
-        } catch {
-            // Private windows and blocked storage: the choice just does not persist.
-        }
+        writeChatPreference('permissionMode', uid, next);
         setComposerNotice(null);
     };
     const allowKindAlways = (kind: string) => {

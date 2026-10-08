@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 59 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 58 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 42 | — |
+| low | 41 | — |
 
 出どころで分けると、次のとおり。
 
@@ -785,19 +785,6 @@ photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true
 検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
 
 元の候補: OPS-7
-
-### SC-70 チャットの「フルアクセス」とモデルの行の選択を、利用者で分けないブラウザの localStorage に置き、ログアウトでも消さないので、同じブラウザで次にログインした人のチャットが前の人の選んだ確認なしのモード・外部の API の行で始まる
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/frontend-web/src/components/AIChat/AIChat.tsx:172`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:204`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:1770`、`apps/frontend-web/src/components/UserProvider.tsx:44`、`apps/backend-rs/src/api/auth.rs:941`
-
-AIChat は permission_mode ('full' | 'ask') を localStorage の 'aiChat.permissionMode' から初期化し、そのまま毎回の要求の permission_mode として送る。既定のモデルの行も 'aiChat.modelId' から取る。どちらのキーも uid を含まず、ログアウト (UserProvider の logout は /api/auth/logout への遷移だけ、logout_handler は Cookie を消すだけで Clear-Site-Data を付けない) でも消えない。
-
-影響: 家族や共用の PC で、ある人がフルアクセスか外部の API の行を選ぶと、同じブラウザで後からログインした別の人の新しい会話もその設定で始まる。本人が選んでいないのに、プロンプトインジェクションによる書き込み・削除が確認待ちを通らず、読んだファイルの中身が外部の API に送られる (SR-45 の『利用者が明示する』の前提が崩れる)。秘密 (トークン) はブラウザの保存領域に置いていない。
-
-検証: 主張どおり。'aiChat.permissionMode' と 'aiChat.modelId' は uid を含まないキーで localStorage に置かれ、初期値としてそのまま要求の permission_mode / model_id になる。ログアウトはフロントが /api/auth/logout へ遷移するだけで、logout_handler はセッションの行と Cookie を消すが Clear-Site-Data を返さず、フロントにも利用者が替わったときに戻す処理は無い。サーバーは ApprovalPolicy::from_request で要求の permission_mode をそのまま使う (管理者が ai_chat_full_access_enabled を切っていれば ask)。和らげる点: 入力欄のチップと枠 (is-full、ShieldAlert と『フルアクセス』の文言) で今の状態は常に見えている。auto_approve_kinds は ref だけで保存されない。モデルの行の一覧は誰でも同じなので、残るのは本人の同意の問題だけ。前提が同じブラウザのプロファイルを複数の利用者が使い、さらにプロンプトインジェクションが要るので low のまま。
-
-元の候補: WEB-5
 
 ### SC-72 root で入れる ai-worker の venv・pnpm・run_code の像の pip が、ハッシュも sdist の禁止も無く、一部は版も固定せずに取る
 
