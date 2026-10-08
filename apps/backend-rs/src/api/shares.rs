@@ -262,7 +262,10 @@ pub async fn create_photo_album_share(
     // Write on each photo, as a file or folder share needs Write on what it
     // shares: seeing a photo was enough to put it on a public link
     // (security-review-2026-10-06.md SR-57). Photos added later are held to
-    // the same rule while the album is shared (`add_album_items`).
+    // the same rule while the album is shared (`add_album_items`), and the
+    // lock keeps a photo from going in between this check and the share
+    // (SC-38).
+    let _sharing = crate::api::photos::ALBUM_SHARING.lock().await;
     let asset_ids = state
         .photo_store
         .list_album_asset_ids(album_id, uid)
@@ -4830,6 +4833,68 @@ mod album_share_write_tests {
         assert_eq!(add(&state, album.id, 20_001, 11).await, StatusCode::FORBIDDEN, "shared now");
         assert_eq!(add(&state, album.id, 20_001, 12).await, StatusCode::OK);
         assert_eq!(state.photo_store.list_album_asset_ids(album.id, 20_001).unwrap().len(), 2);
+    }
+
+    /// SC-38: sharing an album and adding to it each check and write under
+    /// one lock, so neither can slip between the other's check and write.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn sharing_and_adding_wait_for_each_other() {
+        let state = test_state();
+        for (ino, name, owner, readers) in [
+            (10u64, "mine.jpg", 20_001u32, Vec::<&str>::new()),
+            (11, "theirs-readable.jpg", 20_002, vec!["20001"]),
+        ] {
+            seed_photo_asset(&state, ino, name, "image", None);
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            for reader in readers {
+                inode.acl.entries.insert(reader.to_string(), vec![Permission::Read]);
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        // An add waits while a share is being made; once the share is in,
+        // the photo it may only read is refused.
+        let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
+        let held = crate::api::photos::ALBUM_SHARING.lock().await;
+        let adding = tokio::spawn({
+            let state = state.clone();
+            async move { add(&state, album.id, 20_001, 11).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!adding.is_finished());
+        state
+            .metadata
+            .create_share(Share {
+                token: "album-tok".into(),
+                inode_id: None,
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 20_001,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: Some(album.id),
+            })
+            .unwrap();
+        drop(held);
+        assert_eq!(adding.await.unwrap(), StatusCode::FORBIDDEN);
+
+        // A share waits while a photo is being added; once the photo is in,
+        // the share is refused.
+        let album = state.photo_store.create_album(20_001, "b".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 20_001, &[10]).unwrap();
+        let held = crate::api::photos::ALBUM_SHARING.lock().await;
+        let sharing = tokio::spawn({
+            let state = state.clone();
+            async move { share(&state, album.id, 20_001).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!sharing.is_finished());
+        state.photo_store.add_album_items(album.id, 20_001, &[11]).unwrap();
+        drop(held);
+        let (status, body) = sharing.await.unwrap();
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(state.metadata.list_shares_for_photo_album(album.id).unwrap().is_empty());
     }
 
     /// SR-58: an album share still resolves a uuid by its listing (the only

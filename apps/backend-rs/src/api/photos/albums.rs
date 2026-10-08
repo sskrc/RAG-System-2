@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// Held while sharing an album and while adding photos to one, from the check
+/// to the write. Each asked "is it shared?" or "may every photo be shared?"
+/// and then wrote separately, so the two sent together let a photo its owner
+/// may only read into a public link (security-review-2026-10-07.md SC-38).
+/// One process writes both, and these are the only two paths, so one lock is
+/// all the two need; it is held only across the store calls.
+pub(crate) static ALBUM_SHARING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn list_albums(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -226,6 +234,7 @@ pub async fn add_album_items(
     }
     // A shared album is a public link to every photo in it: what goes in
     // must be its owner's to share, as the share itself asked (SR-57).
+    let _sharing = ALBUM_SHARING.lock().await;
     let shared = match state.metadata.list_shares_for_photo_album(album_id) {
         Ok(shares) => !shares.is_empty(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

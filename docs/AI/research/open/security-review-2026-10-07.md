@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 72 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 71 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 55 | — |
+| low | 54 | — |
 
 出どころで分けると、次のとおり。
 
@@ -509,20 +509,6 @@ convert_media は親の write_denial を要求の時にだけ見る。register_t
 検証: 主張どおり。convert_media は要求の時に出力先 (元の親) の write_denial を 1 回見るだけ。register_to_vfs は親が有るか・ディレクトリかを見て、名前をずらして import_file するだけで、owner_uid の check_writable/write_denial を見直さない (media_jobs の待ちと ffmpeg の実行の後なので、長いと数時間後)。ConversionJob の source は LocalRead::path() (object はプールの絶対パス、fs は /proc/<pid>/fd/N)、target は $RAG_DATA_DIR/tmp/conversions/<job>_<名前>) で、get_job_status は Json(json!(job)) で全欄を返す (所有者か管理者だけ)。START の監査ログの path も source。漏れるのはデータディレクトリの位置と自分が読めるファイルの blob の名前 (object では file_uuid と同じで、メタデータで既に見える) くらい。どちらも low のまま。
 
 元の候補: FILES-6
-
-### SC-38 アルバムの共有の作成と写真の追加が別々に確かめて書くので、同時に送ると書き込み権の無い写真が共有中のアルバムに入る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/shares.rs:262-274`、`apps/backend-rs/src/api/shares.rs:309-322`、`apps/backend-rs/src/api/photos/albums.rs:229-247`
-- 既知: SR-57 の修正の範囲の外に残っていた
-
-create_photo_album_share は今のアルバムの写真を列挙して asset_writable_by を確かめてから共有を作る。add_album_items は list_shares_for_photo_album で『共有中か』を見て、共有中でなければ書き込み権を見ずに追加する。2 つは同じトランザクションにもロックにも入っていない。
-
-影響: 読み取りしか許されていない他人の写真を、自分のアルバムの公開リンクに載せられる (SR-57 が閉じた『読めるなら公開できる』の抜け道)。影響は、その利用者が読める写真に限られる。
-
-検証: 主張どおり。検査 (共有の有無の読み取り) と挿入、列挙と共有の作成は、それぞれ別の文で、同じ書き込みトランザクションにもロックにも入っていない。どちらのハンドラも検査と書き込みの間に await は無いが、tokio のマルチスレッドの実行で 2 つの要求は並行に走るので、窓は狭いが閉じていない。アルバムの写真を足す経路は add_album_items だけ。配信は作成者の check_visible だけで、書き込み権は見直さない。読めるだけの写真は利用者がダウンロードして自分の写真として共有し直せるので、境界としての重みは小さく low が妥当。
-
-元の候補: SHARE-5
 
 ### SC-39 公開共有の写真の SSE が、共有の外の写真の人物・類似グループの変更と、全体のスキャンの件数を流す
 
