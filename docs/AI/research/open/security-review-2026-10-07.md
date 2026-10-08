@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 75 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 74 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | SC-3 (共有の作成が他人のトークンを返す) |
-| medium | 19 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| medium | 18 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
 
 出どころで分けると、次のとおり。
@@ -138,20 +138,6 @@ create_share は list_shares_for_inode(ino) の各共有について、パスワ
 検証: 結論は主張どおりだが、根拠の 1 点が違う。Caddy は X-Forwarded-Host を要求の Host にせず、バックエンドへの経路 (cool.html を除く) で APP_PUBLIC_URL のホスト:ポートに固定して書く (async-setup.sh:3739)。それでも検査は通る: (1) origin_is_this_site (util.rs:627) は X-Forwarded-Host と Host のどちらかと Origin が合えば通し、Caddy の reverse_proxy は Host を既定で書き換えずに渡すので、ブラウザが付けた Host (向け直したドメイン) と Origin が一致する。(2) それより先に、request_is_from_this_site (util.rs:641) は `Sec-Fetch-Site: same-origin` だけで通し、DNS の向け直しでページと API がブラウザから見て同一オリジンになればブラウザ自身がそう付ける。なので Host 側の照合を外しても塞がらず、Host の許可リストが要る。GET・HEAD は refuse_cross_site_change の対象外 (mod.rs:1444) で、無認証の分岐 (mod.rs:1571〜1606) は資格を見ずに FS_NO_AUTH_UID (is_operator で管理者) を付けるので、読み出しはそもそも検査が無い。Caddy のサイトは `http://:${APP_SERVICE_PORT}` (async-setup.sh:3901) でどの Host でも受け、バックエンドにも Host の許可リストは無い (grep で allowed_hosts 等なし。HOST を読むのは origin の照合と URL の組み立てだけ)。既定の待ち受け: LXD の proxy がホストの PUBLIC_BIND_ADDRESS (既定 100.89.33.65、Tailscale の CGNAT の範囲) の 28080 で受けてコンテナの Caddy へ渡し、バックエンドはコンテナ内の 127.0.0.1 (FS_API_BIND_HOST 既定) で待つ。無認証モードは既定ではない: settings_table の FS_AUTH_ENABLED の既定は true で、説明は「false は開発用」(async-setup.sh:226)。バックエンドは未設定なら無認証になる (PA-15 の仕様) が、セットアップは true を書く。dev は prs のとおり FS_AUTH_ENABLED=false で動いている。前提 (ブラウザの挙動): 運用者のブラウザが、公開のアドレスから読み込んだページから、DNS の向け直しで同じ名前のまま私的なアドレス (100.64.0.0/10・RFC1918・ループバック) へ要求を出せること。Chrome の Private/Local Network Access は公開→私的の要求を許可のプロンプトで止める設計で、効く版・範囲は静的には確かめていない。Firefox と Safari には同じ仕組みが無い (finder の未確認の点のとおり)。severity: 無認証モード (既定でない開発用の構成) と、運用者が攻撃者のページを開いていること、ブラウザの前提が要るので medium のまま。成り立てば影響は管理者としての全読み書き。SR-87 の不完全という分類は妥当 (SR-87 は無認証の分岐に掛けたが、同一オリジンに化ける経路は想定していない)。
 
 元の候補: AUTH-6
-
-### SC-7 SQLite のプレビューは値の長さとメモリに上限を掛けず、文字列のセルを丸ごと写して返すので、小さな細工した .db のプレビュー (共有リンクからも) で root のバックエンドに数 GB を確保させられる
-
-- 攻撃者: 一般ユーザー / 細工したファイルを置く人 / 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/db.rs:51-63`、`apps/backend-rs/src/api/db.rs:74-103`、`apps/backend-rs/src/api/db.rs:121-126`、`apps/backend-rs/src/api/db.rs:162-216`、`apps/backend-rs/src/api/mod.rs:694-701`、`apps/backend-rs/src/api/shares.rs:3989-4012`、`apps/backend-rs/Cargo.toml:40`
-- 関係: remaining.md 39 は C の解析器のメモリ安全とプロセスの外へ出す方針。ここは解析器の欠陥を前提にしない上限の設定の欠如
-
-open_user_database_readonly は READ_ONLY・immutable・mode=ro で開くだけで、sqlite3_limit (SQLITE_LIMIT_LENGTH・SQLITE_LIMIT_COLUMN)・ヒープの上限・SQLITE_DBCONFIG_DEFENSIVE・trusted_schema=OFF のどれも設定しない (src 全体に set_limit・trusted_schema の呼び出しは無い)。read_table は表を確かめた後に SELECT * FROM <表> LIMIT 100 を走らせ、Text の値を String::from_utf8_lossy(t).into_owned() で丸ごと写して JSON にする (Blob は長さだけ)。行数は 100 で切るが、列数 (既定の上限 2000) と 1 値の長さ (既定の上限 1e9 バイト) と応答全体の大きさには上限が無い。同時実行の上限も無い (spawn_blocking を要求ごとに 1 本)。
-
-影響: 細工した .db を置いた一般ユーザー (自分で開く、共有リンクを配る、他人が共有フォルダで開く) が、1 要求で SQLite の値・Rust の写し・JSON の直列化の 3 重に GB 単位の確保を root のバックエンドにさせられる。並列の要求で OOM になり、Web API・WebDAV・FUSE・SMB の裏が同時に止まる。解析器の脆弱性は前提にしない (SQLite の仕様どおりの動き)。
-
-検証: db.rs の他の点は問題なし: check_visible の後に local_read で開いた記述子 (fs は /proc/<pid>/fd/N、object はプールのパス) を開き、見えない uuid は 404。表の名前は table_names に含まれるかを確かめてから二重引用で埋める。実行する SQL は固定の 2 文だけで、利用者の SQL・ATTACH・PRAGMA は受け付けない。load_extension() は SQLITE_ENABLE_LOAD_EXTENSION=1 で組み込まれているが、enable_load_extension を呼ぶ箇所が無いので SQL からは使えない。immutable なので -wal/-journal を読まず、ロックも書き込みもしない。2 つの文は並べ替えも一時表も要らないので、一時ファイルは作られない (作られても SQLite は O_EXCL で作ってすぐ消し、UMask=0077 の下で 0600)。fs バックエンドの FIFO で open_local が止まる件は SC-11 と同じ根 (resolve_visible_db_path も async fn の中で local_read を呼ぶ)。
-
-元の候補: FILES-DB-1
 
 ### SC-8 共同編集のセッションは開くときだけ大きさ (FS_EDITOR_COLLAB_MAX_BYTES) を見て、その後の doc_update と保存の merge による文書の成長に上限が無いので、自分のファイルに書ける利用者がバックエンドのメモリを使い切れる
 

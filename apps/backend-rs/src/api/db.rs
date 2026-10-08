@@ -19,7 +19,28 @@ pub struct TableList {
 pub struct TableContent {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<serde_json::Value>>,
+    /// Columns or rows were left out to keep the answer small.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
 }
+
+// What a preview of a user's SQLite file may cost. A small crafted file could
+// make SQLite build values of any size (a computed column, a value read
+// whole), copied again into the answer, with nothing bounding the answer or
+// how many ran at once (security-review-2026-10-07.md SC-7).
+
+/// SQLite's own limit on one value (`SQLITE_LIMIT_LENGTH`): a larger value
+/// fails the query instead of being built.
+const USER_DATABASE_MAX_VALUE: i32 = 16 * 1024 * 1024;
+/// The most of one text cell a preview shows.
+const PREVIEW_CELL_BYTES: usize = 4 * 1024;
+/// The most text an answer carries in all; the rows after that are left out.
+const PREVIEW_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// The most columns previewed. Each costs two result columns, and SQLite
+/// allows 2000 in a result.
+const PREVIEW_MAX_COLUMNS: usize = 500;
+/// The most table names listed.
+const PREVIEW_MAX_TABLES: usize = 10_000;
 
 /// Resolve `uuid` to a readable on-disk path, enforcing the same visibility
 /// rules as the regular file download endpoint. Returns a ready-made error
@@ -54,12 +75,19 @@ fn open_user_database_readonly(db_path: &std::path::Path) -> rusqlite::Result<Co
     // parsed as query/fragment.
     let encoded = path.replace('%', "%25").replace('?', "%3F").replace('#', "%23");
     let uri = format!("file:{encoded}?immutable=1&mode=ro");
-    Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_URI,
-    )
+    )?;
+    // The file's schema is the uploader's: no value larger than this, no
+    // function in it that is not marked harmless, and the defensive mode that
+    // keeps a hostile schema from corrupting what SQLite reads (SC-7).
+    conn.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH, USER_DATABASE_MAX_VALUE);
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.pragma_update(None, "trusted_schema", "OFF")?;
+    Ok(conn)
 }
 
 /// Quote an SQL identifier with double quotes (`"` doubled inside).
@@ -81,7 +109,13 @@ async fn with_user_database<T: Send + 'static>(
     work: impl FnOnce(&Connection) -> Result<T, axum::response::Response> + Send + 'static,
 ) -> Result<T, axum::response::Response> {
     let (handle_tx, handle_rx) = tokio::sync::oneshot::channel();
+    // One of a few heavy reads at a time (SC-7), held by the thread that
+    // reads, so a client that goes away does not free the slot early.
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return Err(crate::common::heavy_read::busy());
+    };
     let task = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
         let conn = open_user_database_readonly(&db_path).map_err(|e| {
             (StatusCode::BAD_REQUEST, format!("Failed to open database: {e}")).into_response()
         })?;
@@ -112,6 +146,13 @@ fn query_error(error: rusqlite::Error) -> axum::response::Response {
         )
             .into_response();
     }
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::TooBig) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "A value in the table is too large to preview",
+        )
+            .into_response();
+    }
     (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
 }
 
@@ -119,10 +160,40 @@ fn query_error(error: rusqlite::Error) -> axum::response::Response {
 /// reads. Views, virtual tables' shadow names and triggers are the
 /// uploader's code, not data.
 fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut stmt = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT {PREVIEW_MAX_TABLES}"
+    ))?;
     let names = stmt.query_map([], |row| row.get(0))?.collect();
     names
+}
+
+/// The columns `SELECT *` would give, each with whether SQLite computes it on
+/// every read (a virtual generated column). A computed column is the
+/// uploader's expression, so a preview names it but does not run it.
+fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<(String, bool)>> {
+    let mut stmt = conn.prepare("SELECT name, hidden FROM pragma_table_xinfo(?1)")?;
+    let rows = stmt.query_map([table], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
+    let mut columns = Vec::new();
+    for row in rows {
+        let (name, hidden) = row?;
+        match hidden {
+            // A virtual table's hidden column: not in `SELECT *`.
+            1 => continue,
+            2 => columns.push((name, true)),
+            _ => columns.push((name, false)),
+        }
+    }
+    Ok(columns)
+}
+
+/// A text cell as the preview shows it: at most [`PREVIEW_CELL_BYTES`].
+fn preview_text(bytes: &[u8]) -> String {
+    if bytes.len() <= PREVIEW_CELL_BYTES {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let mut text = String::from_utf8_lossy(&bytes[..PREVIEW_CELL_BYTES]).into_owned();
+    text.push('…');
+    text
 }
 
 pub async fn list_tables(
@@ -160,58 +231,82 @@ pub async fn get_table_data(
 
 /// The first 100 rows of `table`, which has to be one of [`table_names`].
 fn read_table(conn: &Connection, table: &str) -> Result<TableContent, axum::response::Response> {
+    read_table_within(conn, table, PREVIEW_MAX_BYTES)
+}
+
+fn read_table_within(
+    conn: &Connection,
+    table: &str,
+    max_bytes: usize,
+) -> Result<TableContent, axum::response::Response> {
     // A view would run the uploader's SQL (PA-12); only ordinary tables are
     // read. 404 like an unknown table.
     if !table_names(conn).map_err(query_error)?.iter().any(|name| name == table) {
         return Err((StatusCode::NOT_FOUND, "No such table").into_response());
     }
-    // Table names come from sqlite_master (any identifier is legal there);
-    // quoting makes reserved words and digit-leading names work and keeps the
-    // identifier position from ever being interpreted as SQL.
-    let quoted_table = quote_identifier(table);
-    let mut stmt = conn
-        .prepare(&format!("SELECT * FROM {} LIMIT 100", quoted_table))
-        .map_err(query_error)?;
-
-    let col_count = stmt.column_count();
-    let col_names: Vec<String> = stmt
-        .column_names()
-        .into_iter()
-        .map(|s| s.to_string())
-        .collect();
-
-    let rows = stmt
-        .query_map([], |row| {
-            let mut row_data = Vec::with_capacity(col_count);
-            for i in 0..col_count {
-                let val = match row.get_ref(i) {
-                    Ok(rusqlite::types::ValueRef::Null) => serde_json::Value::Null,
-                    Ok(rusqlite::types::ValueRef::Integer(val)) => {
-                        serde_json::Value::Number(val.into())
-                    }
-                    Ok(rusqlite::types::ValueRef::Real(f)) => serde_json::Number::from_f64(f)
-                        .map(serde_json::Value::Number)
-                        .unwrap_or(serde_json::Value::Null),
-                    Ok(rusqlite::types::ValueRef::Text(t)) => {
-                        serde_json::Value::String(String::from_utf8_lossy(t).into_owned())
-                    }
-                    Ok(rusqlite::types::ValueRef::Blob(b)) => {
-                        serde_json::Value::String(format!("<Blob {} bytes>", b.len()))
-                    }
-                    Err(_) => serde_json::Value::Null,
-                };
-                row_data.push(val);
+    let mut columns = table_columns(conn, table).map_err(query_error)?;
+    let mut truncated = columns.len() > PREVIEW_MAX_COLUMNS;
+    columns.truncate(PREVIEW_MAX_COLUMNS);
+    if columns.is_empty() {
+        return Ok(TableContent { columns: Vec::new(), rows: Vec::new(), truncated });
+    }
+    // Two results per column: its type, and its value - except a blob, which
+    // is only measured (SQLite reads a blob's length without its bytes), and
+    // a computed column, which is not run. Table and column names come from
+    // the file (any identifier is legal there); quoting keeps them from ever
+    // being read as SQL.
+    let select: Vec<String> = columns
+        .iter()
+        .map(|(name, computed)| {
+            if *computed {
+                "'generated', NULL".to_string()
+            } else {
+                let column = quote_identifier(name);
+                format!("typeof({column}), CASE WHEN typeof({column}) = 'blob' THEN length({column}) ELSE {column} END")
             }
-            Ok(row_data)
         })
-        .map_err(query_error)?
-        // An interrupted step is an error row: stop there rather than
-        // answering with the rows read so far as if that were the table.
-        .collect::<rusqlite::Result<Vec<_>>>()
+        .collect();
+    let mut stmt = conn
+        .prepare(&format!("SELECT {} FROM {} LIMIT 100", select.join(", "), quote_identifier(table)))
         .map_err(query_error)?;
+
+    let mut rows = Vec::new();
+    let mut text_bytes = 0usize;
+    let mut cursor = stmt.query([]).map_err(query_error)?;
+    // An interrupted step is an error: stop there rather than answering with
+    // the rows read so far as if that were the table.
+    while let Some(row) = cursor.next().map_err(query_error)? {
+        if text_bytes > max_bytes {
+            truncated = true;
+            break;
+        }
+        let mut values = Vec::with_capacity(columns.len());
+        for index in 0..columns.len() {
+            let kind: String = row.get(index * 2).unwrap_or_default();
+            let value = match (kind.as_str(), row.get_ref(index * 2 + 1)) {
+                ("generated", _) => serde_json::Value::String("<generated>".to_string()),
+                ("blob", Ok(rusqlite::types::ValueRef::Integer(length))) => {
+                    serde_json::Value::String(format!("<Blob {length} bytes>"))
+                }
+                (_, Ok(rusqlite::types::ValueRef::Integer(value))) => serde_json::Value::Number(value.into()),
+                (_, Ok(rusqlite::types::ValueRef::Real(value))) => serde_json::Number::from_f64(value)
+                    .map(serde_json::Value::Number)
+                    .unwrap_or(serde_json::Value::Null),
+                (_, Ok(rusqlite::types::ValueRef::Text(text))) => {
+                    let text = preview_text(text);
+                    text_bytes += text.len();
+                    serde_json::Value::String(text)
+                }
+                _ => serde_json::Value::Null,
+            };
+            values.push(value);
+        }
+        rows.push(values);
+    }
     Ok(TableContent {
-        columns: col_names,
+        columns: columns.into_iter().map(|(name, _)| name).collect(),
         rows,
+        truncated,
     })
 }
 
@@ -258,6 +353,61 @@ mod tests {
         .unwrap();
         assert_eq!(stopped.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(started.elapsed() < USER_DATABASE_BUDGET * 3, "{:?}", started.elapsed());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// security-review-2026-10-07.md SC-7: a computed column is named but not
+    /// run, a blob is measured but not read, and a long text is cut.
+    #[tokio::test]
+    async fn a_preview_runs_no_computed_column_and_reads_no_blob() {
+        let path = database_with(
+            "CREATE TABLE t(a, b BLOB, c TEXT, g GENERATED ALWAYS AS (zeroblob(200000000)) VIRTUAL);
+             INSERT INTO t(a, b, c) VALUES (1, zeroblob(20000000), replace(hex(zeroblob(5000)), '0', 'x'));
+             INSERT INTO t(a, b, c) VALUES (NULL, x'0102', 'short');",
+        );
+        let content = with_user_database(path.clone(), |conn| read_table(conn, "t")).await.unwrap();
+        assert_eq!(content.columns, ["a", "b", "c", "g"]);
+        assert!(!content.truncated);
+        let first = &content.rows[0];
+        assert_eq!(first[0], serde_json::json!(1));
+        // Larger than SQLite's value limit, and still fine: never read.
+        assert_eq!(first[1], serde_json::json!("<Blob 20000000 bytes>"));
+        let text = first[2].as_str().unwrap();
+        assert!(text.ends_with('…') && text.len() <= PREVIEW_CELL_BYTES + '…'.len_utf8(), "{}", text.len());
+        assert_eq!(first[3], serde_json::json!("<generated>"));
+        let second = &content.rows[1];
+        assert_eq!(second[0], serde_json::Value::Null);
+        assert_eq!(second[1], serde_json::json!("<Blob 2 bytes>"));
+        assert_eq!(second[2], serde_json::json!("short"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A text larger than SQLite's value limit is refused, not built.
+    #[tokio::test]
+    async fn a_value_past_the_limit_is_refused() {
+        let path = database_with(&format!(
+            "CREATE TABLE big(x TEXT); INSERT INTO big VALUES (replace(hex(zeroblob({})), '0', 'y'));",
+            USER_DATABASE_MAX_VALUE / 2 + 1
+        ));
+        let refused = with_user_database(path.clone(), |conn| read_table(conn, "big")).await.err().unwrap();
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The answer stops taking rows once its text passes the budget.
+    #[tokio::test]
+    async fn rows_past_the_budget_are_left_out() {
+        let path = database_with(
+            "CREATE TABLE t(x TEXT);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10)
+             INSERT INTO t SELECT replace(hex(zeroblob(2048)), '0', 'z') FROM n;",
+        );
+        let content = with_user_database(path.clone(), |conn| read_table_within(conn, "t", 9000)).await.unwrap();
+        assert!(content.truncated);
+        assert!(content.rows.len() < 10 && !content.rows.is_empty(), "{}", content.rows.len());
+        let whole = with_user_database(path.clone(), |conn| read_table(conn, "t")).await.unwrap();
+        assert_eq!(whole.rows.len(), 10);
+        assert!(!whole.truncated);
         let _ = std::fs::remove_file(&path);
     }
 }
