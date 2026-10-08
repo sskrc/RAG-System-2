@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 63 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 62 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 46 | — |
+| low | 45 | — |
 
 出どころで分けると、次のとおり。
 
@@ -347,20 +347,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-26 ログアウト・フロントチャネルログアウト・期限切れでセッションの行が消えても、開いたままの共同編集の WebSocket と SSE は動き続ける
-
-- 攻撃者: 一般ユーザー (他人のセッション Cookie の写しを持つ者。SR-48 と同じ前提)
-- 場所: `apps/backend-rs/src/api/mod.rs:1652`、`apps/backend-rs/src/api/editor_collab.rs:1036`、`apps/backend-rs/src/api/editor_collab.rs:1205`、`apps/backend-rs/src/api/system.rs:68`、`apps/backend-rs/src/api/photos/events.rs:7`、`apps/backend-rs/src/api/auth.rs:941`、`apps/backend-rs/src/api/auth.rs:978`
-- 既知: SR-48 の修正の範囲の外に残っていた
-
-セッションの行の検査 (auth::resolve_session) は auth_middleware が要求の始まりに 1 回するだけで、長く開く接続 (共同編集の WebSocket と、終わりの無い SSE: fs/events・photos/events・files/:uuid/summary/events・logs/events) はその後セッションを引き直さない。共同編集の 60 秒ごとの見直し (still_writable) も uid の ACL だけを見て、セッションの行が残っているかは見ない。ログアウトの側にも、その uid やセッションの接続を閉じる仕組みが無い。
-
-影響: 盗まれた Cookie をログアウト (SR-48 の修正) で失効させても、それ以前に開かれた接続は残り、被害者が書けるテキストファイルの読み書き (共同編集) と、被害者に見えるファイルの作成・変更・名前の事件の受信が、接続が切れるまで続く。SR-48 の「ログアウトで全部の写しが止まる」が長い接続には効かない。
-
-検証: 主張どおり。resolve_session (auth.rs:272) を呼ぶのは auth_middleware (mod.rs:1652) の要求の始まり 1 回だけ。共同編集は 60 秒ごと (ACCESS_RECHECK_INTERVAL) に still_writable を見るが、中身は check_writable(inode, uid) で、セッションの行は見ない。fs/events・photos/events・summary/events は事件ごとに可視性 (と is_admin_uid) を見直すが、これも uid の権限だけ。logs/events と tasks/events は何も見直さない。logout_handler と frontchannel_logout_handler は行の削除と oidc_admin_uids.revoke だけで、event_tx や編集セッションに閉じる合図を流さない (revoke で管理者の素通しは次の事件から外れるが、利用者自身の権限で見える・書けるものは続く)。SSE には寿命の上限が無く (Sse::new(..).keep_alive のみ、バックエンドに TimeoutLayer なし、Caddy の reverse_proxy にも stream_timeout なし)、攻撃者が自分のクライアントで張る限り切れない。SR-48 の範囲との関係: 元の SR-48 (調査の本文) は「Cookie がサーバー側で失効しない」だけを挙げ、修正 (8463ec0c) もセッションの Cookie の引き直しに閉じている。長い接続を範囲外にした記述は prs にも plan にも無いので、意図した除外ではなく抜け。前提は SR-48 と同じ (Cookie の写し) に加えて、ログアウトより前に接続を張っておくこと。SC-26 (管理者の流れ 2 本が管理者かどうかを接続時に 1 回だけ決める) は同じ根 (長く開く接続が接続時の認可の写しを持ち続ける) なので、ここにまとめた。
-
-元の候補: AUTH-2, AUTH-1
 
 ### SC-27 セッションから発行した WOPI のアクセストークンがセッションに結び付かず、ログアウトで行を消しても 8 時間そのファイルを読み書きできる
 

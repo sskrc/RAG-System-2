@@ -1069,7 +1069,9 @@ async fn send_json_message<T: Serialize>(
 /// One participant's socket. Its write access was checked before the
 /// upgrade, and is asked again whenever the file's ACL, mode, owner or
 /// existence changes, and once a minute: a user taken off the file kept
-/// receiving and sending edits until it disconnected (SR-52).
+/// receiving and sending edits until it disconnected (SR-52). It closes when
+/// the login session it was opened with ends, too: a logout used to leave it
+/// open (security-review-2026-10-07.md SC-26).
 #[allow(clippy::too_many_arguments)]
 async fn handle_editor_socket(
     socket: WebSocket,
@@ -1080,8 +1082,14 @@ async fn handle_editor_socket(
     identity: CollabIdentity,
     snapshot: CollabSnapshot,
     mut broadcast_rx: broadcast::Receiver<CollabBroadcastEvent>,
+    binding: Option<crate::api::auth::SessionBinding>,
 ) {
     let (mut sender, mut receiver) = socket.split();
+    // No session (the no-auth mode, an internal caller): nothing to end it.
+    let mut session_ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match binding {
+        Some(binding) => Box::pin(crate::api::auth::session_ended(state.clone(), binding)),
+        None => Box::pin(futures::future::pending()),
+    };
     let mut recheck = tokio::time::interval_at(
         tokio::time::Instant::now() + ACCESS_RECHECK_INTERVAL,
         ACCESS_RECHECK_INTERVAL,
@@ -1093,6 +1101,10 @@ async fn handle_editor_socket(
     {
         loop {
             tokio::select! {
+                _ = &mut session_ended => {
+                    close_revoked(&mut sender).await;
+                    break;
+                }
                 _ = recheck.tick() => {
                     if !still_writable(&state, &file_uuid, identity.uid) {
                         close_revoked(&mut sender).await;
@@ -1208,6 +1220,7 @@ pub async fn websocket_events(
     Path(file_uuid): Path<String>,
     Query(query): Query<CollabStreamQuery>,
     State(state): State<Arc<ApiState>>,
+    binding: Option<axum::Extension<crate::api::auth::SessionBinding>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let client_id = query.client_id.trim();
@@ -1286,8 +1299,9 @@ pub async fn websocket_events(
                     .await;
                 return;
             };
+            let binding = binding.map(|axum::Extension(binding)| binding);
             handle_editor_socket(
-                socket, state, session, file_uuid, client_id, identity, snapshot, receiver,
+                socket, state, session, file_uuid, client_id, identity, snapshot, receiver, binding,
             )
             .await
         })

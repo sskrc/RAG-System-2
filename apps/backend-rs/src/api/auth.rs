@@ -289,6 +289,115 @@ pub(crate) fn resolve_session(state: &ApiState, value: &str) -> Option<SessionCl
     )
 }
 
+/// [`resolve_session`], with the session's binding for what outlives the
+/// request.
+pub(crate) fn resolve_session_binding(state: &ApiState, value: &str) -> Option<(SessionClaims, SessionBinding)> {
+    let claims = resolve_session(state, value)?;
+    let binding = SessionBinding {
+        id_hash: session_id_hash(session_id(value)?),
+        uid: claims.uid,
+        was_admin: false,
+    };
+    Some((claims, binding))
+}
+
+/// The session a request came in with, for what outlives the request: an SSE
+/// stream, the editor's WebSocket (security-review-2026-10-07.md SC-26). A
+/// logout deleted the session's row (SR-48), but these were checked once when
+/// they opened and went on for as long as the client kept them open. The id's
+/// hash only, as the store keeps it.
+#[derive(Clone, Debug)]
+pub struct SessionBinding {
+    pub(crate) id_hash: String,
+    pub(crate) uid: u32,
+    /// Whether the caller was an admin when the request came in. An admin's
+    /// stream ends when that does: the admin streams decided it once, on
+    /// connect (AUTH-1).
+    pub(crate) was_admin: bool,
+}
+
+impl SessionBinding {
+    /// Whether the session is still one (its row, its generation, its
+    /// lifetime) and, if it came in as an admin, still an admin's.
+    pub(crate) fn still_holds(&self, state: &ApiState) -> bool {
+        let row = match state.session_store.get(&self.id_hash) {
+            Ok(Some(row)) => row,
+            Ok(None) => return false,
+            Err(error) => {
+                tracing::error!(source = "API", %error, "session lookup failed");
+                return false;
+            }
+        };
+        let lifetimes = SessionLifetimes {
+            max_age_secs: session_max_age_secs(),
+            admin_max_age_secs: admin_session_max_age_secs(),
+        };
+        let live = claims_from_row(&row, unix_now_secs(), lifetimes, &session_generation())
+            .is_some_and(|claims| claims.uid == self.uid);
+        live && (!self.was_admin || state.is_admin_uid(self.uid))
+    }
+}
+
+/// How often a long connection looks at its session again. A logout also
+/// tells them to look at once ([`announce_sessions_ended`]).
+#[cfg(not(test))]
+const SESSION_RECHECK: Duration = Duration::from_secs(30);
+#[cfg(test)]
+const SESSION_RECHECK: Duration = Duration::from_millis(200);
+
+fn sessions_ended_channel() -> &'static tokio::sync::broadcast::Sender<()> {
+    static CHANNEL: OnceLock<tokio::sync::broadcast::Sender<()>> = OnceLock::new();
+    CHANNEL.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+}
+
+/// Tell every long connection to look at its session now: some ended.
+pub(crate) fn announce_sessions_ended() {
+    let _ = sessions_ended_channel().send(());
+}
+
+/// Resolves once `binding` no longer holds: at the next look after a logout
+/// (at once) or at the periodic one.
+pub(crate) async fn session_ended(state: Arc<ApiState>, binding: SessionBinding) {
+    let mut ended = sessions_ended_channel().subscribe();
+    let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = recheck.tick() => {}
+            // Lagged or not, look; the sender lives as long as the process.
+            _ = ended.recv() => {}
+        }
+        if !binding.still_holds(&state) {
+            return;
+        }
+    }
+}
+
+/// `response`, with an SSE body cut off when the session it was opened with
+/// ends. auth_middleware runs every session request's response through this,
+/// so every stream (the file and photo events, the logs, the task queue, a
+/// summary, a job) is held to the session without each having to ask.
+pub(crate) fn end_streams_with_session(
+    response: axum::response::Response,
+    state: Arc<ApiState>,
+    binding: SessionBinding,
+) -> axum::response::Response {
+    let is_stream = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"));
+    if !is_stream {
+        return response;
+    }
+    use futures::StreamExt;
+    let (parts, body) = response.into_parts();
+    let body = body
+        .into_data_stream()
+        .take_until(Box::pin(session_ended(state, binding)));
+    axum::response::Response::from_parts(parts, axum::body::Body::from_stream(body))
+}
+
 /// Log out the session a cookie value stands for. Returns its uid.
 pub(crate) fn end_session(state: &ApiState, value: &str) -> Option<u32> {
     let id = session_id(value)?;
@@ -962,6 +1071,8 @@ pub async fn logout_handler(
         .and_then(|cookie| end_session(&state.api_state, cookie.value()))
     {
         state.api_state.oidc_admin_uids.revoke(uid);
+        // Its streams and sockets end now, not at their next look (SC-26).
+        announce_sessions_ended();
     }
     let updated_jar = clear_auth_cookies(jar);
     // 303, so the browser follows with a GET: the IdP's end-session page is
@@ -1008,6 +1119,7 @@ pub async fn frontchannel_logout_handler(
     for uid in uids {
         state.api_state.oidc_admin_uids.revoke(uid);
     }
+    announce_sessions_ended();
     (clear_auth_cookies(jar), StatusCode::NO_CONTENT).into_response()
 }
 

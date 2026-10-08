@@ -1654,7 +1654,7 @@ pub async fn auth_middleware(
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
     if let Some(cookie) = jar.get(auth::COOKIE_SESSION.name()) {
         // The cookie names a session row; a logout deleted it (SR-48).
-        if let Some(session) = auth::resolve_session(&state, cookie.value()) {
+        if let Some((session, mut binding)) = auth::resolve_session_binding(&state, cookie.value()) {
             // Mirror the session's admin claim into the process-wide set. This
             // does NOT consult the IdP: a role revoked there is only noticed
             // when the session is re-issued, which is why admin sessions have
@@ -1680,7 +1680,12 @@ pub async fn auth_middleware(
                         "false"
                     }),
                 );
-                return Ok(next.run(req).await);
+                // What outlives the request (a stream, the editor's socket)
+                // is held to this session (SC-26).
+                binding.was_admin = state.is_admin_uid(session.uid);
+                req.extensions_mut().insert(binding.clone());
+                let response = next.run(req).await;
+                return Ok(auth::end_streams_with_session(response, state.clone(), binding));
             }
         }
     }
@@ -2022,6 +2027,68 @@ mod auth_middleware_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
+    /// SC-26: a collab connection ends with the login session it was opened
+    /// with; another session's connection stays.
+    #[tokio::test]
+    async fn a_collab_connection_is_closed_when_its_session_ends() {
+        use crate::common::inode::{Acl, Permission};
+        let (state, pool) = test_support::test_state_with_pool();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"shared notes\n").unwrap();
+        let mut acl = Acl::default();
+        acl.entries
+            .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
+        let file = state
+            .metadata
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .unwrap();
+        let file_uuid = file.file_uuid.clone().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+
+        let wait = std::time::Duration::from_secs(10);
+        let editor = session_cookie_for(&state, 20_000, false);
+        let (mut editor_socket, mut editor_pending) =
+            open_collab_socket(addr, &file_uuid, "editor", &editor).await;
+        assert!(next_ws_frame(&mut editor_socket, &mut editor_pending, wait).await.is_some());
+        let owner = session_cookie_for(&state, 1001, false);
+        let (mut owner_socket, mut owner_pending) =
+            open_collab_socket(addr, &file_uuid, "owner", &owner).await;
+        assert!(next_ws_frame(&mut owner_socket, &mut owner_pending, wait).await.is_some());
+
+        let logout = Request::post("/api/auth/logout")
+            .header(header::COOKIE, &editor)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(build_router(state.clone()).oneshot(logout).await.unwrap().status(), StatusCode::SEE_OTHER);
+        let close = loop {
+            let (opcode, payload) = next_ws_frame(&mut editor_socket, &mut editor_pending, wait)
+                .await
+                .expect("the logged-out connection is closed");
+            if opcode == 8 {
+                break payload;
+            }
+        };
+        assert_eq!(u16::from_be_bytes([close[0], close[1]]), 4403);
+        let quiet = std::time::Duration::from_millis(500);
+        assert!(
+            next_ws_frame(&mut owner_socket, &mut owner_pending, quiet).await.is_none(),
+            "another session's connection stays"
+        );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// SR-89: a client id belongs to the user connected under it. Another
     /// user asking for the same id is refused before the upgrade, so it
     /// cannot share the first one's count and awareness, and its leaving
@@ -2207,6 +2274,62 @@ mod auth_middleware_tests {
         let logout = post("same-origin").await;
         assert_eq!(logout.status(), StatusCode::SEE_OTHER);
         assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// SC-26: a stream opened with a session ends when the session does: at
+    /// once on logout, and at the next look when the caller stops being an
+    /// admin. A plain answer is not touched.
+    #[tokio::test]
+    async fn a_stream_ends_with_its_session() {
+        use futures::StreamExt;
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let open = |uri: &'static str, cookie: String| {
+            let request = Request::get(uri).header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        let ends_within = |body: Body, wait: std::time::Duration| async move {
+            let mut frames = body.into_data_stream();
+            tokio::time::timeout(wait, async { while frames.next().await.is_some() {} }).await.is_ok()
+        };
+
+        // Logged out: the stream ends at once.
+        let cookie = session_cookie_for(&state, 20_000, false);
+        let events = open("/api/v1/internal/fs/events", cookie.clone()).await;
+        assert_eq!(events.status(), StatusCode::OK);
+        let (_, body) = events.into_parts();
+        let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!reader.is_finished(), "a live session keeps its stream");
+        let logout = Request::post("/api/auth/logout")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(build_router(state.clone()).oneshot(logout).await.unwrap().status(), StatusCode::SEE_OTHER);
+        assert!(reader.await.unwrap(), "the stream ended with the session");
+
+        // No longer an admin: the admin's stream ends at the next look.
+        let admin = session_cookie_for(&state, 20_001, true);
+        let queue = open("/api/v1/internal/tasks/events", admin.clone()).await;
+        assert_eq!(queue.status(), StatusCode::OK);
+        let (_, body) = queue.into_parts();
+        let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!reader.is_finished());
+        state.oidc_admin_uids.revoke(20_001);
+        assert!(reader.await.unwrap(), "the admin stream ended with the admin's rights");
+
+        // A plain answer is the same as before.
+        let info = open("/api/v1/internal/user/info", session_cookie_for(&state, 20_002, false)).await;
+        assert_eq!(info.status(), StatusCode::OK);
+        assert!(axum::body::to_bytes(info.into_body(), usize::MAX).await.is_ok());
     }
 
     /// SR-51: the dashboard's system routes answer an admin only; the
