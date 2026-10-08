@@ -139,9 +139,43 @@ impl SessionStore {
     }
 }
 
+impl SessionStore {
+    /// Log out every session of `uid` (security-review-2026-10-07.md
+    /// SC-33). Returns how many there were.
+    pub fn delete_by_uid(&self, uid: u32) -> StoreResult<usize> {
+        let mut conn = self.db.writer();
+        let tx = begin_write(&mut conn)?;
+        let deleted = tx.execute("DELETE FROM auth_sessions WHERE uid = ?1", params![uid])?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
+    /// The uids that have a session.
+    pub fn uids(&self) -> StoreResult<Vec<u32>> {
+        let conn = self.db.reader();
+        let mut stmt = conn.prepare("SELECT DISTINCT uid FROM auth_sessions ORDER BY uid")?;
+        let uids = stmt.query_map([], |row| row.get(0))?.collect::<Result<Vec<u32>, _>>()?;
+        Ok(uids)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_users_sessions_end_together() {
+        let store = store();
+        store.create("a", &row(20_000, false, 100), None, KEEP_ALL).unwrap();
+        store.create("b", &row(20_000, true, 101), None, KEEP_ALL).unwrap();
+        store.create("c", &row(20_001, false, 102), None, KEEP_ALL).unwrap();
+        assert_eq!(store.uids().unwrap(), vec![20_000, 20_001]);
+        assert_eq!(store.delete_by_uid(20_000).unwrap(), 2);
+        assert!(store.get("a").unwrap().is_none() && store.get("b").unwrap().is_none());
+        assert!(store.get("c").unwrap().is_some());
+        assert_eq!(store.uids().unwrap(), vec![20_001]);
+        assert_eq!(store.delete_by_uid(20_000).unwrap(), 0);
+    }
 
     fn store() -> SessionStore {
         SessionStore::new(Arc::new(Database::open_temp().unwrap()))

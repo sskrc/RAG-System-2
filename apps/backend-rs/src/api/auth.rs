@@ -398,6 +398,80 @@ pub(crate) fn end_streams_with_session(
     axum::response::Response::from_parts(parts, axum::body::Body::from_stream(body))
 }
 
+/// End every session of `uid`: its rows, its admin grant, and its streams and
+/// sockets (security-review-2026-10-07.md SC-33). Returns how many sessions
+/// there were.
+pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, String> {
+    let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
+    state.oidc_admin_uids.revoke(uid);
+    announce_sessions_ended();
+    Ok(ended)
+}
+
+/// Admin: log a user out everywhere. Taking an account away at the IdP left
+/// its sessions good for up to 7 days, and the only way to cut one was to
+/// cut everyone's (FS_SESSION_GENERATION and a restart) (SC-33).
+pub async fn end_user_sessions(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(uid): axum::extract::Path<u32>,
+) -> axum::response::Response {
+    match end_sessions_of(&state, uid) {
+        Ok(ended) => {
+            tracing::info!(source = "API", uid, ended, "an admin logged a user out of every session");
+            axum::Json(serde_json::json!({ "uid": uid, "ended": ended })).into_response()
+        }
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+    }
+}
+
+/// How often the sessions' users are looked up in the directory.
+const DEPARTED_SWEEP_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// Of `uids` (the users with a session), those the directory no longer has.
+/// None when it has none of them: that is the directory not answering (sssd
+/// down, the LDAP outpost restarting), not every user leaving at once, and
+/// logging everyone out for it would be worse than waiting for the next
+/// sweep.
+fn departed_uids(uids: &[u32], in_directory: impl Fn(u32) -> bool) -> Vec<u32> {
+    let departed: Vec<u32> = uids.iter().copied().filter(|uid| !in_directory(*uid)).collect();
+    if !uids.is_empty() && departed.len() == uids.len() {
+        return Vec::new();
+    }
+    departed
+}
+
+/// Every few minutes, log out the users the directory no longer has: an
+/// account disabled or deleted at the IdP drops out of LDAP, and a login
+/// found its uid there by name (`host_uid_for_login`), so this asks the same
+/// place by uid (SC-33).
+pub async fn sweep_departed_sessions(state: Arc<ApiState>) {
+    let mut interval = tokio::time::interval_at(
+        tokio::time::Instant::now() + DEPARTED_SWEEP_INTERVAL,
+        DEPARTED_SWEEP_INTERVAL,
+    );
+    loop {
+        interval.tick().await;
+        let uids = match state.session_store.uids() {
+            Ok(uids) => uids,
+            Err(error) => {
+                tracing::warn!(source = "API", %error, "could not list the sessions' users");
+                continue;
+            }
+        };
+        let departed = tokio::task::spawn_blocking(move || {
+            departed_uids(&uids, |uid| users::get_user_by_uid(uid).is_some())
+        })
+        .await
+        .unwrap_or_default();
+        for uid in departed {
+            match end_sessions_of(&state, uid) {
+                Ok(ended) => tracing::info!(source = "API", uid, ended, "logged out a user the directory no longer has"),
+                Err(error) => tracing::warn!(source = "API", uid, %error, "could not log out a departed user"),
+            }
+        }
+    }
+}
+
 /// Log out the session a cookie value stands for. Returns its uid.
 pub(crate) fn end_session(state: &ApiState, value: &str) -> Option<u32> {
     let id = session_id(value)?;
@@ -1289,6 +1363,28 @@ mod tests {
         assert!(resolve_session(&state, &a).is_none() && resolve_session(&state, &b).is_none());
         assert!(resolve_session(&state, &other).is_some());
         crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, None);
+    }
+
+    /// SC-33: a user's sessions end together, and a departed user is the
+    /// directory's answer for that user only, never for everyone at once.
+    #[tokio::test]
+    async fn a_users_sessions_can_be_ended_and_departed_users_are_found() {
+        let state = crate::api::test_support::test_state();
+        let a = issue_session(&state, 20_000, true, None).unwrap();
+        let b = issue_session(&state, 20_000, false, None).unwrap();
+        let other = issue_session(&state, 20_001, false, None).unwrap();
+        state.set_oidc_admin_uid(20_000, true, unix_now_secs() + 3600);
+        let response = end_user_sessions(State(state.clone()), axum::extract::Path(20_000)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(resolve_session(&state, &a).is_none() && resolve_session(&state, &b).is_none());
+        assert!(resolve_session(&state, &other).is_some());
+        assert!(!state.oidc_admin_uids.is_admin(20_000));
+
+        let directory = [20_001u32, 20_003];
+        let has = |uid: u32| directory.contains(&uid);
+        assert_eq!(departed_uids(&[20_001, 20_002, 20_003], has), vec![20_002]);
+        assert_eq!(departed_uids(&[20_002, 20_004], has), Vec::<u32>::new(), "nobody found: the directory is down");
+        assert_eq!(departed_uids(&[], has), Vec::<u32>::new());
     }
 
     /// SC-29: the front channel ends only what the IdP names. The session

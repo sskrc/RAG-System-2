@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 61 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 60 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 44 | — |
+| low | 43 | — |
 
 出どころで分けると、次のとおり。
 
@@ -401,19 +401,6 @@ GroupAdminResolver::lookup は get_user_groups(name, primary_gid) が返した�
 検証: コードと設定の事実は主張どおり。GroupAdminResolver::lookup は get_user_groups(name, primary_gid) (getgrouplist は主グループを必ず含む) の各 gid を getgrgid で名前に引き、FS_OIDC_ADMIN_ROLES と一致すれば confirm_membership に渡す。confirm_membership は gid == primary_gid なら member の照合をせずに true (admin_groups.rs:90)。is_admin_uid (mod.rs:114) と VFS (vfs/def.rs:682) の両方がこれを引くので Web・WebDAV・FUSE・SMB に効く。セットアップは AUTHENTIK_LDAP_UID_START と AUTHENTIK_LDAP_GID_START をどちらも既定 10000 にして LDAP プロバイダに渡す (configure_authentik.py:281-282)。管理者グループ RAG-Admin (async-setup.sh:210) は configure_authentik.py:219-225 で name と is_superuser だけを付けて作り、gidNumber の属性は与えないので、その番号は Authentik が gid_start_number (10000) に自分の算出した値を足して決める。SSSD は ldap_id_mapping=False で利用者の gidNumber をそのまま主グループにし、グループは ou=groups だけを探す (async-setup.sh:2653-2666)。リポジトリから言えない前提: Authentik が利用者の gidNumber を uidNumber と同じ (10000 + 利用者の番号) にすること、グループの gidNumber を 10000 + (グループの UUID から作る番号) にすること、その番号の範囲。重なれば、getgrgid(利用者の主グループ) が ou=groups の RAG-Admin を返し、近道で管理者になる。重なるかは利用者の番号とグループの番号の偶然で決まり、利用者が選べる値ではない (アカウントを大量に作れる登録の流れはセットアップに無い)。なお近道を外すだけでは足りない: 重なった利用者は OS の上でも主グループとしてその gid を持つので、グループの ACL (files.rs:3321 の所有者の変更、vfs/attr.rs:258 の chown) や SMB/FUSE の要求の gid でも、そのグループの一員として扱われる。根は番号の範囲の重なりで、confirm_membership の近道はそれを管理者の判定に通す経路。成り立つ前提が外部の番号の振り方に依り、意図して起こせないので low のまま。
 
 元の候補: AUTH-9
-
-### SC-33 IdP でアカウントを無効化・削除しても Web のセッションは最大 7 日そのまま通り、管理者が特定の利用者のセッションだけを切る手段も無い
-
-- 攻撃者: 一般ユーザー (IdP で無効化・削除された元の利用者)
-- 場所: `apps/backend-rs/src/api/auth.rs:272`、`apps/backend-rs/src/api/auth.rs:311`、`apps/backend-rs/src/api/auth.rs:175`、`apps/backend-rs/src/api/mod.rs:1652`、`apps/backend-rs/src/stores/session_store.rs:111`、`apps/backend-rs/src/stores/session_store.rs:127`
-
-resolve_session / claims_from_row は行の有無・世代・発行からの経過だけを見て、その uid がまだディレクトリ (NSS/LDAP) や IdP に有効なアカウントとして居るかを確かめない。行を消す経路は本人のログアウト・フロントチャネルログアウト (sid)・次のログインの掃除だけで、uid を指定して行を消す関数 (store にも API にも) が無い。全員を切る FS_SESSION_GENERATION は再起動が要る。
-
-影響: 退職や不正で IdP のアカウントを止めても、その人のブラウザやモバイルアプリのセッションは最大 7 日 (FS_SESSION_MAX_AGE_SECONDS) 自分のファイルと共有されたファイルを読み書きでき、共有リンクの発行・チャットも使える。管理者は全員をログアウトさせる (世代を変えて再起動) 以外に止められない。
-
-検証: 主張どおり。resolve_session / claims_from_row は行の有無・世代・発行からの経過 (非管理者 7 日、管理者 1 時間) だけを見て、uid がまだディレクトリ (NSS/LDAP) や IdP に居るかを確かめない。session_store の公開の関数は new・create・get・delete(id_hash)・delete_by_oidc_sid だけで、uid を指定して消す関数も管理者の API も無い (呼び出しは auth.rs の 3 か所と main.rs)。全員を切る手段は FS_SESSION_GENERATION の変更と再起動だけ (mod.rs:1658 のコメントのとおり)。既知との関係: remaining.md 14 (bf14b648) は IdP での管理者の役割の剥奪を、管理者のセッションだけ 1 時間にして反映する形で直し、「一般ユーザーは従来どおり 7 日」と明記して受け入れている。ただしそれは役割の変更の話で、アカウントの無効化・削除を 7 日残すことや、特定の利用者を切る手段が無いことは、どの文書にも判断として書かれていない。WebDAV は毎回の LDAP の bind (成功のキャッシュ 60 秒) なので無効化が効く点も主張どおり。SMB の側 (Samba の passdb に同期済みのパスワードと、SSSD が無効化した利用者を引けるか) は静的には確かめていない。前提が「IdP で止められた元の利用者」で、届くのはその人自身と共有されたファイルなので low のまま。SC-26 (長い接続がセッションの行を見ない) とは根が別 (こちらは行を消す契機と手段が無い) だが、uid ごとに行を消す関数を足すなら、SC-26 の修正 (長い接続が行を引き直す) と組で効く。
-
-元の候補: AUTH-10
 
 ### SC-34 fs/upload/dirs は既にある同名のフォルダを可視性を見ずに使い回し、そのフォルダの inode (所有者・ACL・xattr・URL の uuid・時刻) を丸ごと返すので、書ける共有フォルダの中の他人の見えないフォルダのメタデータが読める
 

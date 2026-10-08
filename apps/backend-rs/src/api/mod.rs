@@ -307,6 +307,8 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    // Users the directory no longer has are logged out (SC-33).
+    tokio::spawn(auth::sweep_departed_sessions(state.clone()));
     // An http deployment's session cookie cannot be kept safe; say so (SR-10).
     auth::warn_if_cookies_are_not_secure(
         state
@@ -817,6 +819,12 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/system/disk-usage",
             get(system::get_disk_usage),
+        )
+        // Log one user out everywhere (SC-33).
+        .route(
+            "/api/v1/internal/admin/sessions/:uid",
+            delete(auth::end_user_sessions)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
             "/api/v1/internal/system/office-status",
@@ -2330,6 +2338,40 @@ mod auth_middleware_tests {
         let info = open("/api/v1/internal/user/info", session_cookie_for(&state, 20_002, false)).await;
         assert_eq!(info.status(), StatusCode::OK);
         assert!(axum::body::to_bytes(info.into_body(), usize::MAX).await.is_ok());
+    }
+
+    /// SC-33: only an admin logs a user out everywhere.
+    #[tokio::test]
+    async fn only_an_admin_ends_a_users_sessions() {
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let victim = session_cookie_for(&state, 20_005, false);
+        let user = session_cookie_for(&state, 20_006, false);
+        let admin = session_cookie_for(&state, 20_007, true);
+        let end = |cookie: &String| {
+            let request = Request::delete("/api/v1/internal/admin/sessions/20005")
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        let info = |cookie: &String| {
+            let request = Request::get("/api/v1/internal/user/info").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        assert_eq!(end(&user).await, StatusCode::FORBIDDEN);
+        assert_eq!(info(&victim).await, StatusCode::OK);
+        assert_eq!(end(&admin).await, StatusCode::OK);
+        assert_eq!(info(&victim).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(info(&user).await, StatusCode::OK);
     }
 
     /// SR-51: the dashboard's system routes answer an admin only; the
