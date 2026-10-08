@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 60 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 59 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 43 | — |
+| low | 42 | — |
 
 出どころで分けると、次のとおり。
 
@@ -361,20 +361,6 @@ webdav_login_with は成功したとき clear_password_attempts(&client_key) で
 検証: コードの事実は主張どおり。webdav_login_with は成功 (Ok) のとき clear_password_attempts(&client_key) で `webdav-client:{client}` を消し、鍵に利用者名を含まない。成功はキャッシュ (authenticate_webdav_with_authentik、既定 60 秒) からも返るので LDAP に行かない。smb::enable も同じ関数を client_ip の値で通り、同じ名前空間の送信元の数を消す。テスト (mod.rs:2473) は「成功で送信元の数が消える (名前の数は消えない)」を固定しており、prs の SR-9 の行にも「成功は送信元の数を消す」とあるので、消すこと自体は意図した設計 (NAT の後ろの正しい利用者のため)。抜けているのは「別の利用者名の成功でも消える」点の考慮。影響の評価: 送信元の予算は複数のアドレスを持つ推測者にはもともと効かず、コードのコメント (mod.rs:1243-1246) も分散した推測の上限は名前ごとの 30 回/5 分だとしている。この候補で変わるのは、1 つのアドレスとアカウント 1 つで、名前ごとの上限いっぱいまで撒けるようになる点だけ。前提に一般ユーザーのアカウントが要るので low のまま。SR-9 の不完全という分類は妥当。
 
 元の候補: AUTH-4
-
-### SC-30 モバイルアプリのログアウトは端末の保存だけを消し、サーバーのセッションの行も WebView に注入した Cookie も残す
-
-- 攻撃者: 一般ユーザー (ログアウト後の端末や WebView の Cookie の保存領域に触れられる者)
-- 場所: `apps/mobile-app/lib/state/app_state.dart:182`、`apps/mobile-app/lib/screens/server_web_screen.dart:50`、`apps/mobile-app/lib/screens/webview_login_screen.dart:27`、`apps/backend-rs/src/api/auth.rs:941`
-- 既知: SR-48 の修正の範囲の外に残っていた
-
-AppState.logout は _sessionCookie を捨てて SessionStore.write(null) するだけで、/api/auth/logout を呼ばない。ギャラリーのタブ (server_web_screen.dart:50) が CookieManager.setCookie で WebView に入れたセッション Cookie も消さない (deleteCookie は次のログインの直前、webview_login_screen.dart:27 にしか無い)。
-
-影響: 利用者がアプリでログアウトしても、そのセッションはサーバーで有効なまま残り、WebView の Cookie の保存領域 (アプリのデータの中) に値が残る。端末を手放す・共有する前のログアウトが、セッションを終わらせない。SR-48 のサーバー側の失効がモバイルの経路に届いていない。 ログインの WebView と同じ Cookie の保存領域に IdP (Authentik) のセッションの Cookie も残るので、ログアウトの後に誰かが「ログイン」を押すと、パスワード無しで同じ利用者として入り直せる (IdP のセッションが生きている間。Authentik の Cookie がブラウザのセッション限りなら、アプリのプロセスが続く間)。
-
-検証: 主張どおり。AppState.logout は _sessionCookie・api・username を捨てて SessionStore.write(null) するだけで、サーバーの /api/auth/logout を呼ばない (lib 以下に auth/logout の文字列が無い)。設定画面のログアウト (settings_screen.dart:261) もこれを呼ぶだけ。ギャラリーのタブが CookieManager.setCookie で注入したセッションの Cookie は消さず、deleteCookie はログイン画面の初期化 (webview_login_screen.dart:29) で、セッションの Cookie の名前だけを対象にしている。IdP (Authentik) の Cookie を消す呼び出し (deleteAllCookies 等) はどこにも無い。サーバーの行は既定 7 日か、利用者ごとの 32 件の上限まで残る。SR-48 の範囲との関係: SR-48 の修正はサーバー側 (8463ec0c) だけで、同じ段の SR-10 ではモバイルの Cookie の名前を直しているのに、ログアウトの呼び出しは足していない。範囲外にした記述は prs に無く、抜け (SR-48 の前はサーバーのログアウトが何も失効させなかったので、アプリが呼ばなくても差が無かった。SR-48 で意味ができた後に追従していない)。前提は端末 (アプリのデータ) に触れられることなので low のまま。
-
-元の候補: AUTH-7
 
 ### SC-31 client_ip は Caddy を通らない要求の X-Forwarded-For / X-Real-IP もそのまま信じるので、バックエンドの待ち受けに直接つなげるローカル利用者は送信元ごとの予算を毎回作り直せる
 

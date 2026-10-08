@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/server_identity.dart';
@@ -179,7 +180,34 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// WebView の Cookie を全部消す処理 (アプリのセッションも IdP のセッションも)。
+  /// テストで差し替える。
+  @visibleForTesting
+  Future<void> Function() clearWebViewCookies = _clearAllWebViewCookies;
+
+  static Future<void> _clearAllWebViewCookies() async {
+    await CookieManager.instance().deleteAllCookies();
+  }
+
+  /// サーバーのセッションも、WebView の Cookie も終える
+  /// (security-review-2026-10-07.md SC-30)。端末の保存を消すだけでは、
+  /// サーバーの行は 7 日残り、ギャラリーのタブに入れたセッションの Cookie と
+  /// IdP の Cookie も残って、次に「ログイン」を押した人がパスワード無しで同じ
+  /// 利用者として入れた。サーバーに届かなくても (オフライン) 端末の側は消す。
   Future<void> logout() async {
+    final client = api;
+    if (client != null) {
+      try {
+        await client.logout();
+      } catch (e) {
+        debugPrint('サーバーのログアウトに失敗しました: $e');
+      }
+    }
+    try {
+      await clearWebViewCookies();
+    } catch (e) {
+      debugPrint('WebView の Cookie を消せませんでした: $e');
+    }
     _sessionCookie = null;
     api = null;
     username = null;

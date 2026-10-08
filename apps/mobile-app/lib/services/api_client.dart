@@ -122,6 +122,24 @@ class ApiClient {
     throw ApiException(status, message);
   }
 
+  /// サーバーのセッションを終える。端末の保存を消すだけでは、サーバーの行は
+  /// 期限 (7 日) まで残っていた (security-review-2026-10-07.md SC-30)。
+  /// ログアウトは POST だけ (SC-29)。IdP のログアウトのページへの転送は
+  /// 追わない (IdP のセッションは WebView の Cookie を消して終える)。
+  Future<void> logout() async {
+    try {
+      await _dio.post(
+        '/api/auth/logout',
+        options: Options(
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 400,
+        ),
+      );
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
   /// セッションの生存確認を兼ねたユーザー情報取得。
   Future<Map<String, dynamic>> userInfo() async {
     try {
