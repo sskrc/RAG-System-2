@@ -13,13 +13,13 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 80 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 79 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
-| critical | 1 | SC-1 (.swf のプレビューが開いた人のセッションで API を読み書きする) |
+| critical | 0 | — |
 | high | 4 | SC-4 (公開ページのパスワード画面のスクリプトにパスが入る)・SC-3 (共有の作成が他人のトークンを返す)・SC-2・SC-5 (未認証でメモリを使い切らせる) |
 | medium | 20 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、CSP が外れるパス (SC-23)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 55 | — |
@@ -34,7 +34,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## まず読むもの
 
-- **SC-1 (critical)**: .swf のプレビューは、Ruffle の player を iframe に入れずにアプリの文書へ置き、通信の設定を既定のまま自動で再生する。Ruffle の通信は同一オリジンの要求に Cookie を付けるので、細工した .swf を開いた人の権限で `/api/*` の応答を読み、外へ送れる。前回の SR-1 と同じく「開くだけ」で成り立つ。前回の精査ではベンダーのライブラリとして Ruffle の設定を読んでいなかった。
+- **SC-1 (critical)**: 2026-10-08 に直した。Ruffle を sandbox の枠 (opaque origin) に移し、SWF は親が取って渡す。
 - **SC-4 (high)**: 公開ページのパスワード画面は、要求のパスを逃がさずにインラインのスクリプトの文字列に入れ、CSP を付けずに返す。ブラウザーがパスの `{ } < >` と空白を符号化するので、差し込めるのは `submit()` の中の式だけで、被害者がそのページの正しいパスワードを入れた後に動く。ページを作った人がパスワードを教えて開かせる形なら成り立つ。
 - **SC-3 (high)**: ファイルの共有の作成は、同じ設定の既存の共有を作成者を問わずに返す。対象に書き込み権を持つ利用者が、作成者 (多くは所有者) の権限で動くトークンを受け取る。画面から普通に共有を作るだけで起きる。
 - **SC-2・SC-5 (high)**: アーカイブの中身の取り出しと公開ページの配信は、1 要求ごとにファイルを丸ごとメモリに読み、同時実行の上限が無い。共有リンクや公開ページの URL を知っていれば、アカウントなしで root のバックエンド (FUSE・WebDAV ごと) を落とせる。
@@ -107,21 +107,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 - **ストレージの finder**: 1 回止まった後、欠陥と根拠だけを書く形で続けた。
 
 ## critical
-
-### SC-1 .swf のプレビューは Ruffle の player をアプリの DOM (同じオリジン) に置き、ネットワークの設定を既定 (allowNetworking: all) のまま SWF を自動再生するので、細工した SWF が開いた人のセッションで /api/* に同一オリジンの要求を出して応答を読み、外へ送れる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/SwfPreview.tsx:40-45`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/SwfPreview.tsx:77-89`、`apps/frontend-web/src/components/FileExplorer/Viewers/Registry.tsx:258-268`、`apps/frontend-web/src/components/FileExplorer/Viewers/Common/fileUrls.ts:20-23`、`apps/frontend-web/public/libs/ruffle/ruffle.js`、`apps/backend-rs/src/api/util.rs:633-660`、`async-setup.sh:3813`
-
-SwfPreview は window.RufflePlayer.config に publicPath・autoplay:'on'・unmuteOverlay だけを入れ、createPlayer() の要素をアプリの文書の中の div に append して load({url: buildContentUrl(...)}) する。iframe にも sandbox にも入れない。allowNetworking・openUrlMode・credentialAllowList は Ruffle の既定のまま (all・allow・[])。Ruffle の SWF の通信 (URLLoader・loadVariables・sendToURL・Loader) はページの realm の fetch で出るので、アプリのオリジンから、同一オリジンの要求には Cookie を付けて (fetch の既定 credentials 'same-origin') 出る。SWF 自身も /api/fs/files/<uuid> (同一オリジン) から読まれるので、Flash の規則でも同じドメインへの要求は許される側になる。
-
-影響: 共有フォルダや共有リンクに細工した .swf を置くと、それをプレビューで開いた人の権限で、その人が読めるファイルの一覧・中身・チャットの履歴などの GET の応答を読み、置いた人のサーバーへ送れる。POST で済む変更系の API (Ruffle の URLRequest は GET/POST と Content-Type・一部のヘッダを付けられる) も開いた人として呼べる。開いた人が管理者なら管理者の API にも届く。DOM には触れず、アプリのオリジンでの JavaScript の実行ではないが、API に対しては XSS と同じ境界の越え方になる。
-
-検証: finder が見られなかった範囲を検証役が読んで出した候補。ExternalInterface と javascript: への遷移は allowScriptAccess の既定 false で止まっていることを ruffle.js と wasm の文字列で確かめた (欠陥はそこではない)。欠陥は player が同一オリジンの文書にあり、通信の設定を絞っていないこと。Ruffle の fetch の credentials の既定は配布物の設定の表と Ruffle の説明からの判断で、実行して確かめてはいないので confidence は medium。SC-23 とは独立 (CSP があっても止まらない)。 / 手でも確かめた。SwfPreview.tsx は Ruffle の player を iframe に入れずアプリの文書に append し、config は publicPath・autoplay・unmuteOverlay だけ。配布物の ruffle.js (0.4.1、2026-07-19 のビルド) の既定は credentialAllowList:[]。Ruffle の上流 web/src/navigator.rs の fetch は、URL のオリジンが credential_allow_list に無ければ RequestCredentials::SameOrigin を付ける (2026-10-07 に GitHub の master で確かめた。配布物の版と同じかは確かめていない) ので、アプリのオリジンへの要求には rag_session の Cookie が付く。allow_networking の検査は navigate_to_url だけにあり、fetch には無い。
-
-severity の見直し (high → critical): critical の基準 (任意の一般ユーザーが、他人のファイルの読み書きに届く) に当たる。前提は被害者が .swf をプレビューで開くことだけで (autoplay:'on' なので開いた時点で動く)、SR-1 (被害者が URL を開くだけで critical) と同じ重さ。JavaScript の実行ではないが、同一オリジンの API に Cookie 付きで要求して応答を読めるので、API に対しては XSS と同じ境界の越え方になる。
-
-元の候補: WEB-SWF-1
 
 ## high
 

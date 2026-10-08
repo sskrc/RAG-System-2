@@ -53,6 +53,19 @@ const dwvWorkerAssetsPlugin = (): Plugin => {
   }
 }
 
+// The .swf preview runs Ruffle in an opaque-origin frame (public/swf-frame.html,
+// SC-1), and Ruffle fetches its wasm, which is a cross-origin read from there.
+// async-setup.sh's Caddyfile sends the same header in production.
+const ruffleCorsPlugin = (): Plugin => ({
+  name: 'ruffle-cors',
+  configureServer(server) {
+    server.middlewares.use('/libs/ruffle', (_req, res, next) => {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      next()
+    })
+  },
+})
+
 // The `.tsx` preview runs compiled user code in an opaque-origin sandbox
 // iframe, so the iframe cannot reach the app's own bundle and has to import
 // React itself. That import map used to point at esm.sh, which made the
@@ -227,7 +240,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), ruffleCorsPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

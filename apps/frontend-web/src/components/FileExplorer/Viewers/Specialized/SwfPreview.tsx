@@ -1,11 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
+import { useFileUrls } from '../Common/ShareContext';
+import { STAGE } from '../Common/viewerPalette';
 
-// Flash player via Ruffle (WebAssembly). The Ruffle runtime is vendored under
-// /libs/ruffle/ (see public/libs/ruffle) because its wasm chunks resolve
-// relative to the ruffle.js script URL.
+// Flash player via Ruffle (WebAssembly), in a sandboxed frame of its own
+// (public/swf-frame.html). In the app's document a movie's requests went out
+// with the viewer's session and their answers were readable (SC-1); in the
+// frame the origin is opaque, so neither holds. The movie is fetched here,
+// where the session is, and handed over as bytes.
 
 interface SwfPreviewProps {
     fileUuid: string;
@@ -15,92 +19,63 @@ interface SwfPreviewProps {
     compact?: boolean;
 }
 
-interface RufflePlayerElement extends HTMLElement {
-    ruffle(): {
-        load(options: { url: string; autoplay?: string; unmuteOverlay?: string }): Promise<void>;
-    };
-}
+type FrameMessage = { type?: unknown; message?: unknown } | null;
 
-interface RuffleApi {
-    newest(): { createPlayer(): RufflePlayerElement } | null;
-}
+const MAX_ERROR_LENGTH = 300;
 
-declare global {
-    interface Window {
-        RufflePlayer?: RuffleApi & { config?: Record<string, unknown> };
-    }
-}
-
-let ruffleScriptPromise: Promise<void> | null = null;
-
-const loadRuffleRuntime = (): Promise<void> => {
-    if (window.RufflePlayer?.newest?.()) return Promise.resolve();
-    if (!ruffleScriptPromise) {
-        ruffleScriptPromise = new Promise((resolve, reject) => {
-            window.RufflePlayer = window.RufflePlayer || ({} as Window['RufflePlayer']);
-            if (window.RufflePlayer) {
-                window.RufflePlayer.config = { publicPath: '/libs/ruffle/', autoplay: 'on', unmuteOverlay: 'visible' };
-            }
-            const script = document.createElement('script');
-            script.src = '/libs/ruffle/ruffle.js';
-            script.onload = () => resolve();
-            script.onerror = () => {
-                ruffleScriptPromise = null;
-                reject(new Error('Failed to load the Ruffle runtime'));
-            };
-            document.head.appendChild(script);
-        });
-    }
-    return ruffleScriptPromise;
-};
-
-const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }) => {
     const { t } = useTranslation();
-    const containerRef = useRef<HTMLDivElement>(null);
+    const frameRef = useRef<HTMLIFrameElement>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
+    // A layout effect, so the listener is in place before the frame can load
+    // and say it is ready (as in ScriptedPreviewFrame).
+    useLayoutEffect(() => {
         let cancelled = false;
-        let player: RufflePlayerElement | null = null;
-        setLoading(true);
-        setError(null);
-
-        (async () => {
-            try {
-                await loadRuffleRuntime();
-                if (cancelled) return;
-
-                const ruffle = window.RufflePlayer?.newest();
-                if (!ruffle) throw new Error('Ruffle runtime is unavailable');
-
-                player = ruffle.createPlayer();
-                player.style.width = '100%';
-                player.style.height = '100%';
-                const container = containerRef.current;
-                if (!container) return;
-                container.innerHTML = '';
-                container.appendChild(player);
-
-                await player.ruffle().load({
-                    url: buildContentUrl(fileUuid, shareToken),
-                    autoplay: 'on',
-                    unmuteOverlay: 'visible',
-                });
-                if (!cancelled) setLoading(false);
-            } catch (e) {
-                if (!cancelled) {
-                    setError(e instanceof Error ? e.message : String(e));
-                    setLoading(false);
-                }
+        let movie: ArrayBuffer | null = null;
+        let frameReady = false;
+        let handedOver = false;
+        const fail = (message: string) => {
+            if (cancelled) return;
+            setError(message.slice(0, MAX_ERROR_LENGTH));
+            setLoading(false);
+        };
+        const handOver = () => {
+            const frame = frameRef.current?.contentWindow;
+            if (handedOver || !frameReady || !movie || !frame) return;
+            handedOver = true;
+            // The frame is an opaque origin, so '*' is the only target that
+            // reaches it; it is the frame made above, and the bytes are the
+            // movie it is there to play.
+            frame.postMessage({ type: 'swf-frame:load', swf: movie, name: filename, ground: STAGE.ground }, '*', [movie]);
+        };
+        const onMessage = (event: MessageEvent) => {
+            if (cancelled || event.source !== frameRef.current?.contentWindow) return;
+            const data = event.data as FrameMessage;
+            if (data?.type === 'swf-frame:ready') {
+                frameReady = true;
+                handOver();
+            } else if (data?.type === 'swf-frame:loaded') {
+                setLoading(false);
+            } else if (data?.type === 'swf-frame:error') {
+                fail(typeof data.message === 'string' ? data.message : 'Failed to play the movie');
             }
-        })();
-
+        };
+        window.addEventListener('message', onMessage);
+        apiFetch(url)
+            .then((response) => response.arrayBuffer())
+            .then((bytes) => {
+                if (cancelled) return;
+                movie = bytes;
+                handOver();
+            })
+            .catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
         return () => {
             cancelled = true;
-            player?.remove();
+            window.removeEventListener('message', onMessage);
         };
-    }, [fileUuid, shareToken, filename]);
+    }, [url, filename]);
 
     return (
         // Ruffle paints the movie itself, so the box it fills is a media stage
@@ -110,13 +85,13 @@ const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken 
         // is written to be a flex item and carries no size of its own.
         <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
             {/* Both states use `.status-pane` directly rather than <StatusPane>
-                because they need the z-index: Ruffle's player element sets its
-                own positioning, and tree order would otherwise let it paint
-                over a sibling overlay that carries no stacking order. `--filled`
-                is new - these panels used to print `--text-muted` straight onto
-                the black stage, which is dark-on-dark once the theme is light,
-                and the stage is empty in both states anyway. */}
-            {loading && (
+                because they need the z-index: the frame comes later in tree
+                order and would otherwise paint over a sibling overlay that
+                carries no stacking order. `--filled` is new - these panels used
+                to print `--text-muted` straight onto the black stage, which is
+                dark-on-dark once the theme is light, and the stage is empty in
+                both states anyway. */}
+            {loading && !error && (
                 <div className="status-pane status-pane--on-media status-pane--overlay" style={{ zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
@@ -128,9 +103,24 @@ const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken 
                     <span>{error}</span>
                 </div>
             )}
-            <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+            {/* allow-scripts only: an opaque origin, no forms, no navigation of
+                the app, no pop-ups, no downloads. */}
+            <iframe
+                ref={frameRef}
+                title={filename}
+                sandbox="allow-scripts"
+                src="/swf-frame.html"
+                style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: STAGE.ground }}
+            />
         </div>
     );
+};
+
+const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const { contentUrl } = useFileUrls({ shareToken });
+    const url = contentUrl(fileUuid);
+    // A fresh frame per movie: the frame takes one (swf-frame.js).
+    return <SwfStage key={`${url}|${filename}`} url={url} filename={filename} />;
 };
 
 export default SwfPreview;

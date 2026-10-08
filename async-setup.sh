@@ -3819,6 +3819,13 @@ PREVIEW_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts allow-popups"
 # glue builds functions with eval. A worker runs under its own script's policy,
 # not the page's, so eval is allowed there and nowhere else.
 STEP_WORKER_CONTENT_SECURITY_POLICY="script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'"
+# The page the .swf preview plays in (public/swf-frame.html): Ruffle sends a
+# movie's requests through the page's fetch whatever its own settings say, so
+# it runs in a sandbox (an opaque origin: no session, unreadable answers) and
+# may fetch nothing but this server's files (SC-1). The page carries the same
+# policy, less the sandbox, in a meta for the dev server; a test holds the two
+# together (swfFrame.test.ts).
+SWF_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'"
 
 write_caddyfile() {
   local gateway_block="" global_options
@@ -3875,9 +3882,10 @@ $(cat <<EOF
         # Pages that are separate apps (v86, EmulatorJS, Scratch, Netron) bring
         # their own scripts and are left as they are; the preview frame and the
         # STEP worker have policies of their own.
-        @app_page not path /preview-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/* /assets/stepImport.worker-*
+        @app_page not path /preview-frame.html /swf-frame.html /v86.html /lib/v86/* /emulator.html /emulatorjs/* /libs/scratch/* /netron/* /assets/stepImport.worker-*
         header @app_page Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}"
         header /preview-frame.html Content-Security-Policy "${PREVIEW_FRAME_CONTENT_SECURITY_POLICY}"
+        header /swf-frame.html Content-Security-Policy "${SWF_FRAME_CONTENT_SECURITY_POLICY}"
         header /assets/stepImport.worker-* Content-Security-Policy "${STEP_WORKER_CONTENT_SECURITY_POLICY}"
         file_server
     }
@@ -3918,6 +3926,9 @@ ${security_headers}
     # (sandboxed) frame, and module scripts are always fetched in CORS mode
     # (PA-176; vite.config.ts sends the same header in dev).
     header /libs/tsx-preview/* Access-Control-Allow-Origin *
+    # Ruffle's wasm, read from the .swf preview's opaque-origin frame (SC-1;
+    # vite.config.ts sends the same header in dev).
+    header /libs/ruffle/* Access-Control-Allow-Origin *
 
     handle /api/v1/internal* {
         respond 404

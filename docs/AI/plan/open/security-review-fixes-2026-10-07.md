@@ -8,7 +8,7 @@
 
 | 段 | 内容 | 件数 | 済み |
 | --- | --- | --- | --- |
-| 1 | アプリのオリジンで動くもの | 3 | 0 |
+| 1 | アプリのオリジンで動くもの | 3 | 1 |
 | 2 | 未認証で落とせる口と重い読み | 4 | 0 |
 | 3 | 共有と公開ページ | 4 | 0 |
 | 4 | プレビューの掃除と外部の読み込み | 5 | 0 |
@@ -18,7 +18,7 @@
 | 8 | AI チャット | 11 | 0 |
 | 9 | 変換器と子プロセス | 12 | 0 |
 | 10 | 構築と配置 | 11 | 0 |
-| 計 | | 80 | 0 |
+| 計 | | 80 | 1 |
 
 ## 進め方
 
@@ -91,7 +91,7 @@
 
 | SC | severity | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| SC-1 | critical | Ruffle を専用の opaque origin のページ (ヘッダの CSP で sandbox、preview-frame.html と同じ形) に移し、SWF のバイト列は親が取って postMessage で渡す。config に allowNetworking:'none'・openUrlMode:'deny' を明示する (決めること 1) | ⬜ |
+| SC-1 | critical | Ruffle を専用の opaque origin のページ (ヘッダの CSP で sandbox、preview-frame.html と同じ形) に移し、SWF のバイト列は親が取って postMessage で渡す。config に allowNetworking:'none'・openUrlMode:'deny' を明示する (決めること 1) | ✅ |
 | SC-4 | high | パスワード画面のスクリプトに要求のパスを入れない (戻り先は今の URL の再読み込み)。スクリプトは外部の .js に移し、401 の応答にも script-src 'self' の CSP を付ける。slug も同じ扱いにする | ⬜ |
 | SC-23 | medium | CSP を外す・変えるディレクトリは別の handle にして try_files を付けない (無ければ 404)。SPA の CSP は書き換え後のパスで判定させ、index.html にも同じ値の meta の CSP を置く。生成した Caddyfile に「存在しないパスでも CSP が付くか 404」を確かめるテストを足す | ⬜ |
 
