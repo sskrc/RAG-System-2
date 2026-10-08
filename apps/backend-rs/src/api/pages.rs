@@ -74,10 +74,10 @@ fn publishing_enabled(state: &Arc<ApiState>) -> bool {
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
-    Router::new().route("/pages/*path", get(serve_page)).route(
-        "/api/v1/public/pages/:slug/verify",
-        post(verify_public_page),
-    )
+    Router::new()
+        .route("/pages/*path", get(serve_page))
+        .route("/api/v1/public/pages/:slug/verify", post(verify_public_page))
+        .route(PAGE_UNLOCK_SCRIPT_PATH, get(serve_page_unlock_script))
 }
 
 pub fn internal_router() -> Router<Arc<ApiState>> {
@@ -377,10 +377,13 @@ pub async fn serve_page(
                 .flatten()
                 .and_then(|c| c.default_language)
                 .unwrap_or_else(|| "ja".to_string());
-            let html = build_page_password_html(slug, orig.path(), &default_language);
+            let html = build_page_password_html(slug, &default_language);
             return axum::response::Response::builder()
                 .status(StatusCode::UNAUTHORIZED)
                 .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(axum::http::header::CONTENT_SECURITY_POLICY, PAGE_PASSWORD_CSP)
+                .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .header(axum::http::header::CACHE_CONTROL, "no-store")
                 .body(axum::body::Body::from(html))
                 .unwrap();
         }
@@ -634,7 +637,74 @@ fn ensure_page_authorized(
     Ok(())
 }
 
-fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> String {
+/// The password screen of a protected page, served on the app's own origin
+/// (it has to be: the cookie it earns is the page's). It used to carry an
+/// inline script with the request's path written into a string, which a
+/// crafted URL could break out of (security-review-2026-10-07.md SC-4). Now
+/// nothing from the request goes into it, the script comes from this server
+/// ([`PAGE_UNLOCK_SCRIPT`]) and the policy allows no other.
+const PAGE_PASSWORD_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; \
+     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+const PAGE_UNLOCK_SCRIPT_PATH: &str = "/api/v1/public/pages-unlock.js";
+
+/// Reads the slug and the messages from the screen's `data-*` attributes,
+/// verifies, and reloads the page it was shown for: the 401 answers the
+/// requested URL itself, so reloading is how to get back to it.
+const PAGE_UNLOCK_SCRIPT: &str = r#"(function () {
+  var card = document.getElementById('unlock');
+  var err = document.getElementById('err');
+  var btn = document.getElementById('ok');
+  var input = document.getElementById('pw');
+  if (!card || !err || !btn || !input) return;
+  var slug = card.getAttribute('data-slug') || '';
+  async function submit() {
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      var res = await fetch('/api/v1/public/pages/' + encodeURIComponent(slug) + '/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: input.value || '' })
+      });
+      if (!res.ok) {
+        var text = await res.text();
+        err.textContent = text || card.getAttribute('data-verify-failed') || '';
+        return;
+      }
+      window.location.reload();
+    } catch (e) {
+      err.textContent = card.getAttribute('data-network-error') || '';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  btn.addEventListener('click', submit);
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+})();
+"#;
+
+pub async fn serve_page_unlock_script() -> impl IntoResponse {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::CACHE_CONTROL, "no-cache"),
+        ],
+        PAGE_UNLOCK_SCRIPT,
+    )
+}
+
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn build_page_password_html(slug: &str, language: &str) -> String {
     let is_ja = language.to_lowercase().starts_with("ja");
     let title = if is_ja {
         "パスワードが必要です"
@@ -658,6 +728,7 @@ fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> St
     } else {
         "Network error"
     };
+    let slug = escape_html(slug);
 
     format!(
         r#"<!doctype html>
@@ -676,9 +747,10 @@ fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> St
     button {{ background:#4f46e5; color:#fff; border:none; border-radius:8px; padding:9px 12px; cursor:pointer; font-size:13px; }}
     .err {{ margin-top:10px; color:#fda4af; font-size:12px; min-height:16px; }}
   </style>
+  <script src="{PAGE_UNLOCK_SCRIPT_PATH}" defer></script>
 </head>
 <body>
-  <div class="card">
+  <div class="card" id="unlock" data-slug="{slug}" data-verify-failed="{verify_failed}" data-network-error="{network_error}">
     <div class="title">{title}</div>
     <div class="muted">{subtitle}</div>
     <div class="row">
@@ -687,34 +759,6 @@ fn build_page_password_html(slug: &str, return_path: &str, language: &str) -> St
     </div>
     <div class="err" id="err"></div>
   </div>
-  <script>
-    const err = document.getElementById('err');
-    const btn = document.getElementById('ok');
-    const input = document.getElementById('pw');
-    async function submit() {{
-      err.textContent = '';
-      btn.disabled = true;
-      try {{
-        const res = await fetch('/api/v1/public/pages/{slug}/verify', {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ password: input.value || '' }})
-        }});
-        if (!res.ok) {{
-          const text = await res.text();
-          err.textContent = text || '{verify_failed}';
-          return;
-        }}
-        window.location.href = '{return_path}';
-      }} catch (e) {{
-        err.textContent = '{network_error}';
-      }} finally {{
-        btn.disabled = false;
-      }}
-    }}
-    btn.addEventListener('click', submit);
-    input.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') submit(); }});
-  </script>
 </body>
 </html>"#
     )
@@ -893,6 +937,57 @@ mod tests {
         let served = serve(&state, "t/").await;
         assert_eq!(served.status(), StatusCode::OK);
         assert_eq!(served.headers()["Vary"], "Sec-Fetch-Site, Sec-Fetch-Dest");
+    }
+
+    /// security-review-2026-10-07.md SC-4: the password screen carries
+    /// nothing from the request, no inline script, and a policy that runs
+    /// only this server's script.
+    #[tokio::test]
+    async fn the_password_screen_reflects_nothing_and_runs_no_inline_script() {
+        let state = test_state();
+        seed(&state);
+        let published = publish_page(
+            as_user(1000),
+            State(state.clone()),
+            Json(PublishRequest {
+                slug: "locked".to_string(),
+                inode_id: 3,
+                is_dir: None,
+                password: Some("pw".to_string()),
+                expires_in_seconds: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(published.status(), StatusCode::OK);
+
+        // http passes a single quote through as it is (SC-4).
+        let response = serve(&state, "locked/a'b%3Cx%3E").await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let csp = response.headers()["Content-Security-Policy"].to_str().unwrap().to_string();
+        assert_eq!(csp, PAGE_PASSWORD_CSP);
+        assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
+        let script_src = csp.split(';').map(str::trim).find(|d| d.starts_with("script-src")).unwrap();
+        assert_eq!(script_src, "script-src 'self'");
+        let html = body_text(response).await;
+        assert!(!html.contains("a'b"), "{html}");
+        assert!(!html.contains("%3Cx"), "{html}");
+        // Every script element loads a file; none has a body.
+        assert_eq!(html.matches("<script").count(), 1);
+        assert!(html.contains(&format!(r#"<script src="{PAGE_UNLOCK_SCRIPT_PATH}" defer></script>"#)));
+        assert!(html.contains(r#"data-slug="locked""#));
+
+        let script = serve_page_unlock_script().await.into_response();
+        assert_eq!(script.headers()["Content-Type"], "text/javascript; charset=utf-8");
+        assert_eq!(script.headers()["X-Content-Type-Options"], "nosniff");
+        assert!(body_text(script).await.contains("encodeURIComponent(slug)"));
+    }
+
+    #[test]
+    fn the_password_screen_escapes_what_it_is_given() {
+        let html = build_page_password_html("x\"><img>", "en");
+        assert!(html.contains(r#"data-slug="x&quot;&gt;&lt;img&gt;""#));
+        assert!(!html.contains("<img>"));
     }
 
     #[test]
