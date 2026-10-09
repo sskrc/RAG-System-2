@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 25 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 24 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 15 | — |
+| low | 14 | — |
 
 出どころで分けると、次のとおり。
 
@@ -293,20 +293,6 @@ stop_container は docker rm --force を 30 秒で諦めて警告だけを出し
 検証: 今のコードで成り立つ。stop_container は client を kill した後 docker rm --force を 30 秒の timeout で待ち、失敗も時間切れも tracing::warn だけ。run_python の時間切れの経路は running.stop() で child を取り出してから drop(running) するので、Drop は child が None で早く戻り、slot (SandboxSlot) はフィールドとしてそのまま落ちて返る。コンテナが消えたかは確かめない。バックエンドが落ちた場合、docker run の client が死んでもコンテナは動き続け (--rm は終了時の削除だけ)、作業場所の tmpfs (rag-code-<id>) も残る。main.rs の起動処理は sweep_stale_derivative_temp_files と converter::sweep_workspaces だけで、crate 全体に rag-code-* のコンテナを消す処理も、/tmp/rag-code-* のマウントを外す処理も無い (grep の rag-code はコンテナ名・作業場所の作成・テストだけ)。コンテナには --label も付かない。残ったコンテナは --memory・--cpus・--pids-limit の内側だが時間の上限は無く、SandboxGate の数の外になる。一般ユーザーが docker rm の失敗やバックエンドの停止を起こす直接の手段は見つからないので low のまま。
 
 元の候補: CONVERT-9
-
-### SC-50 MCP・SearXNG・LLM の接続エラーは要求先の URL ごと一般ユーザーの画面とトレースに出る (状態 API だけ伏せた)
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:1173-1186`、`apps/backend-rs/src/ai_chat/searxng.rs:278`、`apps/backend-rs/src/ai_chat/openai.rs:208`、`apps/backend-rs/src/ai_chat/runtime.rs:482-509`、`apps/backend-rs/src/ai_chat/mcp.rs:779-784`
-- 既知: SR-24 の修正の範囲の外に残っていた
-
-execute_named_tool は create_mcp_client / start / request_tool_call の失敗を e.to_string() のまま返し、searxng_search_payload は `SearXNG request failed: {reqwest error}`、openai.rs は `openai-compatible chat request failed for {model}: {reqwest error}` を返す。reqwest の Display は ` for url (<URL>)` を付ける (userinfo は extract_authority で外れるが、パスとクエリは残る)。without_urls で伏せるのは status_value (状態 API) だけ。
-
-影響: MCP サーバーの URL のパスやクエリに入れた鍵 (ホスト型 MCP の秘密の URL など)、SearXNG と AI ノード・LLM エンドポイントの内部アドレスが、接続の失敗やタイムアウトのたびに一般ユーザーに見える。SR-24・SR-51 で管理者だけに絞った情報の別経路。
-
-検証: 主張どおり。execute_named_tool は start / request_tool_call の失敗を e.to_string() で返し (mcp.rs:1176・1187)、searxng は `SearXNG request failed: {error}`、openai.rs は `... failed for {model}: {error}`。reqwest 0.12.28 の Display は末尾に ` for url ({url})` を付け (error.rs:266-269、without_url を呼ぶ箇所は crate に無い)、rust-mcp-transport の HTTP 系のエラーも `{0}` で reqwest のエラーを包む。without_urls は status_value (mcp.rs:750) にしか使われていない。ツールの Err は ToolResult::err → into_event で SSE と ctx.tool_trace (保存される) とモデルへ、チャットの失敗は `(エラー: {error})` の token で流れ、どちらも呼び手が管理者かを見ない。userinfo は reqwest の extract_authority で URL から外れるので、漏れるのはホスト・ポート・パス・クエリ。SR-24 (MCP の URL)・SR-51 (LLM 行の url) で一般ユーザーから伏せた値の別経路なので『SR-24 の不完全』の分類は妥当。漏れるのは管理者が設定した宛先のメタデータで、秘密の URL を使う MCP の構成でだけ資格に当たる。low のまま。
-
-元の候補: CHAT-2
 
 ### SC-52 ツールのトレースの画像 (web_search と MCP の結果) は外部の URL のまま自動で読み込まれる (SR-6 の画像の判定が掛かっていない)
 

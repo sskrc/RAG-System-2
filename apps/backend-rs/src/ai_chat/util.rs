@@ -1,5 +1,27 @@
 use super::*;
 
+/// An error message with every URL in it replaced: a connection error names
+/// the server's URL, credentials and query included.
+pub(super) fn without_urls(text: &str) -> String {
+    static URL: OnceLock<regex::Regex> = OnceLock::new();
+    URL.get_or_init(|| regex::Regex::new(r#"[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>()\[\]]+"#).expect("url pattern"))
+        .replace_all(text, "<url>")
+        .into_owned()
+}
+
+/// An error as the user's screen, the stored trace and the model get it:
+/// without the URLs a failed request names (an MCP server's secret path, the
+/// AI node's and SearXNG's addresses), which only admins are shown
+/// elsewhere (security-review-2026-10-07.md SC-50). What was removed goes to
+/// the log.
+pub(super) fn shown_error(error: &str) -> String {
+    let shown = without_urls(error);
+    if shown != error {
+        tracing::warn!(error, "AI chat: an error named a URL; shown without it");
+    }
+    shown
+}
+
 pub(super) fn normalize_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -436,6 +458,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-50: a failed request's URL (path and query too) does not reach
+    /// the user or the model; the rest of the message does.
+    #[test]
+    fn a_shown_error_names_no_url() {
+        let raw = "SearXNG request failed: error sending request for url (http://127.0.0.1:8888/search?q=x&format=json)";
+        assert_eq!(shown_error(raw), "SearXNG request failed: error sending request for url (<url>)");
+        let mcp = "MCP start failed: https://mcp.example.com/sse/sk-live-SECRET?token=abc timed out";
+        let shown = shown_error(mcp);
+        assert!(!shown.contains("SECRET") && !shown.contains("token=abc") && shown.contains("timed out"), "{shown}");
+        assert_eq!(shown_error("path not found: /a.txt"), "path not found: /a.txt");
+        assert!(!ToolResult::err("web_search", "c", 1, raw.to_string()).content.contains("127.0.0.1"));
+    }
 
     #[test]
     fn build_ytdlp_search_source_defaults_to_youtube() {

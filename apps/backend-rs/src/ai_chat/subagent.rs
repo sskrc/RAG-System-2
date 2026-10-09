@@ -375,7 +375,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         {
             Ok(reply) => reply,
             Err(error) => {
-                outcome.error = Some(error);
+                outcome.error = Some(shown_error(&error));
                 break;
             }
         };

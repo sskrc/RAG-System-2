@@ -13,7 +13,7 @@ pub(super) async fn run_chat_request(
             let _ = tx
                 .send(json_event(
                     "token",
-                    [("content", Value::String(format!("(エラー: {error})")))],
+                    [("content", Value::String(format!("(エラー: {})", shown_error(&error))))],
                 ))
                 .await;
             let _ = tx.send(json!({"type":"done"})).await;
@@ -204,7 +204,7 @@ pub(super) async fn run_chat_request(
                 // What streamed before the failure is not kept: the row
                 // holds the error alone.
                 take_back_draft(&tx, &mut ctx, step, "", None).await;
-                let message = format!("(エラー: {error})");
+                let message = format!("(エラー: {})", shown_error(&error));
                 let _ = tx
                     .send(json_event(
                         "token",
@@ -1642,7 +1642,7 @@ pub async fn execute_operation(
                         serde_json::to_string(&outcome_for_model(outcome)).unwrap_or_else(|_| "{}".to_string())
                     }),
             },
-            Err(error) => OperationRun::Failed { operation: stored.clone(), error: error.clone() },
+            Err(error) => OperationRun::Failed { operation: stored.clone(), error: shown_error(error) },
         };
         record_operation_run(uid, &operation_id, run);
         if result.is_err() {
@@ -1658,7 +1658,7 @@ pub async fn execute_operation(
         Err(error) => (
             StatusCode::BAD_REQUEST,
             json!({
-                "detail": error,
+                "detail": shown_error(&error),
                 "status": "error",
             }),
         ),

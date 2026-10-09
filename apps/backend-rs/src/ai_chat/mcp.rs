@@ -792,15 +792,6 @@ fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin: bo
     status
 }
 
-/// An error message with every URL in it replaced: a connection error names
-/// the server's URL, credentials and query included.
-fn without_urls(text: &str) -> String {
-    static URL: OnceLock<regex::Regex> = OnceLock::new();
-    URL.get_or_init(|| regex::Regex::new(r#"[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>()\[\]]+"#).expect("url pattern"))
-        .replace_all(text, "<url>")
-        .into_owned()
-}
-
 #[derive(Clone, Default)]
 struct McpHostState {
     cache_signature: String,

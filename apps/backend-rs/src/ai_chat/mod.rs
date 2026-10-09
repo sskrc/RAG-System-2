@@ -307,6 +307,7 @@ impl ToolResult {
     }
 
     fn err(tool: &str, call_id: &str, step: usize, error: String) -> Self {
+        let error = shown_error(&error);
         let mut out = Self::ok(tool, call_id, step, error.clone());
         out.event_type = "tool_error".to_string();
         out.error = Some(error);
