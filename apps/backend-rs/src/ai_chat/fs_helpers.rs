@@ -973,12 +973,21 @@ pub(super) async fn resolve_inode_by_path(
             .get_inode(next_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("path not found: {normalized}"))?;
+        // The same words for a name the caller cannot see as for one that
+        // is not there: "permission denied" told which names a folder of
+        // someone else's held (security-review-2026-10-07.md SC-55).
         if !check_visible(state, &next, uid) {
-            return Err(format!("permission denied: {normalized}"));
+            return Err(format!("path not found: {normalized}"));
         }
         current = next;
     }
     Ok(current)
+}
+
+/// A new name that is taken by something the caller cannot see, in a folder
+/// it may write: said only there, as a Web upload says it (SC-34, SC-55).
+pub(super) fn name_taken_error(path: &str) -> String {
+    format!("{path} は使えません。同じ名前のものが既にあります。別の名前を指定してください")
 }
 
 /// Visible children of `dir` as tool JSON, at most `limit` of them. The

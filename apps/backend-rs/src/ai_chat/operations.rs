@@ -94,7 +94,6 @@ pub(super) async fn resolve_move_destination(
                         .to_string(),
                 );
             }
-            Err(error) if error.contains("permission denied") => return Err(error),
             found => {
                 let (parent_path, name) = virtual_parent_and_name(dest_text);
                 let loses_extension = inode.kind != FileKind::Directory
@@ -253,8 +252,13 @@ pub(super) async fn plan_create_directory(
             .get_inode(ino)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("path not found: {child_path}"))?;
+        // Someone else's name: a name taken only where the caller may
+        // create, else as any folder it may not create in (SC-55).
         if !check_visible(state, &child, uid) {
-            return Err(format!("permission denied: {child_path}"));
+            if !check_writable(state, &base, uid) {
+                return Err(format!("{base_path} にフォルダを作成する書き込み権限がありません"));
+            }
+            return Err(name_taken_error(&child_path));
         }
         if child.kind != FileKind::Directory {
             return Err(format!(
@@ -731,10 +735,7 @@ async fn resolve_ytdlp_destination(
                     dest_path = parent;
                     output_filename = Some(safe_ytdlp_output_filename(&inode.name)?);
                 }
-                Err(error) => {
-                    if error.contains("permission denied") {
-                        return Err(error);
-                    }
+                Err(_) => {
                     let (parent, name) = virtual_parent_and_name(&normalized_output);
                     dest_path = parent;
                     output_filename = Some(safe_ytdlp_output_filename(&name)?);
@@ -1107,15 +1108,7 @@ pub(super) async fn execute_edit_operation(
             let normalized = write_file_destination(args)?;
             let content = file_content_arg(args);
             let overwrite = as_bool(args.get("overwrite")).unwrap_or(false);
-            let existing = match resolve_inode_by_path(state, &normalized, uid).await {
-                Ok(inode) => Some(inode),
-                Err(error) => {
-                    if error.contains("permission denied") {
-                        return Err(error);
-                    }
-                    None
-                }
-            };
+            let existing = resolve_inode_by_path(state, &normalized, uid).await.ok();
             if let Some(existing) = existing {
                 if expected_absent {
                     return Err(
@@ -1144,6 +1137,9 @@ pub(super) async fn execute_edit_operation(
                 }
                 if !check_writable(state, &parent, uid) {
                     return Err("write access denied".to_string());
+                }
+                if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+                    return Err(name_taken_error(&normalized));
                 }
                 let tmp = crate::common::scratch::ScratchPath::new(
                     crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND)
@@ -1249,6 +1245,62 @@ mod conversion_output_tests {
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
         assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod hidden_name_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// SC-55: a name 1000 cannot see answers as a missing one. In `/shared`
+    /// (1000 reads, may not write) reading it, writing it and making a
+    /// folder of it say what they say for a name that is not there; in
+    /// `/mine` (1000's) a write or a folder of the name is refused as taken.
+    #[tokio::test]
+    async fn a_hidden_name_answers_as_a_missing_one() {
+        let state = test_state();
+        let mut shared = make_inode(2, ROOT_INODE, "shared", FileKind::Directory, 2000);
+        shared.acl.entries.insert("1000".into(), vec![Permission::Read, Permission::Execute]);
+        let mine = make_inode(3, ROOT_INODE, "mine", FileKind::Directory, 1000);
+        let mut secret = make_inode(4, 2, "secret.txt", FileKind::File, 2000);
+        secret.mode = 0o600;
+        let mut theirs = make_inode(5, 3, "theirs.txt", FileKind::File, 2000);
+        theirs.mode = 0o600;
+        for inode in [shared, mine, secret, theirs] {
+            let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+        }
+        let read = |path: &'static str| {
+            let state = state.clone();
+            async move {
+                let call = ParsedToolCall { id: "r".into(), name: "read_file".into(), arguments: json!({"target": path}) };
+                dispatch_tool(&state, 1000, &call, 1, "/", None, None).await.unwrap_err()
+            }
+        };
+        assert_eq!(read("/shared/secret.txt").await, read("/shared/nothing.txt").await.replace("nothing", "secret"));
+        assert!(read("/shared/secret.txt").await.starts_with("path not found"));
+
+        let write = |path: &'static str| {
+            let state = state.clone();
+            async move {
+                let call = ParsedToolCall { id: "w".into(), name: "write_file".into(), arguments: json!({"target": path, "content": "x"}) };
+                dispatch_tool(&state, 1000, &call, 1, "/", None, None).await
+            }
+        };
+        assert_eq!(write("/shared/secret.txt").await.unwrap_err(), write("/shared/nothing.txt").await.unwrap_err());
+        assert!(write("/mine/theirs.txt").await.unwrap_err().contains("同じ名前のもの"));
+        assert!(write("/mine/new.txt").await.is_ok());
+
+        let folder_error = |path: &'static str| {
+            let state = state.clone();
+            async move { plan_create_directory(&state, 1000, path).await.err().unwrap_or_default() }
+        };
+        assert_eq!(folder_error("/shared/secret.txt").await, folder_error("/shared/new").await);
+        assert!(folder_error("/mine/theirs.txt").await.contains("同じ名前のもの"));
     }
 }
 
@@ -1360,7 +1412,8 @@ mod image_upscale_source_tests {
         let err = resolve_pinned_image_upscale_source(&closed, 1000, &card)
             .await
             .unwrap_err();
-        assert!(err.contains("permission denied"), "{err}");
+        // Told as a missing file, not a forbidden one (SC-55).
+        assert!(err.contains("path not found"), "{err}");
         assert!(resolve_pinned_image_upscale_source(&closed, 2000, &card).await.is_ok());
     }
 }

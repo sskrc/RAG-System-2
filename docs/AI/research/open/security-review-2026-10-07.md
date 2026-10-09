@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 26 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 25 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 16 | — |
+| low | 15 | — |
 
 出どころで分けると、次のとおり。
 
@@ -335,20 +335,6 @@ isLocalImageSrc は相対パスを含む同一オリジンの URL を全部許�
 検証: 主張どおり。isLocalImageSrc は相対パスを含め url.origin === origin なら全部許す。MarkdownImage は許された src をそのまま img / ZoomableImage にする。/api/auth/logout は get(auth::logout_handler) で、Origin や Sec-Fetch-* を見ずに end_session で行を消し、管理者の付与を取り消し、Cookie を消して OIDC のログアウトへ 307。同一オリジンの img は Lax の Cookie を付ける。状態を変える GET は logout と frontchannel-logout だけ (api/mod.rs の get( を grep した)。ToolTraceView の格子 (SC-52) に相対 URL が来ても同じことが起きる。SC-52 とは根が別 (判定の範囲 vs 判定の掛け忘れ) なので dup にしない。前回の扱い: SR-6 は『同じオリジン・data:・blob: は描く』を意図した設計として決めている (run_code の図などのため) が、同一オリジンの /api/ の GET の副作用は検討していない。logout の GET はトップレベルの遷移の CSRF としても元から成り立つが、チャットではクリック無しで、会話を開くたびに起きる。影響はログアウトだけで、読み出しや書き込みには使えない。low のまま。
 
 元の候補: CHAT-5
-
-### SC-55 チャットのパスの解決は見えないファイルに permission denied、無いものに path not found を返し、他人のファイル名の有無を確かめられる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/ai_chat/fs_helpers.rs:931-967`、`apps/backend-rs/src/ai_chat/tools.rs:504-512`、`apps/backend-rs/src/ai_chat/operations.rs:1091-1100`
-- 既知: SR-54 の修正の範囲の外に残っていた
-
-resolve_inode_by_path は lookup で名前が見つかった inode が check_visible を通らないと `permission denied: <path>`、見つからないと `path not found: <path>` を返す。どのツール (read_file・inspect_file・list_files・move_file・write_file など) もこのエラーをそのままモデルと画面に返す。
-
-影響: 一般ユーザーが、読めない他人のフォルダの中に、ある名前のファイル・フォルダがあるかを 1 回ずつ確かめられる (名前の推測による存在の漏れ)。中身や一覧は漏れない。
-
-検証 (候補との違いあり): 文言を分けていることは主張どおり (fs_helpers.rs:955-962、operations.rs:255-257 の mkdir の経路も同じ)。ただし辿り方は 1 段ずつで、見えない段に当たった時点で permission denied を返して止まる。だから、見えないフォルダの中の名前は、あってもなくても同じ permission denied になり、確かめられない。分かるのは『見えているディレクトリ (ゴーストトラバーサルで子孫から見えているものを含む) の直下に、見えない名前があるか』だけ。主張の『読めない他人のフォルダの中に』は、そのフォルダが子孫の共有などで見えている場合に限って成り立つ。比較: FUSE の lookup は見えない子に ENOENT を返して隠している (vfs/attr.rs:66-80) ので、チャットだけが食い違う。SR-54 の範囲は Web API の inode / uuid の経路で、チャットのパスの解決は plan にも prs にも出てこない (意図的な除外の記録は無い)。write_file は error.contains("permission denied") で既存を見分けて Err にしている (tools.rs:513) ので、文言をそろえるときは別に持つ必要がある (finder の fix のとおり)。low のまま。
-
-元の候補: CHAT-7
 
 ### SC-60 stdio の MCP サーバーはバックエンドと同じ root で動くので、環境を外しても (SR-69) /proc の environ や backend.env から秘密を読め、モデルの引数も root の権限で処理される
 

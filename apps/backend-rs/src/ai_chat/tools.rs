@@ -507,15 +507,7 @@ pub(super) async fn dispatch_tool(
         "write_file" => {
             let normalized_target = write_file_destination(&call.arguments)?;
             let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
-            let existing = match resolve_inode_by_path(state, &normalized_target, uid).await {
-                Ok(inode) => Some(inode),
-                Err(error) => {
-                    if error.contains("permission denied") {
-                        return Err(error);
-                    }
-                    None
-                }
-            };
+            let existing = resolve_inode_by_path(state, &normalized_target, uid).await.ok();
             let mut expected_sha256 = String::new();
             let mut existing_text = String::new();
             if let Some(inode) = existing.as_ref() {
@@ -558,6 +550,9 @@ pub(super) async fn dispatch_tool(
                 }
                 if !check_writable(state, &parent, uid) {
                     return Err("write access denied".to_string());
+                }
+                if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+                    return Err(name_taken_error(&normalized_target));
                 }
             }
             let new_text = file_content_arg(&call.arguments).to_string();
