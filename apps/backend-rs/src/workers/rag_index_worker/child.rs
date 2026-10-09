@@ -41,19 +41,7 @@ pub(super) fn contained<C: ChildCommand>(mut command: C) -> C {
     command
 }
 
-/// Make this process undumpable, so that the children it starts, which run as
-/// the same user, cannot read its environment or memory through `/proc`. Call
-/// it first thing at the start of the process.
-pub fn forbid_inspection() -> std::io::Result<()> {
-    // SAFETY: PR_SET_DUMPABLE takes one integer argument and touches no memory
-    // of ours.
-    let result = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
+pub use crate::common::process::forbid_inspection;
 
 #[cfg(test)]
 mod tests {

@@ -36,6 +36,23 @@ impl std::fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
+/// Make this process undumpable, so that the children it starts, which run as
+/// the same user, cannot read its environment or memory through `/proc`. Call
+/// it first thing at the start of the process: the index worker
+/// (security-review-2026-10-06.md SR-38) and the Whisper service, whose
+/// ffmpeg and whisper.cpp run as rag-ai and read its AI token from
+/// `/proc/<pid>/environ` (2026-10-07.md SC-47).
+pub fn forbid_inspection() -> std::io::Result<()> {
+    // SAFETY: PR_SET_DUMPABLE takes one integer argument and touches no memory
+    // of ours.
+    let result = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// A child's process group, killed whole when this is dropped: when the
 /// child is done, has timed out, or the call that waits on it goes away.
 ///

@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 15 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 14 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 4 | 変換器の分離の穴 (SC-16・SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 11 | — |
+| low | 10 | — |
 
 出どころで分けると、次のとおり。
 
@@ -170,20 +170,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-47 whisper サービス (rag-ai) は dump 可のままで、同じ uid で動く子 (ffmpeg・whisper.cpp) から環境の AI トークンを読める
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/bin/whisper_service.rs:1`、`apps/backend-rs/src/workers/whisper_service.rs:268`、`apps/backend-rs/src/workers/rag_index_worker/child.rs:47`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-索引ワーカーは起動直後に forbid_inspection (PR_SET_DUMPABLE=0) を呼ぶが、whisper サービスの main は呼ばない。whisper サービスの ffmpeg は root でないので Converter が利用者を替えず (Identity::Keep)、whisper.cpp も contained で rag-ai のまま動く。
-
-影響: 細工した音声・動画で乗っ取られた ffmpeg や whisper.cpp が、/proc から whisper サービスと Python の AI サービスの環境の AI トークンを読める。AI トークンは worker-config だけに通る鍵で、全権のトークンではない。
-
-検証: 今のコードで成り立つ。crate 全体で PR_SET_DUMPABLE を呼ぶのは bin/rag_index_worker.rs の forbid_inspection だけで、bin/whisper_service.rs の main は logging と runtime だけ。whisper サービスは rag-ai (EnvironmentFile=/etc/rag-system/whisper.env) で動き、ai_internal_api_token_from_env() でプロセスの環境の AI トークンを使う。whisper サービスの ffmpeg は Converter を通るが、root でないので resolve() が Identity::Keep を返し rag-ai のまま、whisper.cpp も contained() (環境を空にするだけ) で rag-ai のまま。dump 可の同じ uid のプロセスの /proc/<pid>/environ は yama に関係なく読める。Python の AI サービス (ai-worker) にも prctl は無い。AI トークンで届く backend の口は ensure_internal_or_ai_request の worker-config だけで、返すのは機能のスイッチ 5 つ (鍵は含まない)。パーサの任意コード実行が前提で、取れるのが限られた鍵なので low のまま。
-
-元の候補: CONVERT-6
 
 ### SC-49 run_code のコンテナは、バックエンドが落ちたときや docker rm が 30 秒で終わらないときに数えられないまま残り、起動時の掃除も無い
 
