@@ -87,7 +87,7 @@
 ## CLIP埋め込みサービス rag-clip (port 8603) を有効化
 #INSTALL_AI_CLIP = "$INSTALL_AI_WORKER"
 
-## 文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service だけを単体ビルドする)
+## 文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 #INSTALL_AI_WHISPER = "$INSTALL_AI_WORKER"
 
 ## Ollama (チャット/キャプションLLM) をインストールするか
@@ -885,10 +885,10 @@
 ## アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
 #FS_ARCHIVE_EXTRACT_MAX_BYTES = "268435456"
 
-## 変換器 (ffmpeg・ImageMagick・exiftool など) をまとめて入れる cgroup のタスク数の上限 (pids.max)。乗っ取られた変換器がバックエンドの cgroup をタスクで埋めて、バックエンドがスレッドを作れなくなるのを防ぐ。rag-backend のユニットが cgroup を委譲しているとき (Delegate=yes) だけ効く
+## 変換器 (ffmpeg・ImageMagick・exiftool など) をまとめて入れる cgroup のタスク数の上限 (pids.max)。乗っ取られた変換器がバックエンドの cgroup をタスクで埋めて、バックエンドがスレッドを作れなくなるのを防ぐ。rag-backend のユニットが cgroup を委譲しているとき (Delegate=yes) だけ効く。索引ワーカーと文字起こしサービスの変換 (rag-convert@) には 1 回ごとの上限として効く
 #FS_CONVERTER_TASKS_MAX = "2048"
 
-## 変換器をまとめて入れる cgroup のメモリの上限 (memory.max)。数に K / M / G / T を付けるか max。FS_CONVERTER_TASKS_MAX と同じく、委譲しているときだけ効く
+## 変換器をまとめて入れる cgroup のメモリの上限 (memory.max)。数に K / M / G / T を付けるか max。FS_CONVERTER_TASKS_MAX と同じく、委譲しているときだけ効き、rag-convert@ には 1 回ごとの上限として効く
 #FS_CONVERTER_MEMORY_MAX = "8G"
 
 ## 1 要求で大きなメモリや CPU を使う処理 (アーカイブの中身の取り出し・SQLite のプレビュー・公開の写真共有の人物の集計) を同時に走らせる数の上限。空かなければ 10 秒待って 503

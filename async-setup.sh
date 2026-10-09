@@ -194,7 +194,7 @@ INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一�
 INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku (port 8601) を有効化
 INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) を有効化
 INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
-INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service だけを単体ビルドする)
+INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
 INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
@@ -460,8 +460,8 @@ FS_UPLOAD_MIN_FREE_BYTES|cb|1073741824|アップロードを置くディスク (
 FS_SHARE_UPLOAD_MAX_BYTES|cb|10737418240|書き込みを許した共有 1 つが受け取れる合計の上限バイト数。超えるアップロードは 507
 FS_SHARE_UPLOAD_MAX_FILES|cb|10000|書き込みを許した共有 1 つが受け取れるファイル数の上限
 FS_ARCHIVE_EXTRACT_MAX_BYTES|cb|268435456|アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
-FS_CONVERTER_TASKS_MAX|cb|2048|変換器 (ffmpeg・ImageMagick・exiftool など) をまとめて入れる cgroup のタスク数の上限 (pids.max)。乗っ取られた変換器がバックエンドの cgroup をタスクで埋めて、バックエンドがスレッドを作れなくなるのを防ぐ。rag-backend のユニットが cgroup を委譲しているとき (Delegate=yes) だけ効く
-FS_CONVERTER_MEMORY_MAX|cb|8G|変換器をまとめて入れる cgroup のメモリの上限 (memory.max)。数に K / M / G / T を付けるか max。FS_CONVERTER_TASKS_MAX と同じく、委譲しているときだけ効く
+FS_CONVERTER_TASKS_MAX|cb|2048|変換器 (ffmpeg・ImageMagick・exiftool など) をまとめて入れる cgroup のタスク数の上限 (pids.max)。乗っ取られた変換器がバックエンドの cgroup をタスクで埋めて、バックエンドがスレッドを作れなくなるのを防ぐ。rag-backend のユニットが cgroup を委譲しているとき (Delegate=yes) だけ効く。索引ワーカーと文字起こしサービスの変換 (rag-convert@) には 1 回ごとの上限として効く
+FS_CONVERTER_MEMORY_MAX|cb|8G|変換器をまとめて入れる cgroup のメモリの上限 (memory.max)。数に K / M / G / T を付けるか max。FS_CONVERTER_TASKS_MAX と同じく、委譲しているときだけ効き、rag-convert@ には 1 回ごとの上限として効く
 FS_HEAVY_READ_SLOTS|cb|4|1 要求で大きなメモリや CPU を使う処理 (アーカイブの中身の取り出し・SQLite のプレビュー・公開の写真共有の人物の集計) を同時に走らせる数の上限。空かなければ 10 秒待って 503
 SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 
@@ -891,7 +891,7 @@ source_config() {
     fi
   fi
   # whisper サービスはバックエンドと同じ cargo ワークスペースのバイナリを使う
-  # (AI ノードでは build_backend が whisper_service だけを単体ビルドする)
+  # (AI ノードでは build_backend が whisper_service と rag_convert_run だけを単体ビルドする)
   if [[ "$INSTALL_AI_WHISPER" == "true" && "$INSTALL_BACKEND" != "true" && "$RAG_NODE_ROLE" != "ai" ]]; then
     log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
     INSTALL_AI_WHISPER=false
@@ -2773,14 +2773,16 @@ EOF
 build_backend() {
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノードにバックエンドは無いが、whisper サービスは同じ cargo
-    # ワークスペースの whisper_service バイナリなので、それだけを単体ビルドする。
+    # ワークスペースの whisper_service バイナリなので、それと変換の仲介だけを単体ビルドする。
     [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
     log "Building whisper_service only (AI node)"
     install_rust
     # shellcheck disable=SC1091
     source "$HOME/.cargo/env"
     cd /opt/rag-system/apps/backend-rs
-    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bin whisper_service
+    # rag_convert_run too: the Whisper service's ffmpeg runs through the
+    # converter broker (SC-18).
+    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bin whisper_service --bin rag_convert_run
     return 0
   fi
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
@@ -4303,11 +4305,12 @@ write_systemd_services() {
   hide="$(ai_unit_hide_lines)"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
-  local llama_embedding_exec
+  local llama_embedding_exec convert_run_exec convert_clients
   rag_ai_after="rag-backend.service docker.service network-online.target"
   rag_ai_wants="network-online.target"
-  rag_index_after="rag-backend.service rag-llama-embedding.service docker.service network-online.target"
-  rag_index_wants="rag-backend.service rag-llama-embedding.service network-online.target"
+  # The index worker's converters run through the converter broker (SC-18).
+  rag_index_after="rag-backend.service rag-llama-embedding.service rag-convert.socket docker.service network-online.target"
+  rag_index_wants="rag-backend.service rag-llama-embedding.service rag-convert.socket network-online.target"
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノードにはバックエンドも Docker も無い
     rag_ai_after="network-online.target"
@@ -4323,6 +4326,7 @@ write_systemd_services() {
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/var/lib/rag-system/dev/backend-target/release/rag_index_worker"
     whisper_service_exec="/var/lib/rag-system/dev/backend-target/release/whisper_service"
+    convert_run_exec="/var/lib/rag-system/dev/backend-target/release/rag_convert_run"
   else
     backend_exec="$BACKEND_TARGET_DIR/release/fs"
     ai_workdir="$AI_WORKER_RUNTIME_DIR"
@@ -4330,6 +4334,7 @@ write_systemd_services() {
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="$BACKEND_TARGET_DIR/release/rag_index_worker"
     whisper_service_exec="$BACKEND_TARGET_DIR/release/whisper_service"
+    convert_run_exec="$BACKEND_TARGET_DIR/release/rag_convert_run"
     mkdir -p "$AI_WORKER_RUNTIME_DIR"
   fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
@@ -4466,8 +4471,8 @@ EOF
   cat >/etc/systemd/system/rag-whisper.service <<EOF
 [Unit]
 Description=RAG System AI service (whisper)
-After=rag-backend.service network-online.target
-Wants=network-online.target
+After=rag-backend.service rag-convert.socket network-online.target
+Wants=rag-convert.socket network-online.target
 
 [Service]
 Type=simple
@@ -4485,6 +4490,73 @@ $(ai_unit_sandbox_lines "$RAG_AI_HOME" "${data}/tmp/whisper ${data}/logs/native"
 
 [Install]
 WantedBy=multi-user.target
+EOF
+
+  # The converter broker (security-review-2026-10-07.md SC-18): the index
+  # worker (rag-index) and the Whisper service (rag-ai) are not root, so their
+  # ffmpeg, ffprobe, pdftotext and soffice get a uid from systemd instead. One
+  # rag-convert@ unit per connection, each a uid of its own, with no network,
+  # a /tmp of its own and the data directory out of sight; systemd removes it
+  # all, with what the converter left running, when the run ends. The socket
+  # is open to everyone: the run itself checks the peer (--clients), and a
+  # run gives nothing a local user does not already have.
+  convert_clients="$RAG_AI_USER"
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || convert_clients="$RAG_INDEX_USER,$RAG_AI_USER"
+  cat >/etc/systemd/system/rag-convert.socket <<EOF
+[Unit]
+Description=RAG System converter broker (index worker, whisper)
+
+[Socket]
+ListenStream=/run/rag-convert.sock
+Accept=yes
+SocketMode=0666
+MaxConnections=32
+
+[Install]
+WantedBy=sockets.target
+EOF
+
+  cat >/etc/systemd/system/rag-convert@.service <<EOF
+[Unit]
+Description=RAG System converter run
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+ExecStart=${convert_run_exec} --clients ${convert_clients}
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+DynamicUser=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
+LimitCORE=0
+# Per run (the backend's converters share these as one cgroup).
+TasksMax=${FS_CONVERTER_TASKS_MAX:-2048}
+MemoryMax=${FS_CONVERTER_MEMORY_MAX:-8G}
+RuntimeMaxSec=4h
+TemporaryFileSystem=${data}:ro
+${hide}
 EOF
 
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
@@ -4515,6 +4587,10 @@ EOF
   fi
 
   systemctl daemon-reload
+  if [[ "${DEV_MODE:-false}" != "true" ]]; then
+    systemctl enable rag-convert.socket
+    systemctl restart rag-convert.socket
+  fi
   if [[ "$INSTALL_BACKEND" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-llama-embedding
     systemctl restart rag-llama-embedding
@@ -4736,7 +4812,8 @@ mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/
   docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
   systemctl daemon-reload
   # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
-  systemctl enable rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null
+  systemctl enable rag-convert.socket rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null
+  systemctl restart rag-convert.socket
   if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
     systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
   fi
@@ -4882,10 +4959,11 @@ systemctl unmask rag-llama-embedding.service >/dev/null 2>&1 || true
 systemctl daemon-reload
 systemctl enable rag-llama-embedding.service >/dev/null 2>&1 || true
 # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
-systemctl enable rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
+systemctl enable rag-convert.socket rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
 if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
   systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
 fi
+systemctl restart rag-convert.socket
 systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-frontend-dev.service ${RAG_AI_UNITS_ENABLED:-}
 CONTAINER
 }

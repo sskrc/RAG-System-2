@@ -869,6 +869,35 @@ pub(crate) mod tests {
         assert!(written.starts_with(b"RIFF") && written.len() > 16000, "{} bytes", written.len());
     }
 
+    /// The setup's socket is the one named here, a unit per connection, and
+    /// each run has a uid of its own and no network; the index worker and the
+    /// Whisper service wait for it.
+    #[test]
+    fn the_setup_makes_the_broker_named_here() {
+        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let socket = setup.split("rag-convert.socket <<EOF").nth(1).expect("the socket unit");
+        let socket = &socket[..socket.find("\nEOF\n").unwrap()];
+        assert!(socket.contains(&format!("\nListenStream={SOCKET}\n")), "{socket}");
+        assert!(socket.contains("\nAccept=yes\n"), "{socket}");
+        let run = setup.split("rag-convert@.service <<EOF").nth(1).expect("the run unit");
+        let run = &run[..run.find("\nEOF\n").unwrap()];
+        for line in [
+            "\nExecStart=${convert_run_exec} --clients ",
+            "\nStandardInput=socket\n",
+            "\nStandardOutput=journal\n",
+            "\nDynamicUser=yes\n",
+            "\nPrivateNetwork=yes\n",
+            "\nProtectSystem=strict\n",
+            "\nTemporaryFileSystem=${data}:ro\n",
+        ] {
+            assert!(run.contains(line), "the run unit lacks {line:?}");
+        }
+        // The binary is this crate's, in the dev and the production place.
+        assert_eq!(setup.matches("release/rag_convert_run\"\n").count(), 2, "convert_run_exec");
+        assert!(setup.contains("rag_index_wants=\"rag-backend.service rag-llama-embedding.service rag-convert.socket "), "the index worker");
+        assert!(setup.contains("Wants=rag-convert.socket network-online.target"), "the Whisper service");
+    }
+
     #[test]
     fn a_broker_that_is_not_there_starts_nothing() {
         let error = shell("true").run_blocking(Path::new("/nonexistent/broker.sock"), None, LIMIT, MAX, None).unwrap_err();
