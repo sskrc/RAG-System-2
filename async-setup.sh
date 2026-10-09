@@ -2856,6 +2856,15 @@ configure_samba() {
     browseable = yes
     read only = no
 EOF
+  # An account is locked for 30 minutes after 10 wrong passwords (the count
+  # forgets after 30 minutes without one). Without it, anyone who reached 445
+  # could try a user's password, which is their Authentik password (api/smb.rs
+  # syncs it), without end; and through the LXD proxy every try comes from
+  # 127.0.0.1, so no address could be stopped instead
+  # (security-review-2026-10-07.md SC-75).
+  pdbedit -P "bad lockout attempt" -C 10 >/dev/null
+  pdbedit -P "lockout duration" -C 30 >/dev/null
+  pdbedit -P "reset count minutes" -C 30 >/dev/null
   systemctl disable --now nmbd >/dev/null 2>&1 || true
   systemctl enable smbd >/dev/null 2>&1 || true
   systemctl restart smbd

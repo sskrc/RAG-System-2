@@ -249,6 +249,19 @@ mod tests {
         assert!(authentik.contains("(\"authentik-bootstrap-token\", os.environ[\"AUTHENTIK_SETUP_TOKEN_IDENTIFIER\"])"));
     }
 
+    /// Samba locks an account after wrong passwords: through the LXD proxy
+    /// every try comes from 127.0.0.1, so the count per account is the one
+    /// limit there is (security-review-2026-10-07.md SC-75).
+    #[test]
+    fn samba_locks_an_account_after_wrong_passwords() {
+        let script = repo_file("../../async-setup.sh");
+        let samba = script.split("cat >/etc/samba/smb.conf <<EOF\n").nth(1).expect("the Samba setup");
+        let samba = &samba[..samba.find("\n}\n").unwrap()];
+        for policy in ["\"bad lockout attempt\" -C 10", "\"lockout duration\" -C 30", "\"reset count minutes\" -C 30"] {
+            assert!(samba.contains(&format!("pdbedit -P {policy} >/dev/null\n")), "{policy}");
+        }
+    }
+
     /// The defaults used to be written out by hand in four places and drifted
     /// (remaining.md 8). `bootstrap/setup.rs` now reads `AppConfig::default()`;
     /// the settings table in async-setup.sh and the web form's

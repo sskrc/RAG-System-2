@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 6 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 5 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 4 | — |
+| low | 3 | — |
 
 出どころで分けると、次のとおり。
 
@@ -155,19 +155,6 @@ install_ai_worker と dev の configure_dev_runtime は root で `pip install --
 検証: 今のコードで成り立つ。本番 (2861) と dev (4621) の両方で root が `pip install --upgrade pip wheel setuptools` を版もハッシュも無しに流し、install_worker_requirements.py の run_pip の 4 か所 (torch・残り・onnxruntime・NVIDIA の引き上げ) はどれも --require-hashes・--only-binary を付けない。requirements*.txt と requirements.lock の sha256 は 0 件で、lock は -c の制約だけ (lock の先頭の注記どおり、無い新規パッケージは自由に解決)。NVIDIA_RUNTIME_BUMPS は範囲指定の --upgrade。pnpm は `npm install -g pnpm@<版>` で整合性の固定が無い。run_code の像は版だけ。インストーラは /root/rag-dev.env を set -a で読んだ環境 (1714-1716) で動くので、sdist のビルドはその環境を継ぐ。prs の段の「気づいた別の問題」(security-review-fixes-2026-10-06.md:349) に同じ観察があり、SR-80 の表の外として残っている。前提は配布元か経路の侵害で、利用者の境界を越える攻撃者の手の届く範囲ではないので low のまま。
 
 元の候補: DEPLOY-2
-
-### SC-75 SMB (445) は送信元を渡さない LXD proxy の先にあり、smbd には全員が 127.0.0.1 に見え、失敗の回数の上限も無い
-
-- 攻撃者: 未認証のインターネット利用者
-- 場所: `async-setup.sh:4553-4557`、`async-setup.sh:626-633`、`async-setup.sh:2705-2735`、`apps/backend-rs/src/api/smb.rs:92-151`
-
-FS_SMB_ENABLED=true のとき、upsert_proxy rag_smb は proxy_protocol=false (connect=tcp:127.0.0.1:445) で 445 を PUBLIC_BIND_ADDRESS に公開する。smb.conf には hosts allow も無く、tdbsam のアカウントのロックアウト (pdbedit -P "bad lockout attempt") も設定しない。SMB の NT ハッシュは利用者の Authentik のパスワードそのものから作られる (WebDAV の Basic 認証と設定画面で smbpasswd に同期)。
-
-影響: SMB を有効にした構成では、445 に届く者が利用者のパスワード (= Authentik のパスワード) を、回数の上限も送信元ごとの制限も無く試せる。当たれば SMB だけでなく Web・OIDC にもログインできる。送信元が全部 127.0.0.1 なので、運用者も止められない。
-
-検証: 今のコードで成り立つ。upsert_proxy の第 6 引数の既定は false で、rag_smb だけそれを渡さない (4555) ので、LXD の proxy はコンテナの中から 127.0.0.1:445 に繋ぎ、smbd から見える送信元は全部 127.0.0.1。smb.conf (2705-2734) に hosts allow も無く、tdbsam のロックアウトを入れる処理はリポジトリに無い (lockout の grep 0 件。Samba の既定の bad lockout attempt は 0 = 無制限、という前提は外の知識)。api/smb.rs は Authentik で確かめた平文のパスワードを smbpasswd -s -a に標準入力で渡して同期するので、SMB の資格は Authentik のパスワードそのもの。補足: PUBLIC_BIND_ADDRESS の既定は 100.89.33.65 (Tailscale の範囲、179) なので、既定ではインターネットではなくその網の参加者に届く。FS_SMB_ENABLED も既定 false。公開のアドレスに出したときだけ未認証のインターネットから試せる。low のまま。
-
-元の候補: DEPLOY-6
 
 ### SC-79 dev の構成では /opt/rag-system がホストのリポジトリ (コンテナの uid 1000 の物) で、root と rag-ai がそこからコードを読み、ビルドし、実行する
 
