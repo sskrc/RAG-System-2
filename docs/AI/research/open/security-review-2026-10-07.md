@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 37 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 35 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
-| low | 25 | — |
+| low | 23 | — |
 
 出どころで分けると、次のとおり。
 
@@ -279,20 +279,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 
 ## low
 
-### SC-39 公開共有の写真の SSE が、共有の外の写真の人物・類似グループの変更と、全体のスキャンの件数を流す
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/photos/events.rs:193-280`、`apps/backend-rs/src/api/shares.rs:3346-3369`
-- 既知: SR-62 の修正の範囲の外に残っていた
-
-フォルダの共有の SSE は作成者の uid と scope_root で photo_event_relevant を通すが、PeopleChanged / SimilarityChanged に asset_id があるときは photo_still_seen_by (作成者が見えるか) だけを見て、scope_root を見ない。アルバムの共有の SSE は SimilarityChanged の asset_id が無いものと、ScanCompleted・AssetsMoved・DerivativesInvalidated を全部通す。
-
-影響: 匿名の閲覧者が、作成者の共有の外の写真で起きた顔・人物・類似グループの変更の時刻と id、ほかの利用者の操作も含む全体のスキャンや移動の件数を知る。名前やパスは出ない。
-
-検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
-
-元の候補: SHARE-6
-
 ### SC-47 whisper サービス (rag-ai) は dump 可のままで、同じ uid で動く子 (ffmpeg・whisper.cpp) から環境の AI トークンを読める
 
 - 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
@@ -487,19 +473,6 @@ create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch 
 検証 (候補との違いあり): コードの事実は主張どおり。stdio の MCP は `/usr/bin/env -u ... -- <command>` を StdioTransport で起動するだけで uid・gid・名前空間を変えず、rag-backend.service に User= は無い (root、UMask=0077 だけ)。バックエンドは PR_SET_DUMPABLE を落としていない (forbid_inspection は索引ワーカーだけ) ので、root の子は /proc/<backend>/environ も backend.env も読める。主張と違う点: (1) root のまま動かすことは意図的な判断として記録がある。prs の SR-44 の『対象外にしたもの』に『ai_chat/mcp.rs: 管理者が設定した stdio の MCP サーバー。環境は SR-69 で空にした』とある。(2) 登録できるのは backend.env (0600 root) か AI_MCP_CONFIG_PATH のファイルを書ける者、つまりホストの root だけで、Web の設定画面からは変えられない。管理者が選んだプログラムを root で動かすこと自体は『アプリの管理者 → root は境界でない』に当たる。(3) SR-69 の掃除は、元の調査が挙げた 2 つの筋のうち『環境を返すツールをモデル経由で呼ばれる』には効いている (サーバーの環境に秘密が無い)。なお MCP の子は rust-mcp-transport の中で Command::new されるので、converter.rs の every_program_the_crate_starts_is_accounted_for の表 (この crate の中の Command::new だけを見る) には載らず、除外の記録は prs の文だけ。効かないのはもう 1 つの『第三者のパッケージの MCP サーバーの侵害』(悪意のあるコードが root で動く) だけ。だから『境界として効いていない』は言い過ぎで、正しくは『SR-69 が自分で挙げた筋の片方を閉じておらず、SR-44 の除外の理由がその片方に頼っている』。モデルの引数を root で処理する面は、MCP サーバー自身のパス検査などの欠陥が前提 (パーサの欠陥と同じ型)。前提が重く、MCP は既定で無い ({}) ので SR-69 と同じ low のまま。
 
 元の候補: CHAT-12
-
-### SC-64 写真の SSE は、他人のフォルダの移動 (AssetsMoved の件数) と起動時の全件の走査の件数を、全購読者とアルバムの共有の匿名の閲覧者に流す
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/photos/events.rs:198`、`apps/backend-rs/src/api/photos/events.rs:83`、`apps/backend-rs/src/api/shares.rs:3366`、`apps/backend-rs/src/workers/photo_event_worker.rs:552`、`apps/backend-rs/src/api/photos/assets.rs:426`
-
-photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true にし、AssetsMoved は scope_root の無い (ログイン済みの) 購読者には常に true にする。redact_photo_event_for_client はパスを消すが count は残す。アルバムの共有の SSE (stream_public_photo_events) は ScanCompleted・AssetsMoved・DerivativesInvalidated を全部 relevant にしている。AssetsMoved の count は count_assets_under_path (呼び手の可視性で絞らない全件) で、ScanCompleted の scanned/indexed は全利用者のメディアの数。
-
-影響: 一般ユーザーは、他人がいつ何件の写真のあるフォルダを移したか・名前を変えたかを実時間で知る。アルバムの共有リンクを持つ匿名の閲覧者も、サーバーの写真の総数と、どの利用者のものでもフォルダの移動の件数を受け取る (軽微なメタデータの漏れ)。
-
-検証: photo_event_relevant は ScanCompleted と DerivativesInvalidated を常に true、AssetsMoved は scope_root が None (ログイン済みの購読者。scope_root は serde(skip) でクライアントは付けられない) なら常に true。redact_photo_event_for_client は AssetsMoved の old/new path を空にするが count は残す。count は count_assets_under_path (inode_paths の接頭辞で全件を数え、可視性の条件なし)。アルバムの共有の SSE (shares.rs:3366-3368) は 3 種とも relevant。補足: フォルダの共有の SSE (scope_root あり) も ScanCompleted と DerivativesInvalidated は通るので、匿名の閲覧者は件数 (scanned・indexed・queued・skipped・count) を受け取る。AssetsMoved はフォルダの共有では共有の下に絞られる。
-
-元の候補: OPS-6
 
 ### SC-65 写真の last_error と derivative_error に AI ノードへの要求の失敗文 (URL を含む) と変換器の stderr が入り、写真を見られる一般ユーザーに返る
 

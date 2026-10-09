@@ -3493,12 +3493,17 @@ pub async fn stream_public_photo_events(
             PhotoEvent::PeopleChanged { asset_id, .. } => {
                 asset_id.is_some_and(|asset_id| asset_ids.contains(&asset_id))
             }
+            // The album's photos only: a change no photo is behind, a scan,
+            // a folder moved or the derivatives dropped are the library's
+            // news, with its numbers (security-review-2026-10-07.md SC-39,
+            // SC-64). The album's own photos announce themselves as they
+            // change.
             PhotoEvent::SimilarityChanged { asset_id, .. } => {
-                asset_id.is_none_or(|asset_id| asset_ids.contains(&asset_id))
+                asset_id.is_some_and(|asset_id| asset_ids.contains(&asset_id))
             }
             PhotoEvent::ScanCompleted { .. }
             | PhotoEvent::AssetsMoved { .. }
-            | PhotoEvent::DerivativesInvalidated { .. } => true,
+            | PhotoEvent::DerivativesInvalidated { .. } => false,
         };
         if !relevant {
             return None;

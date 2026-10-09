@@ -36,7 +36,7 @@ pub(crate) fn photo_event_stream(
         if !photo_event_relevant(&state, uid, &query, &event) {
             return None;
         }
-        let event = people_event_as_seen_by(&state, uid, event);
+        let event = photo_event_as_seen_by(&state, uid, &query, event)?;
         Event::default()
             .json_data(redact_photo_event_for_client(event))
             .ok()
@@ -197,18 +197,22 @@ pub(crate) fn photo_event_relevant(
     event: &PhotoEvent,
 ) -> bool {
     match event {
-        PhotoEvent::ScanCompleted { .. } => true,
+        // News of the whole library: not to a public share's listener, which
+        // sees its own part only (security-review-2026-10-07.md SC-39). Who
+        // signed in hears it without the numbers ([`photo_event_as_seen_by`]).
+        PhotoEvent::ScanCompleted { .. } | PhotoEvent::DerivativesInvalidated { .. } => {
+            query.scope_root.is_none()
+        }
         // Directory moves are rare and rewrite many paths at once; every
         // listener reloads rather than reasoning about old/new prefixes here
         // -- except a scoped (public share) listener, who only hears about
-        // moves inside its own subtree.
+        // moves inside its own subtree. Who sees none of the photos moved
+        // hears nothing ([`photo_event_as_seen_by`]).
         PhotoEvent::AssetsMoved {
             old_path, new_path, ..
         } => query.scope_root.as_deref().is_none_or(|root| {
             path_is_under(old_path, root) || path_is_under(new_path, root)
         }),
-        // Same shape: every asset's derivative status changed at once.
-        PhotoEvent::DerivativesInvalidated { .. } => true,
         PhotoEvent::AssetChanged {
             asset_id,
             virtual_path,
@@ -227,6 +231,24 @@ pub(crate) fn photo_event_relevant(
             photo_basic_event_matches(query, virtual_path, media_type)
                 && deleted_photo_was_seen_by(state, uid, readers)
         }
+        // A share's listener hears of its own photos only: the share's maker
+        // seeing the photo was the whole test (SC-39). A similarity change
+        // no photo is behind says nothing of the share.
+        PhotoEvent::PeopleChanged {
+            asset_id: Some(asset_id),
+            ..
+        }
+        | PhotoEvent::SimilarityChanged {
+            asset_id: Some(asset_id),
+            ..
+        } if query
+            .scope_root
+            .as_deref()
+            .is_some_and(|root| !photo_is_under(state, *asset_id, root)) =>
+        {
+            false
+        }
+        PhotoEvent::SimilarityChanged { asset_id: None, .. } if query.scope_root.is_some() => false,
         // The same news, one event later, for a photo that is gone; one
         // that is still there, only to who sees it.
         PhotoEvent::PeopleChanged {
@@ -306,6 +328,77 @@ fn seen_people_and_clusters(
         .collect();
     let clusters = cluster_ids.iter().copied().filter(|id| clusters.contains(id)).collect();
     (people, clusters)
+}
+
+/// An event [`photo_event_relevant`] let through, as `uid` hears it, or
+/// nothing. The counts of a scan and of dropped derivatives are the whole
+/// library's, and a move's count was every photo below the folder, whoever's
+/// (security-review-2026-10-07.md SC-64): an admin hears them; anyone else
+/// hears a scan or an invalidation without them, and a move only when it
+/// sees some of the photos moved, with that many.
+pub(crate) fn photo_event_as_seen_by(
+    state: &crate::api::ApiState,
+    uid: u32,
+    query: &PhotoEventsQuery,
+    event: PhotoEvent,
+) -> Option<PhotoEvent> {
+    let admin = state.is_admin_uid(uid) && query.scope_root.is_none();
+    match event {
+        PhotoEvent::ScanCompleted { .. } if !admin => Some(PhotoEvent::ScanCompleted {
+            scanned: 0,
+            indexed: 0,
+            queued: 0,
+            skipped: 0,
+        }),
+        PhotoEvent::DerivativesInvalidated { reason, .. } if !admin => {
+            Some(PhotoEvent::DerivativesInvalidated { count: 0, reason })
+        }
+        PhotoEvent::AssetsMoved {
+            old_path,
+            new_path,
+            ..
+        } => {
+            // A share counts within itself; a move out of it still tells
+            // its listener to reload, with nothing to count.
+            let counted = match query.scope_root.as_deref() {
+                Some(root) if path_is_under(&new_path, root) => Some(new_path.as_str()),
+                Some(root) if path_is_under(root, &new_path) => Some(root),
+                Some(_) => None,
+                None => Some(new_path.as_str()),
+            };
+            let count = counted.map_or(0, |path| visible_photos_under(state, uid, path));
+            (count > 0 || query.scope_root.is_some()).then_some(PhotoEvent::AssetsMoved {
+                old_path,
+                new_path,
+                count,
+            })
+        }
+        other => Some(people_event_as_seen_by(state, uid, other)),
+    }
+}
+
+/// How many photos at or below `path` `uid` sees.
+fn visible_photos_under(state: &crate::api::ApiState, uid: u32, path: &str) -> usize {
+    match state.photo_store.count_assets_for_index_catalog(
+        Some(uid),
+        asset_visibility_filter(state, uid),
+        &CatalogScope::Directory(path.to_string()),
+    ) {
+        Ok(counted) => {
+            counted.visible.max(0) as usize
+                + counted
+                    .foreign
+                    .iter()
+                    .filter(|asset| asset_visible(state, asset, uid))
+                    .count()
+        }
+        Err(_) => 0,
+    }
+}
+
+/// Whether photo `asset_id` lies at or below `root`.
+fn photo_is_under(state: &crate::api::ApiState, asset_id: i64, root: &str) -> bool {
+    matches!(state.photo_store.get_asset(asset_id), Ok(Some(asset)) if path_is_under(&asset.virtual_path, root))
 }
 
 /// A people change no photo is behind, as `uid` hears it: with only the ids

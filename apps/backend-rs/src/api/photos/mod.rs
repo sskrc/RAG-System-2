@@ -763,6 +763,65 @@ mod tests {
         }
     }
 
+    /// SC-39, SC-64: a share's listener hears of its own photos only, and of
+    /// no scan, invalidation or similarity change no photo is behind. Who
+    /// signed in hears a scan or an invalidation without the library's
+    /// numbers (an admin with them), and a move only when it sees some of
+    /// the photos moved, counted as it sees them.
+    #[test]
+    fn library_news_reaches_listeners_without_the_librarys_numbers() {
+        use super::events::{photo_event_as_seen_by, photo_event_relevant};
+        use super::PhotoEventsQuery;
+        use crate::common::event::PhotoEvent;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut in_a_share = everywhere.clone();
+        in_a_share.scope_root = Some("/album".to_string());
+        let heard = |uid: u32, query: &PhotoEventsQuery, event: PhotoEvent| {
+            photo_event_relevant(&state, uid, query, &event)
+                .then(|| photo_event_as_seen_by(&state, uid, query, event))
+                .flatten()
+        };
+
+        let scan = PhotoEvent::ScanCompleted { scanned: 9, indexed: 8, queued: 7, skipped: 6 };
+        assert!(heard(1000, &in_a_share, scan.clone()).is_none());
+        assert!(matches!(
+            heard(1000, &everywhere, scan.clone()),
+            Some(PhotoEvent::ScanCompleted { scanned: 0, indexed: 0, queued: 0, skipped: 0 })
+        ));
+        assert!(matches!(heard(0, &everywhere, scan), Some(PhotoEvent::ScanCompleted { scanned: 9, .. })));
+        let dropped = PhotoEvent::DerivativesInvalidated { count: 5, reason: "settings".into() };
+        assert!(heard(1000, &in_a_share, dropped.clone()).is_none());
+        assert!(matches!(heard(1000, &everywhere, dropped), Some(PhotoEvent::DerivativesInvalidated { count: 0, .. })));
+
+        // Both photos are at the top: 1000 and 2000 see one each, 3000 none.
+        let moved = PhotoEvent::AssetsMoved { old_path: "/old".into(), new_path: "/".into(), count: 2 };
+        assert!(matches!(heard(1000, &everywhere, moved.clone()), Some(PhotoEvent::AssetsMoved { count: 1, .. })));
+        assert!(heard(3000, &everywhere, moved).is_none());
+
+        // 1000 sees its photo; the share of /album does not hold it.
+        let people = PhotoEvent::PeopleChanged {
+            asset_id: Some(10),
+            person_ids: vec![fx.taro],
+            cluster_ids: vec![fx.mine],
+            reason: "face_moved".into(),
+        };
+        assert!(heard(1000, &everywhere, people.clone()).is_some());
+        assert!(heard(1000, &in_a_share, people).is_none());
+        let similar = |asset_id: Option<i64>| PhotoEvent::SimilarityChanged {
+            asset_id,
+            group_id: Some(1),
+            status: Some("dismissed".into()),
+            reason: "similarity_status_changed".into(),
+        };
+        assert!(heard(1000, &in_a_share, similar(Some(10))).is_none());
+        assert!(heard(1000, &in_a_share, similar(None)).is_none());
+        let mut at_top = in_a_share.clone();
+        at_top.scope_root = Some("/".to_string());
+        assert!(heard(1000, &at_top, similar(Some(10))).is_some(), "inside the share");
+    }
+
     fn as_uid(uid: u32) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert("X-User-ID", HeaderValue::from_str(&uid.to_string()).unwrap());
