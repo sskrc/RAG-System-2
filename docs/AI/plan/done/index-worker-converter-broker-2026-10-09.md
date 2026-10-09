@@ -1,7 +1,7 @@
 # 索引ワーカーの子を変換の仲介で動かす (SC-18) の方針 (2026-10-09)
 
 調査: [security-review-2026-10-07.md](../../research/open/security-review-2026-10-07.md) の SC-18。
-元の計画: [security-review-fixes-2026-10-07.md](security-review-fixes-2026-10-07.md) の段 9 の SC-18 (規模 L なので、「決めること 3」のとおりここに切り出した。結果は元の計画の SC-18 の行に書く)。
+元の計画: [security-review-fixes-2026-10-07.md](../open/security-review-fixes-2026-10-07.md) の段 9 の SC-18 (規模 L なので、「決めること 3」のとおりここに切り出した。結果は元の計画の SC-18 の行に書く)。
 
 ## 何を直すか
 
@@ -39,4 +39,20 @@
 | 2 | `rag_convert_run`: 相手の確認・要求の読み取り・記述子の配置・起動・切断で殺す・終了の状態。テスト (socketpair で、知らない相手は断る・決まったプログラムだけ・記述子が同じ番号に来る・切ると殺す) | ✅ `common/convert_broker.rs` の `serve` と `bin/rag_convert_run.rs`。テストは socketpair でなく、一時ソケットで接続ごとにスレッドで `serve` を回す (systemd の `Accept=yes` と同じ形)。断るときも要求を読み切ってから答える (先に閉じると、送り途中の呼び手には EPIPE しか見えない)。終わった子は刈り取る前にグループを殺す (刈り取った後だと、その番号が別のグループに渡りうる) |
 | 3 | 呼ぶ側: `Converter` の仲介の形 (`use_broker`)、パイプ、取り消し。索引ワーカーと文字起こしサービスの起動で呼ぶ。テスト (同じプロセスの中の仲介を相手に、ffmpeg・pdftotext・soffice が通る) | ✅ 仲介に渡らない手 (`stdin`/`stdout`/`stderr` に呼び手の Stdio、共有の作業場所、ネットワーク付き) は、その実行を失敗にする。環境は、ここで変換器に渡す変数のうち `LD_` で始まらないものだけを送る。ffmpeg と ffprobe の入力の守り (`-fd 100`) と、ソースを読む 2 つの検査の除外に仲介を足した |
 | 4 | セットアップ: ソケットとテンプレートのユニット、索引ワーカーと文字起こしサービスのユニットからの依存、AI ノードでも書く。設定の表 | ✅ 新しい設定は作らず、1 回ごとの `TasksMax`・`MemoryMax` に `FS_CONVERTER_TASKS_MAX`・`FS_CONVERTER_MEMORY_MAX` を使う (説明に足した)。同時の実行は `MaxConnections=32`。AI ノードでは `--clients` が rag-ai だけで、`rag_convert_run` も単体ビルドする。ソケットは 0666 (誰でもつなげるが、実行が相手を確かめ、実行で得るものはローカルの利用者がすでに持つものより少ない) |
-| 5 | dev で確かめる: ユニットを入れ、rag-index 相当の利用者から PDF・doc・動画のフレーム・WAV を通し、子が実行ごとの uid・空のネットワークで動き、データディレクトリが見えないことを見る | ⬜ |
+| 5 | dev で確かめる: ユニットを入れ、rag-index 相当の利用者から PDF・doc・動画のフレーム・WAV を通し、子が実行ごとの uid・空のネットワークで動き、データディレクトリが見えないことを見る | ✅ 下の「結果」。同時の実行が 1 つの uid を分け合うと分かり、`User=rag-convert-run` と `PrivatePIDs=yes` を足した |
+
+## 結果 (2026-10-09)
+
+全部の段を入れた。記録は [security-review-fixes-2026-10-07.md](../../prs/security-review-fixes-2026-10-07.md) の段 9 の SC-18。
+
+dev (rag-system-dev) に、セットアップが書くのと同じ 2 つのユニットを入れ、rag-index から Python の小さなクライアント (同じフレームと SCM_RIGHTS) で確かめた。
+
+- pdftotext (stdin)・soffice (写しと `--cat`)・ffprobe・ffmpeg (フレームを stdout へ、WAV を記述子 101 へ) が通り、`sh` は断られた。nobody と root からの接続は「may not use」で断られた。
+- 動いている ffmpeg は動的な uid で、NoNewPrivs=1、自分だけのネットワーク (lo だけ)、自分だけの /tmp。`/srv/rag-data` と `/mnt` は空で、`/var/lib/rag-index` は無く、`/` は読み取り専用。
+- 呼び手が切ると、ffmpeg もユニットも残らなかった。
+
+確かめる中で 1 つ設計を直した。`DynamicUser=yes` だけだと、動的な利用者の名前はユニットの前置き (`rag-convert`) になり、同時に動く実行は 1 つの uid を分け合う (dev で 2 本同時に流して同じ uid を見た)。しかも本番にはバックエンドの変換器の静的な利用者 `rag-convert` があり、systemd は同じ名前の静的な利用者を動的なものより先に使う。実行ごとの名前は、利用者名の 31 文字に収まらない (インスタンス名が接続の番号・pid・uid を持つ)。そこで、
+
+- `User=rag-convert-run` で名前を分けた (バックエンドの変換器の利用者と重ならない)。
+- `PrivatePIDs=yes` で実行ごとに PID 名前空間を分けた。同時の実行は互いのプロセスを見られず、シグナルも ptrace も届かない (dev で、それぞれから見える pid が自分の 3 つだけなのを確かめた)。書けて残る場所は無い (ProtectSystem=strict・PrivateTmp・PrivateDevices・PrivateIPC) ので、uid を分け合っても、前の実行のものは後の実行に残らない。
+

@@ -9,9 +9,10 @@
 //! for the documents indexed after it. Giving the worker CAP_SETUID would let
 //! it become root as well. So the uid comes from systemd:
 //! `rag-convert.socket` (`Accept=yes`) starts one `rag-convert@.service` per
-//! connection, each as a uid of its own (`DynamicUser=yes`), with no network,
-//! a /tmp of its own and the data directory out of sight, and takes all of
-//! it away (with whatever the converter left running) when the run ends.
+//! connection, as a dynamic user (`DynamicUser=yes`) in a PID namespace of
+//! its own, with no network, a /tmp of its own, the data directory out of
+//! sight and nothing it can write that outlives it, and takes all of it away
+//! (with whatever the converter left running) when the run ends.
 //! That unit runs `rag_convert_run`, which is [`serve`].
 //!
 //! One connection is one run:
@@ -870,8 +871,9 @@ pub(crate) mod tests {
     }
 
     /// The setup's socket is the one named here, a unit per connection, and
-    /// each run has a uid of its own and no network; the index worker and the
-    /// Whisper service wait for it.
+    /// each run has a dynamic uid (not the backend's converter user, which
+    /// systemd would take over it), a PID namespace of its own and no
+    /// network; the index worker and the Whisper service wait for it.
     #[test]
     fn the_setup_makes_the_broker_named_here() {
         let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
@@ -886,6 +888,8 @@ pub(crate) mod tests {
             "\nStandardInput=socket\n",
             "\nStandardOutput=journal\n",
             "\nDynamicUser=yes\n",
+            "\nUser=rag-convert-run\n",
+            "\nPrivatePIDs=yes\n",
             "\nPrivateNetwork=yes\n",
             "\nProtectSystem=strict\n",
             "\nTemporaryFileSystem=${data}:ro\n",
@@ -894,6 +898,7 @@ pub(crate) mod tests {
         }
         // The binary is this crate's, in the dev and the production place.
         assert_eq!(setup.matches("release/rag_convert_run\"\n").count(), 2, "convert_run_exec");
+        assert!(!setup.contains("\nRAG_CONVERT_USER=rag-convert-run\n"), "the run's user is not the converter user");
         assert!(setup.contains("rag_index_wants=\"rag-backend.service rag-llama-embedding.service rag-convert.socket "), "the index worker");
         assert!(setup.contains("Wants=rag-convert.socket network-online.target"), "the Whisper service");
     }

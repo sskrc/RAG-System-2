@@ -4495,11 +4495,16 @@ EOF
   # The converter broker (security-review-2026-10-07.md SC-18): the index
   # worker (rag-index) and the Whisper service (rag-ai) are not root, so their
   # ffmpeg, ffprobe, pdftotext and soffice get a uid from systemd instead. One
-  # rag-convert@ unit per connection, each a uid of its own, with no network,
-  # a /tmp of its own and the data directory out of sight; systemd removes it
-  # all, with what the converter left running, when the run ends. The socket
-  # is open to everyone: the run itself checks the peer (--clients), and a
-  # run gives nothing a local user does not already have.
+  # rag-convert@ unit per connection, with no network, a /tmp of its own, the
+  # data directory out of sight and nothing else it can write; systemd removes
+  # it all, with what the converter left running, when the run ends. Runs at
+  # the same time share the dynamic user (systemd shares one per name; a name
+  # per run would pass the 31 characters a user name may have), so each has a
+  # PID namespace of its own and cannot see, signal or trace another. The
+  # name is not rag-convert: systemd takes a static user of the name over a
+  # dynamic one, and that one is the backend's converters'. The socket is open
+  # to everyone: the run itself checks the peer (--clients), and a run gives
+  # nothing a local user does not already have.
   convert_clients="$RAG_AI_USER"
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || convert_clients="$RAG_INDEX_USER,$RAG_AI_USER"
   cat >/etc/systemd/system/rag-convert.socket <<EOF
@@ -4528,6 +4533,8 @@ StandardInput=socket
 StandardOutput=journal
 StandardError=journal
 DynamicUser=yes
+User=rag-convert-run
+PrivatePIDs=yes
 PrivateNetwork=yes
 PrivateTmp=yes
 PrivateDevices=yes

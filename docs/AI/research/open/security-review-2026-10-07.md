@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 11 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 10 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 3 | 索引ワーカーの子の分離 (SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
 | low | 8 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-18 索引ワーカーの子 (pdftotext・soffice・ffmpeg・whisper.cpp) は今も rag-index のまま、書ける HOME (LibreOffice のプロファイル) と作業場所を共有するので、1 つの文書で乗っ取られると以後の他人の文書の抽出に残り続けられる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/child.rs:39`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:88`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:321`、`apps/backend-rs/src/common/process.rs:61`、`async-setup.sh:4319`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-contained() は環境を空にするだけで利用者を替えず、HOME と XDG_ を残す (child_keeps_variable)。soffice には -env:UserInstallation を渡さないので、プロファイルは rag-index の HOME (/var/lib/rag-index、ReadWritePaths) に置かれ、実行をまたいで残る。文書の写しは data/tmp/index の rag-index の持ち物で、子の stdout のパイプも rag-index が作ったもの。親の索引ワーカーは dump 不可 (SR-38) だが、子どうし・後の子は守られない。
-
-影響: 細工した文書で抽出の子が乗っ取られると、HOME のプロファイルや残した子孫を通じて、再起動の後も含め、後から索引される他の利用者の文書を読み、その抽出結果を書き換えて (検索の索引を汚す) 他人の検索結果に混ぜられる。全権のトークンには届かない。
-
-検証: 今のコードで成り立つ。contained() は clear_environment を呼ぶだけで利用者を替えず、process.rs の表は HOME・USER・LOGNAME・TMPDIR と XDG_ の接頭辞を残す。索引ワーカーの ffmpeg は Converter を通るが、rag-index は root でないので resolve() が Identity::Keep を返し rag-index のまま。rag-index は --home-dir /var/lib/rag-index の system user で、ユニットは User=rag-index・ReadWritePaths=/var/lib/rag-index と data/tmp/index・BindPaths で、HOME は再起動をまたいで残る (PrivateTmp で消えるのは /tmp だけ)。soffice の引数は --headless --convert-to txt:Text --outdir <作業場所> <入力> だけで -env:UserInstallation が無いので、プロファイルは HOME の下に置かれ全実行で共有される。文書の写しと抽出の出力は temp_workspace (data/tmp/index/<prefix>-<uuid>) に rag-index の持ち物として置かれ、ワーカーは出力を名前で読む (extract_with_soffice の expected_names と read_dir)。親の索引ワーカーは forbid_inspection で dump 不可 (SR-38) だが、子どうし・後の子は同じ uid で dump 可なので、残った子孫やプロファイルの書き換えから後の文書の写しを読み、出力を差し替えられる。子孫は process_group も killpg も無いので期限でも残る (SC-15)。前提はパーサの任意コード実行なので medium のまま。
-
-元の候補: CONVERT-10
 
 ### SC-24 Ollama (と SearXNG) が認証なしで 127.0.0.1 に待ち、細工したファイルを解析するプロセス (rag-convert・rag-ai) からも管理の API まで届く
 
