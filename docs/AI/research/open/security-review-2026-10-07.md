@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 54 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 52 件。
 
 ## 件数
 
@@ -21,8 +21,8 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 16 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 38 | — |
+| medium | 15 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| low | 37 | — |
 
 出どころで分けると、次のとおり。
 
@@ -138,19 +138,6 @@ search_media_metadata は MediaMetadataQuery に利用者の offset をそのま
 検証: 主張どおり。ハンドラは limit を要求の 4 倍 (最大 320) にし、利用者の offset をそのまま MediaMetadataQuery に入れる。store の search は可視性の条件の無い SQL (dir_entries の全員の名前・named の再帰・place_label/full_address/postal_code/camera/lens の LIKE、captured_at 降順) を offset+limit 行まで集め、skip(offset) してから返す。check_visible はその後のハンドラの filter で、take(requested_limit) するだけ。したがって自分の見える 1 行が現れる offset から、それより前に並ぶ他人の行 (見えないものを含む) の数が分かる。dir_prefixes も resolve_directory で他人のフォルダのパスを解決する。ルートは build_router の media-metadata/search (POST) で層は無い。SR-21 (medium) が photos/assets と photos/search で直した形が、この経路に残っている。medium のまま。
 
 元の候補: FILES-7
-
-### SC-11 fs バックエンドは FIFO を通常ファイルとして見せ、root が O_NONBLOCK なしで開くので、Web の非同期ハンドラと FUSE のスレッドが止まる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー (fs バックエンドのホストのディレクトリに書ける人)
-- 場所: `apps/backend-rs/src/storage/local_fs_backend.rs:262-270`、`apps/backend-rs/src/storage/local_fs_backend.rs:714-718`、`apps/backend-rs/src/storage/local_fs_backend.rs:734-747`、`apps/backend-rs/src/storage/local_fs_backend.rs:871-882`、`apps/backend-rs/src/storage/local_fs_backend.rs:146-170`、`apps/backend-rs/src/api/files.rs:1590`、`apps/backend-rs/src/api/webdav.rs:2045`、`apps/backend-rs/src/vfs/fuse.rs:9-18`
-
-file_attr_to_kind はシンボリックリンクとディレクトリ以外をすべて FileKind::File にするので、ホストのディレクトリの FIFO (やデバイス) も通常ファイルとして一覧・stat される。open_local は open_beneath(path, O_RDONLY) で開いてから is_file を確かめ、StorageBackend::open は利用者の O_ACCMODE をそのまま、truncate は O_WRONLY で開く。どれも O_NONBLOCK を付けず、開く前に種類を確かめない (O_PATH で開いて fstat → 通常ファイルだけを /proc/self/fd 経由で開き直す、をしていない)。
-
-影響: そのバックエンドを読める利用者 (や管理者) が FIFO の名前のファイルを開く・プレビューする・WebDAV で GET するたびに、バックエンドの非同期ワーカーか FUSE の読み取りスレッドが無期限に止まる。数回で Web API 全体か /mnt/rag 全体 (全利用者) が応答しなくなる。AI チャットの read_file も同じ口を通る。
-
-検証: 主張どおり。file_attr_to_kind は symlink とディレクトリ以外を全部 File にする。get_inode は O_PATH で開いて fstat するだけなので FIFO も File として一覧・stat される (get_local_path は O_PATH で is_file/is_dir を見るので FIFO は None だが、読み手はそれを使わない)。fs のファイルはプールに無いので local_read は get_read_path が None になり open_local に落ち、open_local は open_beneath(path, O_RDONLY) を O_NONBLOCK なしで開いてから is_file を見る。StorageBackend::open は O_ACCMODE|O_APPEND|O_TRUNC|O_CREAT だけを通すので、呼び手が O_NONBLOCK を付けても落とされる。truncate は O_WRONLY。get_file_content_impl (files.rs:1590) と WebDAV の source_file は async fn の中で local_read を直接呼ぶ (spawn_blocking なし)。FUSE の open は読み取り専用なら reads のレーン (4 本) に載る。FIFO を置けるのは fs バックエンドのホストのディレクトリに書けるローカルの利用者 (FUSE の mknod は fs バックエンドで作れない)。前提が珍しい構成なので medium のまま。
-
-元の候補: STORAGE-1
 
 ### SC-12 変換器はすべて同じ uid (rag-convert) で動き、実行後の子孫も残るため、乗っ取られた変換器が同時・後続の他人の変換の作業場所を読み書きできる
 
@@ -455,19 +442,6 @@ ttl_for は kernel_may_cache(auth_disabled, cache_private) が真なら inode �
 検証 (候補との違いあり): コードの事実は主張どおり。ttl_for は kernel_may_cache(auth_disabled, cache_private) が真なら inode に関係なく ttl() を返し、無認証の構成では全 inode の dentry と属性を 1 秒キャッシュさせる。lookup・getattr はキャッシュから答えると is_visible を通らない。prs の段 8 の「気づいた別の問題」の 1 つ目と同じで、今も変わっていない。ただし影響は主張より小さい: 同じ無認証の構成では、auth_middleware (api/mod.rs:1571-1590) が資格情報なしの HTTP 要求をすべて FS_NO_AUTH_UID・X-User-Is-Admin: true として通す。GET は refuse_cross_site_change にも掛からない。運用者以外のローカルのアカウントも、127.0.0.1 を含む API の口に届けば、全ファイルを管理者として読める。この構成では FUSE で運用者だけに見えるものは守られた境界ではないので、1 秒の stat の漏れが足すものは無い。FUSE と Web の判定をそろえる意味での堅牢化として low のまま。
 
 元の候補: STORAGE-5
-
-### SC-46 fs バックエンドはハードリンクを区別せず root で読み書きし、リンク数 2 以上の置き換えはその場で書くので set-user-ID も残る (カーネルの protected_hardlinks に依存)
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー (fs バックエンドのホストのディレクトリに書ける人)
-- 場所: `apps/backend-rs/src/storage/local_fs_backend.rs:146-170`、`apps/backend-rs/src/storage/local_fs_backend.rs:734-747`、`apps/backend-rs/src/storage/durable.rs:128-146`
-
-open_beneath は途中と最後の symlink を拒むが、開いたファイルの st_nlink や所有者は見ない。SR-18 の守りは名前の解決だけで、ルートの外の inode を指すハードリンクは中のファイルと同じに root で読み書きされる。replace_user_file_with は nlink > 1 のとき O_TRUNC でその場に書き、StorageBackend::open 経由の FUSE の書き込みも root のまま書く。root は CAP_FSETID を持つので、書き込みで set-user-ID / set-group-ID が外れない (chmod の SETTABLE_MODE_BITS は新しく付けるのを止めるだけ)。
-
-影響: 既定の sysctl では、ローカルの利用者が既に読み書きできるファイルにしか届かないので境界は越えない。protected_hardlinks を 0 にした構成や、管理者がマウントしたディレクトリに元から他所へのハードリンクがある構成では、バックエンドを使える利用者が root の権限でルートの外のファイルを読み書きでき、set-user-ID のファイルの中身を変えても印が残る。
-
-検証: 主張どおり。open_beneath は各段を O_NOFOLLOW で開くだけで、開いた後に st_nlink も所有者も見ない (open_local は is_file だけ)。replace_user_file_with は nlink > 1 なら O_TRUNC|O_NOFOLLOW でその場に書いて sync するだけで fchown を通らないので、root の書き込みでは set-user-ID/set-group-ID が残る (置き換えの分岐は set_permissions の後の fchown でカーネルが落とす)。FUSE の書き込みも StorageBackend::open の root の記述子で書く。ハードリンクをルートの外へ張れるかは fs.protected_hardlinks (既定 1: 所有するか読み書きできるファイルだけ) で決まり、アプリ側に止める処理は無い。既定ではローカルの利用者が既に読み書きできるファイルにしか届かず境界を越えないので low のまま。
-
-元の候補: STORAGE-6
 
 ### SC-47 whisper サービス (rag-ai) は dump 可のままで、同じ uid で動く子 (ffmpeg・whisper.cpp) から環境の AI トークンを読める
 

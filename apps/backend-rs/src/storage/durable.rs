@@ -113,9 +113,11 @@ fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()
 
 /// [`replace_all`] for one file that is a user's own (the local-directory
 /// backend): the replacement keeps the file's mode and, when the process may
-/// set it, its owner. A file with other hard links is written in place and
-/// synced instead, since a rename would leave the other names on the old
-/// bytes.
+/// set it, its owner. A file with other hard links is refused: a rename would
+/// leave the other names on the old bytes, and writing it in place wrote, as
+/// root, whatever file outside the root another link named
+/// (security-review-2026-10-07.md SC-46). So is a set-user-ID or
+/// set-group-ID file, whose bit the replacement would carry over.
 pub fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
     replace_user_file_with(path, &|file| file.write_all(content))
 }
@@ -126,7 +128,7 @@ pub fn replace_user_file_from_file(path: &Path, source: &Path) -> io::Result<()>
 }
 
 fn replace_user_file_with(path: &Path, fill: &dyn Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::MetadataExt;
     // The name itself: a symlink is not replaced, and its target is not
     // written through it (the backend is root, security-review-2026-10-06.md
     // SR-18). `metadata` followed it, and the in-place branch truncated
@@ -136,13 +138,10 @@ fn replace_user_file_with(path: &Path, fill: &dyn Fn(&mut File) -> io::Result<()
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "a symbolic link is not replaced"));
     }
     if original.nlink() > 1 {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)?;
-        fill(&mut file)?;
-        return file.sync_all();
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "a file with other hard links is not written"));
+    }
+    if original.mode() & (libc::S_ISUID | libc::S_ISGID) != 0 {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "a set-user-ID or set-group-ID file is not written"));
     }
     let temp = staging_path(path);
     let staged = (|| -> io::Result<()> {
@@ -277,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn a_users_file_keeps_its_mode_and_its_hard_links() {
+    fn a_users_file_keeps_its_mode_and_is_not_written_through_another_link() {
         use std::os::unix::fs::PermissionsExt;
         let a = temp_dir();
         let path = a.join("note.txt");
@@ -288,9 +287,15 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
         assert_eq!(entries(&a), vec!["note.txt".to_string()]);
 
+        // SC-46: not a file with another hard link (it may name a file
+        // elsewhere), nor a set-user-ID one; both are left as they were.
         fs::hard_link(&path, a.join("other-name.txt")).unwrap();
-        replace_user_file(&path, b"newer").unwrap();
-        assert_eq!(fs::read(a.join("other-name.txt")).unwrap(), b"newer");
+        assert_eq!(replace_user_file(&path, b"newer").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(a.join("other-name.txt")).unwrap(), b"new");
+        fs::remove_file(a.join("other-name.txt")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o4755)).unwrap();
+        assert_eq!(replace_user_file(&path, b"newer").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
         let _ = fs::remove_dir_all(&a);
     }
 

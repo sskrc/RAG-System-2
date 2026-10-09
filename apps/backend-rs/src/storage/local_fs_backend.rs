@@ -173,6 +173,58 @@ impl LocalFSBackend {
         Self::openat(&dir, last, flags | libc::O_NOFOLLOW, 0o644)
     }
 
+    /// `path` opened with `flags` if it is a regular file: opened first as
+    /// itself (O_PATH, beneath the root, never through a symlink), looked at,
+    /// and opened again through that descriptor, so what was looked at is
+    /// what is opened. A FIFO used to be opened straight away, without
+    /// O_NONBLOCK, and a read waited for a writer forever - a web worker or a
+    /// FUSE thread per try (security-review-2026-10-07.md SC-11); a device
+    /// was read as bytes.
+    ///
+    /// For writing, a file with other hard links or with the set-user-ID or
+    /// set-group-ID bit is refused (SC-46): another link may name a file
+    /// outside the root, written here as root, and root's write leaves those
+    /// bits on.
+    fn open_regular_beneath(&self, path: &Path, flags: libc::c_int) -> io::Result<fs::File> {
+        let handle = self.open_beneath(path, libc::O_PATH)?;
+        let meta = handle.metadata()?;
+        let kind = meta.file_type();
+        if kind.is_symlink() {
+            return Err(io::Error::from_raw_os_error(libc::ELOOP));
+        }
+        if kind.is_dir() {
+            return Err(io::Error::from_raw_os_error(libc::EISDIR));
+        }
+        if !kind.is_file() {
+            return Err(io::Error::from_raw_os_error(libc::ENXIO));
+        }
+        let writes = flags & libc::O_ACCMODE != libc::O_RDONLY || flags & libc::O_TRUNC != 0;
+        if writes {
+            Self::may_write(&meta)?;
+        }
+        let through = std::ffi::CString::new(Self::fd_path(&handle).into_os_string().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path with a NUL byte"))?;
+        // SAFETY: a NUL-terminated path; the descriptor behind it is open.
+        let fd = unsafe { libc::open(through.as_ptr(), (flags & !libc::O_CREAT) | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a descriptor just opened, owned by nobody else.
+        Ok(unsafe { fs::File::from_raw_fd(fd) })
+    }
+
+    /// Whether the backend may write the file `meta` describes (SC-46).
+    fn may_write(meta: &fs::Metadata) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "a file with other hard links is not written"));
+        }
+        if meta.mode() & (libc::S_ISUID | libc::S_ISGID) != 0 {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "a set-user-ID or set-group-ID file is not written"));
+        }
+        Ok(())
+    }
+
     /// The directory holding `path`, opened beneath the root (O_PATH), and
     /// `path`'s last name: for the calls that act on a name in a directory
     /// (rename, unlink, create), which then never follow a symlink above it.
@@ -259,13 +311,18 @@ impl LocalFSBackend {
         xattrs
     }
 
-    fn file_attr_to_kind(metadata: &fs::Metadata) -> FileKind {
-        if metadata.is_symlink() {
-            FileKind::Symlink
-        } else if metadata.is_dir() {
-            FileKind::Directory
+    /// None for a FIFO, a socket or a device: none of them is shown as a
+    /// file (SC-11).
+    fn file_attr_to_kind(metadata: &fs::Metadata) -> Option<FileKind> {
+        let kind = metadata.file_type();
+        if kind.is_symlink() {
+            Some(FileKind::Symlink)
+        } else if kind.is_dir() {
+            Some(FileKind::Directory)
+        } else if kind.is_file() {
+            Some(FileKind::File)
         } else {
-            FileKind::File
+            None
         }
     }
 }
@@ -290,7 +347,9 @@ impl MetadataStore for LocalFSBackend {
             Err(_) => return Ok(None),
         };
 
-        let kind = Self::file_attr_to_kind(&attr);
+        let Some(kind) = Self::file_attr_to_kind(&attr) else {
+            return Ok(None);
+        };
         let (symlink_target, xattrs) = if kind == FileKind::Symlink {
             (Self::symlink_target(&handle), HashMap::new())
         } else {
@@ -352,7 +411,12 @@ impl MetadataStore for LocalFSBackend {
         };
         let child_path = self.safe_child_path(&parent_path, name)?;
         // The name itself, link or not; `exists()` asked about its target.
-        if self.open_beneath(&child_path, libc::O_PATH).is_err() {
+        // Not a FIFO, a socket or a device (SC-11).
+        let shown = self
+            .open_beneath(&child_path, libc::O_PATH)
+            .and_then(|handle| handle.metadata())
+            .is_ok_and(|meta| Self::file_attr_to_kind(&meta).is_some());
+        if !shown {
             return Ok(None);
         }
         Ok(Some(self.register_path(child_path)))
@@ -374,6 +438,11 @@ impl MetadataStore for LocalFSBackend {
         let mut out = Vec::new();
         for entry in fs::read_dir(Self::fd_path(&dir))? {
             let entry = entry?;
+            // A FIFO, a socket or a device is not listed (SC-11).
+            let kind = entry.file_type()?;
+            if !(kind.is_file() || kind.is_dir() || kind.is_symlink()) {
+                continue;
+            }
             let name = entry.file_name().to_string_lossy().to_string();
             let ino = self.register_path(parent_path.join(entry.file_name()));
             out.push(crate::common::metadata::DirEntry { name, ino });
@@ -713,8 +782,7 @@ impl MetadataStore for LocalFSBackend {
     /// left to swap (security-review-2026-10-06.md SR-91).
     fn open_local(&self, ino: u64) -> Option<std::fs::File> {
         let path = self.get_path(ino)?;
-        let file = self.open_beneath(&path, libc::O_RDONLY).ok()?;
-        file.metadata().ok()?.is_file().then_some(file)
+        self.open_regular_beneath(&path, libc::O_RDONLY).ok()
     }
 
     fn get_storage_mode(&self) -> crate::common::inode::StorageMode {
@@ -740,10 +808,17 @@ impl StorageBackend for LocalFSBackend {
             .clone();
         // Not through a symlink, at the end or above it (SR-18): root opened
         // (and with O_TRUNC emptied) whatever one pointed at.
+        // Only a regular file, looked at before it is opened (SC-11), and
+        // not one written as root through another hard link (SC-46). A name
+        // not there yet is created (O_CREAT) as before.
         let passed = flags & (libc::O_ACCMODE | libc::O_APPEND | libc::O_TRUNC | libc::O_CREAT);
-        let file = self
-            .open_beneath(&path, passed)
-            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        let opened = match self.open_regular_beneath(&path, passed) {
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) && passed & libc::O_CREAT != 0 => {
+                self.open_beneath(&path, passed)
+            }
+            other => other,
+        };
+        let file = opened.map_err(|e| e.raw_os_error().unwrap_or(libc::EACCES))?;
         Ok(Box::new(crate::storage::backend::StdFile(file)))
     }
 
@@ -875,8 +950,9 @@ impl StorageBackend for LocalFSBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let path = self.ino_to_path.lock().get(&ino).cloned();
         if let Some(path) = path {
-            // Not through a symlink (SR-18).
-            let file = self.open_beneath(&path, libc::O_WRONLY)?;
+            // Not through a symlink (SR-18), and only a regular file root
+            // may write (SC-11, SC-46).
+            let file = self.open_regular_beneath(&path, libc::O_WRONLY)?;
             file.set_len(size)?;
         }
         Ok(())
@@ -890,6 +966,70 @@ impl StorageBackend for LocalFSBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-11: a FIFO (or a socket, a device) is no file: not listed, not
+    /// looked up, and not opened - an open used to wait for a writer forever.
+    #[test]
+    fn a_fifo_is_neither_listed_nor_opened() {
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("plain.txt"), b"x").unwrap();
+        let fifo = std::ffi::CString::new(root.join("pipe").as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+
+        let names: Vec<String> = backend.readdir(ROOT_INODE).unwrap().into_iter().map(|entry| entry.name).collect();
+        assert_eq!(names, vec!["plain.txt".to_string()]);
+        assert_eq!(backend.lookup(ROOT_INODE, "pipe").unwrap(), None);
+
+        // Even reached by its path, it is not an inode and does not open.
+        let ino = backend.register_path(root.join("pipe"));
+        assert!(backend.get_inode(ino).unwrap().is_none());
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let opener = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        std::thread::spawn(move || {
+            let ino = opener.register_path(opener.root_path.join("pipe"));
+            let local = opener.open_local(ino).is_none();
+            let read = opener.open(ino, libc::O_RDONLY).err();
+            let _ = done_tx.send((local, read));
+        });
+        let (local_none, read) = done_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("opening the FIFO returned instead of waiting for a writer");
+        assert!(local_none);
+        assert_eq!(read, Some(libc::ENXIO));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SC-46: root writes neither a file with another hard link (it may name
+    /// a file outside the root) nor a set-user-ID one; both still read.
+    #[test]
+    fn a_hard_linked_or_set_user_id_file_is_not_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        let outside = std::env::temp_dir().join(format!("rag-localfs-outside-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("target"), b"keep").unwrap();
+        std::fs::hard_link(outside.join("target"), root.join("linked")).unwrap();
+        std::fs::write(root.join("suid"), b"keep").unwrap();
+        std::fs::set_permissions(root.join("suid"), std::fs::Permissions::from_mode(0o4755)).unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+
+        for name in ["linked", "suid"] {
+            let ino = backend.lookup(ROOT_INODE, name).unwrap().unwrap();
+            assert!(backend.open(ino, libc::O_WRONLY).is_err(), "{name}");
+            assert!(backend.open(ino, libc::O_RDWR | libc::O_TRUNC).is_err(), "{name}");
+            assert!(<LocalFSBackend as StorageBackend>::truncate(&backend, ino, 0).is_err(), "{name}");
+            assert!(MetadataStore::replace_file_contents(&backend, ino, b"changed").is_err(), "{name}");
+            assert!(backend.open(ino, libc::O_RDONLY).is_ok(), "{name} still reads");
+        }
+        assert_eq!(std::fs::read(outside.join("target")).unwrap(), b"keep");
+        assert_eq!(std::fs::read(root.join("suid")).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
 
     /// PA-28: FUSE create / mknod ask for an ino before anything is stored;
     /// this backend has none to give, and says so instead of answering 0.
