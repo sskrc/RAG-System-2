@@ -715,6 +715,43 @@ pub fn request_is_from_this_site(headers: &axum::http::HeaderMap) -> bool {
         .any(|allowed| allowed == origin)
 }
 
+/// Whether a request's `Host` names this site, for the no-auth mode
+/// (security-review-2026-10-07.md SC-6). With no credential at all, a page on
+/// another site whose name the attacker points at this server (DNS
+/// rebinding) is same-origin with it in the browser, passes the same-site
+/// check (SR-87) and reads every answer. Only a name can be rebound, so an
+/// IP literal is this server; a name has to be APP_PUBLIC_URL's, `localhost`
+/// or one in `FS_ALLOWED_HOSTS`. A request without `Host` (no browser sends
+/// one) passes.
+pub fn host_is_this_site(headers: &axum::http::HeaderMap) -> bool {
+    let public = crate::common::env::env_optional_string("APP_PUBLIC_URL")
+        .and_then(|url| url::Url::parse(url.trim()).ok())
+        .and_then(|url| url.host_str().map(str::to_string));
+    let extra = crate::common::env::env_string("FS_ALLOWED_HOSTS", "");
+    let extra: Vec<&str> = extra.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+    host_allowed(
+        headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok()),
+        public.as_deref(),
+        &extra,
+    )
+}
+
+fn host_allowed(host: Option<&str>, public: Option<&str>, extra: &[&str]) -> bool {
+    let Some(host) = host else { return true };
+    let Ok(authority) = host.trim().parse::<axum::http::uri::Authority>() else {
+        return false;
+    };
+    let name = authority.host().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let name = name.trim_end_matches('.');
+    if name.parse::<std::net::IpAddr>().is_ok() || name == "localhost" || name.ends_with(".localhost") {
+        return true;
+    }
+    public
+        .into_iter()
+        .chain(extra.iter().copied())
+        .any(|allowed| allowed.trim_end_matches('.').eq_ignore_ascii_case(name))
+}
+
 /// For WebSocket routes, before the upgrade: a WebSocket is not covered by
 /// CORS, and the browser attaches the session cookie to a handshake started
 /// by a page on another port of the same host (SR-49).
@@ -1111,6 +1148,24 @@ mod tests {
         assert_eq!(client_ip_from(Some("203.0.113.9"), None), "203.0.113.9");
         assert_eq!(client_ip_from(Some(" , "), Some("10.0.0.5")), "10.0.0.5");
         assert_eq!(client_ip_from(None, None), "unknown");
+    }
+
+    /// SC-6: in the no-auth mode a name the attacker could point here is not
+    /// this site; an address, localhost and the configured names are.
+    #[test]
+    fn only_this_sites_names_are_its_hosts() {
+        let public = Some("files.example");
+        for host in [
+            "files.example", "FILES.example:28080", "files.example.", "127.0.0.1:28080", "100.89.33.65",
+            "[::1]:3000", "localhost:5173", "app.localhost", "nas.lan",
+        ] {
+            assert!(host_allowed(Some(host), public, &["nas.lan"]), "{host}");
+        }
+        for host in ["evil.example", "files.example.evil.example", "evil.example:28080", "localhost.evil.example", "bad host"] {
+            assert!(!host_allowed(Some(host), public, &["nas.lan"]), "{host}");
+        }
+        assert!(host_allowed(None, public, &[]));
+        assert!(!host_allowed(Some("files.example"), None, &[]));
     }
 
     /// SC-31: the forwarded headers are Caddy's only when the request carries

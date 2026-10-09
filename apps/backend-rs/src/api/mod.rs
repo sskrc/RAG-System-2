@@ -1604,6 +1604,17 @@ pub async fn auth_middleware(
     }
 
     if !auth_enabled {
+        // Only under this site's own name: with no credential, a page whose
+        // name was pointed at this server would be the admin (SC-6). Reads
+        // too, not only changes.
+        if !util::host_is_this_site(req.headers()) {
+            tracing::warn!(
+                source = "API",
+                host = ?req.headers().get(axum::http::header::HOST),
+                "refused a request under a name that is not this site's (no-auth mode)"
+            );
+            return Err((axum::http::StatusCode::FORBIDDEN, "Host not allowed").into_response());
+        }
         // Running unauthenticated is a deliberate single-user mode, but it is also
         // what a misconfigured deployment falls into. Warn loudly (once) so an
         // operator who did not intend this notices instead of silently serving the
@@ -2262,6 +2273,10 @@ mod auth_middleware_tests {
             2,
             "the no-auth and the session branches both ask"
         );
+        // SC-6: the no-auth branch asks for the host first.
+        let no_auth = &middleware[middleware.find("if !auth_enabled {").unwrap()..];
+        let no_auth = &no_auth[..no_auth.find("return Ok(next.run(req).await);").unwrap()];
+        assert!(no_auth.find("util::host_is_this_site(req.headers())").unwrap() < no_auth.find("X-User-ID").unwrap());
     }
 
     /// SR-48: the logout route deletes the session's row, so the cookie it

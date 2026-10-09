@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 56 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 55 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 17 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| medium | 16 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
 | low | 39 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-6 無認証モードでは Host を確かめないので、DNS リバインディングで別サイトのページが同一オリジンになり、SR-87 の検査を通って管理者として API を読み書きできる
-
-- 攻撃者: 未認証のインターネット利用者 (無認証モードの運用者が攻撃者のページを開く)
-- 場所: `apps/backend-rs/src/api/mod.rs:1571`、`apps/backend-rs/src/api/mod.rs:1599`、`apps/backend-rs/src/api/util.rs:600`、`apps/backend-rs/src/api/util.rs:627`、`apps/backend-rs/src/api/util.rs:642`、`async-setup.sh:3901`
-- 既知: SR-87 の修正の範囲の外に残っていた
-
-無認証モードの分岐 (mod.rs:1571〜) は資格を見ずに全要求を FS_NO_AUTH_UID (管理者) とし、守りは refuse_cross_site_change (SR-87) だけ。その判定の origin_is_this_site は Origin を要求自身の Host / X-Forwarded-Host と比べて一致すれば通すが、Host 自体がこのサイトの名前かは見ない (APP_PUBLIC_URL との一致は通す側の条件で、外れても断らない)。Caddy のサイトは `http://:${APP_SERVICE_PORT}` でどの Host でも受け、X-Forwarded-Host に要求の Host をそのまま入れる。GET は SR-87 の対象外。
-
-影響: 無認証モードの運用者が攻撃者のページを開いている間に、そのページが運用者のブラウザ経由で全ファイルの読み出し (応答も読める)・アップロード・削除・設定の変更 (PATCH /config で auth の切り替えも) を管理者として行える。警告文が勧める FS_API_BIND_HOST=127.0.0.1 でも、ブラウザが 127.0.0.1 に届けば成り立つ。SR-87 で無認証の分岐に掛けた「どのサイトのページからも管理者として POST できる」の修正が、この経路では効かない。
-
-検証: 結論は主張どおりだが、根拠の 1 点が違う。Caddy は X-Forwarded-Host を要求の Host にせず、バックエンドへの経路 (cool.html を除く) で APP_PUBLIC_URL のホスト:ポートに固定して書く (async-setup.sh:3739)。それでも検査は通る: (1) origin_is_this_site (util.rs:627) は X-Forwarded-Host と Host のどちらかと Origin が合えば通し、Caddy の reverse_proxy は Host を既定で書き換えずに渡すので、ブラウザが付けた Host (向け直したドメイン) と Origin が一致する。(2) それより先に、request_is_from_this_site (util.rs:641) は `Sec-Fetch-Site: same-origin` だけで通し、DNS の向け直しでページと API がブラウザから見て同一オリジンになればブラウザ自身がそう付ける。なので Host 側の照合を外しても塞がらず、Host の許可リストが要る。GET・HEAD は refuse_cross_site_change の対象外 (mod.rs:1444) で、無認証の分岐 (mod.rs:1571〜1606) は資格を見ずに FS_NO_AUTH_UID (is_operator で管理者) を付けるので、読み出しはそもそも検査が無い。Caddy のサイトは `http://:${APP_SERVICE_PORT}` (async-setup.sh:3901) でどの Host でも受け、バックエンドにも Host の許可リストは無い (grep で allowed_hosts 等なし。HOST を読むのは origin の照合と URL の組み立てだけ)。既定の待ち受け: LXD の proxy がホストの PUBLIC_BIND_ADDRESS (既定 100.89.33.65、Tailscale の CGNAT の範囲) の 28080 で受けてコンテナの Caddy へ渡し、バックエンドはコンテナ内の 127.0.0.1 (FS_API_BIND_HOST 既定) で待つ。無認証モードは既定ではない: settings_table の FS_AUTH_ENABLED の既定は true で、説明は「false は開発用」(async-setup.sh:226)。バックエンドは未設定なら無認証になる (PA-15 の仕様) が、セットアップは true を書く。dev は prs のとおり FS_AUTH_ENABLED=false で動いている。前提 (ブラウザの挙動): 運用者のブラウザが、公開のアドレスから読み込んだページから、DNS の向け直しで同じ名前のまま私的なアドレス (100.64.0.0/10・RFC1918・ループバック) へ要求を出せること。Chrome の Private/Local Network Access は公開→私的の要求を許可のプロンプトで止める設計で、効く版・範囲は静的には確かめていない。Firefox と Safari には同じ仕組みが無い (finder の未確認の点のとおり)。severity: 無認証モード (既定でない開発用の構成) と、運用者が攻撃者のページを開いていること、ブラウザの前提が要るので medium のまま。成り立てば影響は管理者としての全読み書き。SR-87 の不完全という分類は妥当 (SR-87 は無認証の分岐に掛けたが、同一オリジンに化ける経路は想定していない)。
-
-元の候補: AUTH-6
 
 ### SC-8 共同編集のセッションは開くときだけ大きさ (FS_EDITOR_COLLAB_MAX_BYTES) を見て、その後の doc_update と保存の merge による文書の成長に上限が無いので、自分のファイルに書ける利用者がバックエンドのメモリを使い切れる
 
