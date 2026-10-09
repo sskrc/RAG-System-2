@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 18 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 17 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 6 | 変換器の分離の穴 (SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 5 | 変換器の分離の穴 (SC-16・SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 12 | — |
 
 出どころで分けると、次のとおり。
@@ -126,19 +126,6 @@ whisper-server を --host 127.0.0.1 --port <空き> で起動し、鍵も UNIX �
 severity の見直し (low → medium): finder の挙げた『正規の whisper-server を操作される』に加え、起動側が相手を確かめないので、同じホストのローカルの利用者が先にポートを取ると、他の利用者の音声 (WAV) を受け取り、偽の文字起こしを返せる。攻撃者 7 が利用者の境界を越えるが、ローカルのアカウントと起動の時の競争が要るので medium。
 
 元の候補: CONVERT-5
-
-### SC-17 変換器に rlimit も専用の cgroup も無く、rag-backend と同じ cgroup の上限 (タスク数・メモリ) と同じディスクを使い切れる
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/common/converter.rs:204`、`apps/backend-rs/src/common/converter.rs:59`、`async-setup.sh:4290`
-
-enter() は setrlimit を呼ばない (RLIMIT_NPROC・RLIMIT_FSIZE・RLIMIT_AS・RLIMIT_CORE のどれも無い)。変換器は rag-backend.service の cgroup の中で動き、ユニットにも TasksMax・MemoryMax の明示が無い。作業場所 /var/lib/rag-convert は root のファイルシステムで、大きさの上限が無い (copy_in の 1 GiB は入れる側だけ)。
-
-影響: 細工したファイルで乗っ取られた変換器が、プロセスを増やして cgroup のタスク数の上限に達し、root のバックエンドがスレッドを作れなくする (Web・FUSE・WebDAV が止まる)、あるいは作業場所でディスクを埋めて metadata.db の書き込みを失敗させる。
-
-検証: 成り立つ。crate の setrlimit/RLIMIT_ は converter.rs:180 の getrlimit(NOFILE) だけで、enter() は RLIMIT_NPROC・FSIZE・AS・CORE のどれも付けない。リポジトリ全体の grep で TasksMax・MemoryMax・Limit*・Delegate・LXD の limits.memory/limits.processes は 0 件で、rag-backend.service はどれも持たない。変換器は rag-backend の子なので同じ cgroup に数えられる。上限はホストの既定 (systemd の DefaultTasksMax=15%、ユニットが継ぐ LimitNPROC) だけで、rag-convert の RLIMIT_NPROC は uid ごとの数なので、継いだ既定値が cgroup の TasksMax を上回れば、変換器の側で cgroup を埋めて root のバックエンドのスレッド作成を失敗させられる (数はホストの pid_max・threads-max 次第で、コードからは決まらない)。作業場所の土台は /var/lib/rag-convert 固定で大きさの上限が無い。RAG_DATA_DIR の既定は空 (LXD のストレージに置く) なので、既定の構成ではデータディレクトリ (metadata.db) と同じファイルシステムになる。copy_in の 1 GiB と Workspace::read/copy_out の cap は読み書きする側の上限で、変換器が書く量は縛らない。ImageMagick の policy.xml の resource (memory・disk など) は正しく動く magick への制限で、乗っ取られた変換器には効かない。前提はパーサの任意コード実行で、影響は DoS なので medium のまま。
-
-元の候補: CONVERT-8
 
 ### SC-18 索引ワーカーの子 (pdftotext・soffice・ffmpeg・whisper.cpp) は今も rag-index のまま、書ける HOME (LibreOffice のプロファイル) と作業場所を共有するので、1 つの文書で乗っ取られると以後の他人の文書の抽出に残り続けられる
 

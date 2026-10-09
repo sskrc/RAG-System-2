@@ -351,12 +351,135 @@ fn empty_network() -> Option<RawFd> {
         .map(|file| file.as_raw_fd())
 }
 
+/// The processes and threads one converter's uid may have, the size one
+/// file it writes may reach, and no core dumps (SC-17). The uid is the
+/// workspace's own (SC-12), so the count is per conversion.
+const CONVERTER_NPROC: libc::rlim_t = 1024;
+const CONVERTER_FSIZE: libc::rlim_t = 128 * 1024 * 1024 * 1024;
+
+fn set_limit(resource: libc::__rlimit_resource_t, value: libc::rlim_t) -> io::Result<()> {
+    let limit = libc::rlimit { rlim_cur: value, rlim_max: value };
+    // SAFETY: a valid rlimit read by the call.
+    check(unsafe { libc::setrlimit(resource, &limit) })
+}
+
+/// `<the backend's cgroup>/converters/cgroup.procs`, open for writing, once
+/// [`prepare_cgroup`] has set it up: a converter writes itself into it
+/// before it starts, and runs under its task and memory caps.
+fn converters_cgroup() -> Option<RawFd> {
+    CONVERTERS_CGROUP.get().and_then(|file| file.as_ref()).map(|file| file.as_raw_fd())
+}
+
+static CONVERTERS_CGROUP: OnceLock<Option<File>> = OnceLock::new();
+
+/// Under a unit that delegates its cgroup (`Delegate=yes`, as the setup
+/// writes rag-backend's), split it: this process into `main`, and a
+/// `converters` cgroup capped at `FS_CONVERTER_TASKS_MAX` tasks and
+/// `FS_CONVERTER_MEMORY_MAX` of memory, which every converter joins. A
+/// converter that a crafted file took over filled the backend's own cgroup
+/// with tasks, and the backend could start no thread (Web, FUSE, WebDAV
+/// stopped), or used its memory (security-review-2026-10-07.md SC-17).
+/// Elsewhere (a unit without delegation, tests, a run by hand) it does
+/// nothing; the rlimits still apply. Called once at the start, before any
+/// converter runs.
+pub fn prepare_cgroup() {
+    let made = CONVERTERS_CGROUP.get_or_init(|| {
+        if !matches!(identity(), Ok(Identity::Become { .. })) {
+            return None;
+        }
+        let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+        let relative = own.lines().find_map(|line| line.strip_prefix("0::"))?.trim().to_string();
+        if !relative.ends_with(".service") {
+            return None;
+        }
+        let base = Path::new("/sys/fs/cgroup").join(relative.trim_start_matches('/'));
+        if !cgroup_is_delegated(&base) {
+            tracing::warn!(
+                cgroup = %base.display(),
+                "the backend's unit does not delegate its cgroup (Delegate=yes, the setup writes it); converters run without their own task and memory caps"
+            );
+            return None;
+        }
+        match split_cgroup(&base) {
+            Ok(file) => Some(file),
+            Err(error) => {
+                tracing::error!(%error, cgroup = %base.display(), "the converters' cgroup could not be set up; they run without their own task and memory caps");
+                None
+            }
+        }
+    });
+    if made.is_some() {
+        tracing::info!("converters run in a cgroup of their own");
+    }
+}
+
+/// Whether systemd delegated `cgroup` to the unit (it marks it so).
+fn cgroup_is_delegated(cgroup: &Path) -> bool {
+    let Ok(path) = CString::new(cgroup.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    let mut value = [0u8; 8];
+    // SAFETY: valid NUL-terminated strings and a buffer of the length given.
+    let read = unsafe {
+        libc::getxattr(path.as_ptr(), c"user.delegate".as_ptr(), value.as_mut_ptr().cast(), value.len())
+    };
+    read > 0 && value[0] == b'1'
+}
+
+/// A `pids.max` / `memory.max` value: digits with an optional K, M, G or T,
+/// or `max`.
+fn cgroup_limit(value: &str) -> Option<String> {
+    let value = value.trim();
+    let digits = value.strip_suffix(['K', 'M', 'G', 'T']).unwrap_or(value);
+    (value == "max" || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))).then(|| value.to_string())
+}
+
+fn split_cgroup(base: &Path) -> io::Result<File> {
+    let tasks = crate::common::env::env_positive_u64("FS_CONVERTER_TASKS_MAX", 2048).to_string();
+    let memory_setting = crate::common::env::env_string("FS_CONVERTER_MEMORY_MAX", "8G");
+    let memory = cgroup_limit(&memory_setting).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, format!("FS_CONVERTER_MEMORY_MAX={memory_setting:?} is not a size"))
+    })?;
+    for name in ["main", "converters"] {
+        match std::fs::create_dir(base.join(name)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    // The unit's own cgroup may hold no process once its controllers are
+    // turned on for the ones below it: this process goes to `main` first.
+    std::fs::write(base.join("main/cgroup.procs"), std::process::id().to_string())?;
+    std::fs::write(base.join("cgroup.subtree_control"), "+pids +memory")?;
+    std::fs::write(base.join("converters/pids.max"), tasks)?;
+    std::fs::write(base.join("converters/memory.max"), memory)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_CLOEXEC)
+        .open(base.join("converters/cgroup.procs"))
+}
+
 /// What the child does between fork and exec, after std has set up its
-/// stdio and working directory: none of this process's descriptors survive
-/// the exec (the ones handed over are reopened for it after this), it
-/// enters `network` when given (an empty network namespace), the identity
-/// is dropped for good, and no exec can gain privileges.
-fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>) -> io::Result<()> {
+/// stdio and working directory: it joins the converters' cgroup when there
+/// is one, none of this process's descriptors survive the exec (the ones
+/// handed over are reopened for it after this), it enters `network` when
+/// given (an empty network namespace), it takes the converters' rlimits,
+/// the identity is dropped for good, and no exec can gain privileges.
+fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>, cgroup: Option<RawFd>) -> io::Result<()> {
+    if let Some(cgroup) = cgroup {
+        // "0": the writer itself. Before anything it could start.
+        // SAFETY: write on a descriptor this process holds open, from a
+        // static buffer.
+        if unsafe { libc::write(cgroup, b"0".as_ptr().cast(), 1) } != 1 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    set_limit(libc::RLIMIT_CORE, 0)?;
+    set_limit(libc::RLIMIT_FSIZE, CONVERTER_FSIZE)?;
+    if become_.is_some() {
+        // Counted per uid: only for a uid of the converter's own.
+        set_limit(libc::RLIMIT_NPROC, CONVERTER_NPROC)?;
+    }
     if let Some(network) = network {
         // SAFETY: setns on a namespace descriptor this process holds open,
         // while still root.
@@ -404,9 +527,10 @@ fn confined_command_in(program: &OsStr, identity: &Identity, directory: &Path, n
     // Only as root: entering a namespace takes the privilege the converter
     // is about to drop.
     let netns = if network || become_.is_none() { None } else { empty_network() };
+    let cgroup = if become_.is_none() { None } else { converters_cgroup() };
     // SAFETY: `enter` makes system calls only, and allocates nothing.
     unsafe {
-        command.pre_exec(move || enter(become_.as_ref(), netns));
+        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup));
     }
     command
 }
@@ -794,6 +918,18 @@ impl Converter {
         self.stdout_max
     }
 
+    /// The most address space the converter may map (`RLIMIT_AS`), for a
+    /// tool with no GPU driver to map more (SC-17). Lowered after the
+    /// identity is dropped, which needs no privilege.
+    pub fn limit_address_space(&mut self, bytes: u64) -> &mut Self {
+        let limit = bytes as libc::rlim_t;
+        // SAFETY: setrlimit only.
+        unsafe {
+            self.command.pre_exec(move || set_limit(libc::RLIMIT_AS, limit));
+        }
+        self
+    }
+
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
         self.command.arg(arg);
         self
@@ -1089,6 +1225,46 @@ mod tests {
                 assert_eq!(lines[0], unsafe { libc::geteuid() }.to_string());
             }
         }
+    }
+
+    /// SC-17: a converter runs with no core dumps, a cap on its processes
+    /// and file sizes, and the address space its caller set; a cgroup value
+    /// is checked before it is written.
+    #[test]
+    fn a_converter_runs_under_limits() {
+        // bash: dash has no `ulimit -u`.
+        let mut command = Converter::new("bash");
+        command.args(["-c", "ulimit -c; ulimit -f; ulimit -v; ulimit -u"]).limit_address_space(2 * 1024 * 1024 * 1024);
+        let output = command.run_blocking(LIMIT).unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines[0], "0", "{printed}");
+        assert_eq!(lines[1], (CONVERTER_FSIZE / 1024).to_string(), "{printed}");
+        assert_eq!(lines[2], (2 * 1024 * 1024).to_string(), "{printed}");
+        if root() {
+            assert_eq!(lines[3], CONVERTER_NPROC.to_string(), "{printed}");
+        }
+        assert_eq!(cgroup_limit("8G").as_deref(), Some("8G"));
+        assert_eq!(cgroup_limit(" 2048 ").as_deref(), Some("2048"));
+        assert_eq!(cgroup_limit("max").as_deref(), Some("max"));
+        for bad in ["", "G", "8GB", "1 0", "-1", "8g\n+memory"] {
+            assert!(cgroup_limit(bad).is_none(), "{bad:?}");
+        }
+
+        // What the split writes, on a plain directory standing in for the
+        // unit's cgroup.
+        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc17-cgroup").unwrap();
+        // The kernel makes a cgroup's files with the directory.
+        std::fs::create_dir(base.path().join("converters")).unwrap();
+        std::fs::write(base.path().join("converters/cgroup.procs"), "").unwrap();
+        let joined = split_cgroup(base.path()).unwrap();
+        let read = |name: &str| std::fs::read_to_string(base.path().join(name)).unwrap();
+        assert_eq!(read("main/cgroup.procs"), std::process::id().to_string());
+        assert_eq!(read("cgroup.subtree_control"), "+pids +memory");
+        assert_eq!((read("converters/pids.max"), read("converters/memory.max")), ("2048".to_string(), "8G".to_string()));
+        // SAFETY: write on the descriptor just opened.
+        assert_eq!(unsafe { libc::write(joined.as_raw_fd(), b"0".as_ptr().cast(), 1) }, 1);
+        assert_eq!(read("converters/cgroup.procs"), "0");
     }
 
     /// SC-13: a converter has no network: not the loopback, not anywhere;

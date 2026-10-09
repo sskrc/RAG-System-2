@@ -78,7 +78,7 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
         // The file on stdin: the converter cannot open it by its path. Its
         // tags are the same; the JSON names it `-` instead of the blob.
         let mut command = Converter::new("exiftool");
-        command.args(["-j", "-"]).stdin_file(path);
+        command.args(["-j", "-"]).stdin_file(path).limit_address_space(2 * 1024 * 1024 * 1024);
         if let Some(output) = run_probe(command).await {
             if output.status.success() {
                 if let Ok(json_arr) = serde_json::from_slice::<Vec<Value>>(&output.stdout) {

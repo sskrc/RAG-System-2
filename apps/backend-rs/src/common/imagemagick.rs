@@ -33,6 +33,9 @@ pub const PROGRAMS: [&str; 2] = ["magick", "convert"];
 pub fn command(program: &str) -> Converter {
     let mut command = Converter::new(program);
     command.args(["-limit", "memory", "1GiB", "-limit", "map", "2GiB", "-limit", "time", "90"]);
+    // Its own ceilings hold only while it is what it was; past them the
+    // kernel's (security-review-2026-10-07.md SC-17).
+    command.limit_address_space(6 * 1024 * 1024 * 1024);
     command
 }
 

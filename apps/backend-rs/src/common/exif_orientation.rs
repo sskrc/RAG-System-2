@@ -99,7 +99,7 @@ const EXIFTOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// cannot open it by its path (security-review-2026-10-06.md SR-44).
 pub fn read_orientation_numeric(path: &Path) -> u16 {
     let mut command = Converter::new("exiftool");
-    command.args(["-n", "-Orientation", "-s3", "-"]).stdin_file(path);
+    command.args(["-n", "-Orientation", "-s3", "-"]).stdin_file(path).limit_address_space(2 * 1024 * 1024 * 1024);
     match command.run_blocking(EXIFTOOL_LIMIT) {
         Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
             .trim()
@@ -126,7 +126,8 @@ pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
     let mut command = Converter::new("exiftool");
     command
         .args(["-n", &format!("-Orientation={orientation}"), "-o", "-", "-"])
-        .stdin_file(path);
+        .stdin_file(path)
+        .limit_address_space(2 * 1024 * 1024 * 1024);
     let output = command
         .run_blocking(EXIFTOOL_LIMIT)
         .map_err(|e| format!("exiftool {e}"))?;

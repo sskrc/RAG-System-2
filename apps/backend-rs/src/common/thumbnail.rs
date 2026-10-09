@@ -105,6 +105,7 @@ fn run_jxr_decoder(
     let format_code = format_code.to_string();
     let mut command = Converter::in_workspace("JxrDecApp", workspace);
     command.args(["-i", input, "-o", output, "-a", alpha_decode.as_str(), "-c", format_code.as_str()]);
+    command.limit_address_space(4 * 1024 * 1024 * 1024);
     let output = command.run_blocking(DECODER_LIMIT).map_err(|error| format!("JxrDecApp {error}"))?;
     if output.status.success() {
         Ok(())
@@ -154,6 +155,7 @@ fn heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<HeicPng, Strin
         Ok(workspace) => {
             let mut thumbnailer = Converter::in_workspace("heif-thumbnailer", &workspace);
             thumbnailer
+                .limit_address_space(4 * 1024 * 1024 * 1024)
                 .copy_in(path, "input.heic")
                 .args(heic_thumbnailer_args("input.heic", HEIC_OUTPUT, max_edge));
             match thumbnailer.run_blocking(DECODER_LIMIT) {
@@ -239,7 +241,7 @@ pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
     command.args(["--width", &edge, "--height", &edge, "--keep-aspect-ratio", "--format", "png"]);
     // A PNG within `max_edge`: far below this, unless the converter is not
     // what it was (SC-14).
-    command.limit_stdout(64 * 1024 * 1024);
+    command.limit_stdout(64 * 1024 * 1024).limit_address_space(4 * 1024 * 1024 * 1024);
     let output = command
         .run_blocking_with_input(svg, DECODER_LIMIT)
         .map_err(|error| format!("rsvg-convert {error}"))?;

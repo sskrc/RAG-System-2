@@ -757,8 +757,14 @@ fn main() {
                 fs::api::photos::sweep_stale_derivative_temp_files(&api_sweep_storage).await;
                 // Likewise the converters' workspaces a restart left
                 // (security-review-2026-10-06.md SR-44). Their removal runs
-                // processes, so off the runtime's threads.
-                let _ = tokio::task::spawn_blocking(fs::common::converter::sweep_workspaces).await;
+                // processes, so off the runtime's threads; the converters'
+                // cgroup is split off first, so those run in it too
+                // (security-review-2026-10-07.md SC-17).
+                let _ = tokio::task::spawn_blocking(|| {
+                    fs::common::converter::prepare_cgroup();
+                    fs::common::converter::sweep_workspaces();
+                })
+                .await;
                 // Initialise the media-job gate here rather than on first use, so
                 // its slot count and priority order are in the startup log.
                 let _ = fs::workers::media_jobs::gate();
