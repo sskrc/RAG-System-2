@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 34 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 33 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
+| medium | 11 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、AI チャットの外への経路 (SC-19) |
 | low | 22 | — |
 
 出どころで分けると、次のとおり。
@@ -220,20 +220,6 @@ McpServerSpec::from_value の require_approval は requireApproval が無けれ�
 検証: コードは主張どおり。require_approval は requireApproval が無ければ false (mcp.rs:240-244)、call_tool は false なら execute_named_tool を即実行 (1087-1097)、resource/prompt のメタツールも同じフラグを継ぐ。READ_TOOLS (approval.rs:137-151) に mcp__ は無く confirm_reads の行でもカードにならない。general の子は MCP のツールを全部受け取る (subagent.rs:224-226)。登録できるのは管理者だけ: 定義の出所は AI_MCP_CONFIG_JSON / AI_MCP_CONFIG_PATH の env (mcp.rs:820-839) だけで、backend.env (0600 root) に setup が書く (async-setup.sh:386 の既定は {})。Web の設定画面からは変えられない。前回の扱い: plan の『着手前に決めたこと』にも prs の段 3 の『方針の表と違うところ』にも MCP の既定の承認の判断は無い。SR-26・SR-66 は『requireApproval=true で設定していること』を前提に置き、既定値そのものは検討していない (意図的に範囲外にした記録は無く、抜け)。AI_Chat.md は requireApproval=true の挙動と『信頼できる MCP サーバーだけを設定』とだけ書き、既定が確認なしであることも、例示の定義 (requireApproval 無し) がそのまま確認なしになることも書いていない。severity: 既定の構成 ({}) では経路が無く、管理者が送信系のツールを持つ MCP サーバーを requireApproval 無しで足した構成が要る。その構成ではプロンプトインジェクションで承認なしの外部送信 (high の型) になるので、珍しい構成として medium のまま (SR-26 と同じ理屈)。
 
 元の候補: CHAT-1
-
-### SC-20 自動の顔クラスタが利用者をまたぐため、他人が付けた人物名と別名が、自分の写真の顔・人物一覧・検索に出る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/photo_store/faces.rs:703`、`apps/backend-rs/src/stores/photo_store/faces.rs:721`、`apps/backend-rs/src/stores/photo_store/assets.rs:1138`、`apps/backend-rs/src/stores/photo_store/faces.rs:447`、`apps/backend-rs/src/api/photos/visibility.rs:133`、`apps/backend-rs/src/api/photos/assets.rs:76`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-find_or_create_face_cluster は status='active' の全クラスタ (全利用者の写真の顔) と埋め込みを比べ、閾値 0.55 を超えれば既存のクラスタに入れる。所有者で絞る条件が無い。人物 (photo_people) は利用者を持たず、そのクラスタに付いた名前・別名は、クラスタに顔が 1 つでも見える利用者に、そのまま見える。
-
-影響: 利用者 B が自分の非公開の写真で付けた人物名と別名を、同じ人の顔を写した写真を 1 枚上げた利用者 A が読める (顔から名前を引く照会になる)。B の人物の存在と命名は B の非公開の写真から来たメタデータで、利用者の境界を越えて漏れる。
-
-検証: find_or_create_face_cluster の照合 SQL は status と embedding_model だけで全利用者のクラスタを引き、cosine 0.55 以上なら既存のクラスタに入れる (所有者の条件なし)。get_asset は見える写真の list_asset_faces をそのまま返し、asset_face_select_sql は顔ごとにクラスタに付いた人物の person_id と display_name を引く。visible_people / person_has_visible_assets はクラスタに見える顔が 1 つあれば人物を出し、people_as_seen_by は cluster_ids・件数・代表だけを絞って display_name と aliases は触らない。group_listed_for もメンバーが 1 人見えればグループ名を出すので、相手の人物グループの名前も同じ経路で出る。SR-63 のテスト (a_shared_person_is_counted_over_the_photos_the_viewer_sees) は両方の写真に写る人物を両者に見せることを前提にしており、件数を絞る判断はしたが名前を絞る判断の記録は無い。prs の『自動クラスタが利用者をまたぐ』は同じ根で、書き換えの面だけを書いている。
-
-元の候補: OPS-1
 
 ### SC-21 写真のプレビューの代わりの置き場 (/tmp/rag_photo_previews・/tmp/rag_photo_heic_high_quality) は名前が決まっていて、既にあるディレクトリの持ち主と種類を確かめずに使う。そのうえ書き込みの一部と配信が symlink を辿るので、先にディレクトリを作ったローカルの利用者が、root による任意のファイルの切り詰め・上書きと、root で読んだファイルの配信を起こせる
 

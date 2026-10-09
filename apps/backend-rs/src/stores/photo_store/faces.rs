@@ -745,19 +745,25 @@ pub(super) fn find_or_create_face_cluster(
         );
     };
 
+    // Among the photo's owner's clusters only. Matched against everyone's,
+    // a face joined another user's cluster, and the name and aliases they
+    // gave its person on their private photos showed on this one
+    // (security-review-2026-10-07.md SC-20).
+    let owner = photo_owner_uid(conn, representative_asset_id)?;
     let mut best: Option<(i64, f32)> = None;
     let mut stmt = conn.prepare(
         r#"
         SELECT id, embedding
         FROM photo_face_clusters
         WHERE status = 'active'
+          AND owner_uid IS ?2
           AND (
             embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
           )
           AND embedding IS NOT NULL
         "#,
     )?;
-    let rows = stmt.query_map(params![embedding_model], |row| {
+    let rows = stmt.query_map(params![embedding_model, owner], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     for row in rows {
@@ -797,22 +803,31 @@ pub(super) fn create_face_cluster(
 ) -> rusqlite::Result<i64> {
     let raw = uuid::Uuid::new_v4().simple().to_string();
     let cluster_key = format!("face_{}", &raw[..12]);
+    let owner = photo_owner_uid(conn, representative_asset_id)?;
     conn.execute(
         r#"
         INSERT INTO photo_face_clusters (
             cluster_key, representative_asset_id, embedding_model, embedding,
-            face_count, status, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, 0, 'active', ?5, ?5)
+            face_count, status, created_at, updated_at, owner_uid
+        ) VALUES (?1, ?2, ?3, ?4, 0, 'active', ?5, ?5, ?6)
         "#,
         params![
             cluster_key,
             representative_asset_id,
             embedding_model,
             embedding_blob,
-            now
+            now,
+            owner
         ],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+/// The owner of photo `asset_id`'s file, whose clusters its faces go to
+/// (SC-20). `None` for a photo whose inode is on another backend.
+fn photo_owner_uid(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<i64>> {
+    conn.query_row("SELECT uid FROM inodes WHERE ino = ?1", params![asset_id], |row| row.get(0))
+        .optional()
 }
 
 pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: i64) -> rusqlite::Result<()> {

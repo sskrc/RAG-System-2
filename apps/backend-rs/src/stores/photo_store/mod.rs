@@ -2151,6 +2151,82 @@ mod tests {
         assert!(after > before, "{after} reused {before}");
     }
 
+    /// SC-20: a face goes into its photo's owner's clusters only. The same
+    /// face on 1000's and 2000's photos makes two clusters, and 1000's next
+    /// photo of it joins 1000's. Clusters from before the owner was kept
+    /// take the owner of their photos when that is one user (0006).
+    #[test]
+    fn a_face_joins_its_owners_clusters_only() {
+        let fx = fixture();
+        let store = &fx.store;
+        let face = PhotoIndexFaceInput {
+            frame_ms: None,
+            detector_face_id: Some("insightface:0:0".to_string()),
+            bbox_x: 0.1,
+            bbox_y: 0.1,
+            bbox_w: 0.2,
+            bbox_h: 0.2,
+            confidence: Some(0.9),
+            embedding_model: Some("arcface".to_string()),
+            embedding: Some(vec![1.0, 0.0, 0.0]),
+        };
+        let indexed = |ino: u64, owner: u32| {
+            let asset = fx.seed(test_asset_upsert(&format!("owner-{ino}"), ino, &format!("{ino}.jpg"))).unwrap();
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+            store
+                .apply_index_result(
+                    asset.id,
+                    PhotoIndexResult {
+                        task_id: None,
+                        file_uuid: None,
+                        ino: None,
+                        size: None,
+                        modified_at: None,
+                        status: Some("ready".to_string()),
+                        error: None,
+                        image_embedding_model: None,
+                        image_embedding: None,
+                        frame_embeddings: Vec::new(),
+                        perceptual_hash: None,
+                        faces: Some(vec![face.clone()]),
+                        clip_analyzed: Some(false),
+                    },
+                )
+                .unwrap();
+            store.list_asset_faces(asset.id).unwrap()[0].cluster_id.unwrap()
+        };
+        let first = indexed(901, 1000);
+        let theirs = indexed(902, 2000);
+        let again = indexed(903, 1000);
+        assert_ne!(first, theirs, "another user's photo of the same face");
+        assert_eq!(first, again);
+
+        // As 0006 found them: no owner on either.
+        let conn = store.writer();
+        conn.execute("UPDATE photo_face_clusters SET owner_uid = NULL", []).unwrap();
+        conn.execute(
+            "UPDATE photo_asset_faces SET manual_cluster_id = ?1 WHERE asset_id = 902",
+            params![first],
+        )
+        .unwrap();
+        let migration = include_str!("../migrations/0006_face_cluster_owner.sql");
+        let backfill = &migration[migration.find("UPDATE").unwrap()..migration.find("CREATE INDEX").unwrap()];
+        conn.execute_batch(backfill).unwrap();
+        let owner_of = |cluster: i64| {
+            conn.query_row("SELECT owner_uid FROM photo_face_clusters WHERE id = ?1", params![cluster], |row| {
+                row.get::<_, Option<i64>>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(owner_of(first), None, "mixed: 1000's two and 2000's one");
+        assert_eq!(owner_of(theirs), None, "no face left in it");
+        conn.execute("UPDATE photo_asset_faces SET manual_cluster_id = NULL WHERE asset_id = 902", []).unwrap();
+        conn.execute_batch(backfill).unwrap();
+        assert_eq!((owner_of(first), owner_of(theirs)), (Some(1000), Some(2000)));
+    }
+
     /// PA-61: the detector's ids are its output order, which a rotation
     /// changes. Manual work follows the face by embedding, not by that order;
     /// a face that matches nothing on record starts clean.
