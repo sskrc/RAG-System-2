@@ -37,6 +37,6 @@
 | --- | --- | --- |
 | 1 | pdftotext と soffice を `Converter` に移す (stdin・`copy_in`+`--cat`)。`run_extraction_command` を消す。テスト (pdftotext と soffice が今と同じ文を返す) | ✅ soffice には `-env:UserInstallation=file://$HOME/profile` も渡す。プールの uid は passwd に無く、soffice が自分で HOME を引くと「User installation could not be completed」で止まるか固まる (dev で確かめた) |
 | 2 | `rag_convert_run`: 相手の確認・要求の読み取り・記述子の配置・起動・切断で殺す・終了の状態。テスト (socketpair で、知らない相手は断る・決まったプログラムだけ・記述子が同じ番号に来る・切ると殺す) | ✅ `common/convert_broker.rs` の `serve` と `bin/rag_convert_run.rs`。テストは socketpair でなく、一時ソケットで接続ごとにスレッドで `serve` を回す (systemd の `Accept=yes` と同じ形)。断るときも要求を読み切ってから答える (先に閉じると、送り途中の呼び手には EPIPE しか見えない)。終わった子は刈り取る前にグループを殺す (刈り取った後だと、その番号が別のグループに渡りうる) |
-| 3 | 呼ぶ側: `Converter` の仲介の形 (`use_broker`)、パイプ、取り消し。索引ワーカーと文字起こしサービスの起動で呼ぶ。テスト (同じプロセスの中の仲介を相手に、ffmpeg・pdftotext・soffice が通る) | ⬜ |
+| 3 | 呼ぶ側: `Converter` の仲介の形 (`use_broker`)、パイプ、取り消し。索引ワーカーと文字起こしサービスの起動で呼ぶ。テスト (同じプロセスの中の仲介を相手に、ffmpeg・pdftotext・soffice が通る) | ✅ 仲介に渡らない手 (`stdin`/`stdout`/`stderr` に呼び手の Stdio、共有の作業場所、ネットワーク付き) は、その実行を失敗にする。環境は、ここで変換器に渡す変数のうち `LD_` で始まらないものだけを送る。ffmpeg と ffprobe の入力の守り (`-fd 100`) と、ソースを読む 2 つの検査の除外に仲介を足した |
 | 4 | セットアップ: ソケットとテンプレートのユニット、索引ワーカーと文字起こしサービスのユニットからの依存、AI ノードでも書く。設定の表 | ⬜ |
 | 5 | dev で確かめる: ユニットを入れ、rag-index 相当の利用者から PDF・doc・動画のフレーム・WAV を通し、子が実行ごとの uid・空のネットワークで動き、データディレクトリが見えないことを見る | ⬜ |

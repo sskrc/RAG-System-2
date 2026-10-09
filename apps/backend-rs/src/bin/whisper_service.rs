@@ -8,6 +8,9 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         tracing::error!(%error, "the Whisper service could not make itself undumpable");
         std::process::exit(1);
     }
+    // Its ffmpeg runs as a uid of its own, through the converter broker
+    // (SC-18).
+    fs::common::converter::use_broker();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

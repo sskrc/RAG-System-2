@@ -292,9 +292,12 @@ pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> Docu
             warnings: vec!["pdftotext is not available".to_string()],
         };
     }
+    pdf_text(crate::common::converter::Converter::new("pdftotext"), source_path, timeout_seconds)
+}
+
+fn pdf_text(mut command: crate::common::converter::Converter, source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     // The PDF on stdin: a descriptor this worker opened. The stdin of a
     // regular file seeks, which a PDF needs.
-    let mut command = crate::common::converter::Converter::new("pdftotext");
     command
         .args(["-layout", "-enc", "UTF-8", "-nopgbrk", "-", "-"])
         .stdin_file(source_path);
@@ -310,6 +313,10 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
             warnings: vec!["soffice is not available".to_string()],
         };
     };
+    soffice_text(crate::common::converter::Converter::new(program), source_path, timeout_seconds)
+}
+
+fn soffice_text(mut command: crate::common::converter::Converter, source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     // soffice takes only a path: a copy in its workspace. `--cat` prints the
     // text with the filter `--convert-to txt:Text` used, so nothing comes
     // back as a file. The profile goes in the workspace, new each run
@@ -322,7 +329,6 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
         .filter(|ext| ext.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         .unwrap_or("bin");
     let name = format!("input.{extension}");
-    let mut command = crate::common::converter::Converter::new(program);
     command
         .copy_in(source_path, &name)
         .args(["-env:UserInstallation=file://$HOME/profile", "--headless", "--cat", &name]);
@@ -439,6 +445,31 @@ mod tests {
             std::fs::write(&broken, [0u8; 64]).unwrap();
             let result = extract_with_soffice(&broken, 120);
             assert!(result.text.is_empty() && !result.warnings.is_empty(), "{result:?}");
+        } else {
+            crate::common::converter::skipped("soffice is not installed");
+        }
+    }
+
+    /// The same through the converter broker, as the index worker runs them
+    /// when it is not root (SC-18): the PDF as stdin and the copy for soffice
+    /// cross the socket as descriptors.
+    #[test]
+    fn pdftotext_and_soffice_give_the_text_through_the_broker() {
+        use crate::common::converter::Converter;
+        let (socket, dir) = crate::common::convert_broker::tests::broker();
+        if crate::common::converter::installed("pdftotext") {
+            let pdf = dir.path().join("input.pdf");
+            std::fs::write(&pdf, pdf_saying("Hello SC18 broker")).unwrap();
+            let result = pdf_text(Converter::through_broker("pdftotext", &socket), &pdf, 60);
+            assert!(result.text.contains("Hello SC18 broker"), "{result:?}");
+        } else {
+            crate::common::converter::skipped("pdftotext is not installed");
+        }
+        if crate::common::converter::installed("soffice") {
+            let rtf = dir.path().join("input.rtf");
+            std::fs::write(&rtf, "{\\rtf1\\ansi Hello SC18 broker soffice\\par}").unwrap();
+            let result = soffice_text(Converter::through_broker("soffice", &socket), &rtf, 120);
+            assert!(result.text.contains("Hello SC18 broker soffice"), "{result:?}");
         } else {
             crate::common::converter::skipped("soffice is not installed");
         }

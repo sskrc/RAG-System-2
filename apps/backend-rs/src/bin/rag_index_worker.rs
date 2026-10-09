@@ -8,6 +8,9 @@ fn main() {
         tracing::error!(%error, "RAG index worker could not make itself undumpable");
         std::process::exit(1);
     }
+    // Its ffmpeg, ffprobe, pdftotext and soffice run as a uid of their own,
+    // through the converter broker (security-review-2026-10-07.md SC-18).
+    fs::common::converter::use_broker();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

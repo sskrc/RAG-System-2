@@ -436,7 +436,10 @@ mod tests {
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
-            if rel == "src/common/ffmpeg.rs" {
+            // The broker names ffmpeg in its list of programs; what it runs
+            // was built here, on the client's side (SC-18). Its run has no
+            // data directory to read a neighbour's blob from.
+            if rel == "src/common/ffmpeg.rs" || rel == "src/common/convert_broker.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();

@@ -816,6 +816,59 @@ pub(crate) mod tests {
         }
     }
 
+    /// ffprobe and ffmpeg through the broker as the index worker and the
+    /// Whisper service run them: the input as a descriptor at its number
+    /// (`-fd 100`), a frame on stdout, a WAV through an output descriptor.
+    /// A program off the list never reaches the socket.
+    #[test]
+    fn ffmpeg_and_ffprobe_run_through_the_broker() {
+        use crate::common::converter::{create_output, installed, skipped, Converter};
+        let refused = Converter::through_broker("convert", Path::new("/nonexistent")).run_blocking(LIMIT).unwrap_err();
+        assert!(refused.to_string().contains("does not run through the converter broker"), "{refused}");
+        if !installed("ffmpeg") || !installed("ffprobe") {
+            skipped("ffmpeg is not installed");
+            return;
+        }
+        let (socket, directory) = broker();
+        let video = directory.path().join("clip.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=2"])
+            .args(["-f", "lavfi", "-i", "sine=duration=2"])
+            .args(["-c:v", "mpeg4", "-c:a", "pcm_s16le", "-f", "matroska"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let mut probe = Converter::through_broker("ffprobe", &socket);
+        probe.ffmpeg_input(&video).args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]);
+        let output = probe.run_blocking(LIMIT).unwrap();
+        let duration: f64 = String::from_utf8_lossy(&output.stdout).trim().parse().unwrap();
+        assert!((duration - 2.0).abs() < 0.2, "{duration}");
+
+        let mut frame = Converter::through_broker("ffmpeg", &socket);
+        frame
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", "1.0"])
+            .ffmpeg_input(&video)
+            .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+        let output = frame.run_blocking(LIMIT).unwrap();
+        assert!(output.stdout.starts_with(b"\x89PNG"), "{}", String::from_utf8_lossy(&output.stderr));
+
+        let wav_path = directory.path().join("out.wav");
+        let wav = create_output(&wav_path).unwrap();
+        let mut resample = Converter::through_broker("ffmpeg", &socket);
+        resample
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            .ffmpeg_input(&video)
+            .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
+            .ffmpeg_output(&wav, &["-f", "wav"]);
+        let output = resample.run_blocking(LIMIT).unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let written = std::fs::read(&wav_path).unwrap();
+        assert!(written.starts_with(b"RIFF") && written.len() > 16000, "{} bytes", written.len());
+    }
+
     #[test]
     fn a_broker_that_is_not_there_starts_nothing() {
         let error = shell("true").run_blocking(Path::new("/nonexistent/broker.sock"), None, LIMIT, MAX, None).unwrap_err();

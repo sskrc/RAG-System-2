@@ -28,8 +28,12 @@
 //! following links and only if the converter user owns it
 //! ([`Workspace::open`]).
 //!
-//! Not root (the index worker as rag-index, the Whisper service as rag-ai,
-//! tests, a run by hand): there is nobody to become, so the converter runs
+//! Not root, the index worker as rag-index and the Whisper service as
+//! rag-ai: they call [`use_broker`] at their start, and their converters go
+//! to the converter broker ([`crate::common::convert_broker`]), where
+//! systemd runs each as a uid of its own (security-review-2026-10-07.md
+//! SC-18). Without the broker's socket nothing starts. Not root otherwise
+//! (tests, a run by hand): there is nobody to become, so the converter runs
 //! as this process does, with the rest the same. Root without the converter
 //! user (a host the setup has not made it on yet): nothing starts. Falling
 //! back to root would undo all of this without a word.
@@ -825,6 +829,30 @@ pub fn sweep_workspaces() {
     }
 }
 
+/// Where this process's converters go when it is not root, once
+/// [`use_broker`] has set it.
+static BROKER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Send this process's converters to the converter broker when it is not
+/// root: the index worker and the Whisper service call it at their start
+/// (SC-18). As root it changes nothing; the converters become a uid of the
+/// pool here.
+pub fn use_broker() {
+    let _ = BROKER.set(PathBuf::from(crate::common::convert_broker::SOCKET));
+}
+
+fn broker() -> Option<&'static Path> {
+    // SAFETY: no arguments.
+    BROKER.get().filter(|_| unsafe { libc::geteuid() } != 0).map(PathBuf::as_path)
+}
+
+/// A converter sent to the broker: the socket, and what goes over it.
+#[derive(Debug)]
+struct Brokered {
+    socket: PathBuf,
+    job: crate::common::convert_broker::Job,
+}
+
 /// An external converter, set up to start as the module documentation says.
 /// Build it like a `Command`; hand it files with [`Converter::input`],
 /// [`Converter::stdin_file`], [`Converter::output`] and
@@ -839,6 +867,9 @@ pub struct Converter {
     failed: Option<io::Error>,
     /// The most it may write to stdout (SC-14).
     stdout_max: usize,
+    /// Set when it runs through the broker: the rest but `failed` and
+    /// `stdout_max` is not used then.
+    brokered: Option<Box<Brokered>>,
 }
 
 impl std::fmt::Debug for Converter {
@@ -847,13 +878,18 @@ impl std::fmt::Debug for Converter {
             .field("program", &self.command.get_program())
             .field("workspace", &self.workspace.as_ref().map(|workspace| workspace.path()))
             .field("failed", &self.failed)
+            .field("brokered", &self.brokered.is_some())
             .finish()
     }
 }
 
 impl Converter {
-    /// `program`, in a new workspace of its own.
+    /// `program`, in a new workspace of its own, or through the broker
+    /// ([`use_broker`]).
     pub fn new(program: impl AsRef<OsStr>) -> Self {
+        if let Some(socket) = broker() {
+            return Self::through_broker(program, socket);
+        }
         match identity().and_then(Workspace::create) {
             Ok(workspace) => Self::in_workspace(program, &workspace),
             Err(error) => Self::failed(program, error),
@@ -864,6 +900,9 @@ impl Converter {
     /// which fetches (through the egress proxy). Every other converter runs
     /// with no network at all (SC-13).
     pub fn with_network(program: impl AsRef<OsStr>, workspace: Option<&Arc<Workspace>>) -> Self {
+        if broker().is_some() {
+            return Self::failed(program, io::Error::other("a converter with the network does not run through the converter broker"));
+        }
         let workspace = match workspace {
             Some(workspace) => workspace.clone(),
             None => match identity().and_then(Workspace::create) {
@@ -876,18 +915,53 @@ impl Converter {
             workspace: Some(workspace),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            brokered: None,
         }
     }
 
     /// `program`, in `workspace` (shared with the converters before and
     /// after it, for files that pass from one to the next).
     pub fn in_workspace(program: impl AsRef<OsStr>, workspace: &Arc<Workspace>) -> Self {
+        if broker().is_some() {
+            return Self::failed(program, io::Error::other("a shared workspace does not cross the converter broker"));
+        }
         Self {
             command: confined_command(program.as_ref(), &workspace.identity, workspace.path()),
             workspace: Some(workspace.clone()),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            brokered: None,
         }
+    }
+
+    /// `program` through the broker at `socket`: one of
+    /// [`crate::common::convert_broker::PROGRAMS`], by name. It gets the
+    /// variables a converter here would (but the loader's), and nothing
+    /// else of this process's.
+    pub(crate) fn through_broker(program: impl AsRef<OsStr>, socket: &Path) -> Self {
+        use crate::common::convert_broker::{Job, Request, PROGRAMS};
+        let name = program.as_ref().to_str().unwrap_or_default().to_string();
+        let env = crate::common::env::environment_matching(|name| converter_keeps_variable(name) && !name.starts_with("LD_"))
+            .into_iter()
+            .filter_map(|(name, value)| Some((name, value.into_string().ok()?)))
+            .collect();
+        let mut converter = Self {
+            command: std::process::Command::new(&program),
+            workspace: None,
+            failed: None,
+            stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            brokered: Some(Box::new(Brokered {
+                socket: socket.to_path_buf(),
+                job: Job { request: Request { program: name.clone(), env, ..Request::default() }, ..Job::default() },
+            })),
+        };
+        if !PROGRAMS.contains(&name.as_str()) {
+            converter.fail(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name:?} does not run through the converter broker"),
+            ));
+        }
+        converter
     }
 
     /// A converter that will not start, for `error`.
@@ -897,6 +971,30 @@ impl Converter {
             workspace: None,
             failed: Some(error),
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            brokered: None,
+        }
+    }
+
+    /// What goes to the broker, when this converter goes there.
+    fn job(&mut self) -> Option<&mut crate::common::convert_broker::Job> {
+        self.brokered.as_mut().map(|brokered| &mut brokered.job)
+    }
+
+    /// `value` as text for the broker's JSON; a step that fails otherwise.
+    fn text(&mut self, value: &OsStr) -> Option<String> {
+        match value.to_str() {
+            Some(text) => Some(text.to_string()),
+            None => {
+                self.fail(io::Error::new(io::ErrorKind::InvalidInput, format!("{value:?} is not UTF-8, which the broker takes")));
+                None
+            }
+        }
+    }
+
+    /// A step the broker does not take: the run fails.
+    fn not_brokered(&mut self, what: &str) {
+        if self.brokered.is_some() {
+            self.fail(io::Error::other(format!("{what} does not cross the converter broker")));
         }
     }
 
@@ -923,6 +1021,10 @@ impl Converter {
     /// tool with no GPU driver to map more (SC-17). Lowered after the
     /// identity is dropped, which needs no privilege.
     pub fn limit_address_space(&mut self, bytes: u64) -> &mut Self {
+        if let Some(job) = self.job() {
+            job.request.address_space = Some(job.request.address_space.map_or(bytes, |set| set.min(bytes)));
+            return self;
+        }
         let limit = bytes as libc::rlim_t;
         // SAFETY: setrlimit only.
         unsafe {
@@ -932,6 +1034,12 @@ impl Converter {
     }
 
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
+        if self.brokered.is_some() {
+            if let Some(arg) = self.text(arg.as_ref()) {
+                self.job().expect("brokered").request.args.push(arg);
+            }
+            return self;
+        }
         self.command.arg(arg);
         self
     }
@@ -941,26 +1049,42 @@ impl Converter {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        self.command.args(args);
+        for arg in args {
+            self.arg(arg);
+        }
         self
     }
 
     pub fn env(&mut self, name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
+        if self.brokered.is_some() {
+            if let (Some(name), Some(value)) = (self.text(name.as_ref()), self.text(value.as_ref())) {
+                let env = &mut self.job().expect("brokered").request.env;
+                env.retain(|(set, _)| *set != name);
+                env.push((name, value));
+            }
+            return self;
+        }
         self.command.env(name, value);
         self
     }
 
+    /// Through the broker, only [`Converter::stdin_file`] and the input of
+    /// [`Converter::run_blocking_with_input`] give a stdin; stdout and
+    /// stderr are always read back.
     pub fn stdin(&mut self, stdin: Stdio) -> &mut Self {
+        self.not_brokered("a stdin of the caller's");
         self.command.stdin(stdin);
         self
     }
 
     pub fn stdout(&mut self, stdout: Stdio) -> &mut Self {
+        self.not_brokered("a stdout of the caller's");
         self.command.stdout(stdout);
         self
     }
 
     pub fn stderr(&mut self, stderr: Stdio) -> &mut Self {
+        self.not_brokered("a stderr of the caller's");
         self.command.stderr(stderr);
         self
     }
@@ -972,7 +1096,23 @@ impl Converter {
 
     /// Hand `file` over: the converter inherits it under the number
     /// returned, and nothing else of this process's.
+    ///
+    /// Through the broker the number is the one it gets there, from
+    /// [`crate::common::convert_broker::FIRST_FD`] up.
     pub fn pass(&mut self, file: File) -> RawFd {
+        use crate::common::convert_broker::{FIRST_FD, MAX_FDS};
+        if self.brokered.is_some() {
+            let count = self.job().expect("brokered").passed.len();
+            if count >= MAX_FDS {
+                self.fail(io::Error::other(format!("more than {MAX_FDS} descriptors for the converter broker")));
+                return -1;
+            }
+            let fd = FIRST_FD + count as RawFd;
+            let job = self.job().expect("brokered");
+            job.request.fds.push(fd);
+            job.passed.push(file);
+            return fd;
+        }
         let fd = file.as_raw_fd();
         // SAFETY: fcntl only; the closure owns the file, so the number stays
         // this file's until the command is gone.
@@ -1001,6 +1141,9 @@ impl Converter {
     /// `path`, opened here, as the converter's stdin.
     pub fn stdin_file(&mut self, path: &Path) -> &mut Self {
         match open_input(path) {
+            Ok(file) if self.brokered.is_some() => {
+                self.job().expect("brokered").stdin = Some(file);
+            }
             Ok(file) => {
                 self.command.stdin(Stdio::from(file));
             }
@@ -1024,6 +1167,25 @@ impl Converter {
     /// A copy of `path` as `name` in the workspace, for a tool that only
     /// takes a path; at most [`COPY_IN_MAX_BYTES`].
     pub fn copy_in(&mut self, path: &Path, name: &str) -> &mut Self {
+        if self.brokered.is_some() {
+            // The broker copies it, from a descriptor opened here.
+            let opened = open_input(path).and_then(|file| {
+                let size = file.metadata()?.len();
+                if size > COPY_IN_MAX_BYTES {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{size} bytes, too large to copy for a converter")));
+                }
+                Ok(file)
+            });
+            match opened {
+                Ok(file) => {
+                    let job = self.job().expect("brokered");
+                    job.request.copies.push(name.to_string());
+                    job.copies.push(file);
+                }
+                Err(error) => self.fail(io::Error::new(error.kind(), format!("{}: {error}", path.display()))),
+            }
+            return self;
+        }
         let copied = match self.workspace.clone() {
             Some(workspace) => workspace.copy_in(path, name),
             None => return self,
@@ -1035,9 +1197,13 @@ impl Converter {
     }
 
     /// The command to start, and the workspace to keep until it is done.
+    /// Not for a converter that goes to the broker.
     pub fn into_command(self) -> io::Result<(std::process::Command, Arc<Workspace>)> {
         if let Some(error) = self.failed {
             return Err(error);
+        }
+        if self.brokered.is_some() {
+            return Err(io::Error::other("this converter runs through the converter broker"));
         }
         match self.workspace {
             Some(workspace) => Ok((self.command, workspace)),
@@ -1045,38 +1211,67 @@ impl Converter {
         }
     }
 
+    /// The run for the broker, when this converter goes there (a step that
+    /// failed is its error).
+    fn take_brokered(&mut self) -> Result<Option<Brokered>, RunError> {
+        let Some(brokered) = self.brokered.take() else { return Ok(None) };
+        match self.failed.take() {
+            Some(error) => Err(RunError::Spawn(error)),
+            None => Ok(Some(*brokered)),
+        }
+    }
+
     /// [`crate::common::process::run`].
-    pub async fn run(self, limit: Duration) -> Result<Output, RunError> {
+    pub async fn run(mut self, limit: Duration) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
+        if let Some(Brokered { socket, job }) = self.take_brokered()? {
+            return job.run(socket, None, limit, stdout_max).await;
+        }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
         crate::common::process::run_capped(tokio::process::Command::from(command), limit, stdout_max).await
     }
 
     /// [`crate::common::process::run_media_command`].
-    pub async fn run_media(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+    pub async fn run_media(mut self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
+        if let Some(Brokered { socket, job }) = self.take_brokered()? {
+            let _slot = crate::common::process::media_gate().enter(class).await;
+            return job.run(socket, None, limit, stdout_max).await;
+        }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
         crate::common::process::run_media_command_capped(tokio::process::Command::from(command), limit, class, stdout_max)
             .await
     }
 
     /// [`crate::common::process::run_blocking`].
-    pub fn run_blocking(self, limit: Duration) -> Result<Output, RunError> {
+    pub fn run_blocking(mut self, limit: Duration) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
+        if let Some(Brokered { socket, job }) = self.take_brokered()? {
+            return job.run_blocking(&socket, None, limit, stdout_max, None);
+        }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
         crate::common::process::run_blocking_capped(command, limit, stdout_max)
     }
 
     /// [`crate::common::process::run_blocking_with_input`].
-    pub fn run_blocking_with_input(self, input: Vec<u8>, limit: Duration) -> Result<Output, RunError> {
+    pub fn run_blocking_with_input(mut self, input: Vec<u8>, limit: Duration) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
+        if let Some(Brokered { socket, job }) = self.take_brokered()? {
+            return job.run_blocking(&socket, Some(input), limit, stdout_max, None);
+        }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
         crate::common::process::run_blocking_with_input_capped(command, input, limit, stdout_max)
     }
 
     /// [`crate::common::process::run_media_command_blocking`].
-    pub fn run_media_blocking(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+    pub fn run_media_blocking(mut self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
+        if let Some(Brokered { socket, job }) = self.take_brokered()? {
+            let _slot = tokio::runtime::Handle::try_current()
+                .ok()
+                .map(|runtime| runtime.block_on(crate::common::process::media_gate().enter(class)));
+            return job.run_blocking(&socket, None, limit, stdout_max, None);
+        }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
         crate::common::process::run_media_command_blocking_capped(command, limit, class, stdout_max)
     }
@@ -1629,6 +1824,7 @@ mod tests {
         use crate::common::source_scan::{production_lines, rust_sources};
         const ELSEWHERE: &[(&str, &str)] = &[
             ("src/common/converter.rs", "the launcher itself"),
+            ("src/common/convert_broker.rs", "the broker's run, as the uid systemd gave it, of what common::converter built on the client's side (SC-18)"),
             ("src/bin/llama-native-launcher.rs", "llama-server, in the rag-ai unit; texts, not files"),
             ("src/common/native_binaries.rs", "probes of the native binaries, ldconfig, nvidia-smi, rocminfo: fixed arguments, no user file"),
             ("src/common/embedding_native.rs", "the llama-embedding CLI: texts, not files; its environment is emptied (SR-38)"),
