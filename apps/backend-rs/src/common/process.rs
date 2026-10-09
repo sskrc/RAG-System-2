@@ -94,17 +94,17 @@ pub const DEFAULT_STDOUT_MAX: usize = 256 * 1024 * 1024;
 pub const STDERR_TAIL: usize = 64 * 1024;
 
 /// Bytes read from a pipe at a time.
-const READ_CHUNK: usize = 64 * 1024;
+pub(crate) const READ_CHUNK: usize = 64 * 1024;
 
 /// Appends `chunk` to `buffer` and keeps only the last `STDERR_TAIL` bytes.
-fn keep_tail(buffer: &mut Vec<u8>, chunk: &[u8]) {
+pub(crate) fn keep_tail(buffer: &mut Vec<u8>, chunk: &[u8]) {
     buffer.extend_from_slice(chunk);
     if buffer.len() > 2 * STDERR_TAIL {
         buffer.drain(..buffer.len() - STDERR_TAIL);
     }
 }
 
-fn tail(mut buffer: Vec<u8>) -> Vec<u8> {
+pub(crate) fn tail(mut buffer: Vec<u8>) -> Vec<u8> {
     if buffer.len() > STDERR_TAIL {
         buffer.drain(..buffer.len() - STDERR_TAIL);
     }
@@ -168,7 +168,7 @@ where
 /// group is gone. Something outside the group can still hold a pipe (a
 /// descendant that started a session of its own); its output is given up
 /// rather than the caller.
-const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(5);
 
 /// Where a media command waits for its turn. The one gate today is this
 /// process's `media_jobs`; PA-203 shares it between processes, which is a new

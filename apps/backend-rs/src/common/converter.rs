@@ -66,7 +66,7 @@ const TEST_USER: &str = "nobody";
 
 /// The `PATH` a converter gets. Not this process's: the converters are
 /// system packages, and realesrgan is started by its full path.
-const CONVERTER_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub(crate) const CONVERTER_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// The most a file copied into a workspace ([`Converter::copy_in`]) may
 /// hold: a picture for a tool that takes only a path.
@@ -285,7 +285,7 @@ fn converter_keeps_variable(name: &str) -> bool {
 
 /// `fd` close-on-exec, and every descriptor above it. Called in the child
 /// before exec, so only system calls: no allocation, no locks.
-fn close_on_exec_from(first: u32) -> io::Result<()> {
+pub(crate) fn close_on_exec_from(first: u32) -> io::Result<()> {
     // SAFETY: close_range takes three integers and touches no memory.
     let done = unsafe { libc::syscall(libc::SYS_close_range, first, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) };
     if done == 0 {
