@@ -2355,17 +2355,6 @@
         },
         "prompts": {
             "resumeRequest": "続けてください。",
-            "outcomeApproved": "直前の確認待ち操作は承認され、実行されました。",
-            "outcomeRejected": "直前の確認待ち操作は拒否されました。",
-            "outcomeError": "直前の確認待ち操作の実行に失敗しました。",
-            "operationKind": "操作種別: {{kind}}",
-            "operationSummary": "概要: {{summary}}",
-            "operationTarget": "対象: {{target}}",
-            "operationWarning": "注意: {{warning}}",
-            "operationResult": "結果: {{detail}}",
-            "followUpApproved": "前の依頼をそのまま続けてください。承認や内部処理には触れず、結果だけ自然につなげてください。",
-            "followUpRejected": "前の依頼の続きを、別の方法があれば提案しながら進めてください。拒否や内部処理には触れないでください。",
-            "followUpError": "前の依頼を中断せず、原因や代替案を簡潔に案内してください。内部処理には触れないでください。",
             "attachmentsPreamble": "添付ファイルがあります。ユーザーが「この画像」「このファイル」「この資料」「このPDF」「これ」と言う場合は、下記の添付ファイルを指します。",
             "userRequest": "ユーザー依頼: {{text}}",
             "attachmentFallbackRequest": "添付ファイルの内容を確認してください。"

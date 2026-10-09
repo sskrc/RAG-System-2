@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 28 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 27 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 18 | — |
+| low | 17 | — |
 
 出どころで分けると、次のとおり。
 
@@ -349,19 +349,6 @@ resolve_inode_by_path は lookup で名前が見つかった inode が check_vis
 検証 (候補との違いあり): 文言を分けていることは主張どおり (fs_helpers.rs:955-962、operations.rs:255-257 の mkdir の経路も同じ)。ただし辿り方は 1 段ずつで、見えない段に当たった時点で permission denied を返して止まる。だから、見えないフォルダの中の名前は、あってもなくても同じ permission denied になり、確かめられない。分かるのは『見えているディレクトリ (ゴーストトラバーサルで子孫から見えているものを含む) の直下に、見えない名前があるか』だけ。主張の『読めない他人のフォルダの中に』は、そのフォルダが子孫の共有などで見えている場合に限って成り立つ。比較: FUSE の lookup は見えない子に ENOENT を返して隠している (vfs/attr.rs:66-80) ので、チャットだけが食い違う。SR-54 の範囲は Web API の inode / uuid の経路で、チャットのパスの解決は plan にも prs にも出てこない (意図的な除外の記録は無い)。write_file は error.contains("permission denied") で既存を見分けて Err にしている (tools.rs:513) ので、文言をそろえるときは別に持つ必要がある (finder の fix のとおり)。low のまま。
 
 元の候補: CHAT-7
-
-### SC-56 承認したカードの結果 (読んだファイル・yt-dlp・MCP の返した文) は system の役のメッセージとして会話に残り、以後のターンで system の指示として渡る
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/frontend-web/src/components/AIChat/operationFollowUp.ts:65-110`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:1157-1190`、`apps/backend-rs/src/ai_chat/persistence.rs:301-317`、`apps/backend-rs/src/ai_chat/persistence.rs:580-610`
-
-カードの承認後、フロントは buildOperationFollowUpText で『結果: <detail>』(read_tool は 16,000 文字、ほかは 4,000 文字) を含む文を作り、system_followup として送る。begin_turn はそれを MessageRole::System で保存し、load_history は保存した役のまま {"role":"system"} として毎ターンのプロンプトに入れる。
-
-影響: 外部やファイルの文に埋め込まれた指示が、承認の後は system の権威で会話に残り続け、以後の各ターンでモデルが従いやすくなる。確認待ちの無い経路 (SC-19 の MCP・SC-51 の web_search) への誘導が効きやすくなる。それ自体で境界は越えない (多層防御の穴)。
-
-検証: 主張どおり。承認の後、フロントは result.context を『結果: {detail}』(read_tool は 16,000 文字、ほかは 4,000 文字) に入れた文を system_followup として送り、begin_turn は MessageRole::System・hidden で保存し、load_history は保存した役のまま {"role":"system"} で毎ターン入れる。同じ結果をターン内で通す settle_pending_result (approval.rs:92-111) は tool の結果の content に入れるので、クリックの経路だけが system に上がる。プロンプト (prompt.rs:270) は取得した本文を『信頼できないデータ』とするが、system の役の文はその対象と読まれにくい。前回の扱い: 『次のターンで結果を system メッセージとして伝える』は chat-agent-upgrade-2026-09-20.md に書かれた既存の設計で、SR-4 (700→4,000 文字)・SR-25 (16,000 文字) はこの経路で渡す量を意識して増やしたが、役の扱いはどこでも検討していない (意図的に受け入れた記録は無い)。system_followup は利用者のクライアントが書く欄なので、利用者自身が任意の system 文を入れられること自体は境界ではない (自分の会話)。それ自体で境界を越えないので low のまま。
-
-元の候補: CHAT-8
 
 ### SC-58 ffmpeg_convert のカードは最初の 1 件だけを出し、承認すると件数に上限の無い sources を全部変換して書き込む
 

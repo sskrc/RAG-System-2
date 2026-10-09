@@ -36,6 +36,13 @@ pub(super) async fn run_chat_request(
     )
     .await;
     let effective_prompt = request_message_content(&request, &attachment_context);
+    // An answered card: the server's own sentence as `system`, the card and
+    // its result ahead of the user message (SC-56).
+    let followup = operation_followup(&state, uid, &request, language);
+    let effective_prompt = match &followup {
+        Some((_, details)) => format!("{details}\n\n{effective_prompt}"),
+        None => effective_prompt,
+    };
     let tool_defs = build_tool_definitions(&state, request.model_id.as_deref()).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let tools_enabled = !tool_schema.is_empty();
@@ -43,7 +50,15 @@ pub(super) async fn run_chat_request(
     // The user's message and the empty assistant row go in before the first
     // token: a turn whose reader walks away still ends up in the
     // conversation (ai-chat-session-storage-2026-09-23.md).
-    let turn = begin_turn(&state, uid, &request, &effective_prompt, &tx).await;
+    let turn = begin_turn(
+        &state,
+        uid,
+        &request,
+        &effective_prompt,
+        followup.as_ref().map(|(system, _)| system.as_str()),
+        &tx,
+    )
+    .await;
     let system_content = if tools_enabled {
         system_prompt(&tool_defs, language, &approval)
     } else {
@@ -1613,6 +1628,23 @@ pub async fn execute_operation(
     let task_state = state.clone();
     let outcome = tokio::spawn(async move {
         let result = execute_pending_operation(&task_state, uid, &stored).await;
+        // Kept for the follow-up turn, which tells the model from this, not
+        // from what the client sends (SC-56).
+        let run = match &result {
+            Ok(outcome) => OperationRun::Executed {
+                operation: stored.clone(),
+                context: outcome
+                    .get("context")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        serde_json::to_string(&outcome_for_model(outcome)).unwrap_or_else(|_| "{}".to_string())
+                    }),
+            },
+            Err(error) => OperationRun::Failed { operation: stored.clone(), error: error.clone() },
+        };
+        record_operation_run(uid, &operation_id, run);
         if result.is_err() {
             // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
             restore_pending_operation(&task_state, stored, uid);

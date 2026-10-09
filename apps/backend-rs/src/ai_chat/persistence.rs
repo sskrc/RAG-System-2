@@ -270,6 +270,7 @@ pub(super) async fn begin_turn(
     uid: u32,
     request: &ChatRequest,
     effective_prompt: &str,
+    followup_system: Option<&str>,
     tx: &mpsc::Sender<Value>,
 ) -> Option<TurnRecord> {
     let session_id = request.session_id.as_deref()?.trim().to_string();
@@ -298,12 +299,9 @@ pub(super) async fn begin_turn(
         None
     };
 
-    if let Some(followup) = request
-        .system_followup
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-    {
+    // The server's own sentence for an answered card: nothing the client
+    // sent, and no result, is stored as `system` (SC-56).
+    if let Some(followup) = followup_system.map(str::trim).filter(|text| !text.is_empty()) {
         if let Err(error) = store.append_message(
             &session_id,
             uid,

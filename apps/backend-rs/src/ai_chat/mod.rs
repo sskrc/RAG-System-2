@@ -78,10 +78,10 @@ pub struct ChatRequest {
     /// (ai-chat-session-storage-2026-09-23.md).
     #[serde(default)]
     pub session_id: Option<String>,
-    /// How an approved or rejected operation turned out. Stored as a hidden
-    /// `system` message, so the model reads it and the UI does not draw it.
+    /// The approval card this turn answers, and how it went. The server
+    /// builds what the model is told from what it ran (SC-56).
     #[serde(default)]
-    pub system_followup: Option<String>,
+    pub operation_followup: Option<OperationFollowUpRequest>,
     /// This turn resumes after an operation: its `text` is the instruction
     /// to carry on, which belongs in the prompt but not in a bubble.
     #[serde(default)]
@@ -414,6 +414,7 @@ mod attachments;
 mod config;
 mod edit_match;
 mod events;
+mod followup;
 mod fs_helpers;
 mod grep_tool;
 mod language;
@@ -452,6 +453,7 @@ use attachments::*;
 use config::*;
 use edit_match::*;
 use events::*;
+use followup::*;
 use fs_helpers::*;
 use grep_tool::*;
 use live_turns::*;

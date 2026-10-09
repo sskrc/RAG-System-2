@@ -95,7 +95,7 @@ import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
-import { buildOperationFollowUpText as buildFollowUpText, type OperationOutcome } from './operationFollowUp';
+import type { OperationFollowUp } from './operationFollowUp';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -1129,12 +1129,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     const buildOperationResumeRequestText = () => t('chat.prompts.resumeRequest');
 
-    const buildOperationFollowUpText = (
-        operation: Record<string, any>,
-        outcome: OperationOutcome,
-        detail = '',
-    ) => buildFollowUpText(t, operation, outcome, detail);
-
     /** Where an approval was clicked: the view, and the model that conversation answers with. */
     type OperationOrigin = ViewStamp & { modelId: string | null };
     const operationOrigin = (): OperationOrigin => ({ ...turns.view(), modelId: chatModelIdRef.current || null });
@@ -1147,7 +1141,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
      * without being drawn: the server keeps it, and the conversation shows
      * it when opened again (PA-195).
      */
-    const sendOperationFollowUp = async (origin: OperationOrigin, systemFollowUp: string) => {
+    const sendOperationFollowUp = async (origin: OperationOrigin, operationFollowUp: OperationFollowUp) => {
         const sessionId = origin.sessionId;
         if (!sessionId) return;
         for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1163,7 +1157,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     requestText: buildOperationResumeRequestText(),
                     clearComposer: false,
                     suppressUserBubble: true,
-                    systemFollowUp,
+                    operationFollowUp,
                     origin,
                 });
                 if (outcome !== 'refused') return;
@@ -1177,7 +1171,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         text: buildOperationResumeRequestText(),
                         attachments: [],
                         sessionId,
-                        systemFollowUp,
+                        operationFollowUp,
                         hidden: true,
                         modelId: origin.modelId,
                     }),
@@ -1199,7 +1193,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             ...trace,
             operation_status: 'rejected',
         }));
-        void sendOperationFollowUp(origin, buildOperationFollowUpText(operation, 'rejected'));
+        void sendOperationFollowUp(origin, { operation_id: String(operation.operation_id || ''), outcome: 'rejected' });
     };
 
     const executePendingOperation = async (operation: Record<string, any>) => {
@@ -1281,11 +1275,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     sources: resultSources.length > 0 ? mergeSources(message.sources, resultSources) : message.sources,
                 }),
             );
-            void sendOperationFollowUp(origin, buildOperationFollowUpText(
-                operation,
-                'approved',
-                typeof result.context === 'string' ? result.context : '',
-            ));
+            void sendOperationFollowUp(origin, { operation_id: operationId, outcome: 'approved' });
         } catch (err) {
             const detail = isApiError(err)
                 ? err.message
@@ -1297,11 +1287,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 operation_status: 'error',
                 operation_error: typeof detail === 'string' ? detail : JSON.stringify(detail),
             }));
-            void sendOperationFollowUp(origin, buildOperationFollowUpText(
-                operation,
-                'error',
-                typeof detail === 'string' ? detail : JSON.stringify(detail),
-            ));
+            void sendOperationFollowUp(origin, { operation_id: operationId, outcome: 'error' });
         }
     };
 
@@ -1746,7 +1732,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         image?: string | null;
         attachments: ChatAttachmentPayload[];
         sessionId: string;
-        systemFollowUp?: string;
+        operationFollowUp?: OperationFollowUp;
         hidden: boolean;
         selectedFileUuid?: string;
         modelId?: string | null;
@@ -1755,7 +1741,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         image: fields.image ?? null,
         attachments: fields.attachments,
         session_id: fields.sessionId,
-        system_followup: fields.systemFollowUp || null,
+        operation_followup: fields.operationFollowUp ?? null,
         hidden_user_message: fields.hidden,
         selected_file_uuid: fields.selectedFileUuid,
         language: i18n.language,
@@ -1771,10 +1757,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         clearComposer?: boolean;
         suppressUserBubble?: boolean;
         /**
-         * How an approved or rejected operation turned out. The server
-         * stores it as a hidden `system` message and carries on from there.
+         * The approval card this turn answers, and how it went. The server
+         * tells the model from what it ran (security-review-2026-10-07.md
+         * SC-56).
          */
-        systemFollowUp?: string;
+        operationFollowUp?: OperationFollowUp;
         /**
          * The view a follow-up belongs to. It is sent only while that view
          * is still on screen; the conversation is never taken from a
@@ -1791,8 +1778,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         const currentInput = options?.content ?? input;
         const currentAttachments = options?.attachments ?? attachments;
-        const systemFollowUp = options?.systemFollowUp?.trim() || undefined;
-        if (!currentInput.trim() && currentAttachments.length === 0 && !systemFollowUp) return;
+        const operationFollowUp = options?.operationFollowUp;
+        if (!currentInput.trim() && currentAttachments.length === 0 && !operationFollowUp) return;
         if (currentAttachments.some((attachment) => attachment.uploadState === 'uploading')) {
             showComposerNotice(t('chat.attachments.uploadPending'));
             return;
@@ -1907,7 +1894,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     image: currentImage,
                     attachments: attachmentPayloads,
                     sessionId,
-                    systemFollowUp,
+                    operationFollowUp,
                     hidden: suppressUserBubble,
                     selectedFileUuid: targetSelectedFileUuid,
                 }),
