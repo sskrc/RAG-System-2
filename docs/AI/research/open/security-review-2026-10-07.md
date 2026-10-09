@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 31 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 30 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 21 | — |
+| low | 20 | — |
 
 出どころで分けると、次のとおり。
 
@@ -335,22 +335,6 @@ isLocalImageSrc は相対パスを含む同一オリジンの URL を全部許�
 検証: 主張どおり。isLocalImageSrc は相対パスを含め url.origin === origin なら全部許す。MarkdownImage は許された src をそのまま img / ZoomableImage にする。/api/auth/logout は get(auth::logout_handler) で、Origin や Sec-Fetch-* を見ずに end_session で行を消し、管理者の付与を取り消し、Cookie を消して OIDC のログアウトへ 307。同一オリジンの img は Lax の Cookie を付ける。状態を変える GET は logout と frontchannel-logout だけ (api/mod.rs の get( を grep した)。ToolTraceView の格子 (SC-52) に相対 URL が来ても同じことが起きる。SC-52 とは根が別 (判定の範囲 vs 判定の掛け忘れ) なので dup にしない。前回の扱い: SR-6 は『同じオリジン・data:・blob: は描く』を意図した設計として決めている (run_code の図などのため) が、同一オリジンの /api/ の GET の副作用は検討していない。logout の GET はトップレベルの遷移の CSRF としても元から成り立つが、チャットではクリック無しで、会話を開くたびに起きる。影響はログアウトだけで、読み出しや書き込みには使えない。low のまま。
 
 元の候補: CHAT-5
-
-### SC-54 画像の説明の代わりの行 (resolve_image_model) は外部の API の行も選び、会話のモデルでない提供元へファイルの画像とモデルが書いた文を送る
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/provider.rs:155-198`、`apps/backend-rs/src/ai_chat/provider.rs:200-216`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:1121-1140`、`apps/backend-rs/src/ai_chat/media.rs:1466-1490`、`apps/backend-rs/src/ai_chat/attachments.rs:54-75`
-- 既知: SR-45 の修正の範囲の外に残っていた
-
-会話のモデルが画像を受けないとき、resolve_image_model は選んだ行 → caption の行 → 『それ以外の全部の行』の順に、画像を受ける最初の行を返す。3 段目は RowReach を見ないので、会話に選んでいない外部の API の行 (名前で画像対応と判定される gpt-4o など) も選ばれる。analyze_image はその行へ画像のバイト列と、モデルが渡した query (open_original_file) や context (video_frames の query) を含む文を送る。
-
-影響: 利用者がローカルの行を選んで話していても、読んだ文書の指示で open_original_file / video_frames を呼ばせると、利用者の写真や動画のフレームと、モデルが query に詰めた文 (読んだ内容を含められる) が、利用者が選んでいない外部の API や確認を求める設定の別ノードへ確認なしに送られる。
-
-検証: コードは主張どおり。resolve_image_model は 選んだ行 → caption_models → chat_models の残り全部 の順に、model_supports_images が真の最初の行を返し、RowReach も delegable_rows も confirm_reads も見ない (reach() の呼び手は delegable_rows と schema.rs だけ)。OpenAI 互換の行は props が取れなければ model_name_suggests_vision (名前) で判定する。open_original_file は直接添付できない (会話の行が画像を受けない・大きすぎる) とき、video_frames は vision でないとき、添付画像は常にこの関数で行を選び、analyze_image が画像のバイト列と query (OpenAI 互換では 400 文字まで) をその行へ送る。外部の行が使われる条件: (1) 会話の行が画像を受けない、(2) caption の行が無いか、どれも画像を受けない・その時点で届かない (Ollama の /api/show の失敗も偽になるので、caption のサーバーが落ちている間は 3 段目に進む)、(3) 名前か props で視覚対応と判定される外部の API の行がある。前回の扱い: SR-45 の『利用者が明示する = 会話のモデルにその行を選ぶ』という原則 (prs の段 3) は task の委任先だけに実装され、画像の説明の行は plan にも prs にも出てこない。意図的な除外ではなく抜け。confirm_reads の面: 画像の行がほかのノードの行でも会話の行がこの機械ならカードは出ないが、caption の行ならそのノードは索引の時点で同じ画像を受け取っているので、新しく渡るのは query の文だけ。
-
-severity の見直し (medium → low): 外部の行に落ちるのは、会話の行が画像を受けず、かつ caption の行 (索引の画像の説明に管理者が選んだ視覚モデル) がどれも画像を受けない・届かないときだけ。caption の行がある普通の構成では 2 段目で止まる。送り先は管理者が登録した提供元で攻撃者は読めない (SR-45 が high にしなかった理由と同じ) うえ、SR-45 (行が 2 本あれば既定で起きた) より前提が狭いので medium から下げた。
-
-元の候補: CHAT-6
 
 ### SC-55 チャットのパスの解決は見えないファイルに permission denied、無いものに path not found を返し、他人のファイル名の有無を確かめられる
 

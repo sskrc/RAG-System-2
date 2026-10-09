@@ -153,6 +153,12 @@ pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Optio
 /// images, else the first RAG-index (`caption`) row that does, else any row
 /// that does. The caption rows come first because the admin already vetted
 /// them as vision models.
+///
+/// A row other than the selected one only where a task could go
+/// (`delegable_rows`): the last resort was every row, a hosted API the user
+/// never chose included, and the picture and the words the model put in the
+/// query went there with no click (security-review-2026-10-07.md SC-54).
+/// When no such row takes images, this fails.
 pub(super) async fn resolve_image_model(
     state: &ApiState,
     model_id: Option<&str>,
@@ -165,17 +171,16 @@ pub(super) async fn resolve_image_model(
         .and_then(|id| find_llm_model(&models, id).cloned())
         .or_else(|| default_chat_model(&models).cloned());
     let mut candidates: Vec<LlmModel> = Vec::new();
-    if let Some(row) = selected {
+    if let Some(row) = selected.clone() {
         candidates.push(row);
     }
-    for row in caption_models(&models) {
+    let captions = caption_models(&models).into_iter().cloned().collect::<Vec<_>>();
+    for row in delegable_rows(&captions, selected.as_ref())
+        .into_iter()
+        .chain(delegable_rows(&models, selected.as_ref()))
+    {
         if !candidates.iter().any(|seen| seen.id == row.id) {
-            candidates.push(row.clone());
-        }
-    }
-    for row in &models {
-        if !candidates.iter().any(|seen| seen.id == row.id) {
-            candidates.push(row.clone());
+            candidates.push(row);
         }
     }
     for row in &candidates {
@@ -238,4 +243,36 @@ pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Valu
             entry
         })
         .collect()
+}
+
+#[cfg(test)]
+mod image_row_tests {
+    use super::*;
+
+    fn state_with_rows(rows: Value) -> Arc<ApiState> {
+        let state = crate::api::test_support::test_state_routed();
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints = Some(rows.to_string());
+        state.config_store.save(&config).unwrap();
+        state
+    }
+
+    /// SC-54: when the chat's row takes no images, a picture is described
+    /// only by a row a task could go to. A hosted API the user did not choose
+    /// is not one; with nothing else, the description fails rather than
+    /// going there. A hosted chat row's own API may describe it.
+    #[tokio::test]
+    async fn an_image_goes_only_where_a_task_could() {
+        // The local row answers nothing (no images); the hosted one is a
+        // vision model by its name and is never reached (.invalid).
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let hosted = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-4o", "id": "hosted"});
+        let hosted_text = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-text", "id": "hosted-text"});
+        let state = state_with_rows(json!([local, hosted, hosted_text]));
+        let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
+        assert!(refused.contains("no configured model accepts image input"), "{refused}");
+        assert!(!refused.contains("gpt-4o"), "{refused}");
+        let same_api = resolve_image_model(&state, Some("hosted-text")).await.unwrap();
+        assert_eq!(same_api.id, "hosted");
+    }
 }
