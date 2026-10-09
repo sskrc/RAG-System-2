@@ -318,7 +318,9 @@ default_config.update({
     "authentik_host": "http://authentik-server:9000",
     "authentik_host_browser": os.environ["AUTHENTIK_PUBLIC_URL"],
     "authentik_host_insecure": True,
-    "docker_network": "ragstack_default",
+    # Its own network, which publishes on 127.0.0.1 only (the compose file's
+    # `ldap`; security-review-2026-10-07.md SC-73).
+    "docker_network": "ragstack_ldap",
     "docker_map_ports": True,
     "container_image": os.environ["AUTHENTIK_OUTPOST_IMAGE"],
 })

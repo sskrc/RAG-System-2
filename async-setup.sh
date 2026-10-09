@@ -2441,6 +2441,10 @@ services:
     volumes:
       - "${authentik_data_volume}"
       - "${authentik_templates_volume}"
+    networks:
+      - default
+      # The LDAP outpost reaches it at authentik-server:9000 from its network.
+      - ldap
 
   authentik-worker:
     image: ${AUTHENTIK_IMAGE}
@@ -2466,6 +2470,17 @@ services:
       - "${authentik_data_volume}"
       - "${authentik_certs_volume}"
       - "${authentik_templates_volume}"
+
+networks:
+  # The LDAP outpost's network: Authentik's controller makes the outpost on it
+  # (docker_network in configure_authentik.py) and publishes 389 / 636 for
+  # SSSD and the backend. A port published with no address went to every
+  # address of the container, past Caddy and its record of who asked, and
+  # the controller has no setting for one; a network sets it for what it
+  # publishes (security-review-2026-10-07.md SC-73).
+  ldap:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
 EOF
 }
 
@@ -2509,7 +2524,24 @@ ensure_code_sandbox_image() {
 
 configure_authentik() {
   log "Configuring Authentik OIDC, LDAP provider, groups, role, and outpost"
+  remove_outpost_off_its_network
   python3 /opt/rag-system/scripts/setup/configure_authentik.py
+}
+
+# An LDAP outpost made before it had a network of its own (ragstack_ldap)
+# publishes 389 / 636 on every address, and Authentik does not move it when
+# its docker_network changes. It goes here; the outpost update in
+# configure_authentik.py has Authentik make it anew on ragstack_ldap
+# (security-review-2026-10-07.md SC-73).
+remove_outpost_off_its_network() {
+  local container networks
+  for container in $(docker ps -aq --filter label=io.goauthentik.outpost-uuid); do
+    networks="$(docker inspect "$container" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}')"
+    if [[ " $networks" != *" ragstack_ldap "* ]]; then
+      log "Removing the LDAP outpost on ${networks% } (Authentik makes it again on ragstack_ldap)"
+      docker rm -f "$container" >/dev/null
+    fi
+  done
 }
 
 # 値を、systemd の EnvironmentFile と bash の source のどちらでも同じ値に読める形で

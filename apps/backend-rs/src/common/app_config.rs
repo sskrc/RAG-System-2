@@ -206,6 +206,28 @@ mod tests {
         assert!(open.is_empty(), "made with the umask, then written with a secret:\n{}", open.join("\n"));
     }
 
+    /// The LDAP outpost is made on a network of its own, which publishes on
+    /// 127.0.0.1 only, and Authentik's server is on it too (the outpost
+    /// reaches it by name). With no address, 389 / 636 were published on
+    /// every address of the container (security-review-2026-10-07.md SC-73).
+    #[test]
+    fn the_ldap_outpost_publishes_on_the_loopback_only() {
+        let script = repo_file("../../async-setup.sh");
+        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
+        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let networks = compose.split("\nnetworks:\n").nth(1).expect("the networks");
+        assert!(
+            networks.contains("  ldap:\n    driver_opts:\n      com.docker.network.bridge.host_binding_ipv4: \"127.0.0.1\""),
+            "{networks}"
+        );
+        let server = compose.split("\n  authentik-server:\n").nth(1).unwrap();
+        let server = &server[..server.find("\n  authentik-worker:\n").unwrap()];
+        assert!(server.contains("    networks:\n      - default\n") && server.contains("      - ldap\n"), "{server}");
+        let authentik = repo_file("../../scripts/setup/configure_authentik.py");
+        assert!(authentik.contains("\"docker_network\": \"ragstack_ldap\","), "the outpost's network");
+        assert!(script.contains("\n  remove_outpost_off_its_network\n  python3 /opt/rag-system/scripts/setup/configure_authentik.py\n"));
+    }
+
     /// The defaults used to be written out by hand in four places and drifted
     /// (remaining.md 8). `bootstrap/setup.rs` now reads `AppConfig::default()`;
     /// the settings table in async-setup.sh and the web form's
