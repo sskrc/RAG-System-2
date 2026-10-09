@@ -67,9 +67,12 @@ pub(super) async fn prepare_attachment_context(
         if let Some((mime, bytes)) = parse_data_url(image_data) {
             if mime.starts_with("image/") {
                 if let Some(model) = caption_model.as_ref() {
-                    if let Ok(caption) =
-                        analyze_image(state, model, &bytes, &mime, query_text).await
-                    {
+                    // A converted copy, not the bytes sent (SC-25).
+                    let copy = super::image_copy::from_bytes(bytes, &mime).await;
+                    if let Ok(caption) = match copy {
+                        Ok(copy) => analyze_image(state, model, &copy.bytes, copy.mime, query_text).await,
+                        Err(error) => Err(error),
+                    } {
                         if !caption.trim().is_empty() {
                             text_blocks.push(format!("添付画像の解析結果:\n{}", caption.trim()));
                         }
@@ -124,9 +127,12 @@ pub(super) async fn prepare_attachment_context(
             };
             if is_image_attachment(att) {
                 if let Some(model) = caption_model.as_ref() {
-                    if let Ok(caption) =
-                        analyze_image(state, model, &bytes, &mime_l, query_text).await
-                    {
+                    // A converted copy, not the bytes sent (SC-25).
+                    let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
+                    if let Ok(caption) = match copy {
+                        Ok(copy) => analyze_image(state, model, &copy.bytes, copy.mime, query_text).await,
+                        Err(error) => Err(error),
+                    } {
                         extracted = caption;
                     } else {
                         extracted = "画像を読み取れませんでした。".to_string();

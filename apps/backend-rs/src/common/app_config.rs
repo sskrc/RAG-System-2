@@ -315,6 +315,19 @@ mod tests {
         assert!(script.contains("\nRAG_FRONTEND_DEV_USER=rag-frontend-dev\n"));
     }
 
+    /// Ollama runs in the rag-ai units' sandbox, with its models bound back
+    /// over the hidden data directory (security-review-2026-10-07.md SC-25).
+    #[test]
+    fn ollama_runs_in_the_ai_units_sandbox() {
+        let script = repo_file("../../async-setup.sh");
+        assert!(script.contains(
+            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\" \"$(ai_unit_hide_lines)\")\nEOF\n"
+        ));
+        let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
+        let install = &install[..install.find("\n}\n").unwrap()];
+        assert!(install.find("sandbox.conf").unwrap() < install.find("systemctl restart ollama").unwrap());
+    }
+
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
     /// limit there is (security-review-2026-10-07.md SC-75).

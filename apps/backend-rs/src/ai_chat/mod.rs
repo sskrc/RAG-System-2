@@ -418,6 +418,7 @@ mod events;
 mod followup;
 mod fs_helpers;
 mod grep_tool;
+mod image_copy;
 mod language;
 mod lines;
 mod live_turns;

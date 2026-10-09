@@ -606,7 +606,7 @@
 ## 画像ファイルと動画のフレーム (video_frames) をテキスト化せず LLM 入力へ直接添付する
 #AI_CHAT_DIRECT_IMAGE_INPUT = "true"
 
-## 直接添付する画像の上限バイト数
+## 直接添付する画像の上限バイト数 (縮小したコピーの大きさ。元の画像はこの値と 64MB の大きい方まで読む)
 #AI_CHAT_DIRECT_IMAGE_MAX_BYTES = "20971520"
 
 ## チャットの media_transcript が Whisper でまとめて文字起こしする音声・動画の最大長 (秒)。これより長いものは区間ごとに起こす

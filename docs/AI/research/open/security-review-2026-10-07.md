@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 3 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 2 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
+| medium | 1 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
 | low | 1 | — |
 
 出どころで分けると、次のとおり。
@@ -125,20 +125,6 @@ ollama.service は OLLAMA_HOST=127.0.0.1:11434 で待つが、Ollama は自分�
 検証: コードの事実は主張どおり。ollama.service と override.conf は OLLAMA_HOST・OLLAMA_MODELS・OLLAMA_NO_CLOUD だけで、前に認証を置かない (Ollama が自分で鍵を持たないのは外の知識)。ai_unit_sandbox_lines にネットワークの指定は無い (リポジトリ全体で IPAddressDeny・RestrictAddressFamilies・PrivateNetwork は 0 件)。AI ゲートウェイ (AI ノードでは常に有効、847。メインノードでは AI_GATEWAY_ENABLED で任意) は PUBLIC_BIND_ADDRESS の AI_GATEWAY_PORT に公開され (4545-4546)、route の中で /healthz の後に X-Internal-Token の完全一致 (rand_b64 なので * の前方・後方一致は起きない) を見て、通った要求を handle_path /ollama/* で丸ごと中継する。経路の絞りは無く、/api/delete・/api/create・/api/copy・/api/push も通る。トークンを持つのは表の cbaiw (445): メインノードの backend・index-worker・ai-worker・whisper の env。SC-13 との切り分け: 変換器から 127.0.0.1:11434 に届く部分は SC-13 と同じ根。この候補で別に残るのは (1) サービスの側に認証が無いので、細工したファイルを扱う rag-index・rag-ai (どちらもバックエンドの内部 API などのためにループバックが要る) からも管理の API に届くこと、(2) ゲートウェイがトークンさえあれば管理の経路まで中継するので、メインノードの rag-index / rag-ai が乗っ取られると AI ノードの Ollama のモデルを消す・別名で取り込んで既存の名前に copy する・create で SYSTEM を差し替える、までできること。前提はパーサの任意コード実行なので medium のまま。finder の直し方の注意: rag-ai / rag-index は 127.0.0.1 のバックエンド・Qdrant・埋め込みに繋ぐので IPAddressDeny / IPAddressAllow (アドレス単位) では 11434 だけを塞げない。また backend と index worker は /api/pull を使う (model_pull.rs:109、ollama.rs:107) ので、ゲートウェイの許可一覧から pull を外すと AI ノードでの自動 pull が壊れる。SearXNG は 127.0.0.1 の公開で認証なしだが、届く者は外に直接も出られる (SC-13) ので、足す影響は小さい。
 
 元の候補: DEPLOY-3
-
-### SC-25 Ollama は利用者がアップロードした画像をそのまま解析するのに、ユニットに rag-ai と同じ分離が無い
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:3208-3236`、`async-setup.sh:4066-4083`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:1112-1133`
-- 既知: SR-16 の修正の範囲の外に残っていた
-
-ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp・ProtectSystem・ProtectProc・ReadWritePaths のどれも無い (rag-ai / rag-index のユニットには ai_unit_sandbox_lines で付けている)。データディレクトリの一番上の ACL は ollama にだけ x を与える。チャットの read 系の道具は、画像ファイルの元のバイト (AI_CHAT_DIRECT_IMAGE_MAX_BYTES、既定 20 MiB まで) を base64 のまま LLM へ添付するので、Ollama (llama.cpp の画像の復号) が利用者のファイルを直接解析する。
-
-影響: 細工した画像を置き、誰かのチャット (かプロンプトインジェクションで動くチャット) にそれを読ませて Ollama の復号の欠陥を突けば、ollama の uid で動ける。Ollama は全利用者のチャットの本文とファイルの抜粋を受け取るので、ほかの利用者の会話を読み、応答を書き換えられる。モデルの置き場に書けるのでモデルの差し替えも残せ、共有の /tmp (SC-21) を足場にバックエンドの root へも進める。
-
-検証: Ollama のユニットはこのリポジトリが書く (SR-80 で install.sh をやめ、install_ollama が /etc/systemd/system/ollama.service と override.conf を自分で書く、3207-3236)。中身は User=ollama・PATH と、OLLAMA_HOST・OLLAMA_MODELS・OLLAMA_NO_CLOUD だけで、ai_unit_sandbox_lines (NoNewPrivileges・PrivateTmp・ProtectSystem=strict・ProtectProc=invisible・ReadWritePaths) を使っていない。SR-16 の記録 (prs:442) も rag-ai と rag-index のユニットだけを扱い、ollama は ACL の x を残す対象としてしか出てこない。チャットが Ollama に送るもの: analyze_original_file は画像の拡張子なら read_capped の元のバイト (既定 20 MiB まで) を縮小も再符号化もせずに base64 で llm_images に入れ、直接添付しないときも analyze_image_with_ollama が元のバイトを images に入れる。よって利用者が置いた画像のバイト列を Ollama が復号する。ollama の uid が乗っ取られたときに分離が無いことで足されるのは、root のバックエンドと /tmp を共有すること (SC-21 の足場になる)・ProtectSystem が無く他人の書けない所以外へも書けること・ほかのプロセスの /proc が見えること。データディレクトリは一番上が ollama に x だけで、files/・metadata/ などは root の 0700 (2228-2229) なので、利用者のファイルそのものには届かない。チャットの本文を読む・応答を変えるのは Ollama の役目そのものなので、分離を足しても防げない (影響の主張のうちこの部分は分離の欠如の結果ではない)。前提は Ollama の画像の復号器の任意コード実行 (この版のモデルが Go の image で復号するか llama.cpp の C の復号器を通るかは確かめていない) なので medium のまま。
-
-元の候補: DEPLOY-7
 
 ## low
 

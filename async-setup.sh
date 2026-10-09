@@ -367,7 +367,7 @@ AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GP
 AI_CHAT_GPU_PRIORITY_LINGER_SECONDS|cb|15|応答後も GPU 優先を保持する秒数
 AI_CHAT_TYPING_STANDBY_SECONDS|cb|15|入力中にモデルを常駐させておく秒数
 AI_CHAT_DIRECT_IMAGE_INPUT|cb|true|画像ファイルと動画のフレーム (video_frames) をテキスト化せず LLM 入力へ直接添付する
-AI_CHAT_DIRECT_IMAGE_MAX_BYTES|cb|20971520|直接添付する画像の上限バイト数
+AI_CHAT_DIRECT_IMAGE_MAX_BYTES|cb|20971520|直接添付する画像の上限バイト数 (縮小したコピーの大きさ。元の画像はこの値と 64MB の大きい方まで読む)
 AI_CHAT_TRANSCRIBE_MAX_SECONDS|cb|3600|チャットの media_transcript が Whisper でまとめて文字起こしする音声・動画の最大長 (秒)。これより長いものは区間ごとに起こす
 AI_CHAT_VIDEO_FRAME_EDGE|cb|1024|video_frames がモデルに渡すフレームの長辺 (px)
 AI_CHAT_VIDEO_FRAMES_MAX|cb|8|video_frames 1 回で取り出すフレームの最大枚数
@@ -3406,6 +3406,14 @@ EOF
 Environment="OLLAMA_HOST=${ollama_service_host}"
 Environment="OLLAMA_MODELS=${OLLAMA_MODELS}"
 Environment="OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD}"
+EOF
+  # The rag-ai units' sandbox (SR-16): Ollama decodes what the chat sends
+  # it, images included, and sees every user's conversation. Writable: its
+  # home (~/.ollama) and the models, bound back over the hidden data
+  # directory (security-review-2026-10-07.md SC-25).
+  cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF
+[Service]
+$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" "$(ai_unit_hide_lines)")
 EOF
 
   systemctl daemon-reload

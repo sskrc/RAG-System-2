@@ -1135,29 +1135,33 @@ pub(super) async fn analyze_original_file(
     }
     if image_exts().contains(ext.as_str()) {
         let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
-        let bytes = read_capped(&path, cap).await.map_err(|reason| {
-            format!("{reason}。画像の中身を見るには、縮小したコピーを指定してください")
-        })?;
-        // Vision models reject application/octet-stream, so an extension
-        // the table does not claim still goes out as a generic image.
-        let mime = crate::common::media_types::content_type_for_name_opt(&inode.name)
-            .filter(|mime| mime.starts_with("image/"))
-            .unwrap_or_else(|| "image/*".to_string());
+        let size = tokio::fs::metadata(&path).await.map_err(|error| error.to_string())?.len();
+        if size > cap {
+            return Err(format!("{size} bytes で、読める上限 ({cap} bytes) を超えています。画像の中身を見るには、縮小したコピーを指定してください"));
+        }
+        // Not the stored bytes: a copy a converter decoded and encoded again,
+        // so the model's server decodes only that (security-review-2026-10-07.md
+        // SC-25).
+        let copy = super::image_copy::from_file(&path, &ext)
+            .await
+            .map_err(|error| format!("画像を読み取れませんでした: {error}"))?;
         if direct_image_input_enabled()
-            && bytes.len() <= direct_image_max_bytes()
+            && copy.bytes.len() <= direct_image_max_bytes()
             && chat_model_supports_images(state, chat_model_id).await
         {
             return Ok(OriginalFileContent {
                 text: format!(
-                    "画像 {name} ({mime}, {size} bytes) をこの tool 結果に直接添付しました。添付画像を自分の目で確認して判断してください。",
+                    "画像 {name} を縮小したコピー ({mime}、長辺 {edge} px まで、{size} bytes) をこの tool 結果に直接添付しました。添付画像を自分の目で確認して判断してください。座標や大きさは元の画像のものではないので、言うときは比率で言ってください。",
                     name = inode.name,
-                    size = bytes.len(),
+                    mime = copy.mime,
+                    edge = super::image_copy::MAX_EDGE,
+                    size = copy.bytes.len(),
                 ),
-                llm_images: vec![BASE64_STANDARD.encode(&bytes)],
+                llm_images: vec![BASE64_STANDARD.encode(&copy.bytes)],
             });
         }
         let model = resolve_image_model(state, chat_model_id).await?;
-        let caption = analyze_image(state, &model, &bytes, &mime, query).await?;
+        let caption = analyze_image(state, &model, &copy.bytes, copy.mime, query).await?;
         return Ok(OriginalFileContent {
             text: caption,
             llm_images: Vec::new(),
