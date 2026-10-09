@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 4 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 3 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 2 | — |
+| low | 1 | — |
 
 出どころで分けると、次のとおり。
 
@@ -155,20 +155,6 @@ install_ai_worker と dev の configure_dev_runtime は root で `pip install --
 検証: 今のコードで成り立つ。本番 (2861) と dev (4621) の両方で root が `pip install --upgrade pip wheel setuptools` を版もハッシュも無しに流し、install_worker_requirements.py の run_pip の 4 か所 (torch・残り・onnxruntime・NVIDIA の引き上げ) はどれも --require-hashes・--only-binary を付けない。requirements*.txt と requirements.lock の sha256 は 0 件で、lock は -c の制約だけ (lock の先頭の注記どおり、無い新規パッケージは自由に解決)。NVIDIA_RUNTIME_BUMPS は範囲指定の --upgrade。pnpm は `npm install -g pnpm@<版>` で整合性の固定が無い。run_code の像は版だけ。インストーラは /root/rag-dev.env を set -a で読んだ環境 (1714-1716) で動くので、sdist のビルドはその環境を継ぐ。prs の段の「気づいた別の問題」(security-review-fixes-2026-10-06.md:349) に同じ観察があり、SR-80 の表の外として残っている。前提は配布元か経路の侵害で、利用者の境界を越える攻撃者の手の届く範囲ではないので low のまま。
 
 元の候補: DEPLOY-2
-
-### SC-79 dev の構成では /opt/rag-system がホストのリポジトリ (コンテナの uid 1000 の物) で、root と rag-ai がそこからコードを読み、ビルドし、実行する
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:4581-4594`、`async-setup.sh:4596-4646`、`async-setup.sh:4649-4657`、`async-setup.sh:4226-4232`、`async-setup.sh:4392-4407`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-mount_dev_source はホストの DEV_SOURCE_DIR を shift=true で /opt/rag-system に結び付けるので、中のファイルはコンテナの uid 1000 (ubuntu) の持ち物に見える (SR-82 が本番で直した形と同じ)。その木を、root が configure_dev_runtime (pip の install_worker_requirements.py・frontend_pnpm_version.py)・build_dev_backend (cargo build、build.rs と依存のビルドが root で動く)・rag-frontend-dev.service (root の pnpm install / pnpm dev) で読み・実行し、rag-ai のユニットは /opt/rag-system/apps/ai-worker/main.py を動かす。
-
-影響: コンテナの中で uid 1000 として動けるもの (将来 uid 1000 を割り当てた利用者やサービス、または ubuntu のログイン) が現れれば、次の dev のビルドと再起動で root と rag-ai のコードを差し替えられる。稼働している構成が dev だけなので、本番の SR-82 の修正がこの環境では効いていない。
-
-検証: 今のコードで成り立つ。mount_dev_source は DEV_SOURCE_DIR を shift=true (失敗すれば shift なし) で /opt/rag-system に重ね、main の流れ (4925-4937) では unpack_repo (SR-82 で root の持ち物にした木) の後にこのマウントが戻る。dev の rag-ai は /opt/rag-system/apps/ai-worker/main.py を動かし (4229)、rag-frontend-dev.service は User= が無く root で pnpm install と pnpm dev を /opt/rag-system/apps/frontend-web で動かす (4392-4407)。configure_dev_runtime も root でマウントの中の install_worker_requirements.py と frontend_pnpm_version.py を動かす。prs の段の記録 (security-review-fixes-2026-10-06.md:350) に同じ観察があり、『dev がソースを書き換える前提なので触っていない』として残っている。コンテナの uid 1000 (ubuntu) で動くものは今は無く、ホストの uid 1000 はリポジトリの持ち主の運用者自身なので、今の構成で書き換えられる主体はいない。low のまま。
-
-元の候補: DEPLOY-11
 
 ## 反証したもの
 

@@ -4213,6 +4213,17 @@ ensure_mcp_user() {
   install -d -o "$RAG_MCP_USER" -g "$RAG_MCP_USER" -m 0700 "$RAG_MCP_HOME"
 }
 
+# dev only: the user the Vite dev server runs as (security-review-2026-10-07.md
+# SC-79). The source tree is the host's repository, writable by the
+# container's uid 1000; root ran pnpm and Vite from it.
+RAG_FRONTEND_DEV_USER=rag-frontend-dev
+
+ensure_frontend_dev_user() {
+  if ! id "$RAG_FRONTEND_DEV_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$RAG_FRONTEND_DEV_USER"
+  fi
+}
+
 ensure_converter_user() {
   local group
   if ! id "$RAG_CONVERT_USER" >/dev/null 2>&1; then
@@ -4706,6 +4717,16 @@ ${hide}
 EOF
 
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    ensure_frontend_dev_user
+    # Vite runs as rag-frontend-dev; only the install before it is root's,
+    # since node_modules stays where the host's eslint / tsc and the tests
+    # in the container find it. The install runs no script and no pnpmfile
+    # of the tree's, which the container's uid 1000 can change (SC-79). Vite
+    # writes its bundled config to node_modules/.vite-temp and the preview
+    # runtime to node_modules/.cache/tsx-preview-runtime: those two are its.
+    # A cache Vite wrote while it ran as root starts anew (emptied, rather
+    # than chown -R as root over a tree another user can write; the directory
+    # itself stays, as the unit binds it).
     cat >/etc/systemd/system/rag-frontend-dev.service <<EOF
 [Unit]
 Description=RAG System Frontend Vite Dev Server
@@ -4714,16 +4735,23 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=${RAG_FRONTEND_DEV_USER}
+Group=${RAG_FRONTEND_DEV_USER}
 WorkingDirectory=/opt/rag-system/apps/frontend-web
 Environment=CHOKIDAR_USEPOLLING=true
 Environment=INTERNAL_COLLABORA_URL=${APP_PUBLIC_URL%/}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
-ExecStartPre=/bin/sh -lc 'if [ -L /opt/rag-system/apps/frontend-web/node_modules ] || [ -f /opt/rag-system/apps/frontend-web/node_modules ]; then rm -f /opt/rag-system/apps/frontend-web/node_modules; fi; mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home /var/lib/rag-system/dev/frontend-cache'
-ExecStartPre=/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && pnpm config set store-dir /var/lib/rag-system/dev/pnpm-store && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline && printf "%s\n" "\$lock_hash" >"\$marker"; fi'
+ExecStartPre=+/bin/sh -lc 'if [ -L /opt/rag-system/apps/frontend-web/node_modules ] || [ -f /opt/rag-system/apps/frontend-web/node_modules ]; then rm -f /opt/rag-system/apps/frontend-web/node_modules; fi; mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache'
+ExecStartPre=+/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && pnpm config set store-dir /var/lib/rag-system/dev/pnpm-store && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile && printf "%s\n" "\$lock_hash" >"\$marker"; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} node_modules/.vite-temp node_modules/.cache/tsx-preview-runtime'
 ExecStart=/bin/sh -lc 'exec pnpm dev --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
 Restart=always
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rag-system/dev/frontend-cache -/opt/rag-system/apps/frontend-web/node_modules/.vite-temp -/opt/rag-system/apps/frontend-web/node_modules/.cache/tsx-preview-runtime
 
 [Install]
 WantedBy=multi-user.target

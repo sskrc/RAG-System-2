@@ -297,6 +297,24 @@ mod tests {
         assert!(script.contains("docker network create --label rag-system.network=identity ragstack_identity"));
     }
 
+    /// dev's Vite runs as a user of its own; the install before it is root's
+    /// but runs no script or pnpmfile of the tree, which the container's uid
+    /// 1000 can change (security-review-2026-10-07.md SC-79).
+    #[test]
+    fn the_dev_frontend_does_not_run_the_tree_as_root() {
+        let script = repo_file("../../async-setup.sh");
+        let unit = script.split("cat >/etc/systemd/system/rag-frontend-dev.service <<EOF\n").nth(1).expect("the unit");
+        let unit = &unit[..unit.find("\nEOF\n").unwrap()];
+        assert!(unit.contains("\nUser=${RAG_FRONTEND_DEV_USER}\nGroup=${RAG_FRONTEND_DEV_USER}\n"), "{unit}");
+        assert!(unit.contains("pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile"));
+        for line in unit.lines().filter(|line| line.starts_with("ExecStart")) {
+            // What runs as root is marked so; Vite itself is not.
+            assert_eq!(line.starts_with("ExecStartPre=+"), line.starts_with("ExecStartPre"), "{line}");
+        }
+        assert!(unit.contains("\nNoNewPrivileges=yes\n") && unit.contains("\nProtectSystem=strict\n"));
+        assert!(script.contains("\nRAG_FRONTEND_DEV_USER=rag-frontend-dev\n"));
+    }
+
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
     /// limit there is (security-review-2026-10-07.md SC-75).
