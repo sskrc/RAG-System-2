@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 45 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 44 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 14 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 31 | — |
+| low | 30 | — |
 
 出どころで分けると、次のとおり。
 
@@ -321,19 +321,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
 
 元の候補: SHARE-6
-
-### SC-44 gdrive の get_inode_by_uuid は、要求の uuid を検査せずに Drive API の URL パスへ埋め、未知の uuid ごとに Google へ問い合わせる (共有リンクの受け手からも届く)
-
-- 攻撃者: 共有リンクの受け手 (と一般ユーザー)
-- 場所: `apps/backend-rs/src/storage/google_drive_backend.rs:693-712`、`apps/backend-rs/src/storage/google_drive_backend.rs:1200-1219`、`apps/backend-rs/src/storage/google_drive_backend.rs:338-361`、`apps/backend-rs/src/storage/google_drive_backend.rs:1112-1119`、`apps/backend-rs/src/storage/routing_metadata_store.rs:646-660`、`apps/backend-rs/src/api/shares.rs:1235-1249`
-
-RoutingMetadataStore::get_inode_by_uuid は、ほかのバックエンドが答えない uuid をすべて gdrive に回す。gdrive は文字列をそのまま format!("{}/files/{}", api, file_id) で URL に入れて files.get を呼ぶ。形 (Drive の id は [A-Za-z0-9_-]) を確かめないので、`/`・`..`・`?`・`#` を含む値で www.googleapis.com の別のパスやクエリへバックエンドの bearer トークン付きの GET が出る。外れの id でも 1 回、マウントの外の実在の id なら is_below_root が最大 64 回 (MAX_ANCESTOR_LOOKUPS) の files.get を直列に呼び、その間 block_in_place で tokio のワーカーを占める。
-
-影響: 共有リンクを 1 つ持つだけで、無効な uuid の要求を繰り返して Drive の API 割り当て (利用者ごとの毎分の上限) を使い切らせ、Drive のバックエンドを全利用者に対して使えなくできる。外の id を当てると 1 要求で最大 64 往復になり、バックエンドのワーカーも占める。トークンの送り先は同じ googleapis.com で、OAuth のスコープの外には届かない。
-
-検証: 主張どおり。RoutingMetadataStore::get_inode_by_uuid は全バックエンドに順に聞くので、object と fs が答えない uuid は gdrive に届く。gdrive の get_inode_by_uuid は root_id があれば uuid をそのまま client.get_file に渡し、get_file は format!("{}/files/{}", api, file_id) で URL を組んで bearer 付きで GET する (形の検査なし、reqwest の URL 解析で `..`・`?`・`#` が効く)。マウントの外の実在の id なら walk_up_to_root が最大 MAX_ANCESTOR_LOOKUPS (64) 回 files.get を直列に呼び、否定の結果はキャッシュしない。公開共有の resolve_shared_inode_by_uuid は ?uuid= を get_inode_by_uuid に渡してから ensure_under_share_root を見る。応答は DriveFile として解析でき is_below_root を通らなければ捨てるので、他の API の応答が呼び手に返ることはない。gdrive バックエンドを設定した構成だけに効き、影響は Drive の割り当ての消費と待ちなので low のまま。
-
-元の候補: STORAGE-4
 
 ### SC-45 無認証の構成では FUSE の dentry と属性を全部 1 秒キャッシュさせ、運用者以外のローカルのアカウントにも可視性の判定を通らない stat が通る
 

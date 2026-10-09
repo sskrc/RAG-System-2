@@ -114,6 +114,37 @@ const MAX_ANCESTOR_LOOKUPS: usize = 64;
 /// there, so a page of files in one folder costs one walk, not one each.
 const INSIDE_FOLDER_TTL: Duration = Duration::from_secs(60);
 
+/// How long a uuid this backend did not find below the mounted folder is
+/// answered from memory. Every uuid the other backends do not know reaches
+/// Drive, and a shared link's recipient can send them; each cost one
+/// files.get, or up to `MAX_ANCESTOR_LOOKUPS` for an id outside the mount,
+/// against the account's quota (security-review-2026-10-07.md SC-44).
+const MISSING_ID_TTL: Duration = Duration::from_secs(60);
+
+/// Most uuids remembered as missing at once.
+const MISSING_ID_CAP: usize = 4096;
+
+/// Whether `id` has the shape of a Drive file id: letters, digits, `_` and
+/// `-`. Anything else was read as more of the URL (`/`, `..`, `?`, `#`)
+/// once put in its path (SC-44).
+fn is_drive_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+/// `<base>/files/<file_id>`, the id one path segment of its own.
+fn file_url(base: &str, file_id: &str) -> Result<reqwest::Url, BoxError> {
+    if !is_drive_id(file_id) {
+        return Err("not a Google Drive file id".into());
+    }
+    let mut url = reqwest::Url::parse(base)?;
+    url.path_segments_mut()
+        .map_err(|()| "the Google Drive endpoint cannot hold a path")?
+        .pop_if_empty()
+        .extend(["files", file_id]);
+    Ok(url)
+}
+
 /// Whether the Drive folder this backend mounts has been reached.
 ///
 /// Resolved at startup, but a failure there no longer stops the service: the
@@ -143,6 +174,8 @@ pub struct GoogleDriveBackend {
     id_to_ino: Mutex<HashMap<String, u64>>,
     /// Folders a uuid lookup found below the mounted one, and when.
     inside_folders: Mutex<HashMap<String, Instant>>,
+    /// Uuids a lookup did not find below the mounted one, and when (SC-44).
+    missing_ids: Mutex<HashMap<String, Instant>>,
     writers: Writers,
     next_temp_ino: AtomicU64,
 }
@@ -203,6 +236,7 @@ impl GoogleDriveBackend {
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
             inside_folders: Mutex::new(HashMap::new()),
+            missing_ids: Mutex::new(HashMap::new()),
             writers: Writers::default(),
             next_temp_ino: AtomicU64::new(2),
         };
@@ -247,6 +281,7 @@ impl GoogleDriveBackend {
             ino_to_id: Mutex::new(HashMap::new()),
             id_to_ino: Mutex::new(HashMap::new()),
             inside_folders: Mutex::new(HashMap::new()),
+            missing_ids: Mutex::new(HashMap::new()),
             writers: Writers::default(),
             next_temp_ino: AtomicU64::new(2),
         }
@@ -358,6 +393,24 @@ impl GoogleDriveBackend {
             inside.insert(folder, now);
         }
         true
+    }
+
+    fn recently_missing(&self, uuid: &str) -> bool {
+        self.missing_ids
+            .lock()
+            .get(uuid)
+            .is_some_and(|asked| asked.elapsed() < MISSING_ID_TTL)
+    }
+
+    fn remember_missing(&self, uuid: &str) {
+        let mut missing = self.missing_ids.lock();
+        if missing.len() >= MISSING_ID_CAP {
+            missing.retain(|_, asked| asked.elapsed() < MISSING_ID_TTL);
+            if missing.len() >= MISSING_ID_CAP {
+                missing.clear();
+            }
+        }
+        missing.insert(uuid.to_string(), Instant::now());
     }
 
     fn associate_inode(&self, ino: u64, drive_id: &str) {
@@ -696,8 +749,17 @@ impl MetadataStore for GoogleDriveBackend {
         let Some(root_id) = self.root_id() else {
             return Ok(None);
         };
-        let file = match self.client.get_file(uuid) {
-            Ok(file) => file,
+        // Not a Drive id, or one asked about a moment ago (SC-44).
+        if !is_drive_id(uuid) || self.recently_missing(uuid) {
+            return Ok(None);
+        }
+        let file = match self.client.find_file(uuid) {
+            Ok(Some(file)) => file,
+            Ok(None) => {
+                self.remember_missing(uuid);
+                return Ok(None);
+            }
+            // Drive or the token failed: not a sign the id is missing.
             Err(_) => return Ok(None),
         };
         // Drive answers for any id these credentials can see — the alias
@@ -705,6 +767,7 @@ impl MetadataStore for GoogleDriveBackend {
         // the same ACL, so an id from outside the mounted folder opened the
         // rest of the Drive to everyone (PA-76).
         if file.id != root_id && !self.is_below_root(&root_id, &file) {
+            self.remember_missing(uuid);
             return Ok(None);
         }
         let ino = self.register_drive_id(&file.id);
@@ -1198,8 +1261,14 @@ impl GoogleDriveClient {
     }
 
     fn get_file(&self, file_id: &str) -> Result<DriveFile, BoxError> {
+        self.find_file(file_id)?
+            .ok_or_else(|| format!("Google Drive files.get failed: {}", StatusCode::NOT_FOUND).into())
+    }
+
+    /// files.get, `None` when Drive has no such file.
+    fn find_file(&self, file_id: &str) -> Result<Option<DriveFile>, BoxError> {
         off_runtime(|| {
-            let url = format!("{}/files/{}", self.endpoints.api, file_id);
+            let url = file_url(&self.endpoints.api, file_id)?;
             let mut params = self.supports_all_drives_params();
             params.push((
                 "fields",
@@ -1211,10 +1280,13 @@ impl GoogleDriveClient {
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .send()?;
+            if resp.status() == StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
             if !resp.status().is_success() {
                 return Err(format!("Google Drive files.get failed: {}", resp.status()).into());
             }
-            Ok(resp.json()?)
+            Ok(Some(resp.json()?))
         })
     }
 
@@ -1378,7 +1450,7 @@ impl GoogleDriveClient {
             let metadata = json!({ "name": name });
             let resp = self
                 .http
-                .patch(format!("{}/files/{}", self.endpoints.api, file_id))
+                .patch(file_url(&self.endpoints.api, file_id)?)
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .json(&metadata)
@@ -1403,7 +1475,7 @@ impl GoogleDriveClient {
             params.push(("alt", "media".to_string()));
             let mut resp = self
                 .http
-                .get(format!("{}/files/{}", self.endpoints.api, file_id))
+                .get(file_url(&self.endpoints.api, file_id)?)
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .timeout(transfer_timeout(size.unwrap_or(0)))
@@ -1440,7 +1512,7 @@ impl GoogleDriveClient {
             params.push(("fields", DRIVE_FILE_FIELDS.to_string()));
             let resp = self
                 .http
-                .patch(format!("{}/files/{}", self.endpoints.upload, file_id))
+                .patch(file_url(&self.endpoints.upload, file_id)?)
                 .bearer_auth(self.access_token()?)
                 .query(&params)
                 .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
@@ -1459,7 +1531,7 @@ impl GoogleDriveClient {
         off_runtime(|| {
             let resp = self
                 .http
-                .delete(format!("{}/files/{}", self.endpoints.api, file_id))
+                .delete(file_url(&self.endpoints.api, file_id)?)
                 .bearer_auth(self.access_token()?)
                 .query(&self.supports_all_drives_params())
                 .send()?;
@@ -1890,6 +1962,8 @@ mod tests {
     struct FakeDrive {
         files: parking_lot::Mutex<HashMap<String, FakeFile>>,
         downloads: std::sync::atomic::AtomicUsize,
+        /// Every files.get, metadata or content.
+        gets: std::sync::atomic::AtomicUsize,
         uploads: parking_lot::Mutex<Vec<(String, Vec<u8>)>>,
         /// How long files.get takes to answer.
         delay_ms: std::sync::atomic::AtomicU64,
@@ -1951,6 +2025,7 @@ mod tests {
                 UrlPath(id): UrlPath<String>,
                 Query(query): Query<HashMap<String, String>>,
             ) -> axum::response::Response {
+                drive.gets.fetch_add(1, Ordering::SeqCst);
                 let delay = drive.delay_ms.load(Ordering::SeqCst);
                 if delay > 0 {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -2037,6 +2112,39 @@ mod tests {
         let mut text = String::new();
         handle.read_to_string(&mut text).unwrap();
         text
+    }
+
+    /// SC-44: a uuid that is not a Drive id never reaches Drive, and one
+    /// Drive does not have, or has outside the mounted folder, is asked
+    /// about once a while, not on every lookup.
+    #[test]
+    fn a_uuid_drive_cannot_have_or_did_not_have_is_not_asked_again() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        let gets = || drive.gets.load(Ordering::SeqCst);
+        let before = gets();
+        for bad in ["../about", "f1?alt=media", "f1#x", "a/b", "", "a b", &"x".repeat(129)] {
+            assert!(backend.get_inode_by_uuid(bad).unwrap().is_none(), "{bad:?}");
+        }
+        assert_eq!(gets(), before, "nothing went to Drive");
+
+        for _ in 0..3 {
+            assert!(backend.get_inode_by_uuid("nope").unwrap().is_none());
+        }
+        assert_eq!(gets(), before + 1);
+
+        drive.put("outside", &["mydrive"], false, b"x");
+        let before = gets();
+        for _ in 0..3 {
+            assert!(backend.get_inode_by_uuid("outside").unwrap().is_none());
+        }
+        assert_eq!(gets(), before + 2, "the file and its folder, once");
+
+        drive.put("f1", &["mounted"], false, b"one");
+        let ino = backend.get_inode_by_uuid("f1").unwrap().unwrap().id;
+        assert_eq!(read_all(&backend, ino), "one");
+        assert!(file_url("http://drive/api", "a/b").is_err());
+        assert_eq!(file_url("http://drive/api/", "f-1_x").unwrap().as_str(), "http://drive/api/files/f-1_x");
     }
 
     /// PA-73: the cached copy is used while Drive has the same content, and
