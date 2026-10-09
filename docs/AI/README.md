@@ -31,4 +31,4 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [project-audit-fixes-remaining-2026-09-28.md](plan/done/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (1 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
-| [security-review-fixes-2026-10-07.md](plan/open/security-review-fixes-2026-10-07.md) | 2 回目のセキュリティの精査 (SC-n) の修正。段 1〜10 (80 件、段 1〜5 と段 6 の途中まで、36 件が済み)、着手前に決めることが 8 点。記録は [prs](prs/security-review-fixes-2026-10-07.md) |
+| [security-review-fixes-2026-10-07.md](plan/open/security-review-fixes-2026-10-07.md) | 2 回目のセキュリティの精査 (SC-n) の修正。段 1〜10 (80 件、段 1〜6 と SC-77、38 件が済み)、着手前に決めることが 8 点。記録は [prs](prs/security-review-fixes-2026-10-07.md) |
