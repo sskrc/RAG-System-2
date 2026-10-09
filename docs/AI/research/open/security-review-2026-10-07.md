@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 32 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 31 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 22 | — |
+| low | 21 | — |
 
 出どころで分けると、次のとおり。
 
@@ -307,19 +307,6 @@ execute_named_tool は create_mcp_client / start / request_tool_call の失敗�
 検証: 主張どおり。execute_named_tool は start / request_tool_call の失敗を e.to_string() で返し (mcp.rs:1176・1187)、searxng は `SearXNG request failed: {error}`、openai.rs は `... failed for {model}: {error}`。reqwest 0.12.28 の Display は末尾に ` for url ({url})` を付け (error.rs:266-269、without_url を呼ぶ箇所は crate に無い)、rust-mcp-transport の HTTP 系のエラーも `{0}` で reqwest のエラーを包む。without_urls は status_value (mcp.rs:750) にしか使われていない。ツールの Err は ToolResult::err → into_event で SSE と ctx.tool_trace (保存される) とモデルへ、チャットの失敗は `(エラー: {error})` の token で流れ、どちらも呼び手が管理者かを見ない。userinfo は reqwest の extract_authority で URL から外れるので、漏れるのはホスト・ポート・パス・クエリ。SR-24 (MCP の URL)・SR-51 (LLM 行の url) で一般ユーザーから伏せた値の別経路なので『SR-24 の不完全』の分類は妥当。漏れるのは管理者が設定した宛先のメタデータで、秘密の URL を使う MCP の構成でだけ資格に当たる。low のまま。
 
 元の候補: CHAT-2
-
-### SC-51 web_search は確認待ちを通らず、モデルが組んだ検索語を SearXNG 経由で外部の検索エンジンへ送る
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/tools.rs:1022-1024`、`apps/backend-rs/src/ai_chat/searxng.rs:52-80`、`apps/backend-rs/src/ai_chat/searxng.rs:240-262`、`apps/backend-rs/src/ai_chat/subagent.rs:216-231`
-
-dispatch_tool の `"web_search" | "mcp__searxng__web_search"` は searxng_web_search を即座に呼び、query (512 文字まで) をそのまま q に入れて SearXNG に送る。カードも ApprovalPolicy も無い。images カテゴリで 2 回目の検索も自動で送る。外部送信を止めているのはシステムプロンプトの『取得した文字列を外部検索の語句にそのまま使わないでください』だけ。
-
-影響: チャットが読んだファイルの中身 (指示に従ったモデルが検索語に入れたもの) が、利用者のクリック無しに第三者の検索事業者へ送られる。受け手は攻撃者が選べる宛先ではないので、攻撃者への持ち出しにはなりにくいが、私的なデータの第三者への送信は止まらない。
-
-検証: コードは主張どおり (行番号は今の木で tools.rs:1006-1008)。dispatch_tool は web_search をカードも ApprovalPolicy も通さず searxng_web_search に渡し、query をそのまま q に入れる。SearXNG の settings.yml は use_default_settings: true で、上流の既定のエンジンへ中継する。explore の子も受け取る。止めているのはプロンプトの一文だけ。前回の扱い: plan の『着手前に決めたこと』・prs の段 3 の『方針の表と違うところ』・chat-agent-upgrade-2026-09-20.md・AI_Chat.md のどこにも『web_search は確認待ちにしない』という判断の記録は無い。前回の調査は web_search を SR-6 で『攻撃者の文を読む経路』として挙げただけで、外向きの経路としては検討しておらず、『問題なしと確かめた主な点』の『一般ユーザーが URL を決められる外向きの経路は yt-dlp だけ』も URL の話。意図的な受け入れではなく抜け。severity: 宛先は既定のエンジン (攻撃者が選べない第三者) で、攻撃者へ直接は届かない (攻撃者に届く形は SC-52 の画像の読み込みと組んだとき)。私的な内容が第三者へ出る多層防御の穴として low のまま。
-
-元の候補: CHAT-3
 
 ### SC-52 ツールのトレースの画像 (web_search と MCP の結果) は外部の URL のまま自動で読み込まれる (SR-6 の画像の判定が掛かっていない)
 

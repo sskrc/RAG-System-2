@@ -689,6 +689,28 @@ impl AiChatStore {
         Ok(entries)
     }
 
+    /// What the messages of `session_id` before `before_seq` brought in
+    /// besides words: whether one carries what a tool read (`sources`, or a
+    /// hidden follow-up of an approved card), and the tool traces to look
+    /// through (security-review-2026-10-07.md SC-51).
+    pub fn earlier_tool_use(&self, session_id: &str, before_seq: i64) -> StoreResult<(bool, Vec<String>)> {
+        let conn = self.reader();
+        let carried: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ai_chat_messages \
+             WHERE session_id = ?1 AND seq < ?2 AND (hidden = 1 OR sources IS NOT NULL))",
+            params![session_id, before_seq],
+            |row| row.get(0),
+        )?;
+        let mut stmt = conn.prepare(
+            "SELECT tool_trace FROM ai_chat_messages \
+             WHERE session_id = ?1 AND seq < ?2 AND tool_trace IS NOT NULL",
+        )?;
+        let traces = stmt
+            .query_map(params![session_id, before_seq], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((carried, traces))
+    }
+
     /// Append a message and bump the session's `updated_at`. Returns the new
     /// row's id and seq.
     ///

@@ -129,6 +129,103 @@ pub(super) async fn settle_pending_result(
 /// (security-review-2026-10-06.md SR-25).
 pub(super) const READ_TOOL_KIND: &str = "read_tool";
 
+/// The kind of the card a web search becomes once the conversation has read
+/// something (security-review-2026-10-07.md SC-51).
+pub(super) const WEB_SEARCH_KIND: &str = "web_search";
+
+pub(super) fn is_web_search(name: &str) -> bool {
+    matches!(name, "web_search" | "mcp__searxng__web_search")
+}
+
+/// Whether a call of `name` brings what the user can see into the
+/// conversation: a read tool, a task (its children read), or an MCP tool
+/// other than the built-in search.
+pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
+    reads_storage(name, arguments)
+        || name == super::subagent::TASK_TOOL_NAME
+        || (name.starts_with("mcp__") && !is_web_search(name))
+}
+
+/// Whether a stored tool trace (a JSON array of tool events) holds such a
+/// call.
+pub(super) fn trace_reads(trace: &str) -> bool {
+    serde_json::from_str::<Vec<Value>>(trace).is_ok_and(|events| {
+        events.iter().any(|event| {
+            field_str(event, "tool")
+                .is_some_and(|name| tool_reads(name, event.get("arguments").unwrap_or(&Value::Null)))
+        })
+    })
+}
+
+/// Whether the turns of `session_id` before `before_seq` read something. A
+/// store that cannot say counts as having read.
+pub(super) fn conversation_has_read(state: &ApiState, session_id: &str, before_seq: i64) -> bool {
+    match state.ai_chat_store.earlier_tool_use(session_id, before_seq) {
+        Ok((carried, traces)) => carried || traces.iter().any(|trace| trace_reads(trace)),
+        Err(error) => {
+            tracing::warn!(%error, "AI chat: could not tell whether the conversation read anything");
+            true
+        }
+    }
+}
+
+/// For a conversation that has read files, search results or MCP results,
+/// the card a web search becomes, unless the policy runs it now. The query
+/// goes to the search engines SearXNG asks, and a prompt injection in what
+/// was read could put that into it with no click (SC-51). Before anything
+/// is read, the query holds only what the user wrote, and searches run.
+pub(super) fn web_search_confirmation_card(
+    call: &ParsedToolCall,
+    step: usize,
+    has_read: bool,
+    policy: &ApprovalPolicy,
+) -> Option<ToolResult> {
+    if !has_read || !is_web_search(&call.name) || policy.auto_reason(WEB_SEARCH_KIND).is_some() {
+        return None;
+    }
+    let query = field_str(&call.arguments, "query").map(|text| trim_text(text, 512)).unwrap_or_default();
+    let summary = format!("検索語を外部の検索エンジンへ送ります: {query}");
+    let mut pending = pending_operation(
+        WEB_SEARCH_KIND,
+        json!({"tool": call.name, "arguments": call.arguments}),
+        query,
+        call.name.clone(),
+        summary.clone(),
+        "この会話はファイルや検索の結果を読んでいます。検索語にその中身が入っていないか確かめてください。頼んでいない検索なら却下してください。",
+    );
+    if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+        preview.insert(
+            "arguments".to_string(),
+            Value::String(serde_json::to_string_pretty(&call.arguments).unwrap_or_else(|_| "{}".to_string())),
+        );
+    }
+    Some(ToolResult::pending(
+        &call.name,
+        &call.id,
+        step,
+        format!("{summary} ユーザーの確認待ちです。確認されると、結果が次のメッセージで届きます。"),
+        pending,
+    ))
+}
+
+/// Runs an approved web search card; the results reach the model as the
+/// card's follow-up, as an approved read's do.
+pub(super) async fn execute_web_search_operation(state: &Arc<ApiState>, operation: &Value) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let id = field_str(operation, "operation_id").unwrap_or("approved-search");
+    let result = searxng_web_search(state, &arguments, id, 0).await?;
+    if let Some(error) = result.error.clone() {
+        return Err(error);
+    }
+    Ok(json!({
+        "status": "executed",
+        "action": WEB_SEARCH_KIND,
+        "context": trim_text(&result.content, READ_RESULT_CHARS),
+        "sources": result.sources,
+    }))
+}
+
 /// What an approved read hands the model through the card's follow-up: the
 /// read tools' own cap (`DEFAULT_MAX_READ_CHARS`).
 const READ_RESULT_CHARS: usize = DEFAULT_MAX_READ_CHARS;
@@ -527,5 +624,99 @@ mod read_confirmation_tests {
             .await
             .unwrap();
         assert!(result.pending_operation.is_none());
+    }
+}
+
+#[cfg(test)]
+mod web_search_card_tests {
+    use super::*;
+    use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
+
+    fn call(name: &str, arguments: Value) -> ParsedToolCall {
+        ParsedToolCall {
+            id: format!("call-{name}"),
+            name: name.to_string(),
+            arguments,
+        }
+    }
+
+    fn policy(full_access: bool, auto: &[&str]) -> ApprovalPolicy {
+        ApprovalPolicy {
+            full_access,
+            auto_kinds: auto.iter().map(|kind| kind.to_string()).collect(),
+        }
+    }
+
+    /// SC-51: before anything is read a search runs; after, it is a card
+    /// that shows the query, unless the user gave full access or always
+    /// allows searches. Reads, tasks and MCP tools count; a search does not.
+    #[test]
+    fn a_search_after_a_read_waits_for_the_user() {
+        let search = call("web_search", json!({"query": "社外秘 売上 2026"}));
+        let ask = policy(false, &[]);
+        assert!(web_search_confirmation_card(&search, 1, false, &ask).is_none());
+        let card = web_search_confirmation_card(&search, 1, true, &ask).unwrap();
+        let pending = card.pending_operation.unwrap();
+        assert_eq!(pending["kind"], WEB_SEARCH_KIND);
+        assert!(pending["preview"]["arguments"].as_str().unwrap().contains("社外秘 売上 2026"));
+        assert_eq!(approval_key(&pending), WEB_SEARCH_KIND);
+        assert!(web_search_confirmation_card(&search, 1, true, &policy(true, &[])).is_none());
+        assert!(web_search_confirmation_card(&search, 1, true, &policy(false, &[WEB_SEARCH_KIND])).is_none());
+        assert!(web_search_confirmation_card(&call("read_file", json!({})), 1, true, &ask).is_none());
+
+        for (name, reads) in [
+            ("read_file", true),
+            ("search_rag", true),
+            ("task", true),
+            ("mcp__mail__list", true),
+            ("web_search", false),
+            ("mcp__searxng__web_search", false),
+            ("todo_write", false),
+        ] {
+            assert_eq!(tool_reads(name, &json!({})), reads, "{name}");
+        }
+    }
+
+    /// The turns before this one count: a read in an earlier trace, an
+    /// earlier answer with sources, or an approved card's follow-up.
+    #[test]
+    fn earlier_turns_that_read_are_remembered() {
+        let state = crate::api::test_support::test_state();
+        let store = &state.ai_chat_store;
+        let session = store.create_session(1000, None, None).unwrap();
+        let answer = |trace: Value, sources: Option<Value>| {
+            store
+                .append_message(&session.id, 1000, MessageRole::User, "q", None, MessageStatus::Complete, false)
+                .unwrap();
+            let (id, seq) = store
+                .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+                .unwrap();
+            store
+                .finish_message(
+                    &id,
+                    &MessageCompletion {
+                        content: "a".into(),
+                        thinking: None,
+                        tool_trace: Some(trace),
+                        sources,
+                        presented_files: None,
+                        todos: None,
+                        status: Some(MessageStatus::Complete),
+                    },
+                )
+                .unwrap();
+            seq
+        };
+        let searched = answer(json!([{"type": "tool_start", "tool": "web_search"}]), None);
+        assert!(!conversation_has_read(&state, &session.id, searched + 1));
+        let read = answer(json!([{"type": "tool_start", "tool": "read_file"}]), None);
+        assert!(!conversation_has_read(&state, &session.id, read));
+        assert!(conversation_has_read(&state, &session.id, read + 1));
+
+        let other = store.create_session(1000, None, None).unwrap();
+        store
+            .append_message(&other.id, 1000, MessageRole::System, "承認した結果", None, MessageStatus::Complete, true)
+            .unwrap();
+        assert!(conversation_has_read(&state, &other.id, 99));
     }
 }

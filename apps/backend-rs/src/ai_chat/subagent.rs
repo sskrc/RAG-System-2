@@ -293,6 +293,9 @@ struct SubagentRun<'a> {
     /// row they run on, or a task would carry a read past the card
     /// (security-review-2026-10-06.md SR-25).
     parent_confirms_reads: bool,
+    /// The parent's conversation has read something: a child's search is a
+    /// card from the start, since its prompt may carry it (SC-51).
+    parent_has_read: bool,
 }
 
 fn tag_agent(mut event: Value, agent_id: &str, description: &str) -> Value {
@@ -346,6 +349,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     let mut ctx = ChatSessionState {
         mode: "subagent".to_string(),
         language: run.language,
+        has_read: run.parent_has_read,
         ..Default::default()
     };
     let max_steps = subagent_max_steps();
@@ -422,7 +426,12 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                 ))
             } else if let Some(card) = read_card {
                 Ok(card)
+            } else if let Some(card) = web_search_confirmation_card(&call, step, ctx.has_read, run.approval) {
+                Ok(card)
             } else {
+                if tool_reads(&call.name, &call.arguments) {
+                    ctx.has_read = true;
+                }
                 dispatch_tool(
                     run.state,
                     run.uid,
@@ -536,6 +545,7 @@ pub(super) async fn run_task_tool(
     tx: &mpsc::Sender<Value>,
     language: language::ReplyLanguage,
     turn: Option<&TurnRecord>,
+    parent_has_read: bool,
 ) -> Result<ToolResult, String> {
     let models = chat_models(state);
     let parent = selected_chat_model(state, parent_model_id);
@@ -559,6 +569,7 @@ pub(super) async fn run_task_tool(
         parent_step: step,
         parent_call_id: &call.id,
         parent_confirms_reads: parent.as_ref().is_some_and(|row| row.confirm_reads),
+        parent_has_read,
     };
     let outcomes = futures::future::join_all(
         assignments
@@ -660,6 +671,14 @@ pub(super) async fn dispatch_parent_tool(
     }) {
         return Ok(card);
     }
+    // A search after a read is the user's to send (SC-51).
+    if let Some(card) = web_search_confirmation_card(call, step, ctx.has_read, approval) {
+        return Ok(card);
+    }
+    let had_read = ctx.has_read;
+    if tool_reads(&call.name, &call.arguments) {
+        ctx.has_read = true;
+    }
     match call.name.as_str() {
         TASK_TOOL_NAME => {
             run_task_tool(
@@ -673,6 +692,7 @@ pub(super) async fn dispatch_parent_tool(
                 tx,
                 ctx.language,
                 turn,
+                had_read,
             )
             .await
         }

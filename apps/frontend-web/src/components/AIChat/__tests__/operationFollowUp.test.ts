@@ -39,4 +39,12 @@ describe('buildOperationFollowUpText', () => {
         expect(file.trim().length).toBeLessThan(READ_RESULT_CHARS);
         expect(resultLine(buildOperationFollowUpText(t, read, 'approved', file))).toBe(file.trim());
     });
+
+    // security-review-2026-10-07.md SC-51: so is an approved web search.
+    it('passes an approved web search on up to the same cap', () => {
+        const search = { kind: 'web_search', preview: { summary: '検索語を外部の検索エンジンへ送ります: rust' } };
+        const results = 'result\n'.repeat(1_500);
+        expect(results.length).toBeGreaterThan(APPROVED_RESULT_CHARS);
+        expect(resultLine(buildOperationFollowUpText(t, search, 'approved', results))).toBe(results.trim());
+    });
 });

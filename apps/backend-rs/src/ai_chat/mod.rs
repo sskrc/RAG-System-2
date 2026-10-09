@@ -400,6 +400,10 @@ struct ChatSessionState {
     /// model how to phrase things back has to agree with the system prompt
     /// (remaining.md W-8).
     language: language::ReplyLanguage,
+    /// The conversation holds what a tool read (files, search results, MCP
+    /// results, attachments): from then on a web search is a card
+    /// (security-review-2026-10-07.md SC-51).
+    has_read: bool,
 }
 
 mod approval;

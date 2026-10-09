@@ -104,6 +104,13 @@ pub(super) async fn run_chat_request(
             "direct_no_tool".to_string()
         },
         language,
+        // An attachment, or an earlier turn that read something, is in the
+        // window already (SC-51).
+        has_read: !request.attachments.is_empty()
+            || request.image.is_some()
+            || turn
+                .as_ref()
+                .is_some_and(|turn| conversation_has_read(&state, &turn.session_id, turn.user_seq)),
         ..Default::default()
     };
     let mut final_reply = String::new();
