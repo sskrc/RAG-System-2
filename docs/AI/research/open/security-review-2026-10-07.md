@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 52 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 51 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 15 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 37 | — |
+| low | 36 | — |
 
 出どころで分けると、次のとおり。
 
@@ -320,20 +320,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-34 fs/upload/dirs は既にある同名のフォルダを可視性を見ずに使い回し、そのフォルダの inode (所有者・ACL・xattr・URL の uuid・時刻) を丸ごと返すので、書ける共有フォルダの中の他人の見えないフォルダのメタデータが読める
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/upload.rs:234`、`apps/backend-rs/src/api/upload.rs:272`、`apps/backend-rs/src/api/upload.rs:709`
-- 既知: SR-53 の修正の範囲の外に残っていた
-
-create_dir_if_not_exists は親の書き込み権 (load_writable_parent) だけを見て、lookup で見つかった既存の子がディレクトリならその ino をそのまま返す。子の check_visible は無い。create_upload_dirs は path の最初の段の ino を top にして、state.metadata.get_inode(top) の Inode をそのまま (inode_for_viewer も通さず) 応答に入れる。
-
-影響: 全員が書ける共有フォルダ (ACL * に Write) などで、他人の非公開のフォルダの名前を当てれば (mkdir の 409 でも存在は分かる)、その ACL (誰と共有しているか)・xattr (WebDAV の dead property、FUSE で付けた user.* の値)・所有者・URL の uuid・時刻を読める。SR-53・SR-54 が閉じた見えないものの記述の漏れが、別の経路で残っている。
-
-検証: 主張どおり。create_dir_if_not_exists は load_writable_parent (親の書き込み権) の後に lookup し、既存の子がディレクトリなら check_visible なしに ino を返す。create_upload_dirs は最初の段の ino を top にし、state.metadata.get_inode(top) を clone してそのまま 201 の本文に入れる (inode_for_viewer も inode_for_response も通らない)。Inode は Serialize で acl・xattrs・owner_uid/gid・file_uuid・各時刻を全部出す。path が 1 段なら次の load_writable_parent が走らないので成功で返る。名前の存在自体は create_directory の 409 (files.rs:3050) でも分かる。SR-53 (low) と同じ情報の別経路なので low のまま。
-
-元の候補: FILES-2
 
 ### SC-35 共同編集の接続と保存は書き込み権 (write_denial) だけを求め、読み取り権の無い Write だけの利用者 (投函箱) にもファイルの全文 (スナップショット・saved の通知・保存の応答) を返す
 

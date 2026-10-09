@@ -277,7 +277,8 @@ pub async fn create_upload_dirs(
         if let Some(top) = top {
             if reported.insert(top) {
                 if let Ok(Some(inode)) = state.metadata.get_inode(top) {
-                    created.push((*inode).clone());
+                    // As any listing shows it to this caller (SR-53).
+                    created.push(super::files::inode_for_viewer(&state, &inode, uid));
                 }
             }
         }
@@ -723,12 +724,16 @@ async fn create_dir_if_not_exists(
             .get_inode(ino)
             .map_err(|e| internal(e.to_string()))?
             .ok_or_else(|| internal("Child inode not found".to_string()))?;
-        if child.kind == FileKind::Directory {
+        // A folder the caller cannot see is only a name taken, as mkdir
+        // says; it is not used, and nothing of it goes back. It used to be
+        // reused and returned whole - owner, ACL, xattrs, uuid
+        // (security-review-2026-10-07.md SC-34).
+        if child.kind == FileKind::Directory && super::util::check_visible(state, &child, uid) {
             return Ok(ino);
         }
         return Err((
             StatusCode::CONFLICT,
-            format!("'{}' exists but is not a directory", name),
+            format!("'{}' already exists", name),
         ));
     }
 
@@ -1471,6 +1476,49 @@ mod overwrite_tests {
             plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
             Some(StatusCode::CONFLICT)
         );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SC-34: an existing folder the caller cannot see is a name taken, not
+    /// a folder to upload into, and nothing of it is answered; one they can
+    /// see comes back as their listing shows it.
+    #[tokio::test]
+    async fn an_unseen_folder_is_neither_used_nor_described() {
+        use crate::api::test_support::make_inode;
+        use crate::common::inode::Permission;
+        let (state, pool) = test_state_with_pool();
+        let mut team = make_inode(2, ROOT_INODE, "team", FileKind::Directory, 2000);
+        team.acl.entries.insert("*".to_string(), vec![Permission::Read, Permission::Write]);
+        let mut secret = make_inode(3, 2, "secret", FileKind::Directory, 2000);
+        secret.xattrs.insert("user.note".to_string(), b"bob only".to_vec());
+        for (inode, parent) in [(team, ROOT_INODE), (secret, 2)] {
+            let (id, name) = (inode.id, inode.name.clone());
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+            state.metadata.refresh_visibility(id).unwrap();
+        }
+        let mut alice = axum::http::HeaderMap::new();
+        alice.insert("x-user-id", "1000".parse().unwrap());
+        let call = |paths: Vec<&str>| {
+            let (state, alice) = (state.clone(), alice.clone());
+            let paths = paths.into_iter().map(str::to_string).collect();
+            async move {
+                let response = create_upload_dirs(alice, State(state), Json(CreateUploadDirsRequest { parent_id: 2, paths }))
+                    .await
+                    .into_response();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        let (status, body) = call(vec!["secret/new"]).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!body.contains("bob only") && !body.contains("uuid-3"), "{body}");
+        assert_eq!(state.metadata.lookup(3, "new").unwrap(), None);
+
+        let (status, body) = call(vec!["mine/new"]).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert!(body.contains("\"name\":\"mine\""));
         let _ = std::fs::remove_dir_all(&pool);
     }
 
