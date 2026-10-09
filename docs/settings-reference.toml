@@ -147,8 +147,8 @@
 ## LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない)
 #AUTHENTIK_LDAP_UID_START = "10000"
 
-## LDAP が払い出す GID の開始値
-#AUTHENTIK_LDAP_GID_START = "10000"
+## LDAP が払い出すグループの GID の開始値。利用者の UID の範囲 (AUTHENTIK_LDAP_UID_START から) より 100 万以上上にする (重なると、主グループの番号が管理者グループと同じ利用者が出る)
+#AUTHENTIK_LDAP_GID_START = "2000000"
 
 ## sssd が使う LDAP バインドユーザー
 #AUTHENTIK_LDAP_BIND_USERNAME = "ldap-bind"

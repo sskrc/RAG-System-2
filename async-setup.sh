@@ -214,7 +214,7 @@ AUTHENTIK_LDAP_APP_NAME|c|RAG LDAP|LDAP アプリ表示名
 AUTHENTIK_LDAP_OUTPOST_NAME|c|RAG LDAP Outpost|LDAP outpost 表示名
 AUTHENTIK_LDAP_BASE_DN|cb|DC=rag,DC=local|LDAP ベースDN (sssd/SMB のID解決に使用)
 AUTHENTIK_LDAP_UID_START|cb|10000|LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない)
-AUTHENTIK_LDAP_GID_START|c|10000|LDAP が払い出す GID の開始値
+AUTHENTIK_LDAP_GID_START|c|2000000|LDAP が払い出すグループの GID の開始値。利用者の UID の範囲 (AUTHENTIK_LDAP_UID_START から) より 100 万以上上にする (重なると、主グループの番号が管理者グループと同じ利用者が出る)
 AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
 AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
@@ -819,6 +819,16 @@ source_config() {
 
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
+
+  # Authentik の LDAP は利用者の主グループの GID を UID と同じ番号にする。グループの
+  # GID の範囲が利用者の UID の範囲と重なると、主グループの番号が管理者グループの
+  # 番号と同じ利用者が、OS の上でその一員になる (SC-32)。グループは利用者の上に置く。
+  if ! [[ "$AUTHENTIK_LDAP_UID_START" =~ ^[0-9]+$ && "$AUTHENTIK_LDAP_GID_START" =~ ^[0-9]+$ ]]; then
+    die "AUTHENTIK_LDAP_UID_START / AUTHENTIK_LDAP_GID_START は数で指定してください"
+  fi
+  if (( AUTHENTIK_LDAP_GID_START < AUTHENTIK_LDAP_UID_START + 1000000 )); then
+    die "AUTHENTIK_LDAP_GID_START=${AUTHENTIK_LDAP_GID_START} は利用者の UID の範囲と重なります。AUTHENTIK_LDAP_UID_START (${AUTHENTIK_LDAP_UID_START}) より 100 万以上大きくしてください"
+  fi
 
   # 認証のスイッチは書き間違いで開く側に倒れる (バックエンドは読めない値で起動を
   # 止めるが、ここで先に止める。PA-15)。

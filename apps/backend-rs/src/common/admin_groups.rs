@@ -67,14 +67,25 @@ impl GroupAdminResolver {
         let Some(groups) = users::get_user_groups(user.name(), primary_gid) else {
             return false;
         };
-        groups.iter().any(|group| {
-            let name = group.name().to_string_lossy().to_ascii_lowercase();
-            if !self.admin_groups.iter().any(|admin| admin == &name) {
-                return false;
-            }
-            confirm_membership(group.gid(), primary_gid, user.name())
-        })
+        let groups: Vec<(u32, String)> = groups
+            .iter()
+            .map(|group| (group.gid(), group.name().to_string_lossy().into_owned()))
+            .collect();
+        admin_by_groups(&groups, &self.admin_groups, |gid| listed_member(gid, user.name()))
     }
+}
+
+/// Whether one of `groups` (gid, name) is an admin group whose own entry
+/// lists the user (`listed`). The user's primary group counts only that way
+/// too: it used to count without a look, and the directory numbered users'
+/// primary groups and groups from the same start, so a user whose number
+/// came out as the admin group's was an admin without being in it
+/// (security-review-2026-10-07.md SC-32).
+fn admin_by_groups(groups: &[(u32, String)], admin_groups: &[String], listed: impl Fn(u32) -> bool) -> bool {
+    groups.iter().any(|(gid, name)| {
+        let name = name.to_ascii_lowercase();
+        admin_groups.iter().any(|admin| admin == &name) && listed(*gid)
+    })
 }
 
 /// Re-check one membership against the group's own entry.
@@ -87,9 +98,11 @@ impl GroupAdminResolver {
 /// looking the group up by gid and checking the member list, which the bug
 /// does not touch. Cheap: it runs only for groups already named as admin.
 fn confirm_membership(gid: u32, primary_gid: u32, username: &std::ffi::OsStr) -> bool {
-    if gid == primary_gid {
-        return true;
-    }
+    gid == primary_gid || listed_member(gid, username)
+}
+
+/// Whether the entry of group `gid` lists `username` as a member.
+fn listed_member(gid: u32, username: &std::ffi::OsStr) -> bool {
     use users::os::unix::GroupExt;
     let Some(group) = users::get_group_by_gid(gid) else {
         return false;
@@ -114,4 +127,22 @@ pub fn uid_is_member_of(uid: u32, gid: u32) -> bool {
 pub fn resolver() -> &'static GroupAdminResolver {
     static RESOLVER: OnceLock<GroupAdminResolver> = OnceLock::new();
     RESOLVER.get_or_init(GroupAdminResolver::from_env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SC-32: an admin group is admin only for the members its entry lists,
+    /// the user's primary group included.
+    #[test]
+    fn an_admin_group_counts_only_for_its_listed_members() {
+        let admin = vec!["rag-admin".to_string()];
+        let primary_is_admin = [(10_042u32, "RAG-Admin".to_string())];
+        assert!(!admin_by_groups(&primary_is_admin, &admin, |_| false), "a number that matches is not membership");
+        assert!(admin_by_groups(&primary_is_admin, &admin, |gid| gid == 10_042));
+        let other = [(2_000_007u32, "staff".to_string())];
+        assert!(!admin_by_groups(&other, &admin, |_| true));
+        assert!(!admin_by_groups(&primary_is_admin, &[], |_| true));
+    }
 }

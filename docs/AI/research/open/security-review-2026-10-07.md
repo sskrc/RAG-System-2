@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 55 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 54 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 16 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 39 | — |
+| low | 38 | — |
 
 出どころで分けると、次のとおり。
 
@@ -333,19 +333,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-32 NSS の管理者グループ判定が利用者の主グループを無条件に所属とみなし、セットアップは LDAP の UID と GID の開始値を同じ 10000 にするので、主グループの番号が管理者グループと重なった利用者は管理者になる
-
-- 攻撃者: 一般ユーザー (Authentik の利用者の番号が管理者グループの番号と重なる者)
-- 場所: `apps/backend-rs/src/common/admin_groups.rs:62`、`apps/backend-rs/src/common/admin_groups.rs:90`、`apps/backend-rs/src/api/mod.rs:114`、`async-setup.sh:216`、`async-setup.sh:217`、`scripts/setup/configure_authentik.py:281`
-
-GroupAdminResolver::lookup は get_user_groups(name, primary_gid) が返した各グループの名前を FS_OIDC_ADMIN_ROLES と比べ、confirm_membership で確かめるが、confirm_membership は `gid == primary_gid` なら所属を確かめずに true を返す。セットアップは Authentik の LDAP の uid_start_number と gid_start_number をどちらも 10000 にする (AUTHENTIK_LDAP_UID_START / GID_START の既定)。Authentik の LDAP は利用者の gidNumber を uidNumber (開始値 + 利用者の番号) にし、グループの gidNumber を開始値 + グループの番号にするので、2 つの範囲が重なる。
-
-影響: 利用者の主グループの番号が RAG-Admin (既定の管理者グループ) の gidNumber と一致すると、その利用者は IdP のグループに入っていないのに、全プロトコルで管理者 (全員のファイルの読み書き・設定の変更) になる。グループの番号の作り方次第で、利用者の番号が大きい (1 万を超える) 構成でしか起きない見込みなので low。
-
-検証: コードと設定の事実は主張どおり。GroupAdminResolver::lookup は get_user_groups(name, primary_gid) (getgrouplist は主グループを必ず含む) の各 gid を getgrgid で名前に引き、FS_OIDC_ADMIN_ROLES と一致すれば confirm_membership に渡す。confirm_membership は gid == primary_gid なら member の照合をせずに true (admin_groups.rs:90)。is_admin_uid (mod.rs:114) と VFS (vfs/def.rs:682) の両方がこれを引くので Web・WebDAV・FUSE・SMB に効く。セットアップは AUTHENTIK_LDAP_UID_START と AUTHENTIK_LDAP_GID_START をどちらも既定 10000 にして LDAP プロバイダに渡す (configure_authentik.py:281-282)。管理者グループ RAG-Admin (async-setup.sh:210) は configure_authentik.py:219-225 で name と is_superuser だけを付けて作り、gidNumber の属性は与えないので、その番号は Authentik が gid_start_number (10000) に自分の算出した値を足して決める。SSSD は ldap_id_mapping=False で利用者の gidNumber をそのまま主グループにし、グループは ou=groups だけを探す (async-setup.sh:2653-2666)。リポジトリから言えない前提: Authentik が利用者の gidNumber を uidNumber と同じ (10000 + 利用者の番号) にすること、グループの gidNumber を 10000 + (グループの UUID から作る番号) にすること、その番号の範囲。重なれば、getgrgid(利用者の主グループ) が ou=groups の RAG-Admin を返し、近道で管理者になる。重なるかは利用者の番号とグループの番号の偶然で決まり、利用者が選べる値ではない (アカウントを大量に作れる登録の流れはセットアップに無い)。なお近道を外すだけでは足りない: 重なった利用者は OS の上でも主グループとしてその gid を持つので、グループの ACL (files.rs:3321 の所有者の変更、vfs/attr.rs:258 の chown) や SMB/FUSE の要求の gid でも、そのグループの一員として扱われる。根は番号の範囲の重なりで、confirm_membership の近道はそれを管理者の判定に通す経路。成り立つ前提が外部の番号の振り方に依り、意図して起こせないので low のまま。
-
-元の候補: AUTH-9
 
 ### SC-34 fs/upload/dirs は既にある同名のフォルダを可視性を見ずに使い回し、そのフォルダの inode (所有者・ACL・xattr・URL の uuid・時刻) を丸ごと返すので、書ける共有フォルダの中の他人の見えないフォルダのメタデータが読める
 
