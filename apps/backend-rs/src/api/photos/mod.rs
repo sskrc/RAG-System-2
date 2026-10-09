@@ -805,6 +805,40 @@ mod tests {
         assert_eq!(status_of(assign(fx.taro).await).await, StatusCode::OK);
     }
 
+    /// SC-63: a face goes only into a cluster the caller may write. 1000
+    /// sees 2000's cluster through a read-only share, and its own face put
+    /// there would have kept 2000 from merging or assigning it.
+    #[tokio::test]
+    async fn a_face_moves_only_into_a_cluster_the_caller_may_write() {
+        use axum::extract::{Path, State};
+        use crate::common::inode::Permission;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let mut shared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        shared.acl.entries.insert("1000".to_string(), vec![Permission::Read]);
+        state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
+        let own_face = state
+            .photo_store
+            .list_asset_faces(10)
+            .unwrap()
+            .into_iter()
+            .find(|face| face.cluster_id == Some(fx.mixed_mine))
+            .unwrap()
+            .id;
+        let move_to = |cluster: i64| {
+            super::move_face(
+                as_uid(1000),
+                Path(own_face),
+                State(state.clone()),
+                json_body(serde_json::json!({"target_cluster_id": cluster})),
+            )
+        };
+        assert_eq!(status_of(move_to(fx.theirs).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(state.photo_store.get_face(own_face).unwrap().unwrap().effective_cluster_id, Some(fx.mixed_mine));
+        assert_eq!(status_of(move_to(fx.mine).await).await, StatusCode::OK);
+        assert_eq!(state.photo_store.get_face(own_face).unwrap().unwrap().effective_cluster_id, Some(fx.mine));
+    }
+
     /// security-review-2026-10-06.md SR-22: reading a photo of a person is
     /// not enough to change them. 2000 shares its photo read-only with 1000,
     /// and 1000 puts its own photo in 2000's cluster (what the automatic

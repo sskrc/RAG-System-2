@@ -161,9 +161,12 @@ pub async fn move_face(
     if let Err(response) = require_face_writable(&state, face_id, uid) {
         return response;
     }
+    // Into a cluster the caller may write, as a merge or an assignment asks:
+    // a face of the caller's own in a cluster it only sees took the cluster
+    // out of its owner's hands (security-review-2026-10-07.md SC-63).
     if let Some(cluster_id) = payload.target_cluster_id {
-        if !clusters_visible(&state, &[cluster_id], uid) {
-            return (StatusCode::NOT_FOUND, "Target face cluster not found").into_response();
+        if let Err(response) = require_clusters_writable(&state, &[cluster_id], uid) {
+            return response;
         }
     }
     match state.photo_store.move_face_to_cluster(

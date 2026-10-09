@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 40 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 39 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
-| low | 28 | — |
+| low | 27 | — |
 
 出どころで分けると、次のとおり。
 
@@ -514,20 +514,6 @@ create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch 
 検証: 候補の SELECT は photo_asset_view を id・phash・時刻の窓だけで引き、所有者・可視性の条件が無いので、グループは利用者をまたぐ。patch_similarity_group は require_similarity_group_visible (見える項目が 1 つ以上) だけで update_similarity_group_status を呼び、書き込み権の判定は無い。一覧は見える項目 2 つ以上 (similarity.rs:88-93) を求めるので、PATCH の方が緩い。similarity_group_response は items と representative_asset_id を見えるものに絞るが、group_key (基点の asset id と phash の先頭)・score・reason・status はそのまま返す。グループ id は連番。既存のテスト a_hidden_similarity_group_is_not_changed は全部見えないグループしか見ていない。
 
 元の候補: OPS-3
-
-### SC-63 顔の移動先のクラスタは見えるだけで足り、他人のクラスタに書けない顔を入れてその利用者をクラスタの統合・割り当てから締め出せる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/faces.rs:164`、`apps/backend-rs/src/api/photos/visibility.rs:390`、`apps/backend-rs/src/stores/photo_store/faces.rs:165`
-- 既知: SR-22 の修正の範囲の外に残っていた
-
-move_face は移す顔の写真への書き込み (require_face_writable) を求めるが、移動先 target_cluster_id は clusters_visible (見える顔が 1 つ) しか見ない。merge_face_clusters と assign_cluster_to_person は移動先にも require_clusters_writable を求めており、move_face だけが SR-22 の規則から外れている。
-
-影響: 読むだけの共有を受けた利用者が、共有元の利用者のクラスタに自分の顔を 1 つ入れて、そのクラスタの統合・人物への割り当て・作成者でない人物の改名を共有元から奪える。管理者の見る代表と件数も書き換わる。
-
-検証: move_face は移す顔に require_face_writable を求めるが、移動先は clusters_visible だけ。store の move_face_to_cluster は ensure_cluster_exists だけで manual_cluster_id を書く。merge_face_clusters は移動先を含めて require_clusters_writable、assign (people.rs:274・335) も同じで、move_face だけが外れている。移動先のクラスタは呼び手の (相手が書けない) 写真を含むことになり、clusters_writable は全写真への書き込みを求めるので、相手 (管理者でも人物の作成者でもない) はそのクラスタの統合・割り当て・人物の改名で 403 になり、相手からは呼び手の顔を外せない (require_face_writable)。補足: 同じ締め出しは、同じ人の写真を上げるだけで自動クラスタ (SC-20 と prs の『自動クラスタが利用者をまたぐ』) でも起きる。この候補で増えるのは、顔の類似に関係なく、見えるクラスタを狙って起こせる点。
-
-元の候補: OPS-4
 
 ### SC-64 写真の SSE は、他人のフォルダの移動 (AssetsMoved の件数) と起動時の全件の走査の件数を、全購読者とアルバムの共有の匿名の閲覧者に流す
 
