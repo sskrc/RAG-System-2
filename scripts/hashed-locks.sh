@@ -28,3 +28,5 @@ compile() {
 }
 
 compile "$root/apps/ai-worker/requirements-bootstrap.in" "$root/apps/ai-worker/requirements-bootstrap.txt" 3.14
+# run_code's image: python:3.13-slim (deploy/code-sandbox/Dockerfile).
+compile "$root/deploy/code-sandbox/requirements.in" "$root/deploy/code-sandbox/requirements.txt" 3.13

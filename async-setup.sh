@@ -2565,13 +2565,18 @@ start_support_services() {
 # FS_CODE_SANDBOX_ENABLED=false のときは作らない (600MB 級のダウンロードなので)。
 ensure_code_sandbox_image() {
   [[ "${FS_CODE_SANDBOX_ENABLED:-false}" == "true" ]] || return 0
-  local image="${FS_CODE_SANDBOX_IMAGE:-rag-code-sandbox:1}"
-  if docker image inspect "$image" >/dev/null 2>&1; then
+  local image="${FS_CODE_SANDBOX_IMAGE:-rag-code-sandbox:1}" source built
+  # The image carries the hash of what it was built from, and is built again
+  # when that changes: present under its tag, an image from an older
+  # Dockerfile (one that installed without hashes, SC-72) stayed for good.
+  source="$(cat /opt/rag-system/deploy/code-sandbox/Dockerfile /opt/rag-system/deploy/code-sandbox/requirements.txt | sha256sum | awk '{print $1}')"
+  built="$(docker image inspect -f '{{index .Config.Labels "rag-system.source"}}' "$image" 2>/dev/null || true)"
+  if [[ "$built" == "$source" ]]; then
     log "Code sandbox image already present: $image"
     return 0
   fi
   log "Building code sandbox image: $image"
-  docker build -t "$image" /opt/rag-system/deploy/code-sandbox
+  docker build --label "rag-system.source=$source" -t "$image" /opt/rag-system/deploy/code-sandbox
 }
 
 configure_authentik() {
